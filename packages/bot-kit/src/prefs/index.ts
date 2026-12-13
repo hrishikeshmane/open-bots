@@ -21,7 +21,7 @@
  * The same goes for `chat.tintedBubbles`, the "Colored bubbles" switch that `accent` replaced: every
  * write stored it, so a `false` there was the old default as often as a choice, and it is not read.
  */
-import type { KeyValueStorage, ModelRef, ProviderView } from "@open-bots/t3-adapter/types";
+import type { KeyValueStorage, ModelEffortView, ModelOptionView, ModelRef, ProviderView } from "@open-bots/t3-adapter/types";
 import { SIDEBAR_ORDERS, type SidebarOrder } from "../roster/view.ts";
 
 export const PREFS_KEY = "openbots.prefs.v1";
@@ -110,7 +110,20 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 
 function decodeModel(value: unknown): ModelRef | null {
   if (!isRecord(value) || !nonEmpty(value.instanceId) || !nonEmpty(value.model)) return null;
-  return { instanceId: value.instanceId.trim(), model: value.model.trim() };
+  const options = decodeOptions(value.options);
+  return { instanceId: value.instanceId.trim(), model: value.model.trim(), ...(options.length > 0 ? { options } : {}) };
+}
+
+/** A starting model's options (its effort, Settings › Starting model): at most a few, short ids and values. */
+function decodeOptions(value: unknown): ReadonlyArray<ModelOptionView> {
+  if (!Array.isArray(value)) return [];
+  const options: Array<ModelOptionView> = [];
+  for (const item of value.slice(0, 8)) {
+    if (!isRecord(item) || !nonEmpty(item.id) || item.id.length > 64) continue;
+    const option = item.value;
+    if (typeof option === "boolean" || (typeof option === "string" && option.length > 0 && option.length <= 64)) options.push({ id: item.id, value: option });
+  }
+  return options;
 }
 
 /** At most this many names in a roster order list; enough for any roster, small in storage. */
@@ -269,11 +282,106 @@ export function makePrefsStore(storage: KeyValueStorage): PrefsStore {
 }
 
 /**
- * What a new Bot runs on when nobody picked a default (QA-044): Claude Sonnet 5.5 on the bots
- * instance, balanced for a teammate that runs routines all day. T3's own instance default is
+ * What a new Bot runs on when nobody picked a default (QA-044; owner, 2026-12-13: "for all bots"):
+ * Claude Sonnet 5.5 on the bots instance at DEFAULT_BOT_EFFORT, balanced for a teammate that runs
+ * routines all day. T3's own instance default is
  * the costliest model (Fable), so it is only the fallback when the instance doesn't list Sonnet.
  */
 export const RECOMMENDED_BOT_MODEL = "claude-sonnet-5-5";
+
+/**
+ * The reasoning effort every Bot starts on when the owner hasn't picked one (owner, 2026-12-13:
+ * "default model as sonnet 5.5", "for all bots", "with medium effort level"). Given only where the
+ * model takes that level: Claude's `effort`, Codex's `reasoningEffort` and an ACP agent's
+ * `thought_level` all have it; a model without a reasoning control is sent no option.
+ */
+export const DEFAULT_BOT_EFFORT = "medium";
+
+/**
+ * Stored for "Default effort" picked on purpose (Settings › Starting model): the provider decides,
+ * so no level is sent. Never sent itself: `withDefaultEffort` turns it into no option.
+ */
+export const PROVIDER_EFFORT = "default";
+
+type EffortModel = { readonly slug: string; readonly name?: string; readonly effort?: ModelEffortView | null };
+
+/** The model's reasoning control on `models` (T3's descriptor), or null when it has none or isn't listed. */
+export function effortControlOf(ref: Pick<ModelRef, "model">, models: ReadonlyArray<EffortModel>): ModelEffortView | null {
+  return models.find((model) => model.slug === ref.model)?.effort ?? null;
+}
+
+/**
+ * `ref` with the effort a new Bot starts on: the level it names when the model takes it (the
+ * owner's choice), none for `PROVIDER_EFFORT` (the owner chose the provider's own), else
+ * DEFAULT_BOT_EFFORT when the model takes it, else none. Its other options stay. A model without
+ * a reasoning control (or not listed) is returned as it is.
+ */
+export function withDefaultEffort(ref: ModelRef, models: ReadonlyArray<EffortModel>): ModelRef {
+  const effort = effortControlOf(ref, models);
+  if (effort === null) return ref;
+  const chosen = ref.options?.find((option) => option.id === effort.id)?.value;
+  const takes = (level: unknown): level is string => typeof level === "string" && effort.levels.some((candidate) => candidate.id === level);
+  const level = chosen === PROVIDER_EFFORT ? null : takes(chosen) ? chosen : takes(DEFAULT_BOT_EFFORT) ? DEFAULT_BOT_EFFORT : null;
+  const others = (ref.options ?? []).filter((option) => option.id !== effort.id);
+  const options = level === null ? others : [...others, { id: effort.id, value: level }];
+  const { options: _dropped, ...base } = ref;
+  return options.length > 0 ? { ...base, options } : base;
+}
+
+/** `withDefaultEffort` on the instance `ref` names (its models as the server lists them). */
+export function withStartingEffort(ref: ModelRef, providers: ReadonlyArray<Pick<ProviderView, "instanceId" | "models">>): ModelRef {
+  return withDefaultEffort(ref, providers.find((provider) => provider.instanceId === ref.instanceId)?.models ?? []);
+}
+
+/** The effort level `ref` runs on, by its label ("Medium"), or null for none (the provider's own). */
+export function effortLabelOf(ref: ModelRef, models: ReadonlyArray<EffortModel>): string | null {
+  const effort = effortControlOf(ref, models);
+  const value = effort ? ref.options?.find((option) => option.id === effort.id)?.value : undefined;
+  return effort?.levels.find((level) => level.id === value)?.label ?? null;
+}
+
+/** "Claude Sonnet 5.5 · Medium": the model's name and its effort, as Settings › Starting model shows it. */
+export function startingModelLabel(ref: ModelRef, providers: ReadonlyArray<Pick<ProviderView, "instanceId" | "models">>): string {
+  const models = providers.find((provider) => provider.instanceId === ref.instanceId)?.models ?? [];
+  const name = models.find((model) => model.slug === ref.model)?.name ?? ref.model;
+  const effort = effortLabelOf(ref, models);
+  return effort ? `${name} · ${effort}` : name;
+}
+
+/**
+ * What Settings › Starting model stores for a pick (`current`: the starting model in effect, with
+ * its effort). Another model starts on the default effort, so it is stored without one. The same
+ * model with a level stores that level; the same model with none is "Default effort" picked on
+ * purpose, stored as `PROVIDER_EFFORT` so the default effort doesn't come back on the next read.
+ */
+export function startingModelChoice(current: ModelRef | null, next: ModelRef, models: ReadonlyArray<EffortModel>): ModelRef {
+  const base = { instanceId: next.instanceId, model: next.model };
+  const effort = effortControlOf(next, models);
+  const same = current !== null && current.instanceId === next.instanceId && current.model === next.model;
+  if (!same || effort === null) return base;
+  const value = next.options?.find((option) => option.id === effort.id)?.value;
+  const level = typeof value === "string" && effort.levels.some((candidate) => candidate.id === value) ? value : PROVIDER_EFFORT;
+  return { ...base, options: [{ id: effort.id, value: level }] };
+}
+
+const effortKey = (ref: ModelRef): string =>
+  JSON.stringify([...(ref.options ?? [])].filter((option) => option.value !== PROVIDER_EFFORT).map((option) => [option.id, option.value]).toSorted(([a], [b]) => String(a).localeCompare(String(b))));
+
+/**
+ * The Bots that run on something other than the starting model (`starting`, with its effort):
+ * another model or another effort on the same instance. A Bot on another instance (a Codex Bot
+ * when the starting model is Claude's) is not counted: it can't run that model, and moving it
+ * would move its provider. Settings › Starting model offers to move these, on a tap.
+ */
+export function botsOffStartingModel(
+  bots: ReadonlyArray<{ readonly slug: string; readonly model: ModelRef | null }>,
+  starting: ModelRef | null,
+): ReadonlyArray<string> {
+  if (starting === null) return [];
+  return bots
+    .filter((bot) => bot.model !== null && bot.model.instanceId === starting.instanceId && (bot.model.model !== starting.model || effortKey(bot.model) !== effortKey(starting)))
+    .map((bot) => bot.slug);
+}
 
 export interface ResolvedBotModel {
   /** The model to create the Bot with, or null when no usable instance offers one. */
@@ -311,11 +419,11 @@ export function resolveDefaultBotModel(
     return provider !== undefined && provider.enabled && provider.models.some((model) => model.slug === ref.model);
   };
   const saved = prefs.defaultModel;
-  if (saved !== null && usable(saved)) return { model: saved, source: "prefs", stale: false };
+  if (saved !== null && usable(saved)) return { model: withStartingEffort(saved, providers), source: "prefs", stale: false };
   const bots = providers.find((candidate) => candidate.instanceId === options.botsInstanceId && candidate.enabled);
   const fallback = bots ? recommendedSlugOf(bots) : null;
   return {
-    model: bots && fallback ? { instanceId: bots.instanceId, model: fallback.slug } : null,
+    model: bots && fallback ? withStartingEffort({ instanceId: bots.instanceId, model: fallback.slug }, providers) : null,
     source: bots && fallback ? (fallback.recommended ? "recommended" : "instance-default") : "none",
     stale: saved !== null,
   };
@@ -582,7 +690,9 @@ export function pickNewBotModel(
     return { model: wanted.model, passedOver: null, note: wanted.source === "instance-default" ? recommendedMissingNote(providers, options.botsInstanceId) : null };
   }
   const pickOf = (provider: ProviderView | undefined): ModelRef | null =>
-    provider ? { instanceId: provider.instanceId, model: provider.instanceId === options.botsInstanceId ? (recommendedSlugOf(provider)?.slug ?? "default") : defaultSlugOf(provider) } : null;
+    provider
+      ? withStartingEffort({ instanceId: provider.instanceId, model: provider.instanceId === options.botsInstanceId ? (recommendedSlugOf(provider)?.slug ?? "default") : defaultSlugOf(provider) }, providers)
+      : null;
   const bots = providers.find((candidate) => candidate.instanceId === options.botsInstanceId);
   const any = options.allowAnyProvider === true;
   const model =

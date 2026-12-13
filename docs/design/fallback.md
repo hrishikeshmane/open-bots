@@ -1,6 +1,7 @@
 # Fallback models
 
-Status: design plus the pure data layer (`packages/bot-kit/src/fallback`). Nothing switches yet:
+Status: design, the pure data layer (`packages/bot-kit/src/fallback`) and its input measured on the
+fake agent (below, "Measured on the fake agent"). Nothing switches yet:
 unit shell-s4 ships the row's component but shows no Fallback row until the switch exists. The numbered list at the end is the
 rest, sized.
 
@@ -98,6 +99,28 @@ is a setup fault that will meet every later turn too. A silent switch would hide
 saved model is wrong, which breaks §5's "never a silent switch". The model card already offers a
 one-click switch, so the card wins.
 
+**Measured on the fake agent** (`scripts/qa/fallback-probe.ts`, 10/10, 2026-12-13). Each `/fail
+<cause>` fails at once with nothing done, and T3 records the same thing for each:
+the run is `failed`, the items are `[user, error]` (so `turnDidWork` is false), the failure class is
+`provider_error` and `resetAt` is null. Code and message per cause, and what the design's decision does
+with them:
+
+| `/fail` | code, message | `failureAction` | `shouldFallBack` |
+|---|---|---|---|
+| `usage` | -32603 "Claude AI usage limit reached." | `see-usage` | switch, `usage-limit` |
+| `network` | -32603 "API Error: Connection error." | `check-connection` | switch, `provider-down` |
+| `auth` | -32000 "Authentication required" | `sign-in` | switch, `signed-out` |
+| `model` | -32603 "API Error (…): 400 The provided model identifier is invalid." | `switch-model` | no |
+| (none) | -32603 "Fake agent: scripted failure" | `retry` | switch, `provider-down` |
+
+What the switch's unit must decide from this: an ACP agent reports any error it doesn't otherwise
+name as -32603. A failure nobody named therefore reads as `retry`, and the table switches for it.
+That is right for a transient failure, but also true of a deterministic one whose words match no
+pattern, such as a content refusal sent as an error. Narrow `retry` to T3's retryable classes
+(`retryable: true`, a 5xx or overload code) before the switch is on, or a fixed failure will walk
+the candidates. A usage limit from an ACP agent carries no reset time, so going back waits
+`USAGE_PROBE_MS`.
+
 **Retries first.** By the time T3 marks a run failed, the provider's own retries are done: Claude
 retries an API error about ten times, Codex five. The launcher adds no retry on the same model.
 
@@ -194,8 +217,8 @@ one only found on this computer (§5).
    `TOP_LEVEL_KEYS`, `FIELDS`, `OPTIONAL`, each list entry's `instanceId` through `providerAllowed`
    (stored values kept, as for `providerInstanceId`). Tests in both.
 2. **S · Kit entry.** `apps/openbots/src/kit.mjs` `KIT_ENTRIES["bot-kit/fallback"]` and
-   `["bot-kit/chat/providerErrors"]`, plus the release kit bundle list. When chat-feel merges,
-   swap `FallbackFailureAction` for its `FailureAction` type.
+   `["bot-kit/chat/providerErrors"]`, plus the release kit bundle list. chat-feel has merged
+   (`failureAction` is on main): swap `FallbackFailureAction` for its `FailureAction` type.
 3. **S · Fallback ledger.** New `apps/openbots/src/fallback/store.mjs`: per-thread episode
    (`from`, `to`, `reason`, `at`, `until`), failed models with times (pruned after 10 min), hops per
    run. Written atomically like `limits/store.mjs`.
@@ -223,6 +246,7 @@ one only found on this computer (§5).
 9. **S · Channels and handoffs follow the retry.** `packages/t3-adapter/src/delivery.ts`
    `runOfMessage` and `apps/openbots/src/channels/service.mjs`: a delivery waiting on a failed run
    follows its `fallback:` retry and relays that answer.
-10. **M · QA.** A fake-agent script that fails before any output with a usage limit, and a second
-    fake instance in dev (`packages/fake-agent`, `scripts/qa`). An e2e test checks the switch
+10. **M · QA.** The fake already fails before any output in every way the table names (`/fail usage`,
+    `network`, `auth`, `model`; `scripts/qa/fallback-probe.ts` reads them through the decision), and
+    `scripts/qa/model-picker-e2e.ts` shows how to add a second fake instance (`scripts/qa`). An e2e test checks the switch
     line, the retry's answer, the back line after the reset, and the cap counted once.

@@ -21,6 +21,7 @@ import { collectStatus } from "../control/statusDigest.mjs";
 import { postSigned, SIGNATURE_HEADER } from "../events/service.mjs";
 import { importKit } from "../kit.mjs";
 import { readClock } from "../limits/clock.mjs";
+import { modelChoiceOf } from "../limits/models.mjs";
 import { readNotificationsConfig } from "../notify/config.mjs";
 import { loadProactiveKit, ProactiveFileError, readProactive, takeProactiveLock, writeProactive } from "./store.mjs";
 
@@ -131,9 +132,13 @@ export function createProactiveService({
       }
     }
     if (primary === null || (!next.brief && !next.checkIns)) return { routines, settings: next, webhooks };
-    const model = modelOf(primary.state);
+    const stored = modelOf(primary.state);
     const threadId = primary.state.homeThreadId ?? null;
-    if (model === null || threadId === null) return { routines, settings: next, webhooks };
+    if (stored === null || threadId === null) return { routines, settings: next, webhooks };
+    // BotState names the model; its home chat in T3 keeps the effort with it (bot-web `modelOf`).
+    const chat = typeof t3.threadChat === "function" ? await t3.threadChat(threadId).catch(() => null) : null;
+    const live = modelChoiceOf(chat?.model ?? null);
+    const model = live !== null && live.instanceId === stored.instanceId && live.model === stored.model ? live : stored;
     routines ??= { botId: primary.botId, identity: Bots.botIdentityOf(primary.state) ?? null, briefId: null, checkInId: null, secret: newSecret() };
     const specs = [
       ["brief", "briefId", kit.BRIEF_TITLE, kit.BRIEF_PROMPT],
