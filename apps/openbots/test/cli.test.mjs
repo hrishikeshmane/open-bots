@@ -666,10 +666,23 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
         assert.equal(refused.status, 1, args.join(" "));
         assert.match(refused.stderr, /is running on server :4891, web app :5291, launcher API :4892: .*but this install's is/, args.join(" "));
       }
-      const viaEnv = cli(["status"], { ...env, OPEN_BOTS_T3_PORT: "4773" });
-      assert.match(viaEnv.stderr, /server :4773 \(OPEN_BOTS_T3_PORT\), but this install's is :4891/);
-      const viaNewName = cli(["status"], { ...env, OPEN_BOTS_SERVER_PORT: "4773" });
-      assert.match(viaNewName.stderr, /server :4773 \(OPEN_BOTS_SERVER_PORT\), but this install's is :4891/);
+      // A port variable in the shell is set aside for the recorded ports, and status says so (qa-2 g-02):
+      // the install is shown on its own ports, never the variable's, and nothing is refused.
+      for (const variable of ["OPEN_BOTS_T3_PORT", "OPEN_BOTS_SERVER_PORT"]) {
+        const viaEnv = cli(["status"], { ...env, [variable]: "4773" });
+        assert.doesNotMatch(viaEnv.stderr, /PORT_CONFLICT|Drop the flag/, variable);
+        assert.match(viaEnv.stdout, new RegExp(`server :4891, web app :5291, launcher API :4892 \\(as recorded by its last start\\); not using ${variable}=4773 while it runs on these \\(unset it, or \`openbots restart --port N\` to move it\\)`), variable);
+        assert.doesNotMatch(viaEnv.stdout + viaEnv.stderr, /127\.0\.0\.1:4773/, `${variable}: never the variable's port`);
+        const json = JSON.parse(cli(["status", "--json"], { ...env, [variable]: "4773" }).stdout);
+        assert.deepEqual([json.ports.t3, json.ports.web, json.ports.control], [4891, 5291, 4892], variable);
+      }
+      // A flag is the command's own word: still refused.
+      assert.match(cli(["status", "--port", "4773"], { ...env, OPEN_BOTS_SERVER_PORT: "4773" }).stderr, /PORT_CONFLICT/);
+      // The owner's ports stay refused whatever the variable says.
+      const reserved = cli(["status"], { ...env, OPEN_BOTS_SERVER_PORT: "3773" });
+      assert.equal(reserved.status, 1);
+      assert.match(reserved.stderr, /3773/);
+      assert.match(reserved.stderr, /NOT_ISOLATED/);
     } finally {
       standIn.kill();
     }
@@ -784,6 +797,34 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
       standIn.kill("SIGKILL");
       await held.close();
       fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("restart keeps the recorded ports when a port variable in the shell names others (qa-2 g-03)", async () => {
+    for (const running of [true, false]) {
+      const base = scratchDir("openbots-cli-");
+      const state = path.join(base, "state");
+      const runDir = path.join(state, "run");
+      fs.mkdirSync(runDir, { recursive: true });
+      // Both held, so neither start can go on: the one it tries first is the one it would move to.
+      const held = await holdPort();
+      const variable = await holdPort();
+      const recorded = { t3: held.port, web: await freePort(), control: await freePort() };
+      fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify(recorded));
+      const standIn = running ? spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" }) : null;
+      if (standIn) fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
+      try {
+        const result = await cliAsync(["restart", "--no-web"], { ...clear, OPEN_BOTS_HOME: state, OPEN_BOTS_SERVER_PORT: String(variable.port) });
+        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.match(result.stderr, new RegExp(`Port ${held.port} \\(the server[;)]`), `running ${running}`);
+        assert.doesNotMatch(result.stderr, new RegExp(`Port ${variable.port}\\b`), `running ${running}: never the variable's port`);
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, "ports.json"), "utf8")), recorded);
+      } finally {
+        standIn?.kill("SIGKILL");
+        await held.close();
+        await variable.close();
+        fs.rmSync(base, { recursive: true, force: true });
+      }
     }
   });
 

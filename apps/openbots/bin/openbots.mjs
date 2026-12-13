@@ -197,7 +197,8 @@ OPEN_BOTS_SERVER_ARCHIVE (the chat server's archive file, as --server-archive),
 OPEN_BOTS_TAILSCALE (the tailscale command, when it isn't on PATH), OPEN_BOTS_BIN_DIR (where setup
 puts the openbots command, default ~/.local/bin).
 After a start, later commands use the ports it recorded; a flag that disagrees with a running
-install is refused. Docs: docs/guide/install.md in the OpenBots repository.`;
+install is refused, and a port variable that disagrees is not used (status says so).
+Docs: docs/guide/install.md in the OpenBots repository.`;
 
 /** Set once the options are read: a `--json` command keeps stdout for its JSON, so progress lines go to stderr. */
 let progressToStderr = false;
@@ -505,14 +506,44 @@ async function chooseFirstStartPorts() {
   webUrl = `http://127.0.0.1:${webPort}`;
 }
 
+/** The OPEN_BOTS_*_PORT values a command set aside for the recorded ports (`status` says so). */
+let setAside = [];
+
 /**
- * A running install keeps the ports it started on: an explicit port (flag or variable) that
- * disagrees is refused, so a command never talks to, or links to, another stack on this machine.
- * In dev the web and launcher-API ports may differ (a worktree's own bot-web, a control-API
- * sidecar on the same state), which `pair` then checks (verifyPairTargets).
+ * An OPEN_BOTS_*_PORT variable is the shell's, not this command's: where one disagrees with the
+ * ports this install recorded, `keys` use the recorded ones (a flag is the command's own: refused,
+ * below). `whileRunning`: only while the install is up (every command); `restart` always keeps
+ * them, so a variable never moves an install silently (qa-2 g-02, g-03).
+ */
+function setAsideVariables({ keys, whileRunning = true }) {
+  if (recordedPorts === null || (whileRunning && !supervisorAlive(readPid()))) return;
+  const fromVariables = portConflicts(ports, recordedPorts, keys).filter((entry) => !entry.source.startsWith("--"));
+  if (fromVariables.length === 0) return;
+  for (const entry of fromVariables) ports = { ...ports, [entry.key]: { port: entry.recorded, source: "recorded" } };
+  setAside = [...setAside, ...fromVariables];
+  t3Port = ports.t3.port;
+  webPort = ports.web.port;
+  ctlPort = ports.control.port;
+  t3Url = `http://127.0.0.1:${t3Port}`;
+  webUrl = `http://127.0.0.1:${webPort}`;
+  // The recorded ports pass the same isolation check (never the owner's reserved ports).
+  try {
+    assertIsolated(layout, [t3Port, webPort, ctlPort]);
+  } catch (error) {
+    die(error.message, wordOf(error, "NOT_ISOLATED"));
+  }
+}
+
+/**
+ * A running install keeps the ports it started on: a port flag that disagrees is refused, so a
+ * command never talks to, or links to, another stack on this machine; a variable that disagrees
+ * is set aside for the recorded port (setAsideVariables). In dev the web and launcher-API ports
+ * may differ (a worktree's own bot-web, a control-API sidecar on the same state), which `pair`
+ * then checks (verifyPairTargets).
  */
 function refuseConflictingPorts({ keys }) {
   if (recordedPorts === null || !supervisorAlive(readPid())) return;
+  setAsideVariables({ keys });
   const conflicts = portConflicts(ports, recordedPorts, keys);
   if (conflicts.length > 0) {
     die(
@@ -1065,6 +1096,12 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
   const waitKeys = await checkPortsFree(neededKeys, { justStopped: false, quiet: true });
   // Later commands (status, pair, token, logs, a plain start) use these ports by default. Until the
   // start succeeds, any error puts back the ones this install had.
+  // A start on other ports than the recorded ones moves the install: said, never silent (open tabs on the old ones stop answering).
+  if (recordedPorts !== null) {
+    const moved = [["t3", t3Port], ["web", webPort], ["control", ctlPort]].filter(([key, port]) => key !== "web" || webRoot !== null).filter(([key, port]) => port !== recordedPorts[key]);
+    const label = { t3: "server", web: "web app", control: "launcher API" };
+    if (moved.length > 0) say(`moving this install: ${moved.map(([key, port]) => `${label[key]} :${recordedPorts[key]} -> :${port} (${ports[key].source})`).join(", ")}`);
+  }
   writeRecordedPorts(layout, { t3: t3Port, web: webPort, control: ctlPort });
   const restorePorts = () => void restoreRecordedPorts();
   beforeDie.push(restorePorts);
@@ -1339,8 +1376,9 @@ async function status() {
   const running = alive && env !== null && !foreign;
   // The recorded ports are this install's; a flag or variable asking for others is said apart from them.
   const asked = portConflicts(ports, recordedPorts);
+  const aside = setAside.length > 0 ? `; not using ${setAside.map((entry) => `${entry.source}=${entry.port}`).join(", ")} while it runs on these (unset ${setAside.length === 1 ? "it" : "them"}, or \`${layout.dev ? "npm run openbots --" : "openbots"} restart --port N\` to move it)` : "";
   const portsLine = recordedPorts
-    ? `server :${recordedPorts.t3}, web app :${recordedPorts.web}, launcher API :${recordedPorts.control} (as recorded by its last start)${asked.length > 0 ? `; asked for ${asked.map((entry) => `${entry.label} :${entry.port} (${entry.source})`).join(", ")}` : ""}`
+    ? `server :${recordedPorts.t3}, web app :${recordedPorts.web}, launcher API :${recordedPorts.control} (as recorded by its last start)${asked.length > 0 ? `; asked for ${asked.map((entry) => `${entry.label} :${entry.port} (${entry.source})`).join(", ")}` : ""}${aside}`
     : `server :${t3Port}, web app :${webPort}, launcher API :${ctlPort} (not started yet)`;
   // Always on (install-v04 §3.6): what keeps it running, from the service manager, not only the pidfile.
   const service = layout.dev ? null : serviceCli().status();
@@ -1374,6 +1412,7 @@ async function status() {
     show(`not this install: ${foreignHolder ?? `another server (environment ${env.environmentId}) answers at ${t3Url}`}; ${alive ? `this install's supervisor (pid ${pid}) is up` : "this install is not running"}`);
   } else if (alive) {
     show(`starting: supervisor pid ${pid} is up, the server not healthy yet (${t3Url})`);
+    show(`ports: ${portsLine}`);
   } else {
     show(`not running (${portsLine}; state ${layout.root})`);
   }
@@ -1785,6 +1824,8 @@ switch (command) {
     if (recordedPorts === null && !supervisorAlive(readPid())) {
       die(`this install (${layout.root}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`, "NOTHING_TO_RESTART");
     }
+    // It comes back on the ports it had: a port variable in the shell never moves it (a flag does, and says so).
+    setAsideVariables({ keys: layout.dev && values["no-web"] ? ["t3", "control"] : ["t3", "web", "control"], whileRunning: false });
     // It says it will come back: the supervisor's last /v1/health says "restart", so open chats
     // say "Restarting…" (restartIntent.mjs). Removed once it started again or failed.
     markRestartIntent(layout.runDir);
