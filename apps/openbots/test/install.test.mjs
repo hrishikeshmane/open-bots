@@ -33,7 +33,7 @@ import {
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
-import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
+import { SANDBOX_GUIDE_URL, busyPortSentence, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -772,6 +772,11 @@ describe("setup.mjs helpers", () => {
     assert.deepEqual(providerLine({ claude: true, claudeVersion: "2.1.346", signedIn: false, sandboxReady: false }), { mark: "✓", text: "2.1.346 found" });
     assert.deepEqual(providerLine({ claude: true, signedIn: true, sandboxReady: false }), { mark: "✓", text: "found, signed in" });
     for (const line of [none, providerLine({ claude: true, signedIn: false })]) assert.doesNotMatch(line.text, /curl|install\.sh|npm install|\/login|CLAUDE_CONFIG_DIR/);
+  });
+
+  it("the missing-sandbox row names the guide by an address a person can open", () => {
+    assert.match(SANDBOX_GUIDE_URL, /^https:\/\/github\.com\/[^/]+\/open-bots\/blob\/main\/docs\/guide\/sandbox-without-root\.md$/);
+    assert.ok(fs.existsSync(path.join(import.meta.dirname, "..", "..", "..", "docs", "guide", "sandbox-without-root.md")), "the guide the address names is in the repo");
   });
 
   it("the download line counts megabytes, and a busy port is one sentence", () => {

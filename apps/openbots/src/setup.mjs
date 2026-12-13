@@ -106,6 +106,9 @@ export function sandboxPackagesCommand(release, has = (tool) => findOnPath(tool,
 
 export { newerVersion };
 
+/** The no-root sandbox guide, as an address a person can open (a repo path means nothing outside a checkout). */
+export const SANDBOX_GUIDE_URL = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/sandbox-without-root.md";
+
 /** Megabytes, as the download line says them. */
 const megabytes = (bytes) => `${Math.max(1, Math.round(bytes / 1_048_576))} MB`;
 
@@ -375,7 +378,7 @@ export async function runSetup(ctx) {
     else {
       sandboxReady = false;
       const command = sandboxPackagesCommand(release);
-      warn(SAFETY, `can't run safely here yet: ${command === null ? "see docs/guide/sandbox-without-root.md" : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${why ?? support.missing.join(", ")})` : ""}`);
+      warn(SAFETY, `can't run safely here yet: ${command === null ? `see ${SANDBOX_GUIDE_URL}` : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${why ?? support.missing.join(", ")})` : ""}`);
     }
   }
 
