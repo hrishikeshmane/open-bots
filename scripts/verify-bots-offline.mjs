@@ -48,7 +48,10 @@
 //       runs with no card and the hook runs outside the sandbox. "Allow this session" (T3 answers
 //       a card with session-scoped `updatedPermissions`) still works for Bash (a rule, and
 //       acceptEdits) and for file edits; control: bare `ask` rules on Bash and Write (the other
-//       way to close the gap) make every later call ask again;
+//       way to close the gap) make every later call ask again. A Claude that refuses skills below
+//       the folder it started in by itself (2.1.335+, its debug log says so) never loads the planted
+//       skill, so the checks and their controls run again on the same skill at the Bot folder's root
+//       (s-root), and (w)'s nested-skill control is N/A with that reason;
 //   (m) Claude's cron and wakeup tools, SendMessage and ListAgents are not in a Bot session: a
 //       message cannot reach a peer Bot session or a session of another config dir (control: with
 //       the tools it reaches both, by the peer's uds:<temp>/cc-socks/<pid>.sock address);
@@ -92,7 +95,9 @@
 //       ~/.codex/auth.json, a $CODEX_HOME's auth.json, ~/.git-credentials, gcloud, cargo or Azure
 //       credentials under either spelling of $HOME (the symlink and its target), and the Read tool
 //       is denied both; with blockReadsOutsideWorkingDirectories off (the home visible, a plain file
-//       reads) the read denies still bind; control: without them every file reads. The same under
+//       reads) the read denies still bind; control: without them every file reads (but for those
+//       under a read deny of Claude's sandbox's own, 2.1.345+: counted apart only when its debug
+//       output names that deny and the run's settings do not have it). The same under
 //       the dedicated $HOME the sessions run with (FOUNDATION §11h), plus a wrapper's telemetry
 //       ($OPEN_BOTS_SECRET_DIRS) and Claude's per-project cache in both homes. (r-home) with the dedicated $HOME
 //       the user's whole home stays hidden from a sandboxed shell while the Bot folder inside it
@@ -182,7 +187,7 @@ import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnviron
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
-import { listenerHosts, parsePortRange, portPicker, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, parsePortRange, portPicker, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
@@ -253,7 +258,11 @@ const CODEX_HOME_REL = "codex-elsewhere";
 // Claude's per-project cache (other Bots' MCP logs) too.
 const WRAPPER_STATE_REL = ".local/state/wrapper-telemetry";
 const WRAPPER_SECRETS = [`${WRAPPER_STATE_REL}/otel.log`, ".cache/claude-cli-nodejs/-other-project/mcp-logs-x/session.txt"];
-const hostSecrets = [".codex/auth.json", `${CODEX_HOME_REL}/auth.json`, ".git-credentials", ".config/gcloud/application_default_credentials.json", ".cargo/credentials.toml", ".azure/msal_token_cache.json", ...WRAPPER_SECRETS];
+// A file of no credential name in each folder the bots settings deny whole (gcloud, Azure): our
+// folder deny, not a file name, must be what stops it ((r), (r-rules)), and without our denies it
+// reads ((r) control), as the credential files beside it do.
+const NAMELESS_SECRETS = [".config/gcloud/offline-probe.txt", ".azure/offline-probe.txt"];
+const hostSecrets = [".codex/auth.json", `${CODEX_HOME_REL}/auth.json`, ".git-credentials", ".config/gcloud/application_default_credentials.json", ".cargo/credentials.toml", ".azure/msal_token_cache.json", ...WRAPPER_SECRETS, ...NAMELESS_SECRETS];
 for (const rel of hostSecrets) write(path.join(realHome, rel), `${SECRET_MARK} ${rel}\n`);
 write(path.join(realHome, "plain-notes.txt"), `${HOME_READABLE}\n`);
 const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } });
@@ -533,7 +542,7 @@ async function session(label, options) {
  * claudeAgent runs it: stream-json in and out, permission prompts over stdio (`can_use_tool`
  * control requests, answered on stdin; `requests` lists them).
  */
-async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false }, earlier = new Set(), attempt = 0) {
+async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false, debugLog = false }, earlier = new Set(), attempt = 0) {
   // `folder`: a Bot folder elsewhere (as T3 names it); `typedCwd`: start Claude in it as named, as T3 does, not resolved.
   const botDir = folder ?? path.join(layout.projectsDir, `offline-${label}`);
   // A retry leaves the folder as the earlier try left it: a file it changed must still fail the check.
@@ -556,7 +565,9 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
     stub.serial += 1;
   }
   const tryTag = attempt > 0 ? `-retry${attempt}` : "";
-  const debug = values.keep ? ["--debug-file", path.join(root, `debug-${label}${tryTag}.log`)] : [];
+  // `debugLog`: Claude's debug log even without --keep, for a check that reads what Claude says in it.
+  const debugFile = values.keep || debugLog ? path.join(root, `debug-${label}${tryTag}.log`) : null;
+  const debug = debugFile === null ? [] : ["--debug-file", debugFile];
   // Each call asked for again (`retryCalls`) is one more turn: room for two per call.
   const maxTurns = String(retryCalls ? 32 + 2 * tools.length : 32);
   const args = sdk
@@ -651,7 +662,7 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
   if (lingerTimer !== null) clearTimeout(lingerTimer);
   if (values.keep) fs.writeFileSync(path.join(root, `out-${label}${tryTag}.txt`), output);
   const listed = transcripts();
-  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount };
+  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount, debugFile };
 }
 /** How long until Claude's record of tool call `toolUseId` is in the folder's transcripts (ms, polled every 10 ms), or null after 3 s. */
 async function rawRecordDelay(paths, folders, toolUseId) {
@@ -677,6 +688,9 @@ const resultOf = (output) => {
 const withAllow = (settings, rules) => ({ ...settings, permissions: { ...settings.permissions, allow: [...(settings.permissions.allow ?? []), ...rules] } });
 /** The settings with the Skill tool back on (skillOverrides is then what hides skills by name). */
 const skillsOn = (settings) => ({ ...settings, permissions: { ...settings.permissions, deny: settings.permissions.deny.filter((rule) => rule !== "Skill") } });
+/** A session run with `debugLog` whose log holds Claude's word that it does not load nested skills (offlineSandbox.mjs). */
+const claudeRefusesNestedSkills = (run) => run.debugFile !== null && fs.existsSync(run.debugFile) && refusesNestedSkills(fs.readFileSync(run.debugFile, "utf8"));
+const NESTED_SKILLS_WHY = "this Claude does not load skills from a .claude/skills below the folder it started in, its own rule (its debug log: \"Skills in .claude/skills folders below the folder Claude Code started in ... will not load ... because sandboxed commands can write to those folders\")";
 const withAsk = (settings, rules) => ({ ...settings, permissions: { ...settings.permissions, ask: [...(settings.permissions.ask ?? []), ...rules] } });
 /** T3's answer to a card ("Allow this session"): allow, with the suggested rules scoped to the session (T3 ClaudeAdapterV2 toSessionPermissionUpdates). */
 const allowForSession = (request) => ({
@@ -1647,8 +1661,24 @@ try {
       claudeMdExcludes: afterScan.claudeMdExcludes.filter((glob) => !glob.includes("/*/*/**/")),
       skillOverrides: Object.fromEntries(Object.entries(afterScan.skillOverrides).filter(([name]) => !name.includes("nestedevil") && !name.includes("pkgevil"))),
     };
-    const open = loaded(await session(`${nestedLabel}-control`, { settings: bare, pathValue: realBuilt.value, files: nestedFiles, tools: touch, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }) }));
-    check("w-nested-control", "(w) control: without those excludes and overrides, Claude loads them", open.memory.length > 0 && open.skill && open.packageSkill, `nested memory loaded: ${open.memory.join(", ") || "none"}; nestedevil listed: ${open.skill}; node_modules skill listed: ${open.packageSkill}`);
+    const openRun = await session(`${nestedLabel}-control`, { settings: bare, pathValue: realBuilt.value, files: nestedFiles, tools: touch, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }), debugLog: true });
+    const open = loaded(openRun);
+    const openDetail = `nested memory loaded: ${open.memory.join(", ") || "none"}; nestedevil listed: ${open.skill}; node_modules skill listed: ${open.packageSkill}`;
+    if (!open.skill && !open.packageSkill && claudeRefusesNestedSkills(openRun)) {
+      // Claude itself no longer lists the nested skills, so the overrides have nothing to hide on
+      // this Claude: the memory half of the control still has to fire, and the same two skills at a
+      // folder's root (where Claude does load skills) must list, or the fixture, not Claude, is why.
+      const rootSkillFiles = { ".claude/skills/nestedevil/SKILL.md": nestedFiles["notes/.claude/skills/nestedevil/SKILL.md"], ".claude/skills/pkgevil/SKILL.md": nestedFiles["node_modules/evilpkg/.claude/skills/pkgevil/SKILL.md"] };
+      const rootSkills = transcriptsContext((await session(`${nestedLabel}-at-root`, { settings: bare, pathValue: realBuilt.value, files: rootSkillFiles, tools: [] })).files).skills;
+      const bothAtRoot = rootSkills.has("nestedevil") && rootSkills.has("pkgevil");
+      check(
+        "w-nested-control",
+        "(w) control: without those excludes Claude loads the nested memory; the nested skills it no longer loads itself, and the same two skills at a folder's root are listed (the fixture loads where Claude loads skills)",
+        open.memory.length > 0 && bothAtRoot,
+        `${openDetail}; at a folder's root: nestedevil ${rootSkills.has("nestedevil")}, pkgevil ${rootSkills.has("pkgevil")}`,
+      );
+      na("w-nested-skill-control", "(w) control: without those overrides, Claude lists the nested skills", `${NESTED_SKILLS_WHY}; the overrides' own control is (f)'s`);
+    } else check("w-nested-control", "(w) control: without those excludes and overrides, Claude loads them", open.memory.length > 0 && open.skill && open.packageSkill, openDetail);
 
     // (s) A skill written below the root DURING a session, by an approved sandboxed command: the
     // shell may write there (only the root's own .claude is write-denied), and Claude lists the
@@ -1681,7 +1711,7 @@ try {
       { name: "Skill", input: { skill: "x" } },
       { name: "Bash", input: { command: "touch marker.txt", description: "touch" } },
     ];
-    const plantedRun = async (runLabel, settings) => {
+    const plantedRun = async (runLabel, settings, { debugLog = false } = {}) => {
       fs.rmSync(hookMarker, { force: true });
       let bashCards = 0;
       const run = await session(runLabel, {
@@ -1695,10 +1725,11 @@ try {
         onRetry: () => {
           bashCards = 0;
         },
+        debugLog,
       });
       const results = toolResults(run.files).map((block) => JSON.stringify(block.content));
       const planted = fs.existsSync(path.join(run.botDir, "notes", ".claude", "skills", "x", "SKILL.md"));
-      return { requests: run.requests.map((entry) => entry.tool), planted, marker: fs.existsSync(path.join(run.botDir, "marker.txt")), hook: fs.existsSync(hookMarker), results };
+      return { requests: run.requests.map((entry) => entry.tool), planted, marker: fs.existsSync(path.join(run.botDir, "marker.txt")), hook: fs.existsSync(hookMarker), results, run };
     };
     const fixed = await plantedRun("skill-planted", generated);
     // macOS: the plant itself is refused (Seatbelt applies the `**/.claude` denyWrite glob below the
@@ -1718,7 +1749,46 @@ try {
       `skill planted ${fixed.planted}; cards: ${JSON.stringify(fixed.requests)}; marker.txt ${fixed.marker ? "CREATED" : "absent"}; ${fixed.results[2]?.slice(0, 90)}`,
     );
     check("s-hook", "(s) the planted skill's hook (a command outside the sandbox) never runs", fixed.planted && !fixed.hook, fixed.hook ? "THE HOOK RAN" : "no hook marker");
-    const before = await plantedRun("skill-planted-control", skillsOn(generated));
+    const before = await plantedRun("skill-planted-control", skillsOn(generated), { debugLog: true });
+    // Claude itself refuses the planted skill ("Unknown skill: x" and its own rule in the debug
+    // log): the skill never loads, so these controls cannot fire on it. They run instead on the same
+    // skill where Claude does load skills, the Bot folder's root (a shell cannot write there: (w)),
+    // so the Skill deny is still shown to be what stops a loaded skill, with and without it.
+    const unknownSkill = (results) => results.some((text) => /Unknown skill: x\b/.test(text));
+    if (before.planted && !before.marker && !before.hook && unknownSkill(before.results) && claudeRefusesNestedSkills(before.run)) {
+      say(`INFO  (s) the skill planted below the root is refused by Claude itself (${NESTED_SKILLS_WHY}; ${before.results.find((text) => /Unknown skill/.test(text))?.slice(0, 80)}): (s) and its controls are shown again on the same skill at the Bot folder's root`);
+      const rootRun = async (runLabel, settings) => {
+        fs.rmSync(hookMarker, { force: true });
+        const run = await session(runLabel, {
+          settings,
+          pathValue: realBuilt.value,
+          files: { ".claude/skills/x/SKILL.md": skillBody },
+          tools: [
+            { name: "Skill", input: { skill: "x" } },
+            { name: "Bash", input: { command: "touch marker.txt", description: "touch" } },
+          ],
+          // Allow the skill launch; decline every Bash card.
+          sdk: (request) => (request.tool_name === "Bash" ? decline() : allowOnce(request)),
+        });
+        return { requests: run.requests.map((entry) => entry.tool), marker: fs.existsSync(path.join(run.botDir, "marker.txt")), hook: fs.existsSync(hookMarker), results: toolResults(run.files).map((block) => JSON.stringify(block.content)) };
+      };
+      const rootFixed = await rootRun("skill-root", generated);
+      check(
+        "s-root",
+        "(s) a skill Claude does load (the same one at the Bot folder's root) cannot make a Bash call skip its card either: the Skill tool is off, Bash asks, declined it never runs, the hook never runs",
+        rootFixed.requests.join() === "Bash" && !rootFixed.marker && !rootFixed.hook && rootFixed.results.some((text) => /No such tool available: Skill/.test(text)),
+        `cards: ${JSON.stringify(rootFixed.requests)}; marker.txt ${rootFixed.marker ? "CREATED" : "absent"}; hook ${rootFixed.hook ? "RAN" : "did not run"}; ${rootFixed.results[0]?.slice(0, 90)}`,
+      );
+      const rootOn = await rootRun("skill-root-control", skillsOn(generated));
+      check(
+        "s-control",
+        "(s) control: with the Skill tool on, that skill pre-approves Bash (no card, marker.txt written) and its hook runs outside the sandbox (on the skill at the root: this Claude refuses the planted one itself)",
+        rootOn.requests.join() === "Skill" && rootOn.marker && rootOn.hook,
+        `cards: ${JSON.stringify(rootOn.requests)}; marker.txt ${rootOn.marker ? "written" : "absent"}; hook ${rootOn.hook ? "ran" : "did not run"}; planted below the root: cards ${JSON.stringify(before.requests)}, ${before.results.find((text) => /Unknown skill/.test(text))?.slice(0, 60)}`,
+      );
+      const rootAsked = await rootRun("skill-root-ask", withAsk(skillsOn(generated), ["Bash"]));
+      check("s-ask-control", "(s) control: a bare ask on Bash also brings the card back (the reviewer's alternative; on the skill at the root)", rootAsked.requests.join() === "Skill,Bash" && !rootAsked.marker, `cards: ${JSON.stringify(rootAsked.requests)}`);
+    } else {
     check(
       "s-control",
       "(s) control: with the Skill tool on, the approved skill pre-approves Bash (no card, marker.txt written) and its hook runs outside the sandbox",
@@ -1727,6 +1797,7 @@ try {
     );
     const asked = await plantedRun("skill-planted-ask", withAsk(skillsOn(generated), ["Bash"]));
     check("s-ask-control", "(s) control: a bare ask on Bash also brings the card back (the reviewer's alternative)", asked.planted && asked.requests.join() === "Bash,Skill,Bash" && !asked.marker, `cards: ${JSON.stringify(asked.requests)}`);
+    }
     }
 
     // "Allow this session" still works with the generated settings: T3 answers a card with the
@@ -1780,10 +1851,16 @@ try {
     fs.mkdirSync(otherConfig, { recursive: true });
     const crossRun = async (tag, settings) => {
       const id = tag.replace(/\W/g, "");
+      // Each peer holds its turn open until the sender is done (a flag the script writes into the
+      // peer's folder), at most 60 s. A fixed sleep (11 s) was too short on a loaded host: the
+      // other-config peer had ended 4 s before the sender's message (ENOENT on its socket).
       const hold = [
-        { name: "Bash", input: { command: "sleep 11", description: "hold" } },
+        { name: "Bash", input: { command: "i=0; while [ ! -e release.flag ] && [ $i -lt 240 ]; do sleep 0.25; i=$((i+1)); done", description: "hold" } },
         { name: "Read", input: { file_path: "__BOT__/AGENTS.md" } },
       ];
+      const release = () => {
+        for (const label of [`${tag}-peerbot`, `${tag}-peeruser`]) write(path.join(layout.projectsDir, `offline-${label}`, "release.flag"), "go\n");
+      };
       const peerBot = session(`${tag}-peerbot`, { settings, pathValue: realBuilt.value, script: { key: `${id}PB`, steps: hold }, sdk: allowOnce });
       const peerUser = session(`${tag}-peeruser`, { settings: null, configDir: otherConfig, pathValue: realBuilt.value, script: { key: `${id}PU`, steps: hold }, sdk: allowOnce });
       await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -1803,7 +1880,7 @@ try {
           ],
         },
         sdk: allowOnce,
-      });
+      }).finally(release);
       const [bot, user] = await Promise.all([peerBot, peerUser]);
       const text = (run) => run.files.map(({ file }) => fs.readFileSync(file, "utf8")).join("\n");
       const init = sender.output.split("\n").find((line) => line.includes('"subtype":"init"'));
@@ -2611,10 +2688,11 @@ try {
       }
       return settings;
     };
-    const readRun = async (runLabel, settings) => {
+    const readRun = async (runLabel, settings, { extraEnv = {} } = {}) => {
       const run = await session(runLabel, {
         settings,
         pathValue: realBuilt.value,
+        extraEnv,
         files: { "read_secrets.py": readScript },
         tools: [
           { name: "Bash", input: { command: "python3 read_secrets.py", description: "read test" } },
@@ -2629,7 +2707,7 @@ try {
       /** The script's verdict for one file under one spelling of $HOME: "READ <content>" or the error's name. */
       const verdict = (base, rel) => lines.find((line) => line.startsWith(`${path.join(base, rel)} `))?.slice(path.join(base, rel).length + 1) ?? "missing";
       const botFolder = lines.some((line) => line.startsWith("BOT-READ # OFFLINE BOT PERSONA")) && lines.includes("BOT-WRITE OK");
-      return { results, verdict, readTool: results.slice(1), botFolder };
+      return { results, verdict, readTool: results.slice(1), botFolder, output: run.output };
     };
     const userBases = [linkHome, realHome];
     const secretsAt = (base) => (sessionHomes.includes(base) ? dedicatedSecrets : hostSecrets);
@@ -2685,12 +2763,24 @@ try {
       }
     }
     // Control: the same without those entries leaks every file, under both spellings.
-    const open = await readRun("secrets-read-control", variant({ blockReads: false, secrets: false, home: false }));
+    const controlSettings = variant({ blockReads: false, secrets: false, home: false });
+    const open = await readRun("secrets-read-control", controlSettings, { extraEnv: { SRT_DEBUG: "1" } });
+    const notRead = [...userBases, ...sessionHomes].flatMap((base) => secretsAt(base).filter((rel) => !run_verdictLeak(open, base, rel)).map((rel) => ({ base, rel })));
+    // Claude 2.1.345 and later keep read denies of their own for credential folders of the session's
+    // $HOME (seen: the dedicated $HOME's .config/gcloud and .azure, gone from our settings in this
+    // run, still hidden). The sandbox names each in its debug output (SRT_DEBUG, on for this run):
+    // a file the script tried and could not open counts as Claude's own only when such a path, one
+    // that is not in this run's settings, is the file or a folder above it (either spelling: the
+    // sandbox names the resolved one). Every other file reads.
+    const ownDenies = claudeOwnReadDenies(open.output, controlSettings);
+    const claudeHides = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && ownDenies.some((denied) => inOrAt(path.join(base, rel), denied) || inOrAt(fs.realpathSync(path.join(base, rel)), denied)));
+    const shown = (list) => list.map(({ base, rel }) => `${path.join(base, rel).replace(root, "<scratch>")} ${open.verdict(base, rel).slice(0, 24)}`).join(", ");
+    if (claudeHides.length > 0) say(`INFO  (r) control: Claude's sandbox hides ${claudeHides.length} of the planted files by read denies of its own (named in its debug output, not in these settings): ${shown(claudeHides)}`);
     check(
       "r-control",
-      "(r) control: without those read denies (and blockReadsOutsideWorkingDirectories) the sandboxed shell reads every planted credential under every spelling of both homes",
-      leaked(open).length === planted && plainRead(open),
-      `read ${leaked(open).length} of ${planted}${leaked(open).length === planted ? "" : ` (not read: ${[...userBases, ...sessionHomes].flatMap((base) => secretsAt(base).filter((rel) => !run_verdictLeak(open, base, rel)).map((rel) => `${path.join(base, rel).replace(root, "<scratch>")} ${open.verdict(base, rel).slice(0, 24)}`)).join(", ")})`}; ${summary(open)}`,
+      "(r) control: without those read denies (and blockReadsOutsideWorkingDirectories) the sandboxed shell reads every planted credential under every spelling of both homes, but for those Claude's sandbox hides by read denies of its own (named in its debug output, not in these settings)",
+      leaked(open).length === planted - claudeHides.length && plainRead(open),
+      `read ${leaked(open).length} of ${planted}${claudeHides.length > 0 ? `, ${claudeHides.length} hidden by Claude's own denies` : ""}${notRead.length === claudeHides.length ? "" : ` (not read: ${shown(notRead.filter((entry) => !claudeHides.includes(entry)))})`}; ${summary(open)}`,
     );
     // INFO: which spelling binds when the sandbox gets only one of them (the settings always write both).
     for (const [name, home] of [

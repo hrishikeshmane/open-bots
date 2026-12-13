@@ -123,6 +123,26 @@ gives the one command that installs OpenBots' own copies, with no `sudo`.
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
 
+On a computer with Claude Code signed in, this is all it prints (about half a minute, most of it
+the 172 MB server download, shown as it goes):
+
+```text
+Installing OpenBots <version> (linux-x64) into ~/.openbots
+  checked openbots-<version>.tgz against the release's SHA256SUMS
+OpenBots <version>
+  ✓ Installed       the openbots command is in ~/.local/bin
+  ✓ Server          downloaded (172 MB)
+  ✓ Claude Code     <its version> found, signed in
+  ✓ Running         http://127.0.0.1:5174, on this computer only, and it starts by itself after a restart
+
+OpenBots is open in your browser, signed in. Say hello to your first Bot.
+Next time: openbots open
+```
+
+Something that needs you gets a line of its own with what to do: Claude Code missing or signed out
+("the first screen installs it for you" / "signs you in"), a port in use (setup stops before it
+downloads anything and names the program holding it), or sandbox tools that can't run here.
+
 What it does, in order:
 
 1. Works out your system (Linux or macOS, x64 or arm64) and finds the newest release. While there
@@ -382,7 +402,8 @@ or a browser you connected before) and the new browser signs in by itself. A cod
 5 minutes, only on this computer, and only while its page is open: close that page, or sign the
 browser in with a link instead, and the code is gone. A browser signed out from another device
 (Settings › Computer › Sign out others) says **This browser was signed out** straight away, with a
-new code to connect it again.
+new code to connect it again. Its key to OpenBots ended with it, so until then it can't reach
+OpenBots at all ([Who holds a key](safety.md#who-holds-a-key-to-the-launcher)).
 
 ### From your laptop
 
@@ -488,12 +509,16 @@ works the same way. OpenBot asks no names: rename it, or tell it yours, in its s
 **Settings › General**. These first messages are OpenBots' own: no model call until you pick or
 type. OpenBot is made once per browser.
 
+Under OpenBot's first reply, on the computer, it offers once a short brief each morning
+([Your morning brief](brief.md)): **Yes, brief me** or **Not now**. Nothing else is asked before
+that first reply.
+
 Under the card, on the computer, OpenBot offers once to bring in what you had in Claude Code and
 Codex ([Bring in](import.md)). It reads nothing until you tap **See what's there**, shows what it
 would bring as counts, and after **Bring it in** says what came over as its next message. **Not
 now** hides the offer; the same thing stays in **Settings › General**.
 
-<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then offers of a short brief each morning and to bring in your Claude Code or Codex agents">
+<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then an offer to bring in your Claude Code or Codex agents">
 
 ### More Bots
 
@@ -613,6 +638,31 @@ back to 0.5 if the new version doesn't come up.
 
 A checkout updates with `git pull && npm run setup && npm run build && openbots restart`.
 
+### Your Bots after an update
+
+A new OpenBots can bring new words for the Bots you already have. Two kinds:
+
+- **The working rules every Bot gets** (how it asks before acting, how it saves memory, how a
+  routine ends) come by themselves on the next start, for every Bot whose instructions you never
+  edited by hand. One you edited keeps your text.
+- **What a Bot got from its template** (who it is, its rules, and each of its routines' prompts)
+  changes only when you say so. When a Bot's template has a newer version, its panel's **Details**
+  tab ends with one quiet line: "A newer version of this Bot's template is available", with
+  **Review**. Review lists each part that would change, and **See the change** shows its text now
+  and in the newer version. Parts you wrote yourself are unticked: they stay as they are unless you
+  tick them. **Update** changes the ticked parts; the Bot's next reply reads them. The toast that
+  says it's done has **Undo**, and so does the line for a week after, as long as you haven't
+  edited those parts since; Undo puts back exactly what was there. The red lines in a template's
+  rules (no purchases, no messages to new people unless you asked, and the like) are never
+  dropped by an update: one the newer version lacks stays in the Bot's rules.
+
+OpenBot, your first Bot, is a template Bot too and gets the same line. A Bot you made blank,
+duplicated or brought in has no template, so it's never offered one; neither is a Bot whose
+template is gone, or one whose texts match no version OpenBots knows. A routine you deleted is not
+made again, and Review is on the computer only. If you edited one of the Bot's files (`AGENTS.md`,
+`SOUL.md`) in its folder rather than in OpenBots, Update and Undo wait and say which file: copy what
+you want to keep into **Instructions** and save there first.
+
 ## From a checkout
 
 Contributors run OpenBots from a clone. It needs Node 26.14.0 exactly (the version the chat
@@ -717,7 +767,7 @@ and run `openbots restart`.
 ## Paired browsers
 
 `openbots sessions` lists every browser paired with this install: its label, when it paired, when
-it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out.
+it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out, and ends its key to OpenBots with it.
 
 The web app's **Forget** (Settings › Advanced › Servers) only drops the server from that browser. Its session
 stays valid for up to 30 days unless you revoke it.
@@ -787,7 +837,8 @@ that pick the folder it lives in: `OPEN_BOTS_HOME` and `OPEN_BOTS_DEV_DIR` in it
 `OPEN_BOTS_DEDICATED_HOME` or `OPEN_BOTS_SERVER_HOME` in it, the launcher works out its folders
 again with them, so they act as they would from your shell. That is no less safe than your shell:
 only you can write the file, and Bots can't read it. `openbots status`
-shows `host settings: N` and the names it applied, never the values. The file is yours: OpenBots
+names the settings it applied from the file (`settings from …/host.env: A, B`), never their values,
+and says nothing when there are none. The file is yours: OpenBots
 never writes it, and Bots can't read it.
 
 Bots can never read the usual credential folders (`~/.ssh`, `~/.aws`, `~/.config/gh`, …). A tool

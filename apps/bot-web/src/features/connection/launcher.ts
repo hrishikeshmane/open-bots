@@ -12,7 +12,7 @@ import { BOTS_PROVIDER_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-ada
 import { useEffect } from "react";
 
 import { t3 } from "../../connection/client";
-import { launcherControlClient, migrateLegacyLauncherControl, readLauncherControl, useLauncherControl } from "../../connection/control";
+import { launcherControlClient, migrateLegacyLauncherControl, readLauncherControl, upgradeLauncherToken, useLauncherControl } from "../../connection/control";
 import { applyTopic, refreshTopic, useLauncherTopic, type Resource } from "../../connection/launcherEvents";
 import { botsProviderTopic, healthTopic } from "../../connection/launcherTopics";
 import { useActiveEnvironment, useSavedEnvironments } from "../../connection/hooks";
@@ -55,6 +55,10 @@ export function useLauncher(): ControlProbe {
     boundEnvironment = environmentId;
   }, [environmentId]);
   const control = useLauncherControl(environmentId);
+  // A token from before per-browser tokens becomes this browser's own (connection/control.ts).
+  useEffect(() => {
+    if (control !== null) void upgradeLauncherToken(control);
+  }, [control]);
   const health = useLauncherTopic(healthTopic, true, control);
   const info = useLauncherTopic(botsProviderTopic, true, control);
   if (control === null) return { state: "missing" };

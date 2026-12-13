@@ -75,7 +75,10 @@ describe("pairing tickets on the control API", () => {
     assert.equal(Date.parse(minted.json.expiresAt), clock + TICKET_TTL_MS);
     const first = await redeem(minted.json.ticket);
     assert.equal(first.status, 200);
-    assert.equal(first.json.controlToken, token);
+    // That browser's own token (browsers.mjs), never the master token.
+    assert.match(first.json.controlToken, /^obb_brw_[0-9a-f]{16}\./);
+    assert.ok(!first.json.controlToken.includes(token));
+    assert.equal(first.json.browser.id, minted.json.browserId);
     assert.equal(first.headers["access-control-allow-origin"], WEB, "an allowed bot-web reads the answer");
     const second = await redeem(minted.json.ticket);
     assert.equal(second.status, 410);
@@ -130,7 +133,7 @@ describe("pairing tickets on the control API", () => {
     const ticket = /[#&]controlTicket=([^&]+)/.exec(cmdline)?.[1];
     assert.ok(ticket, "the link carries a ticket");
     const swapped = await redeem(ticket);
-    assert.equal(swapped.json.controlToken, token, "and it redeems against the same control API");
+    assert.match(swapped.json.controlToken, /^obb_/, "and it redeems against the same control API");
   });
 });
 

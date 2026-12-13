@@ -1,14 +1,16 @@
 // The control API's bearer token and allowed browser origins.
 //
 // The token is minted on the first `openbots start` and kept in
-// <state>/control/token (0600) so it survives restarts: every worktree shares
-// one server and restarts it often, and a token that changed on each start
-// would silently cut every paired bot-web off the control API. Rotate it by
-// deleting the file and restarting; bot-web then needs a fresh pairing link.
+// <state>/control/token (0600) so it survives restarts. It is this computer's own credential, for
+// the CLI and scripts that can read the file: no browser gets it. A browser holds a token of its own
+// (browsers.mjs), from a pairing link's ticket. The first start with per-browser tokens replaces a
+// master token that browsers may hold (browsers.mjs migrateSharedToken). Rotate it by deleting the
+// file and restarting.
 import * as crypto from "node:crypto";
 import * as path from "node:path";
 
 import { withLockSync } from "../lock.mjs";
+import { migrateSharedToken } from "./browsers.mjs";
 import { ensureRoot, readManaged, writeManaged } from "./fsguard.mjs";
 
 const TOKEN_FILE = "token";
@@ -24,13 +26,20 @@ export function readControlToken(controlDir) {
   return token.length >= 32 ? token : null;
 }
 
-/** The existing token, or a new 256-bit one. */
-export function ensureControlToken(controlDir) {
-  const existing = readControlToken(controlDir);
-  if (existing) return existing;
+const writeToken = (controlDir) => {
   const token = crypto.randomBytes(32).toString("base64url");
   writeManaged(controlDir, [TOKEN_FILE], `${token}\n`, { mode: 0o600 });
   return token;
+};
+
+/**
+ * The existing token, or a new 256-bit one. The first time per-browser tokens exist, a token from
+ * before them (which every paired browser held) becomes the old shared token and a new one replaces it.
+ */
+export function ensureControlToken(controlDir, { now } = {}) {
+  const existing = readControlToken(controlDir);
+  migrateSharedToken(controlDir, { existing, rotate: () => writeToken(controlDir), ...(now ? { now } : {}) });
+  return readControlToken(controlDir) ?? writeToken(controlDir);
 }
 
 /** Constant-time comparison of a presented bearer against the expected token. */
