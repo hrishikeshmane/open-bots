@@ -78,8 +78,8 @@ describe("describeError never names the machine T3 connects to", () => {
     const stopped = named([["host"], " is not connected."], `${host} is not connected.`);
     expect(describeError(stopped)).toBe("OpenBots' server is not connected.");
     // The same words reach the send toast ("Couldn't send it: …") and a failed bubble.
-    expect(failure(stopped).error).not.toContain(host);
-    expect(notSentFailure(stopped).error).not.toContain(host);
+    expect(failure(stopped)).toMatchObject({ ok: false, error: "OpenBots' server is not connected." });
+    expect(notSentFailure(stopped)).toMatchObject({ ok: false, error: "OpenBots' server is not connected." });
     const quiet = named([["host"], " did not confirm the message within 60 seconds."], `${host} did not confirm the message within 60 seconds.`);
     expect(describeError(quiet)).toBe("OpenBots' server did not confirm the message within 60 seconds.");
     const dropped = { _tag: "ConnectionTransientError", reason: "transport", detail: `${host} disconnected.`, i18nMessage: [{ tree: [["host"], " disconnected."], values: { host }, formats: {}, $_hash: "0" }] };

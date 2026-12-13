@@ -86,7 +86,7 @@ describe("a retry's line in plain words (polish-2)", () => {
 
 describe("a web step: a page the Bot opened is never a search for its URL", () => {
   const web = (patterns: string[], title: string | null, status = "completed") =>
-    ({ id: `i-web-${Math.random()}`, kind: "web_search", type: "web_search", status, title, patterns, results: [] }) as never;
+    ({ id: `i-web-${patterns.length}-${title ?? ""}`, kind: "web_search", type: "web_search", status, title, patterns, results: [] }) as never;
 
   it("says the page it opened, without its scheme", () => {
     // `/script tools`: an ACP `fetch` (title "Fetch <url>") right after a real search.
