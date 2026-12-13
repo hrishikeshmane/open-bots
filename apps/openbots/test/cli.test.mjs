@@ -134,12 +134,12 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
       assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
       assert.match(result.stdout, /^Usage: openbots connect \[user@\]host/, args.join(" "));
     }
-    // no host: a usage mistake like every other command's, exit 1 and the word's line
+    // no host: connect's own one-line refusal, exit 2 (the one-file openbots-connect.mjs keeps it; package-e2e checks it)
     for (const args of [["connect"], ["--dev", "connect"]]) {
       const result = cli(args, { OPEN_BOTS_HOME: prod() });
-      assert.equal(result.status, 1, args.join(" "));
+      assert.equal(result.status, 2, args.join(" "));
       assert.match(result.stderr, /error: say which computer[^\n]*`openbots connect --help`/, args.join(" "));
-      assert.match(result.stderr, /\n\[openbots\] USAGE: /, args.join(" "));
+      assert.equal(result.stderr.trim().split("\n").length, 1, args.join(" "));
       assert.doesNotMatch(result.stderr, /unknown command/, args.join(" "));
     }
   });
