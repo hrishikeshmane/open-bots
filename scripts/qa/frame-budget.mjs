@@ -849,15 +849,11 @@ await quiet(1500);
 if (values.seed) {
   await page.goto(`${origin}/bots/${values.bot}`);
   await appReady("[data-testid=composer-input]");
-  // The chats menu is in the Bot's panel now (its header), which the pill in the chat's header opens.
-  if (!(await page.evaluate(`!!document.querySelector('[data-testid=bot-panel-chats]')`))) await click("[data-testid=chat-pill-toggle]");
-  // The panel slides in: a click on its ⌄ while it moves lands beside it, so wait and try again.
-  for (let tries = 0; tries < 5 && !(await page.evaluate(`!!document.querySelector('[data-testid=title-menu-new]')`)); tries += 1) {
-    await sleep(1200);
-    await click("[data-testid=bot-panel-chats]");
-    await sleep(600);
-  }
-  await click("[data-testid=title-menu-new]");
+  // A new chat: the pill in the chat's header opens the Bot's panel, its Chats page has New chat.
+  await click("[data-testid=chat-header] [data-testid=chat-pill-toggle]");
+  await click("[data-testid=details-pane] [data-testid=library-chats]");
+  await click("[data-testid=details-pane] [data-testid=details-chats] [data-testid=chat-new]");
+  await page.waitFor(() => location.pathname.includes("/chats/"), { timeout: 30_000 });
   await sleep(1500);
   for (let index = 0; index < 24; index += 1) {
     const marker = `seed-${index}-done`;
@@ -880,8 +876,9 @@ const only = values.only ? values.only.split(",") : all;
 const phoneSkips = new Set(["hover", "resize", "palette", "settings"]);
 const wanted = only.filter((name) => !(profile.mobile && phoneSkips.has(name)));
 const botPath = `/bots/${values.bot}`;
-// The shared server's long-lived Bots (other QA runs add and remove Bots of their own).
-const STABLE_BOTS = ["/bots/openbot", "/bots/level-check", "/bots/research-analyst", "/bots/project-tracker-2"];
+/** Up to four Bots this stack's roster shows (the sidebar's, or the phone's home list), read when the scenario starts. */
+const rosterBots = async (scope = "") =>
+  [...new Set(await page.evaluate(`[...document.querySelectorAll('${scope} a[href^="/bots/"]')].map((a) => a.getAttribute("href")).filter((href) => /^\\/bots\\/[a-z0-9-]+$/.test(href) && !/^\\/bots\\/(new|import|hidden)$/.test(href))`))].slice(0, 4);
 const chatTarget = chatPath ?? botPath;
 
 for (const name of wanted) {
@@ -934,11 +931,13 @@ for (const name of wanted) {
       await appReady(profile.mobile ? "[data-testid=roster-row]" : "[data-testid=composer-input]");
       await quiet(1000);
       if (profile.mobile) {
+        const hrefs = await rosterBots();
+        if (hrefs.length < 2) throw new Error(`switch needs two Bots on this stack, it has ${hrefs.length} (node scripts/qa/bots-scale.ts --count 3 makes some)`);
         await scenario("switch", async () => {
           const times = [];
           for (let index = 0; index < 10; index += 1) {
             const started = Date.now();
-            const href = STABLE_BOTS[index % STABLE_BOTS.length];
+            const href = hrefs[index % hrefs.length];
             await click(`a[href="${href}"]`);
             await page.waitFor(new Function(`return location.pathname === ${JSON.stringify(href)} && !!document.querySelector("[data-testid=composer-input]")`));
             times.push(Date.now() - started);
@@ -950,7 +949,8 @@ for (const name of wanted) {
           return { switchMs: times };
         });
       } else {
-        const hrefs = STABLE_BOTS;
+        const hrefs = await rosterBots("[data-testid=sidebar]");
+        if (hrefs.length < 2) throw new Error(`switch needs two Bots on this stack, it has ${hrefs.length} (node scripts/qa/bots-scale.ts --count 3 makes some)`);
         await scenario("switch", async () => {
           const times = [];
           for (let index = 0; index < 10; index += 1) {
