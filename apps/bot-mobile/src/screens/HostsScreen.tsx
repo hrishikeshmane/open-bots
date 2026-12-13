@@ -90,6 +90,6 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   name: { fontSize: 16, fontWeight: "600" },
   sub: { fontSize: 13, marginTop: 2 },
-  add: { height: 48, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center", marginTop: 8 },
+  add: { minHeight: 48, paddingVertical: 8, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center", marginTop: 8 },
   addText: { fontSize: 16, fontWeight: "600" },
 });

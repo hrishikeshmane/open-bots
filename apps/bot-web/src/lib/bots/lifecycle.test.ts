@@ -223,6 +223,28 @@ describe("placeBot and saveBot", () => {
     expect("voice" in written.at(-1)!).toBe(false);
   });
 
+  it("saveBot passes a template update's routine prompts to T3 and stores its state change over the save's", async () => {
+    const written: Array<Record<string, unknown>> = [];
+    const base = fakeControl().control;
+    const control = { ...base, putBotState: async (_slug: string, state: unknown) => (written.push(state as Record<string, unknown>), ok({})) } as unknown as ControlClient;
+    const { deps } = fakeDeps();
+    const updates: Array<unknown> = [];
+    const recording = { ...deps, updateBot: async (input: Parameters<LifecycleDeps["updateBot"]>[0]) => (updates.push(input.routinePrompts), deps.updateBot(input)) };
+    const result = await makeLifecycle(recording).saveBot({
+      environmentId: env,
+      control,
+      record: record(),
+      plan: edit(),
+      routinePrompts: { "task-1": "Brief me, newer." },
+      withState: (state) => ({ ...state, install: { ...state.install, templateRevision: 4 } }),
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(updates).toEqual([{ "task-1": "Brief me, newer." }]);
+    expect((written.at(-1)!["install"] as { templateRevision?: number }).templateRevision).toBe(4);
+    // The save's own change is still there (the new AGENTS.md digest).
+    expect((written.at(-1)!["generated"] as Record<string, string>)["AGENTS.md"]).toBe(integrityOf(edit().files["AGENTS.md"]!));
+  });
+
   it("saveBot restarts when it rewrites a hand-edited file, even back to the recorded text", async () => {
     const { control } = fakeControl();
     const { deps, log } = fakeDeps();

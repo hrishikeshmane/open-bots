@@ -10,7 +10,8 @@
  * device. The launcher's own sessions (`openbots-*`: the notifier, the limits worker, scripts,
  * setup) are its plumbing: they are left out, and nothing here can revoke them. A phone paired
  * through remote access (`openbots-device:<id>`) carries its launcher device id, so the app can
- * sign it out through the launcher (which also stops its pushes) instead.
+ * sign it out through the launcher (which also stops its pushes) instead. A browser paired with a
+ * link (`bot-web:<id>`) carries its launcher token's id, so its Sign out ends that token too.
  *
  * Needs the `access:read` scope (the computer's own pairing has it; a phone's narrowed one doesn't:
  * its view is "unavailable").
@@ -41,6 +42,8 @@ export interface AccessClientView {
   readonly expiresAt: string;
   /** A phone paired through remote access: its launcher device id (sign it out there). */
   readonly launcherDeviceId: string | null;
+  /** A browser paired with a link: its launcher token's id (its Sign out ends that token too). */
+  readonly launcherBrowserId: string | null;
 }
 
 export interface AccessView {
@@ -53,6 +56,8 @@ export interface AccessView {
 
 const LAUNCHER_LABEL = /^openbots-(?!device:)/;
 const DEVICE_LABEL = /^openbots-device:(dev_[0-9a-f]{16})$/;
+/** A browser paired with a link (`bot-web:<id>`): its own launcher token's id (control/browsers.mjs). */
+const BROWSER_LABEL = /^bot-web:(brw_[0-9a-f]{16})$/;
 /** Labels that only say which tool minted the pairing. */
 const TOOL_LABELS: ReadonlySet<string> = new Set(["bot-web"]);
 
@@ -71,10 +76,11 @@ export function toAccessClient(session: AuthClientSession): AccessClientView | n
   // The launcher's plumbing and T3's agent clients (`deviceType: "bot"`) aren't devices a person signed in.
   if (LAUNCHER_LABEL.test(label) || session.client.deviceType === "bot") return null;
   const device = DEVICE_LABEL.exec(label);
+  const browserToken = BROWSER_LABEL.exec(label);
   const kind = (KINDS.has(session.client.deviceType) ? session.client.deviceType : "unknown") as AccessDeviceKind;
   const { browser, os } = session.client;
   const described = browser && os ? `${browser} on ${os}` : (browser ?? os ?? null);
-  const named = label !== "" && !TOOL_LABELS.has(label) && device === null ? label : null;
+  const named = label !== "" && !TOOL_LABELS.has(label) && device === null && browserToken === null ? label : null;
   return {
     sessionId: session.sessionId,
     name: named ?? described ?? (device !== null ? "Phone" : kind === "unknown" ? "Unknown device" : `A ${kind}`),
@@ -85,6 +91,7 @@ export function toAccessClient(session: AuthClientSession): AccessClientView | n
     signedInAt: iso(session.issuedAt) ?? "",
     expiresAt: iso(session.expiresAt) ?? "",
     launcherDeviceId: device?.[1] ?? null,
+    launcherBrowserId: browserToken?.[1] ?? null,
   };
 }
 
