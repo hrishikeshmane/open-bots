@@ -8,9 +8,9 @@ import {
   normalizeChannelMessages,
   normalizeChannelsList,
   normalizeComputerInfo,
+  normalizeControlHealth,
   type ChannelSurface,
   type ConnectionState,
-  type ControlHealth,
   type BrowserRequest,
   type DeviceView,
   type RemoteSetup,
@@ -27,7 +27,7 @@ const segment = encodeURIComponent;
 /** Answers the launcher shapes itself (bot-kit's client casts them the same way). */
 const asIs = <A>(raw: unknown) => raw as A;
 
-export const healthTopic = topicFamily<true, ControlHealth>({ path: () => "/v1/health", normalize: asIs });
+export const healthTopic = topicFamily({ path: (_: true) => "/v1/health", normalize: normalizeControlHealth });
 export const botsProviderTopic = topicFamily({ path: (_: true) => "/v1/bots-provider", normalize: normalizeBotsProviderInfo });
 export const routineClockTopic = topicFamily<true, RoutineClockInfo>({ path: () => "/v1/routines/clock", normalize: asIs });
 export const notificationsTopic = topicFamily<true, NotificationsInfo>({ path: () => "/v1/notifications", normalize: asIs });
