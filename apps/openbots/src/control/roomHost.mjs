@@ -23,7 +23,7 @@ import * as path from "node:path";
 
 import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
-import { modelBlocked } from "../limits/models.mjs";
+import { modelBlocked, modelChoiceOf } from "../limits/models.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { readBotsModels, seatsNotIsolated } from "./botsSettings.mjs";
 import { BOTS_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_INSTANCE_ID } from "./botState.mjs";
@@ -232,7 +232,7 @@ export function createRoomHost({
       // agent is ACP: a dev launcher lets it in.
       const allowed = model.instanceId === BOTS_INSTANCE_ID || (fakeAgentAllowed && model.instanceId === FAKE_INSTANCE_ID);
       if (!allowed) throw conflict(`${bot.name} doesn't run on Claude. Group chats take Claude Bots for now.`);
-      out.push({ ...bot, model: { instanceId: model.instanceId, model: model.model } });
+      out.push({ ...bot, model: modelChoiceOf(model) });
     }
     return out;
   }
@@ -748,7 +748,7 @@ export function createRoomHost({
           await finish(slug, turn.id, { kind: "failed", reason: `OpenBots couldn't tell which model ${name} uses here, so it was skipped.` });
           return;
         }
-        const fresh = await connect((t3) => t3.launchThread({ projectId: member.memberProjectId, title: `Room · ${spec.name} · ${name}`.slice(0, 120), model: { instanceId: model.instanceId, model: model.model } }));
+        const fresh = await connect((t3) => t3.launchThread({ projectId: member.memberProjectId, title: `Room · ${spec.name} · ${name}`.slice(0, 120), model: modelChoiceOf(model) }));
         const previous = into;
         await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, memberThreadId: fresh, earlierThreads: [...candidate.earlierThreads, previous].slice(-200) } : candidate)) } }));
         await connect((t3) => t3.deleteThread(previous)).catch((error) => log(`rooms: ${slug}: ${turn.slug}'s previous chat stays (${error?.message ?? error})`));
