@@ -69,7 +69,7 @@ export function DetailsPanelLead() {
   const { selection } = useShell();
   const slug = selection.kind === "bot" ? selection.slug : "";
   const place = usePanelPlace(slug);
-  if (selection.kind !== "bot" || place.page === null) return <span />;
+  if (selection.kind !== "bot" || place.page === null) return <span aria-hidden="true" className="flex-1" />;
   const back = () => leavePanel(() => setPanelPlace({ ...place, page: null }));
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
