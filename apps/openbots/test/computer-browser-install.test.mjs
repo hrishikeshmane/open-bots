@@ -13,6 +13,7 @@ import { findHeadlessShell, PLAYWRIGHT_VERSION } from "../src/computer/box.mjs";
 import { BROWSER_FAILURES, BROWSER_PIN, BROWSER_PIN_DRIVER, BrowserInstallError, browserInstallRoot, browserPlatform, browserRelease, createBrowserInstaller, installBrowser, installBrowserForCli, installedBrowser, readZipDirectory } from "../src/computer/browserInstall.mjs";
 import { REPO_ROOT } from "../src/paths.mjs";
 import { setupBrowser } from "../src/setup.mjs";
+import { createdMode } from "./hostUmask.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 /**
@@ -163,8 +164,10 @@ describe("installBrowser", () => {
       const dir = path.join(box.paths.t3Home, "tools", "chrome-headless-shell", "linux64", "1.0.0.0");
       assert.equal(result.path, path.join(dir, "chrome-headless-shell"));
       assert.equal(fs.readFileSync(path.join(dir, "locales", "en-US.pak"), "utf8"), "x".repeat(5000));
-      assert.equal(fs.statSync(result.path).mode & 0o777, 0o755);
-      assert.equal(fs.statSync(path.join(dir, "libEGL.so")).mode & 0o777, 0o755, "no group write");
+      // Created with 0755 (less the host's umask: 077 on some hosts).
+      assert.equal(fs.statSync(result.path).mode & 0o777, createdMode(0o755));
+      assert.equal(fs.statSync(path.join(dir, "libEGL.so")).mode & 0o777, createdMode(0o755), "no group write");
+      assert.equal(fs.statSync(path.join(dir, "libEGL.so")).mode & 0o022, 0, "no group write, whatever the umask");
       assert.equal(phases[0], "downloading");
       assert.equal(phases.at(-1), "unpacking");
       assert.deepEqual(fs.readdirSync(path.dirname(dir)), ["1.0.0.0"], "no temp folder left");

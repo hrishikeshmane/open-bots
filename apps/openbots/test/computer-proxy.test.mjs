@@ -86,9 +86,12 @@ describe("the test allow", () => {
 describe("the proxy on its socket", () => {
   const dir = scratchDir("obpx-");
   let fixture;
+  // The fixture's port is the system's pick: a fixed one can be another program's.
+  let fixturePort;
   before(async () => {
     fixture = http.createServer((_req, res) => res.writeHead(200, { "content-type": "text/plain" }).end("fixture page"));
-    await new Promise((resolve) => fixture.listen(4533, "127.0.0.1", resolve));
+    await new Promise((resolve) => fixture.listen(0, "127.0.0.1", resolve));
+    fixturePort = fixture.address().port;
   });
   after(() => fixture.close());
 
@@ -130,23 +133,23 @@ describe("the proxy on its socket", () => {
 
   it("refuses loopback and metadata (403) over GET and CONNECT, and logs each", async () => {
     await withProxy({ interfaces: NO_INTERFACES }, async (sockPath, rows) => {
-      assert.equal((await get(sockPath, "http://127.0.0.1:4533/")).status, 403);
+      assert.equal((await get(sockPath, `http://127.0.0.1:${fixturePort}/`)).status, 403);
       assert.equal((await get(sockPath, "http://169.254.169.254/latest/meta-data/")).status, 403);
-      assert.equal((await get(sockPath, "http://[::ffff:127.0.0.1]:4533/")).status, 403);
-      assert.equal(await connect(sockPath, "127.0.0.1:4533"), 403);
-      assert.equal(await connect(sockPath, "localhost:4533"), 403);
-      assert.equal(await connect(sockPath, "[::1]:4533"), 403);
+      assert.equal((await get(sockPath, `http://[::ffff:127.0.0.1]:${fixturePort}/`)).status, 403);
+      assert.equal(await connect(sockPath, `127.0.0.1:${fixturePort}`), 403);
+      assert.equal(await connect(sockPath, `localhost:${fixturePort}`), 403);
+      assert.equal(await connect(sockPath, `[::1]:${fixturePort}`), 403);
       assert.equal((await get(sockPath, "http://fixture.test/")).status, 403, "the test allow is off without its switch");
       assert.ok(rows.length >= 7 && rows.every((row) => row.decision === "refused"));
     });
   });
 
   it("takes the test allow in a dev launcher with the switch: the fixture answers, the bytes are logged", async () => {
-    await withProxy({ dev: true, env: { [TEST_ALLOW_ENV]: "1" }, testAllow: [{ host: "fixture.test", port: 80, to: "127.0.0.1:4533" }, { host: "fixture.test", port: 443, to: "127.0.0.1:4533" }] }, async (sockPath, rows, proxy) => {
+    await withProxy({ dev: true, env: { [TEST_ALLOW_ENV]: "1" }, testAllow: [{ host: "fixture.test", port: 80, to: `127.0.0.1:${fixturePort}` }, { host: "fixture.test", port: 443, to: `127.0.0.1:${fixturePort}` }] }, async (sockPath, rows, proxy) => {
       assert.equal(proxy.testAllowActive, true);
       assert.deepEqual(await get(sockPath, "http://fixture.test/"), { status: 200, body: "fixture page" });
       assert.equal(await connect(sockPath, "fixture.test:443"), 200);
-      assert.equal((await get(sockPath, "http://127.0.0.1:4533/")).status, 403, "control: loopback itself stays refused");
+      assert.equal((await get(sockPath, `http://127.0.0.1:${fixturePort}/`)).status, 403, "control: loopback itself stays refused");
       await new Promise((resolve) => setTimeout(resolve, 50));
       const allowed = rows.filter((row) => row.decision === "allowed");
       assert.ok(allowed.some((row) => row.host === "fixture.test" && row.down > 0));
@@ -157,7 +160,7 @@ describe("the proxy on its socket", () => {
   });
 
   it("refuses the test allow in a launcher that isn't a dev one", async () => {
-    await withProxy({ dev: false, env: { [TEST_ALLOW_ENV]: "1" }, testAllow: [{ host: "fixture.test", port: 80, to: "127.0.0.1:4533" }] }, async (sockPath, _rows, proxy) => {
+    await withProxy({ dev: false, env: { [TEST_ALLOW_ENV]: "1" }, testAllow: [{ host: "fixture.test", port: 80, to: `127.0.0.1:${fixturePort}` }] }, async (sockPath, _rows, proxy) => {
       assert.equal(proxy.testAllowActive, false);
       assert.equal((await get(sockPath, "http://fixture.test/")).status, 403);
     });

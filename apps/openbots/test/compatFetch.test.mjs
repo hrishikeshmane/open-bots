@@ -9,6 +9,7 @@ import { after, describe, it } from "node:test";
 
 import { cacheDir, fetchGlibcRuntime, fetchHttps, fetchPatchelf, fetchPinned, GLIBC_RUNTIMES, glibcInCache, PATCHELF_WHEELS, patchelfInCache, parseAr, zipEntry } from "../src/compatFetch.mjs";
 import { compatStep } from "../src/runtime.mjs";
+import { createdMode } from "./hostUmask.mjs";
 
 const sha256 = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex");
 
@@ -156,7 +157,7 @@ describe("the old-glibc runtime and patchelf, fetched by the launcher (fresh-ins
     const url = "https://files.pythonhosted.org/x/patchelf.whl";
     const bin = await fetchPatchelf(path.join(root, "state", "tools", "patchelf-0.19.1.0"), { cache: path.join(root, "cache4"), fetchImpl: serve(new Map([[url, wheel]])), wheel: { url, sha256: sha256(wheel) } });
     assert.deepEqual(fs.readFileSync(bin), binary);
-    assert.equal(fs.statSync(bin).mode & 0o777, 0o755);
+    assert.equal(fs.statSync(bin).mode & 0o777, createdMode(0o755), "0755 less the host's umask");
   });
 
   it("knows when the download cache already holds every pinned file, so the step says it installs from it (QA v0.6)", () => {
