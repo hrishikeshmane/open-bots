@@ -56,6 +56,8 @@ export interface BotFlowSteps {
   readonly updateWorkspace: (input: UpdateBotInput) => Promise<CommandResult<unknown>>;
   /** Re-saves one scheduled task with another model, keeping everything else. */
   readonly setRoutineModel: (id: string, model: ModelRef) => Promise<CommandResult<unknown>>;
+  /** Re-saves one scheduled task with another prompt, keeping everything else. */
+  readonly setRoutinePrompt: (id: string, prompt: string) => Promise<CommandResult<unknown>>;
 }
 
 /**
@@ -115,11 +117,26 @@ export async function removeBotFlow(steps: BotFlowSteps, projectId: string): Pro
 export async function updateBotFlow(steps: BotFlowSteps, input: UpdateBotInput): Promise<CommandResult<{ readonly routinesUpdated: number }>> {
   const bad = disallowedBotFile(input.files);
   if (bad !== null) return refused(bad);
+  const prompts = Object.entries(input.routinePrompts ?? {});
+  // A new prompt only for this Bot's own routines (a template update names them by task id),
+  // checked before anything is written.
+  const own = prompts.length === 0 ? null : await steps.listRoutineIds(input.projectId);
+  if (own !== null && !own.ok) return own;
+  const foreign = prompts.find(([id]) => own !== null && !own.value.includes(id));
+  if (foreign !== undefined) {
+    const error = `The routine ${foreign[0].slice(0, 80)} isn't this Bot's.`;
+    return { ok: false, error, cause: error };
+  }
   const updated = await steps.updateWorkspace(input);
   if (!updated.ok) return updated;
-  if (input.model === undefined) return { ok: true, value: { routinesUpdated: 0 } };
-  const ids = await steps.listRoutineIds(input.projectId);
+  if (input.model === undefined && prompts.length === 0) return { ok: true, value: { routinesUpdated: 0 } };
+  const ids = own ?? (await steps.listRoutineIds(input.projectId));
   if (!ids.ok) return ids;
+  for (const [id, prompt] of prompts) {
+    const saved = await steps.setRoutinePrompt(id, prompt);
+    if (!saved.ok) return saved;
+  }
+  if (input.model === undefined) return { ok: true, value: { routinesUpdated: prompts.length } };
   for (const id of ids.value) {
     const saved = await steps.setRoutineModel(id, input.model);
     if (!saved.ok) return saved;

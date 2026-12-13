@@ -88,10 +88,10 @@ const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "calm-shot
 fs.chmodSync(scratch, 0o700);
 const state = path.join(scratch, "dev");
 fs.mkdirSync(state, { mode: 0o700 });
-// The server's name is "my-laptop": it reads `hostnamectl --pretty`, so no host name shows.
+// The server's name is "openbots-demo": it reads `hostnamectl --pretty`, so no host name shows.
 const bin = path.join(scratch, "bin");
 fs.mkdirSync(bin);
-fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho my-laptop\n", { mode: 0o755 });
+fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho openbots-demo\n", { mode: 0o755 });
 // The dev stack's recorded sandbox tools (read only), so the sandbox is green as on a set-up machine.
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(state, "tools"), { recursive: true });
@@ -215,6 +215,85 @@ function countAtoms(rootSelector, full) {
   return { total: items.length, items };
 }
 
+/**
+ * What a person feels and a screenshot hides (design-2): controls smaller than a finger on a phone
+ * (44 px, Apple's minimum; 24 px, WCAG 2.2 AA, on a desktop), and text under WCAG AA contrast against
+ * the first opaque background behind it (4.5:1, or 3:1 for 24 px / 18.66 px bold text). Only what is in
+ * the viewport; a control inside a sentence (a link in a paragraph) is exempt, as WCAG exempts it.
+ */
+function auditPage(minTarget) {
+  const parse = (color) => {
+    const match = /rgba?\(([^)]+)\)/.exec(color);
+    if (!match) return null;
+    const parts = match[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+  };
+  const lum = ({ r, g, b }) => {
+    const f = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
+  const background = (element) => {
+    const layers = [];
+    for (let node = element; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== "none") return null;
+      const color = parse(style.backgroundColor);
+      if (color && color.a > 0) {
+        layers.push(color);
+        if (color.a >= 1) break;
+      }
+    }
+    let result = { r: 255, g: 255, b: 255, a: 1 };
+    if (layers.length && layers[layers.length - 1].a >= 1) result = layers.pop();
+    for (let index = layers.length - 1; index >= 0; index -= 1) result = over(layers[index], result);
+    return result;
+  };
+  const inView = (box) => box.width > 1 && box.height > 1 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+  const label = (element) => (element.getAttribute("aria-label") || element.textContent || element.getAttribute("data-testid") || element.tagName).replace(/\s+/g, " ").trim().slice(0, 40);
+  const small = [];
+  const CONTROL = "a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=switch],[role=checkbox],[role=tab],[role=menuitem],[role=radio],[role=option]";
+  for (const element of document.querySelectorAll(CONTROL)) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const box = element.getBoundingClientRect();
+    if (!inView(box)) continue;
+    if (element.matches("a") && element.closest("p,li,td")) continue;
+    if (element.closest("[data-sonner-toaster]")) continue;
+    if (box.width < minTarget - 0.5 || box.height < minTarget - 0.5) small.push({ control: label(element), w: Math.round(box.width), h: Math.round(box.height) });
+  }
+  const low = [];
+  const seen = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.nodeValue.trim();
+    if (!text) continue;
+    const element = node.parentElement;
+    if (!element || seen.has(element)) continue;
+    seen.add(element);
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    if (element.closest("[aria-hidden=true],.sr-only,[disabled],[aria-disabled=true],[data-disabled]")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if (!inView(range.getBoundingClientRect())) continue;
+    const style = getComputedStyle(element);
+    let opacity = 1;
+    for (let up = element; up; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity);
+    const fg = parse(style.color);
+    const bg = background(element);
+    if (!fg || !bg) continue;
+    const ink = over({ ...fg, a: fg.a * opacity }, bg);
+    const [hi, lo] = [lum(ink), lum(bg)].sort((a, b) => b - a);
+    const ratio = (hi + 0.05) / (lo + 0.05);
+    const size = parseFloat(style.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+    if (ratio < (large ? 3 : 4.5)) low.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100, size });
+  }
+  return { smallTargets: small, lowContrast: low };
+}
+
 // ---- the run -----------------------------------------------------------------------------------
 
 type Page = {
@@ -246,15 +325,24 @@ try {
   const INBOX = "inbox-triage";
   const RESEARCH = "research-analyst";
   const EXPENSE = "expense-manager";
+  // Two more: an empty chat (Travel Planner) and one that works while it is shot (Project Tracker).
+  const TRAVEL = "travel-planner";
+  const TRACKER = "project-tracker";
   const PLACEMENT: Record<string, { section: string; tag: string; pinned: boolean }> = {
     [CHIEF]: { section: "Work", tag: "Priority", pinned: true },
     [INBOX]: { section: "", tag: "", pinned: false },
     [RESEARCH]: { section: "", tag: "", pinned: false },
     [EXPENSE]: { section: "", tag: "", pinned: false },
+    [TRAVEL]: { section: "", tag: "", pinned: false },
+    [TRACKER]: { section: "", tag: "", pinned: false },
   };
+  await seed("the owner's name (Alex)", async () => {
+    const named = await control.owner.set("Alex");
+    if (!named.ok) throw new Error(named.error);
+  });
   const homes: Record<string, string> = {};
   const routineIds: Record<string, Array<string>> = {};
-  for (const id of [CHIEF, INBOX, RESEARCH, EXPENSE]) {
+  for (const id of [CHIEF, INBOX, RESEARCH, EXPENSE, TRAVEL, TRACKER]) {
     await seed(`Bot ${id} from its template`, async () => {
       const template = findTemplate(id);
       if (!template) throw new Error(`no template ${id}`);
@@ -302,6 +390,12 @@ try {
     await ownerSend(INBOX, "Anything urgent in my inbox this morning?");
     await ownerSend(INBOX, "Sort the newsletters into Later and keep receipts by month.");
     await ownerSend(INBOX, "/script markdown");
+  });
+  await seed("Project Tracker: a long reply, then a failed one", async () => {
+    await ownerSend(TRACKER, "Give me the weekly brief.");
+    await ownerSend(TRACKER, "/script long-reply");
+    await ownerSend(TRACKER, "What changed since Monday?");
+    await ownerSend(TRACKER, "/script fail");
   });
   await seed("memory for Chief of Staff and Inbox Triage", async () => {
     const memory: Record<string, Record<string, string>> = {
@@ -439,7 +533,21 @@ try {
     readonly ready: (width: number) => ReadonlyArray<string>;
     /** Puts the screen in its state after it loaded (open a panel, type); notes what it couldn't do. */
     readonly prepare?: (page: Page, width: number, notes: Array<string>) => Promise<boolean>;
+    /** Puts things back after the shots (stop a reply it started). */
+    readonly after?: () => Promise<void>;
   };
+  /** One key press as a person makes it (`modifiers`: 2 Ctrl, 4 Meta, 8 Shift). */
+  const press = async (page: Page, key: string, code: string, modifiers = 0, keyCode = 0) => {
+    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code, modifiers, windowsVirtualKeyCode: keyCode, ...(type === "keyDown" && modifiers === 0 && key.length === 1 ? { text: key } : {}) });
+    await sleep(700);
+  };
+  const opened = async (page: Page, notes: Array<string>, selectors: ReadonlyArray<string>, what: string) => {
+    const found = await firstOf(page, selectors, 8_000);
+    if (!found) notes.push(`${what} never showed`);
+    await sleep(500);
+    return found !== null;
+  };
+  const SETTINGS_PAGES = ["general", "notifications", "voice", "usage", "permissions", "channels", "computer", "updates", "advanced"];
   const CHAT_READY = ["[data-testid=composer-input]", "[data-testid=composer]", "[data-testid=main-pane]"];
   const SURFACES: ReadonlyArray<Surface> = [
     { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=home-empty]", "[data-testid=home]", "[data-testid=main-pane]"]) },
@@ -469,8 +577,9 @@ try {
       ready: () => CHAT_READY,
       prepare: async (page, width, notes) => {
         const target = width < 768 ? ["[data-testid=details-drawer]"] : ["[data-testid=details-pane]"];
-        // The desktop header's toggle, else the phone's and tablet's header pill (ChatHeader `chat-pill-toggle`).
-        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]"]);
+        // The desktop header's toggle, else the phone's and tablet's header pill (ChatHeader `chat-pill-toggle`),
+        // else the pill's own button, link or name.
+        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]", "[data-testid=chat-header-pill] button", "[data-testid=chat-header-pill] a", "[data-testid=chat-header-name]"]);
         if (!clicked) {
           notes.push("no Bot panel toggle (Toggle details, the header pill)");
           return false;
@@ -489,6 +598,116 @@ try {
     { name: "channels", path: "/settings#channels", ready: () => ["[data-section=channels]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
     { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
+    // ---- the rest of the app (design-2's sweep) ----
+    {
+      name: "sidebar-rail",
+      path: homes[INBOX] ? `/bots/${INBOX}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, width, notes) => {
+        if (width < 768) {
+          notes.push("no rail on a phone");
+          return true;
+        }
+        await press(page, "b", "KeyB", 2, 66);
+        await sleep(600);
+        return true;
+      },
+      after: async () => undefined,
+    },
+    { name: "chat-empty", path: homes[TRAVEL] ? `/bots/${TRAVEL}` : null, ready: () => CHAT_READY },
+    { name: "chat-long-failed", path: homes[TRACKER] ? `/bots/${TRACKER}` : null, ready: () => ["[data-testid=error-card]", ...CHAT_READY] },
+    {
+      name: "chat-mid-reply",
+      path: homes[TRAVEL] ? `/bots/${TRAVEL}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (_page, _width, notes) => {
+        try {
+          await idle(TRAVEL, 40_000);
+          await withT3Script(t3(), (client) => client.send(homes[TRAVEL]!, "/script slow"));
+          await sleep(3500);
+          return true;
+        } catch (error) {
+          notes.push(`send: ${errorText(error)}`);
+          return false;
+        }
+      },
+      after: async () => {
+        await withT3Script(t3(), (client) => client.interrupt(homes[TRAVEL]!)).catch(() => undefined);
+        await idle(TRAVEL, 40_000).catch(() => undefined);
+      },
+    },
+    { name: "tasks", path: "/tasks", ready: () => ["[data-testid=tasks-page]", "[data-testid=main-pane]"] },
+    { name: "memory", path: homes[CHIEF] ? `/bots/${CHIEF}/memory` : null, ready: () => ["[data-testid=memory-page]", "[data-testid=main-pane]"] },
+    { name: "files", path: homes[CHIEF] ? `/bots/${CHIEF}/files` : null, ready: () => ["[data-testid=files-page]", "[data-testid=main-pane]"] },
+    { name: "hidden-bots", path: "/bots/hidden", ready: () => ["[data-testid=main-pane]"] },
+    { name: "new-room", path: "/rooms/new", ready: () => ["[data-testid=main-pane]"] },
+    { name: "bring-in", path: "/bring-in", ready: () => ["[data-testid=main-pane]"] },
+    ...SETTINGS_PAGES.map((id): Surface => ({ name: `settings-${id}`, path: `/settings#${id}`, ready: () => [`[data-testid=settings][data-section=${id}]`, "[data-testid=settings]", "[data-testid=main-pane]"] })),
+    {
+      name: "palette",
+      path: homes[INBOX] ? `/bots/${INBOX}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        await page.evaluate("(document.activeElement instanceof HTMLElement && document.activeElement.blur(), 'noop')");
+        await press(page, "k", "KeyK", 2, 75);
+        return opened(page, notes, ["[data-testid=command-palette]", "[data-testid=palette]"], "the palette");
+      },
+    },
+    {
+      name: "palette-typed",
+      path: homes[INBOX] ? `/bots/${INBOX}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        await page.evaluate("(document.activeElement instanceof HTMLElement && document.activeElement.blur(), 'noop')");
+        // Open (a ⌘K that finds it open already would close it).
+        if (!(await page.evaluate("!!document.querySelector('[data-testid=command-palette] input')"))) await press(page, "k", "KeyK", 2, 75);
+        if (!(await opened(page, notes, ["[data-testid=command-palette] input"], "the palette"))) return false;
+        await page.evaluate("(document.querySelector('[data-testid=command-palette] input')?.focus(), 'noop')");
+        await page.send("Input.insertText", { text: "zzqx" });
+        await sleep(600);
+        return true;
+      },
+    },
+    {
+      name: "shortcut-sheet",
+      path: homes[INBOX] ? `/bots/${INBOX}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, width, notes) => {
+        if (width < 768) {
+          notes.push("no keyboard sheet on a phone");
+          return true;
+        }
+        await page.evaluate("(document.activeElement instanceof HTMLElement && document.activeElement.blur(), 'noop')");
+        await press(page, "?", "Slash", 8, 191);
+        return opened(page, notes, ["[role=dialog]"], "the shortcut sheet");
+      },
+    },
+    {
+      name: "account-menu",
+      path: homes[INBOX] ? `/bots/${INBOX}` : "/",
+      ready: () => ["[data-testid=account-button]", "[data-testid=account-sheet-button]", ...CHAT_READY],
+      prepare: async (page, _width, notes) => {
+        const clicked = await clickFirst(page, ["[data-testid=account-button]", "[data-testid=account-sheet-button]"]);
+        if (!clicked) {
+          notes.push("no account button");
+          return false;
+        }
+        return opened(page, notes, ["[data-testid=account-popover]", "[data-testid=account-sheet]"], "the account menu");
+      },
+    },
+    {
+      name: "bot-more-menu",
+      path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        const clicked = await clickFirst(page, ['[aria-label="More for the home chat"]', '[aria-label="More actions"]', '[aria-label="More"]']);
+        if (!clicked) {
+          notes.push("no More button");
+          return false;
+        }
+        return opened(page, notes, ["[role=menu]"], "the menu");
+      },
+    },
   ];
 
   for (const [page, width, size, phone] of pages) {
@@ -533,13 +752,19 @@ try {
             const counted = (await page.evaluate(`(${countAtoms.toString()})()`)) as { total: number; items: Array<{ kind: string; text: string }> };
             const byKind: Record<string, number> = {};
             for (const item of counted.items) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
-            counts[`${surface.name}-${size}-${name}`] = { total: counted.total, byKind, items: counted.items };
+            // The design audit (targets and contrast), for every size; a sideways phone is still a touch screen.
+            const audit = await page.evaluate(`(${auditPage.toString()})(${phone !== null ? 44 : 24})`);
+            counts[`${surface.name}-${size}-${name}`] = { total: counted.total, byKind, audit, items: counted.items };
           } catch (error) {
             notes.push(`count failed: ${errorText(error)}`);
           }
           record(name, status, { url: surface.path, waitedFor: found ?? undefined });
           say(`shot ${status === "ok" ? "ok  " : "WARN"} ${surface.name}-${size}-${name}${notes.length ? ` (${notes.join("; ")})` : ""}`);
         }
+        await surface.after?.();
+        // Close whatever the shot opened (a menu, the palette, the rail) before the next one.
+        await press(page, "Escape", "Escape", 0, 27);
+        if (surface.name === "sidebar-rail" && width >= 768) await press(page, "b", "KeyB", 2, 66);
       } catch (error) {
         notes.push(errorText(error));
         for (const name of THEMES) {

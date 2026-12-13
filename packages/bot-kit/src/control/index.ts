@@ -58,7 +58,8 @@ export const CONTROL_API_VERSION = 1 as const;
 
 export interface ControlHealth {
   readonly ok: true;
-  readonly api: typeof CONTROL_API_VERSION;
+  /** The launcher's control API version (CONTROL_API_VERSION today); 0 when its answer has none. */
+  readonly api: number;
   readonly launcher: string;
   readonly t3Version: string | null;
   readonly dev: boolean;
@@ -374,6 +375,27 @@ const records = (value: unknown): ReadonlyArray<Record<string, unknown>> =>
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const text = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
+
+/**
+ * `GET /v1/health` decoded: every client reads it first and on every reconnect, so a launcher one
+ * version off (a phone, a second computer, a window left open across an update) or anything else
+ * answering on the port gives fields of the right types, never a shape the UI trips over. A field
+ * of the wrong type reads as absent; `stopping` is kept only whole.
+ */
+export function normalizeControlHealth(raw: unknown): ControlHealth {
+  const health = record(raw);
+  const stopping = record(health.stopping);
+  const startedAt = typeof health.t3StartedAt === "string" && !Number.isNaN(Date.parse(health.t3StartedAt)) ? health.t3StartedAt : null;
+  return {
+    ok: true,
+    api: typeof health.api === "number" && Number.isInteger(health.api) ? health.api : 0,
+    launcher: text(health.launcher),
+    t3Version: typeof health.t3Version === "string" ? health.t3Version : null,
+    dev: health.dev === true,
+    t3StartedAt: startedAt,
+    stopping: (stopping.for === "restart" || stopping.for === "stop") && typeof stopping.at === "string" ? { for: stopping.for, at: stopping.at } : null,
+  };
+}
 
 /** `GET`/`PUT /v1/owner`: the owner's name, null when none is set (or the answer has no string). */
 function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }> {
@@ -1331,7 +1353,7 @@ export function makeControlClient(options: ControlClientOptions) {
   };
 
   return {
-    health: () => call<ControlHealth>("GET", "/v1/health"),
+    health: () => mapped(call<unknown>("GET", "/v1/health"), normalizeControlHealth),
     /** Any GET path's raw answer (a watched topic read without the stream: bot-web `launcherEvents`). */
     read: (path: string) => call<unknown>("GET", path),
     /** `GET /v1/stream?topic=…`: the launcher's event stream (docs/design/launcher-events.md), its body to read. */

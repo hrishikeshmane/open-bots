@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { BOT_FOLDER_FILES, createBotFlow, removeBotFlow, updateBotFlow, type BotFlowSteps } from "./botsFlow.ts";
-import { toUpsertInput, withModel } from "./routineMapping.ts";
+import { toUpsertInput, withModel, withPrompt } from "./routineMapping.ts";
 import type { CommandResult, CreateBotWorkspaceInput, EnvironmentId, ProjectId, RoutineInput, ThreadId } from "./types.ts";
 
 const ok = <A>(value: A): CommandResult<A> => ({ ok: true, value });
@@ -43,6 +43,10 @@ function fakeSteps(options: { readonly failOn?: string; readonly tasks?: Record<
     setRoutineModel: async (id, model) => {
       log.push(`routine-model ${id} ${model.model}`);
       return options.failOn === `model ${id}` ? no("routine gone") : ok(undefined);
+    },
+    setRoutinePrompt: async (id, prompt) => {
+      log.push(`routine-prompt ${id} ${prompt}`);
+      return options.failOn === `prompt ${id}` ? no("routine gone") : ok(undefined);
     },
   };
   return { steps, log, upserts };
@@ -151,6 +155,20 @@ describe("updateBotFlow", () => {
     expect(failing.log).toEqual(["update p1 model=y"]);
   });
 
+  it("writes new routine prompts (a template update) for this Bot's routines only, after the files", async () => {
+    const { steps, log } = fakeSteps({ tasks: { "task-a": "p1", "task-b": "other" } });
+    expect(await updateBotFlow(steps, { ...edit, routinePrompts: { "task-a": "Brief me, newer." } })).toEqual({ ok: true, value: { routinesUpdated: 1 } });
+    expect(log).toEqual(["list p1", "update p1", "routine-prompt task-a Brief me, newer."]);
+    // Another Bot's routine: refused before anything is written.
+    const other = fakeSteps({ tasks: { "task-a": "p1", "task-b": "other" } });
+    expect(await updateBotFlow(other.steps, { ...edit, routinePrompts: { "task-b": "Mine now." } })).toMatchObject({ ok: false, error: "The routine task-b isn't this Bot's." });
+    expect(other.log).toEqual(["list p1"]);
+    // With a model change too: prompts first, then every routine's model.
+    const both = fakeSteps({ tasks: { "task-a": "p1", "task-c": "p1" } });
+    await updateBotFlow(both.steps, { ...edit, model: { instanceId: "claude-bots", model: "m" }, routinePrompts: { "task-a": "New." } });
+    expect(both.log).toEqual(["list p1", "update p1 model=m", "routine-prompt task-a New.", "routine-model task-a m", "routine-model task-c m"]);
+  });
+
   it("maps a stored task to an upsert with the new model, keeping trigger, pause and thread", () => {
     const task = {
       id: "task-a",
@@ -180,5 +198,7 @@ describe("updateBotFlow", () => {
       runtimeMode: "approval-required",
       interactionMode: "default",
     });
+    // A new prompt keeps the stored model and everything else, still Supervised.
+    expect(withPrompt(task, "Brief me, newer.")).toEqual({ ...withModel(task, { instanceId: "claude-bots", model: "old" }), prompt: "Brief me, newer." });
   });
 });
