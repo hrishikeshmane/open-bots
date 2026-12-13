@@ -38,6 +38,9 @@ describe("a Bot's own routine save (schedule_task, B-DESIGN §3 B1)", () => {
     const step = stepFor(call({ title: "Inbox check", prompt: "x", schedule: { type: "interval", everyMs: 3_600_000 } }), { declined: "declined" })!;
     expect(step.label).toBe("Declined: save routine “Inbox check”");
     expect(step.status).toBe("neutral");
+    // The work summary reads it, so it never counts the save as done.
+    expect(step.declined).toBe("declined");
+    expect(stepFor(call({ title: "Inbox check", prompt: "x", schedule: { type: "interval", everyMs: 3_600_000 } }))!.declined).toBeUndefined();
   });
 
   it("leaves T3's own label on its other tools", () => {

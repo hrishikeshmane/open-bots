@@ -50,6 +50,8 @@ export interface StepRow {
   readonly files?: ReadonlyArray<string>;
   /** The first step of a big finished group the server sent alone (#26240): "N more steps" loads the rest. */
   readonly deferred?: { readonly more: number; readonly anchorId: string };
+  /** It never ran: the person declined it, or a Stop cancelled it while it asked (the work summary says so). */
+  readonly declined?: "declined" | "stopped";
 }
 
 export interface StepOptions {
@@ -207,7 +209,7 @@ export function stepFor(item: ChatItem, options: StepOptions = {}): StepRow | nu
   if (options.waiting && body.status === "running") return { key, itemId: item.id, icon: "approval", label: "Waiting for you", mono: null, detail: body.detail, markdown: body.markdown, status: "neutral", app: null, durationMs: null };
   // A no (or a Stop while it asked) is the user's choice, never a failure: never red.
   const status = options.declined ? "neutral" : body.status;
-  return { key, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}) };
+  return { key, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}), ...(options.declined ? { declined: options.declined } : {}) };
 }
 
 function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
