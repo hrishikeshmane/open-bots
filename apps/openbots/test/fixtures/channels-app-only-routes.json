@@ -72,7 +72,6 @@
  "GET /v1/routines/clock",
  "GET /v1/status/bots",
  "POST /v1/bots-provider/ensure",
- "POST /v1/bots/:bot/chats/:thread/claude-session",
  "POST /v1/bots/:bot/chats/capture",
  "POST /v1/bots/:bot/computer/downloads/:id/save",
  "POST /v1/bots/:bot/computer/input",

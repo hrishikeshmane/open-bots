@@ -4,7 +4,6 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import {
-  claudeSessionMayBeStale,
   computerToolOfItem,
   createBotFeedDeriver,
   draftEditMessageId,
@@ -59,7 +58,6 @@ import { chipsOnOwnClock } from "../../lib/routineChips";
 import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
 import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
-import { launcherControlClient } from "~/connection/control";
 import { claimLeftOpen, leftOpenKey } from "./leftOpen";
 import { launcherClaims, useAwayDeclined, useThreadRules } from "~/lib/savedRules";
 import { dropDraftEdit, handOverDraftEdit } from "~/lib/connectors";
@@ -419,12 +417,6 @@ export function useChat(
           toast({ type: "error", title: `This Bot can't run on Codex right now: ${planted}` });
           return false;
         }
-      }
-      // A Claude Bot's chat whose last Claude run failed (CP-05): one that failed before Claude saved
-      // its first prompt leaves T3 resuming a session Claude never made; the launcher makes T3 start
-      // a fresh one instead. Never blocks the send.
-      if (isBot && botSlug !== null && current?.model.instanceId === BOTS_PROVIDER_INSTANCE_ID && claudeSessionMayBeStale(current, BOTS_PROVIDER_INSTANCE_ID)) {
-        await launcherControlClient()?.repairClaudeSession(botSlug, threadId);
       }
       // Start fresh: this message begins a new conversation (T3's freshContext). Read once and
       // cleared now, so an arm made while it is on its way belongs to the next message. Never a
