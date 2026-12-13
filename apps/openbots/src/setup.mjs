@@ -53,6 +53,7 @@ import { findProviderCliIn } from "./providerInstall.mjs";
 import { wordOf } from "./statusWords.mjs";
 import { setUpExecutor } from "./executorCli.mjs";
 import { defaultServiceRefusal, detectKind, serviceWords } from "./service.mjs";
+import { wslAlwaysOnWords, wslFoundText, wslRefusal } from "./wsl.mjs";
 import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
 import { serverBotsAuth } from "./statusBlockers.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
@@ -185,11 +186,13 @@ export function refusalToRecord({ choice, service, installRecord = {}, at = new 
  * needs), `{ none: true }` (no service manager), `{ failed: message }`, or null (not asked for).
  * `secrets`: keys in this terminal the service doesn't keep. `user`: for the lingering command.
  */
-export function alwaysOnReport({ outcome, secrets = [], user = "$(id -un)", cli = "openbots" }) {
+export function alwaysOnReport({ outcome, secrets = [], user = "$(id -un)", cli = "openbots", wsl = null }) {
   const rows = [];
+  // Inside WSL the truth is WSL's: systemd off means no service; with one, it lives as long as WSL (wsl.mjs).
+  const inWsl = wslAlwaysOnWords(wsl);
   if (outcome === null) return { rows, running: "", on: false };
   if (outcome.none) {
-    rows.push({ mark: "-", text: "this computer has no service manager OpenBots can use, so it runs until the computer restarts" });
+    rows.push({ mark: "-", text: inWsl && !wsl.systemd ? inWsl.none.replace("`openbots start`", `\`${cli} start\``) : "this computer has no service manager OpenBots can use, so it runs until the computer restarts" });
     return { rows, running: "", on: false };
   }
   if (outcome.failed) {
@@ -199,7 +202,8 @@ export function alwaysOnReport({ outcome, secrets = [], user = "$(id -un)", cli 
   const lingerOff = outcome.kind === "systemd-user" && (outcome.linger ?? []).includes("linger-disabled");
   if (lingerOff) rows.push({ mark: "-", text: `to start at boot before you log in, run once: sudo loginctl enable-linger ${user}` });
   if (secrets.length > 0) rows.push({ mark: "-", text: `${secrets.join(" and ")} in this terminal ${secrets.length === 1 ? "isn't" : "aren't"} kept for after a restart: \`${cli} setup --service\` asks to keep ${secrets.length === 1 ? "it" : "them"}` });
-  const running = outcome.kind === "launchd" ? ", and it starts by itself when you log in" : lingerOff ? ", and it starts by itself when you log in after a restart" : ", and it starts by itself after a restart";
+  if (inWsl) rows.push({ mark: "-", text: inWsl.row });
+  const running = inWsl ? inWsl.running : outcome.kind === "launchd" ? ", and it starts by itself when you log in" : lingerOff ? ", and it starts by itself when you log in after a restart" : ", and it starts by itself after a restart";
   return { rows, running, on: true };
 }
 
@@ -291,6 +295,11 @@ export async function runSetup(ctx) {
   // The chat server brings its own runtime; the launcher itself is tested on Node 24.
   if (newerVersion(MIN_NODE, process.versions.node)) return stop(`OpenBots needs Node ${MIN_NODE} or newer, and this is Node ${process.versions.node}.`);
   ok("This computer", `${release.PRETTY_NAME ?? `${os.type()} ${os.release()}`} ${process.arch}, Node ${process.versions.node}`, false);
+  // Windows through WSL (wsl.mjs): WSL 1 or a state folder on a Windows drive stops here; WSL 2 is said once.
+  const wsl = ctx.wsl ?? null;
+  const wslProblem = wslRefusal(wsl, { stateDir: layout.root });
+  if (wslProblem !== null) return stop(`${wslProblem.message}.`, wslProblem.word);
+  if (wsl !== null) ok("Windows", wslFoundText(wsl), false);
 
   // The ports first: a taken one stops setup before anything is downloaded.
   const portsProblem = await ctx.portsProblem();
@@ -505,7 +514,7 @@ export async function runSetup(ctx) {
       }
     }
     const kept = readServiceEnv(layout) ?? {};
-    alwaysOn = alwaysOnReport({ outcome, secrets: choice.explicit ? [] : asked.secrets.filter((name) => !(name in kept)), user: loginUser(), cli: PACKAGED ? "openbots" : "npm run openbots --" });
+    alwaysOn = alwaysOnReport({ outcome, secrets: choice.explicit ? [] : asked.secrets.filter((name) => !(name in kept)), user: loginUser(), cli: PACKAGED ? "openbots" : "npm run openbots --", wsl });
     for (const each of alwaysOn.rows) (each.mark === "!" ? warn : note)("Always on", each.text);
   }
 

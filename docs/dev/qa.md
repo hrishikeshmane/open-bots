@@ -646,7 +646,11 @@ It checks the busy-port refusal, pair-through, a dropped tunnel coming back, Ctr
 any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mjs`, written by
 `npm run pack` from `scripts/lib/connectEntry.mjs`) with `--remote-home`. `connect` itself
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
-built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
+built-ins and built-in-only modules (`browser.mjs`, `wsl.mjs`, `paths.mjs`): package-e2e checks the one file.
+
+## Windows through WSL 2
+
+`node scripts/qa/wsl-e2e.mjs --tarball T [--ports a,b,c] [--release-port N] [--shot FILE]` runs inside WSL 2 (the `windows-wsl` workflow runs it on GitHub's Windows runner, in an Ubuntu 24.04 distribution, through `scripts/qa/wsl-ci.sh`). It checks what `src/wsl.mjs` finds there and the Windows program a pairing link would open in. It runs `install.sh` from the tarball against a local copy of the release site and gets a fake-agent turn inside WSL. Then `powershell.exe` fetches the web app (200) and the launcher's `/v1/health` (401: its token is still asked for) at 127.0.0.1 from the Windows side, `openbots tools install` fetches a Bot's browser and lists the libraries it lacks, and with `--shot` Windows' headless Edge renders the web app. `--not-wsl-ok` runs the install and the turn on plain Linux, to try the script itself. The WSL code paths without a Windows machine: `apps/openbots/test/wsl.test.mjs`, every input injected.
 
 ## The installer and `openbots update`
 
