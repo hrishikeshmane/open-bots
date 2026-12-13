@@ -5,7 +5,7 @@
 #   scripts/qa/wsl-e2e.mjs what src/wsl.mjs finds (WSL 2, systemd, interop), the Windows program a
 #                          pairing link would open in, install.sh from the tarball against a copy of
 #                          the release site on 127.0.0.1, a fake-agent turn over 127.0.0.1 inside WSL,
-#                          then the web app and the launcher's /v1/health fetched by powershell.exe on
+#                          then the web app (200) and the launcher (401 without its token) fetched by powershell.exe on
 #                          the Windows side (WSL's localhost forwarding; everything binds 127.0.0.1),
 #                          and Windows' headless Edge rendering the web app to a PNG
 # No service is installed, nothing is published, no real model is called.

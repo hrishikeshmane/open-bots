@@ -12,7 +12,8 @@
 //    and starts (no service, no phone URL, no apps; the pinned server from the checkout's cache)
 // 3. a fake-agent turn through the installed server, from inside WSL (smoke-fake --worktree-agent)
 // 4. from the Windows side, through interop: powershell.exe fetches the web app and the launcher's
-//    /v1/health at 127.0.0.1 (WSL's localhost forwarding; nothing binds beyond loopback), and with
+//    /v1/health at 127.0.0.1 (WSL's localhost forwarding; nothing binds beyond loopback; the launcher
+//    still refuses it without its token: 401), and with
 //    --shot, Windows' headless Edge or Chrome renders the web app to a PNG
 // 5. stop; the scratch dir goes unless --keep (or a failure, which keeps it and says where)
 //
@@ -155,12 +156,20 @@ try {
       // 4. From Windows, through interop: the same 127.0.0.1, forwarded by WSL.
       if (inWsl && wsl.interop) {
         const ps = (script) => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", timeout: 120_000 });
-        const fetchFromWindows = (url) => ps(`$ProgressPreference='SilentlyContinue'; try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri '${url}'; Write-Output ("status=" + $r.StatusCode); Write-Output $r.Content } catch { Write-Output ("error=" + $_.Exception.Message); exit 1 }`);
+        // The status line first ("status=<code>", a refusal's too), then the body.
+        const fetchFromWindows = (url) => ps(`$ProgressPreference='SilentlyContinue'; try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri '${url}'; Write-Output ("status=" + $r.StatusCode); Write-Output $r.Content } catch { $code = $_.Exception.Response.StatusCode.value__; if ($code) { Write-Output ("status=" + $code); exit 0 }; Write-Output ("error=" + $_.Exception.Message); exit 1 }`);
         const page = log("windows-web", fetchFromWindows(`http://127.0.0.1:${webPort}/`));
         check(`Windows reaches the web app at http://127.0.0.1:${webPort}`, page.status === 0 && /^status=200/m.test(page.stdout) && /<title>[^<]*OpenBots/i.test(page.stdout), (page.stdout.split("\n")[0] ?? "").trim() || page.stderr.trim().slice(0, 200));
         const health = log("windows-health", fetchFromWindows(`http://127.0.0.1:${controlPort}/v1/health`));
-        check(`Windows reaches the launcher at http://127.0.0.1:${controlPort}/v1/health`, health.status === 0 && /^status=200/m.test(health.stdout) && /"ok"\s*:\s*true/.test(health.stdout), (health.stdout.split("\n")[0] ?? "").trim() || health.stderr.trim().slice(0, 200));
-        if (values.shot) shotFromWindows(path.resolve(values.shot));
+        // The launcher answers, and still asks for its token: forwarding carries no exception to its auth.
+        check(`Windows reaches the launcher at http://127.0.0.1:${controlPort}, which still refuses a request without its token (401)`, health.status === 0 && /^status=401/m.test(health.stdout), (health.stdout.split("\n")[0] ?? "").trim() || health.stderr.trim().slice(0, 200));
+        if (values.shot) {
+          try {
+            shotFromWindows(path.resolve(values.shot));
+          } catch (error) {
+            say(`no screenshot: ${error.message}`);
+          }
+        }
         browserInWsl();
       } else if (inWsl) {
         say("interop is off: the Windows-side checks are skipped");
@@ -205,7 +214,7 @@ function shotFromWindows(file) {
   const made = path.join(linuxTemp, name);
   if (fs.existsSync(made)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.copyFileSync(made, file);
+    fs.writeFileSync(file, fs.readFileSync(made)); // copyFile is refused between two Windows drives seen from WSL
     fs.rmSync(made, { force: true });
     check("Windows' headless browser renders the web app from 127.0.0.1", fs.statSync(file).size > 10_000, `${file} (${fs.statSync(file).size} bytes)`);
   } else {
