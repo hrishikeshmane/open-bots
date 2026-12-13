@@ -9,7 +9,7 @@
  */
 import { revealText } from "../bots/hidden.ts";
 import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, normalizeCodexCallResult, normalizeCodexCallResults, type CodexApprovalCheckResult, type CodexBotsInfo, type CodexCallResult } from "./codexBots.ts";
-import type { BrowserRequest, DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteSetup, RemoteStatus } from "./devices.ts";
+import type { BrowserRequest, BrowserView, DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteSetup, RemoteStatus } from "./devices.ts";
 import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
 import type { ProactiveView } from "../proactive/store.ts";
@@ -1876,6 +1876,16 @@ export function makeControlClient(options: ControlClientOptions) {
       code: (label?: string) => call<DeviceCode>("POST", "/v1/devices/codes", { json: label === undefined ? {} : { label } }),
       revoke: (id: string) => call<DeviceRevoked>("DELETE", `/v1/devices/${segment(id)}`),
       revokeAll: () => call<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>("DELETE", "/v1/devices"),
+    },
+    /** This computer's browsers, each with its own launcher token (the computer only; ./devices.ts `BrowserView`). */
+    browsers: {
+      /** Every one (`current`: this browser); `legacyUntil`: until when a token from before per-browser tokens may still be swapped. */
+      list: () => call<{ readonly browsers: ReadonlyArray<BrowserView>; readonly legacyUntil: string | null }>("GET", "/v1/browsers"),
+      /** Sign out others: every browser but this one, and the token every browser shared before, for good. */
+      signOutOthers: () => call<{ readonly revoked: number; readonly legacyEnded: boolean }>("DELETE", "/v1/browsers"),
+      /** This browser's own token (Forget this computer). */
+      signOut: () => call<{ readonly revoked: boolean }>("DELETE", "/v1/browsers/self"),
+      revoke: (id: string) => call<{ readonly revoked: boolean }>("DELETE", `/v1/browsers/${segment(id)}`),
     },
     /** Browsers on this computer asking to connect (the computer only; ./devices.ts `askToConnectBrowser`). */
     browserRequests: {
