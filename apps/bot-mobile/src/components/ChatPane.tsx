@@ -11,15 +11,17 @@ import { createBotFeedDeriver, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { cardTarget, type CardTarget } from "@open-bots/bot-kit/status";
 import type { ApprovalDecision, EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { runCommand, t3 } from "../connection/client";
-import { useBotList } from "../connection/hooks";
+import { useBotList, useConnection } from "../connection/hooks";
 import { useChatPresence } from "../connection/presence";
 import type { BotRow } from "../lib/bots";
 import { ON_COMPUTER, phoneRows, type PhoneRow } from "../lib/feed";
+import { historyLine, wantsEarlier } from "../lib/history";
 import { useScreenInsets } from "../lib/screenInsets";
 import { COLUMN, RADIUS, floatShadow, type Theme } from "../theme";
+import { connectionWord } from "../screens/HostsScreen";
 import { ApprovalCard } from "./ApprovalCard";
 import { RosterAvatar } from "./Avatar";
 import { Composer } from "./Composer";
@@ -45,6 +47,9 @@ export function ChatPane(props: ChatPaneProps) {
   const keyboardShown = useKeyboardShown();
   const chat = useAtomValue(t3.thread.chatAtom(environmentId, threadId));
   const list = useBotList(environmentId);
+  // Offline or retrying, a chat would look merely quiet: one line over the composer says why (the Bots list's words).
+  const connection = useConnection(environmentId);
+  const offline = connection !== null && !connection.ready ? connectionWord(connection) : null;
   const bot = list.status === "ready" || list.status === "error" ? list.rows.find((row) => row.slug === slug) : undefined;
   const botTheme = useMemo(() => ({ ...theme, bot: bot?.avatar?.color ?? theme.bot }), [theme, bot?.avatar?.color]);
   const name = bot?.name ?? slug;
@@ -82,6 +87,17 @@ export function ChatPane(props: ChatPaneProps) {
     return result.ok ? null : result.error;
   };
 
+  // Older messages: reaching the oldest row loads the page before it (lib/history.ts).
+  const history = chat?.history ?? null;
+  const earlier = useRef(false);
+  const loadEarlier = () => {
+    earlier.current = true;
+    void runCommand(t3.thread.loadEarlier, { environmentId, threadId }).finally(() => {
+      earlier.current = false;
+    });
+  };
+  const line = historyLine(history);
+
   // The composer floats over the feed; the feed keeps its height clear (inverted: paddingTop is the visual bottom).
   const [composerHeight, setComposerHeight] = useState(64);
   const bottomInset = keyboardShown ? 0 : insets.bottom;
@@ -100,10 +116,32 @@ export function ChatPane(props: ChatPaneProps) {
             contentContainerStyle={[COLUMN, { paddingHorizontal: 16, paddingTop: composerHeight + 8, paddingBottom: props.topInset + 8 }]}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
+            // Inverted: the end is the top, the oldest row.
+            onEndReached={() => {
+              if (wantsEarlier(history, earlier.current)) loadEarlier();
+            }}
+            onEndReachedThreshold={0.5}
+            ListFooterComponent={
+              line === null ? undefined : line.kind === "loading" ? (
+                <View style={styles.history} testID="chat-history-loading">
+                  <ActivityIndicator size="small" color={theme.faint} />
+                  <Text style={[styles.historyText, { color: theme.faint }]}>{line.text}</Text>
+                </View>
+              ) : (
+                <Pressable accessibilityRole="button" hitSlop={8} onPress={loadEarlier} style={styles.history} testID="chat-history-retry">
+                  <Text style={[styles.historyText, { color: theme.faint, textDecorationLine: "underline" }]}>{line.text}</Text>
+                </Pressable>
+              )
+            }
             renderItem={({ item }) => <FeedRowView row={item} theme={botTheme} onAnswer={answer} targetOf={(requestId) => cardTarget(chat, requestId)} />}
           />
         )}
         <View style={styles.floating} onLayout={(event) => setComposerHeight(Math.round(event.nativeEvent.layout.height))}>
+          {offline === null ? null : (
+            <Text accessibilityLiveRegion="polite" style={[styles.offline, { color: theme.muted }]} testID="chat-connection">
+              {offline}
+            </Text>
+          )}
           <View style={COLUMN}>
             <Composer theme={theme} placeholder={`Message ${name}`} working={working} disabled={chat === null} onSend={send} onStop={stop} />
           </View>
@@ -213,6 +251,9 @@ function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; rea
 
 const styles = StyleSheet.create({
   floating: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  history: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 44, marginBottom: 8 },
+  historyText: { fontSize: 12 },
+  offline: { textAlign: "center", fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 },
   title: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 260, height: 44, paddingLeft: 7, paddingRight: 14, borderRadius: RADIUS.pill },
   titleName: { fontSize: 15, fontWeight: "600", flexShrink: 1 },
   caption: { textAlign: "center", fontSize: 12, marginVertical: 10 },
