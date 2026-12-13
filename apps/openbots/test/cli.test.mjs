@@ -587,6 +587,29 @@ describe("openbots status and logs can be pasted into a public bug report (beta 
   });
 });
 
+describe("openbots token on an install that was never started (qa-2 g-01)", () => {
+  it("says to start it first, installs nothing and never shows the server's command line", () => {
+    const state = path.join(scratchDir("openbots-cli-"), "state");
+    const env = { OPEN_BOTS_HOME: state };
+    for (const args of [["token"], ["token", "--json"], ["token", "--ttl", "1h"]]) {
+      const result = cli(args, env);
+      assert.equal(result.status, 1, args.join(" "));
+      assert.equal(result.stdout, "", args.join(" "));
+      assert.match(result.stderr, /error: this install \(.*\) hasn't started yet; start it first \(`openbots start`\)\n\[openbots\] SERVER_NOT_RUNNING: /, args.join(" "));
+      assert.doesNotMatch(result.stderr, /ENOENT|spawnSync|auth session|SERVER_COMMAND_FAILED/, args.join(" "));
+    }
+    const revoke = cli(["token", "--revoke", "abc"], env);
+    assert.equal(revoke.status, 1);
+    assert.match(revoke.stderr, /error: no session abc: this install \(.*\) hasn't started yet[\s\S]*NO_SUCH_SESSION: /);
+    assert.doesNotMatch(revoke.stderr, /ENOENT|spawnSync|auth session/);
+    const prune = cli(["token", "--prune"], env);
+    assert.equal(prune.status, 0, prune.stderr);
+    assert.match(prune.stdout, /revoked 0 openbots-scripts session\(s\): this install hasn't started yet/);
+    assert.equal(fs.existsSync(path.join(state, "runtime")), false, "no server runtime installed for a command that can't work");
+    assert.equal(fs.existsSync(path.join(state, "t3")), false, "and no server home made");
+  });
+});
+
 describe("openbots restart on an install that was never started (fresh-install re-check NEW-5)", () => {
   it("refuses and says to use start, instead of starting on the default ports", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");

@@ -729,7 +729,17 @@ function serverCommand() {
   }
 }
 
+/** The server's home is made by the first `start`: before it there is no server data to read or write. */
+const neverStarted = () => !fs.existsSync(layout.t3Home);
+const NEVER_STARTED = () => `this install (${layout.root}) hasn't started yet; start it first (\`openbots start\`)`;
+
 function t3Cli(args, { throws = false } = {}) {
+  // Its CLI runs in the server's home: before a first start there is none (spawn ENOENT), so say so
+  // first, before installing the server's runtime for a command that can't work.
+  if (neverStarted()) {
+    if (throws) throw new Error(NEVER_STARTED());
+    die(NEVER_STARTED(), "SERVER_NOT_RUNNING");
+  }
   const t3 = serverCommand();
   const result = spawnSync(t3.command, [...args, "--base-dir", layout.t3Home], {
     cwd: layout.t3Home,
@@ -1488,6 +1498,7 @@ async function token() {
 }
 
 function revokeSession(sessionId) {
+  if (neverStarted()) die(`no session ${sessionId}: ${NEVER_STARTED()}`, "NO_SUCH_SESSION");
   t3Cli(["auth", "session", "revoke", sessionId]);
   clearCachedSession(scriptTokenFile, sessionId);
 }
@@ -1501,7 +1512,7 @@ function revokeSession(sessionId) {
 function sessions() {
   const listed = () => {
     // A server that never started has paired nothing (and no home to run its CLI in).
-    if (!fs.existsSync(layout.t3Home)) return [];
+    if (neverStarted()) return [];
     const raw = t3Cli(["auth", "session", "list", "--json"]);
     return pairedSessions(JSON.parse(raw.slice(raw.search(/[[{]/))));
   };
@@ -1523,6 +1534,8 @@ function sessions() {
 /** Revokes every openbots-scripts session except the cached one. Other labels are never touched. */
 function pruneScriptSessions() {
   const keep = readCachedSession(scriptTokenFile)?.sessionId ?? null;
+  // A server that never started has issued nothing to prune.
+  if (neverStarted()) return say(`revoked 0 ${SCRIPT_LABEL} session(s): this install hasn't started yet`);
   const raw = t3Cli(["auth", "session", "list", "--json"]);
   const ids = scriptSessionsToPrune(JSON.parse(raw.slice(raw.search(/[[{]/))), keep);
   for (const id of ids) revokeSession(id);
