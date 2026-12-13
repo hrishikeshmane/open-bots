@@ -74,6 +74,8 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
 
 ## Good to know
 
+- The **New** line in a group chat marks what came since you last looked on this device (a Bot's
+  chat remembers that across your devices; a group chat, for now, on each one).
 - On a phone you can read and write in a group chat. Rename it, change its Bots or raise its budget on
   your computer.
 - Deleting a group chat removes its messages and the Bots' notes there. The Bots, their memory and their
