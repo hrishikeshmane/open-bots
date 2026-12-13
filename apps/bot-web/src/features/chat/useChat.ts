@@ -27,6 +27,7 @@ import {
 } from "@open-bots/bot-kit/chat";
 import type { ChatLink } from "@open-bots/bot-kit/bots";
 import { appendBudgetLine, stripBudgetLine } from "@open-bots/bot-kit/limits";
+import { proactiveWhenOf } from "@open-bots/bot-kit/proactive";
 import { visitWatermark } from "@open-bots/bot-kit/roster";
 import { routineClock } from "@open-bots/bot-kit/routines";
 import type { RunBlocker } from "@open-bots/bot-kit/readiness";
@@ -55,6 +56,7 @@ import { useComputerOffSince, useComputerPendingSummary } from "../../connection
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { runCommand } from "../../lib/commands";
 import { currentBudgetLine } from "../../lib/limits";
+import { useProactive } from "../../lib/proactive";
 import { chipsOnOwnClock } from "../../lib/routineChips";
 import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
@@ -283,7 +285,17 @@ export function useChat(
   // A routine the launcher keeps on the owner's clock says that time, here and after a reload.
   const routineClockState = useRoutineClock();
   const clockEntries = "value" in routineClockState ? (routineClockState.value?.routines ?? null) : null;
-  const chipSources = useMemo(() => chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()), [routineLog, chatRoutines, threadId, clockEntries]);
+  // The morning brief and check-ins are webhook routines the launcher fires: their chips say when they run (qa-2 d-11).
+  const proactive = useProactive();
+  const proactiveView = proactive.status === "ready" ? proactive.view : null;
+  const chipSources = useMemo(
+    () =>
+      chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()).map((routine) => {
+        const when = proactiveWhenOf(proactiveView, routine.id);
+        return when === null ? routine : { ...routine, when };
+      }),
+    [routineLog, chatRoutines, threadId, clockEntries, proactiveView],
+  );
   // The chips read the chat only for the Bot's hello, so most updates (a streamed word) leave
   // them as they were: the same array then, so the feed's deriver sees nothing new in its options.
   const lastEvents = useRef<ReadonlyArray<FeedEvent>>(NO_EVENTS);

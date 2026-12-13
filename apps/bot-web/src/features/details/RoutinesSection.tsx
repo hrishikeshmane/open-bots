@@ -38,6 +38,7 @@ import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
+import { proactiveWhenOf } from "@open-bots/bot-kit/proactive";
 import { BOTS_PROVIDER_INSTANCE_ID, type RoutineView } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarDaysIcon, CheckIcon, ClockIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
@@ -527,13 +528,9 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
   );
 }
 
-/** "Each morning", "Every 2 hours, if needed": when the proactive loop's routines run (lib/proactive), else null. */
+/** "Each morning at 7:00 AM", "Every 2 hours, if needed": when the proactive loop's routines run (lib/proactive), else null. */
 function proactiveWhen(proactive: ProactiveState, routineId: string): string | null {
-  if (proactive.status !== "ready") return null;
-  const { routines, settings } = proactive.view;
-  if (routines.brief?.id === routineId) return "Each morning";
-  if (routines.checkIns?.id === routineId) return `Every ${settings.checkInHours === 1 ? "hour" : `${settings.checkInHours} hours`}, if needed`;
-  return null;
+  return proactiveWhenOf(proactive.status === "ready" ? proactive.view : null, routineId);
 }
 
 export function RoutinesSection(props: DetailsSectionProps) {
