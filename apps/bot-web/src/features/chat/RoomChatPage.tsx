@@ -11,7 +11,7 @@
  * read from a message's text.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { createBotFeedDeriver, quotedMessageKey, replyBlocks, splitQuote } from "@open-bots/bot-kit/chat";
+import { createBotFeedDeriver, quotedMessageKey, replyBlocks, splitQuote, UNREAD_KEY, unreadIndex, unreadSpan, type UnreadSpan } from "@open-bots/bot-kit/chat";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { ChatCard, ChatCardBody, ChatCardButton, ChatCardFooter, ChatCardHeader } from "@open-bots/bot-ui/chat/ChatCard";
 import { DayCaption, EventChip, PendingRow } from "@open-bots/bot-ui/chat/FeedRows";
@@ -32,7 +32,7 @@ import { useActiveEnvironment } from "../../connection/hooks";
 import { botName, useBotDirectory } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
 import { scrollToMessage } from "../../lib/cards";
-import { postToRoom, resumeRoom, roomMessageId, shortTokens, stopRoom, useRoom, useRooms, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
+import { postToRoom, refreshRoom, resumeRoom, roomMessageId, shortTokens, stopRoom, useRoom, useRooms, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
 import { PHONE_TAP } from "../connection/ui";
 import { RoomFaces } from "../rooms/RoomFaces";
 import { pauseLineInCard, roomFeedLayout } from "../rooms/roomFeed";
@@ -40,6 +40,7 @@ import { animateRoomRow, enteringKeys, type RoomRowKind } from "../rooms/roomMot
 import { RoomHeader } from "../rooms/RoomHeader";
 import { roomFaces, useMemberIdentities } from "../rooms/RoomPanel";
 import { roomRowView } from "../rooms/roomRow";
+import { newestLineAt, readRoomSeen, roomUnreadEntry, writeRoomSeen } from "../rooms/roomSeen";
 import { Composer, type ComposerHandle } from "./Composer";
 import { roveMessages, seatRovingRow } from "./messageRoving";
 import { MessageActionsProvider, type MessageActions } from "./MessageRows";
@@ -47,6 +48,8 @@ import { typingSwapMs } from "./PendingRow";
 import { RoomBotMessage, RoomOwnerMessage } from "./RoomMessages";
 import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
 import { readRowMotion } from "./rowMotion";
+import { UnreadLine } from "./UnreadLine";
+import { useOpenAtLine } from "./useUnreadLine";
 import { useFeedWindow } from "./useFeedWindow";
 import type { ChatIdentity } from "./useBot";
 
@@ -284,7 +287,42 @@ export function RoomChatPage(props: { readonly slug: string }) {
   // The DM's rhythm and time captions (bot-kit feed): 20px between blocks, 4px within a run.
   const layout = useMemo(() => roomFeedLayout(shown, Date.now()), [shown]);
   // The feed's rows: the lines that draw something, each with its place in `shown` (the layout's index).
-  const rows = useMemo(() => shown.flatMap((line, index) => (linePaints(line) ? [{ key: line.id, line, index }] : [])), [shown]);
+  const lineRows = useMemo(() => shown.flatMap((line, index) => (linePaints(line) ? [{ key: line.id, line, index }] : [])), [shown]);
+  // Where the lines since you last looked begin (this browser's last look: rooms/roomSeen.ts): read
+  // as the room opens, the span fixed once the room's log has been read again on this open, so the
+  // "New" line stays put for the visit (chat/useUnreadLine.ts has the rules).
+  const [freshSlug, setFreshSlug] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    const done = () => {
+      if (current) setFreshSlug(slug);
+    };
+    void refreshRoom(slug).then(done, done);
+    return () => {
+      current = false;
+    };
+  }, [slug]);
+  const fresh = freshSlug === slug && page.status === "ready" && page.room !== null;
+  const seen = useRef<{ readonly slug: string; readonly since: string | null; span: UnreadSpan | null | undefined } | null>(null);
+  if (seen.current === null || seen.current.slug !== slug) seen.current = { slug, since: readRoomSeen(slug), span: undefined };
+  if (seen.current.span === undefined && fresh) seen.current.span = unreadSpan(lineRows.map((row) => roomUnreadEntry(row.line)), seen.current.since);
+  const unreadSpanNow = seen.current.span ?? null;
+  const unreadAt = useMemo(() => (unreadSpanNow === null ? null : unreadIndex(lineRows.map((row) => roomUnreadEntry(row.line)), unreadSpanNow)), [lineRows, unreadSpanNow]);
+  const rows = useMemo(
+    (): ReadonlyArray<{ readonly key: string; readonly line: RoomLine | null; readonly index: number }> => (unreadAt === null ? lineRows : [...lineRows.slice(0, unreadAt), { key: UNREAD_KEY, line: null, index: -1 }, ...lineRows.slice(unreadAt)]),
+    [lineRows, unreadAt],
+  );
+  // You have looked at what is there while the room is open and on screen (the log's own times).
+  const newestAt = fresh ? newestLineAt(page.lines) : null;
+  useEffect(() => {
+    if (newestAt === null) return;
+    const look = () => {
+      if (document.visibilityState === "visible") writeRoomSeen(slug, newestAt);
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [slug, newestAt]);
 
   // Stays at the newest line while it was there (a new reply, a member starting).
   const pinned = useRef(true);
@@ -397,6 +435,8 @@ export function RoomChatPage(props: { readonly slug: string }) {
     if (loadedSlug !== null) setReadySlug(loadedSlug);
   }, [loadedSlug]);
   const ready = loadedSlug !== null && readySlug === loadedSlug;
+  // A room that opens with new lines above the fold opens at the "New" line.
+  useOpenAtLine({ scroller: feed, scope: fresh ? slug : null, ready: fresh, away: () => void (pinned.current = false) });
   // The window: held where you read, and moved if the view needs it (after this commit's own scroll).
   useLayoutEffect(() => {
     view.afterCommit();
@@ -439,12 +479,12 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const bottomInset = composerHeight + (phone ? 40 : 62);
 
   // One line of the room's feed, in the DM's parts.
-  const roomLine = (line: RoomLine, index: number): ReactNode => {
+  const roomLine = (line: RoomLine, index: number, afterLine = false): ReactNode => {
     if (line.kind === "owner") return <RoomOwnerMessage line={line} phone={phone} sending={sendingIds.has(line.id)} />;
     if (line.kind === "reply" && line.author.kind === "bot") {
       const face = faces.get(line.author.slug) ?? { ...FALLBACK, name: line.author.slug };
       // The reply without its card blocks (a handoff shows as its own line below).
-      return <RoomBotMessage continued={layout.continued.has(index)} face={face} line={line} mentions={mentions} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
+      return <RoomBotMessage continued={layout.continued.has(index) && !afterLine} face={face} line={line} mentions={mentions} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
     }
     if (line.kind === "handoff" && line.handoff) {
       const from = faces.get(line.handoff.from)?.name || line.handoff.from;
@@ -503,9 +543,19 @@ export function RoomChatPage(props: { readonly slug: string }) {
             </div>
           ) : null}
           {view.group(rows.map(({ key, line, index }, at) => {
+            // Under the "New" line a member's reply names itself again, a block apart.
+            const afterLine = at > 0 && rows[at - 1]!.line === null;
+            const spacing = line === null ? "mt-5 max-md:mt-4" : afterLine && index > 0 ? "mt-5 max-md:mt-4" : layout.spacing[index];
             // A line far from the view: its wrapper alone, at its height (feedWindow.ts).
-            if (view.mounted[at] !== 1) return <div className={cn("flex flex-col", layout.spacing[index])} data-feed-line={key} data-row-empty="" data-row-key={key} key={key} ref={view.rowRef} style={{ height: view.heightOf(key) }} />;
-            const row = roomLine(line, index);
+            if (view.mounted[at] !== 1) return <div className={cn("flex flex-col", spacing)} data-feed-line={key} data-row-empty="" data-row-key={key} key={key} ref={view.rowRef} style={{ height: view.heightOf(key) }} />;
+            if (line === null) {
+              return (
+                <div className={cn("flex flex-col", spacing)} data-row="unread" data-row-key={key} key={key} ref={view.rowRef}>
+                  <UnreadLine />
+                </div>
+              );
+            }
+            const row = roomLine(line, index, afterLine);
             const caption = layout.captions.get(index);
             return (
               <div className={cn("flex flex-col", layout.spacing[index])} data-feed-line={key} data-row-key={key} key={key} ref={view.rowRef}>
