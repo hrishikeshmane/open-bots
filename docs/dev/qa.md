@@ -151,8 +151,8 @@ shell's exported `OPEN_BOTS_SERVER_PORT` (another stack's) never reaches it.
 (`--duration-hold: 480ms` ships as `.48s`), so a bug can hide in Vite's dev server. Build first
 (`node scripts/ws.mjs build @open-bots/bot-web`); a script on a private stack has its launcher
 serve `apps/bot-web/dist` (`--web-port`), one beside a sidecar or a private T3 serves it with
-`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh and usage-backfill spawn that
-themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
+`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh, template-update and usage-backfill
+spawn that themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
 only dev builds have, so it stays on `npm run dev:web`. **Read a duration token from JS with
 `readCssDuration` / `parseCssTime` (`~/lib/cssTime`), never `parseFloat`.**
 `node scripts/qa/hold-tap-e2e.ts [--web-port 5271 --t3-port 4871 --control-port 4872]` (about a
@@ -175,6 +175,17 @@ block and a table, the panel's three tabs, the model and avatar pickers, a toast
 Settings, Settings' pages, first run, forced colours, 200% text). `calm-shots.ts --themes black,warm`
 shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `useTheme.test.ts`,
 `ThemeTiles.render.test.tsx`, `lib/reducedMotion.test.ts`; bot-web `app/prePaint.test.ts`.
+
+## Every screen, before and after a UI change
+
+`node scripts/qa/calm-shots.ts --out DIR [--t3-port N --control-port N --web-port N]` seeds a
+private stack on the fake agent (six Bots from the templates, cards of every kind, a long and a
+failed chat, a group chat, memory, apps on the fake Executor; computer `openbots-demo`, owner Alex)
+and shoots about forty screens at 1440 and 390, dark and light: chats in every state, the Bot
+panel and its pages, Tasks, every Settings page, the palette, the menus and the sheets. Build the
+web app first; run it on the old build and the new one and the file names line up. `counts.json`
+holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
+desktop) and text under WCAG AA contrast against the background behind it.
 
 ## The README's and the guides' pictures
 

@@ -216,3 +216,38 @@ describe("the lowest pair in each palette", () => {
     }
   });
 });
+
+/** CSS `color-mix(in oklab, a p, b)` on sRGB (0..1), clamped back into gamut as a browser does. */
+function mixOklab(a: [number, number, number], b: [number, number, number], p: number): [number, number, number] {
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const gam = (c: number) => Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+  const toLab = (rgb: [number, number, number]) => {
+    const [r, g, bl] = rgb.map(lin) as [number, number, number];
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const [x, y] = [toLab(a), toLab(b)];
+  const [L, A, B] = x.map((value, index) => value * p + y[index]! * (1 - p)) as [number, number, number];
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  return [gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), gam(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), gam(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)];
+}
+
+describe("a Bot's colour as text (design-2: mentions read 2.4:1 on a light bubble)", () => {
+  const TEXT_SURFACES = ["canvas", "surface", "bot-bubble", "group", "popover"];
+  for (const [name, tokens] of PALETTES) {
+    it(`reads at 4.5:1 or more for every Bot colour on every ${name} surface`, () => {
+      const share = Number.parseFloat(tokens.get("bot-text-mix") ?? "") / 100;
+      expect(share).toBeGreaterThan(0.5);
+      const toward = color(tokens, "bot-text-toward");
+      const misses = BOT_COLORS.flatMap((bot) => TEXT_SURFACES.filter((surface) => contrast(mixOklab(hexRgb(bot.hex), toward, share), color(tokens, surface)) < 4.5).map((surface) => `${bot.name} on ${surface}`));
+      expect(misses).toEqual([]);
+    });
+  }
+  it("is the colour text-bot-text draws", () => {
+    expect(css).toMatch(/--color-bot-text:\s*color-mix\(in oklab, var\(--bot\) var\(--bot-text-mix\), var\(--bot-text-toward\)\);/);
+  });
+});
