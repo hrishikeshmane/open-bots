@@ -462,16 +462,17 @@ try {
         return true;
       },
     },
-    { name: "connect-apps", path: "/apps", ready: () => ["[data-testid=app-row]", "[data-testid=main-pane]"] },
+    { name: "connect-apps", path: "/apps", ready: () => ["[data-testid=app-card]", "[data-testid=main-pane]"] },
     {
       name: "bot-panel",
       path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
       ready: () => CHAT_READY,
       prepare: async (page, width, notes) => {
         const target = width < 768 ? ["[data-testid=details-drawer]"] : ["[data-testid=details-pane]"];
-        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]']);
+        // The desktop header's toggle, else the phone's and tablet's header pill (ChatHeader `chat-pill-toggle`).
+        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]"]);
         if (!clicked) {
-          notes.push("no Bot panel toggle (Toggle details)");
+          notes.push("no Bot panel toggle (Toggle details, the header pill)");
           return false;
         }
         const open = await firstOf(page, target, 15_000);
@@ -485,7 +486,7 @@ try {
     // The old "{Name} settings" › Rules link: the panel's Permissions page (the levels, then the saved rules).
     { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-panel-subpage][data-page=permissions] [data-testid=permissions-levels]", "[data-testid=bot-panel-subpage]", "[data-testid=main-pane]"] },
     { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
-    { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=notifications]", "[data-testid=settings]", "[data-testid=main-pane]"] },
+    { name: "channels", path: "/settings#channels", ready: () => ["[data-section=channels]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
     { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
   ];
