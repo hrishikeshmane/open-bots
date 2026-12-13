@@ -192,6 +192,22 @@ web app first; run it on the old build and the new one and the file names line u
 holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
 desktop) and text under WCAG AA contrast against the background behind it.
 
+## Phone audit (safe areas, targets, zoom)
+
+`node scripts/qa/calm-shots.ts --out DIR --widths 390,430,844x390,932x430 --audit` (about 15 min
+for four sizes) shoots every surface on its private stack as above and, for each phone size, gives
+the page an iPhone's safe-area insets (`Emulation.setSafeAreaInsetsOverride`: 59 top and 34
+bottom in portrait, 59 each side and 21 bottom on its side) with touch and a 3x screen. A
+`WIDTHxHEIGHT` size is a phone on its side, which gets the tablet layout. On each page it runs
+`scripts/qa/phoneAudit.mjs` and writes `DIR/audit.json`, one entry per finding: `overflow` (the page
+scrolls sideways or an element pokes out), `target` (the four points 20 px around a control's
+centre do not all land on it, so a thumb misses or hits a neighbour), `input-zoom` (a field under
+16px: iOS zooms into it), `hidden-tap` (a control at opacity 0 that still takes taps: hover-only)
+`safe-area` (a control under the status bar or the home indicator) and `squeezed` (a truncated text
+cut to almost nothing, under 40 px: a layout that ran out of room). It reads only; headless
+Chrome has no software keyboard, no Safari toolbar and no WebKit, so the keyboard, 100dvh and
+Add to Home Screen still need a real Safari (a Simulator).
+
 ## The README's and the guides' pictures
 
 `node scripts/ws.mjs build @open-bots/bot-web`, then `node scripts/qa/readme-shots.ts --out DIR

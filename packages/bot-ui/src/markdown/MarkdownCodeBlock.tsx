@@ -162,7 +162,7 @@ export function MarkdownCodeBlock({
   if (diagram) {
     return (
       <div className="my-[0.65rem] border border-transparent first:mt-0 last:mb-0" data-language={language} data-testid="code-block">
-        <div className="flex items-center justify-end gap-0.5 pt-1.5 pr-1.5 select-none">
+        <div className="flex items-center justify-end gap-0.5 pt-1.5 pr-1.5 select-none pointer-coarse:gap-4">
           {viewToggle}
           {copyButton}
         </div>
@@ -179,7 +179,8 @@ export function MarkdownCodeBlock({
       wrapped={canWrap && wrapped}
       headerProps={THREAD_FIND_IGNORE_PROPS}
       actions={
-        <span className="flex items-center gap-0.5" role="toolbar" aria-label="Code block actions">
+        // Under a finger the 28px buttons' 44px hit areas (ui/button) must not overlap: 28 + 16 apart.
+        <span className="flex items-center gap-0.5 pointer-coarse:gap-4" role="toolbar" aria-label="Code block actions">
           {canWrap ? (
             <Tooltip>
               <TooltipTrigger
