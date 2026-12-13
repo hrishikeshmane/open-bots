@@ -155,6 +155,9 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `release-server.mjs` | `node scripts/qa/release-server.mjs --dir DIR --port N` | A local copy of the release site (package-e2e, first-run-journey) | used by other scripts | inside package-e2e and first-run-journey |
 | `fallback-probe.ts` | `node scripts/qa/fallback-probe.ts --t3-port … --control-port … --web-port …` | What a failed run records and whether the fallback would switch, per cause (no model call, nothing switches) | by hand | 27 s (load 6), 10/10 |
 | `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,…]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
+| `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
+| `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
+| `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
 ## Channels (Slack DM, M1)
 
