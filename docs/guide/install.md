@@ -123,6 +123,26 @@ gives the one command that installs OpenBots' own copies, with no `sudo`.
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
 
+On a computer with Claude Code signed in, this is all it prints (about half a minute, most of it
+the 172 MB server download, shown as it goes):
+
+```text
+Installing OpenBots <version> (linux-x64) into ~/.openbots
+  checked openbots-<version>.tgz against the release's SHA256SUMS
+OpenBots <version>
+  ✓ Installed       the openbots command is in ~/.local/bin
+  ✓ Server          downloaded (172 MB)
+  ✓ Claude Code     <its version> found, signed in
+  ✓ Running         http://127.0.0.1:5174, on this computer only, and it starts by itself after a restart
+
+OpenBots is open in your browser, signed in. Say hello to your first Bot.
+Next time: openbots open
+```
+
+Something that needs you gets a line of its own with what to do: Claude Code missing or signed out
+("the first screen installs it for you" / "signs you in"), a port in use (setup stops before it
+downloads anything and names the program holding it), or sandbox tools that can't run here.
+
 What it does, in order:
 
 1. Works out your system (Linux or macOS, x64 or arm64) and finds the newest release. While there

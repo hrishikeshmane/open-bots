@@ -42,13 +42,15 @@ const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line
 
 export function SetupScreen() {
   const navigate = useNavigate();
-  const { report, probe, environment, health } = useReadiness();
+  const { report, probe, environment, health, codexProbe } = useReadiness();
   const directory = useBotDirectory();
   const environmentId = environment?.environmentId ?? null;
   const screen = setupScreen(report);
   const hasToken = useLauncherControl(environmentId) !== null;
   const status = useAtomValue(t3.bots.providerStatusAtom(environmentId));
   const need = botsClaudeNeed(status);
+  // Codex on this computer and no Claude Code: the card says Codex works too, one tap away (CodexInstead).
+  const codexLogin = need === "install" && codexProbe.state === "ok" && codexProbe.info.codex !== null && codexProbe.info.loginCommand !== "" ? codexProbe.info.loginCommand : null;
   // Everything has answered once: only then may the screen decide it isn't needed.
   const answered =
     health.state === "connected"
@@ -132,6 +134,7 @@ export function SetupScreen() {
     <main className="grid flex-1 place-items-center overflow-y-auto px-5 py-10 max-md:px-4" data-step={screen.kind} data-testid="setup-wizard">
       <div className="grid w-full max-w-[28rem] justify-items-center gap-8 enter-rise-lg">
         {body}
+        {screen.kind === "claude" && codexLogin !== null ? <CodexInstead loginCommand={codexLogin} /> : null}
         {showLinks ? (
         <nav aria-label="Setup" className="flex items-center gap-1 text-[13px] text-muted-foreground max-md:text-[14px]">
           <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
@@ -145,6 +148,34 @@ export function SetupScreen() {
         ) : null}
       </div>
     </main>
+  );
+}
+
+/**
+ * Codex is here and Claude Code isn't (onboarding-2: the card offered only Connect Claude, and the
+ * Codex path lived in the README alone). One quiet line; its steps one tap away.
+ */
+function CodexInstead(props: { readonly loginCommand: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="grid w-full max-w-[24rem] justify-items-center gap-3 text-center" data-testid="setup-codex">
+      <button
+        aria-expanded={open}
+        className="min-h-9 rounded-md px-2 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[14px]"
+        data-testid="setup-codex-toggle"
+        onClick={() => setOpen((was) => !was)}
+        type="button"
+      >
+        Codex is on this computer. Use it instead?
+      </button>
+      {open ? (
+        <div className="grid w-full gap-2 text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="setup-codex-steps">
+          <p className="text-pretty">Sign Codex in for your Bots once, in a terminal on this computer:</p>
+          <CommandLine className="w-full text-start" command={props.loginCommand} />
+          <p className="text-pretty">Then press Not now, and make a Bot with New Bot › Start blank › Bots (Codex).</p>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
