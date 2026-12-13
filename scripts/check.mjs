@@ -6,26 +6,38 @@
 //   3. the T3 import boundary: only packages/t3-adapter imports @t3tools/*; no user-facing
 //      string names T3 (an internal abstraction) or says its "thread" (check-no-t3-copy.mjs);
 //      every status word is in the troubleshooting table (check-status-words.mjs); nothing a
-//      person reads says `npx openbots` (check-no-npx.mjs)
+//      person reads says `npx openbots` (check-no-npx.mjs); the layer rules, what each package
+//      and app may import (check-layers.mjs, docs/dev/architecture.md)
 //   4. bot-ui copies are not hand-edited; no private word in a tracked file (scan-private.mjs:
 //      the dev root's config/private-words.txt; CI skips it out loud, OPEN_BOTS_PRIVATE_SCAN=skip); the avatar's
 //      generated animations and the phone's copy of its art are current (check-avatars.mjs)
 //   5. typecheck and unit tests of every @open-bots/* package (incl. connectors-mcp's
-//      `tsc` and `node --test`), the launcher's and the repo scripts' node tests
+//      `tsc` and `node --test`), the launcher's, the desktop app's and the repo scripts' node tests
 //   6. a notice when the installed Codex is not the one verify:codex-bots-offline passed on
 // Add --build to also build bot-web, --smoke to run a fake turn against the
 // isolated server (`npm run t3 -- start` first).
+import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { fail, log, repoRoot, run } from "./lib/common.mjs";
 import { unmountedPackages, vendorDirt } from "./overlay.mjs";
 
 const args = new Set(process.argv.slice(2));
-// Explicit file lists: no shell globs.
-const SCRIPT_TESTS = ["scripts/test/check-t3-imports.test.mjs", "scripts/test/check-no-t3-copy.test.mjs", "scripts/test/homeCanary.test.mjs", "scripts/test/install-cli.test.mjs", "scripts/test/sandbox-tools.test.mjs", "scripts/test/codexRetry.test.mjs", "scripts/test/privateStack.test.mjs", "scripts/test/serverPort.test.mjs", "scripts/test/turnBudget.test.mjs", "scripts/test/check-secret-patterns.test.mjs", "scripts/test/check-status-words.test.mjs", "scripts/test/check-no-npx.test.mjs", "scripts/test/ci-permissions.test.mjs", "scripts/test/scan-private.test.mjs", "scripts/test/toolchain.test.mjs", "scripts/test/sync-ui.test.mjs", "scripts/test/browserRun.test.mjs", "scripts/test/nativeFinders.test.mjs", "scripts/test/webVersion.test.mjs", "scripts/test/overlay.test.mjs", "scripts/test/release.test.mjs"];
+// Every scripts/test/*.test.mjs, listed here rather than by a shell glob, so a new test runs
+// without anyone adding it to a list (offlineSandbox.test.mjs sat outside the old list).
+const SCRIPT_TESTS = fs
+  .readdirSync(path.join(repoRoot, "scripts", "test"))
+  .filter((name) => name.endsWith(".test.mjs"))
+  .sort()
+  .map((name) => path.join("scripts", "test", name));
 const node = (script, ...rest) => {
   if (script === "--test-launcher") {
     return run(process.execPath, ["--import", "./test/standInPath.mjs", "--test", "test/*.test.mjs"], { gentle: true, cwd: path.join(repoRoot, "apps", "openbots") });
+  }
+  if (script === "--test-desktop") {
+    // The desktop app's own tests need nothing installed (electron is only for its build).
+    const tests = fs.readdirSync(path.join(repoRoot, "apps", "desktop", "test")).filter((name) => name.endsWith(".test.mjs")).sort();
+    return run(process.execPath, ["--test", ...tests.map((name) => path.join("test", name))], { gentle: true, cwd: path.join(repoRoot, "apps", "desktop") });
   }
   if (script === "--test-scripts") {
     return run(process.execPath, ["--test", ...SCRIPT_TESTS.map((file) => path.join(repoRoot, file))], { gentle: true });
@@ -40,6 +52,7 @@ if (unmounted.length > 0) fail(`not mounted/installed in T3's workspace: ${unmou
 for (const [label, script, ...rest] of [
   ["lockstep", "check-lockstep.mjs"],
   ["T3 import boundary", "check-t3-imports.mjs"],
+  ["layer rules", "check-layers.mjs"],
   ["no user-facing T3, thread or a Bot's run", "check-no-t3-copy.mjs"],
   ["status words", "check-status-words.mjs"],
   ["no npx openbots", "check-no-npx.mjs"],
@@ -49,6 +62,7 @@ for (const [label, script, ...rest] of [
   ["typecheck", "ws.mjs", "typecheck"],
   ["test", "ws.mjs", "test"],
   ["launcher tests", "--test-launcher"],
+  ["desktop app tests", "--test-desktop"],
   ["script tests", "--test-scripts"],
   ...(args.has("--build") ? [["build", "ws.mjs", "build"]] : []),
   ...(args.has("--smoke") ? [["fake turn smoke", "smoke-fake.mjs"]] : []),
