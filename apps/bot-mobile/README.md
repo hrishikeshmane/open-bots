@@ -7,11 +7,16 @@ stack at T3's exact versions (SYNC.md) and talks to the computer only through
 
 ## Run it (simulator)
 
+On a Mac with Xcode, an iOS Simulator runtime and CocoaPods (`pod --version`; install it with
+Homebrew or RubyGems if it is missing: `expo run:ios` runs `pod install`). The first build compiles
+React Native, Reanimated and the screens module from source, so expect well over 10 minutes; later
+builds reuse it.
+
 ```sh
 npm run setup:mobile                     # once: the Expo/React Native toolchain, from T3's lockfile
 cd apps/bot-mobile
 EXPO_NO_GIT_STATUS=1 npx expo prebuild --platform ios --no-install
-npx expo run:ios --device <simulator udid>   # pods + the dev client build (~10 min the first time)
+npx expo run:ios --device <simulator udid>   # pods + the dev client build (long the first time)
 npx expo start --dev-client              # Metro, for later runs
 ```
 
