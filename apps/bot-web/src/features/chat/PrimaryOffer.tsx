@@ -8,9 +8,15 @@
  * (Not now: until the Bot is made primary again). It shows once in the chat's flow (offerPlace.ts) while the Bot is
  * primary, its look-ahead routine isn't on, and OpenBot's first run (if any) is over. Starred again
  * after a Remove primary, its routine is off: the offer shows again and Create turns it back on.
+ *
+ * The Bot the first run made (its state has `firstRun`) is offered the morning brief here instead
+ * (`kind: "brief"`, unit onboarding-2): the brief does Look ahead's job (docs/design/proactive.md),
+ * and a newcomer met the same idea twice, the brief beside the card of jobs and Look ahead under
+ * the first reply. Now the first screen is only the hello and the jobs, and the one offer waits
+ * for the first reply. Its Not now goes to the same ledger entry as Look ahead's.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { LOOK_AHEAD_OFFER, lookAheadProposalJson, lookAheadSource, PRIMARY_OFFER_COPY, showsLookAheadOffer, type BotRecord, type LookAheadRoutine } from "@open-bots/bot-kit/bots";
+import { LOOK_AHEAD_OFFER, lookAheadProposalJson, lookAheadSource, PRIMARY_OFFER_COPY, type BotRecord, type LookAheadRoutine } from "@open-bots/bot-kit/bots";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { BotOfferMark } from "@open-bots/bot-kit/domain";
 import { displayName } from "@open-bots/bot-kit/roster";
@@ -20,10 +26,13 @@ import { XIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { t3 } from "../../connection/client";
+import { useIsPhoneCredential } from "../../connection/control";
 import { lookAheadRoutineId, markOffer, primarySlugOf, useBotDirectory } from "../../lib/bots";
 import { useRoutineClock } from "../../lib/routineClock";
 import { useProactive } from "../../lib/proactive";
 import { toast } from "~/lib/toast";
+import { BriefOffer } from "../proactive/BriefOffer";
+import { primaryOfferPlan, type PrimaryOfferKind } from "./primaryOfferPlan";
 import { ProposalRow, type ProposalContext } from "./ProposalRow";
 import { leaveRow } from "./StarterOffer";
 
@@ -35,9 +44,12 @@ export interface PrimaryOfferContext {
   readonly answer: (outcome: BotOfferMark["outcome"]) => void;
   /** Its routine is on now (made or turned back on from this card): nothing more to turn down. */
   readonly created: boolean;
+  /** What is offered: the Look ahead routine card, or (the first run's Bot) the morning brief. */
+  readonly kind: PrimaryOfferKind;
 }
 
 const NO_ROWS: ReadonlyArray<BotFeedRow> = [];
+
 
 /** The offer's row and what it needs, for the Bot's home chat (null record: not one). */
 export function usePrimaryOffer(input: { readonly record: BotRecord | null; readonly threadId: string; readonly environmentId: EnvironmentId }) {
@@ -59,8 +71,8 @@ export function usePrimaryOffer(input: { readonly record: BotRecord | null; read
   const existing = routineId === null ? null : (routines.routines.find((routine) => routine.id === routineId) ?? null);
   const routine: LookAheadRoutine = existing === null ? "none" : existing.enabled ? "on" : "off";
   const hasRoutine = routine === "on";
-  const eligible = primary && !briefOn && record?.state != null && !answered && showsLookAheadOffer({ state: record.state, routine: "none" });
-  const fresh = eligible && known && routine !== "on";
+  const phone = useIsPhoneCredential();
+  const { kind, eligible, fresh } = primaryOfferPlan({ primary, state: record?.state ?? null, answered, proactiveReady: proactive.status === "ready", briefOn, phone, known, routine });
   // Once shown, it stays while this chat is open: Create routine turns it into "Created", not gone.
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -92,7 +104,7 @@ export function usePrimaryOffer(input: { readonly record: BotRecord | null; read
     },
     [slug],
   );
-  const context = useMemo((): PrimaryOfferContext | null => (slug === null || !visible ? null : { slug, json, source: lookAheadSource(slug), answer, created: hasRoutine }), [slug, visible, json, answer, hasRoutine]);
+  const context = useMemo((): PrimaryOfferContext | null => (slug === null || !visible ? null : { slug, json, source: lookAheadSource(slug), answer, created: hasRoutine, kind }), [slug, visible, json, answer, hasRoutine, kind]);
   const rows = useMemo((): ReadonlyArray<BotFeedRow> => (visible ? [{ kind: "offer", key: "offer:look-ahead", offer: "look-ahead", header: null, continues: false }] : NO_ROWS), [visible]);
   return { rows, context };
 }
@@ -108,9 +120,24 @@ export function PrimaryOfferRow(props: { readonly context: PrimaryOfferContext |
     return leaveRow(rowRef.current, () => answer(leaving));
   }, [leaving, answer]);
   if (context === null) return null;
+  if (context.kind === "brief") {
+    return (
+      <div
+        className={cn("w-full max-w-[min(100%,34rem)]", leaving !== null && "opacity-0 transition-opacity duration-(--duration-exit) ease-(--ease-out)")}
+        data-offer="brief"
+        data-state={leaving !== null ? "leaving" : undefined}
+        data-testid="primary-offer"
+        inert={leaving !== null}
+        ref={rowRef}
+      >
+        <BriefOffer onDismiss={() => setLeaving("not-now")} />
+      </div>
+    );
+  }
   return (
     <div
       className={cn("grid w-full max-w-[min(100%,34rem)] gap-2", leaving !== null && "opacity-0 transition-opacity duration-(--duration-exit) ease-(--ease-out)")}
+      data-offer="look-ahead"
       data-state={leaving !== null ? "leaving" : undefined}
       data-testid="primary-offer"
       inert={leaving !== null}
