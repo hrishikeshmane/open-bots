@@ -234,7 +234,10 @@ a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Acti
 there are two providers. It checks the picker opens focused, filters across providers, closes on Escape, This Bot
 writes one Bot only, High effort is stored on the home chat and reaches the agent (the fake's `thought_level` in its
 trace), Every Bot asks, then sets the starting model and moves the Bots on the old one, and Set up opens its flow (Connect Claude in setup, Settings for Codex).
-Shots at 1440 and 390, dark and light. About 2 min.
+Then the default effort: Settings › Starting model reads "<model> · Medium", a Bot made from a template tile starts
+on Medium (its home chat in T3 and its Details pill) and its first turn sends `thought_level=medium` to the agent,
+and a Bot on another model is counted under the row and moved by its "Move it".
+Shots at 1440 and 390, dark and light. About 3 min.
 
 ## The Bot panel (shell design §4)
 

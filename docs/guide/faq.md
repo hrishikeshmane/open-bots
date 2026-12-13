@@ -16,6 +16,14 @@ the routines due before your weekly limit resets should fit in what is left: an 
 recent runs, never a promise, and it says so when there isn't enough to tell. Each Bot's panel (**Advanced › Notifications**) shows its real token counts and
 an estimated share of your plan window (an estimate, not a bill).
 
+**Which model do my Bots use?**
+A new Bot starts on Claude Sonnet 5.5 at Medium effort: balanced for a teammate that runs routines
+all day. Change it for new Bots in **Settings › General › Starting model**, or for one Bot in its
+panel (**Details › Model**). A Bot keeps its own model until you change it; when some Bots run on
+another model, the Starting model row says how many and moves them on a tap. If your Claude
+setup doesn't offer Sonnet 5.5, new Bots start on its own default and the row says so. Codex Bots
+run on Codex's models, also at Medium.
+
 **Does it work when my computer is off or asleep?**
 No. Bots and routines run while your computer and OpenBots run. Setup installs a small user service
 so OpenBots keeps running when you log out and comes back after a restart (Settings › Computer ›
