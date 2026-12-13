@@ -238,8 +238,38 @@ jobs:
       - run: npm install -g corepack@0.36.0 && corepack enable
       - name: Setup (the suite's fixtures and the pinned server archive)
         run: npm run setup
+      # Ubuntu 24.04 as it ships: AppArmor refuses unprivileged user namespaces to a bwrap it has no
+      # profile for, such as the package's own. A person there reads setup's sandbox line and follows
+      # it; this shows what the line says and that following it ends in a working sandbox.
+      - name: Stock Ubuntu 24.04, setup's sandbox advice works
+        env:
+          TGZ: ${{ runner.temp }}/package/openbots-${{ needs.package.outputs.version }}.tgz
+        run: |
+          dir="$RUNNER_TEMP/stock"
+          npm install --prefix "$dir/install" --no-audit --no-fund --loglevel=warn "$TGZ"
+          export OPEN_BOTS_HOME="$dir/home" OPEN_BOTS_BIN_DIR="$dir/bin" OPEN_BOTS_SERVER_PORT=4961 OPEN_BOTS_WEB_PORT=5361 OPEN_BOTS_CONTROL_PORT=4962
+          ob() { node "$dir/install/node_modules/openbots/bin/openbots.mjs" "$@"; }
+          echo "restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo none); bwrap: $(command -v bwrap || echo none)"
+          ob setup --yes --no-service --no-apps | tee "$dir/before.txt"
+          ob stop || true
+          advice="$(grep "Bots' commands" "$dir/before.txt" || true)"
+          if [ -z "$advice" ]; then echo "setup found a working sandbox as shipped: nothing to follow"; exit 0; fi
+          case "$advice" in
+            *"sudo apt-get install -y bubblewrap socat"*) ;;
+            *) echo "::error::setup's sandbox line names no step a person can take: $advice"; exit 1 ;;
+          esac
+          sudo apt-get update -qq || echo "::warning::apt-get update failed; using the package lists the runner has"
+          sudo apt-get install -y -qq bubblewrap socat
+          ob setup --yes --no-service --no-apps | tee "$dir/after.txt"
+          ob stop || true
+          grep -E "✓ Sandbox +bubblewrap and socat passed" "$dir/after.txt"
+          if grep "Bots' commands" "$dir/after.txt"; then echo "::error::the sandbox still needs something after following setup's advice"; exit 1; fi
+      # The stages below test the package's own prebuilt tools, which work where unprivileged user
+      # namespaces do (Debian, Fedora, older Ubuntu), so this runner is set up like one of those.
       - name: suite, lifecycle, setup, run, cron, uninstall
         run: |
+          sudo apt-get remove -y -qq bubblewrap socat || true
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
           stages=suite,lifecycle,setup,run,uninstall
           if command -v crontab >/dev/null; then stages="$stages,cron"; else echo "::warning::no crontab on this runner: the cron stage is skipped"; fi
           node scripts/qa/package-e2e.mjs --tarball "$RUNNER_TEMP/package/openbots-${{ needs.package.outputs.version }}.tgz" --only "$stages"
