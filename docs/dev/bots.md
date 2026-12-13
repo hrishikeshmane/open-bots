@@ -45,8 +45,8 @@ versions' replies side by side ([qa.md](qa.md)).
 
 ## A template update, on the owner's tap
 
-A template Bot records `install.source` `template:<id>` and, since bot-refresh,
-`install.templateRevision` (`planNewBot`, from `currentTemplateRevision`). Every revision of every
+A template Bot records `install.source` `template:<id>` and
+`install.templateRevision` (`planNewBot`, from `currentTemplateRevision`; absent on Bots made before it was recorded). Every revision of every
 template is in `bots/templateHistory.json`: per part (soul, rules, each starter routine's prompt,
 as a spec stores them, trimmed) a digest, and the rules' red lines word for word. **After changing
 a template's soul, rules or a routine prompt, run `node scripts/template-history.mjs --write`**;
