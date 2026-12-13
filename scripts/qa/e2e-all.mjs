@@ -71,7 +71,7 @@ const SPECIAL = {
   "package-e2e.mjs": { notRun: "packs and installs the release file: run it by hand (`--ports`)" },
   // About 22 minutes when it passes (measured 1312-1329 s at load 3-36).
   "quiet-e2e.ts": { minutes: 35 },
-  "remote-e2e.ts": { notRun: "its fake Serve listens on fixed ports 18651/18652, outside any lane" },
+  "remote-e2e.ts": { notRun: "takes seven ports (its fake Serve two more than a lane has): run it by hand (`--serve-port`, `--user-serve-port`)" },
   "restart-mid-reply-e2e.ts": { notRun: "restarts a stack that is already up (`--root`, `--port`): run it by hand" },
   "routine-calendar-e2e.ts": { minutes: 20 },
   "server-offline-e2e.ts": { ports: [], minutes: 20 },

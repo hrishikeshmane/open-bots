@@ -5,7 +5,9 @@
 // in ONE paired headless session (scripts/qa/browser.mjs). Makes one temporary Bot for the
 // delete dialog and removes it again (also on failure).
 //
-//   node scripts/qa/bots-screens.ts --out /tmp/shots [--web-port 5176] [--control-port 4789]
+//   node scripts/qa/bots-screens.ts --out /tmp/shots [--port 4773] [--web-port 5176] [--control-port 4789]
+// The stack is the one the environment names (OPEN_BOTS_DEV_DIR; the ports from OPEN_BOTS_SERVER_PORT,
+// OPEN_BOTS_CONTROL_PORT, OPEN_BOTS_WEB_PORT, else the shared dev stack's 4773, 4779, 5174); its flags win.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -15,26 +17,29 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { serverPortFromEnv } from "../lib/serverPort.mjs";
 import { makePairing } from "./pairing.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
   options: {
     out: { type: "string" },
+    port: { type: "string", default: serverPortFromEnv(process.env, "4773") },
     "web-port": { type: "string", default: process.env.OPEN_BOTS_WEB_PORT ?? "5174" },
     "control-port": { type: "string", default: process.env.OPEN_BOTS_CONTROL_PORT ?? "4779" },
   },
 });
 if (!values.out) throw new Error("--out <dir> is required");
-for (const port of [values["web-port"], values["control-port"]]) if (["3773", "3774"].includes(port)) throw new Error("ports 3773/3774 belong to the user's live T3");
+for (const port of [values.port, values["web-port"], values["control-port"]]) if (["3773", "3774"].includes(port)) throw new Error("ports 3773/3774 belong to the user's live T3");
 fs.mkdirSync(values.out, { recursive: true });
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"));
 const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
-const env = { ...process.env, OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_SERVER_PORT: values.port, OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
+delete env.OPEN_BOTS_T3_PORT;
 const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(stateRoot, "control", "token"), "utf8").trim() });
 const t3Options = {
-  url: "http://127.0.0.1:4773",
+  url: `http://127.0.0.1:${values.port}`,
   token: (JSON.parse(execFileSync(process.execPath, [openbots, "--dev", "token", "--json"], { encoding: "utf8", env })) as { token: string }).token,
 };
 
