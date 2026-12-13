@@ -335,7 +335,9 @@ try {
   // 6. A stop sticks.
   const restartsBefore = Number(unitShow().NRestarts);
   const stopped = openbots(["stop"]);
-  check("openbots stop", stopped.status === 0, lastLines(`${stopped.stdout}${stopped.stderr}`, 2));
+  // It says what it did: "stopped (supervisor pid N)", once (it used to say only "not running").
+  const stopWords = `${stopped.stdout}${stopped.stderr}`.trim().split("\n");
+  check("openbots stop says it stopped OpenBots, once", stopped.status === 0 && stopWords.filter((line) => /^\[openbots\] stopped \(supervisor pid \d+\)$/.test(line)).length === 1 && !stopWords.some((line) => /not running/.test(line)), stopWords.join(" | ").slice(0, 300));
   const afterStop = await untilQuiet();
   check("… nothing of OpenBots runs and nothing listens", afterStop.procs.length === 0 && afterStop.listeners.length === 0, quietWords(afterStop));
   await sleep(20_000);
