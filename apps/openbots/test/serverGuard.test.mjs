@@ -151,5 +151,17 @@ describe("a worker's failed shell watch is logged only when it matters (QA v0.5)
 
   it("always logs another program on the port, a refused bearer and anything else", () => {
     for (const error of [squatter, new Error("401 Unauthorized"), new Error("SocketCloseError: 1006"), "boom"]) assert.equal(watchFailureMatters(error, 1), true, String(error?.message ?? error));
+    assert.equal(watchFailureMatters(new Error('POST /api/auth/websocket-ticket failed: 503 {"status":"failed","migration":null}'), 1), true, "a 503 that isn't a start");
+    assert.equal(watchFailureMatters(new Error("SocketCloseError: 10010"), 1), true);
+  });
+
+  // Every stop wrote one per worker (qa-2 g-06), every start the server's "still starting" answer.
+  it("is quiet for a normal stop (the server going away, 1001) and a server still starting (503 starting)", () => {
+    const goingAway = new Error("SocketCloseError: 1001");
+    const starting = new Error('POST /api/auth/websocket-ticket failed: 503 {"status":"starting","migration":null}');
+    for (const error of [goingAway, starting]) {
+      for (let failures = 1; failures <= QUIET_WATCH_FAILURES; failures += 1) assert.equal(watchFailureMatters(error, failures), false, `${error.message} #${failures}`);
+      assert.equal(watchFailureMatters(error, QUIET_WATCH_FAILURES + 1), true, error.message);
+    }
   });
 });
