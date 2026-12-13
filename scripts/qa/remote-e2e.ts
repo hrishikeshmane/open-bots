@@ -8,7 +8,9 @@
 // trusts only that certificate (--ignore-certificate-errors-spki-list). The fake agent answers.
 //
 //   npm run build   (or: node scripts/ws.mjs build @open-bots/bot-web)
-//   node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots DIR] [--keep]
+//   node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854]
+//     [--serve-port 18651 --user-serve-port 18652] [--shots DIR] [--keep]
+//   (the two Serve ports are the fake Serve's, on loopback: give a run its own so two runs never share them)
 //
 // Checks (each printed ok/FAIL; exit 1 on any failure):
 //   url      `--no-apply` prints the one serve line and exits 2; a port the user's own server's
@@ -55,11 +57,13 @@ const { values } = parseArgs({
     "web-port": { type: "string", default: "5251" },
     "gate-port": { type: "string", default: "4853" },
     "router-port": { type: "string", default: "4854" },
+    "serve-port": { type: "string", default: "18651" },
+    "user-serve-port": { type: "string", default: "18652" },
     shots: { type: "string" },
     keep: { type: "boolean", default: false },
   },
 });
-for (const port of [values["web-port"], values["t3-port"], values["control-port"], values["gate-port"], values["router-port"]]) {
+for (const port of [values["web-port"], values["t3-port"], values["control-port"], values["gate-port"], values["router-port"], values["serve-port"], values["user-serve-port"]]) {
   if (["3773", "3774", "4773", "4776", "4778", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4776/4778/4779/5174 the shared stack)`);
 }
 const dist = path.join(repo, "apps", "bot-web", "dist");
@@ -67,9 +71,9 @@ if (!fs.existsSync(path.join(dist, "index.html"))) throw new Error("no built web
 
 const HOST = "box.tail1234.ts.net";
 const OWNER = "you@example.com";
-/** The one Serve port (a high loopback one for the fake Serve), and another for the user's own server's mapping. */
-const SERVE_PORT = 18651;
-const USER_SERVER_PORT = 18652;
+/** The one Serve port (the fake Serve listens on it, on loopback), and another for the user's own server's mapping. */
+const SERVE_PORT = Number(values["serve-port"]);
+const USER_SERVER_PORT = Number(values["user-serve-port"]);
 const REMOTE = `https://${HOST}:${SERVE_PORT}`;
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-remote-e2e-")));
