@@ -13,6 +13,8 @@
 //   hidden-tap  a control that is invisible (opacity 0 up its tree) but still takes taps: a
 //               hover-only control, which a touch screen never shows
 //   safe-area   a control under the status bar or the home indicator (the insets given)
+//   squeezed    a truncated text cut to almost nothing (its box under 40 px, its text longer):
+//               a layout that ran out of room, such as two columns where one fits
 //
 // It only reads the page; it never scrolls or clicks.
 
@@ -113,6 +115,13 @@ export function phoneAudit(insets) {
       const at = document.elementFromPoint(Math.max(0, Math.min(W - 1, x)), Math.max(0, Math.min(H - 1, y)));
       if (at !== null && (el.contains(at) || at.closest(CONTROL) === el)) found.push({ rule: "safe-area", what: label(el), box: boxOf(rect) });
     }
+  }
+  for (const el of document.querySelectorAll("body *")) {
+    if (el.children.length > 0 || !seen(el) || !live(el) || faded(el)) continue;
+    const style = getComputedStyle(el);
+    if (style.textOverflow !== "ellipsis" || el.scrollWidth <= el.clientWidth + 1) continue;
+    const text = (el.textContent ?? "").trim();
+    if (text.length > 3 && el.clientWidth < 40) found.push({ rule: "squeezed", what: `"${text.slice(0, 40)}" in ${el.clientWidth}px`, box: boxOf(el.getBoundingClientRect()) });
   }
   return found.map(({ el: _el, ...item }) => item);
 }

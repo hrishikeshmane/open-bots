@@ -173,7 +173,8 @@ bottom in portrait, 59 each side and 21 bottom on its side) with touch and a 3x 
 scrolls sideways or an element pokes out), `target` (the four points 20 px around a control's
 centre do not all land on it, so a thumb misses or hits a neighbour), `input-zoom` (a field under
 16px: iOS zooms into it), `hidden-tap` (a control at opacity 0 that still takes taps: hover-only)
-and `safe-area` (a control under the status bar or the home indicator). It reads only; headless
+`safe-area` (a control under the status bar or the home indicator) and `squeezed` (a truncated text
+cut to almost nothing, under 40 px: a layout that ran out of room). It reads only; headless
 Chrome has no software keyboard, no Safari toolbar and no WebKit, so the keyboard, 100dvh and
 Add to Home Screen still need a real Safari (a Simulator).
 
