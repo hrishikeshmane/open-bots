@@ -86,7 +86,7 @@ Bots ask before they send, delete or pay, and your data stays on your machine. [
 
 **A friendly first run.** Your first Bot, OpenBot, speaks first, says what it sees, and offers three jobs to start with: one tap sends one.
 
-<img src="docs/showcase/openbot-first-run-1440-dark.png" width="600" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then offers of a short brief each morning and to bring in your Claude Code or Codex agents">
+<img src="docs/showcase/openbot-first-run-1440-dark.png" width="600" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then an offer to bring in your Claude Code or Codex agents">
 
 **Make it yours.** Five looks (Light, Warm, System, Dark and a true Black), how wide the chat gets, and how much things move.
 

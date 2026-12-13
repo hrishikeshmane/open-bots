@@ -488,12 +488,16 @@ works the same way. OpenBot asks no names: rename it, or tell it yours, in its s
 **Settings › General**. These first messages are OpenBots' own: no model call until you pick or
 type. OpenBot is made once per browser.
 
+Under OpenBot's first reply, on the computer, it offers once a short brief each morning
+([Your morning brief](brief.md)): **Yes, brief me** or **Not now**. Nothing else is asked before
+that first reply.
+
 Under the card, on the computer, OpenBot offers once to bring in what you had in Claude Code and
 Codex ([Bring in](import.md)). It reads nothing until you tap **See what's there**, shows what it
 would bring as counts, and after **Bring it in** says what came over as its next message. **Not
 now** hides the offer; the same thing stays in **Settings › General**.
 
-<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then offers of a short brief each morning and to bring in your Claude Code or Codex agents">
+<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then an offer to bring in your Claude Code or Codex agents">
 
 ### More Bots
 
