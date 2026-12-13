@@ -151,8 +151,8 @@ shell's exported `OPEN_BOTS_SERVER_PORT` (another stack's) never reaches it.
 (`--duration-hold: 480ms` ships as `.48s`), so a bug can hide in Vite's dev server. Build first
 (`node scripts/ws.mjs build @open-bots/bot-web`); a script on a private stack has its launcher
 serve `apps/bot-web/dist` (`--web-port`), one beside a sidecar or a private T3 serves it with
-`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh and usage-backfill spawn that
-themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
+`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh, template-update and usage-backfill
+spawn that themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
 only dev builds have, so it stays on `npm run dev:web`. **Read a duration token from JS with
 `readCssDuration` / `parseCssTime` (`~/lib/cssTime`), never `parseFloat`.**
 `node scripts/qa/hold-tap-e2e.ts [--web-port 5271 --t3-port 4871 --control-port 4872]` (about a
