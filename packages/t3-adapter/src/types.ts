@@ -653,6 +653,11 @@ export interface UpdateBotInput {
   readonly model?: ModelRef;
   /** The Bot's side chats: a new model applies to them too (docs/hld/side-chats.md). */
   readonly chatThreadIds?: ReadonlyArray<string>;
+  /**
+   * Routine id → its new prompt (a template update, bot-kit bots/templateUpdate.ts): each stored
+   * task is saved again with only its prompt changed (trigger, thread, model and pause state kept).
+   */
+  readonly routinePrompts?: Readonly<Record<string, string>>;
 }
 
 /** Where the "bots" provider instance stands on a server. */

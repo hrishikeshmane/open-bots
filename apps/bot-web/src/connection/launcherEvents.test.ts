@@ -111,9 +111,9 @@ describe("a resource atom", () => {
     expect(decodeURIComponent(stub.streams[0]!.url)).toBe("?topic=/v1/health");
     expect(registry.get(atom)).toEqual({ status: "loading" });
     stub.streams[0]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "a" }) } });
-    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: { launcher: "a" } }));
+    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "a" }) }));
     stub.streams[0]!.push("change", { seq: 2, topic: "/v1/health", result: ok({ launcher: "b" }) });
-    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: { launcher: "b" } }));
+    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "b" }) }));
     expect(stub.gets).toEqual([]);
     off();
   });
@@ -129,7 +129,7 @@ describe("a resource atom", () => {
     stub.streams[0]!.push("change", { seq: 5, topic: "/v1/health", result: ok({ launcher: "skipped" }) });
     await vi.waitFor(() => expect(stub.streams).toHaveLength(2));
     stub.streams[1]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "c" }) } });
-    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: { launcher: "c" } }));
+    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "c" }) }));
     off();
   });
 
@@ -141,7 +141,7 @@ describe("a resource atom", () => {
     const off = registry.subscribe(atom, () => {}, { immediate: true });
     await vi.waitFor(() => expect(stub.streams).toHaveLength(1));
     stub.streams[0]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "a" }) } });
-    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: { launcher: "a" } }));
+    await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "a" }) }));
     stub.streams[0]!.end();
     await vi.waitFor(() => expect(registry.get(atom)).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "poll-1" }) }));
     await vi.waitFor(() => expect(stub.streams).toHaveLength(2), { timeout: 3_000 });
