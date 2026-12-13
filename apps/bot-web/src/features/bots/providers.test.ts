@@ -53,6 +53,10 @@ describe("This Bot and Every Bot", () => {
 
   it("This Bot writes this Bot's model only", () => {
     expect(planModelChoice({ scope: "bot", choice: haiku, slug: "chief", startingModel: sonnet, bots })).toEqual({ bot: haiku, startingModel: null, followers: [] });
+    // The pick's effort rides with this Bot; the starting model stores none, so new Bots start on the default effort.
+    const medium = { ...haiku, options: [{ id: "effort", value: "medium" }] };
+    expect(planModelChoice({ scope: "bot", choice: medium, slug: "chief", startingModel: sonnet, bots }).bot).toEqual(medium);
+    expect(planModelChoice({ scope: "every", choice: medium, slug: "chief", startingModel: sonnet, bots })).toMatchObject({ bot: medium, startingModel: haiku });
   });
 
   it("Every Bot sets the starting model and moves the other Bots on it, never one set on purpose", () => {
