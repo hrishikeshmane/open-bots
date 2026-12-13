@@ -2,7 +2,13 @@ import type { KeyValueStorage, ProviderView } from "@open-bots/t3-adapter/types"
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  DEFAULT_BOT_EFFORT,
   DEFAULT_PREFS,
+  PROVIDER_EFFORT,
+  botsOffStartingModel,
+  startingModelChoice,
+  startingModelLabel,
+  withDefaultEffort,
   PREFS_KEY,
   RECOMMENDED_BOT_MODEL,
   decodePrefs,
@@ -483,5 +489,113 @@ describe("a provider move (CP-04)", () => {
       "openai.gpt-5.6-luna": "lightest",
       "openai.gpt-5.5": null,
     });
+  });
+});
+
+describe("Sonnet 5.5 at medium effort for every new Bot (owner, 2026-12-13)", () => {
+  // What T3 reports today: Claude's `effort`, Codex's `reasoningEffort`, the fake agent's ACP `thought_level`.
+  const claudeEffort = { id: "effort", levels: [{ id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" }, { id: "max", label: "Max" }] };
+  const codexEffort = { id: "reasoningEffort", levels: [{ id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" }] };
+  const fakeEffort = { id: "thought_level", levels: [{ id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" }] };
+  const provider = (instanceId: string, driver: string, displayName: string, models: ProviderView["models"], patch: Partial<ProviderView> = {}): ProviderView => ({
+    instanceId,
+    driver,
+    displayName,
+    enabled: true,
+    installed: true,
+    status: "ready",
+    authStatus: "authenticated",
+    authLabel: null,
+    message: null,
+    homePath: null,
+    imageAttachments: true,
+    models,
+    ...patch,
+  });
+  const claude = provider("claude-bots", "claudeAgent", "Bots (Claude)", [
+    { slug: "claude-fable-5-1", name: "Claude Fable 5.1", isDefault: true, effort: claudeEffort },
+    { slug: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", isDefault: false, effort: claudeEffort },
+    { slug: "claude-haiku-5-5", name: "Claude Haiku 5.5", isDefault: false, effort: null },
+  ]);
+  const codex = provider("codex-bots", "codex", "Bots (Codex)", [
+    { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isDefault: true, effort: codexEffort },
+    { slug: "gpt-5.6-luna", name: "GPT-5.6 Luna", isDefault: false, effort: { id: "reasoningEffort", levels: [{ id: "low", label: "Low" }, { id: "high", label: "High" }] } },
+  ]);
+  const fake = provider("fake", "acpRegistry", "Fake agent (no model)", [{ slug: "default", name: "Fake model", isDefault: true, effort: fakeEffort }], { authStatus: "unknown" });
+  const options = { botsInstanceId: "claude-bots", extraInstanceIds: ["codex-bots"], botsVerified: true };
+  const medium = { instanceId: "claude-bots", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "medium" }] };
+
+  it("starts a new Bot on Claude Sonnet 5.5 at Medium when the owner hasn't chosen", () => {
+    expect(DEFAULT_BOT_EFFORT).toBe("medium");
+    expect(pickNewBotModel(DEFAULT_PREFS, [claude, codex], options)).toEqual({ model: medium, passedOver: null, note: null });
+    expect(resolveDefaultBotModel(DEFAULT_PREFS, [claude, codex], options)).toEqual({ model: medium, source: "recommended", stale: false });
+    expect(startingModelLabel(medium, [claude])).toBe("Claude Sonnet 5.5 · Medium");
+  });
+
+  it("keeps the owner's choice: their model, and their effort when they picked one", () => {
+    const haiku = { ...DEFAULT_PREFS, defaultModel: { instanceId: "claude-bots", model: "claude-haiku-5-5" } };
+    // Haiku takes no effort here: nothing is sent.
+    expect(pickNewBotModel(haiku, [claude], options).model).toEqual({ instanceId: "claude-bots", model: "claude-haiku-5-5" });
+    // A model picked without an effort starts on the default effort.
+    const fable = { ...DEFAULT_PREFS, defaultModel: { instanceId: "claude-bots", model: "claude-fable-5-1" } };
+    expect(pickNewBotModel(fable, [claude], options).model).toEqual({ instanceId: "claude-bots", model: "claude-fable-5-1", options: [{ id: "effort", value: "medium" }] });
+    // An effort picked on purpose wins, High or the provider's own ("Default effort": no option sent).
+    const high = { ...DEFAULT_PREFS, defaultModel: { ...medium, options: [{ id: "effort", value: "high" }] } };
+    expect(pickNewBotModel(high, [claude], options).model).toEqual(high.defaultModel);
+    const own = { ...DEFAULT_PREFS, defaultModel: { ...medium, options: [{ id: "effort", value: PROVIDER_EFFORT }] } };
+    expect(pickNewBotModel(own, [claude], options).model).toEqual({ instanceId: "claude-bots", model: "claude-sonnet-5-5" });
+    expect(startingModelLabel({ instanceId: "claude-bots", model: "claude-sonnet-5-5" }, [claude])).toBe("Claude Sonnet 5.5");
+    // The stored choice survives a reload.
+    expect(decodePrefs({ version: 1, defaultModel: high.defaultModel }).defaultModel).toEqual(high.defaultModel);
+  });
+
+  it("falls back to the instance's default when Sonnet 5.5 isn't offered, says so, and still starts at Medium", () => {
+    const restricted = restrictBotsModels([claude], "claude-bots", { restricted: true, available: ["claude-fable-5-1", "claude-haiku-5-5"] });
+    const pick = pickNewBotModel(DEFAULT_PREFS, restricted, options);
+    expect(pick.model).toEqual({ instanceId: "claude-bots", model: "claude-fable-5-1", options: [{ id: "effort", value: "medium" }] });
+    expect(pick.note).toBe("Bots (Claude) doesn't offer Claude Sonnet 5.5, so new Bots start on its default, Claude Fable 5.1.");
+  });
+
+  it("leaves Codex Bots on Codex's model, at Medium where it has that level", () => {
+    const codexSaved = { ...DEFAULT_PREFS, defaultModel: { instanceId: "codex-bots", model: "gpt-6.1-sol" } };
+    expect(pickNewBotModel(codexSaved, [claude, codex], options).model).toEqual({ instanceId: "codex-bots", model: "gpt-6.1-sol", options: [{ id: "reasoningEffort", value: "medium" }] });
+    // No medium level: nothing is sent, never a level the model doesn't take.
+    expect(withDefaultEffort({ instanceId: "codex-bots", model: "gpt-5.6-luna" }, codex.models)).toEqual({ instanceId: "codex-bots", model: "gpt-5.6-luna" });
+  });
+
+  it("gives the fake agent Medium too, so a test can see the effort reach the agent", () => {
+    const dev = pickNewBotModel(DEFAULT_PREFS, [{ ...claude, enabled: false }, fake], { ...options, allowAnyProvider: true, fallbackInstanceId: "fake" });
+    expect(dev.model).toEqual({ instanceId: "fake", model: "default", options: [{ id: "thought_level", value: "medium" }] });
+  });
+
+  it("replaces an effort the model doesn't take, keeps other options, and leaves unknown models alone", () => {
+    expect(withDefaultEffort({ instanceId: "claude-bots", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "ultra" }, { id: "thinking", value: true }] }, claude.models)).toEqual({
+      instanceId: "claude-bots",
+      model: "claude-sonnet-5-5",
+      options: [{ id: "thinking", value: true }, { id: "effort", value: "medium" }],
+    });
+    const unknown = { instanceId: "claude-bots", model: "claude-gone", options: [{ id: "effort", value: "high" }] };
+    expect(withDefaultEffort(unknown, claude.models)).toBe(unknown);
+  });
+
+  it("stores Settings' pick: a new model without an effort, the same model with the level picked or Default", () => {
+    expect(startingModelChoice(medium, { instanceId: "claude-bots", model: "claude-fable-5-1" }, claude.models)).toEqual({ instanceId: "claude-bots", model: "claude-fable-5-1" });
+    expect(startingModelChoice(medium, { ...medium, options: [{ id: "effort", value: "high" }] }, claude.models)).toEqual({ ...medium, options: [{ id: "effort", value: "high" }] });
+    expect(startingModelChoice(medium, { instanceId: "claude-bots", model: "claude-sonnet-5-5" }, claude.models)).toEqual({ ...medium, options: [{ id: "effort", value: PROVIDER_EFFORT }] });
+    expect(startingModelChoice(medium, { instanceId: "claude-bots", model: "claude-haiku-5-5" }, claude.models)).toEqual({ instanceId: "claude-bots", model: "claude-haiku-5-5" });
+  });
+
+  it("counts the Bots on another model or effort of the same instance, never a Codex Bot", () => {
+    const bots = [
+      { slug: "on-it", model: medium },
+      { slug: "default-effort", model: { instanceId: "claude-bots", model: "claude-sonnet-5-5" } },
+      { slug: "fable", model: { instanceId: "claude-bots", model: "claude-fable-5-1", options: [{ id: "effort", value: "medium" }] } },
+      { slug: "codex", model: { instanceId: "codex-bots", model: "gpt-6.1-sol" } },
+      { slug: "no-model", model: null },
+    ];
+    expect(botsOffStartingModel(bots, medium)).toEqual(["default-effort", "fable"]);
+    expect(botsOffStartingModel(bots, null)).toEqual([]);
+    // "Default effort" picked on purpose matches a Bot that sends none.
+    expect(botsOffStartingModel(bots, { ...medium, options: [{ id: "effort", value: PROVIDER_EFFORT }] })).toEqual(["on-it", "fable"]);
   });
 });

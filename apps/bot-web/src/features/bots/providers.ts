@@ -11,7 +11,7 @@
  * `defaultNote` says so when they differ.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { canRunBots, modelCostHints, pickNewBotModel, restrictBotsModels, unavailableModelNote } from "@open-bots/bot-kit/prefs";
+import { canRunBots, modelCostHints, pickNewBotModel, restrictBotsModels, unavailableModelNote, withDefaultEffort } from "@open-bots/bot-kit/prefs";
 import type { ModelPickerGroup, ModelPickerScope } from "@open-bots/bot-ui/chat/ModelPicker";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, isFakeAgentInstance, CODEX_BOTS_INSTANCE_ID, type BotsProviderStatus, type EnvironmentId, type ModelEffortView, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { useMemo } from "react";
@@ -81,6 +81,8 @@ export interface BotProviderChoices {
   readonly driverOf: (instanceId: string) => string | null;
   /** The model does not resolve on this host (the launcher's `models`): the sentence to show, else null. */
   readonly unavailableNote: (model: ModelRef) => string | null;
+  /** A picked model with the effort a Bot starts on (bot-kit prefs `withDefaultEffort`: the owner's level, else medium where it takes one). */
+  readonly withStartingEffort: (model: ModelRef) => ModelRef;
   /**
    * The models that completed a turn for Bots here (T3's usage summary, `useProvenModels`), or null
    * while unknown: the pickers' hints say "on your plan" only for these (fresh-install QA FI-02).
@@ -131,6 +133,7 @@ export function useBotProviderChoices(environmentId: EnvironmentId | null): BotP
       bots: status,
       driverOf: (instanceId: string) => choices.find((choice) => choice.instanceId === instanceId)?.driver ?? null,
       unavailableNote: (model: ModelRef) => unavailableModelNote(model, BOTS_PROVIDER_INSTANCE_ID, hostModels),
+      withStartingEffort: (model: ModelRef) => withDefaultEffort(model, choices.find((choice) => choice.instanceId === model.instanceId)?.models ?? []),
       proven,
       loaded: info !== null,
     };
@@ -202,7 +205,9 @@ const sameIdentity = (a: ModelRef | null, b: ModelRef | null): boolean => a !== 
 /**
  * This Bot writes this Bot's model. Every Bot also makes it the starting model and moves every
  * other Bot that follows the starting model now (its model is the current starting model), so a
- * Bot the owner set on purpose keeps its own. The effort stays per Bot: a pick starts on Default.
+ * Bot the owner set on purpose keeps its own. The choice carries its effort (the picker gives a
+ * new model the default effort, bot-kit prefs `withDefaultEffort`); the starting model stores
+ * none, so new Bots start on the default effort too.
  */
 export function planModelChoice(input: {
   readonly scope: ModelPickerScope;
@@ -212,12 +217,12 @@ export function planModelChoice(input: {
   readonly startingModel: ModelRef | null;
   readonly bots: ReadonlyArray<{ readonly slug: string; readonly model: ModelRef | null }>;
 }): ModelChoicePlan {
-  const bot = { instanceId: input.choice.instanceId, model: input.choice.model };
+  const bot: ModelRef = { instanceId: input.choice.instanceId, model: input.choice.model, ...(input.choice.options?.length ? { options: input.choice.options } : {}) };
   if (input.scope === "bot") return { bot, startingModel: null, followers: [] };
   const followers = sameIdentity(input.startingModel, bot)
     ? []
     : input.bots.filter((entry) => entry.slug !== input.slug && sameIdentity(entry.model, input.startingModel)).map((entry) => entry.slug);
-  return { bot, startingModel: bot, followers };
+  return { bot, startingModel: { instanceId: bot.instanceId, model: bot.model }, followers };
 }
 
 /** More than this many other Bots moving asks first (§5: confirm before changing many Bots). */

@@ -114,7 +114,8 @@ export interface EventRoutineInput {
   readonly enabled: boolean;
   /** Runs in a fresh chat each time (no thread), else the Bot's home chat. */
   readonly freshChat?: boolean;
-  readonly model: { readonly instanceId: string; readonly model: string };
+  /** The Bot's model with its options (its effort), as its home chat runs it. */
+  readonly model: { readonly instanceId: string; readonly model: string; readonly options?: ReadonlyArray<{ readonly id: string; readonly value: string | boolean }> };
   readonly appId: string;
   readonly filter: EventFilter;
 }
