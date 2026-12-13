@@ -23,7 +23,7 @@ import * as crypto from "node:crypto";
 import { channelChatEntries } from "../channels/config.mjs";
 import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
-import { modelBlocked } from "../limits/models.mjs";
+import { modelBlocked, modelChoiceOf } from "../limits/models.mjs";
 import { readBotsModels } from "./botsSettings.mjs";
 import * as Bots from "./bots.mjs";
 import { deleteBotChat } from "./chatsApi.mjs";
@@ -605,7 +605,7 @@ export function createHandoffWorker({
     const home = await lookups.threadChat(bot.homeThreadId);
     const model = home?.model ?? null;
     if (model === null || typeof model.instanceId !== "string") throw new Error(`no model for ${bot.botId}'s chat`);
-    const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: title.slice(0, 120), model: { instanceId: model.instanceId, model: model.model } }));
+    const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: title.slice(0, 120), model: modelChoiceOf(model) }));
     log(`handoffs: a new chat of ${bot.botId} for this delivery (${threadId})`);
     return threadId;
   }

@@ -162,7 +162,7 @@ function fakeT3(m) {
     lookups: {
       threadChat: async (id) => {
         const t = thread(id);
-        return { model: { instanceId: t.instanceId, model: "claude-haiku-4-5" }, runs: t.runs.map((run) => ({ ...run, requestedAt: run.startedAt, workStartedAt: null })), items: t.items.map((item) => ({ ...item })), pending: { approvals: [], questions: [] }, queue: { messages: [], held: false, canPromoteToSteer: false } };
+        return { model: { instanceId: t.instanceId, model: "claude-haiku-4-5", options: [{ id: "effort", value: "medium" }] }, runs: t.runs.map((run) => ({ ...run, requestedAt: run.startedAt, workStartedAt: null })), items: t.items.map((item) => ({ ...item })), pending: { approvals: [], questions: [] }, queue: { messages: [], held: false, canPromoteToSteer: false } };
       },
       projection: async (id) => {
         const t = thread(id);
@@ -220,7 +220,7 @@ function fakeT3(m) {
         },
         launchThread: async ({ projectId, title, model }) => {
           const id = `seat-thread-${++serial}`;
-          calls.push(["launch", id, projectId, title, model.model]);
+          calls.push(["launch", id, projectId, title, model.model, model.options ?? null]);
           thread(id, projectId, model.instanceId);
           emit(id);
           return id;
@@ -315,6 +315,8 @@ describe("rooms: making one", () => {
       assert.ok(fs.existsSync(path.join(folder, ".claude", "settings.json")), "its denies exist before any session");
     }
     assert.equal(t3.calls.filter((call) => call[0] === "launch").length, 3);
+    // Each seat runs on its Bot's model with the effort the Bot's home chat keeps.
+    assert.ok(t3.calls.filter((call) => call[0] === "launch").every((call) => JSON.stringify(call[5]) === JSON.stringify([{ id: "effort", value: "medium" }])));
     assert.match(t3.calls.find((call) => call[0] === "launch")[3], /^Room · Launch crew · Chief of Staff$/);
     // An ACP agent's turns carry no tokens in T3 (the budget can't be read): refused with a plain line; the fake agent only on a dev launcher.
     t3.threads.get("home-editor").instanceId = "gemini-acp";
@@ -771,7 +773,7 @@ describe("rooms: every wake starts fresh (as built)", () => {
     assert.notEqual(second, first);
     assert.deepEqual(t3.threads.get(second).runs.map((run) => run.status), ["running"], "the new chat's first run");
     assert.ok(t3.calls.some((call) => call[0] === "delete-thread" && call[1] === first));
-    assert.ok(t3.calls.some((call) => call[0] === "launch" && call[1] === second && call[4] === "claude-haiku-4-5"), "on the seat's model");
+    assert.ok(t3.calls.some((call) => call[0] === "launch" && call[1] === second && call[4] === "claude-haiku-4-5" && call[5]?.[0]?.value === "medium"), "on the seat's model, with its effort");
     t3.reply(second, "Two.");
     await host.tick();
     assert.deepEqual((await kinds(m, "crew")).filter((kind) => kind === "reply").length, 2);
