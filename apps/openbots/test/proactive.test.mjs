@@ -31,12 +31,15 @@ describe("the proactive worker", () => {
   let primary;
   let watching;
   let limitsStatus;
+  let models = [];
 
   const botState = (botId, isPrimary) => ({ botId, state: { slug: botId, projectId: `project-${botId}`, homeThreadId: `home-${botId}`, primary: isPrimary, providerInstanceId: "fake", model: "default", updatedAt: "2026-12-01T00:00:00.000Z" } });
   const session = () => ({
     listRoutineWebhooks: async () => routines.map((row) => ({ id: row.id, projectId: row.projectId, enabled: row.enabled, path: `/api/hooks/${row.id}/tok`, hasSecret: true })),
+    threadChat: async (threadId) => ({ threadId, model: { instanceId: "fake", model: "default", options: [{ id: "thought_level", value: "medium" }] } }),
     upsertWebhookRoutine: async (input) => {
       calls.push(["upsert", input.title, input.enabled, input.threadId]);
+      models.push(input.model);
       const row = { id: `task-${routines.length + 1}`, projectId: input.projectId, enabled: input.enabled, title: input.title };
       routines = [...routines, row];
       return { routine: row, webhook: { id: row.id, path: `/api/hooks/${row.id}/tok` } };
@@ -109,6 +112,8 @@ describe("the proactive worker", () => {
   it("turning it on makes the two routines on the primary Bot's home chat, written paused then turned on", async () => {
     const view = await make().setSwitches({ brief: true, checkIns: true });
     assert.deepEqual(calls.slice(0, 2), [["upsert", "Morning brief", false, "home-chief"], ["upsert", "Check-ins", false, "home-chief"]]);
+    // On the Bot's model with the effort its home chat keeps (BotState names only the model).
+    assert.deepEqual(models.slice(-2), [0, 1].map(() => ({ instanceId: "fake", model: "default", options: [{ id: "thought_level", value: "medium" }] })));
     assert.deepEqual(routines.map((row) => row.enabled), [true, true]);
     assert.equal(view.settings.brief, true);
     assert.deepEqual(view.primary, { slug: "chief" });

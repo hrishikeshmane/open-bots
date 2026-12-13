@@ -12,6 +12,10 @@
 //     default and the home chat's model, and a turn sends it to the agent (its trace)
 //   - Every Bot: asks first (two other Bots follow the starting model), then sets the starting model
 //     and moves both
+//   - the default effort (owner, 2026-12-13: medium for every Bot): Settings › Starting model reads
+//     "<model> · Medium"; a Bot made from a template tile starts on Medium (T3's home chat model, its
+//     Details pill) and its first turn sends thought_level=medium to the agent; a Bot on another
+//     model is counted under the row and "Move it" moves it through the Bot's own model switch
 // Shots in --out.
 //
 //   node scripts/qa/model-picker-e2e.ts --out DIR [--state-root DIR] [--t3-port 5165 --control-port 5166 --web-port 5167] [--keep]
@@ -306,6 +310,80 @@ try {
     // claude-bots is the one off here: its Set up is setup's Connect Claude card.
     check("Set up opens today's flow (Connect Claude in setup, or Settings for Codex)", where.startsWith("/welcome") || (where.startsWith("/settings") && where.includes("usage")), { setUp, where });
   } else say("  (no provider to set up on this stack)");
+
+  // The default effort. The starting model is now Every Bot's pick (fake-slow, no effort stored):
+  // Settings shows it at Medium, a new Bot starts there, and its first turn sends the level.
+  const settings = async () => {
+    await desk.goto(`${web}/settings?row=default-model#general`);
+    await desk.waitFor("[data-testid=default-model]", { timeout: 30_000 });
+    await sleep(1200);
+  };
+  await settings();
+  const startingText = (await desk.evaluate(`${q("[data-testid=default-model]")}?.textContent ?? ''`)) as string;
+  check("Settings shows the starting model with its effort", /· Medium$/.test(startingText.trim()), startingText);
+  check("no Bot is counted while they all run on it", !((await desk.evaluate(`!!${q("[data-testid=default-model-others]")}`)) as boolean));
+  for (const dark of [true, false]) {
+    await theme(desk, dark);
+    await sleep(300);
+    await desk.screenshot(path.join(out, `settings-starting-1440-${dark ? "dark" : "light"}.png`));
+  }
+  await theme(desk, true);
+
+  await desk.goto(`${web}/bots/new`);
+  await desk.waitFor("[data-testid=template-create-inbox-triage]", { timeout: 30_000 });
+  await sleep(1200);
+  const tileInstance = (await desk.evaluate(`${q("[data-testid=template-tiles]")}?.dataset.instance ?? null`)) as string | null;
+  if (tileInstance !== "fake") throw new Error(`refusing to create a Bot on ${tileInstance}`);
+  await desk.evaluate(press(q("[data-testid=template-create-inbox-triage]")));
+  await desk.waitFor("[data-testid=template-preview-create]", { timeout: 10_000 });
+  await sleep(400);
+  await desk.evaluate(press(q("[data-testid=template-preview-create]")));
+  const made = await until("the new Bot's chat", () => desk.evaluate("location.pathname") as Promise<string>, (where) => /^\/bots\/[^/]+$/.test(where) && !where.endsWith("/new"), 30_000);
+  const madeSlug = decodeURIComponent(made.split("/")[2]!);
+  const madeState = await until("its BotState", async () => {
+    const read = await control.botState(madeSlug);
+    return read.ok ? (read.value as { homeThreadId?: string; providerInstanceId?: string; model?: string }) : null;
+  }, (value) => typeof value?.homeThreadId === "string", 20_000);
+  const madeThread = (await withT3Script(t3(), (client) => client.thread(madeState!.homeThreadId!))) as { model?: { instanceId: string; model: string; options?: ReadonlyArray<{ id: string; value: unknown }> } };
+  check(
+    "a new Bot starts on the starting model at Medium (its home chat in T3)",
+    madeThread.model?.instanceId === "fake" && madeThread.model.model === "fake-slow" && (madeThread.model.options ?? []).some((option) => option.id === "thought_level" && option.value === "medium"),
+    madeThread.model,
+  );
+  await editPage(desk, madeSlug);
+  const madePill = await until("its Details pill", () => desk.evaluate(`${q("[data-testid=works-with-model] [data-testid=bot-model]")}?.textContent ?? ''`) as Promise<string>, (text) => text.includes("Medium"), 15_000).catch(
+    () => desk.evaluate(`${q("[data-testid=works-with-model] [data-testid=bot-model]")}?.textContent ?? ''`) as Promise<string>,
+  );
+  check("its Details panel agrees: the model at Medium", madePill.includes("Medium"), madePill);
+  await desk.screenshot(path.join(out, "new-bot-details-1440-dark.png"));
+  const mediumLines = () => fs.readdirSync(traceDir).flatMap((file) => fs.readFileSync(path.join(traceDir, file), "utf8").split("\n")).filter((line) => line.includes('"configId":"thought_level"') && line.includes('"value":"medium"'));
+  const mediumBefore = mediumLines().length;
+  await withT3Script(t3(), (client) => client.send(madeState!.homeThreadId!, "hello"));
+  const mediumAfter = await until("agent got thought_level=medium", async () => mediumLines().length, (count) => count > mediumBefore, 45_000).catch(() => mediumLines().length);
+  check("its first turn sends Medium to the agent", mediumAfter > mediumBefore, { mediumBefore, mediumAfter });
+
+  // A Bot on another model (seeded on fake/default, no effort): counted under the row, moved on a tap.
+  const taken = [chief.slug, inbox.slug, scout.slug, fourth.slug, madeSlug];
+  const stray = await seed("research-analyst", taken);
+  await settings();
+  const others = await until("the count under the row", () => desk.evaluate(`${q("[data-testid=default-model-others]")}?.textContent ?? null`) as Promise<string | null>, (text) => text !== null, 20_000).catch(() => null);
+  check("Settings counts the Bot on another model", others !== null && others.startsWith("1 Bot uses another model or effort."), others);
+  await desk.screenshot(path.join(out, "settings-starting-others-1440-dark.png"));
+  await desk.evaluate(press(q("[data-testid=default-model-move]")));
+  const strayModel = await until("the stray Bot moved", () => modelOfBot(stray.slug), (value) => value === "fake/fake-slow", 30_000).catch(() => modelOfBot(stray.slug));
+  check("Move it moves that Bot to the starting model", strayModel === "fake/fake-slow", strayModel);
+  const strayThread = (await until(
+    "its home chat at Medium",
+    () => withT3Script(t3(), (client) => client.thread(stray.threadId)),
+    (view) => JSON.stringify((view as { model?: unknown }).model ?? null).includes("medium"),
+    15_000,
+  ).catch(() => withT3Script(t3(), (client) => client.thread(stray.threadId)))) as { model?: unknown };
+  check("...at Medium (its home chat in T3)", JSON.stringify(strayThread.model ?? null).includes('"medium"'), strayThread.model);
+  const gone = await until("the count goes", () => desk.evaluate(`!!${q("[data-testid=default-model-others]")}`) as Promise<boolean>, (shown) => !shown, 20_000).then(
+    () => true,
+    () => false,
+  );
+  check("then the line goes", gone);
 
   const phone = await open(390);
   await editPage(phone, chief.slug);

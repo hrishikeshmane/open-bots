@@ -47,6 +47,7 @@ import { useMessageLink } from "./MessageLink";
 import { DecisionDock } from "./DecisionDock";
 import { HelperDock, HelpersChip, useHelpers } from "./Helpers";
 import { Feed, type DraftDestinationContext, type FeedActions, type FeedHandle } from "./Feed";
+import { useUnreadLine } from "./useUnreadLine";
 import { useHandoffBots } from "./handoffBots";
 import { handoffCardView, useHandoffContext } from "./handoffChat";
 import { useBotHandoffs } from "../../lib/handoffs";
@@ -728,6 +729,16 @@ export function ChatView(props: {
     () => (firstRunRows.length === 0 && offerRows.length === 0 ? decisions.feed : [...firstRunRows, ...placeOffers(decisions.feed, offerRows, offerKeys)]),
     [firstRunRows, decisions.feed, offerRows, offerKeys],
   );
+  // Where the messages since you last looked begin: one "New" line, fixed for this visit (useUnreadLine.ts).
+  const unreadRows = useUnreadLine({
+    scope: chatScope,
+    rows: feedRows,
+    all: rows,
+    live: chat !== null && chat.sync.status === "live",
+    known: summary !== null && summary !== undefined,
+    lastVisitedAt: summary?.lastVisitedAt,
+    earlier: chat?.history.hasMore === true,
+  });
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
@@ -945,7 +956,7 @@ export function ChatView(props: {
         <Feed
           handle={feedHandle}
           keep={find.keep}
-          rows={feedRows}
+          rows={unreadRows}
           actions={feedActions}
           environmentId={environmentId}
           bot={bot}

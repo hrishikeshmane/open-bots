@@ -192,6 +192,7 @@ import { readAllowedOrigins, readControlToken, tokenMatches } from "./token.mjs"
 import { limitsRoutes } from "../limits/api.mjs";
 import { clockRoutes } from "../limits/clock.mjs";
 import { createClaims } from "./ruleClaims.mjs";
+import { forgetBotLevel } from "./permissions.mjs";
 import { rulesRoutes } from "./rulesApi.mjs";
 import { forgetSiteRules } from "./rules.mjs";
 import { handoffsRoutes } from "./handoffsApi.mjs";
@@ -1030,7 +1031,10 @@ export async function startControlServer({
     }],
     ["DELETE", ["v1", "bots", ":bot", "state"], async (_request, params) => {
       const removed = Bots.removeBotState(paths, params.bot);
-      // The last step of a delete: its Slack chat's binding and the owner's words in it go too (the
+      // The last step of a delete: its own permission level goes, so a Bot made again on the slug
+      // starts on the default, never on a looser level it never chose.
+      await forgetBotLevel(paths, params.bot);
+      // Its Slack chat's binding and the owner's words in it go too (the
       // delete dialog lists them); what waited in the DM stays held for the next Bot.
       try {
         await (channels?.host ? channels.host.botDeleted(params.bot) : forgetChannelBot(paths, params.bot));
