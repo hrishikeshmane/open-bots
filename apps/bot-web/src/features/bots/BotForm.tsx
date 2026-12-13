@@ -5,7 +5,7 @@
  */
 import type { BotDraft, DraftIssues } from "@open-bots/bot-kit/bots";
 import { SECTION_MAX, TAG_MAX } from "@open-bots/bot-kit/domain";
-import { modelCostHints, movedBotModel } from "@open-bots/bot-kit/prefs";
+import { modelCostHints, movedBotModel, withDefaultEffort } from "@open-bots/bot-kit/prefs";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
@@ -186,7 +186,8 @@ export function BotForm(props: {
             const next = props.providers.find((choice) => choice.instanceId === value);
             if (!next) return;
             const model = movedBotModel(next.models, { proven: props.provenModels ?? null, creating: props.creating === true });
-            onChange({ model: { instanceId: next.instanceId, model } });
+            // A picked model starts on the default effort where it takes one (bot-kit prefs DEFAULT_BOT_EFFORT).
+            onChange({ model: withDefaultEffort({ instanceId: next.instanceId, model }, next.models) });
           }}
           value={draft.model.instanceId || null}
         >
@@ -218,7 +219,7 @@ export function BotForm(props: {
   const modelField = (
     <Field label="Model">
       {(id) => (
-        <Select items={modelItems} onValueChange={(value: string | null) => value && onChange({ model: { ...draft.model, model: value } })} value={draft.model.model || null}>
+        <Select items={modelItems} onValueChange={(value: string | null) => value && onChange({ model: withDefaultEffort({ instanceId: draft.model.instanceId, model: value }, models) })} value={draft.model.model || null}>
           <SelectTrigger className={PHONE_SELECT} data-instance={draft.model.instanceId || undefined} data-testid="bot-model" disabled={modelItems.length === 0} id={id}>
             <SelectValue placeholder="Default" />
           </SelectTrigger>
