@@ -234,8 +234,9 @@ export function SettingsModalFrame(props: {
                 <AppRouteModalClose className={cn(CLOSE, "ms-auto size-11! sm:size-11!")} />
               </header>
               {navGroups && props.search ? (
-                // 16px, or iOS zooms the page into the focused search field (the nav above says why here).
-                <div className="shrink-0 px-4 pb-3 [&_input]:text-base">
+                // 16px, or iOS zooms the page into the focused search field (the nav above says why here);
+                // a 44px pill and clear button under a thumb, as the pages' SearchField (bot-ui's are 34 and 24).
+                <div className="shrink-0 px-4 pb-3 [&_div:has(>input)]:h-11 [&_div:has(>input)>button]:-me-3 [&_div:has(>input)>button]:size-11 [&_input]:text-base" data-testid="settings-search-phone">
                   <SettingsSidebarNav current={props.current} groups={[]} label={`${props.label} search`} link={props.link} search={props.search} testIds={{ nav: `${props.testIds.nav}-phone`, item: `${props.testIds.item}-result` }} />
                 </div>
               ) : null}
