@@ -140,14 +140,15 @@ export async function runUninstall({ layout, plan: given, say, confirm, stop, re
     say(`nothing to remove: OpenBots isn't installed for ${layout.root} (a checkout is removed by deleting it; \`npm run install-cli -- --uninstall\` removes its command)`);
     return false;
   }
-  say("This will remove:");
-  if (plan.service) say(`  the ${plan.service.kind} service ${plan.service.name} (stopping OpenBots first)`);
-  if (plan.command) say(`  the command ${plan.command}`);
-  if (plan.app) say(`  every installed version under ${plan.app}`);
-  if (plan.node) say(`  the Node OpenBots installed for itself, ${plan.node}`);
-  for (const dir of plan.purge) say(`  ${dir}${dir === layout.root ? ": your Bots, chats, the Bots' sign-ins, logs and settings" : dir === layout.botTmpDir ? ": the Bots' temp files" : ""}`);
+  // It stops OpenBots first, service or not (release-check: the list said so only beside a service).
+  say("This stops OpenBots and removes:");
+  if (plan.service) say(`  the ${plan.service.kind} service ${plan.service.name}`);
+  if (plan.command) say(`  the command ${short(plan.command)}`);
+  if (plan.app) say(`  every installed version under ${short(plan.app)}`);
+  if (plan.node) say(`  the Node OpenBots installed for itself, ${short(plan.node)}`);
+  for (const dir of plan.purge) say(`  ${short(dir)}${dir === layout.root ? ": your Bots, chats, the Bots' sign-ins, logs and settings" : dir === layout.botTmpDir ? ": the Bots' temp files" : ""}`);
   for (const { dir, why } of plan.kept ?? []) say(`It keeps ${dir}: ${why}.`);
-  if (plan.purge.length === 0 && (plan.kept ?? []).length === 0) say(`Your Bots, chats, the Bots' sign-ins and settings under ${layout.root} are kept. \`openbots uninstall --purge\` removes them too.`);
+  if (plan.purge.length === 0 && (plan.kept ?? []).length === 0) say(`Your Bots, chats, the Bots' sign-ins and settings under ${short(layout.root)} are kept. \`openbots uninstall --purge\` removes them too.`);
   if (!(await confirm())) {
     say("Left as it is.");
     return false;
@@ -162,14 +163,14 @@ export async function runUninstall({ layout, plan: given, say, confirm, stop, re
   }
   await stop();
   if (plan.service) await removeService();
-  if (plan.command && removeShim(plan.command)) say(`removed ${plan.command}`);
+  if (plan.command && removeShim(plan.command)) say(`removed ${short(plan.command)}`);
   if (plan.app) {
     removeTree(plan.app);
-    say(`removed ${plan.app}`);
+    say(`removed ${short(plan.app)}`);
   }
   if (plan.node) {
     removeTree(plan.node);
-    say(`removed ${plan.node}`);
+    say(`removed ${short(plan.node)}`);
   }
   // Nothing installed any more: the next `npx openbots` offers setup again (the data stays).
   if (fs.existsSync(appPaths(layout).configDir)) writeInstall(layout, { version: null, previous: null, binFile: null, service: null, uninstalledAt: new Date().toISOString() });
@@ -180,7 +181,7 @@ export async function runUninstall({ layout, plan: given, say, confirm, stop, re
       continue;
     }
     removeTree(dir);
-    say(`removed ${dir}`);
+    say(`removed ${short(dir)}`);
   }
   say("");
   say("OpenBots is uninstalled. If you connected apps, also revoke OpenBots' access at each service (removing its files doesn't). Your own ~/.claude and ~/.codex were never used or changed.");

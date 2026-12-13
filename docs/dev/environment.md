@@ -48,7 +48,7 @@ by name, and a disabled placeholder in codex-bots' config.toml), `OPEN_BOTS_CLAU
 offline verify scripts' native Claude binary when the `claude` on PATH is a wrapper). A host keeps
 its own in `<root>/config/host.env` (0600, `NAME=value` lines, never committed): applied on every
 launcher command, over the shell's values (any name but `OPEN_BOTS_HOME`/`OPEN_BOTS_DEV_DIR`;
-`serviceEnv.mjs` `HOST_LAYOUT_VARIABLES`, e.g. `OPEN_BOTS_DEDICATED_HOME`, re-resolve the layout); `openbots status` prints `host settings: N`. The
+`serviceEnv.mjs` `HOST_LAYOUT_VARIABLES`, e.g. `OPEN_BOTS_DEDICATED_HOME`, re-resolve the layout); `openbots status` prints `settings from <file>: <names>` (only when it applied some). The
 offline verify scripts take `OPEN_BOTS_CLAUDE_NATIVE` and `OPEN_BOTS_CODEX_NATIVE` from it when
 the shell lacks them (`scripts/lib/hostSettings.mjs`; the dev root's file, else the installed one's).
 **The two `*_NATIVE` names are hints, never the only truth** (a version manager keeps
