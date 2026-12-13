@@ -1,7 +1,6 @@
 /**
  * What a Tasks row does in place (docs/design/tasks.md): answer a simple question with one of its
- * options, Allow once a command or a file edit (the row shows exactly what), Stop a chat at work
- * (the chat's own Stop: that run only).
+ * options, Allow once a command or a file edit (the row shows exactly what), Stop a chat at work.
  * Each goes through the same adapter command, claim and gate as the chat's own card; the row's chat
  * is mounted while the row shows (`useLiveCard`), so the gate reads the live card, as in the chat.
  */
@@ -12,12 +11,16 @@ import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { t3 } from "../../connection/client";
 import { sendRemembered } from "../../connection/pressedAnswers";
 import { appAtomRegistry } from "../../lib/atomRegistry";
+import { isPhoneCredential } from "../../connection/control";
 import { botName, type BotRecord } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
+import { pauseHandoffs } from "../../lib/handoffs";
 import { launcherClaims } from "../../lib/savedRules";
 import { toast } from "../../lib/toast";
 import { claimForUserEverywhere } from "../chat/approvalClaims";
 import { askedOf, requestIdOf } from "../chat/DecisionDock";
+import { stopNotice } from "../roster/model";
+import { showStopNotice } from "../roster/actions";
 import { chatIdOf } from "./useTasks";
 
 export type TaskAction = ({ readonly kind: "open" } | { readonly kind: "answer"; readonly index: number } | { readonly kind: "allow" } | { readonly kind: "stop" }) & { readonly byKey?: boolean };
@@ -103,20 +106,13 @@ export async function answerOption(task: WaitingTask, index: number, records: Re
   return failure === null ? null : failed(failure);
 }
 
-/**
- * Stop, as the chat's own Stop: that one run is interrupted (by the run the row saw, so a newer one
- * is never hit) and nothing else. Handoffs stay on: pausing them for every Bot is Stop all's, the
- * sidebar's, which says so (qa-2 d-13).
- */
+/** Stop, as the sidebar's Stop: handoffs pause first, then the run is interrupted. */
 export async function stopWork(task: WorkingTask, records: Records): Promise<string | null> {
   const at = where(task, records);
   if (at === null || task.runId === null) return failed("Nothing to stop: it isn't working now.");
+  const pauseProblem = await pauseHandoffs();
   const result = await runCommand(t3.thread.interrupt, { ...at, runId: task.runId });
   const name = botName(records.get(task.slug) ?? null, task.slug);
-  if (!result.ok) {
-    failed(`Couldn't stop ${name}: ${result.error}`);
-    return result.error;
-  }
-  toast({ title: `Stopped ${name}` });
-  return null;
+  showStopNotice(stopNotice({ stopped: result.ok ? [name] : [], failed: result.ok ? [] : [name], error: result.ok ? null : result.error, pauseProblem, phone: isPhoneCredential() }));
+  return result.ok ? null : result.error;
 }
