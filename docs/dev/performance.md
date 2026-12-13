@@ -93,7 +93,9 @@ overlap, so the two apps are not measurably different on that row.
 | `openbots start` until the server answers | 4899 ms (4805–4953) | | |
 | of which, launcher work before the server process | 263 ms (233–274) | | |
 | of which, server process start until it answers | 4636 ms (4572–4679) | | |
-| memory after 10 minutes of use | see below | | |
+| memory after 10 minutes of use: JS heap | 74.8 MB (74.5–74.9) | 53.2 (53.2–53.9) | 0.7 |
+| memory after 10 minutes of use: heap growth | 24.4 MB (24.2–24.9) | 14.4 (14.2–15.5) | 0.6 |
+| memory after 10 minutes of use: DOM nodes | 4455 (4445–4455) | 1730 | 0.4 |
 
 The server and the launcher are the same for both apps, so the start rows describe the stack.
 The reference has no launcher: T3 Code's own start is the server process alone (4.6 s here).
