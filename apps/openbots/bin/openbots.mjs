@@ -22,6 +22,7 @@ import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from
 import { channelsStatusText, channelsSummaries } from "../src/channels/statusLine.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
+import { browserSessionLabel, createBrowsers } from "../src/control/browsers.mjs";
 import { botsLauncherPlan, findOnPath, readOwnerProviderNames, sandboxToolsBin, writeOwnerProviderNames } from "../src/control/sandbox.mjs";
 import { executorCommand, managedAppsLine, stopManagedExecutor } from "../src/executorCli.mjs";
 import { statusBlockers } from "../src/statusBlockers.mjs";
@@ -726,8 +727,9 @@ function t3Cli(args, { throws = false } = {}) {
   return result.stdout.trim();
 }
 
-function mintPairing() {
-  const raw = t3Cli(["auth", "pairing", "create", "--json", "--ttl", values.ttl ?? DEFAULT_PAIRING_TTL, "--label", "bot-web"]);
+/** `browserId`: the launcher token the link's ticket will make (control/browsers.mjs), named in the server pairing's label. */
+function mintPairing(browserId = null) {
+  const raw = t3Cli(["auth", "pairing", "create", "--json", "--ttl", values.ttl ?? DEFAULT_PAIRING_TTL, "--label", browserId === null ? "bot-web" : browserSessionLabel(browserId)]);
   const parsed = JSON.parse(raw.slice(raw.indexOf("{")));
   const token = parsed.credential ?? parsed.token ?? parsed.pairingToken;
   if (typeof token !== "string") die(`unexpected pairing output: ${raw}`, "SERVER_COMMAND_FAILED");
@@ -887,8 +889,8 @@ async function mintPairingLink() {
   // A launcher API from before the challenge predates pairing tickets too: asking it for one would
   // send it the token (FI-03: nothing goes to a listener that hasn't proved itself), so stop here.
   if (controlPredatesTickets) die("this install's launcher API predates pairing tickets, so a link can't carry one: `openbots restart` updates it, then pair again", "SERVER_UNHEALTHY");
-  const token = mintPairing();
   const control = await pairingControlParams(layout, { port: ctlPort, webPort, addOrigins: !values["no-origins"] }).catch((error) => die(error.message, "SERVER_UNHEALTHY"));
+  const token = mintPairing(control.browserId);
   return { token, link: `${webUrl}/pair?host=${encodeURIComponent(t3Url)}${control.query}#token=${token}${control.fragment}` };
 }
 
@@ -1494,7 +1496,10 @@ function sessions() {
     if (!listed().some((session) => session.sessionId === values.revoke)) {
       die(`no paired browser has session ${values.revoke}: \`${cli} sessions\` lists them (the launcher's own sessions are never revoked here)`, "NO_SUCH_SESSION");
     }
+    const browser = listed().find((session) => session.sessionId === values.revoke)?.browser ?? null;
     revokeSession(values.revoke);
+    // Its own launcher token too (control/browsers.mjs; the running launcher reads the file on every call).
+    if (browser !== null) createBrowsers({ controlDir: controlPaths(layout).controlDir }).revoke(browser);
     say(`revoked session ${values.revoke}: that browser is signed out (pair it again to use it)`);
     return;
   }

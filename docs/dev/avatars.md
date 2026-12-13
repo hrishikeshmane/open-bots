@@ -34,8 +34,8 @@ After changing it, run the tests: nothing else needs editing.
 ## Changing a character or its motion
 
 1. Edit `art.ts` (a pixel drawing), `characters.ts` (a flat one) or `motion.ts`.
-2. `node packages/bot-ui/src/avatar/generate.mjs` (the web's animations) and
-   `node apps/bot-mobile/scripts/sync-avatar-art.mjs` (the phone's still copy).
+2. `node packages/bot-ui/src/avatar/generate.mjs` (the web's animations), then
+   `node apps/bot-mobile/scripts/sync-avatar-art.mjs` (the phone's copy, compiled from those files).
 3. Look at it: `node packages/bot-ui/src/avatar/sheet.mjs --out /tmp/sheet.html`, then
    `node scripts/qa/browser.mjs --url file:///tmp/sheet.html --screenshot /tmp/sheet.png`.
    `--view families` puts both families side by side; `--view strips --shapes kit,squircle` lays
@@ -89,3 +89,29 @@ bot-ui test compares the files on disk with what the generator writes.
   the box the art is drawn at a whole number of device pixels per cell (28 px draws at 24, 52 at 48).
   To judge small sizes, screenshot at a true 1:1 scale: `scripts/qa/browser.mjs` emulates a phone
   for windows under 768 px wide, which scales a page with no viewport meta and blurs the result.
+
+## On the phone
+
+The phone app (`apps/bot-mobile`) plays the same animations with no Lottie player and no new
+dependency: the Lottie files move only a few properties (the spin's and the rig's turn, the rig's
+position and scale, the look, each eye's rect, the opacity of the open, happy and glint groups),
+so `apps/bot-mobile/scripts/sync-avatar-art.mjs` compiles them and the phone evaluates them itself.
+
+| File (in `apps/bot-mobile/src/avatar/`) | What it is |
+| --- | --- |
+| `tracks.ts` | Written by the sync script from `generated/<id>.json`: each family's key times and eases once (one timeline per family), each property's values as a palette and an index per key (shared where every character has the same), the markers as the segment table, `changes`, and each character's still drawing (body, form, eyes) from `still.ts`. About 33 kB of motion plus the art the phone already carried. |
+| `evaluate.ts` | (character, frame) to the matrices, eye rects and opacities the svg draws, by lottie-web's rules (holds, cubic-bezier eases, translate · rotate · scale · anchor). Pure. |
+| `motion.ts`, `segments.ts`, `performer.ts`, `machine.ts` | bot-ui's, copied by the sync script as they are: the same states, beats with seeded rests and loops with per-Bot phase. bot-mobile does not depend on bot-ui: that package brings web dependencies (Base UI, KaTeX, react-markdown, lucide) that `setup:mobile` would then install, and its avatar folder also holds the web player and the vendored lottie-web. A copy with a staleness check keeps the phone's install as it is. |
+| `clock.ts` | One clock for every avatar: one frame loop while any avatar is mid-clip, one timer for the earliest resting avatar's next beat (none per avatar), a draw only when the shown frame changes (`changes` for the pixel family). Paused while the app is not in front. Pure; `runtime.ts` gives it React Native's frames, timers and AppState. |
+| `preference.ts`, `viewport.ts` | Reduce Motion (`AccessibilityInfo`) and which rows a list has in view, as stores. |
+
+`components/Avatar.tsx` draws a frame with react-native-svg on the animation's canvas (the grid plus
+its margin, reaching past the avatar's box as the web's stage does). Tiers are the web's: under
+20 pt still, 20 to 47 pt still unless a `state` is given (every roster row gives one), from 48 pt
+(the pinned faces) idle with the fuller beats. Unlike the web, glints show at every size: on a 2x or
+3x phone a row's cell is 4 to 6 device pixels, and the web dropped them for repaint cost in a
+browser, which does not apply. A row scrolled out of view, a screen under another (navigation
+blur), the app in the background, and Reduce Motion all hold the state's still pose.
+`components/avatarArt.ts` (every state's still, from `still.ts`) is the tests' reference only: a
+test holds each state's pose frame to it, another holds every compiled value to the Lottie files
+for all characters, and `--check` keeps all of it current (`npm run check` runs it).
