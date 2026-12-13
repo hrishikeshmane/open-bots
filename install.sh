@@ -41,6 +41,7 @@ NODE_SHA256_darwin_arm64="1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9
 NODE_SHA256_linux_x64_glibc_217="7246f95a8b7c15169886b10be73125aec216449e885afdb59e5fbc7ef052231c"
 
 fail() {
+  if "${tty_err:-false}"; then printf '\r\033[2K' >&2; fi
   printf 'openbots install: %s\n' "$1" >&2
   exit 1
 }
@@ -125,8 +126,18 @@ backoff() {
   [ "$2" -lt 4 ] && sleep "$((1 << ($2 - 1)))"
 }
 
+# A line saying what it is doing while nothing else is printed (T3 Code's installer does the same):
+# at a terminal it is redrawn in place and cleared by the next line, so it costs no line to read.
+step() {
+  if "$tty_err"; then printf '\r\033[2K  %s' "$1" >&2; fi
+}
+step_done() {
+  if "$tty_err"; then printf '\r\033[2K' >&2; fi
+}
+
 # fetch URL FILE [ACCEPT] [progress]: 0, 44 on a 404, else 1 (with the status on stderr).
-# https only (redirects too), except the loopback test site.
+# https only (redirects too), except the loopback test site. With progress at a terminal, curl's
+# bar shows while it downloads and is wiped once it is done: a finished bar is nothing to read.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
     bar=-sS
@@ -135,6 +146,8 @@ fetch() {
     while :; do
       code=0
       status="$(curl $bar -L --proto "$curl_proto" --proto-redir "$curl_proto" -H "Accept: ${3:-*/*}" -w '%{http_code}' "$1" -o "$2")" || code=$?
+      # curl's finished bar ends its own line: up one line and clear it.
+      if [ "$bar" = -# ] && [ "$code" -eq 0 ]; then printf '\033[1A\r\033[2K' >&2; fi
       case "$code:$status" in 0:2??) break ;; esac
       backoff "$status" "$attempt" || break
       attempt=$((attempt + 1))
@@ -381,6 +394,7 @@ main() {
 
   # Which release (looked up in memory: nothing is written before the plan is printed).
   why=
+  step "Finding the newest release..."
   if [ -n "$version" ]; then
     why="as asked"
   else
@@ -403,6 +417,7 @@ main() {
     fi
     valid_version "$version" || fail "the newest release's tag v$version isn't a version this installer knows: pass --version X"
   fi
+  step_done
 
   # What is installed now: the version `current` points at, the Node its command runs on.
   installed=

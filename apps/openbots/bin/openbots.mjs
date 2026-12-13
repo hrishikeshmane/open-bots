@@ -13,7 +13,6 @@ import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import { botsModelsInfo } from "../src/control/botsSettings.mjs";
@@ -36,6 +35,7 @@ import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/s
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
 import { applyHostEnv, applyServiceEnv, HOST_LAYOUT_VARIABLES, hostEnvFile } from "../src/serviceEnv.mjs";
+import { askLine } from "../src/askLine.mjs";
 import { nativeSettingNotes } from "../src/nativeHints.mjs";
 import { checkListener, processGroup, processInfo } from "../src/listener.mjs";
 import { withLock } from "../src/lock.mjs";
@@ -1356,10 +1356,11 @@ async function status() {
   if (!values.json) {
     if (appsLine) show(appsLine);
     show(channelsStatusText(channels));
-    show(`host settings: ${hostSettings.length}${hostSettings.length > 0 ? ` (${hostSettings.join(", ")})` : ""}`);
-    for (const note of nativeSettings) show(note.found ? `  ${note.text}` : `  ! ${note.text}`);
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
+    // Only when there are some: "host settings: 0" was a line nobody could use (release-check).
+    if (hostSettings.length > 0) show(`settings from ${short(hostEnvFile(layout))}: ${hostSettings.join(", ")}`);
+    for (const note of nativeSettings) show(note.found ? `  ${note.text}` : `  ! ${note.text}`);
     // One line for many (mac-pass: 15 on a real home made a wall); `--verbose` lists each and the host.env line.
     for (const line of credentialLines(credentialDirs, { short, hostEnv: hostEnvFile(layout), verbose: values.verbose === true, home, existing: process.env.OPEN_BOTS_SECRET_DIRS ?? "" })) show(`  ${line}`);
   }
@@ -1527,13 +1528,8 @@ async function confirmReset() {
   if (path.resolve(typed.trim()) !== path.resolve(layout.t3Home)) die(`nothing deleted: that is not ${layout.t3Home}`, "NOT_CONFIRMED");
 }
 
-function ask(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => rl.question(question, (answer) => {
-    rl.close();
-    resolve(answer);
-  }));
-}
+/** A line typed at the terminal; an end of input answers "" (the default), never a hang (askLine.mjs). */
+const ask = (question) => askLine(question);
 
 /** A [Y/n] (or [y/N]) question: Enter takes the default; an end of input (Ctrl-D) is the default too. */
 async function askYes(question, defaultYes = true) {

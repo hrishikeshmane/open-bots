@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/insta
 It takes about a minute. At a desktop it then opens OpenBots in that computer's browser, signed in. Over SSH, or on a server with no desktop, it prints a one-time sign-in link instead: from your own computer, `openbots connect you@your-server` opens it there ([without installing OpenBots there too](docs/guide/install.md#from-your-laptop)). Later, `openbots update` moves to the newest release.
 
 Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude.com/)? OpenBots uses its sign-in. If not, the first screen connects Claude for you.
-Use Codex and not Claude? It takes a few more steps: press **Not now** on Connect Claude, sign Codex in once for your Bots (`CODEX_HOME=~/.openbots/codex-bots codex login` in a terminal), then make a Bot with **New Bot › Start blank** and pick **Bots (Codex)**. [Codex Bots](docs/guide/codex-bots.md)
+Use Codex and not Claude? The first screen shows the steps (**Use it instead?**): sign Codex in once for your Bots (`CODEX_HOME=~/.openbots/codex-bots codex login` in a terminal), press **Not now**, then make a Bot with **New Bot › Start blank** and pick **Bots (Codex)**. [Codex Bots](docs/guide/codex-bots.md)
 The Mac app isn't signed by Apple yet, so the first time macOS says "OpenBots" Not Opened: click **Done**, not Move to Trash, then **Open Anyway** in System Settings › Privacy & Security ([step by step](docs/guide/install.md#open-it-on-a-mac)). Or install the app from a terminal, which skips that: `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --app`.
 Everything else is in [Install in detail](docs/guide/install.md).
 
@@ -87,7 +87,7 @@ Bots ask before they send, delete or pay, and your data stays on your machine. [
 
 **A friendly first run.** Your first Bot, OpenBot, speaks first, says what it sees, and offers three jobs to start with: one tap sends one.
 
-<img src="docs/showcase/openbot-first-run-1440-dark.png" width="600" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then offers of a short brief each morning and to bring in your Claude Code or Codex agents">
+<img src="docs/showcase/openbot-first-run-1440-dark.png" width="600" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then an offer to bring in your Claude Code or Codex agents">
 
 **Make it yours.** Five looks (Light, Warm, System, Dark and a true Black), how wide the chat gets, and how much things move.
 
