@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   /** What the next bot.json reads answer, by call (the last one repeats). */
   reads: { current: [] as Array<{ ok: true; value: { contents: string } } | { ok: false; error: string }> },
   runCommand: vi.fn(),
+  removeBotFolder: vi.fn(),
+  toast: vi.fn(),
 }));
 
 vi.mock("../../connection/client", () => ({
@@ -33,7 +35,7 @@ vi.mock("../../connection/client", () => ({
 vi.mock("../../lib/commands", () => ({ runCommand: mocks.runCommand }));
 vi.mock("@open-bots/bot-kit/control", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  makeControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }) }),
+  makeControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }), removeBotFolder: mocks.removeBotFolder }),
 }));
 vi.mock("../../connection/control", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -42,6 +44,7 @@ vi.mock("../../connection/control", async (importOriginal) => ({
   launcherControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }) }),
   isPhoneCredential: () => false,
 }));
+vi.mock("../../lib/toast", () => ({ toast: mocks.toast }));
 vi.mock("../../connection/hooks", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useActiveEnvironment: () => (mocks.control.current ? { environmentId: mocks.control.current.environmentId } : null),
@@ -50,7 +53,7 @@ vi.mock("../../connection/hooks", async (importOriginal) => ({
 
 const { Atom } = await import("effect/reactivity");
 const { appAtomRegistry } = await import("../../lib/atomRegistry");
-const { retryBotJsons } = await import("../../lib/bots");
+const { retryBotJsons, useBotDirectory } = await import("../../lib/bots");
 const { useBotBySlug } = await import("./useBot");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,7 +64,7 @@ const NOT_CONNECTED = { ok: false as const, error: "my-computer is not connected
 
 let environment = 0;
 /** A fresh server per test (the directory's state is per server): its shell, connection and listing. */
-function server(input: { readonly connected: boolean; readonly shell: "cached" | "live"; readonly withProject?: boolean }) {
+function server(input: { readonly connected: boolean; readonly shell: "cached" | "live"; readonly withProject?: boolean; readonly deleting?: boolean }) {
   environment += 1;
   const environmentId = `env-${environment}`;
   const project = { id: `p-${environment}`, title: "Marlow", workspaceRoot: `${ROOT}/trip-bot`, defaultModel: null, updatedAt: "2026-12-11T00:00:00.000Z" };
@@ -72,7 +75,7 @@ function server(input: { readonly connected: boolean; readonly shell: "cached" |
   mocks.shells.set(environmentId, shell);
   mocks.connections.set(environmentId, connection);
   mocks.control.current = { url: "http://127.0.0.1:1", token: "t", environmentId };
-  mocks.listing.current = { root: ROOT, bots: [{ botId: "trip-bot", folder: true, state: null, problem: null, revision: "r1" }], taken: [] };
+  mocks.listing.current = { root: ROOT, bots: [{ botId: "trip-bot", folder: true, state: null, problem: null, revision: "r1", ...(input.deleting ? { deleting: true } : {}) }], taken: [] };
   return {
     connect: (ready = true) => appAtomRegistry.set(connection, { ready }),
     setShell: (status: string, withProject = input.withProject ?? true) => appAtomRegistry.set(shell, shellOf(status, withProject)),
@@ -177,6 +180,77 @@ describe("a Bot's chat while the server's connection comes up (qa-fresh L-01)", 
     stack.setShell("live", false);
     await settle();
     expect(view.now()).toEqual({ status: "missing" });
+    view.unmount();
+  });
+});
+
+describe("a delete cut off after the server's part (QA a-01)", () => {
+  /** The directory's Bots, as the sidebar reads them. */
+  function mountDirectory() {
+    const seen: Array<ReadonlyArray<string>> = [];
+    function Probe() {
+      seen.push(useBotDirectory().records.map((record) => record.slug));
+      return null;
+    }
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+    return { seen, unmount: () => act(() => root.unmount()) };
+  }
+
+  afterEach(() => {
+    mocks.removeBotFolder.mockReset();
+    mocks.toast.mockReset();
+  });
+
+  it("never shows the Bot, and finishes its delete by itself once the server is live (one folder delete, then it is gone)", async () => {
+    server({ connected: true, shell: "live", withProject: false, deleting: true });
+    mocks.removeBotFolder.mockImplementation(async () => {
+      mocks.listing.current = { root: ROOT, bots: [], taken: [] };
+      return { ok: true, value: { deleted: true } };
+    });
+    const view = mountDirectory();
+    const other = mountDirectory();
+    await settle();
+    expect(view.seen.some((slugs) => slugs.includes("trip-bot"))).toBe(false);
+    expect(mocks.removeBotFolder).toHaveBeenCalledTimes(1);
+    expect(mocks.removeBotFolder).toHaveBeenCalledWith("trip-bot");
+    expect(mocks.toast).toHaveBeenCalledWith({ title: "Deleted trip-bot" });
+    expect(view.seen.at(-1)).toEqual([]);
+    other.unmount();
+    view.unmount();
+  });
+
+  it("says so with Retry when the folder delete fails, and tries again on Retry", async () => {
+    server({ connected: true, shell: "live", withProject: false, deleting: true });
+    mocks.removeBotFolder.mockResolvedValueOnce({ ok: false, status: 409, error: "refusing to delete a folder with a git checkout in it: code/.git" });
+    const view = mountDirectory();
+    await settle();
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+    const shown = mocks.toast.mock.calls[0]![0] as { type: string; title: string; actionProps: { onClick: () => void } };
+    expect(shown).toMatchObject({ type: "error", title: "Couldn't finish deleting trip-bot", description: "refusing to delete a folder with a git checkout in it: code/.git" });
+    mocks.removeBotFolder.mockResolvedValueOnce({ ok: true, value: { deleted: true } });
+    shown.actionProps.onClick();
+    await settle();
+    expect(mocks.removeBotFolder).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  it("leaves a Bot alone whose project is still there (its delete failed on the server): whole, shown, never deleted", async () => {
+    server({ connected: true, shell: "live", withProject: true, deleting: true });
+    mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
+    const view = mountDirectory();
+    await settle();
+    expect(view.seen.at(-1)).toEqual(["trip-bot"]);
+    expect(mocks.removeBotFolder).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("waits for the server's live shell: a cached one without the project proves nothing", async () => {
+    server({ connected: false, shell: "cached", withProject: false, deleting: true });
+    const view = mountDirectory();
+    await settle();
+    expect(mocks.removeBotFolder).not.toHaveBeenCalled();
     view.unmount();
   });
 });

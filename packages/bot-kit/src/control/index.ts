@@ -1001,6 +1001,11 @@ export interface BotFolderEntry {
   readonly problem: string | null;
   /** The stored state's revision, for `putBotState(…, { ifMatch })`. */
   readonly revision: string | null;
+  /**
+   * The Bot's delete started (and its folder is still there): once the server has no project for
+   * it, what is left is the folder and the launcher's records, and bot-web finishes the delete.
+   */
+  readonly deleting?: boolean;
 }
 
 /** What deleting a Bot folder would remove, and whether it may be (`GET /v1/bots/:botId/folder`). */

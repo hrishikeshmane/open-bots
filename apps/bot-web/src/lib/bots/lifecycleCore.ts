@@ -478,6 +478,10 @@ export function makeLifecycle(deps: LifecycleDeps) {
    * the stored state, so this runs before the state goes); its connector state and caps, then its
    * BotState. Stops at the first failure, so the next try can finish (the record stays until the
    * state goes). What the launcher couldn't remove of the transcripts never stops it: it is in the report.
+   * A page that reloads or closes midway leaves no row behind (QA a-01): the capture records the
+   * delete as started, the launcher's folder delete takes the connectors, caps and state with it
+   * (the steps after it here find nothing left), and the directory finishes one cut off between
+   * the project and the folder (`finishCutDeletes`).
    */
   async function deleteBot(input: {
     readonly environmentId: EnvironmentId;
