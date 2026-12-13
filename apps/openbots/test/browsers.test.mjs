@@ -245,6 +245,10 @@ describe("the old shared token after an upgrade", () => {
     assert.equal(late.status, 401, "another browser still holding the old token can't swap it any more");
     assert.equal(late.json.code, "upgrade_refused");
     assert.equal((await call("/v1/bots-provider")).status, 200, "the current browser stays signed in");
+    // A signed-out tab that keeps trying its ended old token locks only the swap, never the computer's own token.
+    for (let index = 0; index < 12; index += 1) await upgrade(OLD, OTHER_WEB);
+    assert.equal((await upgrade(OLD, OTHER_WEB)).status, 429);
+    assert.equal((await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${readControlToken(box.paths.controlDir)}` } })).status, 200);
     const listed = await call("/v1/browsers");
     assert.equal(listed.json.browsers.length, 1);
     assert.equal(listed.json.legacyUntil, null);

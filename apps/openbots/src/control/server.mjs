@@ -1471,13 +1471,14 @@ export async function startControlServer({
         if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app swaps its token", code: "browser_only" }, cors);
         const auth = String(request.headers.authorization ?? "");
         const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-        const wait = presented === "" ? 0 : limiter.retryAfter("shared");
+        // Its own bucket: a signed-out tab still holding an ended old token, reloading, must not lock the master out.
+        const wait = presented === "" ? 0 : limiter.retryAfter("upgrade");
         if (wait > 0) return send(response, 429, { error: "too many wrong tries; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
         await readJson(request, 1024);
         const agent = request.headers["user-agent"];
         const upgraded = browserRegistry.upgrade(presented, { agent, origin }) ?? (tokenMatches(token, presented) ? browserRegistry.issue({ agent, origin }) : null);
         if (upgraded === null) {
-          if (presented !== "") limiter.fail("shared");
+          if (presented !== "") limiter.fail("upgrade");
           return send(response, 401, { error: "OpenBots on your computer doesn't take this browser's old key any more. Connect it again.", code: "upgrade_refused" }, { ...cors, "www-authenticate": "Bearer" });
         }
         launcherStream.invalidate(["v1", "browsers"]);
