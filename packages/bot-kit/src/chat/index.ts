@@ -26,6 +26,7 @@ export * from "./draftEdit.ts";
 export * from "./wordDiff.ts";
 export * from "./events.ts";
 export * from "./feed.ts";
+export * from "./feedUnread.ts";
 export * from "./peerCaption.ts";
 export * from "./format.ts";
 export * from "./maintenance.ts";
