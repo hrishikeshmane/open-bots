@@ -79,6 +79,8 @@ export function scriptSessionsToPrune(listJson, keep = null, label = SCRIPT_LABE
 const LAUNCHER_LABEL = /^openbots-(?!device:)/;
 /** A phone paired over remote access (devices.mjs deviceSessionLabel): listed, marked, revoked with `openbots devices`. */
 const DEVICE_LABEL = /^openbots-device:(dev_[0-9a-f]{16})$/;
+/** A browser paired with a link (control/browsers.mjs browserSessionLabel): its launcher token goes with its session. */
+const BROWSER_LABEL = /^bot-web:(brw_[0-9a-f]{16})$/;
 
 /**
  * The browsers and devices paired with this install, from `auth session list --json`: every
@@ -95,6 +97,7 @@ export function pairedSessions(listJson) {
       sessionId: session.sessionId,
       label: text(session.client?.label),
       ...(DEVICE_LABEL.test(text(session.client?.label) ?? "") ? { phone: DEVICE_LABEL.exec(session.client.label)[1] } : {}),
+      ...(BROWSER_LABEL.test(text(session.client?.label) ?? "") ? { browser: BROWSER_LABEL.exec(session.client.label)[1] } : {}),
       device: deviceOf(session, text),
       issuedAt: text(session.issuedAt),
       lastSeenAt: text(session.lastConnectedAt),
@@ -121,7 +124,7 @@ export function formatPairedSessions(sessions, { cli = "openbots" } = {}) {
   const lines = sessions.map((session) =>
     [
       `${session.sessionId}${session.connected ? " (connected now)" : ""}`,
-      session.phone ? `  phone ${session.phone}: \`${cli} devices\` lists it and signs it out` : `  ${session.label ?? "unlabeled"}${session.device ? ` · ${session.device}` : ""}`,
+      session.phone ? `  phone ${session.phone}: \`${cli} devices\` lists it and signs it out` : `  ${session.browser ? "bot-web" : (session.label ?? "unlabeled")}${session.device ? ` · ${session.device}` : ""}`,
       `  paired ${session.issuedAt ?? "?"} · last seen ${session.lastSeenAt ?? "never"} · expires ${session.expiresAt ?? "?"}`,
     ].join("\n"),
   );

@@ -101,6 +101,7 @@ const TOP_LEVEL_KEYS = [
   "computer",
   "offers",
   "voice",
+  "templateUpdate",
   "createdAt",
   "updatedAt",
 ];
@@ -182,6 +183,10 @@ const nonNegativeInt = (value, where) => {
 const introAttempt = (value, where) => {
   if (!Number.isInteger(value) || value < 1 || value > 9999) fail(where, "must be a whole number from 1 to 9999");
 };
+/** botState.ts TemplateRevisionNumber: a template's revision, 1 to 10000. */
+const templateRevisionNumber = (value, where) => {
+  if (!Number.isInteger(value) || value < 1 || value > 10_000) fail(where, "must be a whole number from 1 to 10000");
+};
 const nullOr = (check) => (value, where) => {
   if (value !== null) check(value, where);
 };
@@ -251,8 +256,32 @@ const install = struct(
     consentedAt: isoDateTime,
     installedAt: isoDateTime,
     baseFiles: record(Number.MAX_SAFE_INTEGER, integrity),
+    /** A template Bot's template revision (bot-kit bots/templateUpdate.ts). */
+    templateRevision: templateRevisionNumber,
   },
-  { optional: ["integrity", "signer", "planDigest", "consentedAt", "baseFiles"] },
+  { optional: ["integrity", "signer", "planDigest", "consentedAt", "baseFiles", "templateRevision"] },
+);
+
+/**
+ * The last template update, kept for its Undo (bot-kit botState.ts TemplateUpdateRecord): what each
+ * part held before and the digest of what the update wrote. At most the template's few parts.
+ */
+const templateUpdate = struct(
+  {
+    at: isoDateTime,
+    from: nullOr(templateRevisionNumber),
+    to: templateRevisionNumber,
+    previous: struct(
+      {
+        soul: string(20_000),
+        rules: string(20_000),
+        routines: record(16, struct({ taskId: t3Id, prompt: string(8_000), spec: string(8_000) }, { optional: ["spec"], strict: true }), keyLength(48)),
+      },
+      { optional: ["soul", "rules", "routines"], strict: true },
+    ),
+    applied: struct({ soul: integrity, rules: integrity, routines: record(16, integrity, keyLength(48)) }, { optional: ["soul", "rules", "routines"], strict: true }),
+  },
+  { strict: true },
 );
 
 const grant = (value, where) => {
@@ -335,10 +364,11 @@ const FIELDS = {
   },
   /** The Bot's reading voice for Read aloud (bot-kit voice/voices.ts): a device voice's name and language. */
   voice: struct({ name: string(200, { line: true }), lang: string(35, { line: true }) }, { strict: true }),
+  templateUpdate,
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 };
-const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun", "computer", "offers", "voice"];
+const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun", "computer", "offers", "voice", "templateUpdate"];
 
 /**
  * Returns `value` unchanged when it has BotState's shape; otherwise throws GuardError(400,

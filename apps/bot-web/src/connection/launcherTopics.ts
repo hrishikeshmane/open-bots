@@ -8,10 +8,11 @@ import {
   normalizeChannelMessages,
   normalizeChannelsList,
   normalizeComputerInfo,
+  normalizeControlHealth,
   type ChannelSurface,
   type ConnectionState,
-  type ControlHealth,
   type BrowserRequest,
+  type BrowserView,
   type DeviceView,
   type RemoteSetup,
   type RemoteStatus,
@@ -27,7 +28,7 @@ const segment = encodeURIComponent;
 /** Answers the launcher shapes itself (bot-kit's client casts them the same way). */
 const asIs = <A>(raw: unknown) => raw as A;
 
-export const healthTopic = topicFamily<true, ControlHealth>({ path: () => "/v1/health", normalize: asIs });
+export const healthTopic = topicFamily({ path: (_: true) => "/v1/health", normalize: normalizeControlHealth });
 export const botsProviderTopic = topicFamily({ path: (_: true) => "/v1/bots-provider", normalize: normalizeBotsProviderInfo });
 export const routineClockTopic = topicFamily<true, RoutineClockInfo>({ path: () => "/v1/routines/clock", normalize: asIs });
 export const notificationsTopic = topicFamily<true, NotificationsInfo>({ path: () => "/v1/notifications", normalize: asIs });
@@ -37,6 +38,8 @@ export const channelMessagesTopic = topicFamily({
   normalize: normalizeChannelMessages,
 });
 export const devicesTopic = topicFamily<true, { readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>({ path: () => "/v1/devices", normalize: asIs });
+/** This computer's browsers, each with its own launcher token (the computer only). */
+export const browsersTopic = topicFamily<true, { readonly browsers: ReadonlyArray<BrowserView>; readonly legacyUntil: string | null }>({ path: () => "/v1/browsers", normalize: asIs });
 export const remoteTopic = topicFamily<true, RemoteStatus>({ path: () => "/v1/remote", normalize: asIs });
 /** What Tailscale still needs before remote access can be on (read-only; the launcher reads Tailscale each time). */
 export const remoteSetupTopic = topicFamily<true, RemoteSetup>({ path: () => "/v1/remote/setup", normalize: asIs });

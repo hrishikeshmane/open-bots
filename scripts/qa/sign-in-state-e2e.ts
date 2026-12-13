@@ -22,7 +22,9 @@
 //            from another origin): the request stays.
 //   signout  browser B: Settings › Computer › Sign out others; browser A, open on a chat, shows
 //            "This browser was signed out" within 5 s, with no reload, and no "Connect a browser?"
-//            over it.
+//            over it. A's own launcher key (each browser has its own) is refused on every launcher
+//            route it tries, from its page and from a loopback client; B's keeps working.
+//   cli      `openbots sessions --revoke <id>` on a browser's session ends its launcher key too.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -138,7 +140,13 @@ const chrome = async () => {
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launchChrome>>["newPage"]>>;
 const text = (page: Page, selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ""`) as Promise<string>;
 const dialogUp = (page: Page) => page.evaluate(`!!document.querySelector("[data-testid=browser-request-dialog]")`) as Promise<boolean>;
-/** The launcher's waiting list, read with the master token a paired page holds. */
+/** The launcher key a paired page holds (its own: `obb_…`). */
+const launcherKey = (page: Page) => page.evaluate(`Object.values(JSON.parse(localStorage.getItem("openbots:launcher-control:v2") || "{}"))[0]?.token ?? null`) as Promise<string | null>;
+/** What these launcher GETs answer this page with its key: their statuses. */
+const launcherStatuses = (page: Page, key: string, paths: ReadonlyArray<string>) =>
+  page.evaluate(`Promise.all(${JSON.stringify(paths)}.map((p) => fetch(${JSON.stringify(controlUrl)} + p, { headers: { authorization: "Bearer " + ${JSON.stringify(key)} } }).then((r) => r.status, () => 0)))`) as Promise<Array<number>>;
+const KEY_ROUTES = ["/v1/health", "/v1/bots-provider", "/v1/browsers", "/v1/devices", "/v1/permissions", "/v1/pairing/browser-requests"];
+/** The launcher's waiting list, read with the launcher key a paired page holds. */
 const waiting = async (page: Page) =>
   (await page.evaluate(`(async () => {
     const saved = JSON.parse(localStorage.getItem("openbots:launcher-control:v2") || "{}");
@@ -291,10 +299,32 @@ try {
     await desk.goto(`${web}/bots/${slug}`);
     await desk.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
     await until("A is connected", () => desk.evaluate(`document.querySelector("[data-testid=connection-status]")?.dataset.state`) as Promise<string | undefined>, (state) => state === "connected", 30_000);
+    const keyA = await launcherKey(desk);
+    const keyB = await launcherKey(other);
+    check("each browser holds its own launcher key, not a shared one", typeof keyA === "string" && keyA.startsWith("obb_") && typeof keyB === "string" && keyB.startsWith("obb_") && keyA !== keyB, { a: keyA?.slice(0, 24), b: keyB?.slice(0, 24) });
+    check("…and A's key opens the launcher before the sign-out", (await launcherStatuses(desk, keyA ?? "", KEY_ROUTES)).every((status) => status === 200));
     await other.goto(`${web}/settings#devices`);
     await other.waitFor("[data-testid=devices-sign-out-others]", { timeout: 30_000 });
+    if (shots) {
+      await other.evaluate(`document.querySelector("[data-testid=devices-sign-out-others]")?.scrollIntoView({ block: "center" })`);
+      await sleep(600);
+      await other.screenshot(path.join(shots, "signout-B-devices-1440-light.png"));
+      await other.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+      await other.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+      await sleep(800);
+      await other.evaluate(`document.querySelector("[data-testid=devices-sign-out-others]")?.scrollIntoView({ block: "center" })`);
+      await sleep(400);
+      await other.screenshot(path.join(shots, "signout-B-devices-390-dark.png"));
+      await other.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await other.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+      await sleep(400);
+    }
     await other.click("[data-testid=devices-sign-out-others]");
     await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
+    if (shots) {
+      await sleep(600);
+      await other.screenshot(path.join(shots, "signout-B-confirm-1440-light.png"));
+    }
     await other.click("[data-testid=devices-sign-out-others-confirm]");
     const signedOutAt = Date.now();
     await other.waitFor("[data-testid=devices-message]", { timeout: 20_000 });
@@ -324,8 +354,34 @@ try {
     check("…and no \"Connect a browser?\" over it (a signed-out browser approves nothing)", !(await dialogUp(desk)));
     const code = await text(desk, "[data-testid=connect-browser-code]");
     check("…with a fresh code to connect again, and the command in a copyable block", /^[0-9A-Z]{3}-[0-9A-Z]{3}$/.test(code) && (await desk.evaluate(`!!document.querySelector("[data-testid=signed-out] [data-testid=command-line]")`)) === true, code);
+    // A's launcher key ended with its sign-in: from its own page and from a loopback client with its Origin.
+    const fromPage = await launcherStatuses(desk, keyA ?? "", KEY_ROUTES);
+    check("A's launcher key is refused on every route it tries, from its page", fromPage.every((status) => status === 401), fromPage);
+    const fromCli = await Promise.all(KEY_ROUTES.map((route) => fetch(`${controlUrl}${route}`, { headers: { authorization: `Bearer ${keyA}`, origin: web } }).then((response) => response.status)));
+    check("…and from a loopback client sending A's Origin", fromCli.every((status) => status === 401), fromCli);
+    const kept = await launcherStatuses(other, keyB ?? "", KEY_ROUTES);
+    check("B's own key keeps working", kept.every((status) => status === 200), kept);
     otherChrome.close();
     chromes.splice(chromes.indexOf(otherChrome), 1);
+  }
+
+  // ---- cli: `openbots sessions --revoke` ends that browser's launcher key with its session ---------
+  if (runs("cli")) {
+    const cliChrome = await chrome();
+    const page = await cliChrome.newPage({ width: 1440, height: 900 });
+    await page.goto(pairLink());
+    await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+    const key = await launcherKey(page);
+    const id = key?.split(".")[0]?.slice(4) ?? "";
+    const listed = JSON.parse(openbots("sessions", "--json")) as Array<{ sessionId: string; browser?: string }>;
+    const session = listed.find((entry) => entry.browser === id);
+    check("`openbots sessions` names the browser's launcher key beside its session", session !== undefined, { id, listed: listed.map((entry) => entry.browser ?? null) });
+    check("…which opens the launcher before", (await launcherStatuses(page, key ?? "", KEY_ROUTES)).every((status) => status === 200));
+    if (session) openbots("sessions", "--revoke", session.sessionId);
+    const after = await launcherStatuses(page, key ?? "", KEY_ROUTES);
+    check("`openbots sessions --revoke` ends that browser's launcher key too", after.every((status) => status === 401), after);
+    cliChrome.close();
+    chromes.splice(chromes.indexOf(cliChrome), 1);
   }
 } catch (error) {
   check(`run finished (${(error as Error).message})`, false);

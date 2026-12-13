@@ -19,6 +19,7 @@ export const WATCHABLE = Object.freeze({
   "GET /v1/channels": 3_000,
   "GET /v1/channels/:surface/messages": 3_000,
   "GET /v1/devices": 5_000,
+  "GET /v1/browsers": 30_000,
   "GET /v1/remote": 10_000,
   // Tailscale is read each time (a spawn), so not often; the page's Check again reads it at once.
   "GET /v1/remote/setup": 15_000,

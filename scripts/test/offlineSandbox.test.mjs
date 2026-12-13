@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { listenerHosts, parsePortRange, portPicker, sandboxKind, sandboxRefusal, summaryLine } from "../lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, parsePortRange, portPicker, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "../lib/offlineSandbox.mjs";
 
 test("Linux keeps what verify:bots-offline used before it knew about macOS", () => {
   assert.equal(sandboxKind("linux"), "bwrap");
@@ -41,4 +41,40 @@ test("the summary counts ran, passed, failed, not applicable and skipped, and st
   assert.match(line, /^87\/90 checks passed /);
   assert.match(line, /ran 90: 87 passed, 3 failed; not applicable 4; skipped 1/);
   assert.match(line, /only the local stub API was called \(202 requests, no model\)$/);
+});
+
+test("Claude's own refusal of skills below its start folder is read from its debug log, and nothing else is", () => {
+  // As Claude 2.1.335 and 2.1.346 write it (verify:bots-offline --keep, debug-nested-control.log).
+  const line =
+    "2026-12-13T21:19:07.176Z [DEBUG] [skills] Skills in .claude/skills folders below the folder Claude Code started in or was moved to with /cd will not load until Claude Code restarts, even if the Bash sandbox is turned off, because sandboxed commands can write to those folders. To use such a skill, start Claude Code in its folder or /cd there.";
+  assert.equal(refusesNestedSkills(`a\n${line}\nb`), true);
+  assert.equal(refusesNestedSkills("2026-12-13T21:19:06.826Z [DEBUG] Sending 12 skills via attachment (initial)"), false);
+  // Without the [skills] tag, or saying they DO load, it is not that refusal.
+  assert.equal(refusesNestedSkills(line.replace("[skills] ", "")), false);
+  assert.equal(refusesNestedSkills(line.replace("will not load", "will load")), false);
+  assert.equal(refusesNestedSkills(""), false);
+  assert.equal(refusesNestedSkills(undefined), false);
+});
+
+test("the sandbox's own read denies: the paths its debug names that the session's settings do not deny", () => {
+  // Excerpts of SRT_DEBUG output from Claude 2.1.346 (verify:bots-offline (r) control), one line per message.
+  const output = [
+    "[SandboxDebug] [Sandbox Linux] Skipping read deny already hidden by a denyRead tmpfs: /s/real/home/state/home/.azure",
+    "[SandboxDebug] [Sandbox Linux] Skipping read deny already hidden by a denyRead tmpfs: /s/real/home/state/home/.config/gcloud/",
+    "[SandboxDebug] [Sandbox Linux] Read deny path mounts nothing this wrap can place (absent, or uninspectable, or a link to '/' with nothing but '/' holding it): /s/link-home/.executor",
+    "[SandboxDebug] [Sandbox Linux] Skipping read deny already hidden by a denyRead tmpfs: /s/real/home/state/claude-bots",
+    "[SandboxDebug] [Sandbox Linux] Mounted /dev/null at /s/real/home/state/projects/x/AGENTS.md",
+    "[SandboxDebug] [Sandbox Linux] Processing write path: /s/real/home/state/projects/x",
+  ].join(" ");
+  const settings = { sandbox: { filesystem: { denyRead: ["/s/real/home/state/claude-bots/", "/s/link-home/.executor"] } } };
+  assert.deepEqual(claudeOwnReadDenies(output, settings), ["/s/real/home/state/home/.azure", "/s/real/home/state/home/.config/gcloud"]);
+  // With those two in the settings too, nothing is the sandbox's own.
+  const all = { sandbox: { filesystem: { denyRead: [...settings.sandbox.filesystem.denyRead, "/s/real/home/state/home/.azure", "/s/real/home/state/home/.config/gcloud"] } } };
+  assert.deepEqual(claudeOwnReadDenies(output, all), []);
+  // A mount or write line is no read deny; no debug output, none.
+  assert.deepEqual(claudeOwnReadDenies("", settings), []);
+  assert.deepEqual(claudeOwnReadDenies("[SandboxDebug] [Sandbox Linux] Mounted /dev/null at /s/a", {}), []);
+  assert.equal(inOrAt("/s/real/home/state/home/.azure/msal_token_cache.json", "/s/real/home/state/home/.azure"), true);
+  assert.equal(inOrAt("/s/real/home/state/home/.azure", "/s/real/home/state/home/.azure"), true);
+  assert.equal(inOrAt("/s/real/home/state/home/.azurex/f", "/s/real/home/state/home/.azure"), false);
 });
