@@ -958,6 +958,43 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
     assert.match(result.stderr, /^\[openbots\] error: OPEN_BOTS_SERVER_HOME=.*\/a and OPEN_BOTS_T3_HOME=.*\/b disagree; OPEN_BOTS_T3_HOME is its older name: unset one of them\n\[openbots\] BAD_SETTING: [^\n]+\n$/);
     fs.rmSync(path.dirname(state), { recursive: true, force: true });
   });
+
+  it("says a state folder it can't use is the setting to change, never a bug (qa-2 g-07)", () => {
+    const scratch = scratchDir("openbots-cli-");
+    const file = path.join(scratch, "a-file");
+    fs.writeFileSync(file, "");
+    const locked = path.join(scratch, "locked");
+    fs.mkdirSync(locked, { mode: 0o500 });
+    const cases = [
+      [file, "it is a file, not a folder"],
+      [path.join(file, "state"), `${file} is a file, not a folder`],
+      // root reads and writes any folder: the case only shows as another user.
+      ...(process.getuid?.() === 0 ? [] : [[path.join(locked, "state"), `you can't make a folder in ${locked}`]]),
+    ];
+    for (const [root, why] of cases) {
+      for (const [variable, args] of [["OPEN_BOTS_HOME", ["status"]], ["OPEN_BOTS_DEV_DIR", ["--dev", "status"]]]) {
+        const result = cli(args, { ...clear, [variable]: root });
+        assert.equal(result.status, 1, root);
+        assert.equal(result.stderr.split("\n")[0], `[openbots] error: can't use ${root} as OpenBots' folder: ${why}. Pick a folder you own with ${variable}.`);
+        assert.match(result.stderr, /^\[openbots\] BAD_SETTING: /m);
+        assert.doesNotMatch(result.stderr, /INTERNAL|EACCES|ENOTDIR|open an issue/);
+      }
+    }
+    assert.equal(fs.existsSync(path.join(locked, "state")), false);
+    fs.chmodSync(locked, 0o700);
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  it("refuses a relative state folder and makes nothing where it was run (qa-2 g-08)", () => {
+    const scratch = scratchDir("openbots-cli-");
+    for (const [variable, args] of [["OPEN_BOTS_HOME", ["status"]], ["OPEN_BOTS_DEV_DIR", ["--dev", "status"]]]) {
+      const result = spawnSync(process.execPath, [BIN, ...args], { cwd: scratch, encoding: "utf8", env: { ...shellEnv(), ...clear, [variable]: "relative-state" } });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, new RegExp(`^\\[openbots\\] error: ${variable} is "relative-state", a relative path: set it to a full path \\(one that starts with /\\)\\.\\n\\[openbots\\] BAD_SETTING: `));
+    }
+    assert.deepEqual(fs.readdirSync(scratch), []);
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
 });
 
 // A real race: 6 concurrent `start`s on a fresh state dir must leave exactly
