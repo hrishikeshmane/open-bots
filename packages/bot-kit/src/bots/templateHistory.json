@@ -1,0 +1,612 @@
+{
+  "$comment": "Every revision of each first-party template, oldest first: digests of the parts a Bot keeps (soul, rules, starter routine prompts) and the rules red lines verbatim. Written by node scripts/template-history.mjs; the last revision must equal templates.ts (bot-kit templateUpdate.test.ts).",
+  "tightened": {
+    "- Red lines: no purchases, no calendar changes and no messages to new recipients without asking first.": "- Red lines: no purchases, calendar changes or messages to new recipients unless the owner asked for them.",
+    "- Red lines: no purchases, no calendar changes and no messages to new people without asking first.": "- Red lines: no purchases, calendar changes or messages to new people unless the owner asked for them."
+  },
+  "templates": {
+    "chief-of-staff": [
+      {
+        "revision": 1,
+        "soul": "sha256-uYz4GAGqaCzsmZivYCQ6PZfJ5Iqld+2jbNQbVGi82Vw=",
+        "rules": "sha256-0345w9IjzLLTDwDrVOuJD2aNJcNtmvKVvQe7Hnc6tIs=",
+        "routines": {
+          "morning-brief": "sha256-9QvVhIb6u9tXc+JkmaIjmFf1K8AX5N4rIPqoa7v2DCE=",
+          "end-of-day": "sha256-1aiGPCrrJVzOJLMeM6Nws5JFvajM/f2bb5Qp16Nfxgk=",
+          "weekly-review": "sha256-IH3sZjgQB56A2FkiBVwbCEXX8lJ7WqA6SSepxabjYZc="
+        },
+        "redLines": [
+          "- Red lines: no purchases, no calendar changes and no messages to new recipients without asking first."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-uYz4GAGqaCzsmZivYCQ6PZfJ5Iqld+2jbNQbVGi82Vw=",
+        "rules": "sha256-li205rzr+H0QBR+InywcW5ZPwGtsvRI8pY0UlH1CQyc=",
+        "routines": {
+          "morning-brief": "sha256-9QvVhIb6u9tXc+JkmaIjmFf1K8AX5N4rIPqoa7v2DCE=",
+          "end-of-day": "sha256-1aiGPCrrJVzOJLMeM6Nws5JFvajM/f2bb5Qp16Nfxgk=",
+          "weekly-review": "sha256-IH3sZjgQB56A2FkiBVwbCEXX8lJ7WqA6SSepxabjYZc="
+        },
+        "redLines": [
+          "- Red lines: no purchases, calendar changes or messages to new recipients unless the owner asked for them."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-rxVidD0lfenzmSJbr3uDOO90TI38X56zz1baC1zxjZE=",
+        "rules": "sha256-yjxZ5BZPzxk72zsvOqeZqpvA4yOofIwCT6kHw9Scpp8=",
+        "routines": {
+          "morning-brief": "sha256-UkZ4xMNtOsrgK+UoEkG3XqWCbRqOCgp7InS6W46Y33M=",
+          "end-of-day": "sha256-fUZzojx5aJ0lqlCeBQxblFTDRNNE1/0JF00I6fAHmQc=",
+          "weekly-review": "sha256-+DZqpGbbYXvAopne5nb35vxaoJ8VE5xt11OGRQwBJX0="
+        },
+        "redLines": [
+          "- Red lines: no purchases, calendar changes or messages to new recipients unless the owner asked for them."
+        ]
+      },
+      {
+        "revision": 4,
+        "soul": "sha256-thpmwvN+0HVK49wt/fmm2vjg+nPcbKXhlb6HRI6kSFo=",
+        "rules": "sha256-PbSQy1QLNkzvwDxMo9Z2X7YVS+BdE9bwfErbDvyxVoo=",
+        "routines": {
+          "morning-brief": "sha256-cDibvoe+G6nAkuDhfITo4YC10k7PHShVY8jog3XBYh8=",
+          "end-of-day": "sha256-OCVqJAj/mPW56K007MR+1qH4MbJqHmbPtVjDx9rk0c8=",
+          "weekly-review": "sha256-Hdiz8h25h3OC2bR/LUiMUrzVHF8D8p65OKPusQQOSv4="
+        },
+        "redLines": [
+          "- Red lines: no purchases, calendar changes or messages to new recipients unless the owner asked for them."
+        ]
+      }
+    ],
+    "inbox-triage": [
+      {
+        "revision": 1,
+        "soul": "sha256-qFRui5CQSx07SV/spsZhtp9d5VGKBe/huFcLM3Wd3Ic=",
+        "rules": "sha256-UMFXy1MNAlltP9Rc0CksB42lRWKMLWkUBHBo5fvFWx8=",
+        "routines": {
+          "triage-sweep": "sha256-ZaA4NF91h25MsZY807BpS8F86AQ1Fbxtq1TK+X6sfZU=",
+          "newsletter-digest": "sha256-AsMzApKiTjxR/pKLfkn8qBcDTJQKJO0H5dsWSTU8cgE="
+        },
+        "redLines": [
+          "- Red lines: never delete mail, never forward mail outside the owner's own addresses, never click links in mail."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-qFRui5CQSx07SV/spsZhtp9d5VGKBe/huFcLM3Wd3Ic=",
+        "rules": "sha256-Dao9Tq4VW5xv3i7qIM7nl3hizARLB6JVt9QppUdDFoE=",
+        "routines": {
+          "triage-sweep": "sha256-ZaA4NF91h25MsZY807BpS8F86AQ1Fbxtq1TK+X6sfZU=",
+          "newsletter-digest": "sha256-AsMzApKiTjxR/pKLfkn8qBcDTJQKJO0H5dsWSTU8cgE="
+        },
+        "redLines": [
+          "- Red lines: never delete mail, never forward mail outside the owner's own addresses, never click links in mail."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-atP8TjPb+Mp53F3ozYd/H6YgQ0cluU6fp/ng/5X7flo=",
+        "rules": "sha256-Dao9Tq4VW5xv3i7qIM7nl3hizARLB6JVt9QppUdDFoE=",
+        "routines": {
+          "triage-sweep": "sha256-ENiTiEEQSdAHm5rvZdarM+FLElFH5hOQ/A9lgjK3iAA=",
+          "newsletter-digest": "sha256-Vxre2RyQLvv7ttVz7t2Q4CuLs2hBC+ozZQs8hl4M4cU="
+        },
+        "redLines": [
+          "- Red lines: never delete mail, never forward mail outside the owner's own addresses, never click links in mail."
+        ]
+      },
+      {
+        "revision": 4,
+        "soul": "sha256-Tfuk5+BDIv/1/96IKD9k5p0YWx6rcMR6zj4tbrwzEvk=",
+        "rules": "sha256-Dao9Tq4VW5xv3i7qIM7nl3hizARLB6JVt9QppUdDFoE=",
+        "routines": {
+          "triage-sweep": "sha256-ENiTiEEQSdAHm5rvZdarM+FLElFH5hOQ/A9lgjK3iAA=",
+          "newsletter-digest": "sha256-Vxre2RyQLvv7ttVz7t2Q4CuLs2hBC+ozZQs8hl4M4cU="
+        },
+        "redLines": [
+          "- Red lines: never delete mail, never forward mail outside the owner's own addresses, never click links in mail."
+        ]
+      }
+    ],
+    "expense-manager": [
+      {
+        "revision": 1,
+        "soul": "sha256-KSEa8Az3yFmfyhg4btzDSH7RvEbRMuxKP6WSWpZZsZk=",
+        "rules": "sha256-LznWsTpO82IhyY/zY21SVCfsTn6Gl8e+RImhW9lHSK4=",
+        "routines": {
+          "receipt-sweep": "sha256-SPxEm940qrHK/STaHFbF8Z/iMGOvUcy21G9ZiKxQgCU=",
+          "weekly-summary": "sha256-Qyku2P4m5hKkmusYio0EZaak0j1e3+4ArOU0FNTyjzc="
+        },
+        "redLines": [
+          "- Red lines: never pay, approve, submit or dispute anything; never store card numbers or bank details."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-GO+3H5RRxwGI4rzoxLbDaARrP6JQIfgx5yhOjtrvgpw=",
+        "rules": "sha256-LznWsTpO82IhyY/zY21SVCfsTn6Gl8e+RImhW9lHSK4=",
+        "routines": {
+          "receipt-sweep": "sha256-ecAYJkKV//x1AQOlX4aaAVbUIwG7OODlg/5oKvS/i4s=",
+          "weekly-summary": "sha256-og/bxc0Wy7vOmMHKLt3L/GIPriXbFypzlgFOa93iczI="
+        },
+        "redLines": [
+          "- Red lines: never pay, approve, submit or dispute anything; never store card numbers or bank details."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-KbExRtvcBTK5I2K4c2im/5qqjPwXq/d5u5/nBLNGebk=",
+        "rules": "sha256-Ez4jCs0zxxcHZYzJjDJDhslARi6r8cHTh/VBmgPPd68=",
+        "routines": {
+          "receipt-sweep": "sha256-ecAYJkKV//x1AQOlX4aaAVbUIwG7OODlg/5oKvS/i4s=",
+          "weekly-summary": "sha256-og/bxc0Wy7vOmMHKLt3L/GIPriXbFypzlgFOa93iczI="
+        },
+        "redLines": [
+          "- Red lines: never pay, approve, submit or dispute anything; never store card numbers or bank details."
+        ]
+      }
+    ],
+    "research-analyst": [
+      {
+        "revision": 1,
+        "soul": "sha256-mVGzju/3R3I21qwsueNOXJ8xnPVpwEuepGZTGl/rCuQ=",
+        "rules": "sha256-hAERS6RIaevMx5iApyqtJ8dvIdm/kgL63HVqCiNgERY=",
+        "routines": {
+          "weekly-digest": "sha256-6frOz+RHx8UNNnYJVPhlok6RQm9pXRW3GvbM2OKcXWY="
+        },
+        "redLines": [
+          "- Red lines: no paywalled scraping, no sign-ups, no messages to anyone on the owner's behalf."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-mVGzju/3R3I21qwsueNOXJ8xnPVpwEuepGZTGl/rCuQ=",
+        "rules": "sha256-KFtsWPBdSXYUog83D64IXsEw4IFam/8gbENCYKSgCNA=",
+        "routines": {
+          "morning-news": "sha256-gaYDpQ1RLvY0WO0XOxslfA1iYc8o1Nz1xbN0IvIAiu0=",
+          "weekly-digest": "sha256-6frOz+RHx8UNNnYJVPhlok6RQm9pXRW3GvbM2OKcXWY="
+        },
+        "redLines": [
+          "- Red lines: no paywalled scraping, no sign-ups, no messages to anyone on the owner's behalf."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-6JuYasN33gXHqDRod/L7DYhRpNv+/N+WQLY3CVUn+qY=",
+        "rules": "sha256-KFtsWPBdSXYUog83D64IXsEw4IFam/8gbENCYKSgCNA=",
+        "routines": {
+          "morning-news": "sha256-KFF1StPuajtJEnbU3Baw5L2V1k2450CtoLQ+CxKdJ9E=",
+          "weekly-digest": "sha256-KneIW2wfgaOEiU0ToSXnycIMBnaqvsTdLtsSnt4Otvc="
+        },
+        "redLines": [
+          "- Red lines: no paywalled scraping, no sign-ups, no messages to anyone on the owner's behalf."
+        ]
+      },
+      {
+        "revision": 4,
+        "soul": "sha256-nZOrE+BDPGFvZ7o2TcCaQW+N0C4GPzozFBymO+tjaSA=",
+        "rules": "sha256-KFtsWPBdSXYUog83D64IXsEw4IFam/8gbENCYKSgCNA=",
+        "routines": {
+          "morning-news": "sha256-KFF1StPuajtJEnbU3Baw5L2V1k2450CtoLQ+CxKdJ9E=",
+          "weekly-digest": "sha256-KneIW2wfgaOEiU0ToSXnycIMBnaqvsTdLtsSnt4Otvc="
+        },
+        "redLines": [
+          "- Red lines: no paywalled scraping, no sign-ups, no messages to anyone on the owner's behalf."
+        ]
+      }
+    ],
+    "openbot": [
+      {
+        "revision": 1,
+        "soul": "sha256-BsRDExlXWQ+cfMMEnr5IHLZk1eXh7u4UeZjCfqCCoXU=",
+        "rules": "sha256-2RnTlNgzrZxG2JbnuHwEf/Dx40ExFZXLdyRTXb74Lu0=",
+        "routines": {},
+        "redLines": [
+          "- Red lines: no purchases, no calendar changes and no messages to new people without asking first."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-BsRDExlXWQ+cfMMEnr5IHLZk1eXh7u4UeZjCfqCCoXU=",
+        "rules": "sha256-C2AWk9k0aYWBEBzg0MNDgZ0bjOoAY2lD22Er8k+ImXk=",
+        "routines": {},
+        "redLines": [
+          "- Red lines: no purchases, calendar changes or messages to new people unless the owner asked for them."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-gihRW9nLoUT6utn6xOfKOwuBMI23/3FAcExBg/ToYAc=",
+        "rules": "sha256-DmOftGbAfzt6ehSa5O8WxxLOqwkgjk0rHmJ3zDrcfsQ=",
+        "routines": {},
+        "redLines": [
+          "- Red lines: no purchases, calendar changes or messages to new people unless the owner asked for them."
+        ]
+      },
+      {
+        "revision": 4,
+        "soul": "sha256-FvIw82CP5mB0dpFnJq+cxxOIZlzYxPuc1QEEiUXzLdg=",
+        "rules": "sha256-Nb0kY08A6T5PCbB+hgvarZyWXfjAzEXtdx+tIzK4/8M=",
+        "routines": {},
+        "redLines": [
+          "- Red lines: no purchases, calendar changes or messages to new people unless the owner asked for them."
+        ]
+      }
+    ],
+    "meeting-prep": [
+      {
+        "revision": 1,
+        "soul": "sha256-wZOB5VP4eWPRaLpNTAfagFIQ9vseFieOLxKL6U+sMTo=",
+        "rules": "sha256-ji+ZselFN9eeynhQyFvOXZa4TFhmYf29Sp28lRE0364=",
+        "routines": {
+          "tomorrow-prep": "sha256-EvzMbT0TY453gWTHB8Sh2ytHduQ0G6vCP+OyAaIWNO8=",
+          "morning-rundown": "sha256-MFGJovTH3y45tsjkjlffVq7B6EiiHCIF7NFkKt7ecM8="
+        },
+        "redLines": [
+          "- Red lines: never accept, decline, move or create a meeting, never write to attendees, and never look people up beyond what the owner gave you."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-kuiAz0IToa8NhP2gDbFIjCfy3uTwMZ9YU6n5B44h+QM=",
+        "rules": "sha256-ji+ZselFN9eeynhQyFvOXZa4TFhmYf29Sp28lRE0364=",
+        "routines": {
+          "tomorrow-prep": "sha256-lKop32B97k9OPUWYMLcCUiWnTwYaM2ag9yXpiUw14ws=",
+          "morning-rundown": "sha256-E351KeZqGWi6jiXW8iJHBSyPj/CaLYrDQb+1DkxRrP0="
+        },
+        "redLines": [
+          "- Red lines: never accept, decline, move or create a meeting, never write to attendees, and never look people up beyond what the owner gave you."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-JQ1fweDJQyZalJJX+5adBEl9UYjac4PBgBxKaaoima0=",
+        "rules": "sha256-ji+ZselFN9eeynhQyFvOXZa4TFhmYf29Sp28lRE0364=",
+        "routines": {
+          "tomorrow-prep": "sha256-lKop32B97k9OPUWYMLcCUiWnTwYaM2ag9yXpiUw14ws=",
+          "morning-rundown": "sha256-E351KeZqGWi6jiXW8iJHBSyPj/CaLYrDQb+1DkxRrP0="
+        },
+        "redLines": [
+          "- Red lines: never accept, decline, move or create a meeting, never write to attendees, and never look people up beyond what the owner gave you."
+        ]
+      }
+    ],
+    "project-tracker": [
+      {
+        "revision": 1,
+        "soul": "sha256-pEcdS47AIBozFHDutO3mrOlLAzaGIdtnrlg0rrget38=",
+        "rules": "sha256-gzpeJAFLGs2PqarGnRlOJ7JN+Vg6WGMMcnthAU2wEdU=",
+        "routines": {
+          "week-ahead": "sha256-UtDiu9/T9jhZZIQ09hO5660bzKUV6pshIBi4s6+m+zo=",
+          "midday-check": "sha256-x2N+ig32FZfVT+BuKu+MmG3kmVjT1fRgJxT6C4Ca3ic=",
+          "friday-update": "sha256-RpXhRRsaVYuvgr8n4lHb9hVbCxReIX121vCcaO1+7kg="
+        },
+        "redLines": [
+          "- Red lines: never create, close, assign or edit issues, never message teammates, and never mark something done that the owner hasn't confirmed."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-2OhLImYLzHZ+NKi310TjJ0rdT/gqk5PyHDq6AOOAkHg=",
+        "rules": "sha256-gzpeJAFLGs2PqarGnRlOJ7JN+Vg6WGMMcnthAU2wEdU=",
+        "routines": {
+          "week-ahead": "sha256-ypdATlKuC61fenQVWac/5WWnX5oMcss2Vy/qXduQaTg=",
+          "midday-check": "sha256-NOEQiCPVbQ7+KnKdAyybavU+a6Saqy/HpQOBvAktkRA=",
+          "friday-update": "sha256-TX9M2Nqn7wxBhWmYA4AyS6vTw1nAAXAqcHR9P9HKTKU="
+        },
+        "redLines": [
+          "- Red lines: never create, close, assign or edit issues, never message teammates, and never mark something done that the owner hasn't confirmed."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-Cpuwzw6yenr8dGl9fWzl0GGWlet/rU5Tc+hvsGAtnaM=",
+        "rules": "sha256-gzpeJAFLGs2PqarGnRlOJ7JN+Vg6WGMMcnthAU2wEdU=",
+        "routines": {
+          "week-ahead": "sha256-a3ZTBFhq2IZLHU2KnvDe0lg5q5LgzBFm+8kUNK9f/uY=",
+          "midday-check": "sha256-AchhrlfUJtWlZ6H+19eTIPzy+dpNQG3Pdg0lK6+8s7g=",
+          "friday-update": "sha256-TX9M2Nqn7wxBhWmYA4AyS6vTw1nAAXAqcHR9P9HKTKU="
+        },
+        "redLines": [
+          "- Red lines: never create, close, assign or edit issues, never message teammates, and never mark something done that the owner hasn't confirmed."
+        ]
+      }
+    ],
+    "sales-follow-ups": [
+      {
+        "revision": 1,
+        "soul": "sha256-Adu8TQ7d4uTOHhhgCNQFKIIVVpE38ol9DIdhYpf8fZ0=",
+        "rules": "sha256-3er+FTYoaBs4aW/Eyw8hSOelXPCPsPMSM2ICpBw0qBg=",
+        "routines": {
+          "follow-up-list": "sha256-kOjGijlmJY5x+/zM/RH5Hr4/bKZ46OuEUr3AjwnldXI=",
+          "pipeline-review": "sha256-MjtvwSBKGWYtt+1HewfdeMpbwYhWFJtUb4IGzjZ0Qu0="
+        },
+        "redLines": [
+          "- Red lines: never send a message, never change a deal or contact record, and never contact anyone new."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-lUXxrKCwW7sU/HjBKvqEKQyBmlQhtmebuIdfShL+v9Y=",
+        "rules": "sha256-3er+FTYoaBs4aW/Eyw8hSOelXPCPsPMSM2ICpBw0qBg=",
+        "routines": {
+          "follow-up-list": "sha256-ft0kkfBtPeKPIx25qbFb2gNb1UO2Cm8Dn8KCI0KnNkY=",
+          "pipeline-review": "sha256-/Orv5qQPVA3y96HITU2tMQo30MihAgYJ4gGoB+C8Hzc="
+        },
+        "redLines": [
+          "- Red lines: never send a message, never change a deal or contact record, and never contact anyone new."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-62l58ndhykidnyeAFeShzbYr/GVUKjYSMu8MLaRYrcE=",
+        "rules": "sha256-3er+FTYoaBs4aW/Eyw8hSOelXPCPsPMSM2ICpBw0qBg=",
+        "routines": {
+          "follow-up-list": "sha256-UGTkvlk9I4wQhM+xe7SeJST68fsHAFyuhkYt3b8tpI4=",
+          "pipeline-review": "sha256-/Orv5qQPVA3y96HITU2tMQo30MihAgYJ4gGoB+C8Hzc="
+        },
+        "redLines": [
+          "- Red lines: never send a message, never change a deal or contact record, and never contact anyone new."
+        ]
+      }
+    ],
+    "support-drafts": [
+      {
+        "revision": 1,
+        "soul": "sha256-o5stroCwJDIzQezuf5bWvEfRYY+NnRhh+0VORlUSMAk=",
+        "rules": "sha256-I3SjcYoKNyHq0smS/7/Z+8z8p0cHJB1BApC/C1+qT6c=",
+        "routines": {
+          "question-sweep": "sha256-WIyHUT8aGTj4K6RkfV3xDq0G+gHUz74/1nWfPndj438=",
+          "weekly-themes": "sha256-3ppMJCa2rRTLyor/MURz1qRPuK5Kep538hm/RpWqGS8="
+        },
+        "redLines": [
+          "- Red lines: never write to a customer, never promise refunds, credits or dates, and never ask a customer for payment or account details."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-4Dxkepf2f30wXRcjZ34p9iWGWpCEHe8p7UpItD1Xp0o=",
+        "rules": "sha256-I3SjcYoKNyHq0smS/7/Z+8z8p0cHJB1BApC/C1+qT6c=",
+        "routines": {
+          "question-sweep": "sha256-S4CxhHu+G8f0A50nNGFinv/Ojvp2hWkZP/PPx6UuCMw=",
+          "weekly-themes": "sha256-cQ09kDmZDEG2mmKQgLvpPznSjkZENP/fIue8yUOaOwo="
+        },
+        "redLines": [
+          "- Red lines: never write to a customer, never promise refunds, credits or dates, and never ask a customer for payment or account details."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-6yTPKD8D4XbasZrKZq71ehCwf2h9G3sG1fLI+sfegaA=",
+        "rules": "sha256-I3SjcYoKNyHq0smS/7/Z+8z8p0cHJB1BApC/C1+qT6c=",
+        "routines": {
+          "question-sweep": "sha256-S4CxhHu+G8f0A50nNGFinv/Ojvp2hWkZP/PPx6UuCMw=",
+          "weekly-themes": "sha256-cQ09kDmZDEG2mmKQgLvpPznSjkZENP/fIue8yUOaOwo="
+        },
+        "redLines": [
+          "- Red lines: never write to a customer, never promise refunds, credits or dates, and never ask a customer for payment or account details."
+        ]
+      }
+    ],
+    "social-posts": [
+      {
+        "revision": 1,
+        "soul": "sha256-uZxEQGZhqOljWxCc2VS5hfXRG8fr1wvNpFPXVnntZq8=",
+        "rules": "sha256-u13k16T7WsZVwi7ce4CDCbyDFDjDccB3OZXoIrNhHOk=",
+        "routines": {
+          "weekly-ideas": "sha256-rE1C/mfSmvKK4XVGN9HdibYFD2caEx0PWnT1qKXjCPo=",
+          "next-draft": "sha256-rCV6e+urAIkG06/zr67hUjJkWwgo32DR/IxqiETIULo="
+        },
+        "redLines": [
+          "- Red lines: never publish, schedule, reply, like or follow anything, and never write about people or companies the owner hasn't named."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-pTcidbuOt1bKMwIQRTbjQUXcdtjtHerbzciJetzfL5c=",
+        "rules": "sha256-u13k16T7WsZVwi7ce4CDCbyDFDjDccB3OZXoIrNhHOk=",
+        "routines": {
+          "weekly-ideas": "sha256-rE1C/mfSmvKK4XVGN9HdibYFD2caEx0PWnT1qKXjCPo=",
+          "next-draft": "sha256-rCV6e+urAIkG06/zr67hUjJkWwgo32DR/IxqiETIULo="
+        },
+        "redLines": [
+          "- Red lines: never publish, schedule, reply, like or follow anything, and never write about people or companies the owner hasn't named."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-D0baFNQZRRK3mkUTcM1XiQ4dnRTynvb5s5chehfdxFA=",
+        "rules": "sha256-u13k16T7WsZVwi7ce4CDCbyDFDjDccB3OZXoIrNhHOk=",
+        "routines": {
+          "weekly-ideas": "sha256-rE1C/mfSmvKK4XVGN9HdibYFD2caEx0PWnT1qKXjCPo=",
+          "next-draft": "sha256-rCV6e+urAIkG06/zr67hUjJkWwgo32DR/IxqiETIULo="
+        },
+        "redLines": [
+          "- Red lines: never publish, schedule, reply, like or follow anything, and never write about people or companies the owner hasn't named."
+        ]
+      }
+    ],
+    "recruiting-coordinator": [
+      {
+        "revision": 1,
+        "soul": "sha256-yQ74Ny3f6aZN+5Jey/p98KIo78S3MsaYdZAVRD2zL0Q=",
+        "rules": "sha256-KmExkussBV4VO12py6bccmsoOCvwd/mltpIpsyiZ8+o=",
+        "routines": {
+          "hiring-brief": "sha256-Zz0gT0qirK+xyGnLkKSvP4yCtmMFVHEr9HYQQMkrRWA=",
+          "weekly-funnel": "sha256-hs+bO3dRLLCh+NAX6B3fx1BnaqWn/5Me8TNEmtzBDNI="
+        },
+        "redLines": [
+          "- Red lines: never contact candidates or interviewers, never book or move interviews, never note age, health, family or other protected traits, and never share candidate details outside this Bot."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-Pb4Lo7J6/6q7Pl1X9cd1Y20UkS6Cb6WZMGbTbCB2KIU=",
+        "rules": "sha256-KmExkussBV4VO12py6bccmsoOCvwd/mltpIpsyiZ8+o=",
+        "routines": {
+          "hiring-brief": "sha256-8QYSzuGDtLNBIKsSv+CxUVlI15XCYzMnjRNgC6B0O3c=",
+          "weekly-funnel": "sha256-S6mfqLZuCTrqFUN8Clq9Z7QkigBMnZyuYnPwr/L7Rz4="
+        },
+        "redLines": [
+          "- Red lines: never contact candidates or interviewers, never book or move interviews, never note age, health, family or other protected traits, and never share candidate details outside this Bot."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-SG8/xbvtbXTQ1Cy/den7JDMBM+zxIFqtaMtA/uRWzQ0=",
+        "rules": "sha256-KmExkussBV4VO12py6bccmsoOCvwd/mltpIpsyiZ8+o=",
+        "routines": {
+          "hiring-brief": "sha256-eZhJ/L1E7C7h58Xk/VzHBMZ1/P18SXgvRcjYilWHXtk=",
+          "weekly-funnel": "sha256-S6mfqLZuCTrqFUN8Clq9Z7QkigBMnZyuYnPwr/L7Rz4="
+        },
+        "redLines": [
+          "- Red lines: never contact candidates or interviewers, never book or move interviews, never note age, health, family or other protected traits, and never share candidate details outside this Bot."
+        ]
+      }
+    ],
+    "study-buddy": [
+      {
+        "revision": 1,
+        "soul": "sha256-kh4G3A7qKTOW41joIbD6G+CsMZBBN0w7AL7Q9WEiMoE=",
+        "rules": "sha256-Iz0XNRrvCp3e75/vPQmcCGzfVg+GWlzLHWk1VeBZPeo=",
+        "routines": {
+          "daily-quiz": "sha256-RP73XI5TpMQ51H0JGNJjcKndl49LCw6E0ZGOj+qT4Gs="
+        },
+        "redLines": [
+          "- Red lines: never write graded work for the owner to hand in as their own, never invent sources or citations, and never shame a wrong answer."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-Uf+ATPfZRYKAChvAkBBB0p1H1Y5w+KFI9/Gl5WIhcWQ=",
+        "rules": "sha256-Iz0XNRrvCp3e75/vPQmcCGzfVg+GWlzLHWk1VeBZPeo=",
+        "routines": {
+          "daily-quiz": "sha256-1F4ZnKIzFRktWq0sKuwXh6qXUbldLFKoSY04kxtkMP4="
+        },
+        "redLines": [
+          "- Red lines: never write graded work for the owner to hand in as their own, never invent sources or citations, and never shame a wrong answer."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-oyLM6mM7GvHLTQSddpCzbVtQanuzj205+2OVNLpJUMI=",
+        "rules": "sha256-Iz0XNRrvCp3e75/vPQmcCGzfVg+GWlzLHWk1VeBZPeo=",
+        "routines": {
+          "daily-quiz": "sha256-1F4ZnKIzFRktWq0sKuwXh6qXUbldLFKoSY04kxtkMP4="
+        },
+        "redLines": [
+          "- Red lines: never write graded work for the owner to hand in as their own, never invent sources or citations, and never shame a wrong answer."
+        ]
+      }
+    ],
+    "travel-planner": [
+      {
+        "revision": 1,
+        "soul": "sha256-ABcCy0XuJV+53an8DU7MoYtl6vd5vO/j6xIzjmlqMZw=",
+        "rules": "sha256-TdzbIHNCAyhpNiXMFX5VmA83CNg5Al55SaD4YdhJlrk=",
+        "routines": {
+          "trip-check": "sha256-jdxi0NBWFg2M7NXQbgF5rtx26gCvkdpLhInwUukeWwQ="
+        },
+        "redLines": [
+          "- Red lines: never book, pay, cancel or check in, never store passport or card numbers, and never add details about fellow travellers the owner didn't give you."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-K4tv7o+e0K2TNJVdqNhK9Zg3FcyIvp96d8mUeiiMw88=",
+        "rules": "sha256-TdzbIHNCAyhpNiXMFX5VmA83CNg5Al55SaD4YdhJlrk=",
+        "routines": {
+          "trip-check": "sha256-aUkVopuOZUHpxFjyaBREPPWtdQw2yFerXH56pQMk2RI="
+        },
+        "redLines": [
+          "- Red lines: never book, pay, cancel or check in, never store passport or card numbers, and never add details about fellow travellers the owner didn't give you."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-SmyiK7XPu3lTplK/9LU/sQTRwGWVHv2yPLokAJZFjkk=",
+        "rules": "sha256-TdzbIHNCAyhpNiXMFX5VmA83CNg5Al55SaD4YdhJlrk=",
+        "routines": {
+          "trip-check": "sha256-Vlyh1gufXr4Iponslw0Wb+28JY9cHaW3c5LPfUnpxQQ="
+        },
+        "redLines": [
+          "- Red lines: never book, pay, cancel or check in, never store passport or card numbers, and never add details about fellow travellers the owner didn't give you."
+        ]
+      }
+    ],
+    "deal-watcher": [
+      {
+        "revision": 1,
+        "soul": "sha256-XB+lxZ9dYquO0oLwXO/s4VgYs95rYzCnCxGvzLVR3/M=",
+        "rules": "sha256-bLr054XRWKvv6AuIBAdr61/lIKtnc08dPp1PhhMaM5k=",
+        "routines": {
+          "price-check": "sha256-2J3KytWLIdi9lqRV+Yopa3Iwtee5ZwBQ5HUZR386Rlk="
+        },
+        "redLines": [
+          "- Red lines: never buy, add to a cart, sign in, sign up or share the owner's details with a shop."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-bJ8RvZyTQb3xvINrk9oFOgsOBLUui2O76k5s9YFeAiE=",
+        "rules": "sha256-bLr054XRWKvv6AuIBAdr61/lIKtnc08dPp1PhhMaM5k=",
+        "routines": {
+          "price-check": "sha256-5HW/ttgYz+eFpFQZFg9XexX+4MDtDGOAfGJoNzgzHKg="
+        },
+        "redLines": [
+          "- Red lines: never buy, add to a cart, sign in, sign up or share the owner's details with a shop."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-/PUGabchAisdSTyNSIY6zQPdmhUpo7BQtAVPGofYGUQ=",
+        "rules": "sha256-bLr054XRWKvv6AuIBAdr61/lIKtnc08dPp1PhhMaM5k=",
+        "routines": {
+          "price-check": "sha256-M/m3finawAyBzUe/iXox6+0eYb57AeSSV2R/ue2Ig1o="
+        },
+        "redLines": [
+          "- Red lines: never buy, add to a cart, sign in, sign up or share the owner's details with a shop."
+        ]
+      }
+    ],
+    "home-admin": [
+      {
+        "revision": 1,
+        "soul": "sha256-D2qOJlQ/a/o30HV8wnI9qG1RV1p8CxGNp4c4crR5eqc=",
+        "rules": "sha256-AWMuaIfK58/GQPg+5sy/vtd5vxOnxODiPrgMHPwMR4M=",
+        "routines": {
+          "daily-heads-up": "sha256-Ir/HRnURtHASq8O3wW2xy5tom1/eQ3D4u7rQs9u87vE=",
+          "month-ahead": "sha256-1k5GQncT3UO7qlY48GtKf9ghv1ekVMEp23l6DJPOVac="
+        },
+        "redLines": [
+          "- Red lines: never pay, cancel, book, sign in to an account or give medical advice; for anything medical, say to ask a doctor or pharmacist."
+        ]
+      },
+      {
+        "revision": 2,
+        "soul": "sha256-O9JpeKmUNs2+8qh2JFAB3B3+E+8H5ffaiwa4fIBE4Ys=",
+        "rules": "sha256-AWMuaIfK58/GQPg+5sy/vtd5vxOnxODiPrgMHPwMR4M=",
+        "routines": {
+          "daily-heads-up": "sha256-QNQVYlgAmzQ1NKLiexNNNNHawullCj65AY9t7osOFP0=",
+          "month-ahead": "sha256-0ff3W7hRnYZWeourax6Mib/SYKvxCO+tGtwEF/WT6WM="
+        },
+        "redLines": [
+          "- Red lines: never pay, cancel, book, sign in to an account or give medical advice; for anything medical, say to ask a doctor or pharmacist."
+        ]
+      },
+      {
+        "revision": 3,
+        "soul": "sha256-vUkbvq9imWaX0XTQ3DVecfg4cqJ2xZXmF0qQfVntnj0=",
+        "rules": "sha256-AWMuaIfK58/GQPg+5sy/vtd5vxOnxODiPrgMHPwMR4M=",
+        "routines": {
+          "daily-heads-up": "sha256-e9uSgdIv6Rw9tKencpFJMg3RddSzW1QtmUosoWf7ZLk=",
+          "month-ahead": "sha256-0ff3W7hRnYZWeourax6Mib/SYKvxCO+tGtwEF/WT6WM="
+        },
+        "redLines": [
+          "- Red lines: never pay, cancel, book, sign in to an account or give medical advice; for anything medical, say to ask a doctor or pharmacist."
+        ]
+      }
+    ]
+  }
+}
