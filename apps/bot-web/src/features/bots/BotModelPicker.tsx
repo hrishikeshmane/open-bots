@@ -5,7 +5,8 @@
  * `pickerGroups`. A pick with This Bot calls `onChange` (the host writes the Bot: the edit form's
  * draft, the panel's save). Every Bot also makes it the starting model for new Bots and moves every
  * other Bot on the old starting model (`planModelChoice`), after asking when more than one would
- * move. The effort menu changes this Bot only. Sign in and Set up start today's flows
+ * move. A newly picked model starts on the default effort (medium where it takes it); the effort
+ * menu changes this Bot only. Sign in and Set up start today's flows
  * (`signInTarget`): Claude's is setup's Connect Claude card; Codex's is Terminal or Settings' Codex row.
  *
  * `role="fallback"` is the Fallback row: its value and the "not active yet" pill only, until the
@@ -45,7 +46,7 @@ export interface BotModelPickerProps {
   readonly scopes?: boolean;
   /** Replaces the value pill (the panel's row may render its own). */
   readonly trigger?: ReactElement;
-  /** false: no effort pill (Settings › Starting model stores no effort). */
+  /** false: no effort menu. */
   readonly effort?: false;
   readonly disabled?: boolean;
   readonly className?: string;
@@ -112,7 +113,9 @@ export function BotModelPicker(props: BotModelPickerProps) {
     }
   };
 
-  const pick = (next: { readonly instanceId: string; readonly model: string }, scope: ModelPickerScope) => {
+  const pick = (picked: { readonly instanceId: string; readonly model: string }, scope: ModelPickerScope) => {
+    // The model it runs on now keeps its effort; another starts on the default effort (bot-kit prefs `withDefaultEffort`).
+    const next = value && value.instanceId === picked.instanceId && value.model === picked.model ? value : providers.withStartingEffort(picked);
     const plan = planModelChoice({ scope, choice: next, slug: props.slug ?? null, startingModel: providers.defaultModel, bots });
     if (scope === "bot") {
       setOpen(false);
