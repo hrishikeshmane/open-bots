@@ -131,8 +131,6 @@ export async function surfaceView(paths, service, surface, { nowMs = Date.now() 
   };
 }
 
-/** What Settings shows for Slack (never a token). */
-export const slackView = (paths, service, options) => surfaceView(paths, service, "slack", options);
 
 /** The routes, given the channels hub (or one service; null: none in this process, the reads still answer). */
 export function channelsRoutes({ paths, service, readJson, log = () => {}, onChange = () => {} }) {

@@ -64,7 +64,6 @@ export const CHATS_FILE = "chats.json";
  */
 export const WORDS_FILE = "words.json";
 const MAX_WORDS = 20_000;
-export const CHANNEL_CHAT_TITLE = "Slack";
 /** The chats.json key of a Bot's chat on a surface: the plain `<surface>` for the first, `<surface>:<botId>` for the router's others. */
 export const chatKeyOf = (surface, botId) => `${surface}:${botId}`;
 const HOURGLASS = "hourglass_flowing_sand";

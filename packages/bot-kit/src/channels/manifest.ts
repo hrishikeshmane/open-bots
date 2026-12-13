@@ -13,8 +13,6 @@ export const FULL_EXTRA_SCOPES: ReadonlyArray<string> = ["app_mentions:read", "c
 /** Scopes no OpenBots manifest asks for (high-review tiers in gated workspaces, or never needed). */
 export const NEVER_SCOPES: ReadonlyArray<string> = ["users:read", "users:read.email", "assistant:write", "chat:write.customize", "search:read", "admin", "channels:read", "groups:history", "mpim:history"];
 
-export const PROFILE_LABELS: Readonly<Record<SlackProfile, string>> = Object.freeze({ "locked-down": "Workspace-approved, DM only", full: "Full" });
-
 /** The app's display name as Slack takes it (35 characters, no line breaks), "My Bot" when empty. */
 export function manifestName(name: string | null | undefined): string {
   const clean = String(name ?? "").replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim().slice(0, 35);
