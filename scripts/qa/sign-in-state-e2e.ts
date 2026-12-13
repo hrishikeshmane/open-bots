@@ -309,6 +309,15 @@ try {
       await other.evaluate(`document.querySelector("[data-testid=devices-sign-out-others]")?.scrollIntoView({ block: "center" })`);
       await sleep(600);
       await other.screenshot(path.join(shots, "signout-B-devices-1440-light.png"));
+      await other.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+      await other.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+      await sleep(800);
+      await other.evaluate(`document.querySelector("[data-testid=devices-sign-out-others]")?.scrollIntoView({ block: "center" })`);
+      await sleep(400);
+      await other.screenshot(path.join(shots, "signout-B-devices-390-dark.png"));
+      await other.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await other.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+      await sleep(400);
     }
     await other.click("[data-testid=devices-sign-out-others]");
     await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
