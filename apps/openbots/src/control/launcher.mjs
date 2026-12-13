@@ -71,14 +71,22 @@ export const CONTROL_TICKET_PARAM = "controlTicket";
 export async function pairingControlParams(layout, { port, webPort, addOrigins = true, fetch: doFetch = freshFetch }) {
   const paths = controlPaths(layout);
   const token = fs.existsSync(paths.controlDir) ? readControlToken(paths.controlDir) : null;
-  if (!token) return { query: "", fragment: "" };
+  if (!token) return { query: "", fragment: "", browserId: null };
   if (addOrigins) addAllowedOrigins(paths.controlDir, webOrigins(webPort));
-  const ticket = await mintControlTicket(port, token, { fetch: doFetch });
-  return { query: `&control=${encodeURIComponent(controlUrl(port))}`, fragment: `&${CONTROL_TICKET_PARAM}=${ticket}` };
+  const { ticket, browserId } = await mintControlTicketFor(port, token, { fetch: doFetch });
+  return { query: `&control=${encodeURIComponent(controlUrl(port))}`, fragment: `&${CONTROL_TICKET_PARAM}=${ticket}`, browserId };
 }
 
 /** `POST /v1/pairing/tickets` on this install's control API: the ticket, or a throw saying why not. */
-export async function mintControlTicket(port, token, { fetch: doFetch = freshFetch } = {}) {
+export async function mintControlTicket(port, token, options = {}) {
+  return (await mintControlTicketFor(port, token, options)).ticket;
+}
+
+/**
+ * The ticket and the browser it will sign in (`browserId`: the server pairing beside it is labelled
+ * with it; null from a launcher API before per-browser tokens).
+ */
+async function mintControlTicketFor(port, token, { fetch: doFetch = freshFetch } = {}) {
   let response;
   try {
     response = await doFetch(`${controlUrl(port)}/v1/pairing/tickets`, {
@@ -94,7 +102,7 @@ export async function mintControlTicket(port, token, { fetch: doFetch = freshFet
   const body = await response.json().catch(() => null);
   if (response.status === 404) throw new Error(`the launcher API at ${controlUrl(port)} is from before pairing tickets: restart OpenBots (\`openbots restart\`) to update it`);
   if (!response.ok || typeof body?.ticket !== "string") throw new Error(`the launcher API at ${controlUrl(port)} did not mint a pairing ticket (HTTP ${response.status}${body?.error ? `: ${body.error}` : ""})`);
-  return body.ticket;
+  return { ticket: body.ticket, browserId: typeof body.browserId === "string" && /^brw_[0-9a-f]{16}$/.test(body.browserId) ? body.browserId : null };
 }
 
 /** The web port the launcher last started with (it allows that bot-web on every start), or null. */

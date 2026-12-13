@@ -57,6 +57,7 @@ vi.mock("./panelPages", () => {
 });
 vi.mock("./RoutinesSection", () => ({ RoutinesSection: () => createElement("section", { "data-testid": "details-routines" }) }));
 vi.mock("./panelParts", () => ({ NeedsYouSection: () => null }));
+vi.mock("./TemplateUpdate", () => ({ TemplateUpdateLine: () => null }));
 vi.mock("./intents", () => ({ useRoutineIntent: () => null }));
 vi.mock("./useSelectedBot", () => ({
   DetailsLoading: () => null,
