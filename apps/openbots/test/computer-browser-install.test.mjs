@@ -15,6 +15,12 @@ import { REPO_ROOT } from "../src/paths.mjs";
 import { setupBrowser } from "../src/setup.mjs";
 import { scratchDir } from "./scratch.mjs";
 
+/** Runnable by its owner, writable by no one else; group and other read and run follow the umask (0o755 under 022, 0o700 under 077). */
+function assertRunnableNotWritable(mode) {
+  assert.equal(mode & 0o700, 0o700);
+  assert.equal(mode & 0o022, 0);
+}
+
 /**
  * A zip of `entries` ({ name, data?, mode?, method?, crc?, flags?, localName?, localMethod?, inside? }),
  * as Chrome for Testing's are laid out. `localName`/`localMethod`: what the entry's own header says
@@ -163,8 +169,8 @@ describe("installBrowser", () => {
       const dir = path.join(box.paths.t3Home, "tools", "chrome-headless-shell", "linux64", "1.0.0.0");
       assert.equal(result.path, path.join(dir, "chrome-headless-shell"));
       assert.equal(fs.readFileSync(path.join(dir, "locales", "en-US.pak"), "utf8"), "x".repeat(5000));
-      assert.equal(fs.statSync(result.path).mode & 0o777, 0o755);
-      assert.equal(fs.statSync(path.join(dir, "libEGL.so")).mode & 0o777, 0o755, "no group write");
+      assertRunnableNotWritable(fs.statSync(result.path).mode);
+      assertRunnableNotWritable(fs.statSync(path.join(dir, "libEGL.so")).mode);
       assert.equal(phases[0], "downloading");
       assert.equal(phases.at(-1), "unpacking");
       assert.deepEqual(fs.readdirSync(path.dirname(dir)), ["1.0.0.0"], "no temp folder left");
