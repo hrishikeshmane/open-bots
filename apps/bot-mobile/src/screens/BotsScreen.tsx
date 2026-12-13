@@ -72,7 +72,7 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
         stickySectionHeadersEnabled={false}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" hitSlop={HOST_PILL_SLOP} onPress={() => navigation.navigate("Hosts")} style={({ pressed }) => [styles.hostPill, { backgroundColor: pressed ? theme.rowHover : theme.control }]}>
+            <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={({ pressed }) => [styles.hostPill, { backgroundColor: pressed ? theme.rowHover : theme.control }]}>
               <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
               <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
                 {active?.label ?? "OpenBots"}
@@ -162,9 +162,6 @@ function BotRowView(props: { readonly row: RosterRow; readonly theme: Theme; rea
     </Pressable>
   );
 }
-
-/** The computer switcher is a 32 pt pill: a finger gets 44 pt (6 above and below, as iOS asks). */
-const HOST_PILL_SLOP = { top: 6, bottom: 6, left: 4, right: 4 } as const;
 
 const styles = StyleSheet.create({
   list: { paddingHorizontal: 8, paddingBottom: 24 },
