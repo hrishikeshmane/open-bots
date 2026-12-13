@@ -27,6 +27,9 @@ import { ConnectClaude } from "./ConnectClaude";
 import { ActionButton } from "./ReadinessChecklist";
 import { useReadiness } from "./useReadiness";
 
+/** The sandbox guide, for a computer where OpenBots' own copies of the tools can't run (setup.mjs SANDBOX_GUIDE_URL). */
+const SANDBOX_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/sandbox-without-root.md";
+
 /** How long "Connected" stays before the chat opens: long enough to read, short enough not to wait. */
 const CONNECTED_HOLD_MS = 1200;
 
@@ -200,6 +203,12 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
         <ActionButton environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} item={check} />
       ) : null}
       {command !== null && check.action !== "pair-control" ? <CommandLine className="w-full max-w-[24rem] text-start" command={command} /> : null}
+      {/* The command installs OpenBots' own copies; where those can't run (setup already tried them), the guide has the other ways. */}
+      {check.id === "sandbox" ? (
+        <a className="rounded-md px-1 text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-[14px]" data-testid="setup-fix-guide" href={SANDBOX_GUIDE} rel="noreferrer" target="_blank">
+          If it says they can't run here, see the other ways
+        </a>
+      ) : null}
     </section>
   );
 }
