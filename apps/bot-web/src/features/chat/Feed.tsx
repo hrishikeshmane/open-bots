@@ -40,6 +40,8 @@ import { useRowElements } from "./rowElements";
 import { joinsAbove, rowJoins } from "./rowJoin";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
 import { LivePendingRow } from "./PendingRow";
+import { UnreadLine } from "./UnreadLine";
+import { useOpenAtLine } from "./useUnreadLine";
 import { useTypingHold } from "./typingHold";
 import { holdAt, useFeedWindow, type HeldRow } from "./useFeedWindow";
 import { rowSpacing } from "./spacing";
@@ -337,6 +339,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
   switch (row.kind) {
     case "caption":
       return <DayCaption text={row.text} />;
+    case "unread":
+      return <UnreadLine text={row.text} />;
     case "boundary":
       return <ContextBoundary next={row.next} note={row.note} onUndo={row.next ? controller.undoFresh : undefined} text={row.text} />;
     case "peers":
@@ -1059,6 +1063,9 @@ export function Feed(props: {
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToBottom, release, remember, followTail]);
+
+  // A chat that opens with new messages above the fold opens at the "New" line (useUnreadLine.ts).
+  useOpenAtLine({ scroller, scope: props.actions.chatScope, ready: live, away: () => void (atBottom.current = false) });
 
   // Where the content ended after this commit, for the next one's tail-shrink check. First, the
   // window: held where you read, and moved if the view needs it (after the feed's own scroll work).
