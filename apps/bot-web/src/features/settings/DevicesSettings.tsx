@@ -350,7 +350,7 @@ function pendingCopy(pending: Pending): { readonly title: string; readonly descr
     case "others":
       return {
         title: pending.count === 1 ? "Sign out the other device?" : `Sign out all ${pending.count} other devices?`,
-        description: "They can't reach OpenBots from now on, not even its settings, until they connect again with a new link or code. Phones stop getting notifications. This device stays signed in.",
+        description: "They can't reach OpenBots until they connect again with a new link or code. Phones stop getting notifications. This device stays signed in.",
         confirm: pending.count === 1 ? "Sign out" : `Sign out ${pending.count}`,
       };
     case "remote-off":

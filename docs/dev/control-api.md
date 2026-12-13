@@ -55,7 +55,8 @@ first Sign out others; then 401 `upgrade_refused`.
 
 **Wrong bearers are rate-limited** (`control/bearerLimit.mjs`): each wrong bearer counts against
 the browser or phone it names when that one exists, else one shared bucket (the master, the T3
-guard's, anything else). 10 wrong tries in 60 s make that bucket refuse every bearer unchecked
+guard's, anything else); a browser's or phone's token whose id is gone counts nowhere (it can't
+succeed, and a signed-out tab that keeps polling must not lock the master out). 10 wrong tries in 60 s make that bucket refuse every bearer unchecked
 (429 `rate_limited`, `Retry-After`) until the window moves on. A request without a bearer never
 counts (a web page can send one, but can't set `Authorization` past CORS). A local process can
 lock the shared bucket for a minute this way; that is the price of making guesses at the master

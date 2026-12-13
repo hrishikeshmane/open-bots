@@ -22,7 +22,8 @@
 //            from another origin): the request stays.
 //   signout  browser B: Settings › Computer › Sign out others; browser A, open on a chat, shows
 //            "This browser was signed out" within 5 s, with no reload, and no "Connect a browser?"
-//            over it.
+//            over it. A's own launcher key (each browser has its own) is refused on every launcher
+//            route it tries, from its page and from a loopback client; B's keeps working.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -138,7 +139,13 @@ const chrome = async () => {
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launchChrome>>["newPage"]>>;
 const text = (page: Page, selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ""`) as Promise<string>;
 const dialogUp = (page: Page) => page.evaluate(`!!document.querySelector("[data-testid=browser-request-dialog]")`) as Promise<boolean>;
-/** The launcher's waiting list, read with the master token a paired page holds. */
+/** The launcher key a paired page holds (its own: `obb_…`). */
+const launcherKey = (page: Page) => page.evaluate(`Object.values(JSON.parse(localStorage.getItem("openbots:launcher-control:v2") || "{}"))[0]?.token ?? null`) as Promise<string | null>;
+/** What these launcher GETs answer this page with its key: their statuses. */
+const launcherStatuses = (page: Page, key: string, paths: ReadonlyArray<string>) =>
+  page.evaluate(`Promise.all(${JSON.stringify(paths)}.map((p) => fetch(${JSON.stringify(controlUrl)} + p, { headers: { authorization: "Bearer " + ${JSON.stringify(key)} } }).then((r) => r.status, () => 0)))`) as Promise<Array<number>>;
+const KEY_ROUTES = ["/v1/health", "/v1/bots-provider", "/v1/browsers", "/v1/devices", "/v1/permissions", "/v1/pairing/browser-requests"];
+/** The launcher's waiting list, read with the launcher key a paired page holds. */
 const waiting = async (page: Page) =>
   (await page.evaluate(`(async () => {
     const saved = JSON.parse(localStorage.getItem("openbots:launcher-control:v2") || "{}");
@@ -291,10 +298,23 @@ try {
     await desk.goto(`${web}/bots/${slug}`);
     await desk.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
     await until("A is connected", () => desk.evaluate(`document.querySelector("[data-testid=connection-status]")?.dataset.state`) as Promise<string | undefined>, (state) => state === "connected", 30_000);
+    const keyA = await launcherKey(desk);
+    const keyB = await launcherKey(other);
+    check("each browser holds its own launcher key, not a shared one", typeof keyA === "string" && keyA.startsWith("obb_") && typeof keyB === "string" && keyB.startsWith("obb_") && keyA !== keyB, { a: keyA?.slice(0, 24), b: keyB?.slice(0, 24) });
+    check("…and A's key opens the launcher before the sign-out", (await launcherStatuses(desk, keyA ?? "", KEY_ROUTES)).every((status) => status === 200));
     await other.goto(`${web}/settings#devices`);
     await other.waitFor("[data-testid=devices-sign-out-others]", { timeout: 30_000 });
+    if (shots) {
+      await other.evaluate(`document.querySelector("[data-testid=devices-sign-out-others]")?.scrollIntoView({ block: "center" })`);
+      await sleep(600);
+      await other.screenshot(path.join(shots, "signout-B-devices-1440-light.png"));
+    }
     await other.click("[data-testid=devices-sign-out-others]");
     await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
+    if (shots) {
+      await sleep(600);
+      await other.screenshot(path.join(shots, "signout-B-confirm-1440-light.png"));
+    }
     await other.click("[data-testid=devices-sign-out-others-confirm]");
     const signedOutAt = Date.now();
     await other.waitFor("[data-testid=devices-message]", { timeout: 20_000 });
@@ -324,6 +344,13 @@ try {
     check("…and no \"Connect a browser?\" over it (a signed-out browser approves nothing)", !(await dialogUp(desk)));
     const code = await text(desk, "[data-testid=connect-browser-code]");
     check("…with a fresh code to connect again, and the command in a copyable block", /^[0-9A-Z]{3}-[0-9A-Z]{3}$/.test(code) && (await desk.evaluate(`!!document.querySelector("[data-testid=signed-out] [data-testid=command-line]")`)) === true, code);
+    // A's launcher key ended with its sign-in: from its own page and from a loopback client with its Origin.
+    const fromPage = await launcherStatuses(desk, keyA ?? "", KEY_ROUTES);
+    check("A's launcher key is refused on every route it tries, from its page", fromPage.every((status) => status === 401), fromPage);
+    const fromCli = await Promise.all(KEY_ROUTES.map((route) => fetch(`${controlUrl}${route}`, { headers: { authorization: `Bearer ${keyA}`, origin: web } }).then((response) => response.status)));
+    check("…and from a loopback client sending A's Origin", fromCli.every((status) => status === 401), fromCli);
+    const kept = await launcherStatuses(other, keyB ?? "", KEY_ROUTES);
+    check("B's own key keeps working", kept.every((status) => status === 200), kept);
     otherChrome.close();
     chromes.splice(chromes.indexOf(otherChrome), 1);
   }

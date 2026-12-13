@@ -297,6 +297,10 @@ describe("a guess at a credential is slowed", () => {
       assert.equal((await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${master}` } })).status, 200, "and so is the computer's own token");
       clock += 60_001;
       assert.equal((await call(a)).status, 200, "the window moved on");
+      // A signed-out browser that keeps calling with its old token locks nothing (e2e: its page polls on).
+      assert.equal((await request(port, { method: "DELETE", url: `/v1/browsers/${b.split(".")[0].slice(4)}`, headers: { authorization: `Bearer ${master}` } })).status, 200);
+      for (let index = 0; index < 20; index += 1) assert.equal((await call(b)).status, 401, "a gone browser's token is a plain 401, never a 429");
+      assert.equal((await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${master}` } })).status, 200, "and the computer's own token still works");
       // Guesses at the master token (or anything else) share one bucket; a request without a bearer never counts.
       for (let index = 0; index < 5; index += 1) assert.equal((await request(port, { url: "/v1/health" })).status, 401);
       assert.equal((await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${master}` } })).status, 200);
