@@ -18,7 +18,8 @@ import { createComputerHost } from "../src/computer/host.mjs";
 import { computerPaths, computerRoot } from "../src/computer/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
 
-const devDir = process.env.OPEN_BOTS_DEV_DIR || path.join(os.homedir(), "opne-bots-dev");
+// The headless shell is looked for in the dev state the run names (never found under $HOME).
+const devDir = process.env.OPEN_BOTS_DEV_DIR || path.join(scratchDir("obcu-none-"), "no-dev-dir");
 // Socket paths must stay short (108 bytes): a short scratch root.
 const root = scratchDir("obcu-");
 const paths = { root, dev: true, t3Home: path.join(devDir, "t3home"), toolsDir: path.join(root, "no-tools"), runtimeDir: path.join(root, "runtime"), projectsDir: path.join(root, "projects") };

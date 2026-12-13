@@ -628,7 +628,7 @@ describe("uninstall.mjs", () => {
 
   it("--purge refuses /, the home dir, its dot-dirs, the temp dir, a link and a live server's dir", () => {
     const home = path.join(scratch, `home-${(counter += 1)}`);
-    for (const dir of [".claude", ".codex", ".cache", ".openbots"]) fs.mkdirSync(path.join(home, dir), { recursive: true });
+    for (const dir of [".claude", ".codex", ".cache", ".openbots", ".t3"]) fs.mkdirSync(path.join(home, dir), { recursive: true });
     const env = {};
     assert.match(purgeRefusal("/", { home, env }), /filesystem's root/);
     assert.match(purgeRefusal(home, { home, env }), /home directory/);
@@ -640,7 +640,7 @@ describe("uninstall.mjs", () => {
     assert.match(purgeRefusal("/tmp", { home, env }), /temp dir|holds\) your home|symbolic link/);
     fs.symlinkSync(path.join(home, ".claude"), path.join(home, "link"));
     assert.match(purgeRefusal(path.join(home, "link"), { home, env }), /symbolic link/);
-    assert.match(purgeRefusal(path.join(os.homedir(), ".t3"), { env }), /live server directory|doesn't exist|dot-dir/);
+    assert.match(purgeRefusal(path.join(home, ".t3"), { home, env }), /live server directory|doesn't exist|dot-dir/);
   });
 
   it("--purge plans only a marked state dir and the exact <cache>/openbots, never OPEN_BOTS_CACHE_DIR as given", () => {

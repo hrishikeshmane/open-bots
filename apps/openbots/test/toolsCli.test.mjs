@@ -165,8 +165,9 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.ok(!tried.includes(path.join(bin, "bwrap")), `tried: ${tried.join(", ")}`);
   });
 
-  const devTools = path.join(os.homedir(), "opne-bots-dev", "tools", "bin");
-  it("passes the real tools, when this machine has them", { skip: fs.existsSync(path.join(devTools, "bwrap")) && fs.existsSync(path.join(devTools, "socat")) ? false : "no dev tools/bin here" }, () => {
+  // Real tools only where the run names them (never found under $HOME): OPEN_BOTS_TEST_TOOLS_BIN or $OPEN_BOTS_DEV_DIR/tools/bin.
+  const devTools = process.env.OPEN_BOTS_TEST_TOOLS_BIN || (process.env.OPEN_BOTS_DEV_DIR ? path.join(process.env.OPEN_BOTS_DEV_DIR, "tools", "bin") : "");
+  it("passes the real tools, when this machine has them", { skip: devTools && fs.existsSync(path.join(devTools, "bwrap")) && fs.existsSync(path.join(devTools, "socat")) ? false : "no bwrap and socat in OPEN_BOTS_TEST_TOOLS_BIN or $OPEN_BOTS_DEV_DIR/tools/bin" }, () => {
     const { text, code } = command("record", { bwrap: path.join(devTools, "bwrap"), socat: path.join(devTools, "socat") });
     assert.equal(code, undefined, text);
     assert.match(text, /bwrap: bubblewrap \d/);
