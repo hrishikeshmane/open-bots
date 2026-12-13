@@ -107,7 +107,9 @@ jobs:
         timeout-minutes: 40
         shell: pwsh
         run: |
-          wsl -d Ubuntu-24.04 -u person --cd /home/person/src -- sh scripts/qa/wsl-ci.sh "$env:RUNNER_TEMP\pack" "$env:RUNNER_TEMP\wsl-out"
+          # Forward slashes: wsl.exe drops a Windows path's backslashes on its way in.
+          $temp = $env:RUNNER_TEMP -replace '\\', '/'
+          wsl -d Ubuntu-24.04 -u person --cd /home/person/src -- sh scripts/qa/wsl-ci.sh "$temp/pack" "$temp/wsl-out"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Logs and the Windows browser's screenshot
         if: always()

@@ -7,7 +7,16 @@
 #   sh scripts/qa/wsl-ci.sh <folder holding openbots-<version>.tgz> <OUT>   (Windows or WSL paths)
 set -eu
 cd "$(dirname "$0")/../.."
-to_wsl() { case "$1" in [A-Za-z]:*) wslpath -u "$1" ;; *) printf '%s' "$1" ;; esac; }
+# A Windows path (D:/a/_temp: wsl.exe drops the backslashes of D:\a\_temp on its way in) to WSL's.
+to_wsl() {
+  case "$1" in
+    [A-Za-z]:*)
+      slashed="$(printf '%s' "$1" | tr '\\' /)"
+      wslpath -u "$slashed" 2>/dev/null || printf '/mnt/%s%s' "$(printf '%s' "$slashed" | cut -c1 | tr '[:upper:]' '[:lower:]')" "$(printf '%s' "$slashed" | cut -c3-)"
+      ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 pack="$(to_wsl "$1")"
 out="$(to_wsl "$2")"
 mkdir -p "$out"
