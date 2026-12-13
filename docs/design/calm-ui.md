@@ -103,8 +103,8 @@ pill's face badge replaces the header's "Needs you" word, and the sidebar's badg
 
 One layout for a Bot's chat, a room and every phone: T3's surface with one row ("+", the field,
 T3's round send or red stop), growing into its box as text wraps. A Bot's chat has no model chip (its
-model is set in Edit; the panel names it). A raw chat keeps T3's model and mode row. The room's
-"Goes to …" sits under the composer. Buttons take T3's 44px hit area under a finger.
+model is set in Edit; the panel names it). A raw chat keeps T3's model and mode row. Nothing sits
+under a room's composer: its empty state names the lead. Buttons take T3's 44px hit area under a finger.
 
 ### 1.7 Connect apps · Grok's apps dialog; T3 `Dialog`/`DialogPanel`, `InputGroup`, `Badge`
 
