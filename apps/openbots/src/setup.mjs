@@ -115,9 +115,12 @@ export const downloadWords = ({ received, total }) => (total ? `${megabytes(rece
 /**
  * The one line about the CLIs the Bots run on: `{ mark, text }`. Found: its version, whether it is
  * signed in when the server already said so, and Codex beside it. Not found: that the first screen
- * installs it (the app's Connect Claude), never a command to go and find.
+ * installs it (the app's Connect Claude), never a command to go and find. `sandboxReady` false: the
+ * server's "not signed in" is the sandbox talking (Claude won't start a session without it, and the
+ * server reports that as a sign-in failure), so nothing is said about signing in.
  */
-export function providerLine({ claudeVersion = null, claude = false, codex = false, signedIn = null }) {
+export function providerLine({ claudeVersion = null, claude = false, codex = false, signedIn: probed = null, sandboxReady = true }) {
+  const signedIn = probed === false && !sandboxReady ? null : probed;
   if (!claude) return { mark: "-", text: `not on this computer yet${codex ? " (Codex is)" : ""}: the first screen installs it for you` };
   const found = `${claudeVersion ? `${claudeVersion} ` : ""}found${codex ? ", and Codex" : ""}`;
   if (signedIn === true) return { mark: "✓", text: `${found}, signed in` };
@@ -340,6 +343,8 @@ export async function runSetup(ctx) {
   const paths = controlPaths(layout);
   const tooLong = botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true, uid: paths.uid });
   const SAFETY = "Bots' commands";
+  // Whether Bots' commands can run here: without it, the server's sign-in check can't say anything true.
+  let sandboxReady = tooLong === null;
   if (tooLong !== null) {
     // No tool fixes a path that is too long.
     warn(SAFETY, `can't run safely from a folder this deep: set OPEN_BOTS_HOME to a shorter one, then run \`openbots setup\` again${full ? ` (${tooLong})` : ""}`);
@@ -347,7 +352,10 @@ export async function runSetup(ctx) {
     // Part of macOS: nothing to install, only the trial (sandbox.mjs seatbeltTrial).
     const support = botsSandboxSupport(paths);
     if (support.available) ok("Sandbox", "macOS's sandbox passed its check", false);
-    else warn(SAFETY, `can't run safely here: start OpenBots from a plain Terminal, not from inside another app's sandbox, then run \`openbots setup\` again${full ? ` (${support.missing.join(", ")})` : ""}`);
+    else {
+      sandboxReady = false;
+      warn(SAFETY, `can't run safely here: start OpenBots from a plain Terminal, not from inside another app's sandbox, then run \`openbots setup\` again${full ? ` (${support.missing.join(", ")})` : ""}`);
+    }
   } else {
     let support = botsSandboxSupport(paths);
     let why = null;
@@ -365,6 +373,7 @@ export async function runSetup(ctx) {
     }
     if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check${support.binaries?.bwrap ? ` (${short(path.dirname(support.binaries.bwrap))})` : ""}`, false);
     else {
+      sandboxReady = false;
       const command = sandboxPackagesCommand(release);
       warn(SAFETY, `can't run safely here yet: ${command === null ? "see docs/guide/sandbox-without-root.md" : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${why ?? support.missing.join(", ")})` : ""}`);
     }
@@ -443,7 +452,7 @@ export async function runSetup(ctx) {
   if (bots.configDir) ok("Bots set up", short(bots.configDir), false);
   else if (check) note("Bots set up", bots.problem ?? "not yet");
   else warn("Bots set up", `not yet: the first screen does it${full && bots.problem ? ` (${bots.problem})` : ""}`);
-  const provider = providerLine({ claude: claude !== null, claudeVersion, codex: codex !== null, signedIn: claude === null ? null : (bots.signedIn ?? null) });
+  const provider = providerLine({ claude: claude !== null, claudeVersion, codex: codex !== null, signedIn: claude === null ? null : (bots.signedIn ?? null), sandboxReady });
   if (provider.mark === "✓") ok("Claude Code", `${provider.text}${full && bots.authLabel ? ` (${bots.authLabel})` : ""}`, changes.length > 0);
   else note("Claude Code", provider.text);
 
@@ -461,7 +470,7 @@ export async function runSetup(ctx) {
   });
   const printApps = (rows) => {
     for (const each of rows) {
-      if (each.mark === "warn") note("Apps", each.text);
+      if (each.mark === "warn") note("Apps", full && each.detail ? `${each.text} (${each.detail})` : each.text);
       else if (full) (each.mark === "note" ? print(`    ${each.text}`) : { ok, skip: note }[each.mark]("Apps", each.text));
     }
   };
@@ -669,14 +678,14 @@ export async function appsStep(paths, { dev = false, check = false, noApps = fal
   try {
     state = await kick();
   } catch (error) {
-    rows.push({ mark: "warn", text: `not on yet (${error?.message ?? error})` });
-    nexts.push("apps will start the next time OpenBots starts (`openbots restart`)");
+    // The next step in the row itself: a person at a terminal reads rows, not the full report's Next list.
+    rows.push({ mark: "warn", text: "not on yet: they start the next time OpenBots starts (`openbots restart`)", detail: String(error?.message ?? error) });
     return { rows, nexts, changes, ...done };
   }
   if (config === null) changes.push("apps on");
   const said = (turnOn) => {
     if (turnOn?.state === "on") return { rows: [{ mark: "ok", text: `on${where}: connect an account on Connect apps` }], nexts: [] };
-    if (turnOn?.state === "failed") return { rows: [{ mark: "warn", text: `didn't turn on (${turnOn.error ?? "no reason given"})` }], nexts: [APPS_LATER] };
+    if (turnOn?.state === "failed") return { rows: [{ mark: "warn", text: `didn't turn on: ${APPS_LATER}`, detail: turnOn.error ?? "no reason given" }], nexts: [] };
     return null;
   };
   const now = said(state);

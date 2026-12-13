@@ -768,6 +768,9 @@ describe("setup.mjs helpers", () => {
     const none = providerLine({ claude: false });
     assert.deepEqual(none, { mark: "-", text: "not on this computer yet: the first screen installs it for you" });
     assert.match(providerLine({ claude: false, codex: true }).text, /\(Codex is\)/);
+    // Missing sandbox tools make the server's check say "not signed in" (Claude won't start without them): not said as a sign-in.
+    assert.deepEqual(providerLine({ claude: true, claudeVersion: "2.1.346", signedIn: false, sandboxReady: false }), { mark: "✓", text: "2.1.346 found" });
+    assert.deepEqual(providerLine({ claude: true, signedIn: true, sandboxReady: false }), { mark: "✓", text: "found, signed in" });
     for (const line of [none, providerLine({ claude: true, signedIn: false })]) assert.doesNotMatch(line.text, /curl|install\.sh|npm install|\/login|CLAUDE_CONFIG_DIR/);
   });
 

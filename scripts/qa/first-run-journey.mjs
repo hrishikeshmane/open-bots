@@ -6,12 +6,14 @@
 // compare a change the same way on the same machine.
 //
 //   node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports 4883,4894,4889 \
-//     --executor-port 4896 --stub-port 4897 [--scenario healthy|no-cli|busy-port|no-tools|ssh] \
+//     --executor-port 4896 --stub-port 4897 [--scenario healthy|no-cli|signed-out|codex-only|busy-port|no-tools|ssh] \
 //     [--seed-cache] [--rerun] [--keep] [--installer --release-port 4870]
 //
 // Scenarios (each a fresh HOME):
 //   healthy    Claude Code installed and able to answer; a desktop session (the link is opened)
 //   no-cli     neither `claude` nor `codex` anywhere
+//   signed-out Claude Code installed but never signed in (its model calls, if any, reach the stub)
+//   codex-only no `claude`; a stand-in `codex` that answers only `--version` (it signs nothing in)
 //   busy-port  another program holds the server's port
 //   no-tools   the sandbox tools can't be had (the package's own copy is replaced by a broken one)
 //   A setup screen is where a run stops: it records the one button the screen offers and never
@@ -64,7 +66,7 @@ const { values } = parseArgs({
     "service-default": { type: "boolean", default: false },
   },
 });
-const SCENARIOS = ["healthy", "no-cli", "busy-port", "no-tools", "ssh"];
+const SCENARIOS = ["healthy", "no-cli", "signed-out", "codex-only", "busy-port", "no-tools", "ssh"];
 if (!SCENARIOS.includes(values.scenario)) throw new Error(`--scenario is one of ${SCENARIOS.join(", ")}`);
 for (const name of ["tarball", "out", "ports", "executor-port", "stub-port"]) if (!values[name]) throw new Error(`--${name} is required`);
 const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
@@ -112,7 +114,9 @@ if (values["service-default"]) {
 }
 // A desktop's "open this link": the link is kept for the headless browser instead.
 standIn("xdg-open", `printf '%s' "$1" > ${JSON.stringify(opened)}`);
-const withClaude = scenario !== "no-cli";
+const withClaude = !["no-cli", "codex-only"].includes(scenario);
+const signedIn = withClaude && scenario !== "signed-out";
+if (scenario === "codex-only") standIn("codex", 'if [ "$1" = "--version" ]; then echo "codex-cli 0.175.0"; exit 0; fi\necho "codex: not signed in (a stand-in of this run)" >&2\nexit 1');
 if (withClaude) {
   const native = findNativeClaude(values.claude);
   if (!native.path) throw new Error(`this scenario needs a native Claude Code binary: ${native.error}`);
@@ -145,8 +149,9 @@ const env = {
   ...(withClaude
     ? {
         OPEN_BOTS_PROVIDER_ENV: [
-          `ANTHROPIC_BASE_URL=http://127.0.0.1:${stubPort}`,
-          "ANTHROPIC_API_KEY=sk-ant-first-run-journey-not-a-key",
+          // Signed out: no key and Anthropic's own address (a custom one counts as signed in to the
+          // server's probe), so Claude Code says what it says to a person who never signed in.
+          ...(signedIn ? [`ANTHROPIC_BASE_URL=http://127.0.0.1:${stubPort}`, "ANTHROPIC_API_KEY=sk-ant-first-run-journey-not-a-key"] : []),
           "CLAUDE_CODE_USE_BEDROCK=0",
           "CLAUDE_CODE_USE_VERTEX=0",
           "CLAUDE_CODE_MAX_RETRIES=0",

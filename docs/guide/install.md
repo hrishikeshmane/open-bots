@@ -787,7 +787,8 @@ that pick the folder it lives in: `OPEN_BOTS_HOME` and `OPEN_BOTS_DEV_DIR` in it
 `OPEN_BOTS_DEDICATED_HOME` or `OPEN_BOTS_SERVER_HOME` in it, the launcher works out its folders
 again with them, so they act as they would from your shell. That is no less safe than your shell:
 only you can write the file, and Bots can't read it. `openbots status`
-shows `host settings: N` and the names it applied, never the values. The file is yours: OpenBots
+names the settings it applied from the file (`settings from …/host.env: A, B`), never their values,
+and says nothing when there are none. The file is yours: OpenBots
 never writes it, and Bots can't read it.
 
 Bots can never read the usual credential folders (`~/.ssh`, `~/.aws`, `~/.config/gh`, …). A tool
