@@ -11,7 +11,7 @@ import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CheckIcon, ChevronLeftIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, CircleCheckIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
@@ -67,9 +67,15 @@ export function TasksPage() {
           <h1 className="mx-3 text-[18px] leading-6 font-semibold text-strong">Tasks</h1>
         )}
         {!tasks.ready ? null : empty ? (
-          <p className="grid flex-1 place-items-center px-6 text-center text-sm text-muted-foreground" data-testid="tasks-empty">
-            {TASKS_EMPTY}
-          </p>
+          <div className="grid flex-1 place-content-center justify-items-center gap-3 px-6 text-center">
+            {/* The one picture on an empty page: still, quiet, the same check a finished row gets. */}
+            <span aria-hidden="true" className="grid size-11 place-items-center rounded-full bg-pill text-muted-foreground">
+              <CircleCheckIcon className="size-5" strokeWidth={1.75} />
+            </span>
+            <p className="text-sm text-muted-foreground" data-testid="tasks-empty">
+              {TASKS_EMPTY}
+            </p>
+          </div>
         ) : (
           <TaskList now={now} records={records} rows={rows} waitingCount={tasks.waitingCount} next={tasks.next} />
         )}
