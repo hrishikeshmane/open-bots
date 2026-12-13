@@ -70,7 +70,10 @@ the update wrote. bot-web (`features/details/TemplateUpdate.tsx`) saves both thr
 (`routinePrompts`, `withState`), which hands the prompts to `t3.bots.update` (`updateBotFlow`
 checks every task is the Bot's own, before writing anything, then `withPrompt` re-saves each with
 only its prompt changed) and restarts the Bot's sessions. OpenBot is `template:openbot` and takes
-the same path; the app has no other refresh of it.
+the same path; the app has no other refresh of it. QA: `node scripts/qa/template-update-e2e.ts [--t3-port 4797
+--control-port 4798 --web-port 5197] [--shots DIR]` (a private T3, the fake agent; an older Chief of
+Staff takes the update from its panel, its next turn reads the new soul, Undo puts every file back
+byte for byte; 21 checks, about 2 minutes).
 
 ## A persona or memory edit restarts the Bot's sessions
 
