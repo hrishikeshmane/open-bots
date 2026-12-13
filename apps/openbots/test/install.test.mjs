@@ -564,6 +564,8 @@ describe("uninstall.mjs", () => {
     const declined = await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => false, stop: async () => assert.fail("stopped"), removeService: async () => assert.fail("removed") });
     assert.equal(declined, false);
     assert.match(said.join("\n"), /are kept\. `openbots uninstall --purge` removes them too\.[\s\S]*Left as it is\./);
+    // It says it stops OpenBots first, whatever is installed (release-check), before the list.
+    assert.equal(said[0], "This stops OpenBots and removes:");
     const events = [];
     const done = [];
     await runUninstall({ layout, plan, say: (line) => done.push(line), confirm: async () => true, stop: async () => events.push("stop"), removeService: async () => events.push("service") });
