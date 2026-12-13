@@ -287,4 +287,3 @@ export function topicSecret(keys) {
   }
 }
 
-export const vapidFile = (paths) => path.join(paths.notificationsDir, "secrets", VAPID_FILE);
