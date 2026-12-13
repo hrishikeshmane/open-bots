@@ -133,6 +133,11 @@ function rectAt(tracks: Tracks, side: "left" | "right", frame: number): ArtRect 
   return { x: px - w / 2, y: py - h / 2, w, h, r: Math.min(r, w / 2, h / 2) };
 }
 
+/** Every animated property of `shape` at `frame`, by its name in ./tracks.ts, as the Lottie file gives it (the tests compare the two). */
+export function valuesAt(shape: string, frame: number): Readonly<Record<string, ReadonlyArray<number>>> {
+  return Object.fromEntries(Object.entries(tracksOf(shape)).map(([name, track]) => [name, valueAt(track, frame)]));
+}
+
 /** `shape` at `frame` of its animation. */
 export function frameOf(shape: string, frame: number): AvatarFrame {
   const tracks = tracksOf(shape);
