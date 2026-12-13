@@ -638,9 +638,9 @@ try {
       prepare: async (page, _width, notes) => {
         await page.evaluate("(document.activeElement instanceof HTMLElement && document.activeElement.blur(), 'noop')");
         // Open (a ⌘K that finds it open already would close it).
-        if (!(await page.evaluate("!!document.querySelector('[data-testid=palette-input]')"))) await press(page, "k", "KeyK", 2, 75);
-        if (!(await opened(page, notes, ["[data-testid=palette-input]"], "the palette"))) return false;
-        await page.evaluate("(document.querySelector('[data-testid=palette-input]')?.focus(), 'noop')");
+        if (!(await page.evaluate("!!document.querySelector('[data-testid=command-palette] input')"))) await press(page, "k", "KeyK", 2, 75);
+        if (!(await opened(page, notes, ["[data-testid=command-palette] input"], "the palette"))) return false;
+        await page.evaluate("(document.querySelector('[data-testid=command-palette] input')?.focus(), 'noop')");
         await page.send("Input.insertText", { text: "zzqx" });
         await sleep(600);
         return true;
