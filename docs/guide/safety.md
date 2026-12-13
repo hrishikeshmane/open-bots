@@ -217,8 +217,10 @@ per-browser keys replaces it: each browser that held the old one swaps it for it
 it opens, for two weeks. **Sign out others** ends that swap at once, so a browser you didn't open
 since then has to connect again.
 
-Wrong keys are slowed down: after 10 wrong tries in a minute at one key, the launcher refuses that
-key for the rest of the minute, even the right one.
+Wrong keys are slowed down: after 10 wrong tries in a minute at one browser's or phone's key, the
+launcher refuses that key for the rest of the minute, even the right one. Wrong tries at anything
+else are refused the same way, but never the computer's own key: nobody else's wrong tries can lock
+you, or your Bots, out.
 
 ### What a paired browser keeps
 

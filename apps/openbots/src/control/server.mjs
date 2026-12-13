@@ -1543,7 +1543,12 @@ export async function startControlServer({
       let guardCaller = false;
       // A guess at a credential (bearerLimit.mjs): a bucket with too many wrong tries refuses its bearers unchecked for a while.
       const bucket = presented === "" ? null : bucketOf(presented);
-      const wait = bucket === null ? 0 : limiter.retryAfter(bucket);
+      // The computer's own token and the guard's are 256-bit random and compared in constant time: no
+      // number of tries guesses one, so the right one is always taken. Refusing it while the shared
+      // bucket is full would let any wrong bearer (a signed-out tab that keeps calling, any local
+      // process) lock out the CLI and the guard's hook, which fails closed: every Bot's tools would stop.
+      const own = bucket === "shared" && (tokenMatches(token, presented) || tokenMatches(guardCredential, presented));
+      const wait = bucket === null || own ? 0 : limiter.retryAfter(bucket);
       if (wait > 0) return send(response, 429, { error: "too many wrong tries; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
       const refuse = (code = undefined) => {
         if (bucket !== null) limiter.fail(bucket);

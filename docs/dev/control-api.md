@@ -59,9 +59,10 @@ guard's, anything else); a browser's or phone's token whose id is gone counts no
 succeed, and a signed-out tab that keeps polling must not lock the master out); the upgrade route
 counts in a bucket of its own for the same reason. 10 wrong tries in 60 s make that bucket refuse every bearer unchecked
 (429 `rate_limited`, `Retry-After`) until the window moves on. A request without a bearer never
-counts (a web page can send one, but can't set `Authorization` past CORS). A local process can
-lock the shared bucket for a minute this way; that is the price of making guesses at the master
-token stop being checked at all.
+counts (a web page can send one, but can't set `Authorization` past CORS). The shared bucket never
+refuses the right master token or the right guard token: both are 256-bit random and compared in
+constant time, so a guess gains nothing, and refusing them would let any wrong bearer (a signed-out
+tab that keeps calling, any local process) stop the CLI and the guard's hook, which fails closed.
 
 The T3 guard's hook (`control/t3GuardHook.mjs`, run by every claude-bots session on each
 `mcp__t3-code__*` call) presents a token of its own, `<state>/control/t3-guard-token` (0600).

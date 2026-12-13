@@ -11,6 +11,7 @@ import { createBearerLimiter } from "../src/control/bearerLimit.mjs";
 import { BROWSERS_FILE, browserLabel, createBrowsers, LEGACY_MS } from "../src/control/browsers.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
+import { guardBearer, readGuardToken } from "../src/control/t3Guard/api.mjs";
 import { createTickets } from "../src/control/tickets.mjs";
 import { addAllowedOrigins, ensureControlToken, readControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -273,6 +274,30 @@ describe("the old shared token after an upgrade", () => {
 });
 
 describe("a guess at a credential is slowed", () => {
+  it("a tab that keeps calling with the ended old shared token never locks out the computer's own token", async () => {
+    const old = "o".repeat(43);
+    const box = install("openbots-browsers-ended-", { oldToken: old });
+    let clock = Date.parse("2026-12-13T10:00:00Z");
+    const now = () => clock;
+    ensureControlToken(box.paths.controlDir, { now });
+    addAllowedOrigins(box.paths.controlDir, [WEB]);
+    const master = readControlToken(box.paths.controlDir);
+    const server = await startControlServer({ port: 0, paths: box.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, tickets: createTickets({ now }), browsers: createBrowsers({ controlDir: box.paths.controlDir, now }), bearerLimiter: createBearerLimiter({ now }) });
+    const port = server.address().port;
+    try {
+      const stale = () => request(port, { url: "/v1/health", headers: { authorization: `Bearer ${old}`, origin: WEB } });
+      const own = () => request(port, { url: "/v1/health", headers: { authorization: `Bearer ${master}` } });
+      assert.equal((await request(port, { method: "DELETE", url: "/v1/browsers", headers: { authorization: `Bearer ${master}` } })).status, 200);
+      const seen = [];
+      for (let index = 0; index < 30; index += 1) seen.push((await stale()).status);
+      assert.ok(seen.every((status) => status === 401 || status === 429), `the ended token is refused every time (${seen.join(",")})`);
+      assert.equal(seen.at(-1), 429, "and unchecked once it has used up its tries");
+      assert.equal((await own()).status, 200, "the computer's own token still works at once, not a minute later");
+    } finally {
+      server.close();
+    }
+  });
+
   it("after the limit, a browser's bucket refuses even its right token unchecked until the window moves on; others are unaffected", async () => {
     const box = install("openbots-browsers-limit-");
     let clock = Date.parse("2026-12-13T10:00:00Z");
@@ -308,8 +333,14 @@ describe("a guess at a credential is slowed", () => {
       // Guesses at the master token (or anything else) share one bucket; a request without a bearer never counts.
       for (let index = 0; index < 5; index += 1) assert.equal((await request(port, { url: "/v1/health" })).status, 401);
       assert.equal((await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${master}` } })).status, 200);
-      for (let index = 0; index < 3; index += 1) await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${"m".repeat(43)}` } });
-      assert.equal((await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${master}` } })).status, 429);
+      const junk = () => request(port, { url: "/v1/health", headers: { authorization: `Bearer ${"m".repeat(43)}` } });
+      for (let index = 0; index < 3; index += 1) assert.equal((await junk()).status, 401);
+      assert.equal((await junk()).status, 429, "a wrong one is refused unchecked once the shared bucket is full");
+      // The computer's own token and the guard's are never locked out by someone else's wrong tries:
+      // the CLI keeps working, and the guard's hook (which fails closed) keeps answering Bots' tool calls.
+      assert.equal((await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${master}` } })).status, 200, "the right master token is taken while the shared bucket is full");
+      const guard = await request(port, { url: "/v1/health", headers: { authorization: `Bearer ${guardBearer(readGuardToken(box.paths.controlDir))}` } });
+      assert.equal(guard.status, 403, "the guard's token is taken too (and health is outside its one scope)");
     } finally {
       server.close();
     }
