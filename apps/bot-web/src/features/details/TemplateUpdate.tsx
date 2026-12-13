@@ -13,6 +13,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   defaultTemplateParts,
+  driftedFiles,
   planTemplateUndo,
   planTemplateUpdate,
   TEMPLATE_UPDATE_COPY,
@@ -29,11 +30,12 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ChevronRightIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { t3 } from "../../connection/client";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { modelOf, saveBot, useBotRecord } from "../../lib/bots";
+import { runCommand } from "../../lib/commands";
 import { errorSentence } from "../../lib/errorSentence";
 import { toast } from "../../lib/toast";
 import { useBotProviderChoices } from "../bots/providers";
@@ -59,7 +61,13 @@ export const TEMPLATE_REVIEW_COPY = {
   undone: "Back to how it was",
   updatedLine: "Updated to the newer version of its template",
   undo: "Undo",
+  /** A persona file edited in the Bot's folder, not in OpenBots: an update would write over it. */
+  drifted: (files: ReadonlyArray<string>) =>
+    `${files.join(", ")} ${files.length === 1 ? "was" : "were"} edited outside OpenBots, and updating would write over ${files.length === 1 ? "it" : "them"}. Copy anything you want to keep into Instructions and save there, then update.`,
 } as const;
+
+/** The persona files a save rewrites (the edit page's folder check reads the same ones). */
+const PERSONA_FILES_ON_DISK = ["AGENTS.md", "SOUL.md", "IDENTITY.md", "CLAUDE.md"] as const;
 
 /** What the panel needs: the offer, the last update's Undo, and the two actions. */
 function useTemplateUpdate(slug: string) {
@@ -84,6 +92,16 @@ function useTemplateUpdate(slug: string) {
   // The toast's Undo is tapped after the save: it reads the Bot as it is then, never this render's.
   const latest = useRef({ record, directory, offer, undo, spec, state, model, driver });
   latest.current = { record, directory, offer, undo, spec, state, model, driver };
+  /** Persona files on disk that differ from what OpenBots wrote (read when the review opens), or null while reading. */
+  const readDrift = async (): Promise<ReadonlyArray<string>> => {
+    const { record: current, directory: dir } = latest.current;
+    const generated = current?.state?.generated;
+    if (current?.project == null || dir.environmentId === null || generated === undefined) return [];
+    const environmentId = dir.environmentId;
+    const workspaceRoot = current.project.workspaceRoot;
+    const results = await Promise.all(PERSONA_FILES_ON_DISK.map((path) => runCommand(t3.files.read, { environmentId, workspaceRoot, path })));
+    return driftedFiles(Object.fromEntries(PERSONA_FILES_ON_DISK.map((path, index) => [path, results[index]?.ok ? results[index].value.contents : null])), generated);
+  };
   const save = async (plan: TemplateUpdatePlan): Promise<string | null> => {
     const { record: current, directory: dir } = latest.current;
     const control = launcherControlClient();
@@ -95,6 +113,12 @@ function useTemplateUpdate(slug: string) {
     const last = latest.current.undo;
     if (last?.kind !== "available") {
       toast({ type: "error", title: "Couldn't undo it", description: "It changed since the update, so it was left as it is." });
+      return;
+    }
+    // A persona file edited in the folder since: Undo would write over it too.
+    const drifted = await readDrift();
+    if (drifted.length > 0) {
+      toast({ type: "error", title: "Couldn't undo it", description: TEMPLATE_REVIEW_COPY.drifted(drifted).replace("updating", "undoing").replace(", then update.", ", then undo.") });
       return;
     }
     const error = await save(last);
@@ -113,7 +137,7 @@ function useTemplateUpdate(slug: string) {
     if (error === null) toast({ type: "success", title: TEMPLATE_REVIEW_COPY.updated, actionProps: { children: TEMPLATE_REVIEW_COPY.undo, onClick: () => void undoLast() } });
     return error;
   };
-  return { offer, undo, apply, undoLast };
+  return { offer, undo, apply, undoLast, readDrift };
 }
 
 /** The Details tab's line: the offer with Review, or for a week after an update, Undo. Nothing otherwise. */
@@ -123,14 +147,28 @@ export function TemplateUpdateLine(props: { readonly slug: string }) {
 }
 
 function TemplateUpdateLineFor(props: { readonly slug: string }) {
-  const { offer, undo, apply, undoLast } = useTemplateUpdate(props.slug);
+  const { offer, undo, apply, undoLast, readDrift } = useTemplateUpdate(props.slug);
   const [open, setOpen] = useState(false);
+  const [drifted, setDrifted] = useState<ReadonlyArray<string> | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setDrifted(null);
+    void readDrift().then((files) => {
+      if (!cancelled) setDrifted(files);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Read once per opening: the files on disk now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const recentUndo = undo?.kind === "available" && Date.now() - Date.parse(undo.at) < UNDO_LINE_MS;
   if (offer.kind === "available") {
     return (
       <>
         <TemplateUpdateLineView onAction={() => setOpen(true)} variant="offer" />
-        <TemplateReviewDialog apply={apply} offer={offer} onOpenChange={setOpen} open={open} />
+        <TemplateReviewDialog apply={apply} drifted={drifted} offer={offer} onOpenChange={setOpen} open={open} />
       </>
     );
   }
@@ -156,8 +194,11 @@ export function TemplateReviewDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly apply: (chosen: ReadonlySet<TemplatePartKey>) => Promise<string | null>;
+  /** Persona files edited outside OpenBots (Update waits until they are saved from Instructions), or null while they are read. */
+  readonly drifted: ReadonlyArray<string> | null;
 }) {
   const { offer } = props;
+  const blocked = props.drifted !== null && props.drifted.length > 0;
   const [chosen, setChosen] = useState<ReadonlySet<TemplatePartKey>>(() => defaultTemplateParts(offer));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -193,6 +234,11 @@ export function TemplateReviewDialog(props: {
               <TemplatePartRow checked={chosen.has(part.key)} key={part.key} onCheckedChange={(on) => toggle(part.key, on)} part={part} />
             ))}
           </ul>
+          {blocked ? (
+            <p className="pt-3 text-[13px] text-warning-foreground" data-testid="template-review-drifted" role="status">
+              {TEMPLATE_REVIEW_COPY.drifted(props.drifted!)}
+            </p>
+          ) : null}
           {error === null ? null : (
             <p className="pt-3 text-[13px] text-error-foreground" data-testid="template-review-error" role="alert">
               {error}
@@ -204,7 +250,7 @@ export function TemplateReviewDialog(props: {
           <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
             {TEMPLATE_REVIEW_COPY.cancel}
           </Button>
-          <Button className={PHONE_TAP} data-testid="template-review-update" disabled={busy} onClick={() => void update()} type="button">
+          <Button className={PHONE_TAP} data-testid="template-review-update" disabled={busy || props.drifted === null || blocked} onClick={() => void update()} type="button">
             {busy ? <Spinner className="size-4" /> : null}
             {TEMPLATE_REVIEW_COPY.update}
           </Button>

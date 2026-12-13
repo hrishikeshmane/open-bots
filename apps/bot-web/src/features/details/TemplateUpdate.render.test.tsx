@@ -22,6 +22,7 @@ function recordOf(template: BotTemplate, { recorded = true, rules }: { recorded?
   const draft = { ...draftFromTemplate(template, { model, avatar: template.avatar }), ...(rules === undefined ? {} : { rules }) };
   const plan = planNewBot({ draft, template, context: { root: "/r", taken: [], now: "2026-12-13T09:00:00Z", createdWith: "OpenBots@test", driver: "claudeAgent" } });
   const state = newBotState({ plan, environmentId: "env", projectId: "p1", homeThreadId: "t1", routineTasks: {}, now: "2026-12-13T09:00:00Z" });
+  disk.files = { ...plan.files };
   const encoded = encodeBotState(state);
   const { templateRevision: _revision, ...install } = encoded.install;
   return {
@@ -39,13 +40,18 @@ function recordOf(template: BotTemplate, { recorded = true, rules }: { recorded?
 }
 
 const current = { record: null as BotRecord | null };
+/** The Bot folder's files as t3.files.read returns them. */
+const disk = { files: {} as Record<string, string> };
 const saved = vi.fn(async (_input: unknown) => ({ ok: true, value: { changedFiles: [], sessions: null } }));
 vi.mock("../../lib/bots", () => ({
   useBotRecord: () => ({ record: current.record, directory: { environmentId: "env" } }),
   modelOf: () => model,
   saveBot: (input: unknown) => saved(input),
 }));
-vi.mock("../../connection/client", () => ({ t3: { routines: { listAtom: () => "routines" } } }));
+vi.mock("../../connection/client", () => ({ t3: { routines: { listAtom: () => "routines" }, files: { read: "read" } } }));
+vi.mock("../../lib/commands", () => ({
+  runCommand: async (_command: unknown, input: { path: string }) => ({ ok: true, value: { contents: disk.files[input.path] ?? "" } }),
+}));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => ({ status: "ready", error: null, routines: [] }) }));
 vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => false, launcherControlClient: () => ({}) }));
 vi.mock("../bots/providers", () => ({ useBotProviderChoices: () => ({ driverOf: () => "claudeAgent" }) }));
@@ -124,6 +130,16 @@ describe("Review", () => {
     expect(spec.persona.rules).toBe(`${CHIEF.persona.rules}\n- Mine.`);
     expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ title: TEMPLATE_REVIEW_COPY.updated, actionProps: expect.objectContaining({ children: "Undo" }) }));
     expect($("template-review")).toBeNull();
+  });
+
+  it("waits while a persona file was edited outside OpenBots: Update would write over it", async () => {
+    current.record = recordOf(olderChief(), { recorded: false });
+    disk.files = { ...disk.files, "AGENTS.md": `${disk.files["AGENTS.md"]}\n- Typed into the file.\n` };
+    await render();
+    await act(async () => $("template-update-review")!.click());
+    await settle();
+    expect($("template-review-drifted")?.textContent).toBe(TEMPLATE_REVIEW_COPY.drifted(["AGENTS.md"]));
+    expect(($("template-review-update") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("replaces a hand-written part too once it is ticked", async () => {

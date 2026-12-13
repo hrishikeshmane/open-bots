@@ -634,7 +634,9 @@ A new OpenBots can bring new words for the Bots you already have. Two kinds:
 OpenBot, your first Bot, is a template Bot too and gets the same line. A Bot you made blank,
 duplicated or brought in has no template, so it's never offered one; neither is a Bot whose
 template is gone, or one whose texts match no version OpenBots knows. A routine you deleted is not
-made again, and Review is on the computer only.
+made again, and Review is on the computer only. If you edited one of the Bot's files (`AGENTS.md`,
+`SOUL.md`) in its folder rather than in OpenBots, Update and Undo wait and say which file: copy what
+you want to keep into **Instructions** and save there first.
 
 ## From a checkout
 
