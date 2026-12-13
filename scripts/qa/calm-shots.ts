@@ -421,7 +421,7 @@ try {
   };
   const CHAT_READY = ["[data-testid=composer-input]", "[data-testid=composer]", "[data-testid=main-pane]"];
   const SURFACES: ReadonlyArray<Surface> = [
-    { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=home-empty]", "[data-testid=composer-input]", "[data-testid=main-pane]"]) },
+    { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=composer-input]", "[data-testid=home-empty]", "[data-testid=main-pane]"]) },
     { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
     { name: "chat-approval", path: homes[RESEARCH] ? `/bots/${RESEARCH}` : null, ready: () => ["[data-testid=approval-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     { name: "chat-question", path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null, ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
@@ -449,7 +449,7 @@ try {
       prepare: async (page, width, notes) => {
         const target = width < 768 ? ["[data-testid=details-drawer]", "[data-testid=details-pane]"] : ["[data-testid=details-pane]"];
         // The chat header's pill opens the Bot's panel; the page header's Toggle details where there is one.
-        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-header] [data-testid=chat-pill-toggle]"]);
+        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]"]);
         if (!clicked) {
           notes.push("no Bot panel toggle (Toggle details, the chat pill)");
           return false;

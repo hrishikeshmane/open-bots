@@ -851,7 +851,12 @@ if (values.seed) {
   await appReady("[data-testid=composer-input]");
   // A new chat: the pill in the chat's header opens the Bot's panel, its Chats page has New chat.
   await click("[data-testid=chat-header] [data-testid=chat-pill-toggle]");
-  await click("[data-testid=details-pane] [data-testid=library-chats]");
+  // The panel slides in: a click on its row while it moves lands beside it, so wait and try again.
+  for (let tries = 0; tries < 5 && !(await page.evaluate(`!!document.querySelector('[data-testid=details-pane] [data-testid=details-chats] [data-testid=chat-new]')`)); tries += 1) {
+    await sleep(1200);
+    await click("[data-testid=details-pane] [data-testid=library-chats]");
+    await sleep(600);
+  }
   await click("[data-testid=details-pane] [data-testid=details-chats] [data-testid=chat-new]");
   await page.waitFor(() => location.pathname.includes("/chats/"), { timeout: 30_000 });
   await sleep(1500);
