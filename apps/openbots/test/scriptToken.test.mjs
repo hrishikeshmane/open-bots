@@ -16,6 +16,8 @@ import {
   SCRIPT_SCOPES,
   scriptSessionsToPrune,
   writeCachedSession,
+  TOKEN_SCOPES,
+  tokenOptionsProblem,
 } from "../src/scriptToken.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -121,5 +123,14 @@ describe("openbots token --scope read|operate (the skill pack's words)", () => {
     assert.deepEqual(expandScopes(["read"]), ["orchestration:read"]);
     assert.deepEqual(expandScopes(["operate"]), ["orchestration:read", "orchestration:operate"]);
     assert.deepEqual(expandScopes(["read", "operate", "providers:manage"]), ["orchestration:read", "orchestration:operate", "providers:manage"]);
+  });
+
+  it("takes durations the server reads and the scopes the docs name, and nothing wider (qa-2 g-10)", () => {
+    for (const ttl of ["15m", "1h", "30d", "90s", "2w", "15 minutes", "1 hour", " 1h "]) assert.equal(tokenOptionsProblem({ ttl }), null, ttl);
+    for (const ttl of ["abc", "0", "0m", "", "1.5h", "-1h", "15"]) assert.notEqual(tokenOptionsProblem({ ttl }), null, ttl);
+    for (const scope of TOKEN_SCOPES) assert.equal(tokenOptionsProblem({ scope: [scope] }), null, scope);
+    assert.deepEqual(TOKEN_SCOPES, ["read", "operate", "orchestration:read", "orchestration:operate", "filesystem:read", "filesystem:write", "providers:manage"]);
+    for (const scope of ["admin", "relay:configure", "environment:maintain", "READ"]) assert.match(tokenOptionsProblem({ scope: ["read", scope] }), new RegExp(`not "${scope}"$`), scope);
+    assert.equal(tokenOptionsProblem({}), null);
   });
 });

@@ -65,6 +65,7 @@ import {
   clearCachedSession,
   DEFAULT_PAIRING_TTL,
   DEFAULT_SCRIPT_TTL,
+  tokenOptionsProblem,
   formatPairedSessions,
   pairedSessions,
   parseIssuedSession,
@@ -1429,7 +1430,7 @@ const scriptTokenFile = path.join(layout.runDir, "script-token.json");
  * default, --ttl to change) labeled openbots-scripts. --json adds the session
  * id and expiry so callers can revoke it. `--scope S` (repeatable) issues a
  * fresh session with exactly those scopes (e.g. providers:manage for scripts
- * that register provider instances); such sessions are never cached.
+ * that register provider instances; only TOKEN_SCOPES); such sessions are never cached.
  */
 /**
  * False only when this install's T3 says the cached session is not valid (revoked, reset). The
@@ -1474,6 +1475,9 @@ function sessionListedLocally(sessionId) {
 }
 
 async function token() {
+  // A mistake in what to ask for is the person's to fix, said here, never the server's raw refusal.
+  const problem = tokenOptionsProblem({ ttl: values.ttl, scope: values.scope });
+  if (problem !== null) die(problem, "USAGE");
   const custom = Boolean(values.scope?.length);
   const scopes = custom ? expandScopes(values.scope) : SCRIPT_SCOPES;
   let session = values.fresh || values.ttl || custom ? null : readCachedSession(scriptTokenFile);

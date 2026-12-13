@@ -610,6 +610,25 @@ describe("openbots token on an install that was never started (qa-2 g-01)", () =
   });
 });
 
+describe("openbots token checks --ttl and --scope itself (qa-2 g-10)", () => {
+  it("says what --ttl and --scope take on a USAGE line, before asking the server anything", () => {
+    const env = { OPEN_BOTS_HOME: path.join(scratchDir("openbots-cli-"), "state") };
+    for (const [args, why] of [
+      [["token", "--ttl", "abc"], /error: --ttl takes a duration like 15m or 1h, not "abc"/],
+      [["token", "--ttl", "0"], /error: --ttl takes a duration like 15m or 1h, not "0"/],
+      [["token", "--ttl", "0m"], /error: --ttl takes a duration longer than zero, not "0m"/],
+      [["token", "--scope", "admin"], /error: --scope takes read or operate \(or orchestration:read, [^)]*providers:manage\), not "admin"/],
+      [["token", "--scope", "read", "--scope", "relay:configure"], /not "relay:configure"/],
+    ]) {
+      const result = cli(args, env);
+      assert.equal(result.status, 1, args.join(" "));
+      assert.match(result.stderr, why, args.join(" "));
+      assert.match(result.stderr, /\n\[openbots\] USAGE: /, args.join(" "));
+      assert.doesNotMatch(result.stderr, /SERVER_COMMAND_FAILED|SERVER_NOT_RUNNING|auth session|--verbose/, args.join(" "));
+    }
+  });
+});
+
 describe("openbots restart on an install that was never started (fresh-install re-check NEW-5)", () => {
   it("refuses and says to use start, instead of starting on the default ports", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");

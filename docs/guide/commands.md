@@ -31,7 +31,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots remote enable \| status \| check \| off` | The same phone address as `url`, without a pairing code: turn it on, show it, re-test it or turn it off. |
 | `openbots devices` | List paired phones; `--revoke <id>` or `--revoke-all` signs them out. |
 | `openbots sign <file>.openbots.json --github <you>` | Add your SSH signature to an exported Bot (OpenSSH 8.0 or newer). The import preview then says who signed it. `--key` picks the key (default `~/.ssh/id_ed25519`). |
-| `openbots token` | A short-lived, scoped key for your own scripts (`--scope`, `--ttl`; `--revoke <id>` ends one). |
+| `openbots token` | A short-lived, scoped key for your own scripts (`--scope read` or `--scope operate`; `--ttl` a duration like `15m` or `1h`, 15 minutes by default; `--revoke <id>` ends one). |
 | `openbots reset` | Delete every chat, routine and paired browser, keeping the Bots' folders, their apps and the Codex Bots' sign-in. It asks first. |
 | `openbots help` | Every command and option. `openbots --version` prints the release. |
 
