@@ -22,8 +22,11 @@
 //   DIR/counts.json    per shot, the visible elements counted as quiet-e2e.ts counts them
 //
 //   node scripts/qa/calm-shots.ts --out DIR [--t3-port 4615 --control-port 4616 --web-port 5015] [--keep]
-//     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface)
+//     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface;
+//                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size)
 //     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
+//     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
+//                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -39,6 +42,8 @@ import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.t
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
+// @ts-ignore: plain JS helpers
+import { IPHONE_INSETS, phoneAudit } from "./phoneAudit.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -51,12 +56,18 @@ const { values } = parseArgs({
     widths: { type: "string", default: "1440,390" },
     surfaces: { type: "string" },
     themes: { type: "string", default: "dark,light" },
+    audit: { type: "boolean", default: false },
   },
 });
 const THEMES = values.themes!.split(",").map((name) => name.trim());
 if (THEMES.some((name) => !["dark", "light", "black", "warm"].includes(name))) throw new Error(`--themes: dark, light, black or warm (got ${values.themes})`);
-const widths = values.widths!.split(",").map((width) => Number(width.trim()));
-if (widths.some((width) => !Number.isInteger(width) || width < 320)) throw new Error(`--widths: whole pixel widths, comma-separated (got ${values.widths})`);
+// A plain width, or WIDTHxHEIGHT for a phone on its side (its label, e.g. "844x390", names the shots).
+const sizes = values.widths!.split(",").map((entry) => {
+  const [width, height] = entry.trim().split("x").map(Number);
+  return { width: width!, height: height ?? null, label: entry.trim() };
+});
+if (sizes.some((size) => !Number.isInteger(size.width) || size.width < 320 || (size.height !== null && !Number.isInteger(size.height)))) throw new Error(`--widths: whole pixel widths (or WIDTHxHEIGHT), comma-separated (got ${values.widths})`);
+const widths = sizes.map((size) => size.width);
 const only = values.surfaces ? new Set(values.surfaces.split(",").map((name) => name.trim())) : null;
 if (!values.out) throw new Error("--out <dir> is required");
 const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
@@ -115,10 +126,12 @@ type Shot = { readonly surface: string; readonly width: number; readonly theme: 
 const seeding: Array<Seed> = [];
 const shots: Array<Shot> = [];
 const counts: Record<string, unknown> = {};
+const audit: Record<string, ReadonlyArray<{ rule: string; what: string }>> = {};
 const writeManifest = () => {
   const summary = { ok: shots.filter((shot) => shot.status === "ok").length, degraded: shots.filter((shot) => shot.status === "degraded").length, failed: shots.filter((shot) => shot.status === "failed").length };
   fs.writeFileSync(path.join(out, "manifest.json"), `${JSON.stringify({ build: readBuild(), ports, summary, seeding, shots }, null, 2)}\n`);
   fs.writeFileSync(path.join(out, "counts.json"), `${JSON.stringify(counts, null, 2)}\n`);
+  if (values.audit) fs.writeFileSync(path.join(out, "audit.json"), `${JSON.stringify(audit, null, 2)}\n`);
 };
 const readBuild = () => {
   try {
@@ -367,9 +380,17 @@ try {
   await desk.goto(link);
   await desk.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await sleep(3000);
-  // One page per width (a phone's height under 768); the first is the paired desktop page.
-  const pages: Array<readonly [Page, number]> = [];
-  for (const width of widths) pages.push([width === 1440 ? desk : await chrome!.newPage({ width, height: width < 768 ? 844 : 900, dark: true }), width] as const);
+  // One page per width (under 768 a phone: an iPhone's height for its width); the first is the paired desktop page.
+  const PHONE_HEIGHT: Record<number, number> = { 320: 568, 375: 667, 390: 844, 393: 852, 402: 874, 430: 932, 440: 956 };
+  type Phone = { readonly insets: { top: number; bottom: number; left: number; right: number } } | null;
+  const pages: Array<readonly [Page, number, string, Phone]> = [];
+  for (const { width, height, label } of sizes) {
+    const sideways = height !== null;
+    const phone: Phone = width < 768 ? { insets: IPHONE_INSETS.portrait } : sideways ? { insets: IPHONE_INSETS.landscape } : null;
+    const page = width === 1440 && !sideways ? desk : await chrome!.newPage({ width, height: height ?? (width < 768 ? (PHONE_HEIGHT[width] ?? 844) : 900), dark: true, mobile: phone !== null });
+    if (values.audit && phone !== null) await page.send("Emulation.setSafeAreaInsetsOverride", { insets: phone.insets });
+    pages.push([page, width, label, phone] as const);
+  }
 
   // Paths and ports as a default install shows them, so a before and an after run read the same.
   const swaps: ReadonlyArray<readonly [string, string]> = [
@@ -469,15 +490,15 @@ try {
     { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
   ];
 
-  for (const [page, width] of pages) {
+  for (const [page, width, size, phone] of pages) {
     for (const surface of SURFACES.filter((entry) => only === null || only.has(entry.name))) {
       const notes: Array<string> = [];
       const record = (theme: string, status: Shot["status"], extra: Partial<Shot> = {}) =>
-        shots.push({ surface: surface.name, width, theme, file: `${surface.name}-${width}-${theme}.png`, status, notes: [...notes], ...extra });
+        shots.push({ surface: surface.name, width, theme, file: `${surface.name}-${size}-${theme}.png`, status, notes: [...notes], ...extra });
       if (surface.path === null) {
         notes.push("not seeded (see seeding)");
         for (const name of THEMES) record(name, "failed");
-        say(`shot FAIL ${surface.name}-${width}: not seeded`);
+        say(`shot FAIL ${surface.name}-${size}: not seeded`);
         writeManifest();
         continue;
       }
@@ -495,29 +516,36 @@ try {
         await sleep(2200);
         if (surface.prepare && !(await surface.prepare(page, width, notes))) status = "degraded";
         await asDefaultInstall(page);
+        if (values.audit && phone !== null) {
+          try {
+            audit[`${surface.name}-${size}`] = (await page.evaluate(`(${phoneAudit.toString()})(${JSON.stringify(phone.insets)})`)) as ReadonlyArray<{ rule: string; what: string }>;
+          } catch (error) {
+            notes.push(`audit failed: ${errorText(error)}`);
+          }
+        }
         for (const name of THEMES) {
           await theme(page, name);
           await asDefaultInstall(page);
-          const file = path.join(out, `${surface.name}-${width}-${name}.png`);
+          const file = path.join(out, `${surface.name}-${size}-${name}.png`);
           await page.screenshot(file);
           try {
             const counted = (await page.evaluate(`(${countAtoms.toString()})()`)) as { total: number; items: Array<{ kind: string; text: string }> };
             const byKind: Record<string, number> = {};
             for (const item of counted.items) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
-            counts[`${surface.name}-${width}-${name}`] = { total: counted.total, byKind, items: counted.items };
+            counts[`${surface.name}-${size}-${name}`] = { total: counted.total, byKind, items: counted.items };
           } catch (error) {
             notes.push(`count failed: ${errorText(error)}`);
           }
           record(name, status, { url: surface.path, waitedFor: found ?? undefined });
-          say(`shot ${status === "ok" ? "ok  " : "WARN"} ${surface.name}-${width}-${name}${notes.length ? ` (${notes.join("; ")})` : ""}`);
+          say(`shot ${status === "ok" ? "ok  " : "WARN"} ${surface.name}-${size}-${name}${notes.length ? ` (${notes.join("; ")})` : ""}`);
         }
       } catch (error) {
         notes.push(errorText(error));
         for (const name of THEMES) {
-          const file = `${surface.name}-${width}-${name}.png`;
+          const file = `${surface.name}-${size}-${name}.png`;
           if (!shots.some((shot) => shot.file === file)) record(name, "failed", { url: surface.path });
         }
-        say(`shot FAIL ${surface.name}-${width}: ${errorText(error)}`);
+        say(`shot FAIL ${surface.name}-${size}: ${errorText(error)}`);
       }
       writeManifest();
     }
