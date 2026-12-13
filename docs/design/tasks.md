@@ -59,7 +59,8 @@ push's own path). How long it has waited is "42 min", "3 h", "Yesterday".
 your answer is not working, it is in Waiting). The line is the Bot's own words: a routine's title when
 a routine is running there, else the first line of the reply it is writing, else "Working…". The time
 beside the name is how long it has been at it ("just started", "for 4 min"). **Stop** at the end where the row is stoppable today
-(roster `isStoppable`), the same Stop the sidebar's row menu has.
+(roster `isStoppable`): the chat's own Stop, that one run and nothing else (Stop all in the sidebar
+is the one that also pauses handoffs for every Bot, and says so).
 
 **Done today**, newest first, since midnight in the person's own zone (the zone the routines use):
 routine runs ("Morning brief ran", "Market scan ran · Nothing new", "didn't finish" in the failure
