@@ -1433,8 +1433,10 @@
    pwa/PhoneViewport sets data-keyboard on <html>): the indicator is under the keyboard then, so the
    composer rests on the keyboard. The chat's composer frame and the feed's bottom padding both use
    it, so the last message keeps its gap above the composer on a phone with a home indicator.
-   Phones only (the app's < 768px): elsewhere it is unset and its users fall back to 0. */
-@media (max-width: 767px) {
+   Phones (the app's < 768px) and every touch screen: a phone on its side gets the tablet layout
+   and still has a home indicator (21px), as do iPads without a home button. Elsewhere it is unset
+   and its users fall back to 0 (a desktop's inset is 0 anyway). */
+@media (max-width: 767px), (pointer: coarse) {
   :root {
     --safe-bottom: env(safe-area-inset-bottom, 0px);
   }

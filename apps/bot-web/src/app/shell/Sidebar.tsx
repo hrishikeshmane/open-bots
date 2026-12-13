@@ -32,8 +32,9 @@ export function Sidebar() {
         "group/sidebar flex h-full min-h-0 flex-col text-sidebar-foreground",
         phone
           ? "bg-canvas pt-[calc(env(safe-area-inset-top)+10px)] pb-[calc(env(safe-area-inset-bottom)+16px)]"
-          : // The calm frame: 12px down and up, 10px in; rows add their own 12px inset.
-            cn("bg-sidebar", rail ? "px-2 pt-3 pb-2.5" : "px-2.5 pt-3 pb-3"),
+          : // The calm frame: 12px down and up, 10px in; rows add their own 12px inset. A phone on its
+            // side (the tablet layout) keeps its footer above the home indicator (theme.css --safe-bottom).
+            cn("bg-sidebar", rail ? "px-2 pt-3 pb-[calc(var(--safe-bottom,0px)+0.625rem)]" : "px-2.5 pt-3 pb-[calc(var(--safe-bottom,0px)+0.75rem)]"),
       )}
       data-form={sidebarForm}
       data-testid="sidebar"

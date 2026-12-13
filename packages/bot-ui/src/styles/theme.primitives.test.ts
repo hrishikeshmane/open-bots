@@ -65,4 +65,9 @@ describe("touch screens", () => {
     const coarse = /@media \(pointer: coarse\) \{\s*input,\s*textarea,\s*select \{\s*font-size: ([^;]+);/.exec(css);
     expect(coarse?.[1]).toBe("max(16px, 1em) !important");
   });
+
+  it("keeps the home indicator's inset on every touch screen, not only below 768px", () => {
+    // A phone on its side gets the tablet layout and still has a 21px home indicator.
+    expect(css).toMatch(/@media \(max-width: 767px\), \(pointer: coarse\) \{\s*:root \{\s*--safe-bottom: env\(safe-area-inset-bottom, 0px\);/);
+  });
 });
