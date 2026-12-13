@@ -175,7 +175,13 @@ through the adapter). The effort menu shows a model's reasoning levels (adapter 
 T3's reasoning option); the choice is the model's T3 `ModelSelection.options` (`ModelRef.options`), kept in the
 project default and the Bot's chats, never in BotState. This Bot hands the model to the host; Every Bot also sets
 the starting model and moves the Bots on the old one (`planModelChoice`, `applyEveryBot`), asking first when more
-than one would move. The Bot panel's Details › Model row mounts it; no Fallback row shows until
+than one would move. A newly picked model starts on the default effort (bot-kit prefs `DEFAULT_BOT_EFFORT`,
+medium, wherever the model takes that level: `withDefaultEffort`); re-picking the model a Bot runs on keeps its
+effort. The starting model for new Bots is bot-kit `pickNewBotModel` (Claude Sonnet 5.5 at medium unless the
+owner chose; `prefs.defaultModel` may store an effort, `PROVIDER_EFFORT` for "Default effort" picked on purpose).
+Settings › Starting model shows it as "Claude Sonnet 5.5 · Medium" (`startingModelLabel`) with the effort menu,
+and counts the Bots on another model or effort of that instance (`botsOffStartingModel`) with one tap that moves
+them through `switchBotModel`. The Bot panel's Details › Model row mounts it; no Fallback row shows until
 the switch is built (`SHOW_FALLBACK_ROW`, docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
 `model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 
