@@ -11,7 +11,7 @@ import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronLeftIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
@@ -263,6 +263,10 @@ function TaskRow(props: {
   readonly onAction: (action: TaskAction) => void;
 }) {
   const { task, records } = props;
+  // Finished while this page is open (a row that arrives in Done today): one quiet check that pops
+  // in beside its time and stays while the page does. Never on a page load, never for a failure or
+  // a quiet run (design-2's "a task done" moment).
+  const [finishedHere] = useState(() => props.entering && task.group === "done" && task.outcome === "ok");
   const record = records.get(task.slug) ?? null;
   const name = botName(record, task.slug);
   const status: RosterStatus = task.group === "working" ? "working" : task.group === "done" ? "idle" : (STATUS[task.kind] ?? "needs-you");
@@ -337,7 +341,10 @@ function TaskRow(props: {
               Stop{keys ? <Kbd className="ms-1.5">S</Kbd> : null}
             </button>
           ) : time && task.group !== "working" ? (
-            <span className="ps-2 text-xs leading-[18px] whitespace-nowrap text-faint tabular-nums">{time}</span>
+            <span className="flex items-center gap-1 ps-2 text-xs leading-[18px] whitespace-nowrap text-faint tabular-nums">
+              {finishedHere ? <CheckIcon aria-label="Just finished" className="enter-pop size-3.5 text-success" data-testid="task-done-check" strokeWidth={2.25} /> : null}
+              {time}
+            </span>
           ) : (
             <span />
           )}
