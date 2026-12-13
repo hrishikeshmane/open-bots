@@ -33,7 +33,7 @@ import {
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
-import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
+import { SANDBOX_GUIDE_URL, busyPortSentence, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -564,6 +564,8 @@ describe("uninstall.mjs", () => {
     const declined = await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => false, stop: async () => assert.fail("stopped"), removeService: async () => assert.fail("removed") });
     assert.equal(declined, false);
     assert.match(said.join("\n"), /are kept\. `openbots uninstall --purge` removes them too\.[\s\S]*Left as it is\./);
+    // It says it stops OpenBots first, whatever is installed (release-check), before the list.
+    assert.equal(said[0], "This stops OpenBots and removes:");
     const events = [];
     const done = [];
     await runUninstall({ layout, plan, say: (line) => done.push(line), confirm: async () => true, stop: async () => events.push("stop"), removeService: async () => events.push("service") });
@@ -684,7 +686,8 @@ describe("uninstall.mjs", () => {
       const plan = uninstallPlan(layout, { purge: true, home: path.join(scratch, "nohome"), env: {} });
       assert.deepEqual(plan.purge, [layout.root, layout.botTmpDir]);
       const said = [];
-      await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+      // A home that holds none of these folders, so they print whole (the scratch dir can sit under the real home).
+      await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {}, home: path.join(scratch, "nohome") });
       assert.ok(said.includes(`  ${layout.botTmpDir}: the Bots' temp files`), said.join("\n"));
       assert.equal(fs.existsSync(layout.botTmpDir), false, "the temp root is gone");
       // Another state dir's temp root (its marker names that dir) is never taken.
@@ -716,7 +719,7 @@ describe("uninstall.mjs", () => {
     const plan = uninstallPlan(layout, {});
     assert.equal(plan.node, nodeRuntimeDir(layout));
     const said = [];
-    await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+    await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {}, home: path.join(scratch, "nohome") });
     assert.ok(said.includes(`  the Node OpenBots installed for itself, ${nodeRuntimeDir(layout)}`), said.join("\n"));
     assert.equal(fs.existsSync(nodeRuntimeDir(layout)), false);
     assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
@@ -768,7 +771,15 @@ describe("setup.mjs helpers", () => {
     const none = providerLine({ claude: false });
     assert.deepEqual(none, { mark: "-", text: "not on this computer yet: the first screen installs it for you" });
     assert.match(providerLine({ claude: false, codex: true }).text, /\(Codex is\)/);
+    // Missing sandbox tools make the server's check say "not signed in" (Claude won't start without them): not said as a sign-in.
+    assert.deepEqual(providerLine({ claude: true, claudeVersion: "2.1.346", signedIn: false, sandboxReady: false }), { mark: "✓", text: "2.1.346 found" });
+    assert.deepEqual(providerLine({ claude: true, signedIn: true, sandboxReady: false }), { mark: "✓", text: "found, signed in" });
     for (const line of [none, providerLine({ claude: true, signedIn: false })]) assert.doesNotMatch(line.text, /curl|install\.sh|npm install|\/login|CLAUDE_CONFIG_DIR/);
+  });
+
+  it("the missing-sandbox row names the guide by an address a person can open", () => {
+    assert.match(SANDBOX_GUIDE_URL, /^https:\/\/github\.com\/[^/]+\/open-bots\/blob\/main\/docs\/guide\/sandbox-without-root\.md$/);
+    assert.ok(fs.existsSync(path.join(import.meta.dirname, "..", "..", "..", "docs", "guide", "sandbox-without-root.md")), "the guide the address names is in the repo");
   });
 
   it("the download line counts megabytes, and a busy port is one sentence", () => {

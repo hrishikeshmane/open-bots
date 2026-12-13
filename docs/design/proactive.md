@@ -171,7 +171,9 @@ maps `primary.slug` to its name (`botName(record)`). The quiet hours stay the no
 `~/lib/proactive` `useProactive()`, `saveProactive(patch)`. The plain row today:
 `features/settings/ProactiveSettings.tsx` (`#brief`; test ids `brief-switch`, `check-ins-switch`).
 
-First run (for `install-ux`): `BriefOffer` in `apps/bot-web/src/features/proactive/BriefOffer.tsx`,
+First run: `BriefOffer` in `apps/bot-web/src/features/proactive/BriefOffer.tsx`, shown once under the
+first Bot's first reply in the primary offer's slot (`chat/primaryOfferPlan.ts`, in place of Look ahead
+for the Bot the first run made; unit onboarding-2 moved it from under the card of jobs),
 `<BriefOffer onTurnedOn={() => …} onDismiss={() => …} />`. "Want a short brief each morning?", one
 line saying when and what, "Yes, brief me" / "Not now". Nothing runs before the tap; renders nothing
 on a phone; `onTurnedOn` once after the routines exist. Test ids `brief-offer` (`data-step`),
