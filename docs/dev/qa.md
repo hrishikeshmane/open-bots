@@ -678,8 +678,8 @@ is missing. The desktop-app mode (`--app`) is not covered here.
 runs only on a GitHub runner: it refuses without `GITHUB_ACTIONS=true` and the flag, because it
 makes a user and restarts that user's service manager. Never run it on a computer you use.
 `.github/workflows/always-on.yml` runs it on a pull request that touches the service's files,
-weekly and by hand, after `npm run setup` and `npm run pack -- --build` (about 4 minutes for the
-script, 12 for the job).
+weekly and by hand, after `npm run setup` and `npm run pack -- --build` (about 4½ minutes for the
+script, 6 for the job).
 
 It makes a fresh user (`sudo useradd -m`, whose home is the scratch home) and turns lingering on.
 Every OpenBots command then runs as that user in a clean environment (`sudo -u … env -i`, so no
