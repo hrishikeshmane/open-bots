@@ -21,6 +21,7 @@ import * as crypto from "node:crypto";
 import * as Bots from "../control/bots.mjs";
 import { executorCatalog, readExecutorConfig } from "../control/executor.mjs";
 import { GuardError } from "../control/fsguard.mjs";
+import { modelChoiceOf } from "../limits/models.mjs";
 import { loadEventsKit } from "./kit.mjs";
 import { callReadTool } from "./reads.mjs";
 import { EMPTY_STORE, EventsFileError, KEEP_POSTS, MAX_TRIGGERS, readTriggers, takeEventsLock, writeTriggers } from "./store.mjs";
@@ -300,7 +301,7 @@ export function createEventsService({
         const row = routines.find((routine) => routine.id === body.routineId);
         if (row === undefined || row.projectId !== bot.projectId) throw new GuardError(404, "no such routine");
       }
-      const input = { ...(body.routineId === undefined ? {} : { id: body.routineId }), title, prompt: kit.eventRoutinePrompt(prompt), enabled: false, projectId: bot.projectId, threadId, model: { instanceId: model.instanceId, model: model.model }, signature: { header: SIGNATURE_HEADER, secret } };
+      const input = { ...(body.routineId === undefined ? {} : { id: body.routineId }), title, prompt: kit.eventRoutinePrompt(prompt), enabled: false, projectId: bot.projectId, threadId, model: modelChoiceOf(model), signature: { header: SIGNATURE_HEADER, secret } };
       // Written paused first: it runs only once its trigger (and secret) are saved.
       const written = await connect((t3) => t3.upsertWebhookRoutine(input));
       const routineId = written.routine.id;
