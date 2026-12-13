@@ -110,11 +110,11 @@ const CALENDAR = "google-calendar";
 
 /** The starter jobs, in the order they fill the card. */
 const JOBS: ReadonlyArray<Omit<FirstRunJob, "needs"> & { readonly app?: string }> = [
-  { id: "inbox", app: GMAIL, label: "Sort out my inbox", message: "Go through my inbox and tell me what needs a reply from me, most urgent first." },
-  { id: "today", app: CALENDAR, label: "Walk me through today", message: "Look at my calendar for today and give me a short rundown: what's on, what to prepare for, and when I'm free." },
+  { id: "inbox", app: GMAIL, label: "Sort out my inbox", message: "Go through my inbox and tell me what needs a reply from me, most urgent first, with why and a draft where it helps. Don't send anything." },
+  { id: "today", app: CALENDAR, label: "Walk me through today", message: "Look at my calendar for today and give me a short rundown: what's on, what to prepare for, and when I'm free. Tell me if something looks missing, and don't change anything." },
   { id: "research", label: "Look into something for me", message: "I'd like you to research something for me. Ask me what it is, then come back with a short summary and your sources." },
-  { id: "plan", label: "Map out my week", message: "Help me map out my week. Ask me what's on my plate, then turn it into a simple day-by-day plan." },
-  { id: "watch", label: "Keep an eye on something", message: "I'd like you to check on something for me regularly. Ask me what to watch and how often, then set it up." },
+  { id: "plan", label: "Map out my week", message: "Help me map out my week. Ask me what's on my plate, then turn it into a simple day-by-day plan, and tell me if it won't all fit." },
+  { id: "watch", label: "Keep an eye on something", message: "I'd like you to check on something for me regularly. Ask me what to watch, how often, and when it's worth telling me, then set it up as a routine." },
 ];
 
 /** How many jobs the card offers, before its last choice. */

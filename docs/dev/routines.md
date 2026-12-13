@@ -14,7 +14,7 @@ use them): a reply that is `[SILENT]`/`NO_REPLY` plus at most one short line is 
 `[ROUTINE_FAILURE]` or a step failed; a line `[ROUTINE_FAILURE] <reason>` fails the run (a failure
 card; the row reads Failed); a one-line reply that is a provider limit notice in its exact wording
 ("You've hit your session limit · resets 4:10pm") is a neutral "Hit plan limit" chip (Show reply), never
-the Bot's answer, in every run. The persona's working rules (`OPEN_BOTS_RULES`) teach both tokens.
+the Bot's answer, in every run. The persona's working rules (`OPEN_BOTS_RULES`) teach both tokens as two of a routine's three endings (a result, verified quiet, an honest failure); `bots/safety.test.ts` checks that the rules' examples and every template's routine prompt agree with this classifier.
 
 ## Routine rows
 

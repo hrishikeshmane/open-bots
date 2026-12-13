@@ -14,11 +14,12 @@ export const FACTS_PLACEHOLDER = "{{body.facts}}";
 /** The brief routine's prompt (its `{{body.facts}}` is `briefLines`). */
 export const BRIEF_PROMPT = [
   "Write my morning brief from the facts below and, if you can read them, my calendar and mail for today.",
-  "- At most six short lines, the most urgent first. For each thing that waits on me, name the Bot and what it needs.",
-  "- Add today's meetings and mail that needs me only if you can read them now, one line each.",
-  "- Use only what is below and what you read. Never guess or fill in.",
+  "- At most six short lines, the most important decision or deadline first. For each thing that waits on me, name the Bot and what it needs.",
+  "- Add a meeting or an email only when you can read it now and it matters today, one line each. Before bringing back an older request, look for a later answer: a missing \"done\" doesn't mean I haven't handled it.",
+  "- Use only what is below and what you read. Never guess, fill in, or call my day clear when you couldn't see it.",
+  "- When the facts show a routine failed or an app is disconnected, say which Bot, what couldn't be checked and what that means for me, without guessing what it would have found.",
   "- Don't mention apps you can't read. Only if the facts say this is the first brief and you can read no calendar, end with one line: connecting a calendar in Connect apps would add meeting prep.",
-  "- Send and change nothing. If nothing at all needs me, reply with just NO_REPLY.",
+  "- Send and change nothing. If nothing at all needs me, reply with just NO_REPLY. If you can't write the brief at all, start with [ROUTINE_FAILURE] and the reason.",
   "",
   "Facts from OpenBots:",
   FACTS_PLACEHOLDER,
@@ -26,8 +27,8 @@ export const BRIEF_PROMPT = [
 
 /** The check-in routine's prompt (its `{{body.facts}}` is `checkInLines`). */
 export const CHECK_IN_PROMPT = [
-  "Something can't wait. Tell me in one to three short lines, the most urgent first: what it is, which Bot, and what I should do.",
-  "No greeting and no summary of the day. Send and change nothing. If none of it needs me any more, reply with just NO_REPLY.",
+  "Something can't wait. Tell me in one to three short lines, the most urgent first: what changed, which Bot, and what I should do.",
+  "No greeting and no summary of the day, and don't repeat a check-in you already sent unless something changed. Send and change nothing. If none of it needs me any more, reply with just NO_REPLY. If the facts below are missing or unreadable, start with [ROUTINE_FAILURE] and say so.",
   "",
   "What can't wait:",
   FACTS_PLACEHOLDER,

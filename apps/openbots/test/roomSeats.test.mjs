@@ -57,7 +57,7 @@ describe("room seats (rooms phase 1, R2/R3)", () => {
     assert.equal(made.personaSyncedFrom, seatSourceDigest(host.paths, "chief", { roomName: "Launch @crew", purpose: "Ship it", roster }));
     const names = fs.readdirSync(folder).sort();
     assert.deepEqual(names, ["AGENTS.md", "CLAUDE.md", "IDENTITY.md", "NOTES.md", "ROOM.md", "SOUL.md"]);
-    assert.match(fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8"), /^# chief\nrules\n\n## In a room/);
+    assert.match(fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8"), /^# chief\nrules\n\n## In a group chat/);
     const claude = fs.readFileSync(path.join(folder, "CLAUDE.md"), "utf8");
     assert.deepEqual(claude.split("\n").filter((line) => line.startsWith("@")), ["@AGENTS.md", "@SOUL.md", "@IDENTITY.md", "@ROOM.md"], "nothing the seat can write (security review M2)");
     assert.equal(SEAT_FILES_VERSION, kit.SEAT_FILES_VERSION, "the launcher's copy of the seat files' version is bot-kit's");
@@ -186,8 +186,8 @@ describe("room seats at the most a host takes (research 25 §6.5: 8 rooms of 6 B
       const denyRead = settingsOf(folder).sandbox.filesystem.denyRead;
       for (const sibling of bots.filter((bot) => bot !== "writer")) assert.ok(denyRead.includes(fs.realpathSync(seatFolder(big.paths, "room-3", sibling))), sibling);
       for (let room = 1; room <= 8; room += 1) if (room !== 3) assert.ok(denyRead.includes(fs.realpathSync(path.join(big.paths.roomsDir, `room-${room}`))), `room-${room}`);
-      assert.match(fs.readFileSync(path.join(seatFolder(big.paths, "room-3", "chief"), "AGENTS.md"), "utf8"), /You are this room's lead/);
-      assert.doesNotMatch(fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8"), /You are this room's lead/);
+      assert.match(fs.readFileSync(path.join(seatFolder(big.paths, "room-3", "chief"), "AGENTS.md"), "utf8"), /You are this group chat's lead/);
+      assert.doesNotMatch(fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8"), /You are this group chat's lead/);
     } finally {
       big.cleanup();
     }

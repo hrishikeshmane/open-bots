@@ -26,6 +26,22 @@ are refused (save first), and saving needs the review tick (`saveBot({ …, revi
 gate is enforced in `~/lib/bots` (`duplicateBot`, `saveBot`) and `planDuplicate`, not only in
 the pages. Imports start from the previewed, linted bundle, not from a folder's `bot.json`.
 
+## What a Bot reads
+
+The working rules every Bot gets are bot-kit `OPEN_BOTS_RULES` (`bots/persona.ts`), in this order:
+authority, the reply, while working, memory, then the protocols (apps, files and Pages, routines,
+helpers and handoffs, messages from elsewhere). Codex Bots also get `CODEX_RULES`; a group chat seat
+gets the home file plus `SEAT_RULES` (`rooms/persona.ts`). A template's soul (`bots/templates.ts`)
+says what the Bot notices, how it judges and how that sounds, with one invented normal reply and one
+honest limit, in at most 1,200 characters; its rules end with its red line. Routine prompts name the
+failure marker before the quiet one and end on `answer exactly NO_REPLY.`
+`bots/safety.test.ts` pins every safety boundary on the rendered files (Claude, Codex, a seat), every
+template's red line word for word, and the routine markers against the classifier: a wording change
+there changes its assertion in the same commit. Existing Bots get new working rules through the
+AGENTS.md refresh below; their souls, template rules and saved routine prompts stay as they were made.
+Seats are rewritten when `SEAT_FILES_VERSION` moves. `scripts/qa/prompt-eval.ts` compares two
+versions' replies side by side ([qa.md](qa.md)).
+
 ## A persona or memory edit restarts the Bot's sessions
 
 **A persona or memory edit restarts the Bot's sessions** (FOUNDATION.md §15, RC-02): Claude
