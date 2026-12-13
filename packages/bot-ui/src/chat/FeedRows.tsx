@@ -77,7 +77,7 @@ export function BotRow(props: {
       {props.named ? (
         <div
           // 4px in from the bubble's edge, as Grok's (roomsfix: ps-4 put it right of the reply text).
-          className="mb-1 truncate ps-1 text-[13.5px] text-muted-foreground transition-colors duration-(--duration-color) hover:text-bot"
+          className="mb-1 truncate ps-1 text-[13.5px] text-muted-foreground transition-colors duration-(--duration-color) hover:text-bot-text"
           data-testid="bot-row-name"
           dir="auto"
           style={props.bot.color ? ({ "--bot": props.bot.color } as CSSProperties) : undefined}

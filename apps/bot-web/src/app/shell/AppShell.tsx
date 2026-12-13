@@ -483,8 +483,8 @@ export function AppShell() {
               <DrawerTitle className={selection.kind === "bot" ? "sr-only" : "min-w-0 flex-1 truncate text-base font-semibold text-strong"}>
                 <PanelTitle selection={selection} />
               </DrawerTitle>
+              {/* Back and the sub-page's title take the row (a spacer beside them halved it: "Permissi…"). */}
               {selection.kind === "bot" ? <DetailsPanelLead /> : null}
-              {selection.kind === "bot" ? <span aria-hidden="true" className="flex-1" /> : null}
               <DetailsPanelTools />
               <SheetDone mode={mode} onDone={() => setDetailsOpen(false)} />
             </div>
