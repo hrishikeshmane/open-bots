@@ -195,7 +195,11 @@ physical one; digits and punctuation by the physical key, so `?` is Shift+Slash.
 identity is its `KeyboardEvent.code` (`canonicalChord`, e.g. `mod+shift+KeyL`): the startup duplicate check and the
 `?` sheet's browser notes compare it. Plain-key chords (`?`) never fire while
 typing. A shortcut may also be a short sequence of plain keys, `"g h"` (each next key within
-1.2 s). Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
+1.2 s). With a chat open and nothing focused, a character no shortcut takes goes to the message
+box (`useGlobalShortcuts`, on `window`); a `g` there waits for its next key, and one that finishes
+no sequence goes to the box after the `g`. A card that offers letter keys (the first run's jobs, a
+question's A, B, C) listens on `document`, which a key reaches before `window`, so it takes its
+letters first, whichever mounted first. Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
 startup. Taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` and `mod+shift+i` details,
 `mod+,` settings, `mod+shift+l` theme (Light and Dark swap, so do Warm and Black), `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
 `ctrl+shift+tab`/`ctrl+tab` previous/next Bot, `mod+1`…`mod+9` the sidebar's Bots, then group chats, 1…9, `mod+[`/`mod+]`
