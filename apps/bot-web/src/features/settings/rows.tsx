@@ -155,7 +155,12 @@ export function Segmented<T extends string>(props: {
   );
 }
 
-/** A row whose whole area toggles the switch (a <label>), so the phone tap target is the row. */
+/**
+ * A row whose whole area toggles the switch (a <label>), so the phone tap target is the row.
+ * Disabled, its title and icon dim (the switch dims itself) and its line stays readable: that
+ * line is usually what says how to turn it on ("Star a Bot as primary…" read 2.3:1 when the
+ * whole row was dimmed; design-2).
+ */
 export function SwitchRow(props: {
   readonly id?: string;
   readonly title: string;
@@ -169,7 +174,7 @@ export function SwitchRow(props: {
 }) {
   return (
     <label
-      className={cn("block cursor-pointer scroll-mt-4 outline-none first:rounded-t-group last:rounded-b-group hover:bg-row-hover", props.disabled && "cursor-not-allowed opacity-56 hover:bg-transparent")}
+      className={cn("block cursor-pointer scroll-mt-4 outline-none first:rounded-t-group last:rounded-b-group hover:bg-row-hover", props.disabled && "cursor-not-allowed hover:bg-transparent [&_[data-slot=settings-row]_h3]:opacity-56 [&_[data-slot=settings-row]_span[aria-hidden]]:opacity-56")}
       data-testid={props.testId ? `${props.testId}-row` : undefined}
       id={props.id}
       tabIndex={props.id ? -1 : undefined}

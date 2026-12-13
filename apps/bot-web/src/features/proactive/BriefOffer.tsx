@@ -1,5 +1,6 @@
 /**
- * The seam for the first-run flow (unit install-ux owns where it shows): one card that offers the
+ * The morning brief's offer, shown once under the first Bot's first reply (chat/PrimaryOffer.tsx,
+ * unit onboarding-2; it sat under the first run's card of jobs before): one card that offers the
  * morning brief ("Want a short brief each morning?"), turns the brief and check-ins on with one
  * tap, and says so. Nothing runs before the tap; on a phone (a device token) it renders nothing:
  * turning automatic work on stays on the computer.
@@ -70,39 +71,6 @@ export function BriefOffer(props: BriefOfferProps) {
           {PROACTIVE_COPY.offerNo}
         </Button>
       </div>
-    </div>
-  );
-}
-
-const FIRST_RUN_KEY = "openbots:first-run-brief:v1";
-const dismissedHere = () => {
-  try {
-    return window.localStorage.getItem(FIRST_RUN_KEY) === "dismissed";
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The offer as OpenBot's first run shows it (FirstRun.tsx, under the card of jobs): gone for good
- * in this browser after Not now; after Yes it says so and stays as that one line.
- */
-export function FirstRunBriefOffer() {
-  const phone = useIsPhoneCredential();
-  const [dismissed, setDismissed] = useState(dismissedHere);
-  if (dismissed || phone) return null;
-  return (
-    <div className="w-full max-w-[min(80%,35rem)] max-md:max-w-full" data-testid="first-run-brief">
-      <BriefOffer
-        onDismiss={() => {
-          try {
-            window.localStorage.setItem(FIRST_RUN_KEY, "dismissed");
-          } catch {
-            // It shows again next time.
-          }
-          setDismissed(true);
-        }}
-      />
     </div>
   );
 }

@@ -24,6 +24,7 @@ vi.mock("./providers", () => ({
     bots: { configured: true, enabled: true, authenticated: state.defaultModel !== null, authStatus: state.defaultModel === null ? "unauthenticated" : "authenticated" },
     driverOf: () => "claudeAgent",
     unavailableNote: () => null,
+    withStartingEffort: (model: unknown) => model,
     proven: null,
     loaded: true,
   }),

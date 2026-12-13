@@ -194,6 +194,20 @@ deep links and quote jumps to emptied rows, search and the find bar across far m
 Meta+F, the keyboard, a selection across messages, hover toolbars, DOM order, kept row state,
 emptied heights, joined corners.
 
+## The "New" line (`unread-line-e2e.ts`)
+
+A private stack with two Bots and their group chat, against the production build. `node
+scripts/qa/unread-line-e2e.ts [--t3-port … --control-port … --web-port …] [--state DIR] [--out DIR]
+[--only chat,room]`: a Bot's chat looked at, left for the other Bot's chat (on a computer the home
+page shows a Bot's chat, which would stay on screen), three long turns sent from "another device",
+then opened again, at 1440 light and dark and at 390: the line right above the first new reply
+(never above your message), nothing in it focusable, the view opened at it with the pill showing,
+still there at the bottom, gone on the next open. The same in the group chat, where a short new
+stretch stays at the bottom with the line in view. A shot of each open in `--out`. Placement is
+bot-kit `chat/feedUnread.test.ts`; the row, the window's boxes and the open,
+`UnreadLine.render.test.tsx`; a group chat's last look, `rooms/roomSeen.test.ts` and
+`RoomChatPage.render.test.tsx`.
+
 ## Speed (`scripts/qa/perf.ts`)
 
 `node scripts/ws.mjs build @open-bots/bot-web`, then
@@ -244,6 +258,11 @@ server and the agent), and "scroll a 2,000-message chat to the top" is `page to 
 messages: longest task`. `--ab` takes two or more builds; with three or more, compare any two saved
 reports with `--compare`.
 
+`--bots N` sets the roster's size (60 by default; a different size seeds again).
+`node scripts/qa/perf-vs-t3.ts` times the same seeded data in bot-web and in T3 Code's own web
+client, which the pinned server serves; [performance.md](performance.md) has the table and how to
+run it.
+
 The seeded Bots live in `--state` (default `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
 takes several minutes, once), so a before and an after run read the same data. For a before side,
 build the base commit and copy its `apps/bot-web/dist` aside, then use `--ab`: a busy machine moves
@@ -286,8 +305,8 @@ shell's exported `OPEN_BOTS_SERVER_PORT` (another stack's) never reaches it.
 (`--duration-hold: 480ms` ships as `.48s`), so a bug can hide in Vite's dev server. Build first
 (`node scripts/ws.mjs build @open-bots/bot-web`); a script on a private stack has its launcher
 serve `apps/bot-web/dist` (`--web-port`), one beside a sidecar or a private T3 serves it with
-`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh and usage-backfill spawn that
-themselves). The exceptions need a route only dev builds have, so they stay on `npm run dev:web`:
+`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh, template-update and usage-backfill
+spawn that themselves). The exceptions need a route only dev builds have, so they stay on `npm run dev:web`:
 `fresh-install-app-e2e.ts` (`/dev/chat-cases`) and `worst-case-e2e.ts` (`/dev/worst-case`, which starts its
 own dev server when `--web-port` is free). **Read a duration token from JS with
 `readCssDuration` / `parseCssTime` (`~/lib/cssTime`), never `parseFloat`.**
@@ -311,6 +330,17 @@ block and a table, the panel's three tabs, the model and avatar pickers, a toast
 Settings, Settings' pages, first run, forced colours, 200% text). `calm-shots.ts --themes black,warm`
 shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `useTheme.test.ts`,
 `ThemeTiles.render.test.tsx`, `lib/reducedMotion.test.ts`; bot-web `app/prePaint.test.ts`.
+
+## Every screen, before and after a UI change
+
+`node scripts/qa/calm-shots.ts --out DIR [--t3-port N --control-port N --web-port N]` seeds a
+private stack on the fake agent (six Bots from the templates, cards of every kind, a long and a
+failed chat, a group chat, memory, apps on the fake Executor; computer `openbots-demo`, owner Alex)
+and shoots about forty screens at 1440 and 390, dark and light: chats in every state, the Bot
+panel and its pages, Tasks, every Settings page, the palette, the menus and the sheets. Build the
+web app first; run it on the old build and the new one and the file names line up. `counts.json`
+holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
+desktop) and text under WCAG AA contrast against the background behind it.
 
 ## The README's and the guides' pictures
 
@@ -377,6 +407,14 @@ form (`template-preview-customize`; `BotForm fold`: the rest under More options)
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
 a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Actions rows.
 
+## The fallback's input
+
+`node scripts/qa/fallback-probe.ts [--state-root DIR] [--t3-port 5175 --control-port 5176 --web-port 5177] [--keep]`
+on a private stack with the fake agent (no browser, no build): one chat per `/fail usage|network|auth|model` and a
+plain `/fail`. For each it prints what T3 records for the failed run (status, item kinds, the error's class, code,
+message and reset time) and checks the fallback design's decision on it (bot-kit chat `failureAction`, fallback
+`turnDidWork` and `shouldFallBack`; docs/design/fallback.md). Nothing switches. About 1 min.
+
 ## The model picker
 
 `node scripts/qa/model-picker-e2e.ts --out DIR [--state-root DIR] [--t3-port 5165 --control-port 5166 --web-port
@@ -384,7 +422,10 @@ a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Acti
 there are two providers. It checks the picker opens focused, filters across providers, closes on Escape, This Bot
 writes one Bot only, High effort is stored on the home chat and reaches the agent (the fake's `thought_level` in its
 trace), Every Bot asks, then sets the starting model and moves the Bots on the old one, and Set up opens its flow (Connect Claude in setup, Settings for Codex).
-Shots at 1440 and 390, dark and light. About 2 min.
+Then the default effort: Settings › Starting model reads "<model> · Medium", a Bot made from a template tile starts
+on Medium (its home chat in T3 and its Details pill) and its first turn sends `thought_level=medium` to the agent,
+and a Bot on another model is counted under the row and moved by its "Move it".
+Shots at 1440 and 390, dark and light. About 3 min.
 
 ## The Bot panel (shell design §4)
 

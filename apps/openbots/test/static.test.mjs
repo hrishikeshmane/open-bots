@@ -6,7 +6,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { guard, inlineScriptHashes, KILL_SWITCH_WORKER, loopbackCsp, remoteCsp, startStaticServer } from "../src/static.mjs";
+import * as zlib from "node:zlib";
+
+import { guard, inlineScriptHashes, KILL_SWITCH_WORKER, loopbackCsp, pickEncoding, remoteCsp, startStaticServer } from "../src/static.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 function request(port, rawPath, method = "GET") {
@@ -56,6 +58,93 @@ describe("static server", () => {
   it("refuses traversal and non-GET methods", async () => {
     assert.ok([403, 404].includes((await request(port, "/..%2F..%2Fetc%2Fpasswd")).status));
     assert.equal((await request(port, "/", "POST")).status, 405);
+  });
+});
+
+/** A raw GET (or HEAD) with headers; the body as bytes, undecoded. */
+function fetchRaw(port, rawPath, headers = {}, method = "GET") {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path: rawPath, method, headers }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => resolve({ status: res.statusCode, body: Buffer.concat(chunks), headers: res.headers }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+describe("static server: compressed answers", () => {
+  let server;
+  let port;
+  const root = scratchDir("openbots-static-compress-");
+  fs.mkdirSync(path.join(root, "assets"));
+  const script = `export const rows = ${JSON.stringify(Array.from({ length: 400 }, (_, index) => `row ${index}`))};\n`;
+  const page = `<!doctype html><title>app</title>${"<p>shell</p>".repeat(200)}`;
+  fs.writeFileSync(path.join(root, "index.html"), page);
+  fs.writeFileSync(path.join(root, "assets", "big.js"), script);
+  fs.writeFileSync(path.join(root, "assets", "tiny.js"), "export {}");
+  fs.writeFileSync(path.join(root, "assets", "logo.png"), Buffer.alloc(4096, 7));
+
+  before(async () => {
+    server = await startStaticServer({ root, host: "127.0.0.1", port: 0, config: { defaultServerUrl: "x".repeat(2048) } });
+    port = server.address().port;
+  });
+  after(() => server.close());
+
+  it("sends the bundle's scripts and page brotli- or gzip-compressed when asked, and the bytes are the file's", async () => {
+    const br = await fetchRaw(port, "/assets/big.js", { "accept-encoding": "gzip, deflate, br" });
+    assert.equal(br.headers["content-encoding"], "br");
+    assert.equal(br.headers.vary, "Accept-Encoding");
+    assert.equal(br.headers["cache-control"], "public, max-age=31536000, immutable");
+    assert.equal(Number(br.headers["content-length"]), br.body.length);
+    assert.ok(br.body.length < script.length / 3, `${br.body.length} of ${script.length}`);
+    assert.equal(zlib.brotliDecompressSync(br.body).toString(), script);
+    const gzip = await fetchRaw(port, "/assets/big.js", { "accept-encoding": "gzip" });
+    assert.equal(gzip.headers["content-encoding"], "gzip");
+    assert.equal(zlib.gunzipSync(gzip.body).toString(), script);
+    // The SPA fallback is the page, compressed too; its headers are the page's.
+    const route = await fetchRaw(port, "/bots/chief", { "accept-encoding": "br" });
+    assert.equal(route.headers["content-encoding"], "br");
+    assert.equal(route.headers["cache-control"], "no-cache");
+    assert.match(route.headers["content-security-policy"], /frame-ancestors 'none'/);
+    assert.equal(zlib.brotliDecompressSync(route.body).toString(), page);
+    // Asked twice: the same bytes (kept, not made again).
+    assert.deepEqual((await fetchRaw(port, "/assets/big.js", { "accept-encoding": "br" })).body, br.body);
+  });
+
+  it("sends raw bytes when not asked, when refused (q=0), for tiny files, images and /openbots.json", async () => {
+    const plain = await fetchRaw(port, "/assets/big.js");
+    assert.equal(plain.headers["content-encoding"], undefined);
+    assert.equal(plain.headers.vary, "Accept-Encoding");
+    assert.equal(plain.body.toString(), script);
+    assert.equal((await fetchRaw(port, "/assets/big.js", { "accept-encoding": "br;q=0, gzip;q=0" })).headers["content-encoding"], undefined);
+    assert.equal((await fetchRaw(port, "/assets/tiny.js", { "accept-encoding": "br" })).headers["content-encoding"], undefined);
+    const image = await fetchRaw(port, "/assets/logo.png", { "accept-encoding": "br" });
+    assert.equal(image.headers["content-encoding"], undefined);
+    assert.equal(image.body.length, 4096);
+    const config = await fetchRaw(port, "/openbots.json", { "accept-encoding": "br" });
+    assert.equal(config.headers["content-encoding"], undefined);
+    assert.equal(JSON.parse(config.body.toString()).defaultServerUrl.length, 2048);
+  });
+
+  it("a HEAD gets the compressed answer's headers and no body; a missing asset is still 404", async () => {
+    const head = await fetchRaw(port, "/assets/big.js", { "accept-encoding": "br" }, "HEAD");
+    assert.equal(head.status, 200);
+    assert.equal(head.headers["content-encoding"], "br");
+    assert.equal(head.body.length, 0);
+    assert.equal((await fetchRaw(port, "/assets/missing.js", { "accept-encoding": "br" })).status, 404);
+  });
+
+  it("picks brotli, then gzip, from Accept-Encoding with its q values", () => {
+    assert.equal(pickEncoding("gzip, deflate, br, zstd"), "br");
+    assert.equal(pickEncoding("gzip"), "gzip");
+    assert.equal(pickEncoding("br;q=0, gzip;q=0.5"), "gzip");
+    assert.equal(pickEncoding("*"), "br");
+    assert.equal(pickEncoding("*;q=0"), null);
+    assert.equal(pickEncoding("identity"), null);
+    assert.equal(pickEncoding(""), null);
+    assert.equal(pickEncoding(undefined), null);
   });
 });
 
