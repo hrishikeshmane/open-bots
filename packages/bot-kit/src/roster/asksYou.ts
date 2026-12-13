@@ -134,9 +134,6 @@ export function splitSentences(line: string): Array<string> {
     .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence));
 }
 
-/** The text's last sentence. */
-export const lastSentence = (text: string): string => splitSentences(text.trim()).at(-1) ?? "";
-
 const isSignOff = (sentence: string): boolean => {
   const bare = sentence.replace(LEAD_IN, "");
   return SIGN_OFFS.some((pattern) => pattern.test(bare));

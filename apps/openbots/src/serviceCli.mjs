@@ -10,6 +10,7 @@ import { appPaths, readInstall, writeInstall } from "./install.mjs";
 import { nodeCommand } from "./env.mjs";
 import { PACKAGED } from "./kit.mjs";
 import { APP_DIR } from "./paths.mjs";
+import { wslAlwaysOnWords, wslInfo } from "./wsl.mjs";
 import {
   KINDS,
   SERVICE_NAME,
@@ -110,7 +111,9 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
 
   const chosenKind = () => {
     if (values.cron) return "cron";
-    const kind = detectKind({ platform, run });
+    const wsl = run === defaultRun ? wslInfo({ platform }) : null;
+    const kind = detectKind({ platform, run, wsl });
+    if (kind === null && wsl && !wsl.systemd) die(wslAlwaysOnWords(wsl).none, "NO_SERVICE_MANAGER");
     if (kind === null) die("this computer has neither a service manager OpenBots knows (systemd's user manager, launchd) nor cron: OpenBots runs until a reboot (`openbots start`)", "NO_SERVICE_MANAGER");
     return kind;
   };

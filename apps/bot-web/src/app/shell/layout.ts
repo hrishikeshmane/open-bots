@@ -85,8 +85,6 @@ export const RAIL_WIDTH = 64;
 export const RAIL_SNAP_WIDTH = 160;
 /** The chat's least width beside the open sidebar, the panel open or not: under it, the rail. */
 export const MAIN_ROOM_WIDTH = 424;
-/** From here the sidebar is open by default (at the default width, 716px); below it, the rail. */
-export const SIDEBAR_ROOM_MIN_WIDTH = PANE_WIDTHS.roster.fallback + MAIN_ROOM_WIDTH;
 /** The chat's least width beside the rail and the panel: 980px less the rail and the default panel. */
 export const MAIN_MIN_WIDTH = DESKTOP_MIN_WIDTH - RAIL_WIDTH - PANE_WIDTHS.details.fallback;
 

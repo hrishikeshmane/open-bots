@@ -1,6 +1,7 @@
 # Guides
 
 - [Install in detail](install.md): what you need, setup, OpenBot's first run, running on a Mac, connecting from your laptop, updates and removal.
+- [On Windows, through WSL 2](windows.md): five steps, and what is different from Linux.
 - [Commands](commands.md): every everyday command.
 - [Bring in from Claude Code and Codex](import.md): your agents become Bots, your instructions and memories come along.
 - [Chats, approvals, files and search](chat.md): also permission levels, helpers and Pages, and sharing a Bot.

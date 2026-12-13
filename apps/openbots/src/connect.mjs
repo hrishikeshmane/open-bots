@@ -404,7 +404,7 @@ export async function connectMain(argv, deps = {}) {
           say(`open this link in a browser on this computer (one use, ${pairing.controlUrl === null ? `valid ${pairing.expiresIn}` : "within a minute"}):`);
           out.write(`${link}\n`);
           if (qr) out.write(`${await qr(link)}\n`);
-        } else if (await openInBrowser(link, launcher.command, { spawnImpl, env })) {
+        } else if (await openInBrowser(link, launcher, { spawnImpl, env })) {
           say(`opened a one-time pairing link in your browser (valid ${pairing.expiresIn})`);
         } else {
           say(`could not start ${launcher.command}: \`${cli} ${target} --print\` prints the link instead`);

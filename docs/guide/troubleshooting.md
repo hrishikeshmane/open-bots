@@ -44,6 +44,7 @@ report.
 | `CLAUDE_INSTALL_FAILED` | Nothing was installed: check the network and try Connect Claude again, or install Claude Code yourself (OpenBots picks it up). |
 | `BROWSER_INSTALL_FAILED` | Nothing was installed: check the network, then press Install the browser again (or run `openbots tools install`). |
 | `TOOLS_MISSING` | Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). |
+| `NEEDS_WSL_TWO` | Make this WSL distribution WSL 2 (in PowerShell: `wsl --set-version <name> 2`), then run the command again (docs/guide/windows.md). |
 | `EXECUTOR_NOT_SET_UP` | Run `openbots executor setup`. |
 | `EXECUTOR_FAILED` | Read the message, then `openbots executor status`. |
 | `SIGN_FAILED` | Check the key and ssh-keygen (OpenSSH 8.0 or newer), then run `openbots sign` again. |

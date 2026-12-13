@@ -397,7 +397,9 @@ function Grid(props: {
     </Tooltip>
   );
   return (
-    <div className="grid scroll-mt-6" data-testid="connect-apps-page" ref={top}>
+    // Two columns only where the page itself has room for two cards (40rem), not the window: beside the
+    // tablet's sidebar (a phone on its side, a small iPad) two columns cut every name to its first letter.
+    <div className="@container grid scroll-mt-6" data-testid="connect-apps-page" ref={top}>
       <HeldApps status={props.status} />
       {/* One search for apps and skills; a pasted address becomes Add your own API (T3's InputGroup, a pill). */}
       <div className="grid gap-3">
@@ -496,7 +498,7 @@ function Grid(props: {
         {single !== null && single.cards.length > shown ? <div aria-hidden="true" className="h-8" ref={sentinel} /> : null}
         {skillsFound.length > 0 ? <SkillsList skills={skillsFound} testId="apps-skills" title="Your skills" /> : null}
         {/* Only skills matched: the search still ends with Add your own API. */}
-        {searching && url === null && !phone && single !== null && single.cards.length === 0 && skillsFound.length > 0 ? <div className="-mx-2.5 grid sm:grid-cols-2">{addOwn}</div> : null}
+        {searching && url === null && !phone && single !== null && single.cards.length === 0 && skillsFound.length > 0 ? <div className="-mx-2.5 grid @[40rem]:grid-cols-2">{addOwn}</div> : null}
         {/* Without the sandbox the footnote's caveat stays in sight. */}
         {policy?.sandboxed === false ? (
           <p className="text-[13px] text-muted-foreground" data-testid="apps-sandbox-line">
@@ -523,7 +525,7 @@ function CatalogList(props: { readonly section: CatalogSection; readonly onViewA
           ) : null}
         </div>
       )}
-      <div className="-mx-2.5 grid grid-cols-[minmax(0,1fr)] gap-x-3 sm:grid-cols-2">{props.children}</div>
+      <div className="-mx-2.5 grid grid-cols-[minmax(0,1fr)] gap-x-3 @[40rem]:grid-cols-2">{props.children}</div>
     </section>
   );
 }
@@ -532,7 +534,7 @@ function SkillsList(props: { readonly skills: ReadonlyArray<SkillView>; readonly
   return (
     <section className="grid" data-testid={props.testId}>
       <h3 className={props.label ? "text-[13px] font-normal leading-5 text-muted-foreground" : "text-[14.5px] font-medium leading-5 text-strong"}>{props.title}</h3>
-      <div className="-mx-2.5 mt-3 grid grid-cols-[minmax(0,1fr)] gap-x-3 sm:grid-cols-2">
+      <div className="-mx-2.5 mt-3 grid grid-cols-[minmax(0,1fr)] gap-x-3 @[40rem]:grid-cols-2">
         {props.skills.map((skill) => (
           <div className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-2.5 px-2.5 py-[13px]" data-skill={skill.name} data-testid="skill-row" key={skill.name}>
             <span aria-hidden="true" className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
@@ -583,14 +585,14 @@ function Manage(props: { readonly cards: ReadonlyArray<AppCard>; readonly skills
   const [all, setAll] = useState(false);
   const list = all ? installed : installed.slice(0, INSTALLED_CAP);
   return (
-    <div className="grid gap-8" data-testid="your-apps">
+    <div className="@container grid gap-8" data-testid="your-apps">
       <h2 className="text-[17px] font-medium tracking-[-0.01em] text-strong">Manage apps and skills</h2>
       <section className="grid">
         <h3 className="text-[13px] font-normal leading-5 text-muted-foreground">Installed</h3>
         {installed.length === 0 ? (
           <EmptyState className="px-0 text-[13px]" line="No apps connected yet." variant="inline" />
         ) : (
-          <div className="-mx-2.5 mt-2 grid grid-cols-[minmax(0,1fr)] gap-x-3 sm:grid-cols-2">
+          <div className="-mx-2.5 mt-2 grid grid-cols-[minmax(0,1fr)] gap-x-3 @[40rem]:grid-cols-2">
             {list.map((card) => (
               <AppCardView card={card} key={card.key} line={installedLine(card)} status={props.status} />
             ))}
