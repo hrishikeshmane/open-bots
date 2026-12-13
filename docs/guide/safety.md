@@ -31,7 +31,7 @@ and how to check each claim yourself.
   that imports the server's client packages.
 - **The launcher** (`apps/openbots`) does what the server can't from a browser: it writes files
   outside project folders (Bot settings, grants, Bot state), runs Executor, sends push and counts
-  automatic runs. Its API answers only loopback requests that carry its token.
+  automatic runs. Its API answers only loopback requests that carry a key it gave out (below).
 - Everything binds to 127.0.0.1. Remote access, when you turn it on, goes through Tailscale Serve
   on your own tailnet ([Your phone](remote-access.md)).
 
@@ -192,6 +192,32 @@ On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 di
 | The browser Bots' computers run (installed on your tap) | `~/.openbots/t3/tools/chrome-headless-shell/` |
 
 A Bot you share exports as an `.openbots.json` file without memory or secrets.
+
+### Who holds a key to the launcher
+
+The launcher's API needs a key on every call. Who holds one:
+
+- **Your computer's own key** sits in `~/.openbots/control/token`, readable only by you. The
+  `openbots` command and your scripts use it. No browser ever gets it.
+- **Each browser you connect gets a key of its own** when it opens a pairing link (or is approved
+  with a code). It works only from that browser's address, only on this computer, and the launcher
+  keeps only a fingerprint of it.
+- **Each phone gets its own key** too, with fewer rights (it can use and answer Bots, not change
+  what they may do).
+
+So **Sign out others** (Settings › Computer › Manage devices) ends every other browser's and
+phone's key at once, as well as its sign-in to the chat server: from then on they can't reach
+OpenBots at all, not even its settings, until you connect them again with a new link or code. A
+single device's **Sign out** does the same for that one. Restarting OpenBots doesn't bring a key
+back.
+
+Before this, every browser on the computer shared one key. The first start of a version with
+per-browser keys replaces it: each browser that held the old one swaps it for its own the next time
+it opens, for two weeks. **Sign out others** ends that swap at once, so a browser you didn't open
+since then has to connect again.
+
+Wrong keys are slowed down: after 10 wrong tries in a minute at one key, the launcher refuses that
+key for the rest of the minute, even the right one.
 
 ### What a paired browser keeps
 

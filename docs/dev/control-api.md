@@ -9,17 +9,57 @@ project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot
 ### Auth
 
 `Authorization: Bearer <token>` on every request (bar CORS preflights, the challenge,
-a phone's claim, a ticket's redeem, and a browser's request to connect and its collect, below). The token is
-minted by the first `openbots start` into `<state>/control/token` (0600) and reused across
-restarts. `openbots pair`/`open`/`connect` put the API's URL in the link's query (`control=`) and
+a phone's claim, a ticket's redeem, a browser's request to connect and its collect, and the
+upgrade below). Three kinds of bearer:
+
+- **The master token**, minted by the first `openbots start` into `<state>/control/token` (0600)
+  and reused across restarts: the computer's own, for the CLI and scripts that read the file. No
+  route hands it to a browser.
+- **A browser's own token** (`control/browsers.mjs`): `obb_<brw_id>.<secret>`, local only, bound
+  to the Origin it was redeemed from (none for a client without one), the master token's scopes.
+  `<state>/control/browsers.json` (0600) keeps its SHA-256, a label from its User-Agent ("Chrome on
+  Linux"), `createdAt` and `lastSeenAt` (written at most every 5 minutes); one unseen for 60 days
+  is dropped, and past 256 the least recently seen goes.
+- **A phone's device token** (`control/devices.mjs`, below).
+
+`openbots pair`/`open`/`connect` put the API's URL in the link's query (`control=`) and
 a one-time ticket in its fragment (`controlTicket=`, `control/tickets.mjs`: minted over the bearer
-at `POST /v1/pairing/tickets`, memory only, 60 s, one use), never the token: the link sits in
-`xdg-open`'s argv. bot-web's `/pair` strips both from the address bar, swaps the ticket for the
-token (`POST /v1/pairing/redeem {ticket}`, no bearer, local only, an allowed Origin or none:
-410 `ticket_used`/`ticket_expired`, 401 `bad_ticket`, which the page turns into "run `openbots
-open` again") and, once the pairing succeeds, saves the token for that server (`~/connection/control`, keyed by environment id):
-a token is used only while its server is active, and Forget drops it. Rotate: delete the file,
-restart, pair again.
+at `POST /v1/pairing/tickets`, memory only, 60 s, one use), never a token: the link sits in
+`xdg-open`'s argv. The ticket names the browser it will sign in (`browserId` in the mint's
+answer), and the server pairing minted beside it is labelled `bot-web:<browserId>`, so the server
+session and the launcher token of one browser share a name (Settings joins them; the adapter's
+`AccessClientView.launcherBrowserId`). bot-web's `/pair` strips both from the address bar, swaps
+the ticket for that browser's token (`POST /v1/pairing/redeem {ticket}`, no bearer, local only,
+an allowed Origin or none: `{ controlToken, browser }`; 410 `ticket_used`/`ticket_expired`, 401
+`bad_ticket`, which the page turns into "run `openbots open` again") and, once the pairing
+succeeds, saves the token for that server (`~/connection/control`, keyed by environment id): a
+token is used only while its server is active, and Forget drops it. Rotate the master token:
+delete the file, restart.
+
+`GET /v1/browsers` lists this computer's browsers (`current`: the caller; `legacyUntil`, below);
+`DELETE /v1/browsers` is Sign out others (every browser token but the caller's, and the old
+shared token for good: `{ revoked, legacyEnded }`); `DELETE /v1/browsers/self` and
+`DELETE /v1/browsers/:id` end one. All `admin`, local only. A revoked browser gets 401 on every
+route at once, its streams end (`reauth`), and a restart keeps it out (the file is the record).
+
+**The upgrade from one shared token.** Before per-browser tokens every browser held the master
+token. The first `start` with `browsers.json` absent (`token.mjs` `ensureControlToken`,
+`browsers.mjs` `migrateSharedToken`) writes `browsers.json` with `legacy: { hash, until }` (the
+old token's SHA-256, 14 days) and then a new master token. The old token opens no route (401
+`token_replaced`) except `POST /v1/browsers/upgrade` (no other bearer, a local browser request
+with an allowed Origin, JSON), which answers that browser's own `{ controlToken, browser }`. The
+same route swaps the current master token if a browser holds it (a QA link with
+`#controlToken=`). bot-web swaps a saved token that is not `obb_`/`obd_` once on load (`connection/control.ts`
+`upgradeLauncherToken`, one tab at a time under a Web Lock). The window ends at `until` or at the
+first Sign out others; then 401 `upgrade_refused`.
+
+**Wrong bearers are rate-limited** (`control/bearerLimit.mjs`): each wrong bearer counts against
+the browser or phone it names when that one exists, else one shared bucket (the master, the T3
+guard's, anything else). 10 wrong tries in 60 s make that bucket refuse every bearer unchecked
+(429 `rate_limited`, `Retry-After`) until the window moves on. A request without a bearer never
+counts (a web page can send one, but can't set `Authorization` past CORS). A local process can
+lock the shared bucket for a minute this way; that is the price of making guesses at the master
+token stop being checked at all.
 
 The T3 guard's hook (`control/t3GuardHook.mjs`, run by every claude-bots session on each
 `mcp__t3-code__*` call) presents a token of its own, `<state>/control/t3-guard-token` (0600).
