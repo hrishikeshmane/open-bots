@@ -236,15 +236,19 @@ describe("`openbots setup`'s apps step (no question)", () => {
     const m = machine();
     const step = await appsStep(m.paths, { hostProblem: null, compat: null, kick: async () => ({ state: "starting" }), read: async () => ({ state: "failed", reason: "install", error: "the download failed" }) });
     const settled = await step.settle();
-    assert.deepEqual(rows(settled), ["warn didn't turn on (the download failed)"]);
-    assert.deepEqual(settled.nexts, ["apps will start the next time OpenBots starts, or now with `openbots executor start`"]);
+    // The row says what happens next itself (a person at a terminal reads rows only); the reason is the full report's.
+    assert.deepEqual(rows(settled), ["warn didn't turn on: apps will start the next time OpenBots starts, or now with `openbots executor start`"]);
+    assert.equal(settled.rows[0].detail, "the download failed");
+    assert.deepEqual(settled.nexts, []);
   });
 
   it("a launcher API that didn't answer is a next line, not a failed setup", async () => {
     const m = machine();
     const step = await appsStep(m.paths, { hostProblem: null, compat: null, kick: async () => { throw new Error("connect ECONNREFUSED"); }, read: async () => null });
-    assert.deepEqual(rows(step), ["warn not on yet (connect ECONNREFUSED)"]);
-    assert.deepEqual(step.nexts, ["apps will start the next time OpenBots starts (`openbots restart`)"]);
+    // No plumbing words ("fetch failed", "ECONNREFUSED") in what a person reads: the reason is the full report's detail.
+    assert.deepEqual(rows(step), ["warn not on yet: they start the next time OpenBots starts (`openbots restart`)"]);
+    assert.equal(step.rows[0].detail, "connect ECONNREFUSED");
+    assert.deepEqual(step.nexts, []);
     assert.deepEqual((await step.settle()).rows, []);
   });
 

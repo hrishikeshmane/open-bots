@@ -128,6 +128,8 @@ export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "st
 
 export type BotFeedRow =
   | { readonly kind: "caption"; readonly key: string; readonly text: string }
+  /** Where the messages since you last looked begin (feedUnread.ts): the chat puts it in; the deriver never makes one. */
+  | { readonly kind: "unread"; readonly key: string; readonly text: string }
   | {
       /**
        * Start fresh (T3's `freshContext`): the line where the Bot's new conversation begins. Above it

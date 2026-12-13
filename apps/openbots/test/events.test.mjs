@@ -153,7 +153,7 @@ describe("the events worker", () => {
   });
 
   const save = (filter = { app: "github", repo: "octo/app", kind: "issue", label: null }) =>
-    service.save("scout", { title: "Triage", prompt: "Look at it.", enabled: true, model: { instanceId: "fake", model: "default" }, appId: "app_gh", filter });
+    service.save("scout", { title: "Triage", prompt: "Look at it.", enabled: true, model: { instanceId: "fake", model: "default", options: [{ id: "thought_level", value: "medium" }] }, appId: "app_gh", filter });
 
   it("lists only the connected GitHub, Linear and Sentry apps", async () => {
     assert.deepEqual(await service.sources(), { configured: true, sources: [{ app: "github", appId: "app_gh", name: "GitHub" }] });
@@ -165,6 +165,8 @@ describe("the events worker", () => {
     assert.equal(kind, "upsert");
     assert.equal(input.enabled, false);
     assert.equal(input.threadId, "thread-home");
+    // On the Bot's model with its effort, as bot-web sent it.
+    assert.deepEqual(input.model, { instanceId: "fake", model: "default", options: [{ id: "thought_level", value: "medium" }] });
     assert.equal(input.prompt, "Look at it.\n\nWhat happened:\n{{body.event}}");
     assert.equal(input.signature.header, SIGNATURE_HEADER);
     assert.match(input.signature.secret, /^[0-9a-f]{64}$/);
