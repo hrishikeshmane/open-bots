@@ -122,7 +122,7 @@ export function useOneTapCreate() {
   // Loaded, with a provider for Bots but none that can run one now: the Bots aren't signed in (v0.5 QA bug 9).
   const signedOut = providers.loaded && providers.choices.length > 0 && providers.defaultModel === null;
   const nameFor = (template: BotTemplate) => templateBotName(template, directory.records);
-  return { create, nameFor, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: model?.instanceId ?? null, model, choices, pick: setPicked };
+  return { create, nameFor, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: model?.instanceId ?? null, model, choices, pick: (next: ModelRef) => setPicked(providers.withStartingEffort(next)) };
 }
 
 /** "Runs on [Sonnet 5.5 ⌄]": the model a tap creates on, a menu of the ready ones to change it. */

@@ -227,6 +227,14 @@ form (`template-preview-customize`; `BotForm fold`: the rest under More options)
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
 a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Actions rows.
 
+## The fallback's input
+
+`node scripts/qa/fallback-probe.ts [--state-root DIR] [--t3-port 5175 --control-port 5176 --web-port 5177] [--keep]`
+on a private stack with the fake agent (no browser, no build): one chat per `/fail usage|network|auth|model` and a
+plain `/fail`. For each it prints what T3 records for the failed run (status, item kinds, the error's class, code,
+message and reset time) and checks the fallback design's decision on it (bot-kit chat `failureAction`, fallback
+`turnDidWork` and `shouldFallBack`; docs/design/fallback.md). Nothing switches. About 1 min.
+
 ## The model picker
 
 `node scripts/qa/model-picker-e2e.ts --out DIR [--state-root DIR] [--t3-port 5165 --control-port 5166 --web-port
@@ -234,7 +242,10 @@ a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Acti
 there are two providers. It checks the picker opens focused, filters across providers, closes on Escape, This Bot
 writes one Bot only, High effort is stored on the home chat and reaches the agent (the fake's `thought_level` in its
 trace), Every Bot asks, then sets the starting model and moves the Bots on the old one, and Set up opens its flow (Connect Claude in setup, Settings for Codex).
-Shots at 1440 and 390, dark and light. About 2 min.
+Then the default effort: Settings › Starting model reads "<model> · Medium", a Bot made from a template tile starts
+on Medium (its home chat in T3 and its Details pill) and its first turn sends `thought_level=medium` to the agent,
+and a Bot on another model is counted under the row and moved by its "Move it".
+Shots at 1440 and 390, dark and light. About 3 min.
 
 ## The Bot panel (shell design §4)
 
@@ -698,15 +709,15 @@ open on a chat, within 5 s and with no reload. Units: launcher `browserRequests.
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 
 Build bot-web, then
-`node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots DIR]`
+`node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--serve-port 18651 --user-serve-port 18652] [--shots DIR]`
 (about 2 minutes, 73 checks: `openbots url` and its coexistence and Funnel refusals, the router's
 adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
 removing the mapping they made, Settings' switch turning it back on through `POST /v1/remote/on`,
 `start` bringing it back). OFFLINE: a private stack, a fake
 `tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`
 points at a wrapper) and a fake Serve in its own process (`scripts/qa/fake-serve.mjs`: a throwaway
-CA's certificate for box.tail1234.ts.net on loopback port 18651, a stand-in for the user's own
-server's Tailscale HTTPS on 18652 that it never connects to (3773/3774 are never proxied), the
+CA's certificate for box.tail1234.ts.net on loopback `--serve-port` (18651), a stand-in for the user's own
+server's Tailscale HTTPS on `--user-serve-port` (18652) that it never connects to (3773/3774 are never proxied), the
 owner's `Tailscale-User-Login`, X-Forwarded-*; `x-e2e-as` / `x-e2e-funnel` stand for another
 person's device and a Funnel request); Chrome with `--host-resolver-rules` and
 `--ignore-certificate-errors-spki-list`. The self-test's tailnet name resolves and trusts that CA

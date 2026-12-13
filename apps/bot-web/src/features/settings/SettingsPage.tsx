@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels } from "@open-bots/bot-kit/prefs";
+import { botsOffStartingModel, modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels, startingModelChoice, startingModelLabel } from "@open-bots/bot-kit/prefs";
 import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { ACCENTS, CHAT_WIDTHS, MOTIONS, type Accent, type ChatWidth, type Motion } from "@open-bots/bot-kit/prefs";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -22,6 +22,10 @@ import { usePrefs, writePrefs, type Prefs } from "../../lib/prefs";
 import { formatPercent } from "../account/format";
 import { usePlan, useProvenModels } from "../account/usePlan";
 import { BotModelPicker } from "../bots/BotModelPicker";
+import { applyEveryBot, useBotProviderChoices } from "../bots/providers";
+import { toastManager } from "@open-bots/bot-ui/components/toast";
+import { launcherControlClient } from "../../connection/control";
+import { botName, modelOf, switchBotModel, useBotDirectory } from "../../lib/bots";
 import { usePush } from "../../lib/push";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { useActiveServer } from "../connection/health";
@@ -61,6 +65,50 @@ import { SettingsFrame } from "./SettingsNav";
 const STARTING_PILL =
   "inline-flex h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-pill px-3 text-[13px] text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11";
 
+/**
+ * The Bots on another model or effort than the one new Bots start on (bot-kit prefs
+ * `botsOffStartingModel`), and one tap that moves them, each through the same path as a Bot's own
+ * model pick (`switchBotModel`). Nothing moves by itself: a Bot's model is the owner's to change.
+ */
+function useBotsOffStartingModel(starting: ModelRef | null) {
+  const directory = useBotDirectory();
+  const providers = useBotProviderChoices(directory.environmentId);
+  const [moving, setMoving] = useState(false);
+  const slugs = botsOffStartingModel(
+    directory.records.map((record) => ({ slug: record.slug, model: modelOf(record) })),
+    starting,
+  );
+  const move = async () => {
+    const control = launcherControlClient();
+    if (moving || starting === null || slugs.length === 0) return;
+    setMoving(true);
+    try {
+      const failed = await applyEveryBot(
+        { bot: starting, startingModel: null, followers: slugs },
+        {
+          writeStartingModel: () => undefined,
+          moveBot: async (slug, next) => {
+            const record = directory.records.find((candidate) => candidate.slug === slug);
+            if (!record || directory.environmentId === null || control === null) return { ok: false, error: "Connect this browser again to move it." };
+            const moved = await switchBotModel({ environmentId: directory.environmentId, control, record, model: next, driver: providers.driverOf(next.instanceId) });
+            return moved.ok ? { ok: true } : moved;
+          },
+        },
+      );
+      if (failed.length > 0) {
+        const names = failed.map((entry) => {
+          const record = directory.records.find((candidate) => candidate.slug === entry.slug);
+          return record ? botName(record) : entry.slug;
+        });
+        toastManager.add({ type: "error", title: `${failed.length === 1 ? "One Bot" : `${failed.length} Bots`} kept the old model`, description: `${names.join(", ")}: ${failed[0]!.error}` });
+      }
+    } finally {
+      setMoving(false);
+    }
+  };
+  return { count: slugs.length, moving, move };
+}
+
 /** Default provider/model for new Bots (bot-kit prefs; F2's create flow reads it). */
 function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView> | null; readonly prefs: Prefs; readonly botsVerified: boolean; readonly proven: ReadonlySet<string> | null }) {
   const anyProvider = import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
@@ -74,13 +122,11 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
   const notYet = pick.passedOver
     ? `Not usable yet: ${offered.find((provider) => provider.instanceId === pick.passedOver?.model.instanceId)?.displayName ?? pick.passedOver.model.instanceId} ${pick.passedOver.why}, so ${pick.model ? `new Bots start on ${modelLabel(pick.model, offered)} until then.` : "no provider here can run a new Bot."}`
     : null;
-  const label = (ref: ModelRef | null) => {
-    if (ref === null) return "None available";
-    const provider = props.providers?.find((candidate) => candidate.instanceId === ref.instanceId);
-    const model = provider?.models.find((candidate) => candidate.slug === ref.model);
-    return `${model?.name ?? ref.model} · ${provider?.displayName ?? ref.instanceId}`;
-  };
+  // "Claude Sonnet 5.5 · Medium": the model and the effort a new Bot starts on.
+  const label = (ref: ModelRef | null) => (ref === null ? "None available" : startingModelLabel(ref, props.providers ?? []));
   const environmentId = useActiveServer().environment?.environmentId ?? null;
+  const off = useBotsOffStartingModel(pick.model);
+  const note = notYet ?? (missingRecommended !== null && props.prefs.defaultModel === null ? missingRecommended : resolved.stale ? "The saved model isn't offered here now, so new Bots use Claude's default." : null);
   return (
     <Row
       control={
@@ -90,17 +136,16 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
             Use the default
           </Button>
         ) : null}
-        {/* The model picker every Bot uses (S4's BotModelPicker, bot-ui ModelPicker): no scopes, no effort. */}
+        {/* The model picker every Bot uses (S4's BotModelPicker, bot-ui ModelPicker), with its effort menu: no scopes. */}
         <BotModelPicker
           botName={null}
-          effort={false}
           environmentId={environmentId}
-          onChange={(next) => writePrefs({ defaultModel: { instanceId: next.instanceId, model: next.model } })}
+          onChange={(next) => writePrefs({ defaultModel: startingModelChoice(resolved.model, next, allowed.find((provider) => provider.instanceId === next.instanceId)?.models ?? []) })}
           scopes={false}
           trigger={
             <button aria-label="Starting model for new Bots" className={STARTING_PILL} data-testid="default-model" type="button">
               <span className="min-w-0 truncate" title={label(resolved.model)}>
-                {props.prefs.defaultModel && !resolved.stale ? label(resolved.model) : `${resolved.source === "recommended" ? "Recommended" : "Claude's default"}${resolved.model ? ` (${label(resolved.model)})` : ""}`}
+                {label(resolved.model)}
               </span>
               <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
@@ -110,13 +155,26 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
         </>
       }
       description={
-        // Grok's rows carry a line only when it says something: here, why the pick isn't the one you'd expect.
-        notYet !== null ? (
-          <span data-testid="default-model-note">{notYet}</span>
-        ) : missingRecommended !== null && props.prefs.defaultModel === null ? (
-          <span data-testid="default-model-note">{missingRecommended}</span>
-        ) : resolved.stale ? (
-          "The saved model isn't offered here now, so new Bots use Claude's default."
+        // Grok's rows carry a line only when it says something: why the pick isn't the one you'd
+        // expect, or how many Bots run on something else (with one tap to move them).
+        note !== null || off.count > 0 ? (
+          <span className="flex flex-col items-start gap-1">
+            {note !== null ? <span data-testid="default-model-note">{note}</span> : null}
+            {off.count > 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-x-2" data-testid="default-model-others">
+                <span>{off.count === 1 ? "1 Bot uses another model or effort." : `${off.count} Bots use another model or effort.`}</span>
+                <button
+                  className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64"
+                  data-testid="default-model-move"
+                  disabled={off.moving}
+                  onClick={() => void off.move()}
+                  type="button"
+                >
+                  {off.moving ? "Moving…" : off.count === 1 ? "Move it" : "Move them"}
+                </button>
+              </span>
+            ) : null}
+          </span>
         ) : null
       }
       id="default-model"
