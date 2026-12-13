@@ -8,6 +8,8 @@
 //      `freshContext` and runs in an agent conversation the chat's earlier run never had.
 //
 //   node scripts/qa/server-primitives-e2e.ts [--bot openbot] [--t3-port 4773] [--keep]
+// The stack is the one the environment names (OPEN_BOTS_DEV_DIR, and OPEN_BOTS_SERVER_PORT for --t3-port),
+// already up, with the Bot --bot names (exit 2 and what to do when it has none).
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -21,9 +23,10 @@ import { applyClock, readClock, writeClock } from "../../apps/openbots/src/limit
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import * as delivery from "../../packages/t3-adapter/src/delivery.ts";
 import { withT3Script, type ScriptClient } from "../../packages/t3-adapter/src/script.ts";
+import { serverPortFromEnv } from "../lib/serverPort.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { values } = parseArgs({ options: { bot: { type: "string", default: "openbot" }, "t3-port": { type: "string", default: "4773" }, keep: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { bot: { type: "string", default: "openbot" }, "t3-port": { type: "string", default: serverPortFromEnv(process.env, "4773") }, keep: { type: "boolean", default: false } } });
 const port = Number(values["t3-port"]);
 if ([3773, 3774].includes(port)) throw new Error("3773/3774 are the user's own T3");
 const url = `http://127.0.0.1:${port}`;
@@ -48,7 +51,13 @@ const until = async <A>(what: string, read: () => Promise<A | null>, ms: number)
   }
 };
 
-const state = JSON.parse(fs.readFileSync(path.join(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"), "bots-state", values.bot!, "state.json"), "utf8")) as { projectId: string };
+const stateFile = path.join(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"), "bots-state", values.bot!, "state.json");
+if (!fs.existsSync(stateFile)) {
+  // Exit 2: what it needs is missing (e2e-all's skip), said before anything is made.
+  process.stderr.write(`server-primitives-e2e: this stack has no Bot "${values.bot}" (${stateFile}). Open its web app once (that makes OpenBot), or pass --bot <slug> of a Bot it has (\`node scripts/qa/bots-scale.ts --count 1\` makes one).\n`);
+  process.exit(2);
+}
+const state = JSON.parse(fs.readFileSync(stateFile, "utf8")) as { projectId: string };
 const threadId = await call((client) => client.launchThread({ projectId: state.projectId, title: "QA server primitives (delete me)", model, text: "first message" }));
 const made: Array<string> = [];
 try {

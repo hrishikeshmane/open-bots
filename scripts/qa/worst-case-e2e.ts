@@ -15,10 +15,24 @@
 // The Bots are listed in --manifest (reused by the next run); --cleanup deletes them at the end.
 // Each browser revokes its own pairing session when it closes (`openbots sessions --revoke`).
 //
-//   node scripts/qa/worst-case-e2e.ts --web-port 5271 --out DIR [--only dev,real] [--envs 1440-light,390-light]
-//     [--manifest FILE] [--cleanup]          (--only none --cleanup --manifest FILE: delete the Bots only)
+//   node scripts/qa/worst-case-e2e.ts --web-port 5271 --out DIR [--port P --control-port C] [--only dev,real]
+//     [--envs 1440-light,390-light] [--manifest FILE] [--cleanup]
+//     (--only none --cleanup --manifest FILE: delete the Bots only)
 //   DIR/report.json   per page: the audit and timings; DIR/<part>-<env>-<dataset>-<surface>.png
-import { execFileSync } from "node:child_process";
+//
+// What it needs, checked before anything else (it exits 2 and says what to run when one is missing):
+//   - this checkout's dev stack, already up, for the state dir in $OPEN_BOTS_DEV_DIR (the dev root when
+//     unset) on --port and --control-port ($OPEN_BOTS_SERVER_PORT and $OPEN_BOTS_CONTROL_PORT, else
+//     4773 and 4779, the ports `npm run dev` uses):
+//       OPEN_BOTS_SERVER_PORT=P OPEN_BOTS_CONTROL_PORT=C npm run openbots -- start
+//     (stop it after with `npm run openbots -- stop`). It needs no Bot of its own: the two it makes
+//     are its only ones.
+//   - a bot-web DEV server on --web-port (`/dev/worst-case` exists only in dev builds) whose
+//     /openbots.json names that stack's server, or `pair` refuses the link (NOT_THIS_INSTALL). With
+//     --web-port free it starts one itself (log in DIR/vite-dev.log) and stops it at the end; that is
+//     `OPEN_BOTS_WEB_PORT=W OPEN_BOTS_DEFAULT_SERVER_URL=http://127.0.0.1:P OPEN_BOTS_VITE_WATCH=0
+//     npm run dev:web`. Give it a port the stack does not serve its own web app on.
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -41,8 +55,8 @@ const { values } = parseArgs({
     envs: { type: "string" },
     manifest: { type: "string" },
     cleanup: { type: "boolean", default: false },
-    port: { type: "string", default: "4773" },
-    "control-port": { type: "string", default: "4779" },
+    port: { type: "string", default: process.env.OPEN_BOTS_SERVER_PORT ?? "4773" },
+    "control-port": { type: "string", default: process.env.OPEN_BOTS_CONTROL_PORT ?? "4779" },
   },
 });
 if (!values["web-port"] || !values.out) throw new Error("--web-port and --out are required");
@@ -55,6 +69,61 @@ fs.mkdirSync(out, { recursive: true });
 const parts = new Set(values.only!.split(","));
 const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"));
 if (/[\\/]\.t3([\\/]|$)/.test(stateRoot)) throw new Error("never under ~/.t3");
+
+// ---- what it needs, before anything else -------------------------------------------------------
+
+const serverUrl = `http://127.0.0.1:${values.port}`;
+/** Says what is missing and what to run, and exits 2 (e2e-all's "something this needs is missing"). */
+function missing(text: string): never {
+  process.stderr.write(`worst-case-e2e: ${text}\n`);
+  process.exit(2);
+}
+const getJson = (url: string) => fetch(url, { signal: AbortSignal.timeout(5_000) }).then((response) => (response.ok ? (response.json() as Promise<Record<string, unknown>>) : null), () => null);
+const descriptor = await getJson(`${serverUrl}/.well-known/t3/environment`);
+const startStack = `OPEN_BOTS_SERVER_PORT=${values.port} OPEN_BOTS_CONTROL_PORT=${values["control-port"]} npm run openbots -- start`;
+if (typeof descriptor?.environmentId !== "string") missing(`no OpenBots server answers on ${serverUrl}. Start this checkout's dev stack first (state ${stateRoot}): ${startStack}`);
+if (!fs.existsSync(path.join(stateRoot, "control", "token"))) missing(`${stateRoot} has no launcher token: is the stack on ${serverUrl} this state dir's? Set OPEN_BOTS_DEV_DIR to its state dir, or start it: ${startStack}`);
+
+/** The dev Vite this run started, stopped (by its own process group) when the run ends. */
+let vite: ReturnType<typeof spawn> | null = null;
+const stopVite = () => {
+  if (vite?.pid === undefined) return;
+  try {
+    process.kill(-vite.pid, "SIGTERM");
+  } catch {
+    // gone already
+  }
+  vite = null;
+};
+const serveDev = `OPEN_BOTS_WEB_PORT=${values["web-port"]} OPEN_BOTS_DEFAULT_SERVER_URL=${serverUrl} OPEN_BOTS_VITE_WATCH=0 npm run dev:web`;
+if (parts.has("dev") || parts.has("real")) {
+  let identity = await getJson(`${web}/openbots.json`);
+  const held = identity !== null || (await fetch(web, { signal: AbortSignal.timeout(5_000) }).then(() => true, () => false));
+  if (!held) {
+    const log = fs.openSync(path.join(out, "vite-dev.log"), "w");
+    // No file watcher: it serves the sources once, and a host short of inotify instances would fail it.
+    vite = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), "dev", "@open-bots/bot-web", "--", "--bypass-lock"], {
+      cwd: repo,
+      env: { ...process.env, OPEN_BOTS_WEB_PORT: values["web-port"], OPEN_BOTS_DEFAULT_SERVER_URL: serverUrl, OPEN_BOTS_VITE_WATCH: "0" },
+      detached: true,
+      stdio: ["ignore", log, log],
+    });
+    process.on("exit", stopVite);
+    for (const started = Date.now(); identity === null; await new Promise((resolve) => setTimeout(resolve, 500))) {
+      if (Date.now() - started > 180_000) {
+        stopVite();
+        missing(`the dev server it started on ${web} did not answer in 3 minutes (${path.join(out, "vite-dev.log")})`);
+      }
+      identity = await getJson(`${web}/openbots.json`);
+    }
+    process.stdout.write(`[setup] started a bot-web dev server on ${web} for ${serverUrl}\n`);
+  }
+  if (identity?.defaultServerUrl !== serverUrl) {
+    missing(`the web app on ${web} names ${typeof identity?.defaultServerUrl === "string" ? identity.defaultServerUrl : "no server"}, not ${serverUrl}, so \`pair\` would refuse its link (NOT_THIS_INSTALL). Stop it and leave port ${values["web-port"]} free (this script then starts the right one), or start it as: ${serveDev}`);
+  }
+  // `vp preview` (the production build) answers with its build's service worker setting; `/dev/worst-case` is dev only.
+  if (parts.has("dev") && "serviceWorker" in identity) missing(`the web app on ${web} is a production build (\`preview\`), which has no /dev/worst-case. Leave port ${values["web-port"]} free, or start a dev server: ${serveDev}`);
+}
 
 interface Env {
   readonly id: string;
@@ -286,8 +355,8 @@ async function seed(): Promise<Manifest> {
   if (values.manifest && fs.existsSync(values.manifest)) return JSON.parse(fs.readFileSync(values.manifest, "utf8")) as Manifest;
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`control API: ${listing.error}`);
-  const environmentId = (listing.value.bots.find((entry) => entry.state)?.state as { environmentId?: string } | null)?.environmentId;
-  if (!environmentId) throw new Error("no Bot with a stored state to take the environment id from");
+  // The server's own id: a fresh stack has no Bot whose state could name it.
+  const environmentId = descriptor!.environmentId as string;
   const options = t3Options();
   const model = { instanceId: "fake", model: "default" };
   const taken = new Set(listing.value.taken);
@@ -415,6 +484,7 @@ try {
     }
   }
 } finally {
+  stopVite();
   if (manifest && values.cleanup) await cleanup(manifest);
   fs.writeFileSync(path.join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   process.stdout.write(`report: ${path.join(out, "report.json")}\n`);
