@@ -278,7 +278,7 @@ export function RunsOnField(props: { readonly providers: ReturnType<typeof useBo
             items={items}
             onValueChange={(value: string | null) => {
               const [instanceId, modelSlug] = (value ?? "").split("\u0000");
-              if (instanceId && modelSlug) props.onChange({ instanceId, model: modelSlug });
+              if (instanceId && modelSlug) props.onChange(providers.withStartingEffort({ instanceId, model: modelSlug }));
             }}
             value={model ? `${model.instanceId}\u0000${model.model}` : null}
           >

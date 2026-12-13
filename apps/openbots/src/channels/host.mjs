@@ -42,6 +42,7 @@ import * as crypto from "node:crypto";
 import * as Bots from "../control/bots.mjs";
 import { readManaged, writeManaged } from "../control/fsguard.mjs";
 import { sniffMime } from "../control/sniff.mjs";
+import { modelChoiceOf } from "../limits/models.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked } from "../limits/models.mjs";
 import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
@@ -371,7 +372,7 @@ export function createChannelsHost({
     const home = await lookups.threadChat(bot.homeThreadId);
     const model = home?.model ?? null;
     if (model === null || typeof model.instanceId !== "string") throw new Error(`no model for ${bot.botId}'s chat`);
-    const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: surfaceName, model: { instanceId: model.instanceId, model: model.model } }));
+    const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: surfaceName, model: modelChoiceOf(model) }));
     // The plain key while it is this Bot's or free (a rebind replaces it); a router's other Bot gets its own.
     const first = readChats()[surface];
     const key = found?.[0] ?? (!first || first.botId === bot.botId || !reachable.some((other) => other.botId === first.botId) ? surface : chatKeyOf(surface, bot.botId));
