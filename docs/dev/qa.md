@@ -733,8 +733,11 @@ after showing their code. None is asked to approve itself, the computer's browse
 about a code no screen shows, and no request is left waiting. A browser that asked and closed leaves
 the computer's list within 20 s; nobody withdraws a request without its secret and Origin; and
 "Sign out others" in a second browser puts "This browser was signed out" over the whole of the first,
-open on a chat, within 5 s and with no reload. Units: launcher `browserRequests.test.mjs`, bot-web
-`ConnectBrowser.render.test.tsx` and `SignedOut.render.test.tsx`.
+open on a chat, within 5 s and with no reload; the two browsers held different launcher keys, and
+the first one's key is then refused on every launcher route it tries (from its page and from a
+loopback client) while the second's keeps working. Units: launcher `browserRequests.test.mjs` and
+`browsers.test.mjs`, bot-web `ConnectBrowser.render.test.tsx`, `SignedOut.render.test.tsx` and
+`devices.test.ts`.
 
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 
