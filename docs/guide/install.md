@@ -402,7 +402,8 @@ or a browser you connected before) and the new browser signs in by itself. A cod
 5 minutes, only on this computer, and only while its page is open: close that page, or sign the
 browser in with a link instead, and the code is gone. A browser signed out from another device
 (Settings › Computer › Sign out others) says **This browser was signed out** straight away, with a
-new code to connect it again.
+new code to connect it again. Its key to OpenBots ended with it, so until then it can't reach
+OpenBots at all ([Who holds a key](safety.md#who-holds-a-key-to-the-launcher)).
 
 ### From your laptop
 
@@ -766,7 +767,7 @@ and run `openbots restart`.
 ## Paired browsers
 
 `openbots sessions` lists every browser paired with this install: its label, when it paired, when
-it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out.
+it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out, and ends its key to OpenBots with it.
 
 The web app's **Forget** (Settings › Advanced › Servers) only drops the server from that browser. Its session
 stays valid for up to 30 days unless you revoke it.

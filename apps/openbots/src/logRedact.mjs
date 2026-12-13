@@ -29,7 +29,9 @@ export function redactLogLine(line) {
     // A cookie header: every name=value it carries.
     .replace(/(\b(?:set-)?cookie\s*:\s*)[^\n]+/giu, "$1[redacted]")
     // A device's launcher token (control/devices.mjs `obd_<id>.<secret>`).
-    .replace(/\bobd_dev_[0-9a-f]{16}\.[A-Za-z0-9_-]{20,}/gu, "obd_[redacted]");
+    .replace(/\bobd_dev_[0-9a-f]{16}\.[A-Za-z0-9_-]{20,}/gu, "obd_[redacted]")
+    // A browser's launcher token (control/browsers.mjs `obb_<id>.<secret>`).
+    .replace(/\bobb_brw_[0-9a-f]{16}\.[A-Za-z0-9_-]{20,}/gu, "obb_[redacted]");
   return secrets.redactSecrets(secrets.redactBearer(fields));
 }
 

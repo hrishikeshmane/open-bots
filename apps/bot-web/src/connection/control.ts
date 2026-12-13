@@ -13,7 +13,7 @@
  * /openbots.json, and the token a device token (`device: true`): `allowedControlUrl` takes nothing
  * else, so a link with `control=https://evil…` is refused (docs/hld/phone-loop.md §7.5).
  */
-import { makeControlClient, redeemPairingTicket, type ControlClient } from "@open-bots/bot-kit/control";
+import { isOwnBrowserToken, makeControlClient, redeemPairingTicket, upgradeBrowserToken, type ControlClient } from "@open-bots/bot-kit/control";
 import { CONTROL_LINK_PARAMS } from "@open-bots/t3-adapter";
 import { useSyncExternalStore } from "react";
 
@@ -107,6 +107,24 @@ export function migrateLegacyLauncherControl(savedEnvironmentIds: ReadonlyArray<
   } catch {
     // drop it
   }
+}
+
+/**
+ * A token saved before each browser had its own (the one every browser on the computer shared) is
+ * swapped once for this browser's own (`POST /v1/browsers/upgrade`), so "Sign out others" on
+ * another browser can end this one alone. One tab swaps at a time (a Web Lock), and a tab that
+ * finds the swap done by another leaves it. A refusal changes nothing: the launcher then refuses
+ * the old token everywhere, and the page says this browser was signed out.
+ */
+export async function upgradeLauncherToken(control: LauncherControl, upgrade: typeof upgradeBrowserToken = upgradeBrowserToken): Promise<void> {
+  if (control.device || isOwnBrowserToken(control.token) || loopbackUrl(control.url) === null) return;
+  const run = async () => {
+    if (readLauncherControl(control.environmentId)?.token !== control.token) return;
+    const result = await upgrade(control.url, control.token);
+    if (result.ok && readLauncherControl(control.environmentId)?.token === control.token) setLauncherControl(control.environmentId, { url: control.url, token: result.token });
+  };
+  const locks = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { locks?: LockManager }).locks;
+  await (locks ? locks.request("openbots:launcher-token-upgrade", run) : run());
 }
 
 /**

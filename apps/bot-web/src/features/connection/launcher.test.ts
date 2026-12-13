@@ -48,6 +48,7 @@ vi.mock("../../connection/control", () => ({
   readLauncherControl: () => ({ environmentId: "env", url: "http://127.0.0.1:4802", token: "t" }),
   launcherControlClient: () => control,
   migrateLegacyLauncherControl: () => {},
+  upgradeLauncherToken: async () => {},
   useLauncherControl: () => null,
 }));
 vi.mock("../../connection/client", () => ({ t3: { bots: { ensureProviderInstance: "register" }, servers: { refreshProviders: "refresh-providers" } } }));
