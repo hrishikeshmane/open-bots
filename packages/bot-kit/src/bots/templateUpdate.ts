@@ -21,7 +21,8 @@
  *
  * Red lines (the rules' "- Red lines: …" lines) are only ever added or tightened by an update: a red
  * line of the Bot's rules that the new rules lack is kept, appended to them, unless the history
- * records the new rules' line as its reviewed tighter replacement (`tightened`).
+ * records the new rules' line as its tighter replacement, a pair only a person adds (`tightened`,
+ * empty today). A red line a revision merely reworded is kept beside the new wording.
  *
  * Pure (no I/O). bot-web applies the plan through the edit form's own save (saveBot).
  */

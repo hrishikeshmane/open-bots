@@ -12,9 +12,10 @@
 //   node scripts/template-history.mjs --write    append a revision for each template that changed
 //   node scripts/template-history.mjs --from-git print the history rebuilt from git (an audit of the file)
 //
-// A red line may only be added or tightened, never dropped: a revision whose rules lose an earlier
-// red line needs that line in `tightened` (old line → the line that replaces it), reviewed by a
-// person, and the bot-kit test checks every pair.
+// A red line may only be added or tightened, never dropped. A revision whose rules lose an earlier
+// red line needs that line in `reworded` (an update then keeps it in the Bot's rules beside the new
+// wording), or, once a person has read both lines and judged the new one tighter, in `tightened`
+// (old line → the line that replaces it). The bot-kit test checks both lists.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

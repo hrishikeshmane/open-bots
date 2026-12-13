@@ -1,9 +1,10 @@
 {
-  "$comment": "Every revision of each first-party template, oldest first: digests of the parts a Bot keeps (soul, rules, starter routine prompts) and the rules red lines verbatim. Written by node scripts/template-history.mjs; the last revision must equal templates.ts (bot-kit templateUpdate.test.ts).",
-  "tightened": {
-    "- Red lines: no purchases, no calendar changes and no messages to new recipients without asking first.": "- Red lines: no purchases, calendar changes or messages to new recipients unless the owner asked for them.",
-    "- Red lines: no purchases, no calendar changes and no messages to new people without asking first.": "- Red lines: no purchases, calendar changes or messages to new people unless the owner asked for them."
-  },
+  "$comment": "Every revision of each first-party template, oldest first: digests of the parts a Bot keeps (soul, rules, starter routine prompts) and the rules red lines verbatim. Written by node scripts/template-history.mjs; the last revision must equal templates.ts (bot-kit templateUpdate.test.ts). `tightened`: a red line a later revision replaced with a tighter one (old line to its replacement); only a person adds a pair, after reading both. `reworded`: red lines a later revision reworded with no such review; an update keeps them in the Bot's rules beside the new wording.",
+  "tightened": {},
+  "reworded": [
+    "- Red lines: no purchases, no calendar changes and no messages to new recipients without asking first.",
+    "- Red lines: no purchases, no calendar changes and no messages to new people without asking first."
+  ],
   "templates": {
     "chief-of-staff": [
       {

@@ -23,13 +23,19 @@ export interface TemplateHistory {
   /** Template id → its revisions, oldest first. */
   readonly templates: Readonly<Record<string, ReadonlyArray<TemplateRevision>>>;
   /**
-   * A red line a later revision replaced with a tighter one (old line → its replacement), each
-   * pair reviewed by a person. Any other red line an update would drop is kept in the Bot's rules.
+   * A red line a later revision replaced with a tighter one (old line → its replacement). Only a
+   * person adds a pair, after reading both lines: whether new words allow less is a judgement, and
+   * a wrong pair would take a red line away from every Bot that updates. Empty today.
    */
   readonly tightened: Readonly<Record<string, string>>;
+  /**
+   * Red lines a later revision reworded with no such review. An update keeps each in the Bot's
+   * rules beside the new wording (any red line the new rules lack is kept), so the Bot is held to both.
+   */
+  readonly reworded: ReadonlyArray<string>;
 }
 
-export const TEMPLATE_HISTORY: TemplateHistory = { templates: HISTORY.templates, tightened: HISTORY.tightened };
+export const TEMPLATE_HISTORY: TemplateHistory = { templates: HISTORY.templates, tightened: HISTORY.tightened, reworded: HISTORY.reworded };
 
 /** A part's text as a spec stores it, digested for matching against the history. */
 export const partDigest = (text: string): string => integrityOf(text.trim());

@@ -61,7 +61,9 @@ revision's text; no exact match anywhere is "unknown origin" and offers nothing;
 gone offers nothing. With a recorded revision older than the newest, it is offered once (an
 update, whatever it took, records the newest). A red line of the Bot's rules that the new rules
 lack is appended to them, unless `tightened` in the history names the new rules' line as its
-reviewed tighter replacement; the test checks every revision's red lines against today's.
+tighter replacement. Only a person adds a pair there, after reading both lines, and it is empty
+today: a red line a revision reworded is listed in `reworded` and kept beside the new wording, so
+the Bot is held to both. The test checks every revision's red lines against today's.
 `planTemplateUpdate` returns an `EditPlan` (through `planEdit`, so bot.json and the persona files
 are the edit form's), the routine prompts by task id, and the state change: the revision and
 `BotState.templateUpdate`, the Undo record (each changed part's text before, byte for byte, and the

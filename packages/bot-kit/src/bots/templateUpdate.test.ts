@@ -97,13 +97,13 @@ describe("templateHistory.json", () => {
     for (const [id, prompt] of Object.entries(OLD.routines)) expect(revision.routines[id], id).toBe(partDigest(prompt));
   });
 
-  it("only adds or tightens red lines: every red line of every revision is in today's rules, or its reviewed tighter one is", () => {
+  it("only adds or tightens red lines: every red line of every revision is in today's rules, its reviewed tighter one is, or it is listed as reworded (an update keeps it)", () => {
     for (const template of all) {
       const today = new Set(redLinesOf(template.persona.rules));
       expect(today.size, `${template.id} has a red line`).toBeGreaterThan(0);
       for (const revision of TEMPLATE_HISTORY.templates[template.id]!) {
         for (const line of revision.redLines) {
-          const kept = today.has(line) || (TEMPLATE_HISTORY.tightened[line] !== undefined && today.has(TEMPLATE_HISTORY.tightened[line]!));
+          const kept = today.has(line) || (TEMPLATE_HISTORY.tightened[line] !== undefined && today.has(TEMPLATE_HISTORY.tightened[line]!)) || TEMPLATE_HISTORY.reworded.includes(line);
           expect(kept, `${template.id} r${revision.revision}: ${line}`).toBe(true);
         }
       }
@@ -113,6 +113,13 @@ describe("templateHistory.json", () => {
     for (const [old, replacement] of Object.entries(TEMPLATE_HISTORY.tightened)) {
       expect(everLines.has(old), old).toBe(true);
       expect(all.some((template) => redLinesOf(template.persona.rules).includes(replacement)), replacement).toBe(true);
+    }
+    // No pair is recorded: nobody has read an old line against its new wording and judged it tighter.
+    expect(TEMPLATE_HISTORY.tightened).toEqual({});
+    // Every reworded line is one some revision had, and none is in today's rules (else it isn't reworded).
+    for (const line of TEMPLATE_HISTORY.reworded) {
+      expect(everLines.has(line), line).toBe(true);
+      expect(all.some((template) => redLinesOf(template.persona.rules).includes(line)), line).toBe(false);
     }
   });
 });
@@ -261,19 +268,29 @@ describe("red lines", () => {
     expect(rulesWithRedLines(`${next}\n- Red lines: never share the owner's address.`, current, tightened).kept).toEqual([]);
   });
 
-  it("a reviewed tightening replaces the old line (revision 1 to today)", () => {
+  it("a reworded red line is kept beside the new wording (revision 1 to today): the Bot is held to both", () => {
     const old = redLinesOf(OLD.revision1Rules);
     expect(old).toHaveLength(1);
-    expect(tightened[old[0]!]).toBeDefined();
+    expect(TEMPLATE_HISTORY.reworded).toContain(old[0]);
+    const today = redLinesOf(CHIEF.persona.rules);
+    expect(today).not.toContain(old[0]);
     const result = rulesWithRedLines(CHIEF.persona.rules.trim(), OLD.revision1Rules, tightened);
-    expect(result.kept).toEqual([]);
-    expect(redLinesOf(result.rules)).toEqual([tightened[old[0]!]]);
+    expect(result.kept).toEqual(old);
+    expect(redLinesOf(result.rules)).toEqual([...today, ...old]);
+  });
+
+  it("only a recorded pair replaces a line: with one, the old line goes; without, it stays", () => {
+    const old = redLinesOf(OLD.revision1Rules)[0]!;
+    const replacement = redLinesOf(CHIEF.persona.rules)[0]!;
+    expect(rulesWithRedLines(CHIEF.persona.rules.trim(), OLD.revision1Rules, { [old]: replacement }).kept).toEqual([]);
+    expect(rulesWithRedLines(CHIEF.persona.rules.trim(), OLD.revision1Rules, {}).kept).toEqual([old]);
   });
 
   it("an update from a template revision that dropped one still keeps it in the Bot's rules", () => {
     const dropping: BotTemplate = { ...CHIEF, persona: { ...CHIEF.persona, rules: CHIEF.persona.rules.replace(/\n- Red lines:.*$/m, "\n- Keep briefs short.") } };
     const history: TemplateHistory = {
       tightened,
+      reworded: TEMPLATE_HISTORY.reworded,
       templates: {
         ...TEMPLATE_HISTORY.templates,
         "chief-of-staff": [...TEMPLATE_HISTORY.templates["chief-of-staff"]!, { revision: NEWEST + 1, ...templateParts(dropping) }],
