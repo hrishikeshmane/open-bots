@@ -57,4 +57,17 @@ describe("theme.css and the T3 copies", () => {
     }
     expect(css).not.toMatch(/transition:\s*all\b/);
   });
+
+  it("opens and closes every overlay instantly from the keyboard (design-2)", () => {
+    // Each popup and backdrop a copy defines, but the ones that come on their own or on hover
+    // (toasts, tooltips, preview cards: Base UI's own timing), is in the data-modality rule. The
+    // command palette's two slots were missing, so ⌘K scaled in for 200 ms.
+    const OWN_TIMING = new Set(["toast-popup", "tooltip-popup", "preview-card-popup"]);
+    const slots = new Set(files.filter(({ file }) => file.startsWith("components/")).flatMap(({ text }) => [...text.matchAll(/data-slot="([a-z-]+-(?:popup|backdrop))"/g)].map((match) => match[1]!)));
+    const rule = /:root:not\(\[data-modality="pointer"\]\)\s*:is\(([^)]*)\)\s*\{\s*transition:\s*none;/.exec(css)?.[1] ?? "";
+    expect(rule).not.toBe("");
+    const missing = [...slots].filter((slot) => !OWN_TIMING.has(slot) && !rule.includes(`[data-slot="${slot}"]`));
+    expect(missing).toEqual([]);
+    expect(slots.has("command-dialog-popup")).toBe(true);
+  });
 });
