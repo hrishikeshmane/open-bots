@@ -148,10 +148,10 @@ try {
     { eval: `JSON.stringify({ menu: true, plan: !!document.querySelector(':is([data-testid=account-popover], [data-testid=account-sheet]) [data-testid=plan-card]'), providers: document.querySelector('[data-testid=account-usage]')?.innerText ?? null, text: document.querySelector('[data-testid=account-popover], [data-testid=account-sheet]')?.innerText ?? '' })` },
     ...connectApps(1440),
     { sleep: 1200 },
-    // The trust line sits behind the "?" beside the title.
+    // The trust line sits behind the "?" beside the title (a popover, outside the dialog).
     { click: "[data-testid=apps-about]" },
     { waitFor: "[data-testid=apps-trust-line]" },
-    { eval: `JSON.stringify({ dialog: true, problems: !!document.querySelector('[data-testid=connect-apps-dialog] [data-testid=executor-problems]'), google: !!document.querySelector('[data-testid=google-key-line]'), trust: document.querySelectorAll('[data-testid=connect-apps-dialog] [data-testid=apps-trust-line]').length, text: document.querySelector('[data-testid=connect-apps-dialog]')?.innerText ?? '' })` },
+    { eval: `JSON.stringify({ dialog: true, problems: !!document.querySelector('[data-testid=connect-apps-dialog] [data-testid=executor-problems]'), google: !!document.querySelector('[data-testid=google-key-line]'), trust: document.querySelectorAll('[data-testid=apps-trust-line]').length, text: document.querySelector('[data-testid=connect-apps-dialog]')?.innerText ?? '' })` },
     // The Google sign-in key card (Settings › Advanced › Sign-in keys › Set up): Show me how opens its steps in place.
     { goto: `${web}/settings#sign-in-keys` },
     { waitFor: "[data-family=google] [data-testid=sign-in-key-replace]" },
