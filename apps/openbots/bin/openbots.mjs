@@ -76,6 +76,7 @@ import {
   scriptSessionsToPrune,
   writeCachedSession,
 } from "../src/scriptToken.mjs";
+import { wslInfo, wslRefusal } from "../src/wsl.mjs";
 
 // Everything the launcher and the T3 it starts write is owner-only (fresh-install QA FI-15).
 process.umask(0o077);
@@ -939,8 +940,8 @@ async function deliverPairing({ explicit = false } = {}) {
   }
   await verifyPairTargets();
   const { link } = await mintPairingLink();
-  if (await openInBrowser(link, launcher.command)) {
-    say(`opened a one-time pairing link in your browser (valid ${values.ttl ?? DEFAULT_PAIRING_TTL}); another browser: \`${cli} pair\` prints one`);
+  if (await openInBrowser(link, launcher)) {
+    say(`opened a one-time pairing link in your ${launcher.windows ? "Windows " : ""}browser (valid ${values.ttl ?? DEFAULT_PAIRING_TTL}); another browser: \`${cli} pair\` prints one`);
     return;
   }
   say(`could not start ${launcher.command}; open this link in a browser here:`);
@@ -956,7 +957,7 @@ async function setupPairing() {
   const launcher = values.print || values["no-browser"] ? { command: null, reason: null } : browserLauncher();
   await verifyPairTargets();
   const { link } = await mintPairingLink();
-  if (launcher.command !== null && process.stdout.isTTY && (await openInBrowser(link, launcher.command))) return { opened: true };
+  if (launcher.command !== null && process.stdout.isTTY && (await openInBrowser(link, launcher))) return { opened: true };
   return { opened: false, link, reason: launcher.reason ?? null };
 }
 
@@ -1002,6 +1003,9 @@ async function checkPortsFree(keys, { justStopped, quiet = false }) {
  * supervisor of this install was already running.
  */
 async function startUnlocked({ justStopped = false, foreground = false } = {}) {
+  // WSL 1 (no sandbox for a Bot's commands) or a state folder on a Windows drive: refused before anything is made.
+  const wslProblem = wslRefusal(wslInfo(), { stateDir: layout.root });
+  if (wslProblem !== null) die(wslProblem.message, wslProblem.word);
   ensureDirs(layout);
   const existing = readPid();
   if (supervisorAlive(existing)) {
@@ -1635,6 +1639,9 @@ switch (command) {
     break;
   case "setup": {
     if (layout.dev) die("setup is for an install; contributors use `npm run setup` and `npm run dev`", "WRONG_INSTALL");
+    // Before the copy installs itself: WSL 1, or a state folder on a Windows drive (wsl.mjs).
+    const wslProblem = wslRefusal(wslInfo(), { stateDir: layout.root });
+    if (wslProblem !== null) die(wslProblem.message, wslProblem.word);
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
@@ -1700,6 +1707,7 @@ switch (command) {
       verifyTargets: verifyPairTargets,
       t3Cli,
       pairing: setupPairing,
+      wsl: wslInfo(),
       service: {
         status: () => serviceCli().status(),
         install: async (options) => {

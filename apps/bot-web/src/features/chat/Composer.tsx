@@ -1236,8 +1236,9 @@ export const Composer = memo(forwardRef<
   const renderMic = (shown: boolean, variant: "ghost" | "accent") => (
     <DictateMic className={cn(cell, pill && variant === "accent" && "bg-control text-muted-foreground hover:bg-pill-hover hover:text-foreground")} disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} testId={shown ? undefined : false} variant={variant} />
   );
+  // Under a finger the 32px circles' 44px hit areas (COARSE_HIT) must not overlap: 32 + 12 apart.
   const sendControls = (
-    <span className="flex items-center gap-1">
+    <span className="flex items-center gap-1 pointer-coarse:gap-3">
       {props.running && text.trim() && !props.placeholder && !props.phone ? (
         <span className="me-1 hidden text-2xs text-faint lg:inline">
           ↵ {sendLabel.toLowerCase()}
