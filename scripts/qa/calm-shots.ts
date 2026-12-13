@@ -421,7 +421,7 @@ try {
   };
   const CHAT_READY = ["[data-testid=composer-input]", "[data-testid=composer]", "[data-testid=main-pane]"];
   const SURFACES: ReadonlyArray<Surface> = [
-    { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=home-empty]", "[data-testid=home]", "[data-testid=main-pane]"]) },
+    { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=home-empty]", "[data-testid=composer-input]", "[data-testid=main-pane]"]) },
     { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
     { name: "chat-approval", path: homes[RESEARCH] ? `/bots/${RESEARCH}` : null, ready: () => ["[data-testid=approval-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     { name: "chat-question", path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null, ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
@@ -441,16 +441,17 @@ try {
         return true;
       },
     },
-    { name: "connect-apps", path: "/apps", ready: () => ["[data-testid=app-row]", "[data-testid=main-pane]"] },
+    { name: "connect-apps", path: "/apps", ready: () => ["[data-testid=app-card]", "[data-testid=main-pane]"] },
     {
       name: "bot-panel",
       path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
       ready: () => CHAT_READY,
       prepare: async (page, width, notes) => {
-        const target = width < 768 ? ["[data-testid=details-drawer]"] : ["[data-testid=details-pane]"];
-        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]']);
+        const target = width < 768 ? ["[data-testid=details-drawer]", "[data-testid=details-pane]"] : ["[data-testid=details-pane]"];
+        // The chat header's pill opens the Bot's panel; the page header's Toggle details where there is one.
+        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-header] [data-testid=chat-pill-toggle]"]);
         if (!clicked) {
-          notes.push("no Bot panel toggle (Toggle details)");
+          notes.push("no Bot panel toggle (Toggle details, the chat pill)");
           return false;
         }
         const open = await firstOf(page, target, 15_000);
@@ -464,7 +465,7 @@ try {
     // The old "{Name} settings" › Rules link: the panel's Permissions page (the levels, then the saved rules).
     { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-panel-subpage][data-page=permissions] [data-testid=permissions-levels]", "[data-testid=bot-panel-subpage]", "[data-testid=main-pane]"] },
     { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
-    { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=notifications]", "[data-testid=settings]", "[data-testid=main-pane]"] },
+    { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=channels]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
     { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
   ];
