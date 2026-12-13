@@ -200,6 +200,87 @@ describe("buildTasks: the day boundary in the person's zone", () => {
   });
 });
 
+describe("buildTasks: Done today says each routine's own outcome (qa-2 d-06)", () => {
+  // One chat, three routines run in turn: Fail test, Quiet test, then a person's message only for the last case.
+  const routines = [
+    routine({ id: "fail", title: "Fail test", lastRunAt: iso(30), lastRunStatus: "succeeded" }),
+    routine({ id: "quiet", title: "Quiet test", lastRunAt: iso(20), lastRunStatus: "succeeded" }),
+    routine({ id: "scan", title: "Morning scan", lastRunAt: iso(40), lastRunStatus: "succeeded" }),
+  ];
+  const quietReply = () => ({ role: "assistant", text: "NO_REPLY", at: iso(19), fromUser: false, streaming: false });
+
+  it("gives the chat's newest reply to the routine that ran last there, and claims nothing for the earlier ones", () => {
+    const tasks = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ana", "p-ana", { latestRunStartedAt: iso(20), latestRunCompletedAt: iso(19), latestUserMessageAt: iso(20) })],
+      routines,
+      preview: quietReply,
+    });
+    expect(tasks.done.map((task) => [task.key, task.outcome])).toEqual([
+      ["routine:quiet", "quiet"],
+      ["routine:fail", "ok"],
+      ["routine:scan", "ok"],
+    ]);
+  });
+
+  it("claims the reply for no routine once someone wrote in the chat after it ran", () => {
+    const tasks = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ana", "p-ana", { latestRunStartedAt: iso(5), latestRunCompletedAt: iso(4), latestUserMessageAt: iso(5) })],
+      routines,
+      preview: () => ({ role: "assistant", text: "[ROUTINE_FAILURE] Gmail is disconnected", at: iso(4), fromUser: false, streaming: false }),
+    });
+    expect(tasks.done.filter((task) => task.routineId !== null).map((task) => task.outcome)).toEqual(["ok", "ok", "ok"]);
+    // The reply is the chat's own row.
+    expect(tasks.done.find((task) => task.key === "done:home-ana")?.outcome).toBe("failed");
+  });
+
+  it("still reads a failure the server recorded, for any routine", () => {
+    const tasks = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ana", "p-ana", { latestRunStartedAt: iso(20), latestRunCompletedAt: iso(19), latestUserMessageAt: iso(20) })],
+      routines: [routines[0]!, { ...routines[1]!, lastRunStatus: "failed" }],
+      preview: quietReply,
+    });
+    expect(tasks.done.map((task) => [task.key, task.outcome])).toEqual([
+      ["routine:quiet", "failed"],
+      ["routine:fail", "ok"],
+    ]);
+  });
+});
+
+describe("buildTasks: a run you stopped (qa-2 d-07)", () => {
+  it("is in Done today as stopped, never as a reply that finished", () => {
+    const tasks = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ben", "p-ben", { status: "interrupted", latestRunStartedAt: iso(3), latestRunCompletedAt: iso(1), lastVisitedAt: iso(0) })],
+      preview: () => ({ role: "assistant", text: "Sourcing SF infra: 3 of 5", at: iso(1), fromUser: false, streaming: false }),
+    });
+    expect(tasks.working).toEqual([]);
+    expect(tasks.done.map((task) => [task.key, task.outcome])).toEqual([["done:home-ben", "stopped"]]);
+  });
+
+  it("says a routine's run you stopped was stopped", () => {
+    const tasks = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ana", "p-ana", { status: "interrupted", latestRunStartedAt: iso(10), latestRunCompletedAt: iso(9), latestUserMessageAt: iso(10) })],
+      routines: [routine({ id: "brief", lastRunAt: iso(10), lastRunStatus: "succeeded" })],
+      preview: () => ({ role: "assistant", text: "Reading your inbox", at: iso(9), fromUser: false, streaming: false }),
+    });
+    expect(tasks.done.map((task) => [task.key, task.outcome])).toEqual([["routine:brief", "stopped"]]);
+  });
+});
+
 describe("buildTasks: a handoff answer is one thing", () => {
   it("counts an answer waiting for your Send once, on the Bot that wrote it, as the badge does", () => {
     const records = [handoff("answer-awaiting-owner", "ana", "ben"), handoff("awaiting-owner", "cy", "ana", 9), handoff("working", "ben", "cy")];

@@ -64,7 +64,9 @@ beside the name is how long it has been at it ("just started", "for 4 min"). **S
 **Done today**, newest first, since midnight in the person's own zone (the zone the routines use):
 routine runs ("Morning brief ran", "Market scan ran · Nothing new", "didn't finish" in the failure
 colour once seen) and chats whose reply finished today, each with its first line, an unread dot for
-one not yet seen. A row opens its chat.
+one not yet seen; a run you stopped says "Stopped". A chat's newest reply speaks only for the routine
+whose run it is (the last to fire there, with nothing written since); an earlier routine in the same
+chat shows no outcome rather than another's. A row opens its chat.
 
 **Next**: one faint line under Done today, the soonest routine still due today ("Next: Weekly review
 at 4:00 PM · Chief of Staff"). One line, not a list: a list of things that have not happened is
