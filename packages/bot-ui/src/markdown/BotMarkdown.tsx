@@ -274,7 +274,7 @@ const COMPONENTS = {
     const mention = typeof index === "number" ? mentions[index] : undefined;
     if (mention === undefined) return <span {...props}>{children}</span>;
     return (
-      <span className={cn("font-medium whitespace-nowrap", mention.color ? "text-bot" : "text-strong")} data-mention="" data-mention-name={mention.name} style={mention.color ? ({ "--bot": mention.color } as CSSProperties) : undefined}>
+      <span className={cn("font-medium whitespace-nowrap", mention.color ? "text-bot-text" : "text-strong")} data-mention="" data-mention-name={mention.name} style={mention.color ? ({ "--bot": mention.color } as CSSProperties) : undefined}>
         {/* The face, on a name's first mention in the reply only (BotMarkdown hides the rest after layout). */}
         <span data-mention-face="">
           <BotAvatar className="me-1 inline-block align-[-2px]" color={mention.color} shape={mention.shape} size={14} />

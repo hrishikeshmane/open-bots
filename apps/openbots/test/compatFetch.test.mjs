@@ -10,6 +10,12 @@ import { after, describe, it } from "node:test";
 import { cacheDir, fetchGlibcRuntime, fetchHttps, fetchPatchelf, fetchPinned, GLIBC_RUNTIMES, glibcInCache, PATCHELF_WHEELS, patchelfInCache, parseAr, zipEntry } from "../src/compatFetch.mjs";
 import { compatStep } from "../src/runtime.mjs";
 
+/** Runnable by its owner, writable by no one else; group and other read and run follow the umask (0o755 under 022, 0o700 under 077). */
+function assertRunnableNotWritable(mode) {
+  assert.equal(mode & 0o700, 0o700);
+  assert.equal(mode & 0o022, 0);
+}
+
 const sha256 = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex");
 
 /** An `ar` archive of `[name, Buffer]` members, as dpkg writes a .deb. */
@@ -142,7 +148,7 @@ describe("the old-glibc runtime and patchelf, fetched by the launcher (fresh-ins
     await fetchGlibcRuntime(target, { cache: path.join(root, "cache2"), fetchImpl: serve(files), runtime: { triplet: "x86_64-linux-gnu", loader: "ld-linux-x86-64.so.2", packages } });
     assert.deepEqual(fs.readdirSync(target).sort(), ["ld-linux-x86-64.so.2", "libc.so.6", "libstdc++.so.6", "libstdc++.so.6.0.30", "openbots-compat.json"]);
     assert.equal(fs.readlinkSync(path.join(target, "libstdc++.so.6")), "libstdc++.so.6.0.30");
-    assert.equal(fs.statSync(path.join(target, "ld-linux-x86-64.so.2")).mode & 0o777, 0o755);
+    assertRunnableNotWritable(fs.statSync(path.join(target, "ld-linux-x86-64.so.2")).mode);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target, "openbots-compat.json"), "utf8")).packages.map((pkg) => pkg.name), ["libc6", "libstdc++6"]);
     // A package that is not what was pinned stops it before anything lands.
     const other = path.join(root, "state", "compat", "other");
@@ -156,7 +162,7 @@ describe("the old-glibc runtime and patchelf, fetched by the launcher (fresh-ins
     const url = "https://files.pythonhosted.org/x/patchelf.whl";
     const bin = await fetchPatchelf(path.join(root, "state", "tools", "patchelf-0.19.1.0"), { cache: path.join(root, "cache4"), fetchImpl: serve(new Map([[url, wheel]])), wheel: { url, sha256: sha256(wheel) } });
     assert.deepEqual(fs.readFileSync(bin), binary);
-    assert.equal(fs.statSync(bin).mode & 0o777, 0o755);
+    assertRunnableNotWritable(fs.statSync(bin).mode);
   });
 
   it("knows when the download cache already holds every pinned file, so the step says it installs from it (QA v0.6)", () => {
