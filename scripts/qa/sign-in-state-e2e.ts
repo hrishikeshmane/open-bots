@@ -24,6 +24,7 @@
 //            "This browser was signed out" within 5 s, with no reload, and no "Connect a browser?"
 //            over it. A's own launcher key (each browser has its own) is refused on every launcher
 //            route it tries, from its page and from a loopback client; B's keeps working.
+//   cli      `openbots sessions --revoke <id>` on a browser's session ends its launcher key too.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -353,6 +354,25 @@ try {
     check("B's own key keeps working", kept.every((status) => status === 200), kept);
     otherChrome.close();
     chromes.splice(chromes.indexOf(otherChrome), 1);
+  }
+
+  // ---- cli: `openbots sessions --revoke` ends that browser's launcher key with its session ---------
+  if (runs("cli")) {
+    const cliChrome = await chrome();
+    const page = await cliChrome.newPage({ width: 1440, height: 900 });
+    await page.goto(pairLink());
+    await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+    const key = await launcherKey(page);
+    const id = key?.split(".")[0]?.slice(4) ?? "";
+    const listed = JSON.parse(openbots("sessions", "--json")) as Array<{ sessionId: string; browser?: string }>;
+    const session = listed.find((entry) => entry.browser === id);
+    check("`openbots sessions` names the browser's launcher key beside its session", session !== undefined, { id, listed: listed.map((entry) => entry.browser ?? null) });
+    check("…which opens the launcher before", (await launcherStatuses(page, key ?? "", KEY_ROUTES)).every((status) => status === 200));
+    if (session) openbots("sessions", "--revoke", session.sessionId);
+    const after = await launcherStatuses(page, key ?? "", KEY_ROUTES);
+    check("`openbots sessions --revoke` ends that browser's launcher key too", after.every((status) => status === 401), after);
+    cliChrome.close();
+    chromes.splice(chromes.indexOf(cliChrome), 1);
   }
 } catch (error) {
   check(`run finished (${(error as Error).message})`, false);

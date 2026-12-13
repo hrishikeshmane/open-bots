@@ -23,7 +23,7 @@ import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from
 import { channelsStatusText, channelsSummaries } from "../src/channels/statusLine.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
-import { browserSessionLabel } from "../src/control/browsers.mjs";
+import { browserSessionLabel, createBrowsers } from "../src/control/browsers.mjs";
 import { botsLauncherPlan, findOnPath, readOwnerProviderNames, sandboxToolsBin, writeOwnerProviderNames } from "../src/control/sandbox.mjs";
 import { executorCommand, managedAppsLine, stopManagedExecutor } from "../src/executorCli.mjs";
 import { statusBlockers } from "../src/statusBlockers.mjs";
@@ -1495,7 +1495,10 @@ function sessions() {
     if (!listed().some((session) => session.sessionId === values.revoke)) {
       die(`no paired browser has session ${values.revoke}: \`${cli} sessions\` lists them (the launcher's own sessions are never revoked here)`, "NO_SUCH_SESSION");
     }
+    const browser = listed().find((session) => session.sessionId === values.revoke)?.browser ?? null;
     revokeSession(values.revoke);
+    // Its own launcher token too (control/browsers.mjs; the running launcher reads the file on every call).
+    if (browser !== null) createBrowsers({ controlDir: controlPaths(layout).controlDir }).revoke(browser);
     say(`revoked session ${values.revoke}: that browser is signed out (pair it again to use it)`);
     return;
   }
