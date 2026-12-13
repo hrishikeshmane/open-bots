@@ -237,126 +237,145 @@ function die(message, word = "INTERNAL") {
 process.on("uncaughtException", (error) => die(verbose ? error : (error?.message ?? String(error)), wordOf(error, "INTERNAL")));
 process.on("unhandledRejection", (error) => die(verbose ? error : (error?.message ?? String(error)), wordOf(error, "INTERNAL")));
 
+/** The launcher's options (`parseArgs`); unset means the command's own default. */
+const OPTIONS = {
+  help: { type: "boolean", short: "h", default: false },
+  // a failure's whole text and stack (die() reads process.argv itself, before this parse)
+  verbose: { type: "boolean", default: false },
+  version: { type: "boolean", short: "v", default: false },
+  dev: { type: "boolean", default: process.env.OPEN_BOTS_DEV === "1" },
+  // No defaults: unset means "the recorded port, else the default" (ports.mjs resolvePorts).
+  port: { type: "string" },
+  "web-port": { type: "string" },
+  "control-port": { type: "string" },
+  "no-web": { type: "boolean", default: false },
+  // The installable app's service worker: on for `openbots start`, off for a dev stack (the
+  // shared dev web app serves a built bundle that QA agents share), OPEN_BOTS_SERVICE_WORKER=0|1.
+  "service-worker": { type: "boolean", default: false },
+  "no-service-worker": { type: "boolean", default: false },
+  // pair: leave the shared origins.json alone (a link to a control-API sidecar that allows its bot-web itself).
+  "no-origins": { type: "boolean", default: false },
+  // pair: remove leftover bot-web origins (a QA run's `pair --web-port N`) instead of pairing.
+  "forget-origin": { type: "string", multiple: true },
+  // pair --forget-origin: also the launcher's own bot-web. tools install: even where tools work.
+  force: { type: "boolean", default: false },
+  "web-root": { type: "string" },
+  "with-claude": { type: "boolean", default: false },
+  "with-codex": { type: "boolean", default: false },
+  scope: { type: "string", multiple: true },
+  json: { type: "boolean", default: false },
+  // status --bots: each Bot's last run, what waits on you, its next routine, today's runs, one health word
+  bots: { type: "boolean", default: false },
+  // answer <card> --decision allow|decline [--user-approved]; routines, receipts and answer: --bot <slug>; receipts --limit N
+  decision: { type: "string" },
+  "user-approved": { type: "boolean", default: false },
+  // answer <card> --preview: the exact target and its hash, nothing sent; allow sends with --expect <hash>
+  preview: { type: "boolean", default: false },
+  expect: { type: "string" },
+  bot: { type: "string" },
+  limit: { type: "string" },
+  // skills install --to <dir> [--dry-run] [--force]
+  to: { type: "string" },
+  "dry-run": { type: "boolean", default: false },
+  // open (and start, setup): print the link instead of opening a browser; --no-browser too.
+  print: { type: "boolean", default: false },
+  "no-browser": { type: "boolean", default: false },
+  // logs: the lines as the files hold them (secrets still redacted), no product-name rewrite.
+  raw: { type: "boolean", default: false },
+  ttl: { type: "string" },
+  revoke: { type: "string" },
+  prune: { type: "boolean", default: false },
+  fresh: { type: "boolean", default: false },
+  // reset: the T3 home to delete, typed out.
+  confirm: { type: "string" },
+  // tools record …
+  bwrap: { type: "string" },
+  socat: { type: "string" },
+  // tools install --from <dir | file:// URL | https:// URL> (OpenBots' prebuilt tools; --force too)
+  from: { type: "string" },
+  // sign <file> --key <ssh key> --github <user> --out <file>
+  key: { type: "string" },
+  github: { type: "string" },
+  out: { type: "string" },
+  // openbots executor setup …
+  external: { type: "boolean", default: false },
+  fake: { type: "boolean", default: false },
+  url: { type: "string" },
+  "key-file": { type: "string" },
+  "data-dir": { type: "string" },
+  fixture: { type: "string" },
+  "executor-port": { type: "string" },
+  "catalog-url": { type: "string" },
+  "no-apps": { type: "boolean", default: false },
+  // url …, remote enable …, pair --phone, devices …
+  ports: { type: "string" },
+  "gate-port": { type: "string" },
+  "router-port": { type: "string" },
+  "https-port": { type: "string" },
+  // url and remote enable run the one `tailscale serve` line themselves; --no-apply only prints it.
+  // --apply (phase C's way to run them) is still accepted, and changes nothing.
+  apply: { type: "boolean", default: false },
+  "no-apply": { type: "boolean", default: false },
+  plain: { type: "boolean", default: false },
+  "no-qr": { type: "boolean", default: false },
+  phone: { type: "boolean", default: false },
+  label: { type: "string" },
+  "revoke-all": { type: "boolean", default: false },
+  // start from a service (cron's lines): --quiet prints no pairing link, --if-stopped starts only
+  // an install that is down and wasn't stopped by hand, --from-service applies config/service.env.
+  quiet: { type: "boolean", default: false },
+  "if-stopped": { type: "boolean", default: false },
+  "from-service": { type: "boolean", default: false },
+  // setup, service, update, uninstall
+  yes: { type: "boolean", short: "y", default: false },
+  check: { type: "boolean", default: false },
+  "no-service": { type: "boolean", default: false },
+  // setup, for the desktop app only (not in the help): no service now, and no "no" kept (setup.mjs serviceChoice)
+  "service-later": { type: "boolean", default: false },
+  "bin-dir": { type: "string" },
+  name: { type: "string" },
+  cron: { type: "boolean", default: false },
+  purge: { type: "boolean", default: false },
+  // update: the release's expected sha256 (a .tgz's, a URL's, or an unpacked folder's SHA256SUMS)
+  sha256: { type: "string" },
+  // setup: drop a variable from config/service.env (repeatable); nothing else removes one
+  "forget-env": { type: "string", multiple: true },
+  // setup: where OpenBots' prebuilt sandbox tools come from (a dir or https URL, as `tools install --from`)
+  "tools-from": { type: "string" },
+  // setup, update: the chat server's release archive from a file (checked against the pin), not downloaded
+  "server-archive": { type: "string" },
+  // logs --service: the service manager's log too
+  service: { type: "boolean", default: false },
+};
+
 // `connect` runs on the laptop, usually where no OpenBots is installed (`npx openbots connect`):
 // its own options, no state directory, nothing of this launcher's layout (src/connect.mjs).
-if (process.argv[2] === "connect") {
+// Found wherever it sits after the launcher's own options (`npm run openbots -- connect` puts `--dev`
+// first); what comes after it is connect's alone, and a `--help` before it asks for connect's help.
+const connectAt = firstPositionalIndex(process.argv.slice(2));
+if (connectAt >= 0 && process.argv[2 + connectAt] === "connect") {
+  const before = process.argv.slice(2, 2 + connectAt);
+  const askedHelp = before.includes("--help") || before.includes("-h");
   const { connectMain } = await import("../src/connect.mjs");
-  process.exit(await connectMain(process.argv.slice(3), { qr: terminalQr, cli: "openbots connect" }));
+  process.exit(await connectMain([...(askedHelp ? ["--help"] : []), ...process.argv.slice(3 + connectAt)], { qr: terminalQr, cli: "openbots connect" }));
+}
+
+/** Where the command's name is in `args`: past the options, and a value each string option takes. -1 for none. */
+function firstPositionalIndex(args) {
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--") return index + 1 < args.length ? index + 1 : -1;
+    if (!arg.startsWith("-") || arg === "-") return index;
+    if (arg.startsWith("--") && !arg.includes("=") && OPTIONS[arg.slice(2)]?.type === "string") index += 1;
+  }
+  return -1;
 }
 
 let parsed;
 try {
   parsed = parseArgs({
     allowPositionals: true,
-    options: {
-      help: { type: "boolean", short: "h", default: false },
-      // a failure's whole text and stack (die() reads process.argv itself, before this parse)
-      verbose: { type: "boolean", default: false },
-      version: { type: "boolean", short: "v", default: false },
-      dev: { type: "boolean", default: process.env.OPEN_BOTS_DEV === "1" },
-      // No defaults: unset means "the recorded port, else the default" (ports.mjs resolvePorts).
-      port: { type: "string" },
-      "web-port": { type: "string" },
-      "control-port": { type: "string" },
-      "no-web": { type: "boolean", default: false },
-      // The installable app's service worker: on for `openbots start`, off for a dev stack (the
-      // shared dev web app serves a built bundle that QA agents share), OPEN_BOTS_SERVICE_WORKER=0|1.
-      "service-worker": { type: "boolean", default: false },
-      "no-service-worker": { type: "boolean", default: false },
-      // pair: leave the shared origins.json alone (a link to a control-API sidecar that allows its bot-web itself).
-      "no-origins": { type: "boolean", default: false },
-      // pair: remove leftover bot-web origins (a QA run's `pair --web-port N`) instead of pairing.
-      "forget-origin": { type: "string", multiple: true },
-      // pair --forget-origin: also the launcher's own bot-web. tools install: even where tools work.
-      force: { type: "boolean", default: false },
-      "web-root": { type: "string" },
-      "with-claude": { type: "boolean", default: false },
-      "with-codex": { type: "boolean", default: false },
-      scope: { type: "string", multiple: true },
-      json: { type: "boolean", default: false },
-      // status --bots: each Bot's last run, what waits on you, its next routine, today's runs, one health word
-      bots: { type: "boolean", default: false },
-      // answer <card> --decision allow|decline [--user-approved]; routines, receipts and answer: --bot <slug>; receipts --limit N
-      decision: { type: "string" },
-      "user-approved": { type: "boolean", default: false },
-      // answer <card> --preview: the exact target and its hash, nothing sent; allow sends with --expect <hash>
-      preview: { type: "boolean", default: false },
-      expect: { type: "string" },
-      bot: { type: "string" },
-      limit: { type: "string" },
-      // skills install --to <dir> [--dry-run] [--force]
-      to: { type: "string" },
-      "dry-run": { type: "boolean", default: false },
-      // open (and start, setup): print the link instead of opening a browser; --no-browser too.
-      print: { type: "boolean", default: false },
-      "no-browser": { type: "boolean", default: false },
-      // logs: the lines as the files hold them (secrets still redacted), no product-name rewrite.
-      raw: { type: "boolean", default: false },
-      ttl: { type: "string" },
-      revoke: { type: "string" },
-      prune: { type: "boolean", default: false },
-      fresh: { type: "boolean", default: false },
-      // reset: the T3 home to delete, typed out.
-      confirm: { type: "string" },
-      // tools record …
-      bwrap: { type: "string" },
-      socat: { type: "string" },
-      // tools install --from <dir | file:// URL | https:// URL> (OpenBots' prebuilt tools; --force too)
-      from: { type: "string" },
-      // sign <file> --key <ssh key> --github <user> --out <file>
-      key: { type: "string" },
-      github: { type: "string" },
-      out: { type: "string" },
-      // openbots executor setup …
-      external: { type: "boolean", default: false },
-      fake: { type: "boolean", default: false },
-      url: { type: "string" },
-      "key-file": { type: "string" },
-      "data-dir": { type: "string" },
-      fixture: { type: "string" },
-      "executor-port": { type: "string" },
-      "catalog-url": { type: "string" },
-      "no-apps": { type: "boolean", default: false },
-      // url …, remote enable …, pair --phone, devices …
-      ports: { type: "string" },
-      "gate-port": { type: "string" },
-      "router-port": { type: "string" },
-      "https-port": { type: "string" },
-      // url and remote enable run the one `tailscale serve` line themselves; --no-apply only prints it.
-      // --apply (phase C's way to run them) is still accepted, and changes nothing.
-      apply: { type: "boolean", default: false },
-      "no-apply": { type: "boolean", default: false },
-      plain: { type: "boolean", default: false },
-      "no-qr": { type: "boolean", default: false },
-      phone: { type: "boolean", default: false },
-      label: { type: "string" },
-      "revoke-all": { type: "boolean", default: false },
-      // start from a service (cron's lines): --quiet prints no pairing link, --if-stopped starts only
-      // an install that is down and wasn't stopped by hand, --from-service applies config/service.env.
-      quiet: { type: "boolean", default: false },
-      "if-stopped": { type: "boolean", default: false },
-      "from-service": { type: "boolean", default: false },
-      // setup, service, update, uninstall
-      yes: { type: "boolean", short: "y", default: false },
-      check: { type: "boolean", default: false },
-      "no-service": { type: "boolean", default: false },
-      // setup, for the desktop app only (not in the help): no service now, and no "no" kept (setup.mjs serviceChoice)
-      "service-later": { type: "boolean", default: false },
-      "bin-dir": { type: "string" },
-      name: { type: "string" },
-      cron: { type: "boolean", default: false },
-      purge: { type: "boolean", default: false },
-      // update: the release's expected sha256 (a .tgz's, a URL's, or an unpacked folder's SHA256SUMS)
-      sha256: { type: "string" },
-      // setup: drop a variable from config/service.env (repeatable); nothing else removes one
-      "forget-env": { type: "string", multiple: true },
-      // setup: where OpenBots' prebuilt sandbox tools come from (a dir or https URL, as `tools install --from`)
-      "tools-from": { type: "string" },
-      // setup, update: the chat server's release archive from a file (checked against the pin), not downloaded
-      "server-archive": { type: "string" },
-      // logs --service: the service manager's log too
-      service: { type: "boolean", default: false },
-    },
+    options: OPTIONS,
   });
 } catch (error) {
   die(`${error.message.split("\n")[0]}\nRun \`openbots --help\` for the commands and options.`, "USAGE");

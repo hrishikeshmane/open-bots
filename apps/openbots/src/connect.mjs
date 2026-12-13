@@ -24,6 +24,7 @@ import { parseArgs } from "node:util";
 
 import { browserLauncher, openInBrowser } from "./browser.mjs";
 import { RESERVED_PORTS, STATE_MARKER } from "./paths.mjs";
+import { failureText } from "./statusWords.mjs";
 
 export const CONNECT_USAGE = (cli) => `Usage: ${cli} [user@]host [--remote-home DIR] [--print]
 
@@ -329,8 +330,9 @@ export async function connectMain(argv, deps = {}) {
   try {
     options = parseConnectArgs(argv);
   } catch (error) {
-    err.write(`[openbots] error: ${error.message} (\`${cli} --help\` for the options)\n`);
-    return 2;
+    // a usage mistake, as every other command says one: the word's line, exit 1
+    err.write(failureText(`${error.message} (\`${cli} --help\` for the options)`, "USAGE").lines);
+    return 1;
   }
   if (options.help) {
     out.write(`${CONNECT_USAGE(cli)}\n`);

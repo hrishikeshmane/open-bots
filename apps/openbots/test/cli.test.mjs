@@ -128,6 +128,22 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     assert.match(command.stderr, /unknown command "frobnicate"\. Run `openbots --help`/);
   });
 
+  it("finds connect after the launcher's own options (`npm run openbots -- connect` puts --dev first; qa-2 g-13)", () => {
+    for (const args of [["connect", "--help"], ["--dev", "connect", "--help"], ["--verbose", "connect", "--help"], ["--dev", "--help", "connect"], ["--port", "4799", "connect", "-h"]]) {
+      const result = cli(args, { OPEN_BOTS_HOME: prod() });
+      assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
+      assert.match(result.stdout, /^Usage: openbots connect \[user@\]host/, args.join(" "));
+    }
+    // no host: a usage mistake like every other command's, exit 1 and the word's line
+    for (const args of [["connect"], ["--dev", "connect"]]) {
+      const result = cli(args, { OPEN_BOTS_HOME: prod() });
+      assert.equal(result.status, 1, args.join(" "));
+      assert.match(result.stderr, /error: say which computer[^\n]*`openbots connect --help`/, args.join(" "));
+      assert.match(result.stderr, /\n\[openbots\] USAGE: /, args.join(" "));
+      assert.doesNotMatch(result.stderr, /unknown command/, args.join(" "));
+    }
+  });
+
   it("prints the release for --version, -v and version (the launcher's package.json, 0.2.0 on), and help names it", () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), "..", "package.json"), "utf8"));
     // A release or its prerelease (0.6.0-mvp.1, QA MVP).
