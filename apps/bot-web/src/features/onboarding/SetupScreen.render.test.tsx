@@ -6,12 +6,14 @@
  */
 import { normalizeBotsProviderInfo, normalizeClaudeSetup } from "@open-bots/bot-kit/control";
 import { readinessReport, type ReadinessInput } from "@open-bots/bot-kit/readiness";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 const status = { current: { instanceId: "claude-bots", configured: true, enabled: true, authenticated: false, authStatus: "unauthenticated", installed: true, status: "ready", message: null, homePath: null } as Record<string, unknown> };
 const launcher = { current: normalizeClaudeSetup({ installed: true }) };
+const codex = { current: null as null | { state: "ok"; info: { codex: { path: string } | null; loginCommand: string } } };
 const calls: Array<string> = [];
-const info = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: true, missing: [], required: true, reported: true } });
+const READY = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: true, missing: [], required: true, reported: true } });
+let info = READY;
 const input = (): ReadinessInput => ({
   connection: { state: "connected", label: "Connected", detail: null, rawDetail: null, retryAt: null },
   serverLabel: "127.0.0.1:4773",
@@ -41,7 +43,7 @@ vi.mock("../../connection/control", () => ({
   }),
 }));
 vi.mock("./useReadiness", () => ({
-  useReadiness: () => ({ report: readinessReport(input()), probe: { state: "ok", info }, health: { state: "connected" }, environment: { environmentId: "env", httpBaseUrl: "http://127.0.0.1:4773" } }),
+  useReadiness: () => ({ report: readinessReport(input()), probe: { state: "ok", info }, codexProbe: codex.current ?? { state: "missing" }, health: { state: "connected" }, environment: { environmentId: "env", httpBaseUrl: "http://127.0.0.1:4773" } }),
 }));
 vi.mock("./ReadinessChecklist", () => ({ ActionButton: () => null }));
 vi.mock("../connection/launcher", () => ({ recheck: vi.fn(async () => ({ ok: true })), setUpBots: vi.fn(async () => ({ ok: true })) }));
@@ -67,6 +69,8 @@ afterEach(async () => {
   await cleanup?.();
   cleanup = null;
   calls.length = 0;
+  codex.current = null;
+  info = READY;
 });
 
 async function openSetup(): Promise<HTMLElement> {
@@ -112,6 +116,38 @@ describe("the one setup screen", { timeout: 20_000 }, () => {
     const React = await import("react");
     await React.act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=connect-claude-start]")!.click());
     expect(calls).toEqual(["install"]);
+  });
+
+  it("no Claude Code but Codex here: one quiet line says Codex works too, its steps one tap away (onboarding-2)", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false });
+    codex.current = { state: "ok", info: { codex: { path: "/usr/bin/codex" }, loginCommand: "CODEX_HOME=~/.openbots/codex-bots codex login" } };
+    const screen = await openSetup();
+    expect(buttons(screen).filter((text) => text === "Connect Claude")).toHaveLength(1);
+    expect(screen.querySelector("[data-testid=setup-codex-steps]")).toBeNull();
+    const React = await import("react");
+    await React.act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
+    expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("CODEX_HOME=~/.openbots/codex-bots codex login");
+    expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("Start blank");
+  });
+
+  it("no Codex: no Codex line", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false });
+    const screen = await openSetup();
+    expect(screen.querySelector("[data-testid=setup-codex]")).toBeNull();
+  });
+
+  it("sandbox tools missing: the command, and the guide one tap away for a computer where they can't run (onboarding-2)", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    onTestFinished(() => void (status.current = before));
+    info = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: false, missing: ["bwrap", "socat"], required: true, reported: true } });
+    const screen = await openSetup();
+    expect(screen.getAttribute("data-step")).toBe("fix");
+    expect(screen.querySelector("[data-testid=setup-fix]")?.textContent).toContain("openbots tools install");
+    const guide = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]");
+    expect(guide?.href).toMatch(/^https:\/\/github\.com\/.+\/docs\/guide\/sandbox-without-root\.md$/);
   });
 
   it("shows the download's real progress", async () => {
