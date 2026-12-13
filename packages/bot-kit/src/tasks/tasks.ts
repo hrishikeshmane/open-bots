@@ -274,13 +274,13 @@ export function buildTasks(input: TasksInput): Tasks {
     // The chat's latest run (and so its newest reply) is this routine's only when it started at or
     // after the routine fired, no other routine fired there since, and nobody wrote there since: an
     // earlier routine's own outcome is not in the shell, so its row claims none (qa-2 d-06).
-    const latest =
-      chat !== null &&
-      (epochOf(chat.latestRunStartedAt) ?? 0) >= at! - 60_000 &&
-      (epochOf(chat.latestUserMessageAt) ?? -Infinity) <= at! + 60_000 &&
-      !routines.some((other) => other !== routine && firedIn(other) === threadId && (epochOf(other.lastRunAt) ?? -Infinity) > at!);
+    const nothingSince = chat !== null && (epochOf(chat.latestUserMessageAt) ?? -Infinity) <= at! + 60_000;
+    const latest = nothingSince && (epochOf(chat!.latestRunStartedAt) ?? 0) >= at! - 60_000 && !routines.some((other) => other !== routine && firedIn(other) === threadId && (epochOf(other.lastRunAt) ?? -Infinity) > at!);
     if (chat !== null && latest) explained.add(chat.id);
-    if (chat !== null && busy.has(chat.id) && latest) continue;
+    // Its chat waits on you or is at work, and nobody wrote there since it fired: that run is this
+    // routine's, or this routine's waits behind it (T3 says "succeeded" once it is queued). Not done
+    // yet either way; the chat's own row says why.
+    if (chat !== null && busy.has(chat.id) && nothingSince) continue;
     const message = latest && chat ? preview(chat.id) : undefined;
     const marker = message && !message.fromUser ? replyMarker(message.text) : null;
     const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" ? "failed" : latest && chat?.status === "interrupted" ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";

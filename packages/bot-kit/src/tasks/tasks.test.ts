@@ -255,6 +255,21 @@ describe("buildTasks: Done today says each routine's own outcome (qa-2 d-06)", (
   });
 });
 
+describe("buildTasks: a routine queued behind a card or a reply at work", () => {
+  it("is not in Done today: it hasn't run yet (its chat's row says what it waits on)", () => {
+    const card = { id: "card-1", kind: "user_input", createdAt: iso(4) };
+    const tasks = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ana", "p-ana", { pendingRuntimeRequest: card, latestRunStartedAt: iso(4), latestRunCompletedAt: iso(30), latestUserMessageAt: iso(2) })],
+      routines: [routine({ id: "grocery", title: "Grocery list", lastRunAt: iso(2), lastRunStatus: "succeeded" }), routine({ id: "brief", lastRunAt: iso(40), lastRunStatus: "succeeded" })],
+    });
+    expect(tasks.waiting.map((task) => task.key)).toEqual(["card:card-1"]);
+    expect(tasks.done.map((task) => task.key)).toEqual(["routine:brief"]);
+  });
+});
+
 describe("buildTasks: a run you stopped (qa-2 d-07)", () => {
   it("is in Done today as stopped, never as a reply that finished", () => {
     const tasks = buildTasks({
