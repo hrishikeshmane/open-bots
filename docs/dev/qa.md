@@ -45,6 +45,20 @@ deep links and quote jumps to emptied rows, search and the find bar across far m
 Meta+F, the keyboard, a selection across messages, hover toolbars, DOM order, kept row state,
 emptied heights, joined corners.
 
+## The "New" line (`unread-line-e2e.ts`)
+
+A private stack with two Bots and their group chat, against the production build. `node
+scripts/qa/unread-line-e2e.ts [--t3-port … --control-port … --web-port …] [--state DIR] [--out DIR]
+[--only chat,room]`: a Bot's chat looked at, left for the other Bot's chat (on a computer the home
+page shows a Bot's chat, which would stay on screen), three long turns sent from "another device",
+then opened again, at 1440 light and dark and at 390: the line right above the first new reply
+(never above your message), nothing in it focusable, the view opened at it with the pill showing,
+still there at the bottom, gone on the next open. The same in the group chat, where a short new
+stretch stays at the bottom with the line in view. A shot of each open in `--out`. Placement is
+bot-kit `chat/feedUnread.test.ts`; the row, the window's boxes and the open,
+`UnreadLine.render.test.tsx`; a group chat's last look, `rooms/roomSeen.test.ts` and
+`RoomChatPage.render.test.tsx`.
+
 ## Speed (`scripts/qa/perf.ts`)
 
 `node scripts/ws.mjs build @open-bots/bot-web`, then
@@ -226,6 +240,14 @@ defaults (`template-preview-create`, `bots/TemplateTiles.tsx` `useOneTapCreate`)
 form (`template-preview-customize`; `BotForm fold`: the rest under More options). Where an install has no
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
 a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Actions rows.
+
+## The fallback's input
+
+`node scripts/qa/fallback-probe.ts [--state-root DIR] [--t3-port 5175 --control-port 5176 --web-port 5177] [--keep]`
+on a private stack with the fake agent (no browser, no build): one chat per `/fail usage|network|auth|model` and a
+plain `/fail`. For each it prints what T3 records for the failed run (status, item kinds, the error's class, code,
+message and reset time) and checks the fallback design's decision on it (bot-kit chat `failureAction`, fallback
+`turnDidWork` and `shouldFallBack`; docs/design/fallback.md). Nothing switches. About 1 min.
 
 ## The model picker
 

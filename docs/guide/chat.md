@@ -17,6 +17,9 @@
   place. Tap its face to change its look. **Share** in the panel's top bar has **Copy link to this
   chat**, **Export chat**, **Export {Name}…** and **Duplicate…**.
 - A small time stamp ("Today 3:38 PM") opens each stretch of messages more than an hour apart.
+- Open a chat that got messages since you last looked, and a thin **New** line marks where they
+  begin. The chat opens there when they run past the screen; **Jump to latest** takes you to the
+  end. The line stays while you're in the chat and is gone the next time you open it.
 - **Details** has what's waiting for you, its routines, the model and apps it works with, and its
   chats (with **New chat**) and files. **Computer** is its browser. **Advanced** has every setting,
   one row each: Profile, Instructions, Memory, Skills, Helpers, Pages, Permissions, Saved rules,
