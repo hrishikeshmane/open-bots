@@ -70,7 +70,7 @@ function fakeT3() {
   const calls = [];
   const threads = new Map();
   const thread = (id) => {
-    if (!threads.has(id)) threads.set(id, { runs: [], items: [], approvals: [], questions: [], requests: [], model: { instanceId: "claude-bots", model: "claude-haiku-4-5" }, messages: [] });
+    if (!threads.has(id)) threads.set(id, { runs: [], items: [], approvals: [], questions: [], requests: [], model: { instanceId: "claude-bots", model: "claude-haiku-4-5", options: [{ id: "effort", value: "medium" }] }, messages: [] });
     return threads.get(id);
   };
   thread("home-ana");
@@ -293,6 +293,8 @@ describe("channels host: delivery", () => {
     const launches = s.t3.calls.filter(([name]) => name === "launchThread");
     assert.equal(launches.length, 1);
     assert.deepEqual({ projectId: launches[0][1].projectId, title: launches[0][1].title }, { projectId: "project-ana", title: "Slack" });
+    // On the home chat's model with its effort (bot-kit prefs DEFAULT_BOT_EFFORT), not the provider's own.
+    assert.deepEqual(launches[0][1].model, { instanceId: "claude-bots", model: "claude-haiku-4-5", options: [{ id: "effort", value: "medium" }] });
     const delivered = s.t3.calls.filter(([name]) => name === "deliver");
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0][1].threadId, "chat-slack", "never the home chat");

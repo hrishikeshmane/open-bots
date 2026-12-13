@@ -301,6 +301,18 @@ describe("bots API", () => {
       assert.deepEqual((await del("/v1/bots/chief/state")).json, { deleted: false });
     });
 
+    it("a delete forgets the Bot's own permission level: a new Bot on the slug starts on the default", async () => {
+      const level = (body) => request(port, { method: "PUT", url: "/v1/permissions", ...json(body) });
+      assert.equal((await level({ bot: "loose", level: "everything" })).status, 200);
+      assert.equal((await level({ bot: "kept", level: "important" })).status, 200);
+      assert.equal((await put("loose", botState("loose"))).status, 200);
+      assert.deepEqual((await del("/v1/bots/loose/state")).json, { deleted: true });
+      const after = await get("/v1/permissions");
+      assert.equal(after.status, 200);
+      assert.equal(Object.hasOwn(after.json.bots, "loose"), false);
+      assert.equal(after.json.bots.kept, "important");
+    });
+
     it("sets, keeps and clears a reading voice on a state write", async () => {
       const first = await put("reader", botState("reader", { voice: { name: "Samantha", lang: "en-US" } }));
       assert.equal(first.status, 200, JSON.stringify(first.json));
