@@ -153,7 +153,8 @@ export function AppRouteModal({
         <DialogPrimitive.Viewport
           // Electron hit-tests drag regions under the backdrop regardless of z-index; without
           // this, presses above the modal move the window instead of dismissing it.
-          className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] md:p-6 lg:p-10"
+          // A phone on its side gets this layout: its margins clear the camera side and the home indicator.
+          className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] md:p-6 md:ps-[max(1.5rem,env(safe-area-inset-left))] md:pe-[max(1.5rem,env(safe-area-inset-right))] md:pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:p-10"
           onPointerDown={(event) => {
             backdropPressRef.current = event.target === event.currentTarget;
           }}

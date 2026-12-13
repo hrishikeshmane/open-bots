@@ -46,7 +46,7 @@ packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme
                        and the vendored animation player (src/vendor/lottie-light.js, NOTICES.md)
 packages/connectors-mcp/ per-Bot MCP adapter in front of Executor (docs/build/CONNECTORS.md)
 packages/fake-agent/   scripted ACP agent = the dev/test provider (no model calls) + smoke test
-scripts/               setup, overlay, dev, check, check-t3-imports, scan-private, t3-bump, sync-ui, lockstep,
+scripts/               setup, overlay, dev, check, check-t3-imports, check-layers, scan-private, t3-bump, sync-ui, lockstep,
                        verify-bots-permissions, qa/browser, qa/control-sidecar
 vendor/t3code/         T3 Code submodule, pinned (t3-pin.json). NEVER EDIT.
 docs/                  research, HLD, mockup, build plan, FOUNDATION.md

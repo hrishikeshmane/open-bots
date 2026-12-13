@@ -8,6 +8,7 @@ beside a live T3. Each guide below holds the detail for one area. The user guide
 | Guide | What it covers |
 | --- | --- |
 | [repo-layout.md](repo-layout.md) | Every folder of the repo and what lives in it |
+| [architecture.md](architecture.md) | The layers, what may import what, where a new feature's parts go, what is wrong today |
 | [commands.md](commands.md) | Every root command and its options |
 | [verify-suites.md](verify-suites.md) | The `verify:*` sandbox and permission checks |
 | [rules.md](rules.md) | The full text of each rule in AGENTS.md |

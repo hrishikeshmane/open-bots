@@ -261,10 +261,11 @@ function Head(props: { readonly bot: DetailsBot }) {
           type="button"
         >
           {face}
-          {/* The pencil mark shows on hover and on keyboard focus. */}
+          {/* The pencil mark shows on hover and on keyboard focus, and always under a finger (no hover there). */}
           <span
             aria-hidden="true"
-            className="absolute -end-1 -bottom-1 grid size-[30px] place-items-center rounded-full bg-strong text-background opacity-0 shadow-popover transition-opacity duration-(--duration-color) group-hover/face:opacity-100 group-focus-visible/face:opacity-100"
+            className="absolute -end-1 -bottom-1 grid size-[30px] place-items-center rounded-full bg-strong text-background opacity-0 shadow-popover transition-opacity duration-(--duration-color) group-hover/face:opacity-100 group-focus-visible/face:opacity-100 pointer-coarse:opacity-100"
+            data-testid="bot-panel-face-edit"
           >
             <PencilIcon className="size-3.5" />
           </span>
