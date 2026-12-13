@@ -2,8 +2,9 @@
  * Settings › Notifications › Quiet hours: the morning brief and check-ins (settings-plus §1.6, the
  * `proactive` unit's loop, docs/design/proactive.md), in the same group as the quiet hours they
  * hang on. Each is a switch with one sentence naming the primary Bot; check-ins add how often, and
- * the runs a day they can cost against the cap, once on. With no primary Bot both are dimmed with
- * a sentence (proactive's call: no picker here). Data and words are proactive's: `~/lib/proactive`,
+ * the runs a day they can cost against the cap, once on. With no primary Bot both are dimmed and
+ * the sentence that says how to get them shows once, on the first dimmed row (proactive's call: no
+ * picker here). Data and words are proactive's: `~/lib/proactive`,
  * bot-kit `PROACTIVE_COPY`. A phone may turn them off, never on (the launcher checks too).
  */
 import { PROACTIVE_COPY } from "@open-bots/bot-kit/proactive";
@@ -62,7 +63,8 @@ export function ProactiveRows() {
       <SwitchRow
         checked={view.settings.checkIns}
         description={
-          noPrimary && !view.settings.checkIns
+          // With no primary Bot the brief's row already says how to get both: this one says what it does.
+          noPrimary && !view.settings.checkIns && view.settings.brief
             ? PROACTIVE_COPY.noPrimary
             : `${by}${PROACTIVE_COPY.checkInsDetail}${view.settings.checkIns ? capLine : ""}`
         }

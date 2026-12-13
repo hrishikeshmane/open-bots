@@ -383,7 +383,7 @@ export function PeerBubble(props: {
           {/* The sender's name in its own colour (DESIGN §7), as the caption above and the reply below name it. */}
           <span
             // No colour of its own: the chat's --bot would be another Bot's, so the plain strong text.
-            className={cn("min-w-0 truncate text-[13.5px] font-semibold", props.from.color ? "text-bot" : "text-strong")}
+            className={cn("min-w-0 truncate text-[13.5px] font-semibold", props.from.color ? "text-bot-text" : "text-strong")}
             data-testid="peer-name"
             style={props.from.color ? ({ "--bot": props.from.color } as CSSProperties) : undefined}
             title={props.from.name}
