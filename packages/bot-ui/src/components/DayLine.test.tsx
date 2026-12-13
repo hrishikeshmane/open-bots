@@ -149,6 +149,8 @@ describe("DayLine", () => {
     expect(host.querySelectorAll("[role=slider]")).toHaveLength(0);
     expect($("[data-testid=day-line-band]")).toBeNull();
     expect($("[data-testid=day-line-off]")!.textContent).toBe("Quiet hours are off. Pushes arrive any time.");
+    // Read to a screen reader, not shown: the page's line under the title says the same words.
+    expect($("[data-testid=day-line-off]")!.className).toContain("sr-only");
   });
 
   it("merges two close times into one label, and starts the line at midnight for a span over noon", () => {
