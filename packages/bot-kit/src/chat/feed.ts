@@ -980,13 +980,30 @@ interface LastDerive {
   readonly day: string;
   /** Every other text the clock decided (a plan limit's reset, a usage card's), and how to read it again. */
   readonly clockReads: ReadonlyArray<{ readonly read: (now: number) => string | null; readonly value: string | null }>;
+  /** Where the layout stood after the last row before the live slot (`appendReply` lays out from there). */
+  readonly tail: LayoutTail;
+}
+
+/** Mentions a reply placed next would carry; "peer": right after a peer run (made by `placePeerCaptions`, not here). */
+type Mentions = ReadonlyArray<PeerSender> | null | "peer";
+
+/** The derive's layout loop (headers, spacing, day captions) after a row: what it reads to place the next. */
+interface LayoutTail {
+  readonly lastSpeaker: { readonly bot: boolean; readonly runId: string | null } | null;
+  readonly previousWasBot: boolean;
+  readonly captionDay: string | null;
+  readonly lastEpoch: number | null;
+  readonly turnWords: boolean;
+  readonly mentions: Mentions;
+  /** How many rows came before (the live slot and the armed boundary follow them). */
+  readonly rowCount: number;
 }
 
 /**
  * A new deriver with its own caches; make one per mounted thread. `observe.onDerive` hears which
  * way each call went: a full derive, or the patch of a reply streaming in (tests).
  */
-export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full" | "stream") => void } = {}) {
+export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full" | "stream" | "append" | "kept") => void } = {}) {
   let previousByKey = new Map<string, BotFeedRow>();
   let last: LastDerive | null = null;
   const stepCache = new WeakMap<ChatItem, { readonly outcome: string; readonly catalog: ConnectorCatalog | null; readonly step: StepRow | null }>();
@@ -2289,6 +2306,11 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     let captionDay: string | null = null;
     let lastEpoch: number | null = null;
     const captionEpochs: Array<number> = [];
+    // Whether the turn under way has a row besides its steps (its header's time is then decided: `headerAt`).
+    let turnWords = false;
+    // The mentions a Bot reply placed now would carry: none after your message, a reply's own after a peer run.
+    let mentions: Mentions = null;
+    let tail: LayoutTail | null = null;
     // A turn's header shows when its first message or card arrived, so it does not change when
     // the fold appears above it at the end of the run.
     const headerAt = (index: number): string | null => {
@@ -2302,6 +2324,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     };
     for (const [index, entry] of out.entries()) {
       const row = entry.row;
+      if (row.kind === "pending") tail = { lastSpeaker, previousWasBot, captionDay, lastEpoch, turnWords, mentions, rowCount: rows.length };
       const centered = row.kind === "chip" || row.kind === "caption" || row.kind === "peers" || row.kind === "pending" || row.kind === "boundary";
       const epoch = epochOf(entry.at);
       if (epoch !== null && !(entry.bot && previousWasBot)) {
@@ -2322,6 +2345,8 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           continues: previousWasBot && !newTurn,
         };
         rows.push({ ...(row as DistributiveOmit<BotRowOf, "header" | "continues">), ...layout } as BotFeedRow);
+        const words = row.kind !== "worked" && row.kind !== "steps";
+        turnWords = newTurn ? words : turnWords || words;
         lastSpeaker = { bot: true, runId: entry.runId };
         previousWasBot = true;
       } else {
@@ -2329,7 +2354,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
         if (!centered) lastSpeaker = { bot: false, runId: entry.runId };
         previousWasBot = false;
       }
+      mentions = row.kind === "user" ? null : PEER_RUN.has(row.kind) ? "peer" : row.kind === "assistant" ? (row.mentions ?? null) : mentions;
     }
+    tail ??= { lastSpeaker, previousWasBot, captionDay, lastEpoch, turnWords, mentions, rowCount: rows.length };
 
     if (options.freshArmed === true) rows.push({ kind: "boundary", key: "boundary:next", text: FRESH_BOUNDARY.next, note: FRESH_BOUNDARY.note, next: true });
 
@@ -2342,7 +2369,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       return value;
     });
     previousByKey = nextByKey;
-    last = { chat, options, rows: stable, items, localSending, indexByKey: null, routineRuns: new Set(routineOfRunId.keys()), stepCounts, captionEpochs, day: dayKey(options.now, options.timeZone), clockReads };
+    last = { chat, options, rows: stable, items, localSending, indexByKey: null, routineRuns: new Set(routineOfRunId.keys()), stepCounts, captionEpochs, day: dayKey(options.now, options.timeZone), clockReads, tail };
     return stable;
   };
 
@@ -2372,14 +2399,8 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     }
     const items = state.items.slice();
     for (const index of grown) items[index] = after[index]!;
-    // The clock: day captions stay while today and their "this week" stay; any other text it decided reads the same.
-    let day = state.day;
-    if (options.now !== state.options.now) {
-      if (options.now < state.options.now) return null;
-      day = dayKey(options.now, options.timeZone);
-      for (const epoch of state.captionEpochs) if (!dayCaptionHolds(epoch, state.options.now, options.now, state.day, day)) return null;
-      for (const read of state.clockReads) if (read.read(options.now) !== read.value) return null;
-    }
+    const day = clockHolds(state, options);
+    if (day === null) return null;
     const indexByKey = (state.indexByKey ??= new Map(state.rows.map((row, index) => [row.key, index])));
     const rows = state.rows.slice();
     const changed: Array<BotFeedRow> = [];
@@ -2424,11 +2445,160 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     return result;
   };
 
-  return (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
-    const patched = last === null ? null : patchStream(last, chat, options);
-    observe.onDerive?.(patched === null ? "full" : "stream");
-    return patched ?? derive(chat, options);
+  /**
+   * The same rows after a change to nothing the derive reads (the provider session, the context
+   * window, the chat's title; the queue while no message of yours waits to be echoed), or null.
+   */
+  const keepRows = (state: LastDerive, chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> | null => {
+    if (!sameExcept(state.options, options, "now")) return null;
+    const queueRead = (options.localMessages ?? []).length > 0;
+    for (const field of FEED_READS) if (state.chat[field] !== chat[field] && (field !== "queue" || queueRead)) return null;
+    const day = clockHolds(state, options);
+    if (day === null) return null;
+    last = { ...state, chat, options, day };
+    return state.rows;
   };
+
+  /**
+   * The rows after a change that only appended a reply, still being written, to the end of a run
+   * that has not settled, or null. Its rows go at the end, before the live slot, laid out from
+   * where the last derive's layout stood (`LayoutTail`); every other row is the last derive's own.
+   * Declined, for the full derive, wherever something else would move with it: a card or pending
+   * request placed at the end of its run, a message of yours not echoed yet, an outside event or a
+   * chat link in this run's time, a failed latest run's card, a 👍 in the run (it folds onto your
+   * message once more follows), a turn whose header still waits for its first words.
+   */
+  const appendReply = (state: LastDerive, chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> | null => {
+    if (!sameExcept(state.options, options, "now") || !sameExcept(state.chat, chat, "items")) return null;
+    const after = chat.items;
+    // Appended, or its first words came to a reply that had no row yet (blank, or what may yet be a quiet token).
+    const grown = after.length === state.chat.items.length && after.length > 0 && onlyStreamedTextChanged(state.chat, chat) && state.chat.items.at(-1) !== after.at(-1);
+    const before = grown ? state.chat.items.slice(0, -1) : state.chat.items;
+    if (after.length !== before.length + 1) return null;
+    for (let index = 0; index < before.length; index += 1) if (before[index] !== after[index]) return null;
+    const item = after.at(-1)!;
+    if (grown) {
+      const old = state.chat.items.at(-1) as AssistantItem;
+      if (old.text.trim() !== "" && !mayBecomeQuiet(old.text)) return null;
+    }
+    if (item.kind !== "assistant" || !item.streaming || item.startedAt === null || item.runId === null || ACKS.has(item.text.trim())) return null;
+    const runId = item.runId;
+    const run = chat.runs.find((candidate) => candidate.id === runId);
+    if (run === undefined || TERMINAL_RUN.has(run.status)) return null;
+    if (chat.pending.approvals.length > 0 || chat.pending.questions.length > 0) return null;
+    const latestRun = chat.runs.reduce<(typeof chat.runs)[number] | null>((latest, candidate) => (latest === null || candidate.ordinal >= latest.ordinal ? candidate : latest), null);
+    if (latestRun?.status === "failed") return null;
+    // The run's first item's time, and no 👍 of its (scanned back over the run's items, which come last).
+    let runStart = epochOf(item.startedAt)!;
+    for (let index = before.length - 1; index >= 0; index -= 1) {
+      const other = before[index]!;
+      if (other.runId !== runId) {
+        if (other.runId !== null || other.kind === "user") break;
+        continue;
+      }
+      if (other.kind === "assistant" && ACKS.has(other.text.trim())) return null;
+      // An entry with no time is never where an event goes (events are placed by entries' times).
+      const at = epochOf(other.startedAt ?? other.updatedAt);
+      if (at !== null) runStart = Math.min(runStart, at);
+    }
+    const older = (at: string) => {
+      const epoch = epochOf(at);
+      return epoch !== null && epoch < runStart;
+    };
+    if (!(options.events ?? []).every((event) => older(event.at)) || !(options.chatLinks ?? []).every((link) => older(link.at))) return null;
+    if ((options.localMessages ?? []).length > 0) {
+      const echoed = new Set(chat.queue.messages.map((queued) => queued.messageId));
+      for (const other of after) if (other.kind === "user") echoed.add(other.messageId);
+      if (!(options.localMessages ?? []).every((local) => echoed.has(local.messageId))) return null;
+    }
+    const layout = state.tail;
+    if (layout.mentions === "peer") return null;
+    const continuing = layout.lastSpeaker !== null && layout.lastSpeaker.bot && layout.lastSpeaker.runId === runId;
+    if (continuing && !layout.turnWords) return null;
+    const day = clockHolds(state, options);
+    if (day === null) return null;
+    const origin = () => {
+      const ledger = options.handoffs;
+      if (!ledger) return runOrigin(chat, runId, NO_LEDGER);
+      const found = ledger.origin(runId);
+      return found === "unknown" && ledger.readable === false ? runOrigin(chat, runId, NO_LEDGER) : found;
+    };
+    const bodies = streamingReplyRows(item, state.routineRuns.has(runId), origin);
+    const items = [...(grown ? state.items.slice(0, -1) : state.items), item];
+    const placed: Array<BotFeedRow> = [];
+    const captionEpochs = state.captionEpochs.slice();
+    let { lastSpeaker, previousWasBot, captionDay, lastEpoch, turnWords } = layout;
+    const epoch = epochOf(item.startedAt);
+    for (const body of bodies) {
+      if (epoch !== null && !previousWasBot) {
+        const at = dayKey(epoch, options.timeZone);
+        if (at !== captionDay || (lastEpoch !== null && epoch - lastEpoch > TIME_GAP_MS)) {
+          captionDay = at;
+          placed.push({ kind: "caption", key: `caption:${body.key}`, text: timeCaption(epoch, options) });
+          captionEpochs.push(epoch);
+          previousWasBot = false;
+          lastSpeaker = null;
+        }
+      }
+      if (epoch !== null) lastEpoch = epoch;
+      const newTurn = lastSpeaker === null || !lastSpeaker.bot || lastSpeaker.runId !== runId;
+      const mentions = layout.mentions === null ? {} : { mentions: layout.mentions };
+      placed.push({ ...body, ...(body.kind === "assistant" ? mentions : {}), header: newTurn ? { at: formatClock(item.startedAt, options.locale, options.timeZone) } : null, continues: previousWasBot && !newTurn } as BotFeedRow);
+      turnWords = newTurn ? body.kind !== "worked" && body.kind !== "steps" : turnWords || (body.kind !== "worked" && body.kind !== "steps");
+      lastSpeaker = { bot: true, runId };
+      previousWasBot = true;
+    }
+    // After the tail only the live slot and the armed boundary (`derive` captures the tail at the slot).
+    const rest = state.rows.slice(layout.rowCount);
+    const oldPending = rest[0]?.kind === "pending" ? rest[0] : null;
+    const boundary = rest.at(-1)?.kind === "boundary" ? rest.at(-1)! : null;
+    const pending = pendingRow(chat, items, options, state.localSending, (id) => items.filter((other) => other.runId === id), state.stepCounts);
+    const live = pending === null ? null : oldPending !== null && shallowEqual(oldPending as never, pending as never) ? oldPending : pending;
+    const rows = [...state.rows.slice(0, layout.rowCount), ...placed, ...(live === null ? [] : [live]), ...(boundary === null ? [] : [boundary])];
+    for (const row of placed) previousByKey.set(row.key, row);
+    if (live !== null) previousByKey.set(live.key, live);
+    if (oldPending !== null && live === null) previousByKey.delete(oldPending.key);
+    last = {
+      ...state,
+      chat,
+      options,
+      rows,
+      items,
+      indexByKey: null,
+      captionEpochs,
+      day,
+      tail: { lastSpeaker, previousWasBot, captionDay, lastEpoch, turnWords, mentions: layout.mentions, rowCount: layout.rowCount + placed.length },
+    };
+    return rows;
+  };
+
+  return (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
+    const kept = last === null ? null : keepRows(last, chat, options);
+    const patched = kept ?? (last === null ? null : patchStream(last, chat, options));
+    const appended = patched ?? (last === null ? null : appendReply(last, chat, options));
+    observe.onDerive?.(kept !== null ? "kept" : patched !== null ? "stream" : appended !== null ? "append" : "full");
+    return appended ?? derive(chat, options);
+  };
+}
+
+/**
+ * Every field of the chat the derive reads (the test checks it reads no other): a change to any
+ * other (the provider session, the context window, the title) leaves the rows as they are.
+ */
+export const FEED_READS = ["items", "runs", "requests", "pending", "activity", "queue", "history", "model", "threadId", "helperOf"] as const satisfies ReadonlyArray<keyof ThreadChatView>;
+
+/**
+ * The day `options.now` falls on when the clock moving from the last derive's to it changes no
+ * text the derive read off the clock (day captions while today and their "this week" stay, a plan
+ * limit's reset), else null.
+ */
+function clockHolds(state: Pick<LastDerive, "options" | "day" | "captionEpochs" | "clockReads">, options: FeedOptions): string | null {
+  if (options.now === state.options.now) return state.day;
+  if (options.now < state.options.now) return null;
+  const day = dayKey(options.now, options.timeZone);
+  for (const epoch of state.captionEpochs) if (!dayCaptionHolds(epoch, state.options.now, options.now, state.day, day)) return null;
+  for (const read of state.clockReads) if (read.read(options.now) !== read.value) return null;
+  return day;
 }
 
 /** Every field of the two the same object, but `except`. */

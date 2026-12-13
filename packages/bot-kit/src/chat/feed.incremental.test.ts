@@ -9,7 +9,7 @@ import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createBotFeedDeriver, dayCaptionHolds, type FeedEvent, type FeedOptions, type LocalMessage } from "./feed.ts";
+import { FEED_READS, createBotFeedDeriver, dayCaptionHolds, type FeedEvent, type FeedOptions, type LocalMessage } from "./feed.ts";
 import { dayCaption, dayKey } from "./format.ts";
 
 /**
@@ -109,10 +109,11 @@ const REPLIES = [
 /** A token stream into each reply that grows between two recorded steps: what the server sends word by word. */
 function withTokens(steps: ReadonlyArray<ThreadChatView>, rng: ReturnType<typeof random>): Array<ThreadChatView> {
   const out: Array<ThreadChatView> = [];
-  for (const [index, view] of steps.entries()) {
+  for (const [index, recorded] of steps.entries()) {
     const next = steps[index + 1];
-    out.push(view);
+    out.push(recorded);
     if (!next) continue;
+    const view = recorded;
     for (const [at, item] of next.items.entries()) {
       if (item.kind !== "assistant" || item.text.length < 4) continue;
       const before = view.items[at];
@@ -122,9 +123,11 @@ function withTokens(steps: ReadonlyArray<ThreadChatView>, rng: ReturnType<typeof
       if (from < 0 && before !== undefined) continue;
       // A reply the server sent without its start time: its rows take the time it was last updated.
       const unstarted = before === undefined && rng.int(3) === 0;
-      const base = before === undefined ? { ...view, items: [...view.items, { ...item, text: "", streaming: true, completedAt: null, ...(unstarted ? { startedAt: null } : {}) }] } : view;
+      // It arrives blank or with its first words, as the adapter sends it.
+      const first = before === undefined && rng.int(2) === 0 ? words.slice(0, 1 + rng.int(Math.max(1, Math.floor(words.length / 3)))) : "";
+      const base = before === undefined ? { ...view, items: [...view.items, { ...item, text: first, streaming: true, completedAt: null, ...(unstarted ? { startedAt: null } : {}) }] } : view;
       // Some tokens grow it while it streams; the recorded next step then finishes it.
-      let text = from < 0 ? "" : before!.kind === "assistant" ? before!.text : "";
+      let text = from < 0 ? first : before!.kind === "assistant" ? before!.text : "";
       let current = base;
       const cuts = 2 + rng.int(6);
       for (let cut = 1; cut <= cuts; cut += 1) {
@@ -167,6 +170,7 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
     let full = 0;
     let streamed = 0;
     let steps = 0;
+    const ways = { full: 0, stream: 0, append: 0, kept: 0 };
     for (let seed = 1; seed <= 60; seed += 1) {
       const rng = random(seed);
       const zone = rng.pick(ZONES);
@@ -231,7 +235,13 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
           : null;
       const options = (): FeedOptions => ({ expandedRunIds, localMessages, freshArmed, now, locale: "en-US", timeZone: zone, routineTitles, events, awayDeclined, handoffs });
 
-      const deriver = createBotFeedDeriver({ onDerive: (how) => (how === "full" ? (full += 1) : (streamed += 1)) });
+      const deriver = createBotFeedDeriver({
+        onDerive: (how) => {
+          ways[how] += 1;
+          if (how === "full") full += 1;
+          else streamed += 1;
+        },
+      });
       let index = 0;
       while (index < liveSteps.length) {
         const view = liveSteps[index]!;
@@ -268,6 +278,84 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
     expect(steps).toBeGreaterThan(1_500);
     expect(streamed).toBeGreaterThan(steps / 6);
     expect(full).toBeGreaterThan(steps / 4);
+    // A change to nothing the rows read, often; appends have their own test below.
+    expect(ways.kept).toBeGreaterThan(500);
+  });
+
+  it("when a reply is appended, in every recording, around other rows", { timeout: 120_000 }, () => {
+    // Every recorded step that appends a reply to the chat's end, after varied history and options.
+    let appended = 0;
+    let cases = 0;
+    for (const recording of recordings) {
+      for (let at = 0; at + 1 < recording.steps.length; at += 1) {
+        const view = recording.steps[at]!;
+        const next = recording.steps[at + 1]!;
+        if (next.items.length !== view.items.length + 1 || next.items.at(-1)!.kind !== "assistant" || !view.items.every((item, index) => next.items[index] === item)) continue;
+        for (let seed = 1; seed <= 12; seed += 1) {
+          const rng = random(seed * 1_000 + at);
+          const zone = rng.pick(ZONES);
+          const liveAt = Date.parse("2026-10-14T15:00:00Z") + rng.int(3) * 86_400_000;
+          const older = rng.pick(recordings).steps.at(-1)!;
+          const history = rng.int(3) === 0 ? null : relocator("h-", liveAt - rng.pick([2 * 3_600_000, 3 * 86_400_000, 30 * 60_000]) - earliest(older))(older);
+          const move = relocator("live-", liveAt - earliest(recording.steps.at(-1)));
+          const join = (live: ThreadChatView, items: ReadonlyArray<ChatItem>): ThreadChatView => (history === null ? { ...live, items } : { ...live, items: [...history.items, ...items], runs: [...history.runs, ...live.runs], requests: [...history.requests, ...live.requests] });
+          const liveView = move(view);
+          const liveNext = move(next);
+          const reply = liveNext.items.at(-1)! as Extract<ChatItem, { kind: "assistant" }>;
+          // It may arrive blank, then its words (the same chat, the reply's text grown).
+          const blank = rng.int(3) === 0;
+          const first = join(liveView, liveView.items);
+          const shared = { ...first };
+          const chats = blank
+            ? [first, { ...shared, items: [...first.items, { ...reply, text: "" }] }, { ...shared, items: [...first.items, reply] }]
+            : [first, { ...shared, items: [...first.items, reply] }];
+          const runId = reply.runId ?? "none";
+          const now = Date.parse(reply.startedAt ?? "") + rng.pick([1_000, 60_000, 3 * 3_600_000]);
+          const events: ReadonlyArray<FeedEvent> = rng.int(3) === 0 ? [{ key: "e1", at: isoAt(now - rng.pick([10_000, 3_600_000, 2 * 86_400_000])), icon: "routine-created", text: "Created routine", strong: "Brief", detail: null, more: null }] : [];
+          const localMessages: ReadonlyArray<LocalMessage> = rng.int(4) === 0 ? [{ messageId: rng.int(2) === 0 ? "local-x" : (first.items.find((item) => item.kind === "user")?.kind === "user" ? (first.items.find((item) => item.kind === "user") as { messageId: string }).messageId : "local-y"), text: "One more", createdAt: isoAt(now - 5_000), status: "sending" }] : [];
+          const handed = rng.int(3) === 0 ? first.items.findLast((item) => item.kind === "user") : undefined;
+          const handoffs: FeedOptions["handoffs"] =
+            handed?.kind === "user"
+              ? {
+                  delivered: new Map([[handed.messageId, { kind: "handoff" as const, record: { source: { botId: "research-analyst" }, target: { botId: "inbox-concierge" } } as never }]]),
+                  origin: () => "owner",
+                  nameOf: (botId) => (botId === "research-analyst" ? "Research Analyst" : botId),
+                  answers: new Map(),
+                }
+              : null;
+          const options: FeedOptions = { expandedRunIds: rng.int(3) === 0 ? new Set([runId]) : new Set(), localMessages, events, freshArmed: rng.int(4) === 0, now, locale: "en-US", timeZone: zone, handoffs };
+          let way = "";
+          const deriver = createBotFeedDeriver({ onDerive: (how) => (way = how) });
+          for (const [index, chat] of chats.entries()) {
+            way = "";
+            const rows = deriver(chat, options);
+            if (way === "append") appended += 1;
+            expect(rows, `${recording.name} step ${at + 1}, seed ${seed}, chat ${index}`).toStrictEqual(createBotFeedDeriver()(chat, options));
+            cases += 1;
+          }
+        }
+      }
+    }
+    expect(cases).toBeGreaterThan(500);
+    expect(appended).toBeGreaterThan(cases / 4);
+  });
+
+  it("reads no part of the chat but FEED_READS", () => {
+    // A change anywhere else keeps the rows as they were: a derive that read more would go stale.
+    const read = new Set<string>();
+    for (const recording of recordings) {
+      const deriver = createBotFeedDeriver();
+      for (const view of recording.steps) {
+        const watched = new Proxy(view, {
+          get(target, key, receiver) {
+            if (typeof key === "string") read.add(key);
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
+        deriver(watched, { expandedRunIds: new Set(), localMessages: [{ messageId: "local-1", text: "One more", createdAt: view.items[0]?.startedAt ?? "2026-10-16T10:00:00.000Z", status: "sending" }], now: Date.parse("2026-10-16T10:00:00.000Z"), locale: "en-US", timeZone: "UTC" });
+      }
+    }
+    expect([...read].filter((key) => !(FEED_READS as ReadonlyArray<string>).includes(key))).toEqual([]);
   });
 });
 
@@ -303,23 +391,52 @@ describe("feed: the streamed-reply patch at its edges", () => {
     }) as unknown as ThreadChatView;
   const chatOf = (shell: ThreadChatView, items: ReadonlyArray<ChatItem>): ThreadChatView => ({ ...shell, items });
   /** Each chat after the one before it, the patch's rows against a fresh full derive; how many went the patch's way. */
-  const walk = (chats: ReadonlyArray<ThreadChatView>, nowOf: (index: number) => number = () => Date.parse(at(60))) => {
-    let streamed = 0;
-    const deriver = createBotFeedDeriver({ onDerive: (how) => (streamed += how === "stream" ? 1 : 0) });
+  const walk = (chats: ReadonlyArray<ThreadChatView>, nowOf: (index: number) => number = () => Date.parse(at(60)), extra: Partial<FeedOptions> = {}) => {
+    const ways = { full: 0, stream: 0, append: 0, kept: 0 };
+    const deriver = createBotFeedDeriver({ onDerive: (how) => (ways[how] += 1) });
     const expanded = new Set<string>();
     for (const [index, chat] of chats.entries()) {
-      const options: FeedOptions = { expandedRunIds: expanded, now: nowOf(index), locale: "en-US", timeZone: "UTC" };
+      const options: FeedOptions = { expandedRunIds: expanded, now: nowOf(index), locale: "en-US", timeZone: "UTC", ...extra };
       expect(deriver(chat, options), `chat ${index}`).toStrictEqual(createBotFeedDeriver()(chat, options));
     }
-    return streamed;
+    return ways;
   };
+  const second = (text: string, started: number): ChatItem => ({ ...(reply(text, started) as object), id: "i4", messageId: "a2", position: 4, startedAt: at(started), updatedAt: at(started) }) as unknown as ChatItem;
+
+  it("a reply appended to its run: a new turn, words after words, a time gap's caption", () => {
+    const shell = shellOf();
+    // Under your message: a new turn with its header.
+    expect(walk([chatOf(shell, [user]), chatOf(shell, [user, reply("Sure", 2)])]).append).toBe(1);
+    // Blank, then its words: no row, then the patch.
+    expect(walk([chatOf(shell, [user]), chatOf(shell, [user, reply("", 2)]), chatOf(shell, [user, reply("Sure", 3)])]).append).toBe(2);
+    // After the run's own words: it continues the turn.
+    const first = reply("Looking now.", 2);
+    expect(walk([chatOf(shell, [user, first]), chatOf(shell, [user, first, second("Found it.", 3)])]).append).toBe(1);
+    // Two hours after your message: a time caption above it.
+    expect(walk([chatOf(shell, [user]), chatOf(shell, [user, second("Back with the numbers.", 7_200)])], () => Date.parse(at(7_300))).append).toBe(1);
+    // A card written into it from its first words.
+    expect(walk([chatOf(shell, [user]), chatOf(shell, [user, reply("I need Gmail.\n\n```openbots-app\n{\"app\":\"gmail\"}\n```", 2)])]).append).toBe(1);
+  });
+
+  it("a reply appended where something else would move: the full derive", () => {
+    const shell = shellOf();
+    // After the run's steps alone (shown: the run is open): the turn's header takes the reply's time.
+    const open = { expandedRunIds: new Set(["r1"]) };
+    expect(walk([chatOf(shell, [user, command]), chatOf(shell, [user, command, second("Done.", 4)])], undefined, open).append).toBe(0);
+    // A message of yours not echoed yet sits after it.
+    const local = { localMessages: [{ messageId: "m9", text: "And one more", createdAt: at(1.5), status: "sending" as const }] };
+    expect(walk([chatOf(shell, [user]), chatOf(shell, [user, reply("Sure", 2)])], undefined, local).append).toBe(0);
+    // An outside event in the run's time.
+    const events = { events: [{ key: "e1", at: at(1), icon: "routine-created" as const, text: "Created routine", strong: "Brief", detail: null, more: null }] };
+    expect(walk([chatOf(shell, [user]), chatOf(shell, [user, reply("Sure", 2)])], undefined, events).append).toBe(0);
+  });
 
   it("a reply that becomes a lone 👍, and words after it", () => {
     // Half an emoji is a reply's row; the whole one folds onto your message; words after it make it a reply again.
     const texts = ["Sure", "\ud83d", "👍", "👍 On it", "👍 On it, checking now"];
     const shell = shellOf();
     const chats = texts.map((text, index) => chatOf(shell, [user, reply(text, 2 + index)]));
-    expect(walk(chats)).toBeGreaterThan(0);
+    expect(walk(chats).stream).toBeGreaterThan(0);
   });
 
   it("a plan limit's chip when its reset passes six days back, between two words", () => {
@@ -331,7 +448,29 @@ describe("feed: the streamed-reply patch at its edges", () => {
     const shell = { ...shellOf(), runs: [{ ...runs[0]!, id: "r0", status: "completed", userMessageId: "m0", completedAt: at(-7_180) }, ...runs] } as ThreadChatView;
     const chats = ["Looking", "Looking at", "Looking at it"].map((text, index) => chatOf(shell, [earlier, limit, user, reply(text, 2 + index)]));
     const nows = [reset + 6 * 86_400_000 - 1, reset + 6 * 86_400_000 + 1, reset + 6 * 86_400_000 + 2];
-    expect(walk(chats, (index) => nows[index]!)).toBeGreaterThan(0);
+    expect(walk(chats, (index) => nows[index]!).stream).toBeGreaterThan(0);
+  });
+
+  it("a reply appended where its run or the chat says more: the full derive, still the same rows", () => {
+    const shell = shellOf();
+    const first = reply("Sure", 2);
+    // Its words grow a card: the reply had rows already (the patch can't, and nothing appends).
+    expect(walk([chatOf(shell, [user, first]), chatOf(shell, [user, reply("Sure.\n\n```openbots-app\n{\"app\":\"gmail\"}\n```", 3)])]).append).toBe(0);
+    // In a run that already ended: the reply reads as the run's end.
+    const ended = { ...shell, runs: [{ ...runs[0]!, status: "completed", completedAt: at(9) }], activity: { ...shell.activity, working: false, activeRunId: null, interruptibleRunId: null } } as ThreadChatView;
+    expect(walk([chatOf(ended, [user]), chatOf(ended, [user, reply("All done.", 2)])]).append).toBe(0);
+    // The clock passes midnight as it comes: the day captions above read another day.
+    const early = Date.parse("2026-10-16T23:59:59.000Z");
+    expect(walk([chatOf(shell, [user]), chatOf(shell, [user, reply("Sure", 2)])], (index) => early + index * 2_000).append).toBe(0);
+    // A request still waiting whose item hasn't come: placed at the run's end, after the reply.
+    const asking = { ...shell, pending: { approvals: [{ requestId: "q1", runId: "r1", nativeId: null, requestKind: "command", prompt: "Run ls?", createdAt: at(1), live: true, options: [] }], questions: [] } } as unknown as ThreadChatView;
+    expect(walk([chatOf(asking, [user]), chatOf(asking, [user, reply("Before I run it:", 2)])]).append).toBe(0);
+    // The newest run failed with only the server's words: its card goes after the run's last row.
+    const failed = { ...shell, runs: [...runs, { ...runs[0]!, id: "r2", ordinal: 2, status: "failed", userMessageId: "m2", completedAt: at(1) }], activity: { ...shell.activity, working: false, lastError: "overloaded" } } as unknown as ThreadChatView;
+    expect(walk([chatOf(failed, [user]), chatOf(failed, [user, reply("Sure", 2)])]).append).toBe(0);
+    // A lone 👍 earlier in the run: once more of the run follows, it folds onto your message.
+    const ack = reply("👍", 2);
+    expect(walk([chatOf(shell, [user, ack]), chatOf(shell, [user, ack, second("Here it is.", 3)])]).append).toBe(0);
   });
 
   it("the live slot when a reply's update passes the provider's last report", () => {
@@ -339,6 +478,6 @@ describe("feed: the streamed-reply patch at its edges", () => {
     // only while the provider's report is newer than everything the run did.
     const shell = shellOf({ providerReportedAt: at(5.5) });
     const chats = [4, 5, 6, 7].map((updated) => chatOf(shell, [user, reply(`Looking${".".repeat(updated)}`, updated), command]));
-    expect(walk(chats)).toBeGreaterThan(0);
+    expect(walk(chats).stream).toBeGreaterThan(0);
   });
 });
