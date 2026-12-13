@@ -225,8 +225,9 @@ export function DayLine(props: DayLineProps) {
           dayPx < 40 ? null : <SunIcon aria-hidden className="absolute top-3.5 size-[18px] -translate-x-1/2 text-warning" strokeWidth={1.75} style={{ left: `${middle * 100}%` }} />
         ) : (
           <>
-            <SunIcon aria-hidden className="absolute top-3.5 left-1/2 size-[18px] -translate-x-1/2 text-warning" strokeWidth={1.75} />
-            <p className="px-4 pt-6 text-center text-[13px] text-muted-foreground" data-testid="day-line-off" dir="auto">
+            <SunIcon aria-hidden className="size-[18px] text-warning" strokeWidth={1.75} />
+            {/* Said once on screen: by the page's line and the switch under the band (design-2). */}
+            <p className="sr-only" data-testid="day-line-off" dir="auto">
               Quiet hours are off. Pushes arrive any time.
             </p>
           </>
