@@ -354,6 +354,8 @@ if (only.has("lifecycle") && openbots) {
   check("stop", stopped.status === 0 && /stopped/.test(stopped.stdout));
   const after = openbots(["status"]);
   check("status after stop says not running", after.status === 1 && /not running/.test(after.stdout));
+  // Words a person can't use stay out (onboarding-2): "host settings: 0" was one.
+  check("status prints no empty host settings line", !/host settings: 0/.test(after.stdout), after.stdout.split("\n").find((line) => /host settings/.test(line)));
 }
 
 if (only.has("lifecycle") && openbots && process.platform === "linux" && process.arch === "x64") {
@@ -527,6 +529,9 @@ if (only.has("uninstall") && openbots) {
   const removed = cli(["uninstall", "--yes"]);
   fs.writeFileSync(path.join(scratch, "uninstall.log"), `${removed.stdout}\n${removed.stderr}`);
   check("uninstall --yes", removed.status === 0 && /uninstalled/.test(removed.stdout), removed.stdout.trim().split("\n").slice(-1)[0]);
+  check("uninstall says it stops OpenBots first", /This stops OpenBots and removes:/.test(removed.stdout), removed.stdout.trim().split("\n")[0]);
+  // A question whose input ends (Ctrl-D, a closed pipe) takes its default: never Node's unsettled-await warning.
+  check("uninstall never leaves an unsettled question", !/unsettled top-level await/.test(`${removed.stdout}${removed.stderr}`));
   check("the versions and the command are gone", !fs.existsSync(path.join(home, "app")) && !fs.existsSync(path.join(bin, "openbots")));
   check("the data stays", fs.existsSync(path.join(home, "t3")) && fs.existsSync(path.join(home, "config", "install.json")));
   const reinstall = openbots(["setup", "--check"]);
