@@ -137,7 +137,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
         <ComposerBanner.Content>
           <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
             <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-[13px]">
-              <span className="shrink-0 font-medium text-foreground" id={titleId}>
+              {/* The card's question, at the handoff card's title size: the strongest words in it (design-2). */}
+              <span className="shrink-0 text-[13.5px] font-semibold text-strong max-md:text-[14.5px]" data-testid="approval-title" id={titleId}>
                 {row.title}
               </span>
               {row.subtitle ? <span className="min-w-0 truncate">{row.subtitle}</span> : null}
