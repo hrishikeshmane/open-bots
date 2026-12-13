@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
   history: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 44, marginBottom: 8 },
   historyText: { fontSize: 12 },
   offline: { textAlign: "center", fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 },
-  title: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 260, height: 44, paddingLeft: 7, paddingRight: 14, borderRadius: RADIUS.pill },
+  title: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 260, minHeight: 44, paddingLeft: 7, paddingRight: 14, borderRadius: RADIUS.pill },
   titleName: { fontSize: 15, fontWeight: "600", flexShrink: 1 },
   caption: { textAlign: "center", fontSize: 12, marginVertical: 10 },
   userBubble: { alignSelf: "flex-end", maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7, marginVertical: 4 },
