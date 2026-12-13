@@ -111,6 +111,7 @@ export function MessageToolbar(props: {
   readonly onQuote: () => void;
   /** The reply action's words ("Reply", Grok's, by default). */
   readonly quoteLabel?: string | undefined;
+  /** False when the browser refused: the ⋯ shows no check, and the caller says it couldn't. */
   readonly onCopy: () => Promise<boolean> | boolean;
   /** Copy a link to this message (its chat opens scrolled to it). */
   readonly onCopyLink?: (() => void) | undefined;
