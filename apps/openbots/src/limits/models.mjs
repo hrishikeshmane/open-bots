@@ -69,3 +69,21 @@ export async function pauseBlockedRoutines({ t3, bots, routines, models, now = (
   }
   return events;
 }
+
+/** An option id or value T3 keeps with a model ("effort", "reasoningEffort", "thought_level"; "medium"). */
+const OPTION_PART = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/**
+ * A model choice to hand T3 again (a new chat, a routine): its instance, its model and the options T3
+ * keeps with it (the effort), checked, at most eight. A chat or routine the launcher makes for a Bot
+ * runs on what its home chat runs on, effort included: copying only `{ instanceId, model }` dropped
+ * the Bot's effort (Medium by default, bot-kit prefs DEFAULT_BOT_EFFORT) so the provider chose one.
+ * Null for anything that isn't a model.
+ */
+export function modelChoiceOf(model) {
+  if (model === null || typeof model !== "object" || typeof model.instanceId !== "string" || typeof model.model !== "string") return null;
+  const options = (Array.isArray(model.options) ? model.options.slice(0, 8) : [])
+    .filter((option) => option !== null && typeof option === "object" && typeof option.id === "string" && OPTION_PART.test(option.id) && (typeof option.value === "boolean" || (typeof option.value === "string" && OPTION_PART.test(option.value))))
+    .map((option) => ({ id: option.id, value: option.value }));
+  return { instanceId: model.instanceId, model: model.model, ...(options.length > 0 ? { options } : {}) };
+}
