@@ -1,0 +1,119 @@
+# Windows through WSL 2 (docs/guide/windows.md), on a real Windows machine: GitHub's Windows runner.
+# The Linux job packs the release tarball as the release workflow does; the Windows job installs
+# Ubuntu 24.04 in WSL 2 from Microsoft's own feed, and inside it, as a plain user:
+#   scripts/qa/wsl-ci.sh   T3's development Node (checked against install.sh's pin), `npm run setup`
+#   scripts/qa/wsl-e2e.mjs what src/wsl.mjs finds (WSL 2, systemd, interop), the Windows program a
+#                          pairing link would open in, install.sh from the tarball against a copy of
+#                          the release site on 127.0.0.1, a fake-agent turn over 127.0.0.1 inside WSL,
+#                          then the web app and the launcher's /v1/health fetched by powershell.exe on
+#                          the Windows side (WSL's localhost forwarding; everything binds 127.0.0.1),
+#                          and Windows' headless Edge rendering the web app to a PNG
+# No service is installed, nothing is published, no real model is called.
+name: windows-wsl
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-wsl.yml
+      - install.sh
+      - apps/openbots/**
+      - scripts/qa/wsl-e2e.mjs
+      - scripts/qa/wsl-ci.sh
+      - scripts/qa/release-server.mjs
+      - scripts/smoke-fake.mjs
+      - scripts/pack.mjs
+      - scripts/lib/**
+      - t3-pin.json
+      - package.json
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-wsl.yml
+      - install.sh
+      - apps/openbots/src/wsl.mjs
+      - apps/openbots/src/browser.mjs
+      - scripts/qa/wsl-e2e.mjs
+      - scripts/qa/wsl-ci.sh
+  workflow_dispatch:
+
+# Least privilege: the jobs only read the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-wsl-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    name: Pack the release tarball (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Submodules come from `npm run setup` (shallow, not recursive), as in ci.yml.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, the pinned chat server)
+        run: npm run setup
+      - name: Pack
+        # No word list here, so the scan says SKIPPED (release.yml "The private-word scan").
+        run: npm run pack -- --build --out "$RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-package
+          path: ${{ runner.temp }}/pack/openbots-*.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  wsl:
+    name: Install and run in WSL 2, opened from Windows
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wsl-package
+          path: ${{ runner.temp }}\pack
+      - name: WSL on this runner
+        shell: pwsh
+        run: |
+          wsl --version
+          wsl --status
+      - name: Install Ubuntu 24.04 in WSL 2 (no launch)
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu-24.04 --no-launch --web-download
+          wsl --list --verbose
+      - name: A plain user, the build tools pnpm may need, and this commit's checkout inside WSL
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          wsl -d Ubuntu-24.04 -u root -- bash -c "set -e; useradd -m -s /bin/bash person; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq build-essential python3 git curl ca-certificates >/dev/null"
+          wsl -d Ubuntu-24.04 -u person --cd /home/person -- bash -c "set -e; git init -q src; cd src; git fetch -q --depth 1 https://github.com/$env:REPO $env:SHA; git checkout -q FETCH_HEAD; git log --oneline -1"
+      - name: OpenBots in WSL 2, end to end (scripts/qa/wsl-ci.sh)
+        timeout-minutes: 40
+        shell: pwsh
+        run: |
+          wsl -d Ubuntu-24.04 -u person --cd /home/person/src -- sh scripts/qa/wsl-ci.sh "$env:RUNNER_TEMP\pack" "$env:RUNNER_TEMP\wsl-out"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Logs and the Windows browser's screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-e2e
+          path: ${{ runner.temp }}\wsl-out
+          if-no-files-found: warn
+          retention-days: 7
