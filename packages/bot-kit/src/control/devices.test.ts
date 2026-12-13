@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { askToConnectBrowser, claimDevice, cleanClaimCode, collectBrowserLink, phoneLabel, redeemPairingTicket, withdrawBrowserRequest } from "./devices.ts";
+import { askToConnectBrowser, claimDevice, cleanClaimCode, collectBrowserLink, isOwnBrowserToken, phoneLabel, redeemPairingTicket, upgradeBrowserToken, withdrawBrowserRequest } from "./devices.ts";
 
 describe("phone pairing helpers", () => {
   it("cleans a typed code into ABCD-EFGH-JKLM, or refuses it", () => {
@@ -45,6 +45,23 @@ describe("phone pairing helpers", () => {
       throw new TypeError("fetch failed");
     });
     expect(down).toMatchObject({ ok: false, status: 0 });
+  });
+
+  it("swaps a token from before per-browser tokens for this browser's own, with the old one as the bearer", async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const ok = await upgradeBrowserToken("http://127.0.0.1:4779/", "old-shared", async (url, init) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify({ controlToken: "obb_brw_0123456789abcdef.secret" }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    expect(ok).toEqual({ ok: true, token: "obb_brw_0123456789abcdef.secret" });
+    expect(calls[0]?.url).toBe("http://127.0.0.1:4779/v1/browsers/upgrade");
+    expect(calls[0]?.init?.headers).toEqual({ authorization: "Bearer old-shared", "content-type": "application/json" });
+    const ended = await upgradeBrowserToken("http://127.0.0.1:4779", "old-shared", async () => new Response(JSON.stringify({ code: "upgrade_refused" }), { status: 401 }));
+    expect(ended).toEqual({ ok: false, status: 401, code: "upgrade_refused" });
+    // A launcher must answer with a browser's own token, or nothing is swapped.
+    expect(await upgradeBrowserToken("http://127.0.0.1:4779", "old", async () => new Response(JSON.stringify({ controlToken: "master" }), { status: 200 }))).toMatchObject({ ok: false });
+    expect(isOwnBrowserToken("obb_brw_0123456789abcdef.x")).toBe(true);
+    expect(isOwnBrowserToken("obd_dev_0123456789abcdef.x")).toBe(false);
   });
 
   it("asks to connect this browser and collects its link with JSON and no bearer, and reads a refusal", async () => {
