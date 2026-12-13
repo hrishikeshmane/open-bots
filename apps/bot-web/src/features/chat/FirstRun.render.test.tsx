@@ -74,6 +74,12 @@ describe("first-run bubbles", () => {
 });
 
 describe("the card of starter jobs", () => {
+  it("stands alone on the first screen: the morning brief waits for the first reply (onboarding-2)", () => {
+    const view = render(bubble("jobs"));
+    expect(view.querySelector("[data-testid=brief-offer], [data-testid=first-run-brief]")).toBeNull();
+    expect(view.textContent).not.toContain("brief each morning");
+  });
+
   it("is a group named by its question, with three jobs and a last choice, all buttons", () => {
     const view = render(bubble("jobs"));
     const group = view.querySelector("[role=group]")!;

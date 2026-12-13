@@ -3,7 +3,7 @@
  * A group chat's page as a Bot's chat behaves: while a member's card holds the turn the composer
  * shows no Stop (only while it is at work), the queue says what its messages wait for, and the
  * messages are reached by keyboard (one in the tab order, ↑ and ↓ between them, → into the tray,
- * Esc to the composer).
+ * Esc to the composer), and the "New" line marks where the lines since your last look begin.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -51,6 +51,7 @@ vi.mock("../../lib/rooms", () => ({
   useRoom: () => page,
   useRooms: () => ({ status: "ready", rooms: page.room ? [page.room] : [] }),
   postToRoom: vi.fn(async () => ({ ok: true, value: { unknown: [] } })),
+  refreshRoom: vi.fn(async () => undefined),
   resumeRoom: vi.fn(async () => ({ ok: true, value: null })),
   stopRoom: vi.fn(async () => ({ ok: true, value: null })),
   roomMessageId: () => "rm_new",
@@ -75,8 +76,8 @@ afterEach(() => {
   host?.remove();
   root = host = null;
 });
-async function mount(next: Partial<RoomView> = {}) {
-  page = { status: "ready", room: room(next), lines: LINES, problem: null };
+async function mount(next: Partial<RoomView> = {}, lines: ReadonlyArray<RoomLine> = LINES) {
+  page = { status: "ready", room: room(next), lines, problem: null };
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -121,5 +122,35 @@ describe("a group chat's page", () => {
     expect(document.activeElement).toBe(rows[1]);
     await key(rows[1]!, "Escape");
     expect(document.activeElement?.getAttribute("data-testid")).toBe("composer-input");
+  });
+
+  it("marks where the lines since your last look begin, never above your own, and not again on the next open", async () => {
+    const at = (minute: number, entry: RoomLine): RoomLine => ({ ...entry, createdAt: `2026-11-08T09:0${minute}:00.000Z` });
+    const lines = [
+      at(0, line("rm_1", "owner", "Plan the launch.", { kind: "owner" })),
+      at(5, line("rm_2", "reply", "Draft: launch Friday.", { kind: "bot", slug: "writer" })),
+      at(6, line("rm_3", "owner", "Shorter, please.", { kind: "owner" })),
+      at(7, line("rm_4", "reply", "Friday. Short.", { kind: "bot", slug: "writer" })),
+    ];
+    localStorage.setItem("openbots:room-seen", JSON.stringify({ crew: "2026-11-08T09:05:00.000Z" }));
+    await mount({}, lines);
+    const keys = () => [...host!.querySelectorAll<HTMLElement>("[data-testid=room-feed] [data-row-key]")].map((row) => row.dataset.rowKey);
+    expect(keys()).toEqual(["rm_1", "rm_2", "rm_3", "unread", "rm_4"]);
+    expect(q("[data-testid=unread-line]")?.textContent).toBe("New");
+    // The member's reply under it names itself again.
+    expect(q('[data-row-key="rm_4"] [data-testid=room-reply]')?.textContent).toContain("Friday. Short.");
+    // Not a message: the arrow keys pass it.
+    const rows = [...host!.querySelectorAll<HTMLElement>("[data-testid=room-feed] [data-message-row]")];
+    expect(rows).toHaveLength(4);
+    await act(async () => rows[3]!.focus());
+    await key(rows[3]!, "ArrowUp");
+    expect(document.activeElement).toBe(rows[2]);
+    // Looked at: the next open finds nothing new.
+    expect(JSON.parse(localStorage.getItem("openbots:room-seen") ?? "{}")).toEqual({ crew: "2026-11-08T09:07:00.000Z" });
+    act(() => root?.unmount());
+    host?.remove();
+    await mount({}, lines);
+    expect(keys()).toEqual(["rm_1", "rm_2", "rm_3", "rm_4"]);
+    localStorage.removeItem("openbots:room-seen");
   });
 });
