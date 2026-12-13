@@ -176,6 +176,17 @@ Settings, Settings' pages, first run, forced colours, 200% text). `calm-shots.ts
 shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `useTheme.test.ts`,
 `ThemeTiles.render.test.tsx`, `lib/reducedMotion.test.ts`; bot-web `app/prePaint.test.ts`.
 
+## Every screen, before and after a UI change
+
+`node scripts/qa/calm-shots.ts --out DIR [--t3-port N --control-port N --web-port N]` seeds a
+private stack on the fake agent (six Bots from the templates, cards of every kind, a long and a
+failed chat, a group chat, memory, apps on the fake Executor; computer `openbots-demo`, owner Alex)
+and shoots about forty screens at 1440 and 390, dark and light: chats in every state, the Bot
+panel and its pages, Tasks, every Settings page, the palette, the menus and the sheets. Build the
+web app first; run it on the old build and the new one and the file names line up. `counts.json`
+holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
+desktop) and text under WCAG AA contrast against the background behind it.
+
 ## The README's and the guides' pictures
 
 `node scripts/ws.mjs build @open-bots/bot-web`, then `node scripts/qa/readme-shots.ts --out DIR
