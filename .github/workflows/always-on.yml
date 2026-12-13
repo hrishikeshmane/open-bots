@@ -123,9 +123,12 @@ jobs:
           # runner (Ubuntu 24.04 restricts unprivileged user namespaces to programs AppArmor allows).
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           chmod +x release/dist/*.AppImage
-          dbus-run-session -- xvfb-run -a node scripts/launchCheck.mjs --executable "$(ls "$PWD"/release/dist/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/launch-check/appimage" --second-instance --deep-link --tray
+          # Both packages are checked even when the first fails; the step fails if either did.
+          rc=0
+          dbus-run-session -- xvfb-run -a node scripts/launchCheck.mjs --executable "$(ls "$PWD"/release/dist/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/launch-check/appimage" --second-instance --deep-link --tray || rc=1
           sudo apt-get install -y -qq "$(ls "$PWD"/release/dist/*.deb)"
-          dbus-run-session -- xvfb-run -a node scripts/launchCheck.mjs --executable /opt/OpenBots/openbots-desktop --artifacts-dir "$RUNNER_TEMP/launch-check/deb" --second-instance --deep-link --tray
+          dbus-run-session -- xvfb-run -a node scripts/launchCheck.mjs --executable /opt/OpenBots/openbots-desktop --artifacts-dir "$RUNNER_TEMP/launch-check/deb" --second-instance --deep-link --tray || rc=1
+          exit "$rc"
       - name: Keep the launch check's output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

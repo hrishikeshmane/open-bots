@@ -133,6 +133,7 @@ const realOrSelf = (file) => {
 // The tray's host, before the app starts (the app looks for it once, when it makes its tray).
 let watcher = null;
 let watcherOutput = "";
+let busMonitor = null;
 if (values.tray) {
   if (!process.env.DBUS_SESSION_BUS_ADDRESS) throw new Error("--tray needs a session bus: run under `dbus-run-session --`");
   watcher = NodeChildProcess.spawn("python3", [NodePath.join(import.meta.dirname, "sniWatcher.py")], { stdio: ["ignore", "pipe", "pipe"] });
@@ -140,6 +141,11 @@ if (values.tray) {
   watcher.stderr.on("data", (chunk) => (watcherOutput += chunk));
   for (const by = Date.now() + 15_000; Date.now() < by && !watcherOutput.includes('"ready"') && watcher.exitCode === null; ) await NodeTimers.setTimeout(100);
   if (!watcherOutput.includes('"ready"')) throw new Error(`the StatusNotifier watcher didn't start: ${watcherOutput.trim().slice(0, 300)}`);
+  // Everything on the session bus, for the run's artifacts: what the app asked the watcher, and when.
+  NodeFS.mkdirSync(artifacts, { recursive: true });
+  const busLog = NodeFS.openSync(NodePath.join(artifacts, "dbus-monitor.log"), "w");
+  busMonitor = NodeChildProcess.spawn("dbus-monitor", ["--session"], { stdio: ["ignore", busLog, busLog] });
+  busMonitor.on("error", () => {});
 }
 /** The items that registered with the watcher. */
 const trayItems = () =>
@@ -387,7 +393,7 @@ try {
   if (values.tray) {
     step = "reading the tray";
     const item = await until(() => trayItems()[0], "waiting for the tray icon to register with the StatusNotifier watcher").catch(() => null);
-    check("the tray icon registers with a StatusNotifier host", item !== null, item ? `${item.bus}${item.path}` : watcherOutput.trim().slice(0, 200) || "nothing registered");
+    check("the tray icon registers with a StatusNotifier host", item !== null, item ? `${item.bus}${item.path}` : `nothing registered; the watcher saw: ${watcherOutput.trim().split("\n").join(" ").slice(0, 400)}`);
     if (item) {
       const props = gdbus(["--dest", item.bus, "--object-path", item.path, "--method", "org.freedesktop.DBus.Properties.GetAll", "org.kde.StatusNotifierItem"]);
       const menuPath = /'Menu': <objectpath '([^']+)'>/.exec(props.stdout)?.[1] ?? null;
@@ -578,6 +584,8 @@ try {
 } finally {
   endApp();
   if (watcher !== null && watcher.exitCode === null) watcher.kill("SIGTERM");
+  if (busMonitor !== null && busMonitor.exitCode === null) busMonitor.kill("SIGTERM");
+  if (values.tray) NodeFS.writeFileSync(NodePath.join(artifacts, "sni-watcher.log"), watcherOutput);
   // The by-hand login item's command, if it is still up: only the process this script started.
   if (byHand !== null && byHand.exitCode === null && byHand.signalCode === null) {
     try {

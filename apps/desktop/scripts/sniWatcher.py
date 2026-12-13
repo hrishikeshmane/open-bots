@@ -8,7 +8,8 @@
 #   dbus-run-session -- python3 sniWatcher.py
 #
 # One JSON line per event on stdout: {"event": "ready"} once the name is owned, then
-# {"event": "item", "bus": NAME, "path": PATH} for each item that registers. Needs PyGObject
+# {"event": "item", "bus": NAME, "path": PATH} for each item that registers; every call and
+# property read as {"event": "call" | "get", …}, so a run that registers nothing says how far it got. Needs PyGObject
 # (Debian/Ubuntu: python3-gi).
 import json
 import sys
@@ -34,6 +35,7 @@ def say(**fields):
 
 
 def on_call(connection, sender, path, interface, method, parameters, invocation):
+    say(event="call", sender=sender, method=method)
     if method == "RegisterStatusNotifierItem":
         service = parameters.unpack()[0]
         # An item names its bus name, or (as some do) only its object path on the caller's name.
@@ -45,6 +47,7 @@ def on_call(connection, sender, path, interface, method, parameters, invocation)
 
 
 def on_get(connection, sender, path, interface, name):
+    say(event="get", sender=sender, property=name)
     if name == "RegisteredStatusNotifierItems":
         return GLib.Variant("as", [item["bus"] + item["path"] for item in items])
     if name == "IsStatusNotifierHostRegistered":
