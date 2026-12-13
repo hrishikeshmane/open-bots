@@ -297,7 +297,7 @@ The connectors-mcp audit tail, newest first (no inputs, only hashes); a revoked 
 
 ### `GET`/`PUT`/`DELETE /v1/bots/:botId/state`
 
-BotState (never in the Bot folder: `<state>/bots-state/<botId>/state.json`; a `.openbots/state.json` in a folder is ignored and reported). ETag = revision; PUT checks shape, size (64 KiB), `slug === botId` and one-line section/tag. Over a stored state PUT needs `If-Match: "<revision>"` (428 without, 412 stale or `*`); with none, any `If-Match` is 412; `If-None-Match: *` = create only
+BotState (never in the Bot folder: `<state>/bots-state/<botId>/state.json`; a `.openbots/state.json` in a folder is ignored and reported). ETag = revision; PUT checks shape, size (64 KiB), `slug === botId` and one-line section/tag. Over a stored state PUT needs `If-Match: "<revision>"` (428 without, 412 stale or `*`); with none, any `If-Match` is 412; `If-None-Match: *` = create only. DELETE is a delete's last step: the Bot's own permission level goes with it (`permissions.mjs` `forgetBotLevel`), so a Bot made again on the slug starts on the default
 
 ### `POST`/`GET`/`DELETE /v1/bots/:botId/folder`
 

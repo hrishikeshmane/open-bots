@@ -274,7 +274,7 @@ export function RoutineDialog(props: {
       prompt: draft.prompt.trim(),
       enabled: toSave.enabled,
       freshChat: draft.runsIn === "fresh-chat",
-      model: { instanceId: target.model.instanceId, model: target.model.model },
+      model: { instanceId: target.model.instanceId, model: target.model.model, ...(target.model.options?.length ? { options: target.model.options } : {}) },
       appId: eventDraft.appId,
       filter: eventCheck.filter,
     });
