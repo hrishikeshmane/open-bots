@@ -253,6 +253,41 @@ run_handed() {
   fi
 }
 
+# ---- Windows through WSL (docs/guide/windows.md) -------------------------------------------------
+# One block, kept in step with the launcher's apps/openbots/src/wsl.mjs. WSL 2 is Linux with the
+# Linux sandbox, so OpenBots installs as on Linux and opens in the Windows browser over WSL's
+# forwarded 127.0.0.1. Refused: WSL 1 (no sandbox for a Bot's commands), the desktop app (not made
+# for WSL), and a state or command folder on a Windows drive (/mnt/c: slow, and every file there
+# reads as open to everyone). Sets `wsl` (empty, or "2") and `wsl_distro`.
+wsl_check() {
+  wsl='' wsl_distro="${WSL_DISTRO_NAME:-}"
+  [ "$os" = linux ] || return 0
+  kernel="$(uname -r 2>/dev/null || true)"
+  case "$kernel" in
+    *Microsoft*) case "$kernel" in *WSL2*) wsl=2 ;; *) wsl=1 ;; esac ;;
+    *microsoft*) wsl=2 ;;
+    *) if [ -n "$wsl_distro" ]; then wsl=2; else return 0; fi ;;
+  esac
+  if [ "$wsl" = 1 ]; then
+    fail "this is WSL 1${wsl_distro:+ ($wsl_distro)}, where a Bot's commands can't be kept in their sandbox: make it WSL 2 in PowerShell (wsl --set-version ${wsl_distro:-<name>} 2), then run this again"
+  fi
+  if "$app"; then
+    fail "the desktop app isn't made for WSL: run this without --app, then open OpenBots in your Windows browser"
+  fi
+  for each in "$state" "$bin_dir"; do
+    case "$(canonical "$each")" in
+      /mnt/[a-zA-Z] | /mnt/[a-zA-Z]/*) fail "$each is on a Windows drive, where files are slow and every file reads as open to everyone: keep OpenBots on WSL's own disk (the default ~/.openbots and ~/.local/bin are)" ;;
+    esac
+  done
+}
+
+# The line that says what was found (empty outside WSL).
+wsl_line() {
+  [ -n "$wsl" ] || return 0
+  printf '  WSL 2%s found: OpenBots runs here as on Linux and opens in your Windows browser\n' "${wsl_distro:+ ($wsl_distro)}"
+}
+# ---- end of the WSL block -------------------------------------------------------------------------
+
 cleanup() {
   if [ -n "${staging:-}" ] && [ -d "$staging" ]; then
     chmod -R u+w "$staging" 2>/dev/null || true
@@ -342,6 +377,7 @@ main() {
   bin_dir="$(absolute "${OPEN_BOTS_BIN_DIR:-$HOME/.local/bin}")"
   check_dir "the state folder (OPEN_BOTS_HOME)" "$state"
   "$app" || check_dir "the command's folder (OPEN_BOTS_BIN_DIR)" "$bin_dir"
+  wsl_check
 
   # Which release (looked up in memory: nothing is written before the plan is printed).
   why=
@@ -443,6 +479,7 @@ main() {
     else
       printf '  node      %s (%s, %s)\n' "$(short "$node")" "$(node_version "$node")" "$node_from"
     fi
+    [ -z "$wsl" ] || printf '  windows   WSL 2%s: opens in your Windows browser\n' "${wsl_distro:+ ($wsl_distro)}"
     printf '  state     %s\n' "$(short "$state")"
     printf '  command   %s\n' "$(short "$bin_dir/openbots")"
     printf '  then      %s\n' "$then_run"
@@ -461,12 +498,14 @@ main() {
 
   if [ "$installed" = "$version" ]; then
     printf '%sOpenBots %s%s is installed in %s: checking it\n' "$bold" "$version" "$reset" "$(short "$state")"
+    wsl_line
   else
     if [ -n "$installed" ]; then
       printf '%sUpdating OpenBots %s -> %s%s in %s\n' "$bold" "$installed" "$version" "$reset" "$(short "$state")"
     else
       printf '%sInstalling OpenBots %s%s (%s-%s) into %s\n' "$bold" "$version" "$reset" "$os" "$arch" "$(short "$state")"
     fi
+    wsl_line
     fetch_status=0
     fetch "$base/SHA256SUMS" "$staging/SHA256SUMS" || fetch_status=$?
     [ "$fetch_status" -ne 44 ] || fail "OpenBots $version has no release: see $web/releases"
