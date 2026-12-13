@@ -1,8 +1,4 @@
-import { spawnSync } from "node:child_process";
-import * as fs from "node:fs";
-import { fileURLToPath } from "node:url";
-
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { PAINT, STILLS, type Pose, type Still } from "../components/avatarArt";
 import { artOf, frameOf, heldFrom, IDENTITY, markersOf, multiply, poseFrameOf, rotate, scale, translate, valueAt, valuesAt, type Matrix } from "./evaluate";
@@ -122,6 +118,12 @@ describe("the phone's avatar evaluator", () => {
 
 // ---- the compiled tracks against the Lottie files themselves -------------------------------------
 
+// Node's own modules: the tests run in Node, but the app (a phone app) has no Node types.
+const fs = (await import("node:fs" as string)) as { readFileSync(path: URL, encoding: "utf8"): string; realpathSync(path: string): string };
+const { spawnSync } = (await import("node:child_process" as string)) as { spawnSync(command: string, args: ReadonlyArray<string>, options: { encoding: "utf8" }): { status: number | null; stderr: string } };
+const { fileURLToPath } = (await import("node:url" as string)) as { fileURLToPath(url: string | URL): string };
+const execPath = (globalThis as unknown as { readonly process: { readonly execPath: string } }).process.execPath;
+
 const here = fs.realpathSync(fileURLToPath(import.meta.url));
 const generated = new URL("../../../../packages/bot-ui/src/avatar/generated/", `file://${here}`);
 
@@ -221,7 +223,7 @@ describe("the compiled tracks", () => {
 
   it("are current: the sync script has nothing to write", () => {
     const script = fileURLToPath(new URL("../../scripts/sync-avatar-art.mjs", `file://${here}`));
-    const result = spawnSync(process.execPath, [script, "--check"], { encoding: "utf8" });
+    const result = spawnSync(execPath, [script, "--check"], { encoding: "utf8" });
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
   }, 60_000);
