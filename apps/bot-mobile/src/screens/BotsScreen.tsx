@@ -10,10 +10,12 @@
 import { IconChevronDown } from "@tabler/icons-react-native";
 import type { NativeStackNavigationOptions, NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { rowTime, type RosterRow, type RosterSectionView } from "@open-bots/bot-kit/roster";
-import { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View, type ListViewToken } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AvatarViewport } from "../avatar/runtime";
+import { viewportStore } from "../avatar/viewport";
 import { RosterAvatar } from "../components/Avatar";
 import { useBotList, useConnection, useHosts } from "../connection/hooks";
 import { botSections } from "../lib/bots";
@@ -52,6 +54,7 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
   const view = list.status === "ready" || list.status === "error" ? list.view : null;
   const { sections, headings } = useMemo(() => (view === null ? { sections: NO_SECTIONS, headings: false } : botSections(view)), [view]);
   const notice = connection !== null && !connection.ready ? connectionWord(connection) : list.status === "error" ? list.error : null;
+  const views = useAvatarViews(sections);
 
   const empty = useMemo(() => {
     if (list.status === "loading") return <ActivityIndicator style={{ marginTop: 48 }} color={theme.muted} />;
@@ -63,56 +66,81 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
 
   return (
     <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-      <SectionList
-        testID="bots-list"
-        sections={sections.map((section) => ({ key: section.id, title: section.title, data: section.rows }))}
-        keyExtractor={(row) => row.slug}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[COLUMN, styles.list]}
-        stickySectionHeadersEnabled={false}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={({ pressed }) => [styles.hostPill, { backgroundColor: pressed ? theme.rowHover : theme.control }]}>
-              <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
-              <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
-                {active?.label ?? "OpenBots"}
-              </Text>
-              <IconChevronDown size={15} color={theme.muted} />
-            </Pressable>
-            {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
-            {view !== null && view.pinnedShown.length > 1 ? (
-              <View testID="bots-pins" style={styles.pins}>
-                {view.pinnedShown.map((row) => (
-                  <PinTile key={row.slug} row={row} theme={theme} size={pinSize} selected={target.selected?.slug === row.slug} onPress={() => (environmentId !== null && row.threadId !== null ? target.open({ environmentId, slug: row.slug, threadId: row.threadId }) : undefined)} />
-                ))}
-                {view.pinnedMore ? (
-                  <View style={styles.pin}>
-                    <View style={[styles.pinMore, { width: pinSize, height: pinSize, borderRadius: pinSize / 2, backgroundColor: theme.control }]}>
-                      <Text style={[styles.pinMoreText, { color: theme.muted }]}>+{view.pinnedMore.count}</Text>
-                    </View>
-                    <Text style={[styles.pinName, { color: theme.muted }]}>More</Text>
+      <AvatarViewport value={views.rows}>
+        <SectionList
+          testID="bots-list"
+          sections={sections.map((section) => ({ key: section.id, title: section.title, data: section.rows }))}
+          keyExtractor={(row) => row.slug}
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={[COLUMN, styles.list]}
+          stickySectionHeadersEnabled={false}
+          viewabilityConfig={VIEWABILITY}
+          onViewableItemsChanged={views.onViewable}
+          ListHeaderComponent={
+            <View style={styles.header}>
+              <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" hitSlop={HOST_PILL_SLOP} onPress={() => navigation.navigate("Hosts")} style={({ pressed }) => [styles.hostPill, { backgroundColor: pressed ? theme.rowHover : theme.control }]}>
+                <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
+                <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
+                  {active?.label ?? "OpenBots"}
+                </Text>
+                <IconChevronDown size={15} color={theme.muted} />
+              </Pressable>
+              {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
+              {view !== null && view.pinnedShown.length > 1 ? (
+                <AvatarViewport value={views.pins}>
+                  <View testID="bots-pins" style={styles.pins}>
+                    {view.pinnedShown.map((row) => (
+                      <PinTile key={row.slug} row={row} theme={theme} size={pinSize} selected={target.selected?.slug === row.slug} onPress={() => (environmentId !== null && row.threadId !== null ? target.open({ environmentId, slug: row.slug, threadId: row.threadId }) : undefined)} />
+                    ))}
+                    {view.pinnedMore ? (
+                      <View style={styles.pin}>
+                        <View style={[styles.pinMore, { width: pinSize, height: pinSize, borderRadius: pinSize / 2, backgroundColor: theme.control }]}>
+                          <Text style={[styles.pinMoreText, { color: theme.muted }]}>+{view.pinnedMore.count}</Text>
+                        </View>
+                        <Text style={[styles.pinName, { color: theme.muted }]}>More</Text>
+                      </View>
+                    ) : null}
                   </View>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        }
-        ListEmptyComponent={empty}
-        renderSectionHeader={headings ? ({ section }) => <Text style={[styles.sectionTitle, { color: theme.muted }]}>{section.title}</Text> : undefined}
-        renderItem={({ item }) => (
-          <BotRowView
-            row={item}
-            theme={theme}
-            now={now}
-            selected={target.selected?.slug === item.slug}
-            onPress={() => {
-              if (environmentId !== null && item.threadId !== null) target.open({ environmentId, slug: item.slug, threadId: item.threadId });
-            }}
-          />
-        )}
-      />
+                </AvatarViewport>
+              ) : null}
+            </View>
+          }
+          ListEmptyComponent={empty}
+          renderSectionHeader={headings ? ({ section }) => <Text style={[styles.sectionTitle, { color: theme.muted }]}>{section.title}</Text> : undefined}
+          renderItem={({ item }) => (
+            <BotRowView
+              row={item}
+              theme={theme}
+              now={now}
+              selected={target.selected?.slug === item.slug}
+              onPress={() => {
+                if (environmentId !== null && item.threadId !== null) target.open({ environmentId, slug: item.slug, threadId: item.threadId });
+              }}
+            />
+          )}
+        />
+      </AvatarViewport>
     </SafeAreaView>
   );
+}
+
+const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
+
+/**
+ * Which avatars the list has in view (avatar/viewport.ts), so the rest hold still: the rows the list
+ * reports viewable, and the pinned faces while the list's first row is in view (they sit just above it).
+ */
+function useAvatarViews(sections: ReadonlyArray<RosterSectionView>) {
+  const [views] = useState(() => ({ rows: viewportStore(), pins: viewportStore() }));
+  const first = useRef<string | null>(null);
+  first.current = sections[0]?.rows[0]?.slug ?? null;
+  // Fixed for the list's life: a FlatList refuses a new callback.
+  const [onViewable] = useState(() => ({ viewableItems }: { readonly viewableItems: ReadonlyArray<ListViewToken> }) => {
+    const seen = new Set(viewableItems.flatMap((token) => (token.isViewable && typeof token.key === "string" ? [token.key] : [])));
+    views.rows.set(seen);
+    views.pins.set(first.current === null || seen.has(first.current) ? "all" : new Set());
+  });
+  return { ...views, onViewable };
 }
 
 /** bot-web's PinTile: the face, big, with its badge, and the name only (the badge carries the state). */
@@ -162,6 +190,9 @@ function BotRowView(props: { readonly row: RosterRow; readonly theme: Theme; rea
     </Pressable>
   );
 }
+
+/** The computer switcher is a 32 pt pill: a finger gets 44 pt (6 above and below, as iOS asks). */
+const HOST_PILL_SLOP = { top: 6, bottom: 6, left: 4, right: 4 } as const;
 
 const styles = StyleSheet.create({
   list: { paddingHorizontal: 8, paddingBottom: 24 },

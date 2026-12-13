@@ -3,6 +3,7 @@
  * `node apps/bot-mobile/scripts/sync-avatar-art.mjs` after a change there). Every character of
  * both families at rest and in each state's pose: a body path in the Bot's colour and two eyes
  * (white, or ink with white glints), and each pixel character's form, drawn over the body.
+ * The app draws from ../avatar/tracks.ts; this file is what the tests hold that drawing to.
  */
 export interface Rect {
   readonly x: number;

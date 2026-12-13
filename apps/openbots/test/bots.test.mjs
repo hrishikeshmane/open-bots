@@ -118,6 +118,18 @@ describe("validateBotState", () => {
     // The Bot's reading voice for Read aloud (bot-kit voice/voices.ts).
     const voiced = botState("chief", { voice: { name: "Samantha", lang: "en-US" } });
     assert.equal(validateBotState(voiced), voiced);
+    // A template Bot's revision and its last template update, kept for Undo (bot-kit bots/templateUpdate.ts).
+    const updated = botState("chief", {
+      install: { ...botState("chief").install, source: { kind: "template", uri: "template:chief-of-staff" }, templateRevision: 4 },
+      templateUpdate: {
+        at: T,
+        from: null,
+        to: 4,
+        previous: { soul: "Calm.", rules: "- Be brief.", routines: { "morning-brief": { taskId: "task-1", prompt: "Brief me.", spec: "Brief me." } } },
+        applied: { soul: DIGEST, rules: DIGEST, routines: { "morning-brief": DIGEST } },
+      },
+    });
+    assert.equal(validateBotState(updated), updated);
   });
 
   const cases = [
@@ -164,6 +176,11 @@ describe("validateBotState", () => {
     ["an over-long voice language", () => botState("a", { voice: { name: "Samantha", lang: "x".repeat(36) } }), /voice\.lang: must be at most 35 characters/],
     ["an unknown voice key", () => botState("a", { voice: { name: "Samantha", lang: "en-US", rate: 2 } }), /voice\.rate: unknown key/],
     ["a voice that isn't an object", () => botState("a", { voice: "Samantha" }), /voice: /],
+    ["a template revision that is no whole number from 1", () => botState("a", { install: { ...botState("a").install, templateRevision: 0 } }), /install\.templateRevision: must be a whole number from 1 to 10000/],
+    ["a template update with an unknown key", () => botState("a", { templateUpdate: { ...{ at: T, from: null, to: 4, previous: {}, applied: {} }, extra: 1 } }), /templateUpdate\.extra: unknown key/],
+    ["a template update's over-long soul", () => botState("a", { templateUpdate: { ...{ at: T, from: null, to: 4, previous: {}, applied: {} }, previous: { soul: "x".repeat(20_001) } } }), /templateUpdate\.previous\.soul: must be at most 20000 characters/],
+    ["a template update's bad digest", () => botState("a", { templateUpdate: { ...{ at: T, from: null, to: 4, previous: {}, applied: {} }, applied: { rules: "md5-x" } } }), /templateUpdate\.applied\.rules: must be a sha256 digest/],
+    ["a template update's routine without its task", () => botState("a", { templateUpdate: { ...{ at: T, from: null, to: 4, previous: {}, applied: {} }, previous: { routines: { r: { prompt: "x" } } } } }), /templateUpdate\.previous\.routines\.r\.taskId: is required/],
     ["an unknown offer key", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "not-now", at: T, why: "x" }] }), /offers\[0\]\.why: unknown key/],
     ["a negative usage count", () => botState("a", { usage: { windowStartedAt: T, runs: -1 } }), /usage\.runs: must be a non-negative integer/],
     ["a known destination that isn't a hash (an address)", () => botState("a", { knownDestinations: ["mail:lilet@northwind.example"] }), /knownDestinations\[0\]: must be 16 lowercase hex digits/],

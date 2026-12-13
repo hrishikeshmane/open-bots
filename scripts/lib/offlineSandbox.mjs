@@ -62,3 +62,34 @@ export function summaryLine({ ran, failed, notApplicable = 0, skipped = 0, calls
   const passed = ran - failed;
   return `${passed}/${ran} checks passed (ran ${ran}: ${passed} passed, ${failed} failed; not applicable ${notApplicable}; skipped ${skipped}); only the local stub API was called (${calls} requests, no model)`;
 }
+
+/**
+ * Claude's own word, in its debug log, that it does not load skills from a `.claude/skills` below
+ * the folder it started in (seen on 2.1.335 and 2.1.346 once a session reads a file in a
+ * subfolder): "Skills in .claude/skills folders below the folder Claude Code started in or was
+ * moved to with /cd will not load until Claude Code restarts, even if the Bash sandbox is turned
+ * off, because sandboxed commands can write to those folders." 2.1.296 and 2.1.312 loaded them.
+ */
+export function refusesNestedSkills(debugLog) {
+  return /\[skills\] Skills in \.claude\/skills folders below the folder Claude Code started in\b[^\n]* will not load\b/.test(String(debugLog ?? ""));
+}
+
+/** `file` is `dir` or inside it (`sep`: the path separator). */
+export function inOrAt(file, dir, sep = "/") {
+  return file === dir || file.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`);
+}
+
+/**
+ * The read denies Claude's sandbox applied of its own in a session run with SRT_DEBUG=1: every path
+ * its Linux sandbox names in a read-deny debug line ("Skipping read deny already hidden by a
+ * denyRead tmpfs: <path>", "Read deny path mounts nothing ...: <path>"), less the session settings'
+ * own `sandbox.filesystem.denyRead` entries. (Claude 2.1.345 and later hide some credential folders
+ * of the session's $HOME this way, e.g. `.config/gcloud` and `.azure`.)
+ */
+export function claudeOwnReadDenies(output, settings) {
+  const trim = (entry) => String(entry).replace(/(.)\/+$/, "$1");
+  const ours = new Set((settings?.sandbox?.filesystem?.denyRead ?? []).map(trim));
+  const named = new Set();
+  for (const match of String(output ?? "").matchAll(/\[Sandbox Linux\] [^\n[]*?[Rr]ead deny[^\n[:]*: (\/[^\s[]+)/g)) named.add(trim(match[1]));
+  return [...named].filter((entry) => !ours.has(entry));
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeControlClient, memoryApiMissing, MISSING_MEMORY_FILE, normalizeBotsProviderInfo, roomAsShown, visibleRuleBytes } from "./index.ts";
+import { makeControlClient, memoryApiMissing, MISSING_MEMORY_FILE, normalizeBotsProviderInfo, normalizeControlHealth, roomAsShown, visibleRuleBytes } from "./index.ts";
 
 function fakeFetch(respond: (url: string, init: RequestInit) => Response) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -200,6 +200,37 @@ describe("control client", () => {
     const result = await down.health();
     expect(result.ok).toBe(false);
     expect(!result.ok && result.status).toBe(0);
+  });
+});
+
+describe("normalizeControlHealth", () => {
+  const today = { ok: true, api: 1, launcher: "0.6.0", t3Version: "0.1.15", dev: false, t3StartedAt: "2026-12-13T08:00:00.000Z", stopping: null };
+
+  it("keeps a launcher's answer as it is", () => {
+    expect(normalizeControlHealth(today)).toEqual(today);
+    const stopping = { ...today, stopping: { for: "restart", at: "2026-12-13T09:00:00.000Z" } };
+    expect(normalizeControlHealth(stopping)).toEqual(stopping);
+  });
+
+  it("reads a field of the wrong type as absent, and an answer that is not an object as nothing known", () => {
+    expect(normalizeControlHealth({ api: "1", launcher: 6, t3Version: 15, dev: "yes", t3StartedAt: "soon", stopping: "restart" })).toEqual({
+      ok: true,
+      api: 0,
+      launcher: "",
+      t3Version: null,
+      dev: false,
+      t3StartedAt: null,
+      stopping: null,
+    });
+    expect(normalizeControlHealth({ ...today, stopping: { for: "nap", at: "2026-12-13T09:00:00.000Z" } }).stopping).toBeNull();
+    expect(normalizeControlHealth({ ...today, stopping: { for: "stop" } }).stopping).toBeNull();
+    for (const raw of [null, "ok", [today], 7]) expect(normalizeControlHealth(raw)).toEqual({ ok: true, api: 0, launcher: "", t3Version: null, dev: false, t3StartedAt: null, stopping: null });
+  });
+
+  it("is what the client's health() answers", async () => {
+    const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch: fakeFetch(() => json(200, { ...today, stopping: { for: 1 } })).fetch });
+    const result = await client.health();
+    expect(result.ok && result.value).toEqual(today);
   });
 });
 

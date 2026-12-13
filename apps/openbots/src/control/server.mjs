@@ -117,10 +117,15 @@
 //   GET    /v1/status/bots                             the status and waiting digest (statusDigest.mjs)
 //   GET    /v1/events/sources, GET|PUT|DELETE /v1/bots/:botId/events…   event triggers (../events/api.mjs)
 //   GET|PUT|POST|DELETE /v1/channels…                  Slack and Telegram (../channels/api.mjs)
-//   POST   /v1/pairing/tickets {}                      a one-time ticket for a pairing link { ticket, expiresAt } (master token,
-//                                                     local only; 60 s, memory only: tickets.mjs)
+//   POST   /v1/pairing/tickets {}                      a one-time ticket for a pairing link { ticket, expiresAt, browserId } (the
+//                                                     computer's token, local only; 60 s, memory only: tickets.mjs)
 //   POST   /v1/pairing/redeem {ticket}                 no bearer: the ticket, once, within its minute; a local request, an allowed
-//                                                     Origin (or none), JSON. { controlToken }; 410 ticket_used / ticket_expired, 401 bad_ticket
+//                                                     Origin (or none), JSON. { controlToken, browser }: that browser's own token
+//                                                     (browsers.mjs), never the master token; 410 ticket_used / ticket_expired, 401 bad_ticket
+//   POST   /v1/browsers/upgrade {}                     the bearer is a token from before per-browser tokens: the same browser's own
+//                                                     { controlToken, browser }; a local browser request; 401 upgrade_refused
+//   GET|DELETE /v1/browsers, DELETE /v1/browsers/self|:id   this computer's browsers (admin, local only): list (`current`: the caller),
+//                                                     Sign out others (all but the caller; ends the old shared token), this one, one
 //   POST   /v1/pairing/browser-requests {}             no bearer: a browser on this computer asks to connect { id, secret, code,
 //                                                     expiresAt }; a local request, an allowed Origin, JSON (pairingRequests.mjs)
 //   POST   /v1/pairing/browser-requests/collect {id, secret}  no bearer: 202 waiting, or once approved { state, link } (a /pair link:
@@ -143,7 +148,9 @@
 // Security: bound to 127.0.0.1 only; loopback peers only; Host must be this
 // loopback address (DNS rebinding); every request but a CORS preflight, the
 // challenge, a phone's claim, a pairing ticket's redeem, a browser's request to connect (and its collect) and a Page's view link
-// needs `Authorization: Bearer <token>`; CORS answers only bot-web origins the
+// needs `Authorization: Bearer <token>`: the computer's master token (CLI and scripts), a browser's own
+// (browsers.mjs, bound to its Origin) or a phone's (devices.mjs). Wrong bearers are rate-limited per
+// credential (bearerLimit.mjs). CORS answers only bot-web origins the
 // launcher registered (`start`, `pair --web-port`). Remote access (docs/hld/phone-loop.md §7.5):
 // while remote.json is on, the remote launcher Host and exactly one remote web Origin (from
 // remote.json, never a request) are honoured too; a remote request (../remote/requests.mjs)
@@ -221,6 +228,8 @@ import { removeDeviceSubscriptions } from "../notify/subscriptions.mjs";
 import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
+import { browserMayCall, browserView, createBrowsers } from "./browsers.mjs";
+import { bearerBucket, createBearerLimiter } from "./bearerLimit.mjs";
 import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
 import { createPairingRequests, REQUEST_REFUSALS } from "./pairingRequests.mjs";
 import { createTurnOnJob } from "../remote/turnOn.mjs";
@@ -448,6 +457,10 @@ export async function startControlServer({
   log = (line) => onError(new Error(line)),
   /** Phones' credentials (devices.mjs); one is made on the control dir when not given. */
   devices = null,
+  /** Browsers' own credentials (browsers.mjs); one is made on the control dir when not given (tests pass a fake clock). */
+  browsers = null,
+  /** Wrong bearers (bearerLimit.mjs); one with the real clock when not given. */
+  bearerLimiter = null,
   /**
    * The server side of a phone (the supervisor's, with the pinned server's CLI): `mintPairing(id)`
    * → `{ credential }` (a narrowed 2-minute pairing labeled for the device), `revokeSessions(id,
@@ -547,6 +560,13 @@ export async function startControlServer({
     for (const delay of RECONCILE_AFTER_REVOKE_MS) scheduleSweep(reconcileDevices, delay);
   };
   const registry = devices ?? createDevices({ controlDir: paths.controlDir, onDropped: (dropped) => dropped.forEach(forgetDevice) });
+  const browserRegistry = browsers ?? createBrowsers({ controlDir: paths.controlDir });
+  const limiter = bearerLimiter ?? createBearerLimiter();
+  const bucketOf = (presented) => bearerBucket(presented, (kind, id) => (kind === "obb" ? browserRegistry.knows(id) : registry.get(id) !== null));
+  /** The browser routes: the computer's own, never a phone or a remote request. */
+  const assertLocalBrowser = (context) => {
+    if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
+  };
   /** When each device last asked to renew (memory): `renewed` revokes its sessions from before then. */
   const renewals = new Map();
   /** Each device's renewals in the last day (memory). */
@@ -1145,7 +1165,8 @@ export async function startControlServer({
     ...channelsRoutes({ paths, service: channels, readJson, log: (message) => onError(new Error(message)), onChange: () => notifier?.reload() }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     // A pairing link's one-time ticket (tickets.mjs): `openbots pair`/`open` mint one with the
-    // master token; the web app redeems it (no bearer) before the bearer check, below.
+    // master token; the web app redeems it (no bearer) before the bearer check, below. `browserId`
+    // names the browser it will sign in: the server pairing minted beside it carries that name.
     ["POST", ["v1", "pairing", "tickets"], async (request, _params, context) => {
       await readJson(request);
       if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
@@ -1180,6 +1201,27 @@ export async function startControlServer({
       return { ...minted, link: `${remoteUrls(record).web}/pair/phone#code=${minted.code}` };
     }],
     ["GET", ["v1", "devices"], () => ({ devices: registry.list(), openCodes: registry.openCodes() })],
+    // Browsers on this computer (browsers.mjs): each its own token from a pairing link. The list
+    // (`current`: the caller), "Sign out others" (every browser but the caller, and the old shared
+    // token for good), this browser's own sign-out, and one browser's.
+    ["GET", ["v1", "browsers"], (_request, _params, context) => {
+      assertLocalBrowser(context);
+      return { browsers: browserRegistry.list(context.browser?.id ?? null), legacyUntil: browserRegistry.legacyUntil() };
+    }],
+    ["DELETE", ["v1", "browsers"], (_request, _params, context) => {
+      assertLocalBrowser(context);
+      return browserRegistry.revokeOthers(context.browser?.id ?? null);
+    }],
+    ["DELETE", ["v1", "browsers", "self"], (_request, _params, context) => {
+      assertLocalBrowser(context);
+      if (context.browser === null) throw new GuardError(400, "the computer's own token is not a browser's", "not_a_browser");
+      return { revoked: browserRegistry.revoke(context.browser.id) !== null };
+    }],
+    ["DELETE", ["v1", "browsers", ":id"], (_request, params, context) => {
+      assertLocalBrowser(context);
+      if (browserRegistry.revoke(params.id) === null) throw new GuardError(404, "no such browser");
+      return { revoked: true };
+    }],
     ["DELETE", ["v1", "devices"], () => {
       const revoked = registry.revokeAll();
       const results = revoked.map((device) => ({ id: device.id, ...forgetDevice(device) }));
@@ -1275,14 +1317,14 @@ export async function startControlServer({
    */
   const browserLink = () => {
     if (browserPairing === null) throw new GuardError(503, "this launcher can't pair a browser with its server", "no_server_cli");
+    const { ticket, browserId } = tickets.mint();
     let pairingCode;
     try {
-      pairingCode = browserPairing.mint();
+      pairingCode = browserPairing.mint(browserId);
     } catch (error) {
       onError(error);
       throw new GuardError(503, "OpenBots' server didn't make a pairing for this browser; try again", "pairing_failed");
     }
-    const { ticket } = tickets.mint();
     return `/pair?host=${encodeURIComponent(browserPairing.serverUrl)}&control=${encodeURIComponent(`http://127.0.0.1:${boundPort}`)}#token=${encodeURIComponent(pairingCode)}&controlTicket=${ticket}`;
   };
   const remoteStatus = () => {
@@ -1446,7 +1488,32 @@ export async function startControlServer({
         const body = await readJson(request, 4096);
         const redeemed = tickets.redeem(body?.ticket);
         if (!redeemed.ok) return send(response, redeemed.code === "bad_ticket" ? 401 : 410, { error: TICKET_REFUSALS[redeemed.code], code: redeemed.code }, cors);
-        return send(response, 200, { controlToken: token }, cors);
+        // This browser's own token (browsers.mjs), bound to the Origin it redeemed from: never the master token.
+        const issued = browserRegistry.issue({ id: redeemed.browserId, agent: request.headers["user-agent"], origin });
+        launcherStream.invalidate(["v1", "browsers"]);
+        return send(response, 200, { controlToken: issued.token, browser: issued.browser }, cors);
+      }
+      // A browser that holds a token from before per-browser tokens (the old shared one, while it may
+      // still be swapped, or the computer's own) swaps it for a token of its own. A local browser
+      // request (an Origin, already allowed above), JSON; the bearer is the proof, under the rate limit.
+      if (pathname === "/v1/browsers/upgrade") {
+        if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
+        if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
+        if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app swaps its token", code: "browser_only" }, cors);
+        const auth = String(request.headers.authorization ?? "");
+        const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+        // Its own bucket: a signed-out tab still holding an ended old token, reloading, must not lock the master out.
+        const wait = presented === "" ? 0 : limiter.retryAfter("upgrade");
+        if (wait > 0) return send(response, 429, { error: "too many wrong tries; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
+        await readJson(request, 1024);
+        const agent = request.headers["user-agent"];
+        const upgraded = browserRegistry.upgrade(presented, { agent, origin }) ?? (tokenMatches(token, presented) ? browserRegistry.issue({ agent, origin }) : null);
+        if (upgraded === null) {
+          if (presented !== "") limiter.fail("upgrade");
+          return send(response, 401, { error: "OpenBots on your computer doesn't take this browser's old key any more. Connect it again.", code: "upgrade_refused" }, { ...cors, "www-authenticate": "Bearer" });
+        }
+        launcherStream.invalidate(["v1", "browsers"]);
+        return send(response, 200, { controlToken: upgraded.token, browser: upgraded.browser }, cors);
       }
       // A browser on this computer asks to connect (pairingRequests.mjs). No bearer, so it grants
       // nothing by itself: only the code typed on the computer approves it. A local request from an
@@ -1499,7 +1566,21 @@ export async function startControlServer({
       const auth = String(request.headers.authorization ?? "");
       const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       let device = null;
+      let browser = null;
       let guardCaller = false;
+      // A guess at a credential (bearerLimit.mjs): a bucket with too many wrong tries refuses its bearers unchecked for a while.
+      const bucket = presented === "" ? null : bucketOf(presented);
+      // The computer's own token and the guard's are 256-bit random and compared in constant time: no
+      // number of tries guesses one, so the right one is always taken. Refusing it while the shared
+      // bucket is full would let any wrong bearer (a signed-out tab that keeps calling, any local
+      // process) lock out the CLI and the guard's hook, which fails closed: every Bot's tools would stop.
+      const own = bucket === "shared" && (tokenMatches(token, presented) || tokenMatches(guardCredential, presented));
+      const wait = bucket === null || own ? 0 : limiter.retryAfter(bucket);
+      if (wait > 0) return send(response, 429, { error: "too many wrong tries; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
+      const refuse = (code = undefined) => {
+        if (bucket !== null) limiter.fail(bucket);
+        return send(response, 401, { error: "missing or wrong bearer token", ...(code ? { code } : {}) }, { ...cors, "www-authenticate": "Bearer" });
+      };
       if (presented.startsWith("obd_")) {
         device = registry.authenticate(presented);
         // One origin (the router): a same-origin GET carries no Origin. The browser's own
@@ -1515,12 +1596,22 @@ export async function startControlServer({
         const requestOrigin = sameOriginRead ? remoteUrls(remote).web : origin;
         // A device token works only from the Origin it was claimed from (a native one: only from a
         // native client), through remote access.
-        if (device === null || !isRemote || !deviceMayCall(device, { origin: requestOrigin, native: isNativeClient(request.headers) })) return send(response, 401, { error: "missing or wrong bearer token" }, { ...cors, "www-authenticate": "Bearer" });
+        if (device === null || !isRemote || !deviceMayCall(device, { origin: requestOrigin, native: isNativeClient(request.headers) })) return refuse();
         registry.touch(device.id);
+      } else if (presented.startsWith("obb_")) {
+        // A browser's own token (browsers.mjs): on this computer only, from the Origin it redeemed from.
+        if (isRemote) return send(response, 403, { error: "This token works only on your computer.", code: "local_only" }, cors);
+        browser = browserRegistry.authenticate(presented);
+        if (browser === null || !browserMayCall(browser, origin)) return refuse();
+        browserRegistry.touch(browser.id);
       } else {
         if (isRemote) return send(response, 403, { error: "This token works only on your computer.", code: "local_only" }, cors);
         guardCaller = tokenMatches(guardCredential, presented);
-        if (!guardCaller && !tokenMatches(token, presented)) return send(response, 401, { error: "missing or wrong bearer token" }, { ...cors, "www-authenticate": "Bearer" });
+        if (!guardCaller && !tokenMatches(token, presented)) {
+          // The old shared token swaps itself at /v1/browsers/upgrade and nowhere else: say so, without counting it as a guess.
+          if (browserRegistry.isLegacy(presented)) return send(response, 401, { error: "this browser's key was replaced; it swaps it for its own", code: "token_replaced" }, { ...cors, "www-authenticate": "Bearer" });
+          return refuse();
+        }
         if (guardCaller && origin !== undefined) return send(response, 403, { error: "not for browsers" });
       }
       const segments = splitPath(request.url);
@@ -1530,14 +1621,14 @@ export async function startControlServer({
       const scopes = device !== null ? device.scopes : guardCaller ? GUARD_SCOPES : MASTER_SCOPES;
       // Every route has a scope (scopes.mjs); none means refused (fail closed).
       if (route.scope === null || !scopes.includes(route.scope)) return send(response, 403, { error: LOCAL_ONLY_MESSAGE, code: "local_only", scope: route.scope }, cors);
-      // `alive`: whether this credential still signs in (a stream ends once a phone is revoked).
-      const alive = device === null ? () => true : () => registry.authenticate(presented)?.id === device.id;
-      const context = { device, deviceId: device?.id ?? null, remote: isRemote, can: (scope) => scopes.includes(scope), cors, origin: origin ?? null, alive };
+      // `alive`: whether this credential still signs in (a stream ends once a phone or a browser is revoked).
+      const alive = device !== null ? () => registry.authenticate(presented)?.id === device.id : browser !== null ? () => browserRegistry.authenticate(presented)?.id === browser.id : () => true;
+      const context = { device, deviceId: device?.id ?? null, browser: browser === null ? null : browserView(browser, browser.id), remote: isRemote, can: (scope) => scopes.includes(scope), cors, origin: origin ?? null, alive };
       const result = await route.handler(request, route.params, context);
       // A write: every stream watching what it may have changed reads it again now.
       if (request.method !== "GET") {
         launcherStream.invalidate(segments);
-        if (segments[1] === "devices") launcherStream.reauth();
+        if (segments[1] === "devices" || segments[1] === "browsers") launcherStream.reauth();
       }
       if (result instanceof EventStream) return result.start(request, response);
       // A Reply may carry its own status (the computer's 204: no newer frame).
