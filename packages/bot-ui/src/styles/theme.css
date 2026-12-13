@@ -923,13 +923,17 @@
   }
   /* iOS zooms into a focused field under 16px and stays zoomed. On touch screens no field is
      smaller: a landscape phone gets the tablet layout, where T3's controls are 14px (sm:text-sm).
-     Fields inherit their size from the control's wrapper, so this wins over a className there;
-     1em keeps larger sizes. Desktop (a fine pointer) keeps its sizes. */
+     `!important` because a size utility on the field itself (`text-[13.5px]`, `[&_input]:text-[14px]`)
+     is in a later layer and beat this floor (Connect apps' search read 14px under a finger; the
+     find bar 13.5px on a tablet). An important declaration in this early layer beats every normal
+     one. 1em is the parent's size, so a field in a larger wrapper keeps it (Pair this phone's 18px
+     code); no field sets its own size above its wrapper's (theme.primitives.test.ts). Desktop (a
+     fine pointer) keeps its sizes. */
   @media (pointer: coarse) {
     input,
     textarea,
     select {
-      font-size: max(16px, 1em);
+      font-size: max(16px, 1em) !important;
     }
   }
   /* Keyboard focus only (:focus-visible: a pointer press never paints it), in --ring, 2px, drawn
