@@ -10,6 +10,7 @@ import {
   planTemplateUndo,
   planTemplateUpdate,
   rulesWithRedLines,
+  TEMPLATE_UPDATE_TOO_LONG,
   templateUpdateOffer,
   type LiveRoutine,
   type TemplateUpdateOffer,
@@ -223,6 +224,29 @@ describe("templateUpdateOffer and planTemplateUpdate", () => {
     expect(offer.parts.find((part) => part.key === "soul")).toMatchObject({ edited: true });
     expect(defaultTemplateParts(offer).has("soul")).toBe(false);
     expect(templateUpdateOffer(bot)).toEqual({ kind: "none", reason: "current" });
+  });
+});
+
+describe("an update that couldn't keep its Undo", () => {
+  it("is refused before anything is written: a ticked routine prompt longer than Undo keeps", () => {
+    const bot = make(olderChief(), { recorded: false });
+    const long = bot.routines.map((routine, index) => (index === 0 ? { ...routine, prompt: "Brief me. ".repeat(900) } : routine));
+    const offer = available(templateUpdateOffer({ ...bot, routines: long }));
+    expect(offer.parts.find((part) => part.key === "routine:morning-brief")).toMatchObject({ edited: true });
+    const plan = () => planTemplateUpdate({ spec: bot.spec, state: bot.state, offer, chosen: new Set([...defaultTemplateParts(offer), "routine:morning-brief"]), model, driver: "claudeAgent", now: later });
+    expect(plan).toThrow(TEMPLATE_UPDATE_TOO_LONG);
+    // Unticked, the rest goes ahead.
+    expect(() => planTemplateUpdate({ spec: bot.spec, state: bot.state, offer, chosen: defaultTemplateParts(offer), model, driver: "claudeAgent", now: later })).not.toThrow();
+  });
+
+  it("is refused when the state with its Undo record would pass the launcher's size cap", () => {
+    const soul = "あ".repeat(12_000);
+    const rules = `${"い".repeat(10_000)}\n${redLinesOf(CHIEF.persona.rules)[0]}`;
+    const bot = make(olderChief(), { recorded: false, overrides: { soul, rules } });
+    const encoded = encodeBotState(bot.state);
+    const older = { ...bot, state: decode({ ...encoded, install: { ...encoded.install, templateRevision: 1 } }) as BotState };
+    const offer = available(templateUpdateOffer(older));
+    expect(() => planTemplateUpdate({ spec: older.spec, state: older.state, offer, chosen: new Set(["soul", "rules"]), model, driver: "claudeAgent", now: later })).toThrow(TEMPLATE_UPDATE_TOO_LONG);
   });
 });
 

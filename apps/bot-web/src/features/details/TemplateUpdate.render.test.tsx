@@ -15,6 +15,8 @@ const CHIEF = findTemplate("chief-of-staff")!;
 /** Chief of Staff's soul before the prompt rewrite (bot-kit fixtures/chief-of-staff.r2.json). */
 const OLD_SOUL =
   "You are a calm, sharp chief of staff. You protect the owner's attention: you lead with what needs a decision, keep everything else short, and never pad.\n\nYou are candid. If a plan has a gap or a meeting has no point, you say so plainly and suggest the fix.\n\nYou are discreet. What you learn about the owner, their people and their work stays in this Bot.";
+/** …and its rules then. */
+const OLD_RULES = "- Lead with decisions and deadlines, then context. Keep briefs under 15 lines.\n- Draft replies and messages; send, accept or decline only what the owner asked you to.\n- Track open loops (promises, follow-ups, waiting-on) in MEMORY.md under \"Open loops\", and close them when they're done.\n- Before a meeting, list who is in it, why it matters and what the owner should walk in knowing.\n- When two things conflict, say which one you would drop and why.\n- Red lines: no purchases, calendar changes or messages to new recipients unless the owner asked for them.";
 const model = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
 
 /** A record for a Chief of Staff made from `template`, without the recorded revision when `recorded` is false. */
@@ -140,6 +142,24 @@ describe("Review", () => {
     await settle();
     expect($("template-review-drifted")?.textContent).toBe(TEMPLATE_REVIEW_COPY.drifted(["AGENTS.md"]));
     expect(($("template-review-update") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("starts each opening from the parts as they are now: a part edited since is unticked", async () => {
+    current.record = recordOf(olderChief(), { recorded: false });
+    await render();
+    await act(async () => $("template-update-review")!.click());
+    await settle();
+    const soulCheck = () => $$("template-part").find((part) => part.dataset.part === "soul")!.querySelector("[data-testid=template-part-check]")!.getAttribute("aria-checked");
+    expect(soulCheck()).toBe("true");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[data-testid=template-review] button")].find((button) => button.textContent === "Cancel")!.click());
+    await settle();
+    // The owner rewrote the soul meanwhile; the rules are still the old template's, so the offer stays.
+    const made = recordOf(olderChief(), { recorded: false, rules: OLD_RULES });
+    current.record = { ...made, spec: { ...made.spec!, persona: { ...made.spec!.persona, soul: "My own soul." } } } as BotRecord;
+    await render();
+    await act(async () => $("template-update-review")!.click());
+    await settle();
+    expect(soulCheck()).toBe("false");
   });
 
   it("replaces a hand-written part too once it is ticked", async () => {

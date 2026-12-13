@@ -109,7 +109,18 @@ function useTemplateUpdate(slug: string) {
     const result = await saveBot({ environmentId: dir.environmentId, control, record: current, plan: plan.edit, routinePrompts: plan.routinePrompts, withState: plan.withState });
     return result.ok ? null : result.error;
   };
+  // One Undo at a time: a second tap while one saves does nothing.
+  const undoing = useRef(false);
   const undoLast = async () => {
+    if (undoing.current) return;
+    undoing.current = true;
+    try {
+      await undoOnce();
+    } finally {
+      undoing.current = false;
+    }
+  };
+  const undoOnce = async () => {
     const last = latest.current.undo;
     if (last?.kind !== "available") {
       toast({ type: "error", title: "Couldn't undo it", description: "It changed since the update, so it was left as it is." });
@@ -129,6 +140,7 @@ function useTemplateUpdate(slug: string) {
     if (now.offer.kind !== "available" || now.spec === null || now.state === null || now.model === null) return "This Bot changed since the review opened. Close it and try again.";
     let plan: TemplateUpdatePlan;
     try {
+      // Throws, before anything is written, when the update couldn't keep its Undo.
       plan = planTemplateUpdate({ spec: now.spec, state: now.state, offer: now.offer, chosen, model: now.model, driver: now.driver, now: new Date().toISOString() });
     } catch (cause) {
       return errorSentence(cause);
@@ -149,6 +161,8 @@ export function TemplateUpdateLine(props: { readonly slug: string }) {
 function TemplateUpdateLineFor(props: { readonly slug: string }) {
   const { offer, undo, apply, undoLast, readDrift } = useTemplateUpdate(props.slug);
   const [open, setOpen] = useState(false);
+  // Each opening starts from the ticks the parts have now (a part edited since reads as the owner's).
+  const [openings, setOpenings] = useState(0);
   const [drifted, setDrifted] = useState<ReadonlyArray<string> | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -167,8 +181,14 @@ function TemplateUpdateLineFor(props: { readonly slug: string }) {
   if (offer.kind === "available") {
     return (
       <>
-        <TemplateUpdateLineView onAction={() => setOpen(true)} variant="offer" />
-        <TemplateReviewDialog apply={apply} drifted={drifted} offer={offer} onOpenChange={setOpen} open={open} />
+        <TemplateUpdateLineView
+          onAction={() => {
+            setOpenings((count) => count + 1);
+            setOpen(true);
+          }}
+          variant="offer"
+        />
+        <TemplateReviewDialog apply={apply} drifted={drifted} key={openings} offer={offer} onOpenChange={setOpen} open={open} />
       </>
     );
   }
@@ -217,6 +237,8 @@ export function TemplateReviewDialog(props: {
       const failed = await props.apply(chosen);
       if (failed === null) props.onOpenChange(false);
       else setError(failed);
+    } catch (cause) {
+      setError(errorSentence(cause));
     } finally {
       setBusy(false);
     }

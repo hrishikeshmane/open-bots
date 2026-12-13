@@ -27,8 +27,8 @@
  */
 import type { ModelRef } from "@open-bots/t3-adapter/types";
 
-import { decodeBotState, encodeBotState, type BotSpec, type BotState, type TemplateUpdateRecord } from "../domain/index.ts";
-import { draftFromBot, planEdit, type EditPlan } from "./plan.ts";
+import { decodeBotState, encodeBotState, utf8, type BotSpec, type BotState, type TemplateUpdateRecord } from "../domain/index.ts";
+import { draftFromBot, planEdit, PlanError, type EditPlan } from "./plan.ts";
 import { partDigest, redLinesOf, TEMPLATE_HISTORY, type TemplateHistory } from "./templateHistory.ts";
 import { findTemplate, type BotTemplate } from "./templates.ts";
 
@@ -124,7 +124,7 @@ export function templateUpdateOffer(
   const templateId = templateIdOf(state);
   if (templateId === null) return { kind: "none", reason: "not-template" };
   const template = source.find(templateId);
-  const revisions = source.history.templates[templateId] ?? [];
+  const revisions = Object.hasOwn(source.history.templates, templateId) ? (source.history.templates[templateId] ?? []) : [];
   const newest = revisions.at(-1);
   if (template === undefined || newest === undefined) return { kind: "none", reason: "template-gone" };
   const known = (pick: (revision: (typeof revisions)[number]) => string | undefined, text: string): number | null => {
@@ -244,17 +244,41 @@ export function planTemplateUpdate(input: {
       ...(routines.length === 0 ? {} : { routines: Object.fromEntries(routines.map((part) => [part.routine!.id, partDigest(part.after)])) }),
     },
   };
+  const withState = (current: BotState): BotState =>
+    decodeBotState({
+      ...encodeBotState(current),
+      install: { ...encodeBotState(current).install, templateRevision: offer.to },
+      templateUpdate: record,
+    });
+  // Checked before anything is written: a state the launcher would refuse (a part too long to
+  // keep for Undo, a state over its size cap) would leave the files updated with no Undo.
+  const tooLong = [...(soul === undefined ? [] : [soul]), ...(rules === undefined ? [] : [rules])].some((part) => part.before.length > 20_000) || routines.some((part) => part.before.length > 8_000);
+  let after: BotState;
+  try {
+    if (tooLong) throw new Error("too long");
+    after = withState(state);
+  } catch {
+    throw tooLongError();
+  }
+  if (utf8Length(JSON.stringify(encodeBotState(after))) > TEMPLATE_UPDATE_STATE_MAX) throw tooLongError();
   return {
     edit: editFor(input, soul?.after ?? spec.persona.soul, rules?.after ?? spec.persona.rules, starterRoutines),
     routinePrompts: Object.fromEntries(routines.map((part) => [part.routine!.taskId, part.after])),
-    withState: (current) =>
-      decodeBotState({
-        ...encodeBotState(current),
-        install: { ...encodeBotState(current).install, templateRevision: offer.to },
-        templateUpdate: record,
-      }),
+    withState,
   };
 }
+
+/**
+ * The most a Bot's stored state may be with the Undo record in it: below the launcher's 64 KiB
+ * cap on a state (control/botState.mjs MAX_BOT_STATE_BYTES), with room for later writes.
+ */
+export const TEMPLATE_UPDATE_STATE_MAX = 56 * 1024;
+export const TEMPLATE_UPDATE_TOO_LONG = "Some of what you ticked is too long to keep for Undo, so nothing was changed. Untick the longest part, or edit it shorter first.";
+
+/** The plan's refusal: a PlanError whose detail is the sentence the owner reads. */
+const tooLongError = () => new PlanError({ issues: [{ path: ["templateUpdate"], message: TEMPLATE_UPDATE_TOO_LONG }], detail: TEMPLATE_UPDATE_TOO_LONG });
+
+const utf8Length = (text: string): number => utf8(text).length;
 
 export type TemplateUndo =
   | { readonly kind: "none"; readonly reason: "nothing" | "changed-since" }

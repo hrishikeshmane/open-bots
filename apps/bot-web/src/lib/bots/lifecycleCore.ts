@@ -324,6 +324,15 @@ export function makeLifecycle(deps: LifecycleDeps) {
     // What it plans over is still what is there (an edit saved meanwhile is never overwritten).
     const moved = await changedSince({ environmentId, control, record, workspaceRoot: record.project.workspaceRoot });
     if (moved !== null) return failed(moved);
+    // A state change the launcher would refuse is refused here, before any file is written.
+    const before = input.withState === undefined ? null : stateOf(record, environmentId);
+    if (before !== null && input.withState !== undefined) {
+      try {
+        input.withState(editedBotState(before, plan, deps.now()));
+      } catch (cause) {
+        return failed(errorSentence(cause));
+      }
+    }
     const chatThreadIds = plan.model === null ? [] : await otherChats(environmentId, record);
     const updated = await deps.updateBot({
       environmentId,
