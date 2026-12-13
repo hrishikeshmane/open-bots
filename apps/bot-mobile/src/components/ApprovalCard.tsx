@@ -63,6 +63,9 @@ export function ApprovalCard(props: {
                 key={action.decision}
                 testID={`approval-${action.decision}`}
                 accessibilityRole="button"
+                // The spinner replaces the words while it is sent: VoiceOver keeps the label and hears "busy".
+                accessibilityLabel={action.label}
+                accessibilityState={{ disabled: busy !== null, busy: busy === action.decision }}
                 disabled={busy !== null}
                 onPress={() => answer(action.decision)}
                 style={[styles.button, primary ? { backgroundColor: theme.primary } : [{ backgroundColor: theme.dark ? theme.control : theme.surface }, floatShadow(theme)], { opacity: busy !== null && busy !== action.decision ? 0.5 : 1 }]}
@@ -90,6 +93,6 @@ const styles = StyleSheet.create({
   plain: { fontSize: 14, lineHeight: 20 },
   note: { fontSize: 13, lineHeight: 18 },
   actions: { flexDirection: "row", gap: 8, marginTop: 4 },
-  button: { flex: 1, height: 44, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
+  button: { flex: 1, minHeight: 44, paddingVertical: 8, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
   buttonText: { fontSize: 15, fontWeight: "600" },
 });

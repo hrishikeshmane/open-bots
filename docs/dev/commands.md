@@ -92,7 +92,7 @@ Move the Executor pin (`executor-pin.json` and `EXECUTOR_VERSION`) to the newest
 
 ### `node scripts/check-avatars.mjs`
 
-`scripts/check-avatars.mjs`: fails when the avatars' generated files are stale: the Lottie animations (`packages/bot-ui/src/avatar/generated`, written by `generate.mjs`) or the phone's copy of the still art (`apps/bot-mobile/src/components/avatarArt.ts`, written by its `sync-avatar-art.mjs`). `npm run check` runs it. See [avatars.md](avatars.md).
+`scripts/check-avatars.mjs`: fails when the avatars' generated files are stale: the Lottie animations (`packages/bot-ui/src/avatar/generated`, written by `generate.mjs`) or the phone's copy compiled from them (`apps/bot-mobile/src/avatar/tracks.ts`, the copied sequencer and `src/components/avatarArt.ts`, written by its `sync-avatar-art.mjs`). `npm run check` runs it. See [avatars.md](avatars.md).
 
 ### `npm run codex:check [-- --strict]`
 
