@@ -1,0 +1,52 @@
+# Proof for a product gap, not a gate: on Ubuntu 24.04 as it ships, does following setup's sandbox
+# advice give the Bots a working sandbox? (Its AppArmor refuses unprivileged user namespaces to a
+# bwrap it has no profile for.) Expected red until the product handles that case.
+name: ubuntu-stock
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ubuntu-stock.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stock:
+    name: Stock Ubuntu 24.04, setup's sandbox advice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - run: npm run setup
+      - name: Pack
+        run: npm run pack -- --build --out "$RUNNER_TEMP/pack"
+      - name: Setup as a person would, then follow its sandbox line
+        run: |
+          tgz="$(ls "$RUNNER_TEMP"/pack/openbots-*.tgz)"
+          dir="$RUNNER_TEMP/stock"
+          npm install --prefix "$dir/install" --no-audit --no-fund --loglevel=warn "$tgz"
+          export OPEN_BOTS_HOME="$dir/home" OPEN_BOTS_BIN_DIR="$dir/bin" OPEN_BOTS_SERVER_PORT=4961 OPEN_BOTS_WEB_PORT=5361 OPEN_BOTS_CONTROL_PORT=4962
+          ob() { node "$dir/install/node_modules/openbots/bin/openbots.mjs" "$@"; }
+          echo "restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo none); bwrap on PATH: $(command -v bwrap || echo none)"
+          ob setup --yes --no-service --no-apps | tee "$dir/before.txt"
+          ob stop || true
+          echo "--- tools status before"; ob tools status || true
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq bubblewrap socat
+          echo "--- AppArmor profiles naming bwrap"; sudo aa-status 2>/dev/null | grep -i bwrap || echo none; ls /etc/apparmor.d | grep -i bwrap || true
+          echo "--- the system bwrap, by hand (net, user, pid)"; /usr/bin/bwrap --version; /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc /bin/true && echo "system bwrap: works" || echo "system bwrap: fails ($?)"
+          echo "--- the package's bwrap, by hand"; own="$OPEN_BOTS_HOME/tools/bin/bwrap"; [ -x "$own" ] && { "$own" --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc /bin/true && echo "own bwrap: works" || echo "own bwrap: fails"; } || echo "no own bwrap at $own"
+          ob setup --yes --no-service --no-apps | tee "$dir/after.txt"
+          ob stop || true
+          echo "--- tools status after"; ob tools status || true
+          grep -E "✓ Sandbox +bubblewrap and socat passed" "$dir/after.txt" && ! grep "Bots' commands" "$dir/after.txt"
