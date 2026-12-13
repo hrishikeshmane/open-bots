@@ -95,6 +95,11 @@ server and the agent), and "scroll a 2,000-message chat to the top" is `page to 
 messages: longest task`. `--ab` takes two or more builds; with three or more, compare any two saved
 reports with `--compare`.
 
+`--bots N` sets the roster's size (60 by default; a different size seeds again).
+`node scripts/qa/perf-vs-t3.ts` times the same seeded data in bot-web and in T3 Code's own web
+client, which the pinned server serves; [performance.md](performance.md) has the table and how to
+run it.
+
 The seeded Bots live in `--state` (default `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
 takes several minutes, once), so a before and an after run read the same data. For a before side,
 build the base commit and copy its `apps/bot-web/dist` aside, then use `--ab`: a busy machine moves
