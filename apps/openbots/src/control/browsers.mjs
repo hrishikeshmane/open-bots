@@ -95,7 +95,14 @@ const lockedStore = (controlDir, fn) => withLockSync(path.join(controlDir, BROWS
 export function migrateSharedToken(controlDir, { existing, rotate, now = () => Date.now() }) {
   ensureRoot(controlDir);
   return lockedStore(controlDir, () => {
-    if (readManaged(controlDir, [BROWSERS_FILE], { maxBytes: 512 * 1024 }) !== null) return false;
+    let present;
+    try {
+      present = readManaged(controlDir, [BROWSERS_FILE], { maxBytes: 512 * 1024 }) !== null;
+    } catch {
+      // There but unreadable (too big, not a plain file): migrated before; never rotate twice.
+      present = true;
+    }
+    if (present) return false;
     const legacy = existing ? { hash: hashHex(existing), until: new Date(now() + LEGACY_MS).toISOString() } : null;
     // The record first: a crash between the two writes leaves the old token as legacy and the master as it was.
     writeStore(controlDir, { legacy, browsers: [] });
