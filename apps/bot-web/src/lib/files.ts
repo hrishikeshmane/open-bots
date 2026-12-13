@@ -141,8 +141,6 @@ const files = (() => {
   };
 })();
 
-export const filesChanged = (slug: string) => files.changed(slug);
-
 /**
  * A Bot's inbox/ or out/, newest first; again on `refresh`, on an upload, and when the tab comes
  * back. `paths`: only those files, looked up by path (a reply's links), never the folder's listing.
