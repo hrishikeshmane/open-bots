@@ -21,6 +21,7 @@ import * as path from "node:path";
 import { shQuote } from "./install.mjs";
 import { withLock } from "./lock.mjs";
 import { canonicalPath } from "./paths.mjs";
+import { wslInfo } from "./wsl.mjs";
 
 export const SERVICE_NAME = "openbots";
 export const KINDS = Object.freeze(["systemd-user", "launchd", "cron"]);
@@ -305,10 +306,16 @@ export function serviceProblemText(problem, { name = SERVICE_NAME } = {}) {
   }
 }
 
-/** Which kind this computer supports: launchd on macOS, systemd-user with a user manager, else cron (if crontab works), else null. */
-export function detectKind({ platform = process.platform, run = defaultRun } = {}) {
+/**
+ * Which kind this computer supports: launchd on macOS, systemd-user with a user manager, else cron (if
+ * crontab works), else null. Inside WSL without systemd, null: nothing runs a cron daemon there, so a
+ * crontab line would be installed and never fire (wsl.mjs). `wsl` is read from this computer only with
+ * the real `run`; a test's fake computer is not WSL unless it says so.
+ */
+export function detectKind({ platform = process.platform, run = defaultRun, wsl = run === defaultRun ? wslInfo({ platform }) : null } = {}) {
   if (platform === "darwin") return "launchd";
   if (platform !== "linux") return null;
+  if (wsl && !wsl.systemd) return null;
   if (run("systemctl", ["--user", "show-environment"]).status === 0) return "systemd-user";
   return readCrontab(run) === null ? null : "cron";
 }

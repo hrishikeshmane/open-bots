@@ -210,7 +210,7 @@ export function SettingsModalFrame(props: {
           // The search field is 13px (bot-ui SettingsSidebarNav), and iOS zooms the page into a focused
           // field under 16px: on a touch screen (an iPad, a landscape phone) it reads 16px. The input's own
           // text-[13px] beats theme.css's coarse-pointer floor, so the floor is set here, one level up.
-          <nav aria-label={`${props.label} pages`} className="flex w-[220px] shrink-0 flex-col gap-2 overflow-y-auto border-e border-border-soft p-3 pointer-coarse:[&_input]:text-base">
+          <nav aria-label={`${props.label} pages`} className="flex w-[220px] shrink-0 flex-col gap-2 overflow-y-auto border-e border-border-soft p-3 pointer-coarse:[&_a]:min-h-11 pointer-coarse:[&_input]:text-base">
             {props.navLabel ? <div className="truncate px-2.5 pt-1 text-[13px] text-muted-foreground">{props.navLabel}</div> : null}
             {navGroups ? (
               <SettingsSidebarNav
@@ -234,8 +234,9 @@ export function SettingsModalFrame(props: {
                 <AppRouteModalClose className={cn(CLOSE, "ms-auto size-11! sm:size-11!")} />
               </header>
               {navGroups && props.search ? (
-                // 16px, or iOS zooms the page into the focused search field (the nav above says why here).
-                <div className="shrink-0 px-4 pb-3 [&_input]:text-base">
+                // 16px, or iOS zooms the page into the focused search field (the nav above says why here);
+                // a 44px pill and clear button under a thumb, as the pages' SearchField (bot-ui's are 34 and 24).
+                <div className="shrink-0 px-4 pb-3 [&_div:has(>input)]:h-11 [&_div:has(>input)>button]:-me-3 [&_div:has(>input)>button]:size-11 [&_input]:text-base" data-testid="settings-search-phone">
                   <SettingsSidebarNav current={props.current} groups={[]} label={`${props.label} search`} link={props.link} search={props.search} testIds={{ nav: `${props.testIds.nav}-phone`, item: `${props.testIds.item}-result` }} />
                 </div>
               ) : null}

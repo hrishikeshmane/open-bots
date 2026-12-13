@@ -16,7 +16,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
-import { deliveredMessages, runOrigin } from "@open-bots/bot-kit/handoffs";
+import { deliveredMessages, runOrigin, type OriginChat } from "@open-bots/bot-kit/handoffs";
 import { ledgerAttribution, tapHandoff, useAwaitedHandoff, type BotHandoffs, type HandoffTap } from "../../lib/handoffs";
 import { useHandoffBots } from "./handoffBots";
 
@@ -41,7 +41,7 @@ export interface HandoffChatContext {
  * bubbles only for message ids the ledger names; who started each run by the ledger (unknown while
  * it can't be read); the answers whose reply is in this chat.
  */
-export function handoffFeedOption(chat: ThreadChatView | null, ledger: BotHandoffs, nameOf: (botId: string) => string, threadId: string): NonNullable<FeedOptions["handoffs"]> {
+export function handoffFeedOption(chat: OriginChat | null, ledger: BotHandoffs, nameOf: (botId: string) => string, threadId: string): NonNullable<FeedOptions["handoffs"]> {
   const attribution = ledgerAttribution(ledger);
   const answers = new Map(ledger.records.flatMap((record) => (record.answer !== null && record.target.threadId === threadId ? [[record.answer.itemId, record] as const] : [])));
   return { delivered: deliveredMessages(ledger.records), origin: (runId) => runOrigin(chat, runId, attribution), readable: attribution.readable, nameOf, answers };
