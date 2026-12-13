@@ -43,6 +43,7 @@ import { initialIntro } from "./intro.ts";
 import { generatedDigests, renderBotFolder, renderBotJson, renderPersonaFiles } from "./persona.ts";
 import { planRoutines, type RoutinePlan, type SkippedRoutine } from "./routines.ts";
 import { suggestAvatar } from "./avatar.ts";
+import { currentTemplateRevision } from "./templateHistory.ts";
 import { BLANK_PERSONA, type BotTemplate } from "./templates.ts";
 
 /** What the create and edit forms hold. */
@@ -115,6 +116,8 @@ export interface NewBotPlan {
   readonly placement: RosterPlacement;
   readonly model: ModelRef;
   readonly installSource: InstallSource;
+  /** A template Bot: the template revision its texts came from (BotState install.templateRevision). */
+  readonly templateRevision?: number;
   readonly trust: BotTrust;
   /** Imports only: what the owner consented to. */
   readonly consent?: { readonly integrity: string; readonly planDigest: string };
@@ -361,7 +364,7 @@ export function planFolder(
   spec: BotSpec,
   slug: string,
   context: PlanContext,
-  rest: Pick<NewBotPlan, "placement" | "model" | "installSource" | "trust" | "consent">,
+  rest: Pick<NewBotPlan, "placement" | "model" | "installSource" | "templateRevision" | "trust" | "consent">,
 ): NewBotPlan {
   const { files, generated } = renderBotFolder(spec, { driver: context.driver ?? null });
   const { create, skipped } = planRoutines(spec.starterRoutines);
@@ -397,10 +400,12 @@ export function planNewBot(input: { readonly draft: BotDraft; readonly template?
         };
   const built = buildSpec(draft, base, { id: slug, version: "1.0.0", provenance: { createdWith: context.createdWith }, driver: context.driver });
   if (Result.isFailure(built)) throw new PlanError({ issues: built.failure });
+  const templateRevision = template === undefined ? undefined : currentTemplateRevision(template.id);
   return planFolder(built.success, slug, context, {
     placement: placementOf(draft),
     model: draft.model,
     installSource: template === undefined ? { kind: "authored" } : { kind: "template", uri: `template:${template.id}` },
+    ...(templateRevision === undefined ? {} : { templateRevision }),
     trust: { origin: "authored" },
   });
 }
@@ -548,6 +553,7 @@ export function newBotState(input: {
       ...(plan.signer === undefined ? {} : { signer: { kind: "ssh", ...plan.signer, verifiedAt: now } }),
       installedAt: now,
       baseFiles: { ...plan.generated, ...plan.bundleFiles },
+      ...(plan.templateRevision === undefined ? {} : { templateRevision: plan.templateRevision }),
     },
     trust: plan.trust,
     routines: Object.fromEntries(Object.entries(input.routineTasks).map(([key, scheduledTaskId]) => [key, { scheduledTaskId }])),

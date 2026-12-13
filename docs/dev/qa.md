@@ -109,6 +109,11 @@ server and the agent), and "scroll a 2,000-message chat to the top" is `page to 
 messages: longest task`. `--ab` takes two or more builds; with three or more, compare any two saved
 reports with `--compare`.
 
+`--bots N` sets the roster's size (60 by default; a different size seeds again).
+`node scripts/qa/perf-vs-t3.ts` times the same seeded data in bot-web and in T3 Code's own web
+client, which the pinned server serves; [performance.md](performance.md) has the table and how to
+run it.
+
 The seeded Bots live in `--state` (default `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
 takes several minutes, once), so a before and an after run read the same data. For a before side,
 build the base commit and copy its `apps/bot-web/dist` aside, then use `--ab`: a busy machine moves
@@ -151,8 +156,8 @@ shell's exported `OPEN_BOTS_SERVER_PORT` (another stack's) never reaches it.
 (`--duration-hold: 480ms` ships as `.48s`), so a bug can hide in Vite's dev server. Build first
 (`node scripts/ws.mjs build @open-bots/bot-web`); a script on a private stack has its launcher
 serve `apps/bot-web/dist` (`--web-port`), one beside a sidecar or a private T3 serves it with
-`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh and usage-backfill spawn that
-themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
+`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh, template-update and usage-backfill
+spawn that themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
 only dev builds have, so it stays on `npm run dev:web`. **Read a duration token from JS with
 `readCssDuration` / `parseCssTime` (`~/lib/cssTime`), never `parseFloat`.**
 `node scripts/qa/hold-tap-e2e.ts [--web-port 5271 --t3-port 4871 --control-port 4872]` (about a
