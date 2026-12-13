@@ -65,7 +65,7 @@ describe("\"Messages from …\" (DESIGN §7)", () => {
 
   it("the peer bubble's sender name takes that Bot's colour; without one it stays the strong text", () => {
     const peer = (color: string | null) => renderToStaticMarkup(<PeerBubble at={null} consent="Allowed by you · 3:14 PM" context={null} files={[]} from={bot("Chief", color)} label="handed this over" role="handoff" task="Flag the priority accounts." />);
-    expect(peer("#2f9e44")).toMatch(/class="[^"]*text-bot" data-testid="peer-name" style="--bot:#2f9e44"/u);
+    expect(peer("#2f9e44")).toMatch(/class="[^"]*text-bot-text" data-testid="peer-name" style="--bot:#2f9e44"/u);
     expect(peer(null)).toMatch(/class="[^"]*text-strong" data-testid="peer-name"/u);
     // Kept (arena E): the label, the consent line and the task itself.
     expect(peer(null)).toContain("handed this over");
@@ -78,7 +78,7 @@ describe("\"Messages from …\" (DESIGN §7)", () => {
       <BotMarkdown mentions={[bot("Account Manager", "#2f9e44"), bot("Chief", null)]} text={"Account Manager sent the threads; Chief flagged two. Ops said nothing.\n\n`Chief` stays code.\n\n```\nAccount Manager\n```"} />,
     );
     expect(html.match(/data-mention=""/gu)).toHaveLength(2);
-    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-bot" data-mention="" data-mention-name="Account Manager" style="--bot:#2f9e44"><span data-mention-face=""><(?:span|svg)[^>]*data-avatar-shape="[a-z]+"[^>]*--avatar-size:14px[\s\S]*?<\/span>Account Manager<\/span>/u);
+    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-bot-text" data-mention="" data-mention-name="Account Manager" style="--bot:#2f9e44"><span data-mention-face=""><(?:span|svg)[^>]*data-avatar-shape="[a-z]+"[^>]*--avatar-size:14px[\s\S]*?<\/span>Account Manager<\/span>/u);
     expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-strong" data-mention="" data-mention-name="Chief"><span data-mention-face=""><(?:span|svg)[^>]*data-avatar-shape="[a-z]+"[\s\S]*?<\/span>Chief<\/span>/u);
     expect(html).toMatch(/<code[^>]*>Chief<\/code>/u);
     expect(html).not.toContain('data-mention-name="Ops"');

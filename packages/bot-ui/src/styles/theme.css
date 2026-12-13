@@ -114,6 +114,10 @@
   /* A Bot's color is the only accent. Components set --bot per Bot. */
   --bot: #7c6cf2;
   --bot-tint: 11%;
+  /* A Bot's colour as text (a mention, a handoff's sender): 70% of it toward black reads at 4.5:1
+     on every light surface for every palette colour (theme.contrast.test.ts; design-2). */
+  --bot-text-mix: 70%;
+  --bot-text-toward: #000000;
   /* Chat surfaces derived from the Bot's color (mockup .user, .composer, .composer-m .send). */
   /* Your bubble is T3's neutral one (calm-ui §1.4); Colored bubbles tints it with the Bot's color. */
   /* T3 #25323: zinc-200 55% over zinc-100, one step greyer than the canvas. */
@@ -370,6 +374,8 @@
   --night-fg: #dfe5f2;
   --day: color-mix(in srgb, var(--warning) 7%, var(--group));
   --bot-tint: 22%;
+  --bot-text-mix: 92%;
+  --bot-text-toward: #ffffff;
   /* The surface step: T3's bubble, lifted off the #121212 canvas. */
   --user-bubble: var(--surface);
   --bot-bubble: var(--surface);
@@ -549,6 +555,7 @@
   --color-control: var(--control);
   --color-scrim: var(--scrim);
   --color-bot: var(--bot);
+  --color-bot-text: color-mix(in oklab, var(--bot) var(--bot-text-mix), var(--bot-text-toward));
   --color-bot-tint: color-mix(in srgb, var(--bot) var(--bot-tint), transparent);
   --color-user-bubble: var(--user-bubble);
   --color-bot-bubble: var(--bot-bubble);
