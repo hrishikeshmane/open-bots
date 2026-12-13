@@ -3,6 +3,7 @@
  * our input type in, our result type out, run against the app's atom
  * registry. The client-runtime `AtomCommand` behind it is never exposed.
  */
+import { errorI18nMessage, resolveMarkedText, type MarkedText } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure, type AtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AtomRegistry } from "effect/reactivity";
 
@@ -19,7 +20,31 @@ export function describeError(error: unknown): string {
   return serverCopy(rawError(error));
 }
 
+/**
+ * What a person reads where T3 names the machine it connects to. T3's connection errors put that
+ * environment's label in the sentence ("<host> is not connected.", "<host> disconnected.", "<host>
+ * did not confirm the message within 60 seconds.": rpc/client.ts, rpc/session.ts,
+ * operations/commands.ts), and the label is the computer's own name, often its full DNS name.
+ */
+const HOST_WORDS = "OpenBots' server";
+
+/** T3's marked text with its `host` value as HOST_WORDS; null when no sentence names a host. */
+function withoutHost(text: MarkedText): string | null {
+  let named = false;
+  const sentences = text.map((sentence) => {
+    if (typeof sentence === "string") return sentence;
+    const values = (sentence as { readonly values?: Readonly<Record<string, unknown>> }).values;
+    if (values === undefined || !("host" in values)) return sentence;
+    named = true;
+    return { ...sentence, values: { ...values, host: HOST_WORDS } } as typeof sentence;
+  });
+  return named ? resolveMarkedText(sentences) : null;
+}
+
 function rawError(error: unknown): string {
+  const marked = errorI18nMessage(error);
+  const unnamed = marked === undefined ? null : withoutHost(marked);
+  if (unnamed !== null) return unnamed;
   if (error && typeof error === "object") {
     const record = error as { detail?: unknown; message?: unknown; _tag?: unknown };
     if (typeof record.detail === "string" && record.detail) return record.detail;

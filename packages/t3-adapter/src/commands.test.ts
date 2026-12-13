@@ -1,7 +1,7 @@
 import { OrchestrationV2DispatchCommandError, PersistChatAttachmentsError } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { failure, notSentFailure, sendFailure } from "./commands.ts";
+import { describeError, failure, notSentFailure, sendFailure } from "./commands.ts";
 import { imagesRefusal } from "./thread.ts";
 
 describe("sendFailure (a message send only)", () => {
@@ -59,5 +59,36 @@ describe("sendFailure for a command id T3 refused before", () => {
       message: "Command openbots-intro:t1:2 was previously rejected: Thread t1 already has an active run",
     });
     expect(sendFailure(failure(again))).toBe("refused");
+  });
+});
+
+describe("describeError never names the machine T3 connects to", () => {
+  // What T3's `msg\`${{ host: label }} is not connected.\`` makes (gt-i18n's message shape), as
+  // rpc/client.ts puts it on an EnvironmentRpcUnavailableError when the server has stopped. The
+  // label is the computer's own name.
+  const host = "build-box-17.lan.example.net";
+  const named = (tree: ReadonlyArray<unknown>, english: string) => ({
+    _tag: "EnvironmentRpcUnavailableError",
+    environmentId: "env-1",
+    message: english,
+    i18nMessage: [{ tree, values: { host }, formats: {}, $_hash: "849d98121b8e81c5" }],
+  });
+
+  it("says OpenBots' server where T3 names the host, in every sentence that does", () => {
+    const stopped = named([["host"], " is not connected."], `${host} is not connected.`);
+    expect(describeError(stopped)).toBe("OpenBots' server is not connected.");
+    // The same words reach the send toast ("Couldn't send it: …") and a failed bubble.
+    expect(failure(stopped).error).not.toContain(host);
+    expect(notSentFailure(stopped).error).not.toContain(host);
+    const quiet = named([["host"], " did not confirm the message within 60 seconds."], `${host} did not confirm the message within 60 seconds.`);
+    expect(describeError(quiet)).toBe("OpenBots' server did not confirm the message within 60 seconds.");
+    const dropped = { _tag: "ConnectionTransientError", reason: "transport", detail: `${host} disconnected.`, i18nMessage: [{ tree: [["host"], " disconnected."], values: { host }, formats: {}, $_hash: "0" }] };
+    expect(describeError(dropped)).toBe("OpenBots' server disconnected.");
+  });
+
+  it("leaves every other error's words as they were", () => {
+    expect(describeError({ _tag: "EnvironmentRpcUnavailableError", message: "Environment env-1 is offline.", i18nMessage: ["Environment env-1 is offline."] })).toBe("Environment env-1 is offline.");
+    expect(describeError(new Error("dot.png is too large to send"))).toBe("dot.png is too large to send");
+    expect(describeError({ _tag: "ConnectionBlockedError", detail: "The environment credential is invalid." })).toBe("The environment credential is invalid.");
   });
 });
