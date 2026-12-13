@@ -20,6 +20,7 @@
 import { spawnSync } from "node:child_process";
 
 import { cleanEnv } from "../env.mjs";
+import { browserSessionLabel } from "../control/browsers.mjs";
 import { deviceSessionLabel } from "../control/devices.mjs";
 
 export const DEVICE_PAIRING_TTL = "2m";
@@ -40,10 +41,11 @@ export const devicePairingArgs = (deviceId) => ["auth", "pairing", "create", "--
 
 /**
  * An approved browser's pairing on this computer (control/pairingRequests.mjs): what `openbots pair`
- * mints (label `bot-web`, the server's own scopes for a paired browser), for 2 minutes, since the
- * browser exchanges it at once.
+ * mints (label `bot-web:<browser id>`, control/browsers.mjs browserSessionLabel, so Settings joins the
+ * session to the browser's launcher token; the server's own scopes for a paired browser), for 2
+ * minutes, since the browser exchanges it at once.
  */
-export const browserPairingArgs = () => ["auth", "pairing", "create", "--json", "--ttl", DEVICE_PAIRING_TTL, "--label", "bot-web"];
+export const browserPairingArgs = (browserId = null) => ["auth", "pairing", "create", "--json", "--ttl", DEVICE_PAIRING_TTL, "--label", browserId === null ? "bot-web" : browserSessionLabel(browserId)];
 
 /** The device's sessions in a `auth session list --json` answer: `[{ sessionId, issuedAt }]`, not revoked. */
 export function deviceSessionsIn(listJson, deviceId) {
@@ -99,7 +101,7 @@ export function createDeviceSessions(t3, { runCli = run } = {}) {
   };
   return {
     mintPairing: (deviceId) => mint(devicePairingArgs(deviceId)),
-    mintBrowserPairing: () => mint(browserPairingArgs()),
+    mintBrowserPairing: (browserId = null) => mint(browserPairingArgs(browserId)),
     /**
      * Revokes the device's sessions and its open pairings (a revoke). With `before` (epoch ms; a
      * renewal done): only its sessions issued before then, and only once a newer one exists.
