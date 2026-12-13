@@ -8,7 +8,7 @@
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/perf.ts [--label after] [--runs 5] [--profiles fast,slow] [--only bundle,load,open,scroll,stream,ws]
 //     [--t3-port 4923 --control-port 4929 --web-port 4934] [--state DIR] [--web-root DIR] [--out DIR]
-//     [--soak-ms 600000] [--fresh] [--keep-running]
+//     [--soak-ms 600000] [--fresh] [--keep-running] [--bots 60]
 //   node scripts/qa/perf.ts --ab before=DIR --ab after=apps/bot-web/dist [--runs 5] …
 //     two builds in ONE run, interleaved (before, after, before, after …) on the same stack and data,
 //     so warm-up, drift and whatever else the machine is doing favour neither; prints the comparison.
@@ -84,6 +84,7 @@ const { values } = parseArgs({
     profiles: { type: "string", default: "fast,slow" },
     only: { type: "string", default: "bundle,load,open,scroll,stream,ws" },
     "soak-ms": { type: "string", default: "600000" },
+    bots: { type: "string", default: "60" },
     fresh: { type: "boolean", default: false },
     "keep-running": { type: "boolean", default: false },
     "cpu-profile": { type: "string" },
@@ -195,7 +196,7 @@ let currentLabel = variants[0]!.label;
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 const FAKE = { instanceId: "fake", model: "default" };
 const SEED_VERSION = 2;
-const FILLERS = 57; // with the three chats below: a roster of 60 Bots
+const FILLERS = Number(values.bots) - 3; // with the three chats below: a roster of --bots Bots (60)
 const THREADS = { short: 3, mid: 100, long: 1000 } as const; // turns: 6, 200 and 2,000 messages
 /** `marker`: text only the chat's last reply holds (a streamed reply into it moves the marker). */
 type Seeded = { readonly slug: string; readonly threadId: string; readonly projectId: string; marker: string; readonly turns: number };
@@ -260,7 +261,7 @@ async function seed(control: ReturnType<typeof makeControlClient>, environmentId
   const file = seedFile;
   if (!values.fresh && fs.existsSync(file)) {
     const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Seed;
-    if (saved.version === SEED_VERSION && saved.environmentId === environmentId) return saved;
+    if (saved.version === SEED_VERSION && saved.environmentId === environmentId && saved.fillers === FILLERS) return saved;
   }
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`private control API: ${listing.error}`);

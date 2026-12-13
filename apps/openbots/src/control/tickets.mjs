@@ -1,9 +1,13 @@
 // One-time pairing tickets (security finding P1-2). A pairing link opened in a browser rides in
 // that browser's argv (`xdg-open <link>`, ssh, …), which any local user can read in
 // /proc/<pid>/cmdline, so the link never carries the master control token: it carries a ticket
-// that the web app swaps for the token once (`POST /v1/pairing/redeem`), within a minute.
+// that the web app swaps for a token of its own once (`POST /v1/pairing/redeem`, browsers.mjs),
+// within a minute. Each ticket names the browser it will sign in (`browserId`), so the server
+// pairing minted beside it carries the same name (browsers.mjs browserSessionLabel).
 // Memory only: a restart voids every ticket (the link then says to open a new one).
 import { createHash, randomBytes } from "node:crypto";
+
+import { newBrowserId } from "./browsers.mjs";
 
 /** A ticket works this long after it was minted. */
 export const TICKET_TTL_MS = 60_000;
@@ -25,23 +29,24 @@ const digest = (ticket) => createHash("sha256").update(ticket).digest("base64url
 
 /** `now`: the clock (tests pass a fake one). */
 export function createTickets({ now = Date.now, ttlMs = TICKET_TTL_MS } = {}) {
-  /** sha256(ticket) → { expiresAt, usedAt } (never the ticket itself). */
+  /** sha256(ticket) → { expiresAt, usedAt, browserId } (never the ticket itself). */
   const tickets = new Map();
   const prune = (at) => {
     for (const [key, entry] of tickets) if (at - entry.expiresAt > REMEMBER_MS) tickets.delete(key);
     while (tickets.size >= MAX_TICKETS) tickets.delete(tickets.keys().next().value);
   };
   return {
-    /** A fresh ticket: `{ ticket, expiresAt }` (ISO). */
+    /** A fresh ticket: `{ ticket, expiresAt, browserId }` (ISO; the browser it will sign in). */
     mint() {
       const at = now();
       prune(at);
       const ticket = `obt_${randomBytes(32).toString("base64url")}`;
       const expiresAt = at + ttlMs;
-      tickets.set(digest(ticket), { expiresAt, usedAt: null });
-      return { ticket, expiresAt: new Date(expiresAt).toISOString() };
+      const browserId = newBrowserId();
+      tickets.set(digest(ticket), { expiresAt, usedAt: null, browserId });
+      return { ticket, expiresAt: new Date(expiresAt).toISOString(), browserId };
     },
-    /** `{ ok: true }` once per ticket, within its minute; else `{ ok: false, code }` (TICKET_REFUSALS). */
+    /** `{ ok: true, browserId }` once per ticket, within its minute; else `{ ok: false, code }` (TICKET_REFUSALS). */
     redeem(ticket) {
       const at = now();
       if (typeof ticket !== "string" || !TICKET_PATTERN.test(ticket)) return { ok: false, code: "bad_ticket" };
@@ -50,7 +55,7 @@ export function createTickets({ now = Date.now, ttlMs = TICKET_TTL_MS } = {}) {
       if (entry.usedAt !== null) return { ok: false, code: "ticket_used" };
       if (at >= entry.expiresAt) return { ok: false, code: "ticket_expired" };
       entry.usedAt = at;
-      return { ok: true };
+      return { ok: true, browserId: entry.browserId };
     },
   };
 }

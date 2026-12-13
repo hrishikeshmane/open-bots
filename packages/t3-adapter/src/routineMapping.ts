@@ -87,6 +87,11 @@ export function toUpsertInput(input: RoutineInput): ScheduledTaskUpsertInput {
  * still Supervised. Used when a Bot changes model (T3 runs each task with its own model).
  */
 export function withModel(task: ScheduledTask, model: ModelRef): ScheduledTaskUpsertInput {
+  return { ...asUpsert(task), modelSelection: toModelSelection(model) };
+}
+
+/** A stored task as an upsert of itself: same id, trigger, prompt, thread, model and pause state, Supervised. */
+function asUpsert(task: ScheduledTask): ScheduledTaskUpsertInput {
   return {
     id: task.id,
     requireExisting: true,
@@ -99,10 +104,15 @@ export function withModel(task: ScheduledTask, model: ModelRef): ScheduledTaskUp
     threadId: task.threadId,
     ...(task.threadMode === undefined ? {} : { threadMode: task.threadMode }),
     workspaceStrategy: task.workspaceStrategy,
-    modelSelection: toModelSelection(model),
+    modelSelection: task.modelSelection,
     runtimeMode: ROUTINE_RUNTIME_MODE,
     interactionMode: task.interactionMode,
   };
+}
+
+/** A stored task re-saved with another prompt: everything else as stored (`withModel`'s shape), still Supervised. */
+export function withPrompt(task: ScheduledTask, prompt: string): ScheduledTaskUpsertInput {
+  return { ...asUpsert(task), prompt };
 }
 
 /** The header the launcher's event posts sign with (T3 checks it: HMAC-SHA256 of the body, hex, `sha256=`). */

@@ -24,7 +24,7 @@ import { unmountedPackages, vendorDirt } from "./overlay.mjs";
 
 const args = new Set(process.argv.slice(2));
 // Every scripts/test/*.test.mjs, listed here rather than by a shell glob, so a new test runs
-// without anyone adding it to a list (offlineSandbox.test.mjs sat outside the old list).
+// without anyone adding it to a list (one test file sat outside the old hand-kept list for a day).
 const SCRIPT_TESTS = fs
   .readdirSync(path.join(repoRoot, "scripts", "test"))
   .filter((name) => name.endsWith(".test.mjs"))

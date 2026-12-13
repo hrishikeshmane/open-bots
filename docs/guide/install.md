@@ -402,7 +402,8 @@ or a browser you connected before) and the new browser signs in by itself. A cod
 5 minutes, only on this computer, and only while its page is open: close that page, or sign the
 browser in with a link instead, and the code is gone. A browser signed out from another device
 (Settings › Computer › Sign out others) says **This browser was signed out** straight away, with a
-new code to connect it again.
+new code to connect it again. Its key to OpenBots ended with it, so until then it can't reach
+OpenBots at all ([Who holds a key](safety.md#who-holds-a-key-to-the-launcher)).
 
 ### From your laptop
 
@@ -637,6 +638,31 @@ back to 0.5 if the new version doesn't come up.
 
 A checkout updates with `git pull && npm run setup && npm run build && openbots restart`.
 
+### Your Bots after an update
+
+A new OpenBots can bring new words for the Bots you already have. Two kinds:
+
+- **The working rules every Bot gets** (how it asks before acting, how it saves memory, how a
+  routine ends) come by themselves on the next start, for every Bot whose instructions you never
+  edited by hand. One you edited keeps your text.
+- **What a Bot got from its template** (who it is, its rules, and each of its routines' prompts)
+  changes only when you say so. When a Bot's template has a newer version, its panel's **Details**
+  tab ends with one quiet line: "A newer version of this Bot's template is available", with
+  **Review**. Review lists each part that would change, and **See the change** shows its text now
+  and in the newer version. Parts you wrote yourself are unticked: they stay as they are unless you
+  tick them. **Update** changes the ticked parts; the Bot's next reply reads them. The toast that
+  says it's done has **Undo**, and so does the line for a week after, as long as you haven't
+  edited those parts since; Undo puts back exactly what was there. The red lines in a template's
+  rules (no purchases, no messages to new people unless you asked, and the like) are never
+  dropped by an update: one the newer version lacks stays in the Bot's rules.
+
+OpenBot, your first Bot, is a template Bot too and gets the same line. A Bot you made blank,
+duplicated or brought in has no template, so it's never offered one; neither is a Bot whose
+template is gone, or one whose texts match no version OpenBots knows. A routine you deleted is not
+made again, and Review is on the computer only. If you edited one of the Bot's files (`AGENTS.md`,
+`SOUL.md`) in its folder rather than in OpenBots, Update and Undo wait and say which file: copy what
+you want to keep into **Instructions** and save there first.
+
 ## From a checkout
 
 Contributors run OpenBots from a clone. It needs Node 26.14.0 exactly (the version the chat
@@ -741,7 +767,7 @@ and run `openbots restart`.
 ## Paired browsers
 
 `openbots sessions` lists every browser paired with this install: its label, when it paired, when
-it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out.
+it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out, and ends its key to OpenBots with it.
 
 The web app's **Forget** (Settings › Advanced › Servers) only drops the server from that browser. Its session
 stays valid for up to 30 days unless you revoke it.

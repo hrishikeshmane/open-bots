@@ -168,6 +168,11 @@ export const ROUTE_SCOPES = Object.freeze({
   "POST /v1/devices/self/renew": "device:self",
   "POST /v1/devices/self/renewed": "device:self",
   "DELETE /v1/devices/:id": "admin",
+  // This computer's browsers (browsers.mjs): a phone never lists or signs out a browser.
+  "GET /v1/browsers": "admin",
+  "DELETE /v1/browsers": "admin",
+  "DELETE /v1/browsers/self": "admin",
+  "DELETE /v1/browsers/:id": "admin",
   "GET /v1/remote": "admin",
   "GET /v1/remote/setup": "admin",
   "POST /v1/remote/check": "admin",
