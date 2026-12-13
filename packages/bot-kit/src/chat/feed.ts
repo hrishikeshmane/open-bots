@@ -2383,13 +2383,20 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
    * the clock reaching a day caption's edge) goes the full way.
    */
   const patchStream = (state: LastDerive, chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> | null => {
-    if (!sameExcept(state.options, options, "now") || !onlyStreamedTextChanged(state.chat, chat)) return null;
+    if (!sameOptions(state.options, options, chat) || !onlyRepliesChanged(state.chat, chat, options)) return null;
     const before = state.chat.items;
     const after = chat.items;
     const grown: Array<number> = [];
     for (let index = 0; index < after.length; index += 1) {
       if (before[index] === after[index]) continue;
-      const item = after[index]!;
+      const item = after[index]! as AssistantItem;
+      // Finished while its run goes on: its rows as a written reply. Not a plan limit's notice (a
+      // chip then), a reply a handoff answers (a card under it), one a later message of yours cut
+      // short (`steerCutReplies`), or one with no words (no row at all).
+      if (!item.streaming) {
+        if (!item.text.trim() || planLimitReply(item.text, { at: item.completedAt ?? item.updatedAt }) !== null || options.handoffs?.answers.get(item.id) !== undefined) return null;
+        for (let later = index + 1; later < after.length; later += 1) if (after[later]!.kind === "user") return null;
+      }
       // It started at a known time (its rows' time stays), in a run, and isn't a lone 👍 (`foldAcknowledgements` folds those onto your message).
       if (item.kind !== "assistant" || item.startedAt === null || item.runId === null || ACKS.has(item.text.trim()) || ACKS.has((before[index] as AssistantItem).text.trim())) return null;
       // A reply in a settled run reads as its run's end (quiet, a failure, an error's words); one a Codex call merges into is another item.
@@ -2416,7 +2423,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
         return found === "unknown" && ledger.readable === false ? runOrigin(chat, runId, NO_LEDGER) : found;
       };
       const was = streamingReplyRows(old, routineRun, origin);
-      const now = streamingReplyRows(item, routineRun, origin);
+      const now = item.streaming ? streamingReplyRows(item, routineRun, origin) : replyRows(item, false, routineRun, origin);
       if (was.length !== now.length) return null;
       const at = was.length === 0 ? -1 : indexByKey.get(was[0]!.key);
       for (const [part, body] of now.entries()) {
@@ -2450,9 +2457,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
    * window, the chat's title; the queue while no message of yours waits to be echoed), or null.
    */
   const keepRows = (state: LastDerive, chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> | null => {
-    if (!sameExcept(state.options, options, "now")) return null;
-    const queueRead = (options.localMessages ?? []).length > 0;
-    for (const field of FEED_READS) if (state.chat[field] !== chat[field] && (field !== "queue" || queueRead)) return null;
+    if (!sameOptions(state.options, options, chat) || !sameReads(state.chat, chat, options, null)) return null;
     const day = clockHolds(state, options);
     if (day === null) return null;
     last = { ...state, chat, options, day };
@@ -2469,7 +2474,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
    * message once more follows), a turn whose header still waits for its first words.
    */
   const appendReply = (state: LastDerive, chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> | null => {
-    if (!sameExcept(state.options, options, "now") || !sameExcept(state.chat, chat, "items")) return null;
+    if (!sameOptions(state.options, options, chat) || !sameReads(state.chat, chat, options, "items")) return null;
     const after = chat.items;
     // Appended, or its first words came to a reply that had no row yet (blank, or what may yet be a quiet token).
     const grown = after.length === state.chat.items.length && after.length > 0 && onlyStreamedTextChanged(state.chat, chat) && state.chat.items.at(-1) !== after.at(-1);
@@ -2582,6 +2587,37 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
 }
 
 /**
+ * Whether the derive reads the same of the chat in both, but `except`: every FEED_READS field the
+ * same object, the history by what it says (the adapter makes it anew each update) and the queue
+ * only while a message of yours waits to be echoed (its only use).
+ */
+function sameReads(before: ThreadChatView, after: ThreadChatView, options: FeedOptions, except: "items" | null): boolean {
+  const queueRead = (options.localMessages ?? []).length > 0;
+  for (const field of FEED_READS) {
+    if (field === except || before[field] === after[field]) continue;
+    if (field === "history" && before.history.hasMore === after.history.hasMore) continue;
+    if (field === "queue" && !queueRead) continue;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The same options but the clock, and your messages the server has not echoed yet in `chat` (an
+ * echoed one is never a row, so it going from the list changes nothing).
+ */
+function sameOptions(before: FeedOptions, after: FeedOptions, chat: ThreadChatView): boolean {
+  if (sameExcept(before, after, "now")) return true;
+  if (!sameExcept({ ...before, localMessages: undefined }, { ...after, localMessages: undefined }, "now")) return false;
+  const echoed = new Set(chat.queue.messages.map((queued) => queued.messageId));
+  for (const item of chat.items) if (item.kind === "user") echoed.add(item.messageId);
+  const waiting = (options: FeedOptions) => (options.localMessages ?? []).filter((local) => !echoed.has(local.messageId));
+  const was = waiting(before);
+  const now = waiting(after);
+  return was.length === now.length && was.every((local, index) => local === now[index]);
+}
+
+/**
  * Every field of the chat the derive reads (the test checks it reads no other): a change to any
  * other (the provider session, the context window, the title) leaves the rows as they are.
  */
@@ -2624,6 +2660,25 @@ export function onlyStreamedTextChanged(before: ThreadChatView, after: ThreadCha
     if (left === right) continue;
     if (left.kind !== "assistant" || right.kind !== "assistant" || left.id !== right.id || !left.streaming || !right.streaming) return false;
     if (!sameExcept({ ...left, text: "", updatedAt: null }, { ...right, text: "", updatedAt: null }, "text")) return false;
+  }
+  return true;
+}
+
+/**
+ * `onlyStreamedTextChanged`, or a reply still being written that finished in this change (its
+ * text, status, completion and update time new, `streaming` now false), read as the derive reads
+ * the chat (`sameReads`).
+ */
+function onlyRepliesChanged(before: ThreadChatView, after: ThreadChatView, options: FeedOptions): boolean {
+  if (before === after) return true;
+  if (!sameReads(before, after, options, "items") || before.items.length !== after.items.length) return false;
+  const settled = (item: AssistantItem) => ({ ...item, text: "", updatedAt: null, streaming: true, status: "", completedAt: null });
+  for (let index = 0; index < after.items.length; index += 1) {
+    const left = before.items[index]!;
+    const right = after.items[index]!;
+    if (left === right) continue;
+    if (left.kind !== "assistant" || right.kind !== "assistant" || left.id !== right.id || !left.streaming) return false;
+    if (right.streaming ? !sameExcept({ ...left, text: "", updatedAt: null }, { ...right, text: "", updatedAt: null }, "text") : !sameExcept(settled(left), settled(right), "text")) return false;
   }
   return true;
 }

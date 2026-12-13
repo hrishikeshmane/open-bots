@@ -201,18 +201,20 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
       });
       const runsOf = memo((liveRuns: ThreadChatView["runs"]) => [...historyRuns, ...liveRuns]);
       const requestsOf = memo((liveRequests: ThreadChatView["requests"]) => [...historyRequests, ...liveRequests]);
-      const historyOf = memo((hasMore: boolean, base: ThreadChatView["history"]) => ({ ...base, hasMore }));
-      const chatOf = memo((view: ThreadChatView, cut: number, removed: number): ThreadChatView => ({
+      // The adapter makes the history anew on every update (`remap`), with the same words.
+      const historyOf = memo((hasMore: boolean, base: ThreadChatView["history"], _remap: number) => ({ ...base, hasMore }));
+      const chatOf = memo((view: ThreadChatView, cut: number, removed: number, remap: number): ThreadChatView => ({
         ...view,
         items: itemsOf(cut, removed, view.items),
         runs: runsOf(view.runs),
         requests: requestsOf(view.requests),
-        history: historyOf(cut > 0, view.history),
+        history: historyOf(cut > 0, view.history, remap),
       }));
 
       // What the chat around the feed holds; each step may change one thing of it (useChat builds a new object each time).
       let cut = rng.int(2) === 0 ? 0 : rng.int(Math.max(1, historyItems.length));
       let removed = -1;
+      let remap = 0;
       let now = liveAt + rng.int(60_000);
       let expandedRunIds: ReadonlySet<string> = new Set();
       let localMessages: ReadonlyArray<LocalMessage> = [];
@@ -250,7 +252,8 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
         if (roll < 0.62) index += 1;
         else if (roll < 0.74) now += rng.pick([16, 250, 1_000, 61_000, 3_600_000, 9 * 3_600_000, 86_400_000, -5_000]);
         else if (roll < 0.78 && cut > 0) cut = Math.max(0, cut - 1 - rng.int(cut)); // an older page arrives
-        else if (roll < 0.81) removed = removed < 0 ? rng.int(200) : -1; // an item goes (and comes back)
+        else if (roll < 0.79) removed = removed < 0 ? rng.int(200) : -1; // an item goes (and comes back)
+        else if (roll < 0.81) remap += 1;
         else if (roll < 0.85) {
           const run = rng.pick([...view.runs, ...historyRuns, { id: "none" }]);
           const next = new Set(expandedRunIds);
@@ -258,7 +261,10 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
           else next.add(run.id);
           expandedRunIds = next;
         } else if (roll < 0.89) {
-          localMessages = localMessages.length > 0 && rng.int(2) === 0 ? [] : [...localMessages, { messageId: `local-${index}-${localMessages.length}`, text: "One more thing", createdAt: isoAt(now), status: rng.int(4) === 0 ? "failed" : "sending" }];
+          // Sometimes one the server already echoed (its row is the server's; it leaves the list later).
+          const echoed = rng.int(3) === 0 ? view.items.findLast((entry) => entry.kind === "user") : undefined;
+          const messageId = echoed?.kind === "user" ? echoed.messageId : `local-${index}-${localMessages.length}`;
+          localMessages = localMessages.length > 0 && rng.int(2) === 0 ? localMessages.slice(1) : [...localMessages, { messageId, text: "One more thing", createdAt: isoAt(now), status: rng.int(4) === 0 ? "failed" : "sending" }];
         } else if (roll < 0.92) {
           events = [...events, { key: `e${events.length}`, at: isoAt(now - rng.int(4 * 86_400_000)), icon: "routine-created", text: "Created routine", strong: "Brief", detail: null, more: null }];
         } else if (roll < 0.94) freshArmed = !freshArmed;
@@ -267,7 +273,7 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
           awayDeclined = new Set([...awayDeclined, request.id]);
         }
         // else: the same chat again (a re-render).
-        const chat = chatOf(liveSteps[Math.min(index, liveSteps.length - 1)]!, cut, removed);
+        const chat = chatOf(liveSteps[Math.min(index, liveSteps.length - 1)]!, cut, removed, remap);
         const rows = deriver(chat, options());
         const reference = createBotFeedDeriver()(chat, options());
         expect(rows, `seed ${seed}, ${live.name} step ${index}`).toStrictEqual(reference);
@@ -346,16 +352,23 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
     for (const recording of recordings) {
       const deriver = createBotFeedDeriver();
       for (const view of recording.steps) {
+        // The history it reads only for whether more is above (`sameReads` compares just that).
+        const history = new Proxy(view.history, {
+          get(target, key, receiver) {
+            if (typeof key === "string") read.add(`history.${key}`);
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
         const watched = new Proxy(view, {
           get(target, key, receiver) {
             if (typeof key === "string") read.add(key);
-            return Reflect.get(target, key, receiver) as unknown;
+            return key === "history" ? history : (Reflect.get(target, key, receiver) as unknown);
           },
         });
         deriver(watched, { expandedRunIds: new Set(), localMessages: [{ messageId: "local-1", text: "One more", createdAt: view.items[0]?.startedAt ?? "2026-10-16T10:00:00.000Z", status: "sending" }], now: Date.parse("2026-10-16T10:00:00.000Z"), locale: "en-US", timeZone: "UTC" });
       }
     }
-    expect([...read].filter((key) => !(FEED_READS as ReadonlyArray<string>).includes(key))).toEqual([]);
+    expect([...read].filter((key) => !(FEED_READS as ReadonlyArray<string>).includes(key) && key !== "history.hasMore")).toEqual([]);
   });
 });
 
@@ -402,6 +415,33 @@ describe("feed: the streamed-reply patch at its edges", () => {
     return ways;
   };
   const second = (text: string, started: number): ChatItem => ({ ...(reply(text, started) as object), id: "i4", messageId: "a2", position: 4, startedAt: at(started), updatedAt: at(started) }) as unknown as ChatItem;
+
+  it("a reply that finishes while its run goes on: patched, unless it now reads as something else", () => {
+    const shell = shellOf();
+    const done = (text: string): ChatItem => ({ ...(reply(text, 3) as object), streaming: false, status: "completed", completedAt: at(3) }) as unknown as ChatItem;
+    expect(walk([chatOf(shell, [user, reply("Sure", 2)]), chatOf(shell, [user, done("Sure, on it.")])]).stream).toBe(1);
+    // No words at the end: no row.
+    expect(walk([chatOf(shell, [user, reply("Sure", 2)]), chatOf(shell, [user, done("")])]).stream).toBe(0);
+    // A plan limit's notice: a chip, not the Bot's words.
+    expect(walk([chatOf(shell, [user, reply("Claude usage", 2)]), chatOf(shell, [user, done("Claude usage limit reached. This turn is paused until the 5-hour limit resets in 2h 5m.")])]).stream).toBe(0);
+    // A message of yours after it (a steer) may mark it cut short.
+    const steer = { ...(user as object), id: "i5", messageId: "m5", position: 5, inputIntent: "steer", startedAt: at(2.5), completedAt: at(2.5), updatedAt: at(2.5) } as unknown as ChatItem;
+    expect(walk([chatOf(shell, [user, reply("Sure", 2), steer]), chatOf(shell, [user, done("Sure"), steer])]).stream).toBe(0);
+    // A handoff's answer goes under it once it is written.
+    const answers = { handoffs: { delivered: new Map(), origin: () => "owner" as const, nameOf: (id: string) => id, answers: new Map([["i2", { id: "h1" } as never]]) } };
+    expect(walk([chatOf(shell, [user, reply("Sure", 2)]), chatOf(shell, [user, done("Sure.")])], undefined, answers).stream).toBe(0);
+  });
+
+  it("the history saying no more is above, with nothing else changed: the rows read it", () => {
+    // An event older than the loaded page waits for that page while more is above; once none is, it shows.
+    const shell = shellOf();
+    const events = { events: [{ key: "e0", at: at(-3_600), icon: "routine-created" as const, text: "Created routine", strong: "Brief", detail: null, more: null }] };
+    const more = { ...shell, history: { hasMore: true, loading: false, error: null } } as ThreadChatView;
+    const none = { ...shell, history: { hasMore: false, loading: false, error: null } } as ThreadChatView;
+    const again = { ...shell, history: { hasMore: false, loading: false, error: null } } as ThreadChatView;
+    const items = [user, reply("Sure", 2)];
+    expect(walk([chatOf(more, items), chatOf(none, items), chatOf(again, items)], undefined, events).kept).toBe(1);
+  });
 
   it("a reply appended to its run: a new turn, words after words, a time gap's caption", () => {
     const shell = shellOf();
