@@ -312,6 +312,10 @@ export function makeLifecycle(deps: LifecycleDeps) {
     readonly driftedFiles?: ReadonlyArray<string>;
     /** The Bot's reading voice (BotState `voice`): set it, or null clears it (the default voice); absent keeps it. */
     readonly voice?: BotState["voice"] | null;
+    /** A template update or its undo (bot-kit bots/templateUpdate.ts): routine task id → its new prompt. */
+    readonly routinePrompts?: Readonly<Record<string, string>>;
+    /** A template update or its undo: its change to the stored state, on top of the save's own. */
+    readonly withState?: (state: BotState) => BotState;
   }): Promise<ActionResult<SaveReport>> {
     const { environmentId, control, record, plan } = input;
     const refused = specGate(record, "save", { reviewed: input.reviewed === true });
@@ -329,6 +333,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       files: plan.files,
       ...(plan.title === null ? {} : { title: plan.title }),
       ...(plan.model === null ? {} : { model: plan.model, chatThreadIds }),
+      ...(input.routinePrompts === undefined || Object.keys(input.routinePrompts).length === 0 ? {} : { routinePrompts: input.routinePrompts }),
     });
     if (!updated.ok) return failed(`Couldn't save: ${updated.error}`);
     deps.primeBotJson(environmentId, record.project.workspaceRoot, plan.files["bot.json"] ?? "", record.project.id, record.state?.generated["bot.json"] ?? null);
@@ -341,8 +346,8 @@ export function makeLifecycle(deps: LifecycleDeps) {
         : await deps.restartSessions({ environmentId, projectId: record.project.id, slug: record.slug, homeThreadId: record.homeThread?.id ?? null });
     const state = stateOf(record, environmentId);
     if (state) {
-      const edited = editedBotState(state, plan, deps.now());
-      const stored = await storeState(control, record, input.voice === undefined ? edited : withVoice(edited, input.voice, deps.now()));
+      const voiced = input.voice === undefined ? editedBotState(state, plan, deps.now()) : withVoice(editedBotState(state, plan, deps.now()), input.voice, deps.now());
+      const stored = await storeState(control, record, input.withState === undefined ? voiced : input.withState(voiced));
       if (!stored.ok) {
         await deps.refresh(control);
         return failed(`The instructions were saved, but not its place in the sidebar: ${changedElsewhere(stored.status, stored.error)}`);
