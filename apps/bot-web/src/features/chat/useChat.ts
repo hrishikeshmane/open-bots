@@ -426,7 +426,14 @@ export function useChat(
       if (fresh) disarmFresh(threadId, freshArm);
       const running = current?.activity.working === true;
       // A fresh start never steers into the old conversation: it waits for the reply, as T3's composer does.
-      const dispatch = fresh && options.dispatch === undefined ? (running ? "queue" : "start") : (options.dispatch ?? resolveDispatch({ running, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true }));
+      let dispatch = fresh && options.dispatch === undefined ? (running ? "queue" : "start") : (options.dispatch ?? resolveDispatch({ running, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true }));
+      // Messages a Stop or a failed reply left held go first (H8): T3 starts a new message ahead of a
+      // held queue and runs the held ones after it, so the Bot would answer the person out of order.
+      // Resume the queue (its first message starts now), then this one queues behind it.
+      if (dispatch === "start" && current?.queue.held === true && current.queue.messages.length > 0) {
+        const resumed = await runCommand(t3.thread.resumeQueue, { environmentId, threadId });
+        if (resumed.ok) dispatch = "queue";
+      }
       const messageId = options.editOf ? draftEditMessageId(options.editOf, newId()) : newId();
       sentHere.current.add(messageId);
       const optimistic = dispatch === "start";
