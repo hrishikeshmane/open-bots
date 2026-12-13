@@ -476,10 +476,10 @@ if (config.control) {
       // An approved browser's pairing goes to the server's port only while this install's server holds it.
       browserPairing: {
         serverUrl: config.t3Url,
-        mint: () => {
+        mint: (browserId) => {
           const guard = serverGuard.check();
           if (!guard.ok) throw new Error(`no pairing for a browser: ${guard.reason ?? "this install's server doesn't hold its port"}`);
-          return deviceSessions.mintBrowserPairing().credential;
+          return deviceSessions.mintBrowserPairing(browserId).credential;
         },
       },
       remoteEnable,

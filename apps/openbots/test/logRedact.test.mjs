@@ -47,6 +47,7 @@ describe("openbots logs redacts T3's start banner (fresh-install QA FI-14)", () 
     assert.equal(redactLogLine("GET / cookie: sid=s3cr3t; theme=dark"), "GET / cookie: [redacted]");
     assert.equal(redactLogLine("Set-Cookie: sid=s3cr3t; HttpOnly"), "Set-Cookie: [redacted]");
     assert.equal(redactLogLine(`device obd_dev_0123456789abcdef.${"A".repeat(43)} claimed`), "device obd_[redacted] claimed");
+    assert.equal(redactLogLine(`browser obb_brw_0123456789abcdef.${"A".repeat(43)} redeemed`), "browser obb_[redacted] redeemed");
     assert.equal(redactLogLine('{"name":"Ana","count":3}'), '{"name":"Ana","count":3}', "other fields stay");
     assert.equal(redactLogLine("  code: 'ENOENT',"), "  code: 'ENOENT',", "an error's code stays");
   });

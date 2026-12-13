@@ -194,6 +194,8 @@ describe("browser requests on the control API", () => {
   let phoneToken;
   let clock = Date.parse("2026-11-14T12:00:00Z");
   const minted = [];
+  /** The browser each server pairing was labelled for (browsers.mjs browserSessionLabel). */
+  const labelled = [];
   let pairingFails = false;
 
   before(async () => {
@@ -220,7 +222,8 @@ describe("browser requests on the control API", () => {
     phoneToken = devices.claim({ code: devices.mintCode().code, label: "iPhone", origin: `https://${HOST}` }).token;
     const browserPairing = {
       serverUrl: "http://127.0.0.1:4773",
-      mint: () => {
+      mint: (browserId) => {
+        labelled.push(browserId);
         if (pairingFails) throw new Error("the server's `auth pairing create` failed");
         const code = `PAIRCODE${minted.length}`;
         minted.push(code);
@@ -282,7 +285,8 @@ describe("browser requests on the control API", () => {
     assert.equal(fragment.get("token"), minted.at(-1), "the server pairing is minted at collect time");
     assert.ok(!collected.json.link.includes(token), "the link never carries the master token");
     const redeemed = await request(port, { method: "POST", url: "/v1/pairing/redeem", headers: { ...json, origin: WEB }, body: { ticket: fragment.get("controlTicket") } });
-    assert.equal(redeemed.json.controlToken, token, "its ticket swaps for the token as a printed link's does");
+    assert.match(redeemed.json.controlToken, /^obb_brw_[0-9a-f]{16}\./, "its ticket swaps for a browser's own token as a printed link's does");
+    assert.equal(redeemed.json.browser.id, labelled.at(-1), "the server pairing names the browser the ticket signs in");
     const again = await collect(asked.json);
     assert.equal(again.status, 401, "a replayed collect");
     assert.equal(again.json.code, "request_unknown");
