@@ -22,7 +22,8 @@ export const avatarClock = new AvatarClock({
   cancelLater: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 });
 
-avatarClock.setRunning(AppState.currentState === "active" || AppState.currentState === null);
+// In front: "active". At launch the state can still be unknown, which is the app starting in front.
+avatarClock.setRunning(AppState.currentState !== "background" && AppState.currentState !== "inactive");
 AppState.addEventListener("change", (state) => avatarClock.setRunning(state === "active"));
 
 const reducedMotion = reducedMotionStore({
