@@ -701,15 +701,15 @@ open on a chat, within 5 s and with no reload. Units: launcher `browserRequests.
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 
 Build bot-web, then
-`node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots DIR]`
+`node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--serve-port 18651 --user-serve-port 18652] [--shots DIR]`
 (about 2 minutes, 73 checks: `openbots url` and its coexistence and Funnel refusals, the router's
 adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
 removing the mapping they made, Settings' switch turning it back on through `POST /v1/remote/on`,
 `start` bringing it back). OFFLINE: a private stack, a fake
 `tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`
 points at a wrapper) and a fake Serve in its own process (`scripts/qa/fake-serve.mjs`: a throwaway
-CA's certificate for box.tail1234.ts.net on loopback port 18651, a stand-in for the user's own
-server's Tailscale HTTPS on 18652 that it never connects to (3773/3774 are never proxied), the
+CA's certificate for box.tail1234.ts.net on loopback `--serve-port` (18651), a stand-in for the user's own
+server's Tailscale HTTPS on `--user-serve-port` (18652) that it never connects to (3773/3774 are never proxied), the
 owner's `Tailscale-User-Login`, X-Forwarded-*; `x-e2e-as` / `x-e2e-funnel` stand for another
 person's device and a Funnel request); Chrome with `--host-resolver-rules` and
 `--ignore-certificate-errors-spki-list`. The self-test's tailnet name resolves and trusts that CA
