@@ -110,4 +110,56 @@ describe("originView", () => {
     const ledger = { readable: true, delivered: new Set<string>() };
     expect(runOrigin(originView(chat, null), "r1", ledger)).toBe(runOrigin(chat, "r1", ledger));
   });
+
+  // Each part runOrigin reads, changed alone, must give a new view: a view kept past such a change
+  // would go on calling a run the owner's (a card's "Allow this session") after it stopped being so.
+  describe("is never kept past a change to something runOrigin reads", () => {
+    const ledger = { readable: true, delivered: new Set<string>() };
+    const mine = { id: "u1", kind: "user", messageId: "m1", runId: "r1", createdBy: null, creationSource: null, senderThreadId: null, scheduledTaskId: null } as unknown as ChatItem;
+    const base = () => originView(chatOf([mine, reply("Lo")], [run("running")]), null);
+
+    it("a run that turns out to be a routine's (its scheduledTaskId)", () => {
+      const first = base();
+      const chat = chatOf([mine, reply("Lo")], [{ ...run("running"), scheduledTaskId: "task-1" }]);
+      const next = originView(chat, first);
+      expect(next).not.toBe(first);
+      expect(runOrigin(first, "r1", ledger)).toBe("owner");
+      expect(runOrigin(next, "r1", ledger)).toBe("routine");
+      expect(runOrigin(next, "r1", ledger)).toBe(runOrigin(chat, "r1", ledger));
+    });
+
+    it("a run whose message is another one (its userMessageId)", () => {
+      const first = base();
+      const chat = chatOf([mine, reply("Lo")], [{ ...run("running"), userMessageId: "m9" }]);
+      const next = originView(chat, first);
+      expect(next).not.toBe(first);
+      expect(runOrigin(next, "r1", ledger)).toBe("unknown");
+      expect(runOrigin(next, "r1", ledger)).toBe(runOrigin(chat, "r1", ledger));
+    });
+
+    it("a message of yours replaced by one the agent made, the count unchanged (item identity)", () => {
+      const first = base();
+      const agentMade = { ...(mine as object), createdBy: "agent" } as unknown as ChatItem;
+      const chat = chatOf([agentMade, reply("Lo")], [run("running")]);
+      const next = originView(chat, first);
+      expect(next).not.toBe(first);
+      expect(runOrigin(first, "r1", ledger)).toBe("owner");
+      expect(runOrigin(next, "r1", ledger)).toBe("unknown");
+      expect(runOrigin(next, "r1", ledger)).toBe(runOrigin(chat, "r1", ledger));
+    });
+
+    it("a chat that turns out to be a helper's (its helperOf)", () => {
+      const first = base();
+      const chat = { ...chatOf([mine, reply("Lo")], [run("running")]), helperOf: "parent-1" } as unknown as ThreadChatView;
+      const next = originView(chat, first);
+      expect(next).not.toBe(first);
+      expect(next?.helperOf).toBe("parent-1");
+    });
+
+    it("keeps only your messages, and every field of them runOrigin reads", () => {
+      const view = base()!;
+      expect(view.items).toEqual([mine]);
+      expect(view.items[0]).toBe(mine);
+    });
+  });
 });
