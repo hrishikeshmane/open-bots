@@ -22,6 +22,7 @@ vi.mock("./providers", () => ({
     botsReady: true,
     driverOf: () => "claudeAgent",
     unavailableNote: () => null,
+    withStartingEffort: (model: unknown) => model,
     proven: null,
     loaded: true,
   }),
