@@ -14,7 +14,7 @@
  * rows the last seven days' runs and tokens (bot-kit limits `routineCosts`, `week`, from the launcher).
  */
 import { useAtomValue } from "@effect/atom-react";
-import { costLine, costTitle, limitCard, usageLine, usageLineShown, weekLine } from "@open-bots/bot-kit/limits";
+import { costLine, costTitle, DEFAULT_RUNS_PER_DAY, limitCard, usageLine, usageLineShown, weekLine } from "@open-bots/bot-kit/limits";
 import {
   botRoutines,
   reportedMissedRun,
@@ -23,6 +23,7 @@ import {
   routineDigest,
   routineMarker,
   routineRunOutcomes,
+  routineRunsPerDay,
   routineWorkingRuns,
   routineTitle,
   routineWaits,
@@ -208,6 +209,15 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
   }, [note]);
 
   const editing: RoutineView | null = open && open.routineId !== "new" ? (routines.find((routine) => routine.id === open.routineId) ?? null) : null;
+  // The dialog's hint warns past the Bot's cap: its cap, and its other routines' runs a day (qa-2 d-01).
+  const editingId = editing?.id ?? null;
+  const capLimit = useMemo(
+    () => ({
+      cap: limits?.limits.runsPerDay ?? DEFAULT_RUNS_PER_DAY,
+      others: routines.reduce((sum, routine) => sum + (routine.id === editingId ? 0 : routineRunsPerDay(routine, clockInfo?.routines[routine.id] ?? null)), 0),
+    }),
+    [limits, routines, editingId, clockInfo],
+  );
   const jumpTo = (requestId: string) =>
     void jump(requestId).then((found) => {
       if (!found) setNote("The card is further up the chat: scroll up to it.");
@@ -441,6 +451,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
           if (!next) setOpen(null);
         }}
         markerOptions={editing ? markerOptions.get(editing.id) : undefined}
+        capLimit={capLimit}
         caughtUpAt={editing ? (limits?.caughtUp?.[editing.id] ?? null) : null}
         cost={editing ? (limits?.routineCosts?.[editing.id] ?? null) : null}
         eventTrigger={editing ? (eventTriggers.get(editing.id) ?? null) : null}
