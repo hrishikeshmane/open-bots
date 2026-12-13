@@ -38,9 +38,39 @@ failure marker before the quiet one and end on `answer exactly NO_REPLY.`
 `bots/safety.test.ts` pins every safety boundary on the rendered files (Claude, Codex, a seat), every
 template's red line word for word, and the routine markers against the classifier: a wording change
 there changes its assertion in the same commit. Existing Bots get new working rules through the
-AGENTS.md refresh below; their souls, template rules and saved routine prompts stay as they were made.
+AGENTS.md refresh below; their souls, template rules and saved routine prompts change only through
+a template update the owner reviews (next section).
 Seats are rewritten when `SEAT_FILES_VERSION` moves. `scripts/qa/prompt-eval.ts` compares two
 versions' replies side by side ([qa.md](qa.md)).
+
+## A template update, on the owner's tap
+
+A template Bot records `install.source` `template:<id>` and, since bot-refresh,
+`install.templateRevision` (`planNewBot`, from `currentTemplateRevision`). Every revision of every
+template is in `bots/templateHistory.json`: per part (soul, rules, each starter routine's prompt,
+as a spec stores them, trimmed) a digest, and the rules' red lines word for word. **After changing
+a template's soul, rules or a routine prompt, run `node scripts/template-history.mjs --write`**;
+`bots/templateUpdate.test.ts` fails until the last revision equals `templates.ts`. `--from-git`
+rebuilds the file's revisions from git history (an audit).
+
+`templateUpdateOffer` (bot-kit `bots/templateUpdate.ts`) compares the Bot's texts (bot.json's
+persona; each routine's live T3 prompt through `BotState.routines`) with the history: a part equal to
+some revision is the template's own (ticked by default), any other is the owner's (unticked). An
+older Bot with no recorded revision is offered an update only when some part is still an older
+revision's text; no exact match anywhere is "unknown origin" and offers nothing; a template that is
+gone offers nothing. With a recorded revision older than the newest, it is offered once (an
+update, whatever it took, records the newest). A red line of the Bot's rules that the new rules
+lack is appended to them, unless `tightened` in the history names the new rules' line as its
+reviewed tighter replacement; the test checks every revision's red lines against today's.
+`planTemplateUpdate` returns an `EditPlan` (through `planEdit`, so bot.json and the persona files
+are the edit form's), the routine prompts by task id, and the state change: the revision and
+`BotState.templateUpdate`, the Undo record (each changed part's text before, byte for byte, and the
+digest of what the update wrote). `planTemplateUndo` is offered while every part still holds what
+the update wrote. bot-web (`features/details/TemplateUpdate.tsx`) saves both through `saveBot`
+(`routinePrompts`, `withState`), which hands the prompts to `t3.bots.update` (`updateBotFlow`
+checks every task is the Bot's own, before writing anything, then `withPrompt` re-saves each with
+only its prompt changed) and restarts the Bot's sessions. OpenBot is `template:openbot` and takes
+the same path; the app has no other refresh of it.
 
 ## A persona or memory edit restarts the Bot's sessions
 
