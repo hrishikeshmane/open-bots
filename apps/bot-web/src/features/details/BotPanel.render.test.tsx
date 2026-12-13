@@ -187,6 +187,13 @@ describe("the Bot panel", () => {
     expect(q("[data-testid=bot-panel-face]")).not.toBeNull();
   });
 
+  it("shows the face's edit mark to a finger, which has no hover", async () => {
+    await mount();
+    // Hidden until hover or keyboard focus under a mouse; a touch screen (pointer: coarse) always shows it.
+    const mark = q("[data-testid=bot-panel-face-edit]")!;
+    expect(mark.className.split(/\s+/)).toEqual(expect.arrayContaining(["opacity-0", "group-hover/face:opacity-100", "pointer-coarse:opacity-100"]));
+  });
+
   it("opens on Details again after it closes", async () => {
     await mount();
     act(() => q("[data-testid=bot-panel-tab-advanced]")!.click());
