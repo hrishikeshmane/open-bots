@@ -4,6 +4,7 @@
  * so Settings (S5), the first run and the launcher say the same thing. Pure.
  */
 import { clockWords } from "./day.ts";
+import { MAX_CHECK_INS_PER_DAY } from "./step.ts";
 
 export const BRIEF_TITLE = "Morning brief";
 export const CHECK_IN_TITLE = "Check-ins";
@@ -37,16 +38,64 @@ export const CHECK_IN_PROMPT = [
 /** The posted body (T3 renders `{{body.facts}}` from it). */
 export const proactiveBody = (kind: "brief" | "check-in", facts: string): string => JSON.stringify({ openbots: 1, kind, facts });
 
+/**
+ * The day window as the words need it: when the brief comes (`end`), when check-ins stop (`start`),
+ * and whether quiet hours hold pushes. The loop keeps this window whether or not they do (day.ts
+ * `dayWindow`), so with quiet hours off the brief still comes at `end`, and the words say a time.
+ */
+export interface WindowWords {
+  readonly start: string;
+  readonly end: string;
+  readonly quietHoursOn: boolean;
+}
+
+const apart = (hours: number) => (hours === 1 ? "an hour" : `${hours} hours`);
+
 /** Settings rows (S5 builds the page; the launcher's one plain row uses these too). */
 export const PROACTIVE_COPY = {
   brief: "Morning brief",
-  briefDetail: (end: string) => `When quiet hours end (${clockWords(end)}), a few lines on what needs you today. Nothing on a day with nothing to say.`,
+  briefDetail: (window: WindowWords) =>
+    window.quietHoursOn
+      ? `When quiet hours end (${clockWords(window.end)}), a few lines on what needs you today. Nothing on a day with nothing to say.`
+      : `Each morning at ${clockWords(window.end)}, a few lines on what needs you today. Nothing on a day with nothing to say. Turn on quiet hours to pick another time.`,
   checkIns: "Check-ins",
-  checkInsDetail: "During the day, a message only when something can't wait. At most 3 a day, never in quiet hours.",
+  /** `hours`: the least time between two messages (Settings' "How often"); the cap is the loop's MAX_CHECK_INS_PER_DAY. */
+  checkInsDetail: (window: WindowWords, hours: number, max: number = MAX_CHECK_INS_PER_DAY) =>
+    `During the day, a message only when something can't wait: at most ${max} a day, at least ${apart(hours)} apart, ${window.quietHoursOn ? "never in quiet hours" : `only between ${clockWords(window.end)} and ${clockWords(window.start)}`}.`,
+  /** The most automatic runs the two switches add in a day (the launcher's `today.runsAtMost`), against the Bot's cap. */
+  // run-copy-ok: the brief and check-ins are routines; their runs count against the daily cap on automatic work.
+  runsLine: (runs: number, withBrief: boolean, cap: number) => `${withBrief ? "With the brief, at most" : "At most"} ${runs} run${runs === 1 ? "" : "s"} a day of its ${cap}.`,
   noPrimary: "Star a Bot as primary to get these. It's the one that writes them.",
   offer: "Want a short brief each morning?",
-  offerDetail: (end: string) => `When your quiet hours end (${clockWords(end)}), I'll send a few lines: what's waiting on you, what ran overnight and what's coming up. The rest of the day I stay quiet unless something can't wait.`,
+  offerDetail: (window: WindowWords) =>
+    `${window.quietHoursOn ? `When your quiet hours end (${clockWords(window.end)})` : `Each morning at ${clockWords(window.end)}`}, I'll send a few lines: what's waiting on you, what ran overnight and what's coming up. The rest of the day I stay quiet unless something can't wait.`,
   offerYes: "Yes, brief me",
   offerNo: "Not now",
-  offerOn: "Done. Your first brief comes when quiet hours end.",
+  offerOn: (window: WindowWords) => `Done. Your first brief comes ${window.quietHoursOn ? `when quiet hours end (${clockWords(window.end)})` : `at ${clockWords(window.end)}`}.`,
 } as const;
+
+/** When each routine runs, in the Routines panel's and the chat's words: "Each morning at 7:00 AM", "Every 2 hours, if needed". */
+export function proactiveWhen(kind: "brief" | "check-in", options: { readonly end: string; readonly checkInHours: number }): string {
+  if (kind === "brief") return `Each morning at ${clockWords(options.end)}`;
+  return `Every ${options.checkInHours === 1 ? "hour" : `${options.checkInHours} hours`}, if needed`;
+}
+
+/**
+ * `proactiveWhen` for a routine by its id, from the launcher's view: the brief's or the check-ins'
+ * words, else null (not one of them, or the view not read yet). They are webhook routines the
+ * launcher fires, so their schedule alone would read as an event routine's.
+ */
+export function proactiveWhenOf(
+  view: {
+    readonly routines: { readonly brief: { readonly id: string } | null; readonly checkIns: { readonly id: string } | null };
+    readonly settings: { readonly checkInHours: number };
+    readonly window: { readonly end: string };
+  } | null,
+  routineId: string,
+): string | null {
+  if (view === null) return null;
+  const options = { end: view.window.end, checkInHours: view.settings.checkInHours };
+  if (view.routines.brief?.id === routineId) return proactiveWhen("brief", options);
+  if (view.routines.checkIns?.id === routineId) return proactiveWhen("check-in", options);
+  return null;
+}
