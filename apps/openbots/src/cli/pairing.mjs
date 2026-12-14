@@ -110,8 +110,10 @@ export async function mintPairingLink(cli) {
   return { token, link: `${cli.webUrl}/pair?host=${encodeURIComponent(cli.t3Url)}${control.query}#token=${token}${control.fragment}` };
 }
 
-export async function printPairing(cli, { qr = false } = {}) {
+export async function printPairing(cli, { qr = false, first = null } = {}) {
   await verifyPairTargets(cli);
+  // Said only once there is a link to open: a refusal never follows a promise of one (qa-4 words).
+  if (first !== null) cli.say(first);
   const { token, link } = await mintPairingLink(cli);
   const ttl = cli.values.ttl ?? DEFAULT_PAIRING_TTL;
   // The link carries a one-minute launcher ticket; the code alone lasts longer: each said as its own (qa-2 g-17).
@@ -157,8 +159,8 @@ export async function deliverPairing(cli, { explicit = false } = {}) {
   const launcher = cli.values.print || cli.values["no-browser"] ? { command: null, reason: null } : browserLauncher();
   const person = explicit || Boolean(process.stdout.isTTY);
   if (launcher.command === null || !person) {
-    if (explicit && launcher.reason) cli.say(`no browser to open here (${launcher.reason}): open this link in a browser that reaches ${cli.webUrl}`);
-    return printPairing(cli, { qr: explicit });
+    const first = explicit && launcher.reason ? `no browser to open here (${launcher.reason}): open this link in a browser that reaches ${cli.webUrl}` : null;
+    return printPairing(cli, { qr: explicit, first });
   }
   await verifyPairTargets(cli);
   const { link } = await mintPairingLink(cli);

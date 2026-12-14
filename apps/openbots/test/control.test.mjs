@@ -136,6 +136,25 @@ describe("control API", () => {
       }
     });
 
+    it("answers a failure nobody planned for in words the web app can read: CORS for the allowed origin only (qa-4 words)", async () => {
+      const broken = await startControlServer({ port: 0, paths: machine.paths, launcherVersion: "0.0.1", t3Version: "test", dev: false, ensureOnStart: false, t3StartedAt: () => {
+        throw new Error("boom at readStartedAt (supervisor.mjs:1:1)");
+      } });
+      try {
+        const brokenPort = broken.address().port;
+        const allowed = await request(brokenPort, { headers: { ...auth(), origin: "http://127.0.0.1:5175" } });
+        assert.equal(allowed.status, 500);
+        assert.equal(allowed.headers["access-control-allow-origin"], "http://127.0.0.1:5175", "else the browser reads it as no answer at all");
+        assert.deepEqual(allowed.json, { error: "Something went wrong in OpenBots on your computer. Try again; if it keeps happening, `openbots logs` says why.", word: "INTERNAL" });
+        assert.doesNotMatch(allowed.raw.toString(), /boom|supervisor\.mjs/, "never the error's own text");
+        const foreign = await request(brokenPort, { headers: { ...auth(), origin: "https://evil.example" } });
+        assert.equal(foreign.status, 403);
+        assert.equal(foreign.headers["access-control-allow-origin"], undefined);
+      } finally {
+        broken.close();
+      }
+    });
+
     it("refuses a foreign Host header (DNS rebinding)", async () => {
       assert.equal((await request(port, { headers: { ...auth(), host: `evil.example:${port}` } })).status, 421);
     });
