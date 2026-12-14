@@ -12,6 +12,7 @@ import {
   type ChannelSurface,
   type ConnectionState,
   type BrowserRequest,
+  type BrowserView,
   type DeviceView,
   type RemoteSetup,
   type RemoteStatus,
@@ -37,6 +38,8 @@ export const channelMessagesTopic = topicFamily({
   normalize: normalizeChannelMessages,
 });
 export const devicesTopic = topicFamily<true, { readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>({ path: () => "/v1/devices", normalize: asIs });
+/** This computer's browsers, each with its own launcher token (the computer only). */
+export const browsersTopic = topicFamily<true, { readonly browsers: ReadonlyArray<BrowserView>; readonly legacyUntil: string | null }>({ path: () => "/v1/browsers", normalize: asIs });
 export const remoteTopic = topicFamily<true, RemoteStatus>({ path: () => "/v1/remote", normalize: asIs });
 /** What Tailscale still needs before remote access can be on (read-only; the launcher reads Tailscale each time). */
 export const remoteSetupTopic = topicFamily<true, RemoteSetup>({ path: () => "/v1/remote/setup", normalize: asIs });

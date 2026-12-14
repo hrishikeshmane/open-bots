@@ -6,7 +6,6 @@
  */
 import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 
-import { epochOf } from "../chat/format.ts";
 import { awayDeclinedLine, awayDeclines } from "./away.ts";
 import { runOutcome, type RunOutcome } from "./outcome.ts";
 import { routineOfRun } from "./waits.ts";
@@ -145,6 +144,3 @@ export function routineRunOutcomes(chat: (Pick<ThreadChatView, "runs" | "items">
   }
   return result;
 }
-
-/** Newest first by when they fired (for digests). */
-export const byRecency = (a: { readonly at: string | null }, b: { readonly at: string | null }): number => (epochOf(b.at) ?? 0) - (epochOf(a.at) ?? 0);

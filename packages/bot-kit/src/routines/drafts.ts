@@ -11,7 +11,7 @@ import type { EnvironmentId, ModelRef, ProjectId, RoutineInput, RoutineView, Thr
 
 import { T3_MIN_INTERVAL_MS } from "../domain/routines.ts";
 import { maintenancePromptProblem } from "../chat/maintenance.ts";
-import { onceInstant, onceSchedule, type RoutineWhen } from "./clock.ts";
+import { onceInstant, onceSchedule, runsPerDay, type RoutineClockEntry, type RoutineWhen } from "./clock.ts";
 import { cleanRoutineTitle } from "./titles.ts";
 
 export type RoutineCadence = "daily" | "interval" | "once";
@@ -171,13 +171,37 @@ export function checkDraft(draft: RoutineDraft, options: { readonly keepEveryMs?
   return { ok: true, schedule, when };
 }
 
-/** How often an interval runs, as a hint under the field ("24 runs a day"), or null. */
-export function intervalHint(draft: RoutineDraft): string | null {
+/**
+ * The cap's warning (the dialog's and the proposal cards'): a routine of `perDay` runs beside the
+ * Bot's `others` takes it past `cap` automatic runs a day, so the cap pauses its routines once
+ * they reach it. A warning, never a refusal. Null: within the cap.
+ */
+export function capWarning(perDay: number, others: number, cap: number): string | null {
+  const total = perDay + others;
+  if (total <= cap) return null;
+  return others > 0 ? `With its other routines that's ${total} runs a day: the cap pauses them at ${cap}.` : `That's past this Bot's cap: the cap pauses its routines at ${cap}.`;
+}
+
+/** A routine's runs a day for the cap: on its own clock when the launcher keeps one (a once reminder is a T3 interval, but runs once). */
+export function routineRunsPerDay(routine: Pick<RoutineView, "enabled" | "schedule">, entry: Pick<RoutineClockEntry, "when" | "state"> | null): number {
+  if (!routine.enabled) return 0;
+  if (entry !== null) return entry.when.kind === "once" ? (entry.state === "pending" ? 1 : 0) : runsPerDay(entry.when);
+  if (routine.schedule.type === "interval") return Math.max(1, Math.floor((24 * 60) / Math.max(1, routine.schedule.everyMs / 60_000)));
+  return routine.schedule.type === "daily" ? 1 : 0;
+}
+
+/**
+ * How often an interval runs, as a hint under the field ("24 runs a day"), or null. With the Bot's
+ * `cap` and its `others` routines' runs a day, past the cap it says so (`capWarning`).
+ */
+export function intervalHint(draft: RoutineDraft, limit?: { readonly cap: number; readonly others: number }): string | null {
   if (draft.cadence !== "interval") return null;
   const minutes = draft.everyUnit === "hours" ? draft.every * 60 : draft.every;
   if (!Number.isFinite(minutes) || minutes <= 0 || minutes >= 24 * 60) return null;
   const perDay = Math.floor((24 * 60) / minutes);
-  return `${perDay} runs a day, each one a turn on the Bot's model`;
+  const hint = `${perDay} runs a day, each one a turn on the Bot's model`;
+  const warning = limit === undefined ? null : capWarning(perDay, limit.others, limit.cap);
+  return warning === null ? hint : `${hint}. ${warning}`;
 }
 
 /** Where a Bot's routine lives and what it runs on. */

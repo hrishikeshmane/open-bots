@@ -192,6 +192,22 @@ web app first; run it on the old build and the new one and the file names line u
 holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
 desktop) and text under WCAG AA contrast against the background behind it.
 
+## Phone audit (safe areas, targets, zoom)
+
+`node scripts/qa/calm-shots.ts --out DIR --widths 390,430,844x390,932x430 --audit` (about 15 min
+for four sizes) shoots every surface on its private stack as above and, for each phone size, gives
+the page an iPhone's safe-area insets (`Emulation.setSafeAreaInsetsOverride`: 59 top and 34
+bottom in portrait, 59 each side and 21 bottom on its side) with touch and a 3x screen. A
+`WIDTHxHEIGHT` size is a phone on its side, which gets the tablet layout. On each page it runs
+`scripts/qa/phoneAudit.mjs` and writes `DIR/audit.json`, one entry per finding: `overflow` (the page
+scrolls sideways or an element pokes out), `target` (the four points 20 px around a control's
+centre do not all land on it, so a thumb misses or hits a neighbour), `input-zoom` (a field under
+16px: iOS zooms into it), `hidden-tap` (a control at opacity 0 that still takes taps: hover-only)
+`safe-area` (a control under the status bar or the home indicator) and `squeezed` (a truncated text
+cut to almost nothing, under 40 px: a layout that ran out of room). It reads only; headless
+Chrome has no software keyboard, no Safari toolbar and no WebKit, so the keyboard, 100dvh and
+Add to Home Screen still need a real Safari (a Simulator).
+
 ## The README's and the guides' pictures
 
 `node scripts/ws.mjs build @open-bots/bot-web`, then `node scripts/qa/readme-shots.ts --out DIR
@@ -646,7 +662,11 @@ It checks the busy-port refusal, pair-through, a dropped tunnel coming back, Ctr
 any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mjs`, written by
 `npm run pack` from `scripts/lib/connectEntry.mjs`) with `--remote-home`. `connect` itself
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
-built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
+built-ins and built-in-only modules (`browser.mjs`, `wsl.mjs`, `paths.mjs`): package-e2e checks the one file.
+
+## Windows through WSL 2
+
+`node scripts/qa/wsl-e2e.mjs --tarball T [--ports a,b,c] [--release-port N] [--shot FILE]` runs inside WSL 2 (the `windows-wsl` workflow runs it on GitHub's Windows runner, in an Ubuntu 24.04 distribution, through `scripts/qa/wsl-ci.sh`). It checks what `src/wsl.mjs` finds there and the Windows program a pairing link would open in. It runs `install.sh` from the tarball against a local copy of the release site and gets a fake-agent turn inside WSL. Then `powershell.exe` fetches the web app (200) and the launcher's `/v1/health` (401: its token is still asked for) at 127.0.0.1 from the Windows side, `openbots tools install` fetches a Bot's browser and lists the libraries it lacks, and with `--shot` Windows' headless Edge renders the web app. `--not-wsl-ok` runs the install and the turn on plain Linux, to try the script itself. The WSL code paths without a Windows machine: `apps/openbots/test/wsl.test.mjs`, every input injected.
 
 ## The installer and `openbots update`
 
@@ -733,8 +753,11 @@ after showing their code. None is asked to approve itself, the computer's browse
 about a code no screen shows, and no request is left waiting. A browser that asked and closed leaves
 the computer's list within 20 s; nobody withdraws a request without its secret and Origin; and
 "Sign out others" in a second browser puts "This browser was signed out" over the whole of the first,
-open on a chat, within 5 s and with no reload. Units: launcher `browserRequests.test.mjs`, bot-web
-`ConnectBrowser.render.test.tsx` and `SignedOut.render.test.tsx`.
+open on a chat, within 5 s and with no reload; the two browsers held different launcher keys, and
+the first one's key is then refused on every launcher route it tries (from its page and from a
+loopback client) while the second's keeps working. Units: launcher `browserRequests.test.mjs` and
+`browsers.test.mjs`, bot-web `ConnectBrowser.render.test.tsx`, `SignedOut.render.test.tsx` and
+`devices.test.ts`.
 
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 

@@ -78,18 +78,6 @@ export function triggerLine(filter: EventFilter): string {
   }
 }
 
-/** The routine row's short line ("New issue · owner/repo"). */
-export function triggerShort(filter: EventFilter): string {
-  switch (filter.app) {
-    case "github":
-      return `${GITHUB_KINDS.find(([kind]) => kind === filter.kind)?.[1] ?? "Event"} · ${filter.repo}${filter.label ? ` · ${filter.label}` : ""}`;
-    case "linear":
-      return `${filter.kind === "assigned" ? "Assigned to me" : "Changed"} · ${filter.team}`;
-    case "sentry":
-      return `New issue · ${filter.project}`;
-  }
-}
-
 /**
  * The one placeholder an event routine's prompt ends with. T3 renders it from the posted body
  * inside its `<webhook-data-ID>` frame, with its note that the framed text is untrusted.

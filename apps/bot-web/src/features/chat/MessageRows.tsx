@@ -106,6 +106,16 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/**
+ * ⋯ › Copy on a message: a refused clipboard says so, as the phone sheet and Copy link do; the
+ * tray's check says it worked (qa-2 b-09).
+ */
+export async function copyMessageText(text: string): Promise<boolean> {
+  const ok = await copyText(text);
+  if (!ok) toast({ type: "error", title: "Couldn't copy here" });
+  return ok;
+}
+
 /** Copies a link to a message (this app's address and its path) and says so in a quiet toast. */
 export async function copyMessageLink(path: string): Promise<boolean> {
   const ok = await copyText(`${window.location.origin}${path}`);
@@ -254,7 +264,7 @@ export function UserMessage(props: {
           <MessageToolbar
             // Centred beside the bubble (Grok), never taller than a one-line one: nothing moves when it mounts.
             className="shrink-0 self-center"
-            onCopy={() => copyText(shown)}
+            onCopy={() => copyMessageText(shown)}
             onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
             onEdit={edit ? () => actions.onEdit(edit) : undefined}
             onQuote={() => actions.onQuote({ text: quoteOf(shown, selectionIn(row.key)), author })}
@@ -390,7 +400,7 @@ export function ReplyMessage(props: {
         {actions && tray && armed ? (
         <MessageToolbar
           className={REPLY_TRAY}
-          onCopy={() => copyText(row.text)}
+          onCopy={() => copyMessageText(row.text)}
           onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
           onQuote={() => actions.onQuote({ text: quoteOf(renderedText(row.key, row.text), selectionIn(row.key)), author })}
           onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}

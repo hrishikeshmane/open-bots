@@ -7,7 +7,9 @@ import {
   clockMismatch,
   draftFromRoutine,
   formatUtcOffset,
+  capWarning,
   intervalHint,
+  routineRunsPerDay,
   lastRunLine,
   localTimeOf,
   NEW_ROUTINE_DRAFT,
@@ -29,6 +31,7 @@ import {
   AWAY_REDIRECT_TEXT,
   awayDeclines,
   awayMessageId,
+  type RoutineClockEntry,
 } from "./index.ts";
 
 // Wednesday Oct 14 2026, 9:00 AM in Los Angeles (PDT, UTC−7).
@@ -314,6 +317,26 @@ describe("the routine form", () => {
     expect(checkDraft({ ...ok, cadence: "interval", every: 1.5, everyUnit: "hours" })).toMatchObject({ ok: false });
     expect(intervalHint({ ...ok, cadence: "interval", every: 30, everyUnit: "minutes" })).toBe("48 runs a day, each one a turn on the Bot's model");
     expect(intervalHint(ok)).toBeNull();
+  });
+
+  it("warns, in the proposal cards' words, when a routine's runs go past the Bot's cap (qa-2 d-01)", () => {
+    const every = (count: number, everyUnit: "minutes" | "hours") => ({ ...NEW_ROUTINE_DRAFT, cadence: "interval" as const, every: count, everyUnit });
+    expect(intervalHint(every(15, "minutes"), { cap: 48, others: 0 })).toBe("96 runs a day, each one a turn on the Bot's model. That's past this Bot's cap: the cap pauses its routines at 48.");
+    expect(intervalHint(every(1, "hours"), { cap: 48, others: 30 })).toBe("24 runs a day, each one a turn on the Bot's model. With its other routines that's 54 runs a day: the cap pauses them at 48.");
+    expect(intervalHint(every(1, "hours"), { cap: 48, others: 24 })).toBe("24 runs a day, each one a turn on the Bot's model");
+    expect(capWarning(1, 48, 48)).toBe("With its other routines that's 49 runs a day: the cap pauses them at 48.");
+    expect(capWarning(48, 0, 48)).toBeNull();
+  });
+
+  it("counts a routine's runs a day for the cap: paused none, a daily one, an interval's, a once reminder until it ran", () => {
+    const view = (schedule: unknown, enabled = true) => ({ enabled, schedule }) as unknown as RoutineView;
+    expect(routineRunsPerDay(view({ type: "interval", everyMs: 15 * 60_000 }), null)).toBe(96);
+    expect(routineRunsPerDay(view({ type: "interval", everyMs: 15 * 60_000 }, false), null)).toBe(0);
+    expect(routineRunsPerDay(view({ type: "daily", timeOfDay: "09:00" }), null)).toBe(1);
+    expect(routineRunsPerDay(view({ type: "webhook" }), null)).toBe(0);
+    const once = { when: { kind: "once", at: "2026-10-20T09:00" }, state: "pending" } as unknown as RoutineClockEntry;
+    expect(routineRunsPerDay(view({ type: "interval", everyMs: 60_000 }), once)).toBe(1);
+    expect(routineRunsPerDay(view({ type: "interval", everyMs: 60_000 }), { ...once, state: "done" } as RoutineClockEntry)).toBe(0);
   });
 
   it("targets the home thread on the Bot's model", () => {

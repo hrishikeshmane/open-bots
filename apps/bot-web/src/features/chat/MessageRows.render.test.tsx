@@ -10,6 +10,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+const toasts = vi.hoisted(() => [] as Array<unknown>);
+vi.mock("~/lib/toast", () => ({ toast: (input: unknown) => void toasts.push(input) }));
+
 const { Feed } = await import("./Feed");
 import type { MessageActions } from "./MessageRows";
 
@@ -392,6 +395,23 @@ describe("message actions", () => {
     // Edit puts the quote back above the composer and the text in the field.
     await click((await more("user:3")).querySelector("[data-testid=message-edit]"));
     expect(calls.edit).toHaveBeenCalledWith({ text: "Book flights?", quote: "The offsite is in **Lisbon**." });
+  });
+
+  it("⋯ › Copy says it couldn't when the browser refuses the clipboard, as the phone sheet and Copy link do (qa-2 b-09)", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => Promise.reject(new Error("denied")) } });
+    const execCommand = document.execCommand;
+    document.execCommand = () => false;
+    try {
+      toasts.length = 0;
+      await render([user("1", "First"), reply("2", "Answer")]);
+      await click((await more("assistant:2")).querySelector("[data-testid=message-copy]"));
+      await ticks();
+      expect(toasts).toEqual([{ type: "error", title: "Couldn't copy here" }]);
+      // It never shows the check that says it copied.
+      expect(within("assistant:2").querySelector("[data-testid=message-more] .lucide-check")).toBeNull();
+    } finally {
+      document.execCommand = execCommand;
+    }
   });
 
   it("Copy link copies this app's address of the message (yours by its id, a reply by T3's message id)", async () => {

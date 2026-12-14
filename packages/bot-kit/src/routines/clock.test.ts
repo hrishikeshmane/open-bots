@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { describeSchedule, withScheduleZone } from "../chat/schedule.ts";
 
 import {
+  canonicalTimeZone,
   clockActions,
   localAt,
   nextOccurrence,
@@ -283,5 +284,17 @@ describe("across DST, against T3's own next-run rule (review: never twice on the
     expect(saved).toEqual({ schedule: { type: "daily", timeOfDay: "06:30", weekdays: [0] }, exact: false });
     const fires = simulate(everyDay, "Europe/Berlin", "UTC", "2026-10-24T06:00:00Z", "2026-10-27T12:00:00Z");
     expect(fires.map(isoOf)).toEqual(["2026-10-25T06:30:00.000Z", "2026-10-26T06:30:00.000Z", "2026-10-27T06:30:00.000Z"]);
+  });
+});
+
+describe("a typed time zone", () => {
+  it("is kept by its canonical name, whatever its case (qa-2 d-05)", () => {
+    expect(canonicalTimeZone("europe/paris")).toBe("Europe/Paris");
+    expect(canonicalTimeZone("america/new_york")).toBe("America/New_York");
+    expect(canonicalTimeZone("utc")).toBe("UTC");
+    expect(canonicalTimeZone("Europe/Berlin")).toBe("Europe/Berlin");
+    expect(canonicalTimeZone("Mars/Olympus")).toBeNull();
+    expect(canonicalTimeZone("")).toBeNull();
+    expect(canonicalTimeZone(null)).toBeNull();
   });
 });

@@ -838,9 +838,11 @@ export function useQuestionForm(props: {
       // Focus the picked option, so Enter answers from here ("Something else" focuses its field itself).
       if (index < question!.options.length) cardRef.current?.querySelectorAll<HTMLElement>(`fieldset:nth-of-type(${current.activeIndex === undefined ? questionIndex + 1 : 1}) [data-testid=question-option]`)[index]?.focus({ preventScroll: true });
     };
-    window.addEventListener("keydown", onKey);
+    // On document, not window: the app's type-to-the-message-box listener sits on window, so the
+    // card always hears a letter typed on the page first, whichever mounted first (QA b-06).
+    document.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey);
       keyTargets.splice(keyTargets.indexOf(token), 1);
     };
   }, [props.row.answerable, hasOptions]);

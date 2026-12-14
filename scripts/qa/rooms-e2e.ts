@@ -23,8 +23,8 @@
 //  10. a room is one feed and one composer; its header's toggle opens the panel (Members, the safety
 //      foot), whose gear opens the room's settings, a route modal closing to the room;
 //  11. a team of six (research 25 §6.5): New room takes 2 to 6 Bots; @everyone (Everyone first in the
-//      @ list) wakes all six, the lead last, its digest holding the other five; the footer shows the cost
-//      before the send ("Goes to all 6 · about 120k of 1M tokens today"); six Bots and two handoffs fit one
+//      @ list) wakes all six, the lead last, its digest holding the other five; nothing sits under the
+//      composer before the send (the cost line is gone); six Bots and two handoffs fit one
 //      message; a member woken later reads what was said since its last turn (the fake agent's /since);
 //      Reply (the chat's toolbar on room rows) quotes a message and wakes only its Bot; Pause handoffs
 //      refuses a member's block in a room, saying so;

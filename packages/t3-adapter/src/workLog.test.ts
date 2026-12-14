@@ -28,4 +28,16 @@ describe("summarizeWorkSteps", () => {
   it("reads thoughts alone as thinking", () => {
     expect(summarizeWorkSteps([step("thought"), step("thought")]).summary).toBe("Thought (×2)");
   });
+
+  it("never counts a step the person declined as one that ran", () => {
+    // `/script approval`: Allow once on the note, Deny on `rm -rf ./tmp/exports`.
+    const notes = { slug: "notes", label: "Notes" };
+    const allowed = step("app", { label: "Created a note", app: notes });
+    const denied = step("command", { label: "Declined", mono: "rm -rf ./tmp/exports", declined: "declined" });
+    expect(summarizeWorkSteps([allowed, denied])).toEqual({ summary: "Used Notes integration and declined a command", hasFailure: false });
+    expect(summarizeWorkSteps([denied, { ...denied, id: "again" }]).summary).toBe("Declined 2 commands");
+    // A Stop while it asked: it never ran either.
+    expect(summarizeWorkSteps([step("read"), step("edit", { mono: "a.md", declined: "stopped" })]).summary).toBe("Read 1 file and didn't run an edit");
+    expect(summarizeWorkSteps([step("read"), step("command", { mono: "ls" }), denied]).summary).toBe("Read 1 file and ran 1 command, and declined a command");
+  });
 });

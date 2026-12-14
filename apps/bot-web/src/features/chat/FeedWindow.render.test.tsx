@@ -210,6 +210,36 @@ describe("the feed's window", () => {
     await feed.unmount();
   });
 
+  it("commits a streamed update to the growing row alone, in a long chat", async () => {
+    // What React writes for one streamed chunk: the reply's own row, never a box of older rows, a
+    // placeholder or another row (a 2,000-row chat pays for the one row that changed).
+    // Messages under day captions: no two rows join, so older rows go into boxes.
+    const long = rows.flatMap((row, index): Array<BotFeedRow> => [{ kind: "caption", key: `caption:${index}`, text: "Monday" }, row]);
+    const reply = (text: string): BotFeedRow => ({ kind: "assistant", key: "assistant:live", itemId: "live", runId: "r1", text, streaming: true, attachments: [], header: null, continues: false }) as never;
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = (list: ReadonlyArray<BotFeedRow>) =>
+      act(async () => root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: { ...controller, rows: list } as never, empty: null, environmentId: "env" as never })));
+    await render([...long, reply("Looking")]);
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = 601 * ROW_PX - VIEW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    expect(feed.querySelectorAll("[data-feed-chunk]").length).toBeGreaterThan(0);
+    const live = feed.querySelector<HTMLElement>('[data-row-key="assistant:live"]')!;
+    const changed: Array<Node> = [];
+    const watch = new MutationObserver((records) => changed.push(...records.map((record) => record.target)));
+    watch.observe(feed, { subtree: true, childList: true, attributes: true, characterData: true });
+    for (const text of ["Looking at", "Looking at the", "Looking at the inbox now."]) await render([...long, reply(text)]);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    watch.disconnect();
+    expect(changed.length).toBeGreaterThan(0);
+    expect(changed.filter((node) => !live.contains(node))).toEqual([]);
+    await act(async () => root.unmount());
+  });
+
   it("keeps the rows it is told to keep (the find bar's match)", async () => {
     const feed = await mount(["user:5"]);
     await feed.scrollTo(300 * ROW_PX - VIEW_PX);

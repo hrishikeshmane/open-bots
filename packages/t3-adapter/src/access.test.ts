@@ -29,7 +29,13 @@ describe("signed-in devices (T3's access stream)", () => {
       signedInAt: "2026-11-01T10:00:00.000Z",
       expiresAt: "2026-12-01T10:00:00.000Z",
       launcherDeviceId: null,
+      launcherBrowserId: null,
     });
+  });
+
+  it("marks a browser paired with a link with its launcher token, named by its device", () => {
+    const browser = toAccessClient(session({}, { label: "bot-web:brw_0123456789abcdef" }));
+    expect(browser).toMatchObject({ name: "Chrome on macOS", kind: "desktop", launcherBrowserId: "brw_0123456789abcdef", launcherDeviceId: null });
   });
 
   it("keeps a label a person gave, and falls back when the browser is unknown", () => {

@@ -19,7 +19,7 @@ import { FilesSection } from "../files/FilesSection";
 import { BotHelpersPage, BotPagesPage, BotRoutinesPage, BotSkillsPage } from "./abilityPages";
 import { ChatsSection } from "./ChatsSection";
 import { MemorySection } from "./MemorySection";
-import { setPanelPlace, type PanelPageId } from "./panelNav";
+import type { PanelPageId } from "./panelNav";
 import { LevelRadios, levelFailedText, useLevelChoice } from "./PermissionLevel";
 import { RulesSection } from "./RulesSection";
 import { BotComputerPage, BotUsagePage, useBotSafetyLine } from "./settingsPages";
@@ -187,5 +187,3 @@ export const PANEL_PAGE_COMPONENTS: Readonly<Record<PanelPageId, ComponentType<P
   routines: section(BotRoutinesPage),
 };
 
-/** Opens a sub-page of this Bot's panel. */
-export const openPanelPage = (slug: string, tab: "details" | "advanced", page: PanelPageId) => setPanelPlace({ slug, tab, page, dialog: null });

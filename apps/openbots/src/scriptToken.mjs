@@ -18,6 +18,25 @@ export const DEFAULT_SCRIPT_TTL = "15m";
  */
 export const SCOPE_ALIASES = Object.freeze({ read: ["orchestration:read"], operate: ["orchestration:read", "orchestration:operate"] });
 export const expandScopes = (scopes) => [...new Set(scopes.flatMap((scope) => SCOPE_ALIASES[scope] ?? [scope]))];
+/**
+ * What `openbots token --scope` takes: the two words, the default token's own scopes, and
+ * `providers:manage` (the QA scripts that register provider instances). Nothing else reaches the server.
+ */
+export const TOKEN_SCOPES = Object.freeze([...Object.keys(SCOPE_ALIASES), ...SCRIPT_SCOPES, "providers:manage"]);
+/** A duration the server's CLI reads the same way: 15m, 1h, 30d (s, m, h, d, w), or "15 minutes"; never zero. */
+const TTL = /^(?<amount>\d+)(?:(?<short>s|m|h|d|w)|\s+(?<long>seconds?|minutes?|hours?|days?|weeks?))$/iu;
+
+/** Why `openbots token`'s --ttl or --scope can't be sent (a USAGE line for the person), or null. */
+export function tokenOptionsProblem({ ttl, scope } = {}) {
+  if (ttl !== undefined) {
+    const match = TTL.exec(String(ttl).trim());
+    if (!match) return `--ttl takes a duration like 15m or 1h, not ${JSON.stringify(ttl)}`;
+    if (Number(match.groups.amount) === 0) return `--ttl takes a duration longer than zero, not ${JSON.stringify(ttl)}`;
+  }
+  const unknown = (scope ?? []).filter((name) => !TOKEN_SCOPES.includes(name));
+  if (unknown.length > 0) return `--scope takes read or operate (or ${TOKEN_SCOPES.filter((name) => !(name in SCOPE_ALIASES)).join(", ")}), not ${unknown.map((name) => JSON.stringify(name)).join(", ")}`;
+  return null;
+}
 export const DEFAULT_PAIRING_TTL = "15m";
 /** A cached token is reused only while it has at least this long left. */
 export const REUSE_MARGIN_MS = 2 * 60_000;
@@ -79,6 +98,8 @@ export function scriptSessionsToPrune(listJson, keep = null, label = SCRIPT_LABE
 const LAUNCHER_LABEL = /^openbots-(?!device:)/;
 /** A phone paired over remote access (devices.mjs deviceSessionLabel): listed, marked, revoked with `openbots devices`. */
 const DEVICE_LABEL = /^openbots-device:(dev_[0-9a-f]{16})$/;
+/** A browser paired with a link (control/browsers.mjs browserSessionLabel): its launcher token goes with its session. */
+const BROWSER_LABEL = /^bot-web:(brw_[0-9a-f]{16})$/;
 
 /**
  * The browsers and devices paired with this install, from `auth session list --json`: every
@@ -95,6 +116,7 @@ export function pairedSessions(listJson) {
       sessionId: session.sessionId,
       label: text(session.client?.label),
       ...(DEVICE_LABEL.test(text(session.client?.label) ?? "") ? { phone: DEVICE_LABEL.exec(session.client.label)[1] } : {}),
+      ...(BROWSER_LABEL.test(text(session.client?.label) ?? "") ? { browser: BROWSER_LABEL.exec(session.client.label)[1] } : {}),
       device: deviceOf(session, text),
       issuedAt: text(session.issuedAt),
       lastSeenAt: text(session.lastConnectedAt),
@@ -121,7 +143,7 @@ export function formatPairedSessions(sessions, { cli = "openbots" } = {}) {
   const lines = sessions.map((session) =>
     [
       `${session.sessionId}${session.connected ? " (connected now)" : ""}`,
-      session.phone ? `  phone ${session.phone}: \`${cli} devices\` lists it and signs it out` : `  ${session.label ?? "unlabeled"}${session.device ? ` · ${session.device}` : ""}`,
+      session.phone ? `  phone ${session.phone}: \`${cli} devices\` lists it and signs it out` : `  ${session.browser ? "bot-web" : (session.label ?? "unlabeled")}${session.device ? ` · ${session.device}` : ""}`,
       `  paired ${session.issuedAt ?? "?"} · last seen ${session.lastSeenAt ?? "never"} · expires ${session.expiresAt ?? "?"}`,
     ].join("\n"),
   );
