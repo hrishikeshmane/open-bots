@@ -278,7 +278,7 @@ const IN_PLACE_OK = Object.freeze({
   "src/prebuiltTools.mjs file": "into the install's work folder, hash-checked, moved in whole",
   "src/paths.mjs file wx": "the state marker, made new; a cut one only makes `uninstall --purge` refuse (the safe side)",
   "src/control/claudeSignIn.mjs path.join(configDir, APP_SIGN_IN_MARKER)": "a marker: only whether it exists counts",
-  "src/computer/host.mjs cp.runJson wx": "the browser lock, made new; a torn one reads as stale",
+  "src/computer/runLock.mjs cp.runJson wx": "the browser lock, made new; a torn one reads as stale",
   "src/computer/proxy.mjs logFile": "an appended log: its reader skips a cut last line",
   "src/computer/audit.mjs file": "an appended log: readAudit skips a cut last line",
   "src/control/sandbox.mjs path.join(hidden, \"marker\")": "the sandbox trial's scratch folder",
