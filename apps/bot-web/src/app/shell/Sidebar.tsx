@@ -77,6 +77,9 @@ export function Sidebar() {
               openListScroll = event.currentTarget.scrollTop;
             }}
             ref={restoreOpenListScroll}
+            // Never a Tab stop of its own: Chrome makes a scroller focusable, with no ring, when it holds
+            // nothing focusable (QA b-16); its rows take the focus and scroll it.
+            tabIndex={-1}
           >
             {registry.sidebar.main.map((section) => (
               <section.component key={section.id} />
