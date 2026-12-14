@@ -242,6 +242,12 @@ from Safari, for pushes.
 Your account can't use that model (some Bedrock accounts reject some models). The card offers a
 model that worked here; or pick another in the Bot's panel (**Details › Model**).
 
+**"Codex 0.144.3 is too old for Bots".**
+Codex Bots need Codex 0.166.0 or newer: an older one refuses the settings OpenBots writes for
+them, and every reply would fail. Update Codex (`npm install -g @openai/codex`, or the way you
+installed it), then **Re-check** on the **Codex** row in **Settings › Models and usage** (or run
+`openbots setup`). Claude Bots are not affected.
+
 **Codex cards only offer Allow once.**
 Run `npm run verify:codex-bots-offline` in the checkout (about a minute, no model call). Run it
 again after every Codex update.

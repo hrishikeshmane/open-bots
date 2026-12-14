@@ -33,7 +33,7 @@ import {
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
-import { SANDBOX_GUIDE_URL, busyPortSentence, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
+import { SANDBOX_GUIDE_URL, busyPortSentence, codexSetupNote, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -803,6 +803,11 @@ describe("setup.mjs helpers", () => {
     row.clear();
     assert.equal(written.filter((text) => text === "\r\x1b[2K").length, 1, "cleared once");
     assert.equal(row.show("  … Server          getting it ready"), true, "shown again after a clear");
+  });
+
+  it("says a Codex too old for Codex Bots is too old and how to update it, instead of counting it as found", () => {
+    assert.equal(codexSetupNote("codex-cli 0.144.3"), "Codex 0.144.3 is too old for Bots: they need Codex 0.166.0 or newer: update Codex (`npm install -g @openai/codex`, or the way you installed it), then run setup again. Claude Bots are not affected");
+    for (const line of ["codex-cli 0.166.0", "codex-cli 0.175.0", "codex-cli 1.0.0", null, "no number here"]) assert.equal(codexSetupNote(line), null, String(line));
   });
 
   it("picks the distro's sandbox packages, and none on Amazon Linux 2", () => {

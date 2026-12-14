@@ -13,10 +13,14 @@
 //            but nothing runs; `openbots setup` turns it back on; not on a dev stack (off unless
 //            --with-claude, by design)
 //   apps     a managed Executor this computer can't run, or one that keeps crashing (executorCli.mjs)
+//   codex    the Codex that Codex Bots run is too old for them (codexFloor.mjs): every Codex Bot's
+//            turn would fail, so it is said here instead of nothing (the version the last ensure read)
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readOptions, SETTINGS_FILE } from "./control/botsSettings.mjs";
+import { codexBotsTooOld } from "./control/codexBotsConfig.mjs";
+import { CODEX_UPDATE_HINT, codexTooOldWords } from "./control/codexFloor.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { botsSandboxSupport, botTmpTooLong, ownerLoginStore } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";
@@ -64,10 +68,10 @@ export function botsTurnedOff(layout) {
 }
 
 /**
- * `[{ id: "sandbox" | "sign-in" | "bots-off" | "apps", text }]`, most basic first; empty when nothing local blocks.
- * `sandbox`, `executorTrouble` and `serviceEnv` are for tests.
+ * `[{ id: "sandbox" | "sign-in" | "bots-off" | "apps" | "codex", text }]`, most basic first; empty when nothing local blocks.
+ * `sandbox`, `executorTrouble`, `serviceEnv` and `codexTooOld` are for tests.
  */
-export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv } = {}) {
+export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv, codexTooOld = codexBotsTooOld } = {}) {
   const paths = controlPaths(layout);
   const blockers = [];
   const optional = (() => {
@@ -105,5 +109,13 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
   if (!layout.dev && fs.existsSync(paths.claudeBotsDir) && botsTurnedOff(layout)) blockers.push({ id: "bots-off", text: "the Bots are turned off on the server: `openbots setup` turns them on" });
   const apps = executorTrouble(layout);
   if (apps) blockers.push({ id: "apps", text: apps });
+  const oldCodex = (() => {
+    try {
+      return codexTooOld(paths);
+    } catch {
+      return null;
+    }
+  })();
+  if (oldCodex) blockers.push({ id: "codex", text: `${codexTooOldWords(oldCodex)}, so Codex Bots can't reply: ${CODEX_UPDATE_HINT}, then \`openbots setup\`` });
   return blockers;
 }
