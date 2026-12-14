@@ -489,6 +489,19 @@ forgotten when the box is drawn as rows again. The rows keep their keys in the w
 the window's own span search and `holdAt` read, and the window gives `topOf(key)` and `shown()`
 (every row, in order, filled or not; FeedHandle `rows`).
 
+A streamed chunk costs the feed the rows it changed, not every row loaded: bot-kit hands back every
+other row as the same object, and each pass over the rows starts from where the new list differs
+(`features/chat/feedTail.ts`: `firstChange` compares objects only and reads no row; `createLastMatch`,
+`createMatches` and `createIndexByKey` keep what they found in the rows before it). Built on it: the
+typing hold, the last row of a kind (your last message, the newest reply, the last failure), the
+entrance snapshot (`rowMotion.ts`), your own sends, the file links, and the window's new-row check,
+its key index (pinned rows go to `mountedRows` by index) and its boxes (kept as they were while only
+rows in the flat tail changed and no box ends at or holds a changed row). A row's element is made only
+when it is drawn (`rowElements.ts` returns a getter; `group` asks only for rows outside spacers),
+and its joins are read per drawn row (`rowJoin.ts` `joinBelow`). Left per far row: each spacer's
+check of its rows' keys (`spacerLayout`). The deriver's own shortcuts are in `bot-kit/src/chat/feed.ts`
+(`keepRows`, `patchStream`, `patchRuns` for a run's status between working states, `appendReply`).
+
 So code outside the window never finds a row by a `[data-row-key]` query alone: a far row may have
 no element. `lib/feedRows.ts` (`feedRow`, `whenRow`) looks in the page, and else asks the feed that
 has the row to draw it (it keeps its content for 3 s, `REVEAL_MS`), the way T3's list scrolls to an
