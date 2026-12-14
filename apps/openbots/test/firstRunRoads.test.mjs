@@ -164,9 +164,12 @@ describe("the command a person is told to run next", () => {
 describe("a clone's `openbots start` before its `openbots setup`", () => {
   it("names `openbots setup`, not the dev stack's `npm run setup` (which fills another state folder)", async () => {
     const { setupHint } = await import("../src/runtime.mjs");
-    // From a checkout (these tests), with the install's layout: the shim's road.
-    assert.match(setupHint({ dev: false }), /^run `openbots setup`/);
-    assert.equal(setupHint({ dev: true }), "in a checkout run `npm run setup`");
+    // A checkout's launcher folder has no pin file (a package's has): injected, so the suite run
+    // against a packed launcher reads the same.
+    const checkout = scratchDir("hint-checkout");
+    // With the install's layout (a clone's shim) it is `openbots setup`; only the dev stack's is `npm run setup`.
+    assert.match(setupHint({ dev: false }, checkout), /^run `openbots setup`/);
+    assert.equal(setupHint({ dev: true }, checkout), "in a checkout run `npm run setup`");
     // A package is always `openbots setup`, whatever the layout says.
     const packaged = scratchDir("hint-pkg");
     fs.writeFileSync(path.join(packaged, "t3-pin.json"), "{}");
