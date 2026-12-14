@@ -231,6 +231,13 @@ function introHello(chat: Pick<ThreadChatView, "threadId" | "runs" | "items">): 
   return at === null || ms === null ? null : { at, ms };
 }
 
+/** A batch chip's names: three at most, then how many more (the chip's "more" lists every one with its time). */
+const SHOWN_IN_BATCH = 3;
+function batchTitles(titles: ReadonlyArray<string>): string {
+  if (titles.length <= SHOWN_IN_BATCH + 1) return titles.join(", ");
+  return `${titles.slice(0, SHOWN_IN_BATCH).join(", ")} and ${titles.length - SHOWN_IN_BATCH} more`;
+}
+
 /**
  * `since`: when the chat began (its thread's `createdAt`). A routine made before it (Start fresh
  * moved it here from the earlier home chat) gets no "Created" chip: its chip is in that chat.
@@ -277,7 +284,7 @@ export function routineFeedEvents(
       at: placed(first.createdAt),
       icon: "routine-created",
       text: `Created ${batch.length} routines`,
-      strong: batch.map((routine) => routineTitle(routine.title)).join(", "),
+      strong: batchTitles(batch.map((routine) => routineTitle(routine.title))),
       detail: null,
       more: batch.map((routine) => `${routineTitle(routine.title)}: ${whenOf(routine, locale, zone) ?? "custom schedule"}`).join("\n"),
     };

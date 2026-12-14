@@ -15,6 +15,7 @@ import { openBotStartBlock, type OpenBotStartBlock } from "@open-bots/bot-kit/re
 import { toast } from "~/lib/toast";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
+import { botPath } from "../../app/shell/selection";
 
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
@@ -161,7 +162,7 @@ export function OpenBotStarter() {
       // itself when it closes, so a setup on screen is never pulled away mid-step.
       if (slug !== null && router.state.location.pathname === "/") {
         writePrefs({ welcome: { seenAt: readPrefs().welcome.seenAt ?? new Date().toISOString() } });
-        void navigate({ to: `/bots/${slug}`, replace: true });
+        void navigate({ to: botPath(slug), replace: true });
       }
     });
     // `start` is new every render; `due` and the landing decide.

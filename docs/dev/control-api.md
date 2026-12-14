@@ -141,8 +141,9 @@ watched GET paths in `WATCHABLE` (1 to 32). A `snapshot` `{ seq, topics: { [path
 comes first, then a `change` `{ seq, topic, result }` whenever a topic's answer changed; `result`
 is exactly that GET's answer for the caller (`{ ok: true, value }` or `{ ok: false, status, error,
 code? }`, with the route's own scope: a phone watching `/v1/devices` gets 403 `local_only`). A
-write re-reads every topic under its path at once; each topic is also re-read on its own interval
-while watched. A gap in `seq` means reconnect (the new stream starts with a snapshot); a phone's
+write re-reads every topic under its path at once, and so does a launcher writer's mark
+(`control/changed.mjs` `markChanged`); a topic is also re-read at its answer's own deadline
+(`DEADLINES`), and on an interval only when something outside the launcher changes it (`WATCHABLE`). A gap in `seq` means reconnect (the new stream starts with a snapshot); a phone's
 stream ends once its token stops signing in. bot-web reads it in `connection/launcherEvents.ts`.
 
 ### `GET /v1/health`

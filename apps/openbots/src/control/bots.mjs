@@ -379,6 +379,29 @@ export function starOpenBotOnce(paths, { now = () => new Date().toISOString() } 
  * page whose create was cut off (a reload) may undo, and nothing else.
  */
 export function listBots(paths, { now = Date.now() } = {}) {
+  const steps = listingSteps(paths, now);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * `listBots`, giving the launcher's one thread back after every few Bots (each is a few guarded
+ * reads): for a read that only shows the list (channels' Settings), never for a decision, since
+ * a Bot may change between two turns.
+ */
+export async function listBotsInTurns(paths, { now = Date.now(), perTurn = 6 } = {}) {
+  const steps = listingSteps(paths, now);
+  let step = steps.next();
+  for (let count = 1; !step.done; count += 1) {
+    if (count % perTurn === 0) await new Promise((resolve) => setImmediate(resolve));
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/** listBots' one pass: it pauses (yields) before each Bot. */
+function* listingSteps(paths, now) {
   const rootPath = path.resolve(paths.projectsDir);
   const root = projectsRoot(paths);
   const entries = root === null ? [] : fs.readdirSync(root);
@@ -388,7 +411,10 @@ export function listBots(paths, { now = Date.now() } = {}) {
   const taken = [...new Set([...entries, ...stored, ...connectors])].sort().slice(0, MAX_TAKEN);
   const candidates = [...new Set([...entries.filter((name) => BOT_SLUG.test(name)), ...stored])].sort();
   const bots = [];
+  // The Bots whose stored state this listing read: none of them is a create in progress.
+  const saved = new Set();
   for (const botId of candidates) {
+    yield;
     if (bots.length >= MAX_BOTS) break;
     let folder = false;
     let result;
@@ -404,11 +430,12 @@ export function listBots(paths, { now = Date.now() } = {}) {
     } catch (error) {
       result = { state: null, problem: reason(error), revision: null };
     }
+    if (result.revision !== null) saved.add(botId);
     if (!folder && result.state === null && (result.problem === null || !stored.has(botId))) continue;
     bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision, ...(deleting ? { deleting: true } : {}) });
   }
   const salt = destinationSalt(paths);
-  const creating = createsInProgress(paths, root, entries);
+  const creating = createsInProgress(paths, root, entries.filter((botId) => !saved.has(botId)));
   return { root: rootPath, roots: rootSpellings(paths), taken, bots, creating, ...(salt === null ? {} : { destinationSalt: salt }) };
 }
 

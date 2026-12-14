@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { markChanged } from "./control/changed.mjs";
 import { createChatSweeper } from "./control/chatSweep.mjs";
 import { listBots, storedBotState } from "./control/bots.mjs";
 import { computerRunsHere } from "./computer/box.mjs";
@@ -17,6 +18,7 @@ import { testAllowFromEnv } from "./computer/proxy.mjs";
 import { createProviderSync } from "./control/providerPickup.mjs";
 import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
+import { freeBytes } from "./diskSpace.mjs";
 import { writeWhole } from "./pidFile.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
@@ -143,10 +145,13 @@ function launch() {
   });
   fs.closeSync(log);
   writeState();
+  // /v1/health says when the server started (and nothing while it is down).
+  markChanged(["v1", "health"]);
   note(`server started (pid ${child.pid})`);
   child.on("exit", (code, signal) => {
     note(`server exited (code ${code}, signal ${signal})`);
     child = null;
+    markChanged(["v1", "health"]);
     if (stopping) return;
     if (Date.now() - startedAt > HEALTHY_AFTER_MS) backoffMs = MIN_BACKOFF_MS;
     restarts += 1;
@@ -287,7 +292,7 @@ if (config.control) {
   // The cap on automatic work: its worker looks at T3 with the launcher's own session (behind the guard:
   // limits, session restarts, saved rules, chat deletes and the chat sweep all get their bearer from it).
   const t3Cli = { command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home };
-  limitsSession = guardedSession(cachedSession({ mint: mintWithT3Cli(t3Cli), revoke: revokeWithT3Cli(t3Cli), file: path.join(config.runDir, "launcher-t3-session.json"), log: note }), serverGuard, { log: note });
+  limitsSession = guardedSession(cachedSession({ mint: mintWithT3Cli(t3Cli), revoke: revokeWithT3Cli(t3Cli), file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home) }), serverGuard, { log: note });
   // Handoffs between Bots (handoffWorker.mjs): the ledger's one writer, with the same (guarded) session. Its
   // daily caps count in the install's (the owner's) zone, the routine clock's; else the host's.
   const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";

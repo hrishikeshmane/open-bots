@@ -34,6 +34,7 @@
 // … } as bot-kit `LimitEvent`, with `text` (bot-kit `limitEventText`), for pushes.| "resumed", … } as bot-kit `LimitEvent`, with
 // `text` (bot-kit `limitEventText`), for the notifications builder's pushes.
 import * as Bots from "../control/bots.mjs";
+import { markChanged } from "../control/changed.mjs";
 import { GuardError } from "../control/fsguard.mjs";
 import * as path from "node:path";
 
@@ -422,10 +423,13 @@ export function createLimitsService({
         }
         if (ledger !== before) writeLimitsLedger(paths, ledger);
         status = { state: "running", lastCycleAt: new Date(nowMs).toISOString(), error: null };
+        // Every Bot's limits answer carries the cycle's time and what it changed.
+        markChanged(["v1", "bots", "*", "limits"]);
         await emit(kit, events);
         for (const event of modelEvents) deliver(event);
       } catch (error) {
         status = { state: "error", lastCycleAt: status.lastCycleAt, error: String(error?.message ?? error).slice(0, 300) };
+        markChanged(["v1", "bots", "*", "limits"]);
         throw error;
       }
     });

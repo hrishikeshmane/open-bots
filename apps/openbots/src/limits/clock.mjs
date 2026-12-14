@@ -19,6 +19,7 @@
 //   POST   /v1/routines/clock/claims {source}   claim a proposal card before creating its routine: one tab
 //                                              at a time (409 `claimed`), never twice (409 `created`)
 //   POST   /v1/routines/clock/claims/release {source}   a failed create gives the card back
+import { markChanged } from "../control/changed.mjs";
 import { GuardError, readManaged, writeManaged } from "../control/fsguard.mjs";
 import { loadClockKit } from "./kit.mjs";
 import { LIMITS_DIR } from "./store.mjs";
@@ -61,7 +62,11 @@ export async function readClock(paths) {
   return { version: 1, timeZone: kit.isTimeZone(value.timeZone) ? value.timeZone : null, routines };
 }
 
-export const writeClock = (paths, clock) => writeManaged(paths.controlDir, [LIMITS_DIR, CLOCK_FILE], `${JSON.stringify(clock)}\n`);
+export function writeClock(paths, clock) {
+  writeManaged(paths.controlDir, [LIMITS_DIR, CLOCK_FILE], `${JSON.stringify(clock)}\n`);
+  // The clock itself, and what reads the owner's zone (handoffs' caps, a room's day: RELATED).
+  markChanged(["v1", "routines", "clock"]);
+}
 
 /**
  * One look's routine-clock pass (the limits worker calls it with its T3 session and the rows it

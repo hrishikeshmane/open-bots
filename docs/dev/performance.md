@@ -25,7 +25,7 @@ each gap that is left, and how to measure again. `scripts/qa/perf.ts` (described
 ```sh
 . <your env>                                   # OPEN_BOTS_DEV_DIR and a private port block
 node scripts/ws.mjs build @open-bots/bot-web
-node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-running   # seeds once, ~9 min
+node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-running --state "$OPEN_BOTS_DEV_DIR"   # seeds once, ~9 min
 node scripts/qa/perf-vs-t3.ts --runs 3                                  # ~15 min, every row but memory
 node scripts/qa/perf-vs-t3.ts --runs 3 --only memory                    # 3 x 10 min, both apps at once
 node scripts/qa/perf-vs-t3.ts --runs 3 --only load,routes --net 20,40   # over an emulated 20 Mbps / 40 ms link
@@ -54,54 +54,103 @@ What each row times is listed in the header of `scripts/qa/perf-vs-t3.ts`. In sh
 - **memory** is ten minutes of switching chats, opening Settings and typing, then the JS heap and
   DOM nodes after a forced GC.
 
-## The table (2026-12-13, `main` 748919ed, before this unit's changes)
+## The table (2026-12-14, `main` 854996ed)
 
-48-core Linux host, shared with other work: load average 56 at the start, 43 at the end. Loopback
-has no network cost, so bytes show up here only as parse and compile time; the link row below has
-them over a network. "x" is OpenBots divided by the reference. "(overlap)" means the two ranges
-overlap, so the two apps are not measurably different on that row.
+48-core Linux host shared with other work: load average 19 at the start, 18 at the end (not a
+quiet machine; ranges are wide). 30 Bots, 3 interleaved runs, the median with the range in
+brackets. "x" is OpenBots divided by the reference; "(ranges overlap)" means the two apps are not
+measurably different on that row. Raw output of `perf-vs-t3.ts --runs 3`:
 
-| row | reference | OpenBots | x |
+| metric | reference | main | main / reference |
 | --- | --- | --- | --- |
-| cold load: first paint (FCP) | 32 ms (32–40) | 44 (40–56) | 1.4 (overlap) |
-| cold load: sidebar's first row | 1406 (1384–1604) | 794 (734–1066) | 0.6 |
-| cold load: chat's last message in view | 1690 (1595–1825) | 1308 (1128–1921) | 0.8 (overlap) |
-| cold load: interactive | 1896 (1705–1979) | 1308 (1128–1921) | 0.7 (overlap) |
-| cold load: long task time | 1177 (1047–1277) | 353 (297–510) | 0.3 |
-| cold load: JS files / decoded | 126 files, 9030 kB | 24 files, 6505 kB | 0.7 |
-| cold load: JS over the wire | 3027 kB | 6512 kB | **2.2** (fixed: PR #87) |
-| cold load: script time | 1062 (953–1153) | 814 (703–1074) | 0.8 (overlap) |
-| warm load: sidebar's first row | 1200 (1132–1234) | 745 (487–1160) | 0.6 (overlap) |
-| warm load: chat's last message in view | 1200 (1132–1234) | 1435 (943–1864) | 1.2 (overlap) |
-| warm load: interactive | 1644 (1587–1674) | 1435 (943–1864) | 0.9 (overlap) |
-| cold route, home: content / JS decoded | 1316 ms, 8584 kB | 745 ms, 5505 kB | 0.6 |
-| cold route, Settings: content / JS decoded | 984 ms, 9040 kB | 592 ms, 4999 kB | 0.6 |
-| open the 6-message chat, first time | 201 (181–208) | 106 (106–151) | 0.5 |
-| switch to the 200-message chat | 120 (114–186) | 77 (70–124) | 0.6 (overlap) |
-| switch to the 6-message chat | 84 (80–106) | 47 (44–93) | 0.6 (overlap) |
-| open the 2,000-message chat, first time | 367 (285–420) | 147 (133–202) | 0.4 |
-| open Settings, first time | 209 (130–237) | 99 (87–128) | 0.5 |
-| open Settings, again | 102 (91–119) | 62 (62–65) | 0.6 |
-| sidebar, cold load: all 30 rows | 1391 (1385–1592) | 674 (659–701) | 0.5 |
-| sidebar: DOM nodes | 1522 | 1062 | 0.7 |
-| sidebar: scroll frame p95 | 17.4 (17.4–19.3) | 17.1 (17.1–25.2) | 1.0 (overlap) |
-| typing: key to frame p50 / p95 | 4.3 / 17.6 ms | 5.8 / 16.1 ms | 1.3 / 0.9 (overlap) |
-| idle, chat open: page main-thread time | 10.9 ms/s (8.8–19) | 43.8 (43.1–65.8) | **4.0** (below) |
-| idle, chat open: server CPU | 79 ms/s (77–103) | 45 (36–132) | 0.6 (overlap) |
-| idle, chat open: the rest of the launcher's CPU | 3.7 ms/s (3.3–4.7) | 13.7 (11.7–16) | **3.7** (below) |
-| idle, no page open: server / rest of the launcher | 104 / 3.3 ms/s | (the same stack) | |
-| `openbots start` until the server answers | 4899 ms (4805–4953) | | |
-| of which, launcher work before the server process | 263 ms (233–274) | | |
-| of which, server process start until it answers | 4636 ms (4572–4679) | | |
-| memory after 10 minutes of use: JS heap | 74.8 MB (74.5–74.9) | 53.2 (53.2–53.9) | 0.7 |
-| memory after 10 minutes of use: heap growth | 24.4 MB (24.2–24.9) | 14.4 (14.2–15.5) | 0.6 |
-| memory after 10 minutes of use: DOM nodes | 4455 (4445–4455) | 1730 | 0.4 |
+| load cold, 200-message chat: first contentful paint (ms) | 48 (36–140) | 36 (28–80) | 0.8x (ranges overlap) |
+| load cold, 200-message chat: sidebar's first row (ms) | 1534 (1270–3295) | 721 (714–1957) | 0.5x (ranges overlap) |
+| load cold, 200-message chat: last message in view (ms) | 1785 (1552–3718) | 1299 (1225–2856) | 0.7x (ranges overlap) |
+| load cold, 200-message chat: interactive (ms) | 1985 (1742–3984) | 1299 (1225–2856) | 0.7x (ranges overlap) |
+| load cold, 200-message chat: long task time (ms) | 1173 (1065–1905) | 360 (304–1224) | 0.3x (ranges overlap) |
+| load cold, 200-message chat: JS files fetched (count) | 126 (126–126) | 24 (24–24) | 0.2x |
+| load cold, 200-message chat: JS decoded (kB) | 9030 (9030–9030) | 6636 (6636–6636) | 0.7x |
+| load cold, 200-message chat: JS transferred (kB) | 3027 (3027–3027) | 1938 (1938–1938) | 0.6x |
+| load cold, 200-message chat: script (ms) | 1016 (977–1701) | 798 (750–1898) | 0.8x (ranges overlap) |
+| load cold, 200-message chat: main-thread tasks (ms) | 1608 (1481–2609) | 1162 (1100–2696) | 0.7x (ranges overlap) |
+| load warm, 200-message chat: first contentful paint (ms) | 20 (20–52) | 16 (16–60) | 0.8x (ranges overlap) |
+| load warm, 200-message chat: sidebar's first row (ms) | 1284 (1027–2453) | 722 (712–1332) | 0.6x (ranges overlap) |
+| load warm, 200-message chat: last message in view (ms) | 1284 (1027–2453) | 1278 (1166–2088) | 1x (ranges overlap) |
+| load warm, 200-message chat: interactive (ms) | 1670 (1413–3141) | 1278 (1166–2088) | 0.8x (ranges overlap) |
+| load warm, 200-message chat: long task time (ms) | 1352 (1089–2433) | 502 (362–888) | 0.4x |
+| load warm, 200-message chat: JS files fetched (count) | 126 (126–126) | 24 (24–24) | 0.2x |
+| load warm, 200-message chat: JS decoded (kB) | 9030 (9030–9030) | 6636 (6636–6636) | 0.7x |
+| load warm, 200-message chat: JS transferred (kB) | 0 (0–0) | 0 (0–0) |  |
+| load warm, 200-message chat: script (ms) | 1022 (853–1890) | 732 (674–1160) | 0.7x (ranges overlap) |
+| load warm, 200-message chat: main-thread tasks (ms) | 1676 (1466–3047) | 1235 (1074–1940) | 0.7x (ranges overlap) |
+| route home, cold: content (ms) | 1174 (1049–2685) | 689 (666–992) | 0.6x |
+| route home, cold: interactive (ms) | 1174 (1049–2771) | 689 (666–1339) | 0.6x (ranges overlap) |
+| route home, cold: JS files fetched (count) | 124 (124–124) | 17 (17–17) | 0.1x |
+| route home, cold: JS decoded (kB) | 8584 (8584–8584) | 5636 (5636–5636) | 0.7x |
+| route home, cold: script (ms) | 711 (651–1313) | 618 (603–864) | 0.9x (ranges overlap) |
+| route Settings, cold: content (ms) | 1069 (891–2083) | 604 (564–1189) | 0.6x (ranges overlap) |
+| route Settings, cold: interactive (ms) | 1243 (1059–2549) | 797 (755–1773) | 0.6x (ranges overlap) |
+| route Settings, cold: JS files fetched (count) | 149 (149–149) | 11 (11–11) | 0.1x |
+| route Settings, cold: JS decoded (kB) | 9040 (9040–9040) | 5111 (5111–5111) | 0.6x |
+| route Settings, cold: script (ms) | 656 (603–1058) | 578 (535–1180) | 0.9x (ranges overlap) |
+| open 6-message chat, first time (ms) | 302 (180–400) | 131 (109–157) | 0.4x |
+| switch to the 200-message chat (ms) | 145 (99.5–157) | 78.8 (76.6–96) | 0.5x |
+| switch to the 6-message chat (ms) | 71.8 (63.6–105) | 49.2 (48.3–61.6) | 0.7x |
+| open 2,000-message chat, first time (ms) | 249 (228–490) | 172 (132–174) | 0.7x |
+| open 2,000-message chat, first time: long task time (ms) | 166 (153–246) | 0 (0–0) | 0x |
+| open Settings, first time (ms) | 120 (119–250) | 91.5 (83.6–119) | 0.8x (ranges overlap) |
+| open Settings, first time: long task time (ms) | 104 (102–188) | 91 (83–119) | 0.9x (ranges overlap) |
+| open Settings, again (ms) | 94.7 (81.4–129) | 79.3 (58.5–87.9) | 0.8x (ranges overlap) |
+| open Settings, again: long task time (ms) | 91 (79–125) | 79 (58–87) | 0.9x (ranges overlap) |
+| sidebar, cold load: all 30 rows in the DOM (ms) | 1369 (1145–2224) | 770 (685–953) | 0.6x |
+| sidebar: DOM nodes | 1522 (1522–1522) | 1071 (1071–1071) | 0.7x |
+| sidebar: scroll frame p95 (ms) | 17.4 (17.2–26.2) | 17.1 (17.1–17.6) | 1x (ranges overlap) |
+| sidebar: scroll frames over 25 ms (count) | 0 (0–10) | 0 (0–1) |  |
+| typing in the composer: key to frame p50 (ms) | 5.9 (3.9–10) | 6.6 (5.3–7.8) | 1.1x (ranges overlap) |
+| typing in the composer: key to frame p95 (ms) | 17.9 (13.9–22.2) | 16.9 (16.1–17.2) | 0.9x (ranges overlap) |
+| typing in the composer: keys seen (count) | 40 (40–40) | 40 (40–40) | 1x (ranges overlap) |
+| idle, chat open: page main-thread time (ms per s) | 11.5 (8.6–25.4) | 23.3 (22–28) | 2x (ranges overlap) |
+| idle, chat open: page script (ms per s) | 1.4 (1.1–4.7) | 2.1 (1.9–2.2) | 1.5x (ranges overlap) |
+| idle, chat open: page style and layout (ms per s) | 0.1 (0–0.1) | 1.4 (1.4–1.7) | 22.8x |
+| idle, chat open: server CPU (ms per s) | 53.7 (43.3–75.3) | 2.7 (2.3–34) | 0x |
+| idle, chat open: rest of the launcher CPU (ms per s) | 6 (5.7–8) | 18 (17.3–28.7) | 3x |
+| start: `openbots start` returns, server answering (ms) | 5025 (4442–5037) (the stack) | | |
+| start: launcher work before the server process (ms) | 483 (283–658) (the stack) | | |
+| start: server process start to answering (ms) | 4379 (4159–4542) (the stack) | | |
+| idle, no page open: server CPU (ms per s) | 30.7 (28–35.3) (the stack) | | |
+| idle, no page open: rest of the launcher CPU (ms per s) | 10.7 (10.3–11) (the stack) | | |
 
-The server and the launcher are the same for both apps, so the start rows describe the stack.
-The reference has no launcher: T3 Code's own start is the server process alone (4.6 s here).
-OpenBots adds 0.26 s before it.
+Memory (`--only memory`, 3 runs of ten minutes of use, both apps at once, load 13 to 14):
 
-### Over a link: OpenBots before and after PR #87
+| metric | reference | main | main / reference |
+| --- | --- | --- | --- |
+| memory after use: JS heap (MB) | 75.6 (75.5–75.9) | 54.8 (54.7–54.9) | 0.7x |
+| memory after use: JS heap growth (MB) | 25.7 (25.2–25.8) | 15.2 (14–15.2) | 0.6x |
+| memory after use: DOM nodes | 4494 (4493–4515) | 1742 (1742–1742) | 0.4x |
+| memory after use: rounds of use (count) | 263 (261–264) | 260 (257–260) | 1x |
+
+Read with care:
+
+- The **server CPU with a chat open** is the reference's own page talking to the server (53.7
+  ms/s) against OpenBots' page (2.7): the same server binary.
+- The **start** rows include work the launcher does after the server answers (see "The start",
+  below): the server itself listens about 2 s after it is spawned.
+- The **"idle, no page open"** rows are measured 3 s after `openbots start` (the harness runs
+  them right after the start scenario), so they show the server's work after a start, not a
+  steady idle (see "The server's CPU", below).
+
+### What changed since 2026-12-13 (`main` 748919ed)
+
+- The bundle goes out compressed (PR #87): JS over the wire 6512 to 1938 kB.
+- Avatars sleep on one clock: idle page main-thread time 43.8 to 23.3 ms/s.
+- The windowed feed's per-chunk passes read only what changed (feed-5, feed-6).
+- REGRESSION, found and fixed in PR #178: the launcher's CPU with a tab open went from 13.7
+  (11.7–16) to 18 (17.3–28.7) ms/s. Cause: d9f043a0 made the Bots listing (`listBots`) read every
+  saved Bot's state a second time (10.3–11.1 ms against 6.9–7.8 ms for 30 Bots), and the channels
+  list, read every 3 s by the stream, lists the Bots twice per answer.
+- PR #178: the stream reads a topic when it changes, not on a timer (below).
+
+#### Over a link: OpenBots before and after PR #87
 
 The test is a cold load of the 200-message chat over an emulated 20 Mbps / 40 ms link, 3 runs,
 alternating between the two builds in one session:
@@ -117,31 +166,115 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
 
 ## Where OpenBots is still behind, and why
 
-- **Idle page main-thread time.** The cause is the avatars. Every roster row asks its avatar for
-  the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`, `AVATAR_STATE`), so each row on
-  screen has a live player that plays beats (blinks, glances). With 30 rows about 17 are on screen.
-  - Until 2026-12-14 a shared loop asked for a frame on every refresh while any of them was
-    mid-beat: 474 frames in 10 s for about 70 that changed anything. Now every avatar sleeps on one
-    clock (`packages/bot-ui/src/avatar/clock.ts`) with one timer, set for the next frame whose
-    drawing differs (`Performer.nextChange`) or the next beat. Beats start on the 24 fps grid, so
-    avatars that move in the same frame share one paint, and a playing avatar draws on its own
-    layer (`will-change: transform` on its stage). The pixels and the frames are the same.
-  - Measured (`perf-vs-t3.ts --only idle`, 3 interleaved runs, load about 31): the reference 3.8
-    ms/s, the old loop 40.5, now 22.2. With reduced motion (no players) the same page is 3.9.
-  - What is left is the real repaints, about 8 a second. Each one that moves or reshapes the
-    drawing (a transform or a path) makes Chrome redo the whole page's compositor update
-    (`PaintArtifactCompositor::Update`), about 2.5 ms, or 0.9 ms on the avatar's own layer. A
-    change of fill alone costs none (traced: 120 frames of each kind). Getting to the reference
-    needs one of two things: an avatar drawn so a frame changes only paint (a canvas, or frames
-    shown by fill), or resting rows that hold still, which changes the look the owner accepted.
-  - The reference has no animated avatars.
-- **The launcher's CPU with a tab open (3.7x, about 10 ms a second).** The chat page's
-  `/v1/stream` watches 13 topics. The launcher reads each topic again on its own interval
-  (`apps/openbots/src/control/launcherEvents.mjs`, `WATCHABLE`): the two handoffs topics every
-  2.5 s, channels and rooms every 3 s, pairing requests every 5 s, and so on. That is about 2.5
-  handler runs a second. The reference has no launcher.
-- **The server idles at about 100 ms of CPU a second with nothing open.** It is the same binary
-  for both apps, so it is not attributed here.
+- **Idle page main-thread time (2x).** The cause is the avatars. Every roster row asks its avatar
+  for the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`, `AVATAR_STATE`), so each row
+  on screen has a live player that plays beats (blinks, glances). With 30 rows about 17 are on
+  screen.
+  - Every avatar sleeps on one clock (`packages/bot-ui/src/avatar/clock.ts`) with one timer, set
+    for the next frame whose drawing differs (`Performer.nextChange`) or the next beat. The old
+    loop cost 40.5 ms/s; this one 22 to 23. With reduced motion (no players) the same page costs
+    what the reference does (3.9 against 3.8).
+  - What is left is the real repaints, about 8 a second; each one that moves or reshapes the
+    drawing redoes the page's compositor update (about 2.5 ms). Getting to the reference needs an
+    avatar drawn so a frame changes only paint, or resting rows that hold still, which changes
+    the look the owner accepted. That is the owner's call; the reference has no animated avatars.
+
+### The launcher's CPU with a tab open (PR #178)
+
+The chat page's `/v1/stream` watches 13 topics. Each was read again on its own interval
+(`apps/openbots/src/control/launcherEvents.mjs`, `WATCHABLE`), about 2.5 reads a second. One read
+of `/v1/channels` cost 31 to 49 ms of launcher CPU in one synchronous block with 30 Bots, every 3 s:
+about 16 of the stream's 20 ms/s. Now writers mark what they write (`control/changed.mjs`); a topic
+only the launcher writes is read on a mark, at its own deadline, or by a 60 s backstop. The channels
+answer reads the Bot list once, in turns.
+
+Measured with `perf-vs-t3.ts --only idle` (3 runs), two sessions alternating main's launcher with
+the branch's, load 15 to 20:
+
+| | main | PR #178 |
+| --- | --- | --- |
+| the rest of the launcher's CPU, chat open | 26 (19.7–27.7), 25 (25–27.3) ms/s | 7.7 (7–8.3), 8 (8–9.7) ms/s |
+| the same, no page open (the floor) | 6, 6.3 ms/s | 6, 6 ms/s |
+
+The stream itself now costs about 2 ms/s over the launcher's floor. The floor was 3.3 ms/s on
+2026-12-13 at load 43 to 56, and 6 ms/s here. With it, the 5 ms/s target is met over the floor
+but not in absolute terms on this host today.
+
+Time from a change to the stream that shows it, `fresh.mjs`, 3 rounds a session:
+
+| change | main | PR #178 |
+| --- | --- | --- |
+| handoffs paused (the roster's paused note) | 27.9–29.3 s | 67–69 ms |
+| a group chat after its Bot answers | 2.7–2.9 s | 34–78 ms |
+| the owner's group chat message | 98 ms | 55 ms |
+| a browser asking to connect | 64 ms | 62–65 ms |
+| a Bot's computer turned on or off | about 1 s | about 1 s (its 2 s read is kept: its browser changes by itself) |
+
+### Streaming a reply into a long chat
+
+`perf.ts --ab main=… --runs 3 --only scroll,stream` on `main` 854996ed, load 12 to 18. Main-thread
+time per second of streaming:
+
+| chat | ms/s |
+| --- | --- |
+| 2,000 messages, fully loaded | 258 (248–275) |
+| 2,000 messages, first window | 207 (189–209) |
+| 6 messages | 210 (185–250) |
+
+That is 1.23x the 6-message chat, against a 1.25x target, in this one session. feed-6 measured
+1.34x to 1.72x in three sessions at load 1.5 to 6.6, so the ratio moves with the session; a
+single session is not proof.
+
+Is it worth taking the remaining full derives? One profiled run (`--cpu-profile`, profiler on,
+so every number is about twice the real one) answers no.
+
+- Main-thread JS in the loaded stream is 343 ms/s, against 283 in the 6-message chat: +60.
+- The bot-kit deriver is 16.3 ms/s of that. Its full derives (`feed.ts` `derive`) are 12.1.
+  These are a run starting, a run completing, your own message and the checkpoint.
+- The same deriver costs under 1 ms/s in the 6-message chat.
+- Taking all four would save about 6 ms/s for real: 258 to about 252, or 1.23x to 1.20x.
+- That is a tenth of the 6-message chat's own run-to-run spread (185 to 250).
+- The rest of the gap is the adapter's mapping (8.9 ms/s, `packages/t3-adapter/src/chatView.ts`),
+  layout reads (`getBoundingClientRect` 14.9 against 11.3), GC (7.2) and `(program)`.
+- So: call it good. Scrolling, typing and opening already meet their targets.
+
+### The start
+
+`openbots start` takes 4.5 to 4.8 s at load 10. Measured by watching one start
+(`startwatch.sh`, every 50 ms):
+
+| ms after the command begins | |
+| --- | --- |
+| about 0.75 s | the server is spawned (the launcher's own checks, settings and the supervisor's start) |
+| +1.9 s | its port is open |
+| +2.7 s | its environment answers and the control API is up |
+| 4.5 to 4.8 s | the command returns |
+
+The last 1.5 to 1.7 s is ours. After the server answers, the command makes and opens a pairing
+link (`deliverPairing`), which mints a pairing code by starting the server's own binary a second
+time. With `--quiet` (no link) the same start returns in 3.1 to 3.3 s. T3 Code's own start prints
+its pairing URL from the server process and pays nothing for it. Not changed here: a pairing
+credential is minted that way on purpose (the CLI holds no server token), and a faster path (the
+supervisor minting through its own session, in parallel with the control API's start) touches
+the pairing code's custody, so it needs a design first. The start's polling (`waitForStart`,
+every 500 ms) adds up to 0.5 s more.
+
+### The server's CPU
+
+It is the same binary for both apps, so this is attribution only, for an upstream report.
+
+- Steady idle (30 Bots, no page open, 30 minutes after a start): 1.7 ms/s on the main thread,
+  0.4 on the rest (per thread, from `/proc`).
+- The "100 ms/s" rows are from the minutes after a start. In its first minute and a half: 44 to
+  48 ms/s on the main thread, and 37 to 46 ms/s on V8's helper threads (GC and compiling).
+- A CPU profile of the main thread for those 30 s (inspector on 127.0.0.1, closed after) shows:
+  - GC: 217 ms
+  - `(program)`: 300 ms
+  - messages from the server's worker thread (`binCli` `resume`): 252 ms
+  - Effect `Schema` decoding and encoding (`makeExit`, `makePrimitive`, `parseChecks`): about
+    380 ms, mostly under the websocket reads of its six clients. Those are the launcher's own
+    shell watchers (rooms, handoffs, channels, limits).
+- It settles within about two minutes: sampled every 30 s from `/proc`, the server was at 2 ms/s 120 s after its start.
 
 ## Guards
 

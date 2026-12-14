@@ -21,6 +21,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { markChanged } from "../control/changed.mjs";
 import { appendManagedLine } from "./audit.mjs";
 import { channelsDirOf, defaultSurfaceConfig, hasTokens, readChannelsConfig, readChannelsJson, removeChannelsEntry, removeSurfaceEntry, SURFACE_NAMES, SURFACES, writeChannelsConfig } from "./config.mjs";
 import { INSTANCE_LOCK, runtimeLockDir } from "./gatewayLock.mjs";
@@ -81,7 +82,9 @@ export function createChannelsService({
   let restartTimer = null;
   let state = { state: "off", detail: null, since: new Date().toISOString(), other: null };
   const setState = (next, detail = null, other = null) => {
-    if (state.state !== next || state.detail !== detail) state = { state: next, detail, since: state.state === next ? state.since : new Date().toISOString(), other };
+    if (state.state === next && state.detail === detail) return;
+    state = { state: next, detail, since: state.state === next ? state.since : new Date().toISOString(), other };
+    markChanged(["v1", "channels"]);
   };
 
   const host = createChannelsHost({

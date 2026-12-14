@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { controlPaths } from "../src/control/config.mjs";
 import { readChannelsConfig, saveSlackTokens, writeChannelsConfig } from "../src/channels/config.mjs";
 import { createChannelsService, defaultSpawn, GATEWAY_ENV, gatewayEnv } from "../src/channels/service.mjs";
+import { onChanged } from "../src/control/changed.mjs";
+import { touches } from "../src/control/launcherEvents.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -103,7 +105,11 @@ describe("channels service: rotated tokens (R3)", () => {
     const config = await readChannelsConfig(m.paths);
     config.surfaces.slack.enabled = true;
     writeChannelsConfig(m.paths, config);
+    const marks = [];
+    const offMarks = onChanged((segments) => marks.push(segments));
     await service.reload();
+    offMarks();
+    assert.ok(marks.some((segments) => touches(segments, "/v1/channels")), "the gateway's state changing marks the channels list for the stream");
     assert.deepEqual(events, ["spawn:gateway"]);
     const revoked = await service.rotateTokens(async () => {
       events.push("save");

@@ -8,6 +8,7 @@
 // Every file goes through control/fsguard.mjs (no symlink on the way, atomic rename, 0600).
 import * as crypto from "node:crypto";
 
+import { markChanged } from "../control/changed.mjs";
 import { GuardError, readManaged, removeManaged, resolveManaged, writeManaged } from "../control/fsguard.mjs";
 import { loadChannelsKit, secrets } from "./kit.mjs";
 
@@ -74,7 +75,12 @@ export function readChannelsJson(paths, segments) {
   }
 }
 
-export const writeChannelsJson = (paths, segments, value) => writeManaged(channelsDirOf(paths), segments, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+/** Channels' state files; what Settings and the roster show of them, and a handoff's channel chats, are read again. */
+export function writeChannelsJson(paths, segments, value) {
+  writeManaged(channelsDirOf(paths), segments, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  markChanged(["v1", "channels"]);
+  markChanged(["v1", "handoffs"]);
+}
 
 /** The stored config with every surface filled in (its defaults where missing). */
 /** The organization whose workspaces count as the tokens' own: only an org-wide install's (else null: the team alone). */
@@ -152,6 +158,7 @@ export function removeChannelsEntry(paths, segments, { recursive = false } = {})
   const target = resolveManaged(channelsDirOf(paths), segments);
   if (!target.exists) return false;
   removeManaged(channelsDirOf(paths), segments, { recursive });
+  markChanged(["v1", "channels"]);
   return true;
 }
 

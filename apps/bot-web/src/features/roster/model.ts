@@ -5,6 +5,7 @@ import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { withCodexRunFailure, type ProjectSummary, type ThreadPreview, type ThreadSummary } from "@open-bots/t3-adapter";
 
+import { botPath } from "../../app/shell/selection";
 import { knownName, rememberName } from "../../lib/bots/knownNames";
 
 /** The parts of a Bot directory record (`~/lib/bots` `BotRecord`) the roster reads. */
@@ -83,8 +84,8 @@ export const STATUS_TEXT: Readonly<Record<RosterStatus, string>> = {
   idle: "",
 };
 
-/** "/bots/<slug>" (the chat core's route). */
-export const botPath = (slug: string) => `/bots/${encodeURIComponent(slug)}`;
+/** "/bots/<segment>" (the chat core's route; a hand-made folder named like a page is "~new"). */
+export { botPath } from "../../app/shell/selection";
 
 /**
  * Where a tap on a Bot's row opens: its home chat, or the side chat whose card the row stands for

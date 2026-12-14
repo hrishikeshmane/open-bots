@@ -770,6 +770,36 @@ describe("bots API", () => {
       await del("/v1/bots/reused/state");
     });
 
+    it("a listing reads each saved Bot's state once, not again to look for a create in progress", async () => {
+      for (const botId of ["once-a", "once-b", "once-c"]) {
+        botFolder(botId);
+        assert.equal((await put(botId, botState(botId))).status, 200);
+      }
+      // The first listing of an install stars OpenBot once (a migration that reads every state).
+      listBots(machine.paths);
+      const opened = [];
+      const open = fs.openSync;
+      const fsModule = (await import("node:module")).default;
+      const cjs = fsModule.createRequire(import.meta.url)("node:fs");
+      cjs.openSync = (file, ...rest) => {
+        opened.push(String(file));
+        return open(file, ...rest);
+      };
+      fsModule.syncBuiltinESMExports();
+      try {
+        const listing = listBots(machine.paths);
+        assert.deepEqual(listing.creating, []);
+      } finally {
+        cjs.openSync = open;
+        fsModule.syncBuiltinESMExports();
+      }
+      for (const botId of ["once-a", "once-b", "once-c"]) {
+        assert.equal(opened.filter((file) => file.endsWith(path.join(botId, "state.json"))).length, 1, `${botId}'s state.json opened once`);
+        await del(`/v1/bots/${botId}/state`);
+        fs.rmSync(path.join(projects(), botId), { recursive: true, force: true });
+      }
+    });
+
     it("lists a folder as a create in progress only while this API's record matches it and no state is saved (h-09)", async () => {
       const creating = async () => (await get("/v1/bots")).json.creating;
       assert.equal((await post("halfway")).status, 200);

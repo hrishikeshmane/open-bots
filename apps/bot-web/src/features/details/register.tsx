@@ -5,7 +5,7 @@ import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
-import type { ShellSelection } from "../../app/shell/selection";
+import { BOT_PARAMS, botPath, type ShellSelection } from "../../app/shell/selection";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { runRoutineNowChecked } from "../../lib/codexBots";
@@ -72,9 +72,9 @@ function useRoutineCommands(): ReadonlyArray<Command> {
 export default defineFeature({
   id: "details",
   routes: ({ shell }) => [
-    createRoute({ getParentRoute: () => shell, path: "/bots/$slug/memory", component: lazyRouteComponent(() => import("./MemoryPage"), "MemoryPage") }),
+    createRoute({ getParentRoute: () => shell, path: "/bots/$slug/memory", params: BOT_PARAMS, component: lazyRouteComponent(() => import("./MemoryPage"), "MemoryPage") }),
     // A full-screen overlay (fixed, above the frame) inside the shell, so it can jump back to cards.
-    createRoute({ getParentRoute: () => shell, path: "/bots/$slug/computer", component: lazyRouteComponent(() => import("./ComputerPage"), "ComputerPage") }),
+    createRoute({ getParentRoute: () => shell, path: "/bots/$slug/computer", params: BOT_PARAMS, component: lazyRouteComponent(() => import("./ComputerPage"), "ComputerPage") }),
   ],
   // The panel (shell design §4): the Bot's face, name and role, then Details, Computer and Advanced (./BotPanel).
   details: [{ id: "details.bot", order: 10, title: "Bot", bare: true, when: isBot, component: BotPanelSection }],
@@ -96,7 +96,7 @@ export default defineFeature({
       group: "Bots",
       keywords: ["memory", "notes", "MEMORY.md", "search"],
       when: (context) => isBot(context.selection),
-      run: (context) => context.navigate(`/bots/${slugOf(context)}/memory`),
+      run: (context) => context.navigate(botPath(slugOf(context), "memory")),
     },
     // No "Open this Bot's computer" command: Computer is the panel's own tab.
   ],

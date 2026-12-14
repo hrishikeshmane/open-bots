@@ -216,7 +216,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
     execute: Effect.fn("execute")(function* (input: CreateBotWorkspaceInput) {
         const refused = refusal(input.model.instanceId);
         if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
-        const projectId = ProjectId.make(newId());
+        const projectId = ProjectId.make(input.projectId ?? newId());
         const homeThreadId = ThreadId.make(newId());
         const modelSelection = toModelSelection(input.model);
         const runtimeMode = toT3RuntimeMode(BOT_RUNTIME_MODE);

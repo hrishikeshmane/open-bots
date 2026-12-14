@@ -18,6 +18,7 @@ import * as path from "node:path";
 
 import { channelChatEntries } from "../channels/config.mjs";
 import { importKit } from "../kit.mjs";
+import { markChanged } from "./changed.mjs";
 import { ensureRoot, writeManaged } from "./fsguard.mjs";
 
 export const LEDGER_VERSION = 1;
@@ -296,6 +297,7 @@ export function writeLedger(paths, records, { problemOf, nowMs = Date.now(), ope
   }
   const dir = ensureRoot(handoffsDir(paths));
   writeManaged(dir, [LEDGER_FILE], text, { mode: 0o600 });
+  markChanged(["v1", "handoffs"]);
   return kept;
 }
 
@@ -359,4 +361,5 @@ export function namedChatIds(read, botId = null) {
 export function writeHandoffSettings(paths, { settings, enabledAt }) {
   const dir = ensureRoot(handoffsDir(paths));
   writeManaged(dir, [SETTINGS_FILE], `${JSON.stringify({ version: 1, enabledAt, settings }, null, 2)}\n`, { mode: 0o600 });
+  markChanged(["v1", "handoffs"]);
 }

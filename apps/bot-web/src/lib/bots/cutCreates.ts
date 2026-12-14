@@ -16,6 +16,13 @@
  * dated ahead, or for another server is dropped without deleting anything. Other tabs never see the
  * note; a duplicated tab (which copies sessionStorage) is kept off a create still running in its
  * original by that create's Web Lock. Not from a phone (a device token can't delete a folder).
+ *
+ * The note also names the id the server's project gets, chosen here before project.create is sent.
+ * A project.create the server takes after the undo read its projects (a reload while the server was
+ * still making it) has nothing on the folder to find it by: so a note whose project wasn't seen
+ * stays, marked `undone`, and that project is removed when it shows up, while the note is fresh.
+ * Only this create could have made a project with that id. The same holds in the page itself when
+ * project.create's answer never came (`projectMayAppear`).
  */
 import type { BotsListing, ControlClient } from "@open-bots/bot-kit/control";
 import { normalizeFolder } from "@open-bots/bot-kit/bots";
@@ -33,6 +40,10 @@ export interface CreateNote {
   readonly name: string;
   /** When Create was pressed (ISO). */
   readonly startedAt: string;
+  /** The id the server's project gets (chosen before project.create is sent). */
+  readonly projectId?: string;
+  /** The folder and the record are gone: only a project with `projectId` that shows up late is left to remove. */
+  readonly undone?: true;
 }
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
@@ -47,7 +58,14 @@ const sessionStore = (): Storage | null => {
 
 const isNote = (value: unknown): value is CreateNote => {
   const note = value as Partial<CreateNote> | null;
-  return typeof note?.environmentId === "string" && typeof note.slug === "string" && typeof note.name === "string" && typeof note.startedAt === "string";
+  return (
+    typeof note?.environmentId === "string" &&
+    typeof note.slug === "string" &&
+    typeof note.name === "string" &&
+    typeof note.startedAt === "string" &&
+    (note.projectId === undefined || typeof note.projectId === "string") &&
+    (note.undone === undefined || note.undone === true)
+  );
 };
 
 export function readCreateNotes(storage: Storage | null = sessionStore()): ReadonlyArray<CreateNote> {
@@ -68,11 +86,17 @@ function writeCreateNotes(notes: ReadonlyArray<CreateNote>, storage: Storage | n
   }
 }
 
-const sameCreate = (a: Pick<CreateNote, "environmentId" | "slug">, b: Pick<CreateNote, "environmentId" | "slug">) => a.environmentId === b.environmentId && a.slug === b.slug;
+/** One create: its server, its slug and its project's id (a second create of one name is another). */
+const sameCreate = (a: Pick<CreateNote, "environmentId" | "slug" | "projectId">, b: Pick<CreateNote, "environmentId" | "slug" | "projectId">) => a.environmentId === b.environmentId && a.slug === b.slug && a.projectId === b.projectId;
 
-export function dropCreateNote(note: Pick<CreateNote, "environmentId" | "slug">, storage: Storage | null = sessionStore()): void {
+export function dropCreateNote(note: Pick<CreateNote, "environmentId" | "slug" | "projectId">, storage: Storage | null = sessionStore()): void {
   const notes = readCreateNotes(storage);
   if (notes.some((other) => sameCreate(other, note))) writeCreateNotes(notes.filter((other) => !sameCreate(other, note)), storage);
+}
+
+/** Keeps the note as `undone`: its folder and record are gone, its project may still show up. */
+function markUndone(note: CreateNote, storage: Storage | null): void {
+  writeCreateNotes([...readCreateNotes(storage).filter((other) => !sameCreate(other, note)), { ...note, undone: true }], storage);
 }
 
 /** The creates running in this page load (`<environmentId>\0<slug>`): never undone from under it. */
@@ -81,14 +105,29 @@ const keyOf = (note: Pick<CreateNote, "environmentId" | "slug">) => `${note.envi
 const lockName = (note: Pick<CreateNote, "environmentId" | "slug">) => `openbots.create:${note.environmentId}:${note.slug}`;
 const webLocks = (): LockManager | null => (typeof navigator === "undefined" ? null : (navigator.locks ?? null));
 
+/** How a create ended: `projectMayAppear` when project.create's answer never came (the server may still make it). */
+export type EndCreate = (outcome?: { readonly projectMayAppear?: boolean }) => void;
+
 /**
- * Notes a create as started (before its folder is made) and returns the function that ends it
- * (after it finished or undid itself). Holds the create's Web Lock meanwhile, so a duplicated tab
- * never takes this create for a cut-off one.
+ * Notes a create as started (before its folder is made), with the id its server project gets, and
+ * returns the function that ends it (after it finished or undid itself). Holds the create's Web
+ * Lock meanwhile, so a duplicated tab never takes this create for a cut-off one.
  */
-export function beginCreate(input: { readonly environmentId: string; readonly slug: string; readonly name: string; readonly now?: () => Date }, storage: Storage | null = sessionStore(), locks: LockManager | null = webLocks()): () => void {
-  const note: CreateNote = { environmentId: input.environmentId, slug: input.slug, name: input.name, startedAt: (input.now?.() ?? new Date()).toISOString() };
-  writeCreateNotes([...readCreateNotes(storage).filter((other) => !sameCreate(other, note)), note], storage);
+export function beginCreate(
+  input: { readonly environmentId: string; readonly slug: string; readonly name: string; readonly projectId?: string; readonly now?: () => Date },
+  storage: Storage | null = sessionStore(),
+  locks: LockManager | null = webLocks(),
+): EndCreate {
+  const note: CreateNote = {
+    environmentId: input.environmentId,
+    slug: input.slug,
+    name: input.name,
+    startedAt: (input.now?.() ?? new Date()).toISOString(),
+    ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+  };
+  // An earlier note on this name is replaced, except one still watching for its late project.
+  const kept = readCreateNotes(storage).filter((other) => other.undone === true || other.environmentId !== note.environmentId || other.slug !== note.slug);
+  writeCreateNotes([...kept, note], storage);
   running.add(keyOf(note));
   let release: () => void = () => undefined;
   if (locks !== null) {
@@ -98,12 +137,13 @@ export function beginCreate(input: { readonly environmentId: string; readonly sl
     void locks.request(lockName(note), () => held).catch(() => undefined);
   }
   let ended = false;
-  return () => {
+  return (outcome) => {
     if (ended) return;
     ended = true;
     running.delete(keyOf(note));
     release();
-    dropCreateNote(note, storage);
+    if (outcome?.projectMayAppear === true && note.projectId !== undefined) markUndone(note, storage);
+    else dropCreateNote(note, storage);
   };
 }
 
@@ -133,12 +173,16 @@ const finishing = new Set<string>();
 
 /**
  * Settles this tab's notes against a confirmed listing of `environmentId` (`creating`: its creates
- * in progress, with the server's projects on each folder). Only the tab's own notes are read
- * (sessionStorage); a note is acted on only while it is fresh, for this server, not running in
- * this page, and its folder is listed as a create in progress. Everything else is dropped untouched.
- * `device`: a phone's credential, which never acts and keeps the notes.
+ * in progress, with the server's projects on each folder; `projects`: the ids of every project the
+ * server has now). Only the tab's own notes are read (sessionStorage); a note is acted on only
+ * while it is fresh, for this server, and not running in this page: a create whose folder is listed
+ * as in progress is undone; an `undone` one's late project is removed once the server lists it.
+ * Everything else is dropped untouched. `device`: a phone's credential, which never acts and keeps the notes.
  */
-export async function settleCutCreates(input: { readonly environmentId: EnvironmentId; readonly device: boolean; readonly creating: ReadonlyArray<{ readonly slug: string; readonly projectIds: ReadonlyArray<string> }> }, deps: SettleDeps): Promise<void> {
+export async function settleCutCreates(
+  input: { readonly environmentId: EnvironmentId; readonly device: boolean; readonly creating: ReadonlyArray<{ readonly slug: string; readonly projectIds: ReadonlyArray<string> }>; readonly projects?: ReadonlyArray<string> },
+  deps: SettleDeps,
+): Promise<void> {
   if (input.device) return;
   const storage = deps.storage === undefined ? sessionStore() : deps.storage;
   const locks = deps.locks === undefined ? webLocks() : deps.locks;
@@ -151,6 +195,22 @@ export async function settleCutCreates(input: { readonly environmentId: Environm
     // Another server's note can't be checked against this listing, and nothing older is undone.
     if (note.environmentId !== input.environmentId || !fresh) {
       dropCreateNote(note, storage);
+      continue;
+    }
+    if (note.undone === true) {
+      // Kept until its project shows up (or the window ends): not seen yet, nothing to do.
+      if (note.projectId === undefined || !(input.projects ?? []).includes(note.projectId)) continue;
+      finishing.add(keyOf(note));
+      try {
+        const removed = await deps.removeBot({ environmentId: input.environmentId, projectId: note.projectId });
+        // Kept on a failure: the next listing tries again.
+        if (removed.ok) {
+          dropCreateNote(note, storage);
+          await deps.refresh();
+        }
+      } finally {
+        finishing.delete(keyOf(note));
+      }
       continue;
     }
     const cut = input.creating.find((entry) => entry.slug === note.slug);
@@ -185,7 +245,9 @@ async function finishOne(environmentId: EnvironmentId, note: CreateNote, project
   if (!folder.ok) return failedWith(folder.error);
   const record = await deps.control.removeBotState(note.slug);
   if (!record.ok) return failedWith(record.error);
-  dropCreateNote(note, storage);
+  // A project.create the server hasn't taken yet would make its project after this: watch for it.
+  if (note.projectId !== undefined && !projectIds.includes(note.projectId)) markUndone(note, storage);
+  else dropCreateNote(note, storage);
   await deps.refresh();
   deps.notify({ name: note.name, slug: note.slug, ok: true });
 }
