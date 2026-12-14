@@ -3,7 +3,7 @@
  * sidebar lists them. ⌥↑/↓, ⌃Tab and ⌘1…⌘9 walk this one list, so a group chat is a step like
  * any Bot. A room's key is `room:<slug>`, apart from any Bot's slug. Pure.
  */
-import { roomPath, type ShellSelection } from "../../app/shell/selection";
+import { botPath, roomPath, type ShellSelection } from "../../app/shell/selection";
 
 export interface NavTarget {
   /** The Bot's slug, or `room:<slug>`. */
@@ -15,7 +15,7 @@ export const roomNavKey = (slug: string) => `room:${slug}`;
 
 export function navTargets(bots: ReadonlyArray<{ readonly slug: string }>, rooms: ReadonlyArray<{ readonly slug: string }>): ReadonlyArray<NavTarget> {
   return [
-    ...bots.map((bot) => ({ slug: bot.slug, path: `/bots/${encodeURIComponent(bot.slug)}` })),
+    ...bots.map((bot) => ({ slug: bot.slug, path: botPath(bot.slug) })),
     ...rooms.map((room) => ({ slug: roomNavKey(room.slug), path: roomPath(room.slug) })),
   ];
 }

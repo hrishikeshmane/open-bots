@@ -764,6 +764,47 @@ describe("attachments", () => {
     expect(sends).toEqual([{ text: "Summarise these\n\n[file] inbox/Q3 report.pdf · PDF · 600 B\n[file] inbox/upload-CLAUDE.md · Markdown · 20 B", files: undefined }]);
   });
 
+  it("a file the computer didn't take (a restart cut its upload) keeps the words and the file, and Retry sends them on a tap, never by itself (qa-3 h-02)", async () => {
+    const uploads: Array<string> = [];
+    let answers = false;
+    const onUploadFile = async (picked: File) => {
+      uploads.push(picked.name);
+      return answers
+        ? { ok: true, entry: { name: picked.name, path: `inbox/${picked.name}`, size: picked.size, modifiedAt: "2026-12-14T09:00:00Z", mime: "application/pdf" } }
+        : { ok: false, error: `${picked.name}: OpenBots on your computer didn't answer.`, retry: true };
+    };
+    const sends: Array<string> = [];
+    const onSend = async (text: string) => (sends.push(text), true);
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never, extra: { onUploadFile } });
+    await pick(view, [file("big-report.pdf", "application/pdf", 2048)]);
+    await typeIn(view, "here is the file");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    expect(view.querySelector("[data-testid=composer-attach-error]")?.textContent).toBe("big-report.pdf: OpenBots on your computer didn't answer. Retry");
+    expect(field(view).value).toBe("here is the file");
+    expect(held(view)).toBe(1);
+    // Nothing goes again by itself, however long the page waits (D135 q7).
+    await settle();
+    expect(uploads).toEqual(["big-report.pdf"]);
+    expect(sends).toEqual([]);
+    // The computer is back: one tap sends the words and the file, as Send would.
+    answers = true;
+    await click(view.querySelector("[data-testid=composer-attach-retry]"));
+    expect(uploads).toEqual(["big-report.pdf", "big-report.pdf"]);
+    expect(sends).toEqual(["here is the file\n\n[file] inbox/big-report.pdf · PDF · 2 KB"]);
+    expect(view.querySelector("[data-testid=composer-attach-error]")).toBeNull();
+    expect(held(view)).toBe(0);
+  });
+
+  it("a file the computer refused (too large, its inbox full) offers no Retry: sending it again would only fail again", async () => {
+    const onUploadFile = async (picked: File) => ({ ok: false, error: `${picked.name}: The file is too large.` });
+    const view = render({ phone: false, runtimeLocked: true, extra: { onUploadFile } });
+    await pick(view, [file("huge.pdf", "application/pdf")]);
+    await typeIn(view, "this one");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    expect(view.querySelector("[data-testid=composer-attach-error]")?.textContent).toBe("huge.pdf: The file is too large.");
+    expect(view.querySelector("[data-testid=composer-attach-retry]")).toBeNull();
+  });
+
   it("outside a Bot's chat the picker offers T3's image types only, and refuses another image type by name", async () => {
     const view = render({ phone: false, runtimeLocked: true });
     expect(view.querySelector<HTMLInputElement>("[data-testid=composer-file-input]")!.accept).toBe("image/png,image/jpeg,image/gif,image/webp");

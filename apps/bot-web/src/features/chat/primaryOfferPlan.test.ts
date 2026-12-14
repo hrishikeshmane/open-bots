@@ -5,13 +5,13 @@
 import { adoptBotState, finishFirstRun, FIRST_RUN_START, withPrimary } from "@open-bots/bot-kit/bots";
 import { describe, expect, it } from "vite-plus/test";
 
-import { primaryOfferPlan } from "./primaryOfferPlan";
+import { newestRunFailed, primaryOfferPlan } from "./primaryOfferPlan";
 
 const NOW = "2026-12-13T09:00:00.000Z";
 const base = withPrimary(adoptBotState({ slug: "openbot", environmentId: "env", projectId: "p", workspaceRoot: "/bots/openbot", homeThreadId: "t", spec: null, model: { instanceId: "fake", model: "default" }, now: NOW }), true, NOW);
 const firstRunDone = { ...base, firstRun: finishFirstRun(FIRST_RUN_START, NOW, "picked") };
 const plan = (over: Partial<Parameters<typeof primaryOfferPlan>[0]> = {}) =>
-  primaryOfferPlan({ primary: true, state: firstRunDone, answered: false, proactiveReady: true, briefOn: false, phone: false, known: true, routine: "none", ...over });
+  primaryOfferPlan({ primary: true, state: firstRunDone, answered: false, proactiveReady: true, briefOn: false, phone: false, known: true, routine: "none", replyFailed: false, ...over });
 
 describe("the primary Bot's offer", () => {
   it("the first run's Bot is offered the morning brief, not Look ahead", () => {
@@ -42,5 +42,19 @@ describe("the primary Bot's offer", () => {
 
   it("the morning brief unknown (an older launcher): Look ahead, as before", () => {
     expect(plan({ proactiveReady: false }).kind).toBe("look-ahead");
+  });
+
+  it("not fresh under a failed reply (an offer under an error card); it comes once a reply goes through", () => {
+    expect(plan({ replyFailed: true })).toEqual({ kind: "brief", eligible: true, fresh: false });
+    expect(plan({ state: base, replyFailed: true }).fresh).toBe(false);
+    expect(plan({ replyFailed: false }).fresh).toBe(true);
+  });
+
+  it("reads the newest run by its ordinal, whatever order the runs come in", () => {
+    expect(newestRunFailed([])).toBe(false);
+    expect(newestRunFailed([{ ordinal: 2, status: "failed" }, { ordinal: 1, status: "completed" }])).toBe(true);
+    expect(newestRunFailed([{ ordinal: 1, status: "failed" }, { ordinal: 2, status: "completed" }])).toBe(false);
+    expect(newestRunFailed([{ ordinal: 1, status: "failed" }, { ordinal: 2, status: "running" }])).toBe(false);
+    expect(newestRunFailed([{ ordinal: 1, status: "interrupted" }])).toBe(false);
   });
 });

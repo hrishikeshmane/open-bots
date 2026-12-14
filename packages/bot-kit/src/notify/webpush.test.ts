@@ -26,6 +26,12 @@ describe("composeWebPush", () => {
     expect(isPushPath(payload.path)).toBe(true);
   });
 
+  it("a Bot whose hand-made folder is named like a page (\"new\") opens at its ~ address, never the page", () => {
+    const payload = composeWebPush([item("new", "New", ask("r1"))], { privacy: "summary", badge: 1, at: AT });
+    expect(payload.path).toBe("/bots/~new?card=r1");
+    expect(isPushPath(payload.path)).toBe(true);
+  });
+
   it("title only: 'OpenBots' with the headline as the body, no detail anywhere", () => {
     const payload = composeWebPush([item("chief-of-staff", "Chief of Staff", ask("r1"), { detail: "Wants to send an email" })], { privacy: "title-only", badge: 1, at: AT });
     expect(payload).toMatchObject({ title: "OpenBots", body: "Chief of Staff needs you" });

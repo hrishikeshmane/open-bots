@@ -174,6 +174,79 @@ describe("settleCutCreates (QA h-09)", () => {
   });
 });
 
+describe("a project the server makes after the undo (its project.create still on the way at the reload)", () => {
+  const late = note({ projectId: "p-late" });
+
+  it("is removed once the server lists it, by the id the note named; the note then goes", async () => {
+    const storage = memoryStorage([late]);
+    const { deps, log } = fakeDeps({ storage });
+    // The new page reads the server's projects before the server took the old page's project.create.
+    await settleCutCreates({ environmentId: env, device: false, creating: [{ slug: "travel-planner", projectIds: [] }], projects: ["p-other"] }, deps);
+    expect(log).toEqual(["removeBotFolder travel-planner", "removeBotState travel-planner", "refresh", "notify ok Travel Planner"]);
+    expect(readCreateNotes(storage)).toEqual([{ ...late, undone: true }]);
+    // Then project.create resolves: the project shows up on a folder that is gone.
+    await settleCutCreates({ environmentId: env, device: false, creating: [], projects: ["p-other", "p-late"] }, deps);
+    expect(log.slice(4)).toEqual(["removeBot p-late", "refresh"]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("isn't watched for when the undo removed it (the server had it already)", async () => {
+    const storage = memoryStorage([note({ projectId: "p1" })]);
+    const { deps } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: inProgress, projects: ["p1"] }, deps);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("waits while the server doesn't list it, touching nothing", async () => {
+    const storage = memoryStorage([{ ...late, undone: true }]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: [], projects: ["p-other"] }, deps);
+    expect(log).toEqual([]);
+    expect(readCreateNotes(storage)).toHaveLength(1);
+  });
+
+  it("is never removed on a note older than 15 minutes (D131): the note is dropped", async () => {
+    const storage = memoryStorage([{ ...late, undone: true, startedAt: ago(15 * 60_000 + 1) }]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: [], projects: ["p-late"] }, deps);
+    expect(log).toEqual([]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("is kept watched for when removing it fails (the next listing tries again)", async () => {
+    const storage = memoryStorage([{ ...late, undone: true }]);
+    const { deps, log } = fakeDeps({ storage, fail: { remove: "the server is busy" } });
+    await settleCutCreates({ environmentId: env, device: false, creating: [], projects: ["p-late"] }, deps);
+    expect(log).toEqual(["removeBot p-late"]);
+    expect(readCreateNotes(storage)).toHaveLength(1);
+  });
+
+  it("never acts from a phone's credential", async () => {
+    const storage = memoryStorage([{ ...late, undone: true }]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: true, creating: [], projects: ["p-late"] }, deps);
+    expect(log).toEqual([]);
+  });
+
+  it("in the page itself: a create whose project.create answer never came keeps watching for it", async () => {
+    const storage = memoryStorage();
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-late", now: () => new Date(NOW - 1_000) }, storage, null);
+    end({ projectMayAppear: true });
+    expect(readCreateNotes(storage)).toEqual([{ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-late", startedAt: new Date(NOW - 1_000).toISOString(), undone: true }]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: [], projects: ["p-late"] }, deps);
+    expect(log).toEqual(["removeBot p-late", "refresh"]);
+  });
+
+  it("a second create on the same name keeps the first one's watch", () => {
+    const storage = memoryStorage([{ ...late, undone: true }]);
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-next" }, storage, null);
+    expect(readCreateNotes(storage).map((each) => each.projectId)).toEqual(["p-late", "p-next"]);
+    end();
+    expect(readCreateNotes(storage).map((each) => each.projectId)).toEqual(["p-late"]);
+  });
+});
+
 describe("createsInProgress", () => {
   it("pairs each listed create with the server's projects on its folder, under any spelling of the root", () => {
     const projects = [

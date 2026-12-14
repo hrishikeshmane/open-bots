@@ -68,10 +68,25 @@ export function writeRecordedPorts(layout, { t3, web, control }) {
 }
 
 /**
+ * The default ports, or for a test `OPEN_BOTS_TEST_DEFAULT_PORTS=<server>,<web>,<control>`: what a
+ * first start on a machine whose usual ports are taken does, without a test holding 4773, 5174 and
+ * 4779 (another stack's, docs/dev/environment.md). They are still defaults: a first start moves a
+ * taken one, and every command's isolation check refuses 3773 and 3774 whatever this says.
+ */
+export function defaultPorts(env = {}) {
+  const raw = env.OPEN_BOTS_TEST_DEFAULT_PORTS;
+  if (raw === undefined || raw === "") return DEFAULT_PORTS;
+  const ports = String(raw).split(",").map(portOf);
+  if (ports.length !== 3 || ports.includes(null)) throw new Error(`OPEN_BOTS_TEST_DEFAULT_PORTS is not three ports (server,web,control): ${JSON.stringify(String(raw)).slice(0, 40)}`);
+  return { t3: ports[0], web: ports[1], control: ports[2] };
+}
+
+/**
  * The ports a command uses, each `{ port, source }`: a flag, else its OPEN_BOTS_* variable, else
- * what `start` recorded, else the default. Throws on a value that is not a port.
+ * what `start` recorded, else the default (defaultPorts). Throws on a value that is not a port.
  */
 export function resolvePorts({ flags = {}, env = {}, recorded = null } = {}) {
+  const defaults = defaultPorts(env);
   const out = {};
   for (const [key, { flag, env: variable }] of Object.entries(NAMES)) {
     const fromFlag = flags[flag];
@@ -84,7 +99,7 @@ export function resolvePorts({ flags = {}, env = {}, recorded = null } = {}) {
           ? { raw: fromEnv.value, source: fromEnv.name }
           : recorded?.[key]
             ? { raw: recorded[key], source: "recorded" }
-            : { raw: DEFAULT_PORTS[key], source: "default" };
+            : { raw: defaults[key], source: "default" };
     const port = portOf(pick.raw);
     if (port === null) throw new Error(`${pick.source} is not a port: ${JSON.stringify(String(pick.raw)).slice(0, 40)}`);
     if (BROWSER_BLOCKED_PORTS.has(port)) throw new Error(`${pick.source} ${port} is a port browsers refuse to open; pick another, such as ${openablePortAbove(port)}`);

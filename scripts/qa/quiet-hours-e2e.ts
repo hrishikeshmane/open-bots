@@ -127,7 +127,12 @@ try {
     const page = await chrome!.newPage({ width, height: width < 768 ? 844 : 900, dark: options.dark === true });
     if (options.userAgent) await page.send("Emulation.setUserAgentOverride", { userAgent: options.userAgent, platform: "iPhone" });
     await page.goto(pairLink());
-    await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+    // A page that never reaches the app says where it is instead, with a screenshot (D134).
+    await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 }).catch(async (error: unknown) => {
+      const where = await page.evaluate(`JSON.stringify({ path: location.pathname + location.search.replace(/[?&](token|ticket|code|key)=[^&]*/g, "&$1=…"), text: (document.body?.innerText ?? "").replace(/\\s+/g, " ").slice(0, 240) })`).catch(() => null);
+      await page.screenshot(path.join(out, `open-${width}-failed.png`)).catch(() => undefined);
+      throw new Error(`open(${width}): ${String(error)}; the page: ${String(where)}`);
+    });
     await sleep(1500);
     return page;
   };
