@@ -33,6 +33,7 @@ import { routineClock } from "@open-bots/bot-kit/routines";
 import type { RunBlocker } from "@open-bots/bot-kit/readiness";
 import {
   BOTS_PROVIDER_INSTANCE_ID,
+  answeredAlready,
   CODEX_BOTS_INSTANCE_ID,
   redirectPlan,
   sendFailure,
@@ -790,8 +791,8 @@ export function useChat(
       const result = await runCommand(t3.thread.answerQuestion, { environmentId, threadId, requestId, answers });
       if (result.ok) return null;
       // Refused because it was answered already (another tab or device first): the card's line says
-      // so with the answer used, not the server's refusal.
-      return answeredInChat(latestChat()?.items ?? [], requestId) ? null : result.error;
+      // so with the answer used, not the server's refusal, whichever of the two reaches this tab first.
+      return answeredAlready(result) || answeredInChat(latestChat()?.items ?? [], requestId) ? null : result.error;
     },
     [environmentId, threadId, latestChat],
   );
