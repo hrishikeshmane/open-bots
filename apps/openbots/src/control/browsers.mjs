@@ -6,7 +6,7 @@
 // Bots are denied. A token is `obb_<id>.<secret>` (32 random bytes); only the secret's SHA-256 is
 // stored, compared in constant time. Each browser is bound to the Origin it redeemed from (none for
 // a client without one), and every request must carry that Origin. `lastSeenAt` is written at most
-// every 5 minutes; a browser unseen for 60 days is dropped, and past MAX_BROWSERS the least recently
+// every 5 minutes; a browser unseen for 60 days opens nothing and is dropped, and past MAX_BROWSERS the least recently
 // seen goes first.
 //
 // Before this file existed every browser held the one master token (token.mjs). The first start of
@@ -121,11 +121,13 @@ export function createBrowsers({ controlDir, now = () => Date.now(), random = (n
   const iso = () => new Date(now()).toISOString();
   const legacyOpen = (store) => store.legacy !== null && Date.parse(store.legacy.until) > now();
 
+  const seen = (entry) => Date.parse(entry.lastSeenAt ?? entry.createdAt) || 0;
+  /** Seen in the last 60 days: an older record opens nothing, even before a write drops it. */
+  const fresh = (entry) => seen(entry) >= now() - UNSEEN_DROP_MS;
+
   /** Drops browsers unseen for 60 days, and the least recently seen past `keep`. */
   const trimmed = (list, keep = MAX_BROWSERS) => {
-    const cutoff = now() - UNSEEN_DROP_MS;
-    const seen = (entry) => Date.parse(entry.lastSeenAt ?? entry.createdAt) || 0;
-    const live = list.filter((entry) => seen(entry) >= cutoff);
+    const live = list.filter(fresh);
     if (live.length <= keep) return live;
     const drop = new Set([...live].sort((a, b) => seen(a) - seen(b)).slice(0, live.length - keep));
     return live.filter((entry) => !drop.has(entry));
@@ -152,7 +154,7 @@ export function createBrowsers({ controlDir, now = () => Date.now(), random = (n
       if (match === null) return null;
       const [, id, secret] = match;
       const record = read().browsers.find((entry) => entry.id === id);
-      if (!record) {
+      if (!record || !fresh(record)) {
         sha256(secret);
         return null;
       }

@@ -27,7 +27,7 @@ upgrade below). Three kinds of bearer:
 - **A browser's own token** (`control/browsers.mjs`): `obb_<brw_id>.<secret>`, local only, bound
   to the Origin it was redeemed from (none for a client without one), the master token's scopes.
   `<state>/control/browsers.json` (0600) keeps its SHA-256, a label from its User-Agent ("Chrome on
-  Linux"), `createdAt` and `lastSeenAt` (written at most every 5 minutes); one unseen for 60 days
+  Linux"), `createdAt` and `lastSeenAt` (written at most every 5 minutes); one unseen for 60 days opens nothing and
   is dropped, and past 256 the least recently seen goes.
 - **A phone's device token** (`control/devices.mjs`, below).
 
