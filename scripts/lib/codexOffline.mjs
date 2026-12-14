@@ -109,6 +109,40 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = proce
   return null;
 }
 
+/**
+ * The Codex the pinned server installs by itself (vendor/t3code/apps/server/src/provider/
+ * CodexInstallation.ts; scripts/test/codexServerVersion.test.mjs keeps the two in step).
+ */
+export const SERVER_CODEX_VERSION = "0.166.0";
+
+/** Whether `version` ("0.144.3") is older than `floor`, by its first three numbers. */
+export function codexOlderThan(version, floor = SERVER_CODEX_VERSION) {
+  const parts = (text) => String(text).split(/[.+-]/).slice(0, 3).map((part) => Number.parseInt(part, 10) || 0);
+  const [a, b] = [parts(version), parts(floor)];
+  for (let index = 0; index < 3; index += 1) if (a[index] !== b[index]) return a[index] < b[index];
+  return false;
+}
+
+/**
+ * Why a failed run through real Codex is this host's and not OpenBots' (an e2e script then exits
+ * 2): the Codex it found is older than the one the pinned server installs, and that Codex refused
+ * the config.toml OpenBots writes for codex-bots ("unknown configuration field" in the stack's
+ * server log, `<stateDir>/logs/server.log`). Null otherwise: a current Codex refusing it is a
+ * failure, never a skip.
+ */
+export function oldCodexGap(native, stateDir) {
+  if (native === null || native === undefined || !codexOlderThan(native.version)) return null;
+  let log = "";
+  try {
+    log = fs.readFileSync(path.join(stateDir, "logs", "server.log"), "utf8");
+  } catch {
+    return null;
+  }
+  const field = /unknown configuration field `([^`]+)`/u.exec(log)?.[1];
+  if (field === undefined) return null;
+  return `this host's Codex ${native.version} (${native.bin}) is older than the server's own ${SERVER_CODEX_VERSION} and refuses codex-bots' config.toml (unknown field \`${field}\`): run with a current Codex (OPEN_BOTS_CODEX_NATIVE=<path>)`;
+}
+
 /** A free TCP port on 127.0.0.1 (in the caller's network namespace). */
 export function freePort() {
   return new Promise((resolve, reject) => {

@@ -48,7 +48,8 @@
 //           sent meanwhile shown exactly once).
 //   soak    --soak-ms of scripted use (switching, scrolling, streaming): heap and DOM nodes each minute.
 //
-// The state dir (--state, default <tmp>/openbots-perf-state) keeps the seeded Bots between runs, so
+// The state dir (--state, default $OPEN_BOTS_DEV_DIR as perf-vs-t3.ts reads it, else
+// <tmp>/openbots-perf-state; never the shared dev stack's ~/opne-bots-dev) keeps the seeded Bots between runs, so
 // a before and an after run read the same data; --fresh seeds it again (about 6 minutes: 1,000 turns).
 // Loopback has no network cost, so bytes show up here only as parse and compile time.
 // The host's load average (os.loadavg) is logged and kept in each report: for the whole invocation
@@ -78,7 +79,7 @@ const { values } = parseArgs({
     "web-port": { type: "string", default: process.env.OPEN_BOTS_WEB_PORT ?? "5434" },
     "t3-port": { type: "string", default: process.env.OPEN_BOTS_SERVER_PORT ?? "5423" },
     "control-port": { type: "string", default: process.env.OPEN_BOTS_CONTROL_PORT ?? "5429" },
-    state: { type: "string", default: path.join(os.tmpdir(), "openbots-perf-state") },
+    state: { type: "string", default: process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.tmpdir(), "openbots-perf-state") },
     "web-root": { type: "string", default: path.join(repo, "apps/bot-web/dist") },
     out: { type: "string", default: path.join(os.tmpdir(), "openbots-perf") },
     label: { type: "string", default: "run" },
@@ -189,6 +190,9 @@ for (const port of [...variants.map((variant) => String(variant.port)), values["
 }
 const state = path.resolve(values.state!);
 if (/[\\/]\.t3([\\/]|$)/.test(state)) throw new Error("never under ~/.t3");
+// The shared dev stack's state dir is never a perf run's (its seed would land in the shared stack), under any spelling of it.
+const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
+if (real(state) === real(path.join(os.homedir(), "opne-bots-dev"))) throw new Error("not the shared dev stack's state dir: give this run its own (--state, or OPEN_BOTS_DEV_DIR)");
 fs.mkdirSync(state, { recursive: true, mode: 0o700 });
 const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });

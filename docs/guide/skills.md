@@ -22,7 +22,7 @@ openbots skills install --to ~/.claude/skills --dry-run   # what it would do, no
 
 Every file is checked against the release's `manifest.json` (a sha256 per file, and the systems
 each file is for: a file for another system is skipped) before anything is written; a copy without one, or with a file that differs, installs nothing (`BAD_MANIFEST`,
-`HASH_MISMATCH`). Install from a release. A checkout never has a manifest (`npm run pack` writes
+`HASH_MISMATCH`). Install from a release (none is published yet: until then, use the checkout steps that follow). A checkout never has a manifest (`npm run pack` writes
 it into the package, not the checkout): to try a checkout's skills, `npm run pack`, unpack
 `.cache/pack/openbots-<version>.tgz` and run `node package/bin/openbots.mjs skills install --to …`.
 

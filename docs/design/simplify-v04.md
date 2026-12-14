@@ -168,7 +168,7 @@ Before 15, after 14.
 | "Allowed once · Edit USER.md", "Memory updated USER.md", "You answered · …", "The server restarted and picked this up again" | Merge into the turn's fold | These are steps of a turn you already saw. |
 | "Getting to know you" chip | Cut | The intro message says it. |
 | "Created routine X" chip | Keep | Something now exists that will run later. |
-| "Allowed by rule …", "Sent by your rule (A → B)", "Denied", failures | Keep, never folded | These happened without you, or against you (§6). |
+| "Allowed by rule …", "Sent by your rule (A → B)", "Denied", "Answered elsewhere first · …" (another tab or device answered the card first; the answer used), failures | Keep, never folded | These happened without you, or against you (§6). |
 | "Steered", "Sent by another agent", "Sent by the server" labels | Keep | Provenance is a safety cue. |
 | Routine-run link line ("Morning brief ran 3 times… Open latest") | Keep | One line. |
 | Working row: bobbing avatar, label, timer (`FeedRows.tsx:508-560`) | Keep | Claude replies don't stream (upstream #17270), so this row is the only sign of life. Keep it to one line with the live step label (T3's "Working for 12s", `$W/components/chat/MessagesTimeline.tsx:3791-3829`). |

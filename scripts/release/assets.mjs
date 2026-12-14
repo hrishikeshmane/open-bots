@@ -90,7 +90,7 @@ export function releaseNotes(version, rows) {
     `- **The Linux desktop app on a real desktop.** A test with no screen checks a second launch, \`openbots://\` links and the tray's menu, but not a real panel or window manager.`,
     `- **The Mac app's menu-bar item, opening at login and the global shortcut.**`,
     `- **An iPhone.** The web app is checked at phone size in a desktop browser only.`,
-    `- **Windows.** Not supported yet.`,
+    `- **Windows.** It runs inside WSL 2 and opens in your Windows browser, tried on a Windows Server test machine, not yet by a person on Windows 10 or 11. [On Windows](https://github.com/${REPO}/blob/v${version}/docs/guide/windows.md)`,
     "",
     `Guide: https://github.com/${REPO}/blob/v${version}/docs/guide/install.md`,
     "",

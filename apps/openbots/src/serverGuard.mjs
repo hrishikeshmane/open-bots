@@ -90,6 +90,8 @@ export const QUIET_WATCH_FAILURES = 5;
  * `failures` counts this one.
  */
 export function watchFailureMatters(error, failures) {
+  // The launcher's session on a full disk (limits/t3.mjs cachedSession): it says that once itself and backs off.
+  if (error?.code === "disk_full") return false;
   const message = String(error?.message ?? error);
   const passing = (error?.code === "server_not_ours" && error.verdict?.exposed !== true) || /\bSocketCloseError\b.*\b100[01]\b/.test(message) || /\b503\b.*"status"\s*:\s*"starting"/.test(message);
   return !passing || failures > QUIET_WATCH_FAILURES;
