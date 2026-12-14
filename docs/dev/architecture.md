@@ -55,6 +55,15 @@ fails again once that entry no longer matches anything, so the list only shrinks
   ([control-api.md](control-api.md)).
   Its handlers go in `control/<area>Api.mjs`: an `<area>Routes(deps)` that `control/server.mjs`
   spreads into its table where the area's routes sit; its scope goes in `control/scopes.mjs`.
+- **An `openbots` command**: its words in `apps/openbots/bin/openbots.mjs` (the help text, the
+  option, the command's group in `RUN`), its body in its group's `apps/openbots/src/cli/<group>.mjs`:
+  `lifecycle` (start, run, stop, restart, status, logs), `pairing` (pair, open, url, sessions,
+  token), `install` (setup, update, uninstall, service) or `delegations` (remote, devices,
+  executor, tools, sign, answer, routines, receipts, skills, reset; most hand over to a
+  `src/<name>Cli.mjs`). Each takes the one `cli` object from `src/cli/context.mjs`
+  (`createCliContext`: the output switches and `die`, then the options, the layout, the ports and
+  the run files bin reads) and reads its fields when it runs. What it prints is in
+  `test/fixtures/cli-output/` ([commands.md](commands.md)).
 - **A UI primitive T3 has**: copy it whole into `packages/bot-ui` with `npm run sync-ui -- add`,
   and wrap the copy.
 - **A screen**: `apps/bot-web/src/features/<id>/` with its `register.ts`
@@ -84,7 +93,8 @@ while doing it.
    and `check-layers.mjs` now fails on any new one (`scripts/lib/importCycles.mjs`).
 4. **Files over 600 lines doing several jobs**: 64 outside tests and QA scripts. The ones that
    matter most: bot-kit `chat/feed.ts` (2,708), the launcher's `bin/openbots.mjs` (1,993: every
-   command's parsing and output), `control/botsSettings.mjs` (1,785), `control/server.mjs` (1,607:
+   command's parsing and output; now about 470: the options, the help and the dispatch, with each
+   command group in `src/cli/<group>.mjs`), `control/botsSettings.mjs` (1,785), `control/server.mjs` (1,607:
    routes and handlers together; now 1,197: the table and its checks, with the handlers in
    their area's `<area>Api.mjs`), bot-web `Composer.tsx` (1,458), `Feed.tsx` (1,203) and
    `ChatView.tsx` (1,034). Cost M each; risk medium in the chat files, which other work changes

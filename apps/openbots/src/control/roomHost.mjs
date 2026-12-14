@@ -57,8 +57,13 @@ const loadHandoffsKit = () => (handoffsKit ??= importKit("bot-kit/handoffs"));
 const conflict = (message) => new GuardError(409, message);
 const notFound = () => new GuardError(404, "no such room");
 
-/** A room slug from its name: kebab-case ASCII, else "room"; `taken` avoided with -2, -3, … */
-export function roomSlugOf(name, taken) {
+/**
+ * A room slug from its name: kebab-case ASCII, else "room"; `taken` and the words a route owns
+ * (`reserved`: bot-kit rooms `isReservedSegment`, so a room named "New" is `new-2`, never the New
+ * group chat page) avoided with -2, -3, …
+ */
+export function roomSlugOf(name, taken, reserved) {
+  if (typeof reserved !== "function") throw new TypeError("roomSlugOf: reserved is bot-kit's isReservedSegment");
   const base =
     String(name)
       .normalize("NFKD")
@@ -68,8 +73,8 @@ export function roomSlugOf(name, taken) {
       .slice(0, 40)
       .replace(/-+$/g, "") || "room";
   const used = new Set(taken);
-  if (!used.has(base) && SLUG.test(base)) return base;
-  for (let n = 2; n < 100; n += 1) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
+  if (!used.has(base) && !reserved(base) && SLUG.test(base)) return base;
+  for (let n = 2; n < 100; n += 1) if (!used.has(`${base}-${n}`) && !reserved(`${base}-${n}`)) return `${base}-${n}`;
   throw conflict("Too many group chats with that name.");
 }
 
@@ -267,7 +272,7 @@ export function createRoomHost({
     const slug = await enqueue(async () => {
       const existing = listRoomSlugs(paths);
       if (existing.length + creating.size >= MAX_ROOMS) throw conflict(`You have ${MAX_ROOMS} group chats already. Delete one to make another.`);
-      const picked = roomSlugOf(name, [...existing, ...creating, ...roomDirs(paths).map((dir) => path.basename(dir))]);
+      const picked = roomSlugOf(name, [...existing, ...creating, ...roomDirs(paths).map((dir) => path.basename(dir))], kit.isReservedSegment);
       creating.add(picked);
       return picked;
     });

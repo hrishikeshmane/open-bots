@@ -143,6 +143,10 @@ Run the one command setup prints, once. It looks like this (the path is your ins
 sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh
 ```
 
+If `OPEN_BOTS_HOME` puts OpenBots' folder somewhere `openbots status` hides part of (another
+account's home, or under a folder named `home` or `Users`), the command names it as
+`"$OPEN_BOTS_HOME"/app/current/…`: run it from a shell where that variable is set.
+
 Then run `openbots setup` again. OpenBots never runs `sudo` itself. What the step does:
 
 - It copies OpenBots' own pinned `bwrap` and `socat` into `/usr/local/libexec/openbots`, owned by

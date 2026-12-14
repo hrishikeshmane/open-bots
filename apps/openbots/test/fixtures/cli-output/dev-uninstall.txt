@@ -1,0 +1,6 @@
+$ OPEN_BOTS_DEV=1 openbots uninstall
+exit 1
+--- stdout
+--- stderr
+[openbots] error: uninstall is for an install; a checkout is removed by deleting it
+[openbots] WRONG_INSTALL: That command is for the other kind of install (a release or the dev stack): see `npm run openbots -- --help`.

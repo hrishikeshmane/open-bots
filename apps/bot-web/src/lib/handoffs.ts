@@ -13,8 +13,7 @@
  * no edit grant).
  */
 import { handoffList, handoffSettingsOf, type ControlResult, type HandoffList } from "@open-bots/bot-kit/control";
-import { ledgerAttributionOf, OPEN_HANDOFF_STATES, runOrigin, type HandoffRecord, type HandoffSettings, type LedgerAttribution, type RunOrigin } from "@open-bots/bot-kit/handoffs";
-import type { ThreadChatView } from "@open-bots/t3-adapter";
+import { ledgerAttributionOf, OPEN_HANDOFF_STATES, type HandoffRecord, type HandoffSettings, type LedgerAttribution } from "@open-bots/bot-kit/handoffs";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "~/connection/control";
@@ -365,12 +364,6 @@ export function useOpenHandoffs(): BotHandoffs {
 /** What the ledger lets this chat know (bot-kit handoffs `runOrigin`). */
 export function ledgerAttribution(handoffs: BotHandoffs): LedgerAttribution {
   return ledgerAttributionOf(handoffs.records, handoffs.status === "ready", handoffs.chats.map((chat) => chat.threadId));
-}
-
-/** Who started a run of this chat, by the ledger (unknown while it can't be read: fail closed). */
-export function useRunOrigin(chat: ThreadChatView | null, handoffs: BotHandoffs): (runId: string | null) => RunOrigin {
-  const attribution = useMemo(() => ledgerAttribution(handoffs), [handoffs]);
-  return useMemo(() => (runId: string | null) => runOrigin(chat, runId, attribution), [chat, attribution]);
 }
 
 /** Refreshes both Bots of a record after a tap (the other chat shows it too), and the roster's read. */

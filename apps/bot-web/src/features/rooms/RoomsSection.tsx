@@ -20,6 +20,7 @@ import { useRooms, useRoomsLive, type RoomView } from "../../lib/rooms";
 import { RAIL_ITEM, railItemTone } from "../roster/RailRow";
 import { ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_IDLE, ROW_LINE, ROW_NAME } from "../roster/RowBody";
 import { useSidebarQuery } from "../search/sidebarSearchState";
+import { roomPath } from "../../app/shell/selection";
 import { RoomFaces, type RoomFace } from "./RoomFaces";
 import { roomRowView } from "./roomRow";
 
@@ -71,7 +72,7 @@ export function RoomsSection() {
     return (
       <div className="flex flex-col items-center gap-1" data-testid="rooms-section">
         {rooms.map((room) => {
-          const active = path === `/rooms/${room.slug}`;
+          const active = path === roomPath(room.slug);
           const view = roomRowView(room, nameOf, timeOf(room));
           return (
             <Tooltip key={room.slug}>
@@ -114,7 +115,7 @@ export function RoomsSection() {
     <SidebarGroup className={cn("p-0", phone ? "-mx-2 w-auto" : ROW_GAP)} data-testid="rooms-section">
       {phone ? null : <SidebarSectionHeading>Group chats</SidebarSectionHeading>}
       {rooms.map((room) => {
-        const active = path === `/rooms/${room.slug}`;
+        const active = path === roomPath(room.slug);
         const view = roomRowView(room, nameOf, timeOf(room));
         // A card waiting reads like an unread Bot row: full colour; the badge says what.
         const loud = view.badge === "needs-you";

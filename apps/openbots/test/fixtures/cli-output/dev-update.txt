@@ -1,0 +1,6 @@
+$ OPEN_BOTS_DEV=1 openbots update
+exit 1
+--- stdout
+--- stderr
+[openbots] error: update is for an installed release; a checkout updates with `git pull && npm run setup && npm run build`, then `npm run openbots -- restart`
+[openbots] WRONG_INSTALL: That command is for the other kind of install (a release or the dev stack): see `npm run openbots -- --help`.

@@ -1,0 +1,6 @@
+$ openbots answer c1 --decision decline
+exit 1
+--- stdout
+--- stderr
+[openbots] error: this install isn't running: `openbots start` first
+[openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).

@@ -1,7 +1,82 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
 
-import { claudeOwnReadDenies, inOrAt, listenerHosts, parsePortRange, portPicker, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "../lib/offlineSandbox.mjs";
+import { botsPath, checkRootToolsDir, ROOT_TOOLS_DIR, TOOLS_MANIFEST } from "../../apps/openbots/src/control/sandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "../lib/offlineSandbox.mjs";
+
+// verify:bots-offline's Linux tools: the launcher's own checks, on folders this test makes (never
+// this host's ROOT_TOOLS_DIR). This user stands in for root, as in the launcher's sandboxAppArmor test.
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "offline-tools-"));
+after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
+const pins = { x64: { tools: { bwrap: { sha256: sha256("bwrap stand-in\n") }, socat: { sha256: sha256("socat stand-in\n") } } } };
+const folder = (name, files) => {
+  const dir = path.join(scratch, name);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  for (const [binary, text] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, binary), text);
+    fs.chmodSync(path.join(dir, binary), 0o755);
+  }
+  return dir;
+};
+const rootFolder = folder("root-good", { bwrap: "bwrap stand-in\n", socat: "socat stand-in\n" });
+const rootTools = (dir, extra = {}) => ({ dir, owner: "user", arch: "x64", pins, ...extra });
+const userTools = (() => {
+  const bin = folder("state/tools/bin", { bwrap: "own bwrap\n", socat: "own socat\n" });
+  fs.writeFileSync(path.join(path.dirname(bin), TOOLS_MANIFEST), JSON.stringify({ bin: { bwrap: { sha256: sha256("own bwrap\n"), version: "bubblewrap 0.13.1" }, socat: { sha256: sha256("own socat\n") } } }));
+  return bin;
+})();
+const absent = path.join(scratch, "absent");
+
+test("verify:bots-offline runs its sandboxed checks with the AppArmor step's folder alone (stock Ubuntu)", () => {
+  const found = offlineSandboxTools(absent, { rootTools: rootTools(rootFolder) });
+  assert.deepEqual({ ...found, rootTools: undefined }, { toolsBin: null, rootDir: rootFolder, available: true, problems: [], rootTools: undefined });
+  // What it accepts is what the launcher's check accepts, and that folder is first on the PATH the checks run with.
+  assert.equal(found.rootDir, checkRootToolsDir(rootFolder, found.rootTools).dir);
+  const built = botsPath({ env: { PATH: "/nonexistent" }, toolsBin: absent, nodeBin: null, systemDirs: [], rootTools: found.rootTools, installDirs: [] });
+  assert.deepEqual(built.entries[0], { dir: rootFolder, kind: "system" });
+});
+
+test("verify:bots-offline refuses a root folder the launcher refuses, and says why", () => {
+  // Each is one of checkRootToolsDir's comparisons: the run takes nothing the launcher would not put on the Bots' PATH.
+  const cases = [
+    ["another release's bwrap", folder("root-old", { bwrap: "an older bwrap\n", socat: "socat stand-in\n" }), {}, /is not this release's pinned bwrap/],
+    ["no socat", folder("root-half", { bwrap: "bwrap stand-in\n" }), {}, /no socat in/],
+    ["no pins for this computer", rootFolder, { arch: "riscv64" }, /no pinned sandbox tools for riscv64/],
+    ["not root's (the real rule)", rootFolder, { owner: "root" }, process.getuid?.() === 0 ? null : /not root|owned by/],
+  ];
+  const open = folder("root-open", { bwrap: "bwrap stand-in\n", socat: "socat stand-in\n" });
+  fs.chmodSync(open, 0o775);
+  cases.push(["a folder others can write", open, {}, /writable by group or others/]);
+  for (const [why, dir, extra, words] of cases) {
+    if (words === null) continue;
+    const found = offlineSandboxTools(absent, { rootTools: rootTools(dir, extra) });
+    assert.equal(found.available, false, why);
+    assert.equal(found.rootDir, null, why);
+    assert.match(found.problems.join("; "), words, why);
+  }
+});
+
+test("verify:bots-offline still takes the launcher's tools dir, and only by the launcher's check", () => {
+  assert.deepEqual({ ...offlineSandboxTools(userTools, { rootTools: rootTools(absent) }), rootTools: undefined }, { toolsBin: userTools, rootDir: null, available: true, problems: [], rootTools: undefined });
+  const swapped = folder("swapped/tools/bin", { bwrap: "a swapped bwrap\n" });
+  fs.writeFileSync(path.join(path.dirname(swapped), TOOLS_MANIFEST), JSON.stringify({ bin: { bwrap: { sha256: sha256("own bwrap\n"), version: "bubblewrap 0.13.1" } } }));
+  const refused = offlineSandboxTools(swapped, { rootTools: rootTools(absent) });
+  assert.equal(refused.available, false);
+  assert.match(refused.problems.join(), /bwrap sha256 .* is not /);
+  // Both: both kept (botsPath puts the root folder first).
+  const both = offlineSandboxTools(userTools, { rootTools: rootTools(rootFolder) });
+  assert.deepEqual([both.rootDir, both.toolsBin, both.available], [rootFolder, userTools, true]);
+  // Neither: no sandbox, nothing to say about folders that are not there.
+  assert.deepEqual({ ...offlineSandboxTools(absent, { rootTools: rootTools(absent) }), rootTools: undefined }, { toolsBin: null, rootDir: null, available: false, problems: [], rootTools: undefined });
+  assert.equal(offlineSandboxTools(absent, { rootTools: null }).rootDir, null, "rootTools null: the folder is not looked at");
+  // By default the folder the AppArmor step makes, the same one botsPath reads.
+  assert.equal(offlineSandboxTools(absent).rootTools.dir, ROOT_TOOLS_DIR);
+});
 
 test("Linux keeps what verify:bots-offline used before it knew about macOS", () => {
   assert.equal(sandboxKind("linux"), "bwrap");
