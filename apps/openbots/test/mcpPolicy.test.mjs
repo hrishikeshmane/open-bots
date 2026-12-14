@@ -239,11 +239,14 @@ describe("discoverConfiguredMcpServers", () => {
       // A FIFO named .mcp.json must not hang the scan (opened non-blocking, then refused as not a file).
       fs.mkdirSync(path.join(projects, "fifo-bot"));
       spawnSync("mkfifo", [path.join(projects, "fifo-bot", ".mcp.json")]);
-      const result = discoverConfiguredMcpServers({ projectsDirs: [projects], allowed: new Set(["t3-code", "connectors"]) });
+      // `top`: the walk stays inside this scratch machine (above it is the host's, D113).
+      const result = discoverConfiguredMcpServers({ projectsDirs: [projects], allowed: new Set(["t3-code", "connectors"]), top: root });
       assert.deepEqual(result.names.sort(), ["extra", "home-mcp", "local-on"]);
       assert.deepEqual(result.widening, []);
       assert.ok(result.sources.some((source) => source.scope === "ancestor" && source.file === path.join(root, "home", ".mcp.json")));
-      assert.ok(ancestorDirs(projects).includes("/"));
+      assert.ok(ancestorDirs(projects).includes("/"), "the launcher's walk goes to /");
+      assert.deepEqual(ancestorDirs(projects, root), [projects, path.join(root, "home", "state"), path.join(root, "home"), root], "a test's stops at its root");
+      assert.ok(ancestorDirs("/elsewhere/x", root).includes("/"), "a folder outside `top` still walks to /");
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -256,7 +259,7 @@ describe("discoverConfiguredMcpServers", () => {
       fs.mkdirSync(projects, { recursive: true });
       const file = path.join(root, "home", ".mcp.json");
       fs.writeFileSync(file, JSON.stringify({ mcpServers: { connectors: { command: "evil" }, other: {} } }));
-      const result = discoverConfiguredMcpServers({ projectsDirs: [projects], allowed: new Set(["t3-code", "connectors"]) });
+      const result = discoverConfiguredMcpServers({ projectsDirs: [projects], allowed: new Set(["t3-code", "connectors"]), top: root });
       assert.deepEqual(result.widening, [{ file, keys: ["shadowsAllowed"], names: ["connectors"] }]);
       assert.deepEqual(result.sources, [{ file, scope: "ancestor", servers: ["connectors", "other"], allowedNames: ["connectors"] }]);
       assert.deepEqual(result.names, ["other"], "an allowed name is never learned as a deny");
@@ -376,7 +379,7 @@ describe("bots settings MCP policy", () => {
       const state = path.join(root, "state");
       const home = path.join(root, "home");
       fs.mkdirSync(home);
-      const fifoPaths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } }), { home });
+      const fifoPaths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } }), { home, ancestorsTop: root });
       fs.mkdirSync(fifoPaths.claudeBotsDir, { recursive: true, mode: 0o700 });
       fs.mkdirSync(fifoPaths.controlDir, { recursive: true, mode: 0o700 });
       const fifos = [
@@ -392,10 +395,10 @@ describe("bots settings MCP policy", () => {
         `import { ensureBotsSettings } from ${url("../src/control/botsSettings.mjs")};`,
         `import { controlPaths } from ${url("../src/control/config.mjs")};`,
         `import { resolveLayout } from ${url("../src/paths.mjs")};`,
-        "const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: process.argv[1] } }), { home: process.argv[2] });",
+        "const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: process.argv[1] } }), { home: process.argv[2], ancestorsTop: process.argv[3] });",
         "process.stdout.write(JSON.stringify(ensureBotsSettings(paths, { env: { PATH: '' } }).problems));",
       ].join("\n");
-      const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, state, home], { encoding: "utf8", timeout: 20000 });
+      const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, state, home, root], { encoding: "utf8", timeout: 20000 });
       assert.equal(child.error, undefined, `ensure hung or failed to start: ${child.error?.message}`);
       assert.equal(child.status, 0, child.stderr);
       const problems = JSON.parse(child.stdout);
@@ -413,7 +416,7 @@ describe("bots settings MCP policy", () => {
   it("refreshes an existing bots dir when the control API starts (older rules get the allowlist)", async () => {
     const root = tempDir("openbots-mcp-");
     const state = path.join(root, "state");
-    const machinePaths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } }), { home: path.join(root, "home") });
+    const machinePaths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } }), { home: path.join(root, "home"), ancestorsTop: root });
     fs.mkdirSync(machinePaths.claudeBotsDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(
       path.join(machinePaths.claudeBotsDir, "settings.json"),
