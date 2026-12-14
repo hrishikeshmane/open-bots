@@ -42,9 +42,9 @@ const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const spellings = (p) => unique([path.resolve(p), canonicalPath(p)]);
 
-/** Every folder a Bot folder inherits context from: the Bots root and its ancestors up to /, in every spelling. */
+/** Every folder a Bot folder inherits context from: the Bots root and its ancestors up to / (or `paths.ancestorsTop`), in every spelling. */
 export function inheritedDirs(paths) {
-  return unique((paths.projectsDir ? spellings(paths.projectsDir) : []).flatMap(ancestorDirs));
+  return unique((paths.projectsDir ? spellings(paths.projectsDir) : []).flatMap((dir) => ancestorDirs(dir, paths.ancestorsTop ?? null)));
 }
 
 /**
