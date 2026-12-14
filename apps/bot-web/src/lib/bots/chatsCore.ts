@@ -18,7 +18,7 @@ import { decodeBotState } from "@open-bots/bot-kit/domain";
 import type { CommandResult, EnvironmentId, ModelRef } from "@open-bots/t3-adapter";
 
 import { failedSentence } from "../errorSentence";
-import type { ActionResult } from "./lifecycleCore";
+import { NOT_ON_COMPUTER, STATE_UNREADABLE, type ActionResult } from "./lifecycleCore";
 
 export interface ChatDeps {
   readonly createChat: (input: { readonly environmentId: EnvironmentId; readonly projectId: string; readonly title: string; readonly model: ModelRef; readonly threadId: string }) => Promise<CommandResult<{ readonly threadId: string }>>;
@@ -54,7 +54,7 @@ export function makeChatActions(deps: ChatDeps) {
         state = decodeBotState(read.value);
       } catch {
         // A decode error's own text is a schema path: never shown.
-        return failed("this Bot's saved state on your computer can't be read");
+        return failed(STATE_UNREADABLE);
       }
       const next = edit(state.chatThreadIds as ReadonlyArray<string>);
       if (typeof next === "string") return failed(next);
@@ -71,7 +71,7 @@ export function makeChatActions(deps: ChatDeps) {
   async function createChat(input: { readonly environmentId: EnvironmentId; readonly control: ControlClient; readonly record: BotRecord; readonly title: string; readonly model?: ModelRef }): Promise<ActionResult<{ readonly threadId: string }>> {
     try {
       const { environmentId, control, record } = input;
-      if (!record.project) return failed("This Bot no longer has a project on the server.");
+      if (!record.project) return failed(NOT_ON_COMPUTER);
       if (!record.homeThread) return failed("This Bot has no home chat yet.");
       const model = input.model ?? modelOf(record);
       if (model === null) return failed("This Bot has no model yet: pick one in Edit.");
@@ -84,7 +84,7 @@ export function makeChatActions(deps: ChatDeps) {
       );
       // A Bot without a stored state (older ones) has nowhere to record it, and a phone may not: the
       // chat is still made (its first message says it's the owner's, not a routine's run).
-      if (!recorded.ok && recorded.error !== "missing" && recorded.error !== "computer-only") return failed(`Couldn't start a chat: ${recorded.error}`);
+      if (!recorded.ok && recorded.error !== "missing" && recorded.error !== "computer-only") return failed(recorded.error === STATE_UNREADABLE ? STATE_UNREADABLE : `Couldn't start a chat: ${recorded.error}`);
       const created = await deps.createChat({ environmentId, projectId: record.project.id, title, model, threadId });
       if (!created.ok) {
         if (recorded.ok) await editChatIds(control, record.slug, (ids) => ids.filter((id) => id !== threadId));
