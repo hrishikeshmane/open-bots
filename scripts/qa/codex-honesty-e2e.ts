@@ -87,6 +87,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
 // Set when the run failed because this host's Codex is too old to run codex-bots (oldCodexGap): exit 2.
 let hostGap: string | null = null;
+let providerMessage: string | null = null;
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) failures += 1;
   const text = detail === undefined ? "" : typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail));
@@ -259,6 +260,9 @@ try {
   const codex = providers.find((provider) => provider.instanceId === CODEX_BOTS_INSTANCE_ID);
   info("setup: codex-bots models", codex?.models.map((model) => model.slug));
   info("setup: codex-bots auth", { status: codex?.authStatus, type: codex?.authType, label: codex?.authLabel });
+  info("setup: codex-bots status", { status: codex?.status, installed: codex?.installed, message: codex?.message });
+  // Its probe's refusal is said only here, not in the server log (oldCodexGap).
+  providerMessage = codex?.message ?? null;
   // Real: the smallest tier offered, as codex-bots-real.ts picks it. Stub: the last listed, so
   // the card's switch can't offer it by being next in the list.
   const small = real
@@ -398,7 +402,7 @@ try {
   } catch {
     // already stopped
   }
-  hostGap = failures > 0 ? oldCodexGap(native, scratch) : null;
+  hostGap = failures > 0 ? oldCodexGap(native, scratch, providerMessage) : null;
   await sleep(1000);
   const reaped = reapProcessesUnder(scratch) as Array<number>;
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
