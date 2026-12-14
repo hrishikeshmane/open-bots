@@ -150,6 +150,11 @@ describe("control API", () => {
         const foreign = await request(brokenPort, { headers: { ...auth(), origin: "https://evil.example" } });
         assert.equal(foreign.status, 403);
         assert.equal(foreign.headers["access-control-allow-origin"], undefined);
+        // No Origin at all (the CLI, a no-cors request): the same words, and no CORS header of any kind.
+        const plain = await request(brokenPort, { headers: auth() });
+        assert.equal(plain.status, 500);
+        assert.equal(plain.headers["access-control-allow-origin"], undefined, "the failure answer never opens itself to any origin");
+        assert.equal(plain.json.word, "INTERNAL");
       } finally {
         broken.close();
       }
