@@ -99,9 +99,8 @@ an architecture other than x64 or arm64, or has `OPEN_BOTS_EXECUTOR_COMPAT=0` se
 
 **A message fails with "Your computer's disk is full", or "OpenBots couldn't save this on your computer".**
 The disk that holds OpenBots' state folder (`~/.openbots` unless you set `OPEN_BOTS_HOME`) has no
-room left, so the message was not saved. Free up some space on that disk, then send it again. Words
-that say the data "looks damaged" mean the opposite of a quick fix: don't delete anything in the
-state folder, and read `openbots logs` first.
+room left, so the message was not saved. Free up some space on that disk, then send it again. If
+it says the data looks damaged, don't delete anything in the state folder: read `openbots logs` first.
 
 **Setup says Bots' commands "can't run safely from a folder this deep".**
 Your home folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says by
