@@ -2,15 +2,17 @@
 
 Moving the T3 pin to a newer release.
 
-`npm run t3:bump` (newest nightly) or `npm run t3:bump -- <tag>`: moves the submodule and
+The pin is one of T3's stable tags (`t3-pin.json` `tag`), not a nightly: name a tag to stay on
+stable releases. `npm run t3:bump` (newest nightly) or `npm run t3:bump -- <tag>`: moves the submodule and
 `t3-pin.json` together, pins the release's server archives (below), installs this host's as the dev
 stack's runtime, reinstalls, runs lockstep,
 typecheck, tests, build and `verify:codex-bots-offline`, and lists changed bot-ui copies. Then
 `npm run sync-ui -- update`, re-run `npm run check -- --build --smoke`, run the two Codex e2es it
 prints against a fresh `preview:web` (`scripts/qa/codex-bots-stub-e2e.ts`: the approval gate;
 `scripts/qa/codex-honesty-e2e.ts`: a Codex turn's tokens in the details pane and the model card; both
-on a stub model, private ports), and commit what it prints. Weekly by default; CI runs
-a daily compile canary against T3 main (`.github/workflows/t3-canary.yml`). The bump stages the
+on a stub model, private ports), and commit what it prints. CI's canary
+(`.github/workflows/t3-canary.yml`) runs our typecheck and tests against T3 main daily and this
+bump to the newest nightly tag on Mondays; neither moves the pin. The bump stages the
 `vendor/t3code` gitlink (lockstep and setup read the index) and runs the launcher's suite too
 (`t3Tools.test.mjs`).
 
