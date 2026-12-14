@@ -240,6 +240,26 @@ describe("fallback worker", () => {
     }
   });
 
+  it("closes a switch whose chat can no longer be read, once its give-up time is past", async () => {
+    const { paths, cleanup } = tempState();
+    try {
+      const chats = { t1: failedChat() };
+      const server = fakeServer(chats);
+      const { worker: w, at } = worker(paths, server);
+      await w.tick();
+      delete chats.t1;
+      server.did.length = 0;
+      await w.tick();
+      assert.equal(readFallbackLedger(paths).switches[0].backAt, null, "kept open while it may still come back");
+      at(NOW + PENDING_GIVE_UP_MS + 1);
+      await w.tick();
+      assert.equal(readFallbackLedger(paths).switches[0].backAt, NOW + PENDING_GIVE_UP_MS + 1);
+      assert.deepEqual(server.did, []);
+    } finally {
+      cleanup();
+    }
+  });
+
   it("stops, sending nothing, when its ledger can't be read", async () => {
     const { paths, cleanup } = tempState();
     try {

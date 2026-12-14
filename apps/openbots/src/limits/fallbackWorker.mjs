@@ -212,7 +212,10 @@ export function createFallbackWorker({ paths, connect, log = () => {}, now = Dat
               await lookAtChat(session, helpers, bot, threadId, chat, ready, providers, readFallbackLedger(paths));
             } catch (error) {
               if (error instanceof FallbackLedgerError) throw error;
-              log(`fallback: ${bot.botId} chat ${threadId}: ${error?.message ?? error}`);
+              // A chat that can't be read (deleted, say) never keeps a switch open: past the give-up time it is over.
+              const stale = readFallbackLedger(paths).switches.find((entry) => entry.threadId === threadId && entry.backAt === null && now() - entry.at > PENDING_GIVE_UP_MS);
+              if (stale !== undefined) markFallbackBack(paths, stale.threadId, stale.messageId, { now: now() });
+              else log(`fallback: ${bot.botId} chat ${threadId}: ${error?.message ?? error}`);
             }
           }
         }
