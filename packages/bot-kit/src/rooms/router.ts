@@ -69,7 +69,7 @@ export interface LogDraft {
   readonly causation: { readonly rootId: string; readonly round: number; readonly parentId?: string };
   readonly source?: { readonly threadId: string; readonly runId?: string };
   readonly handoff?: { readonly from: string; readonly to: string; readonly task: string };
-  readonly event?: { readonly code: RoomEventCode; readonly slug?: string };
+  readonly event?: { readonly code: RoomEventCode; readonly slug?: string; readonly dropped?: ReadonlyArray<string> };
 }
 
 export interface RouterStep {
@@ -345,7 +345,11 @@ export function onStop(router: RouterState, ctx: RouterContext): RouterStep {
   const rootId = chain?.rootId ?? router.queue[0]?.id ?? null;
   const log: Array<LogDraft> = [];
   // One line says it all (design review 4): who won't answer, what wasn't sent, how to go on.
-  if (rootId !== null) log.push(event("stopped", stoppedText(ctx, [...(chain?.current ? [chain.current.slug] : []), ...(chain?.pending ?? []).map((turn) => turn.slug)], router.queue.length), { rootId, round: chain?.current?.round ?? 0 }));
+  if (rootId !== null) {
+    const line = event("stopped", stoppedText(ctx, [...(chain?.current ? [chain.current.slug] : []), ...(chain?.pending ?? []).map((turn) => turn.slug)], router.queue.length), { rootId, round: chain?.current?.round ?? 0 });
+    // The messages it dropped, so the feed draws them as not sent (qa-2 c-06).
+    log.push(router.queue.length === 0 ? line : { ...line, event: { ...line.event!, dropped: router.queue.map((queued) => queued.id) } });
+  }
   const current = chain?.current ?? null;
   const stopped = current === null ? null : { ...current, stopped: true };
   return {

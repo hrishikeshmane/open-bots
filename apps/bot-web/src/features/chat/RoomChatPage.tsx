@@ -315,6 +315,8 @@ export function RoomChatPage(props: { readonly slug: string }) {
     [page.lines, pauseLine, queuedIds, pendingOut],
   );
   const sendingIds = useMemo(() => new Set(pendingOut.map((entry) => entry.line.id)), [pendingOut]);
+  // Your messages a Stop dropped before any Bot read them (named on the stop's line).
+  const droppedIds = useMemo(() => new Set(page.lines.flatMap((line) => (line.kind === "event" && line.event?.code === "stopped" ? (line.event.dropped ?? []) : []))), [page.lines]);
   // The DM's rhythm and time captions (bot-kit feed): 20px between blocks, 4px within a run.
   const layout = useMemo(() => roomFeedLayout(shown, Date.now()), [shown]);
   // The feed's rows: the lines that draw something, each with its place in `shown` (the layout's index).
@@ -523,7 +525,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
 
   // One line of the room's feed, in the DM's parts.
   const roomLine = (line: RoomLine, index: number, afterLine = false): ReactNode => {
-    if (line.kind === "owner") return <RoomOwnerMessage line={line} phone={phone} sending={sendingIds.has(line.id)} />;
+    if (line.kind === "owner") return <RoomOwnerMessage line={line} mentions={mentions} notSent={droppedIds.has(line.id) ? { onSendAgain: () => void onSend(line.text) } : null} phone={phone} sending={sendingIds.has(line.id)} />;
     if (line.kind === "reply" && line.author.kind === "bot") {
       const face = authorFace(line.author.slug);
       // The reply without its card blocks (a handoff shows as its own line below).
