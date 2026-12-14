@@ -65,6 +65,17 @@ describe("BotState v1", () => {
     expect(decodeBotState(JSON.parse(JSON.stringify(encodeBotState(state))))).toEqual(state);
   });
 
+  it("keeps the fallback models the owner picked, and never adds the key to a state without them", () => {
+    expect(encodeBotState(decodeBotState(authored))).not.toHaveProperty("fallback");
+    const fallback = { kind: "list", models: [{ instanceId: "codex-bots", model: "gpt-5.5", options: [{ id: "reasoningEffort", value: "medium" }] }, { instanceId: "claude-bots", model: "claude-opus-5-5" }] };
+    const picked = decodeBotState({ ...authored, fallback });
+    expect(encodeBotState(picked).fallback).toEqual(fallback);
+    expect(() => decodeBotState({ ...authored, fallback: { kind: "list", models: [] } })).toThrow();
+    expect(() => decodeBotState({ ...authored, fallback: { kind: "list", models: [fallback.models[1], fallback.models[1]] } })).toThrow();
+    expect(() => decodeBotState({ ...authored, fallback: { kind: "automatic" } })).toThrow();
+    expect(() => decodeBotState({ ...authored, fallback: { kind: "list", models: Array.from({ length: 6 }, (_, index) => ({ instanceId: "claude-bots", model: `m${index}` })) } })).toThrow();
+  });
+
   it("keeps known destinations as hashes, and never adds the key to a state without them", () => {
     // An older launcher refuses unknown keys: a state without the field must encode without it.
     expect(encodeBotState(decodeBotState(authored))).not.toHaveProperty("knownDestinations");

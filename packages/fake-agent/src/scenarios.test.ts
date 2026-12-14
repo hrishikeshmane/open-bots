@@ -35,11 +35,12 @@ describe("parseScenario", () => {
     expect(parseScenario("/slow")).toEqual({ kind: "slow", text: "" });
     expect(parseScenario("/fail now")).toEqual({ kind: "fail", cause: "plain" });
     expect(parseScenario("/fail")).toEqual({ kind: "fail", cause: "plain" });
-    expect(["auth", "MODEL", "usage please", "network"].map((cause) => parseScenario(`/fail ${cause}`))).toEqual([
+    expect(["auth", "MODEL", "usage please", "network", "overloaded"].map((cause) => parseScenario(`/fail ${cause}`))).toEqual([
       { kind: "fail", cause: "auth" },
       { kind: "fail", cause: "model" },
       { kind: "fail", cause: "usage" },
       { kind: "fail", cause: "network" },
+      { kind: "fail", cause: "overloaded" },
     ]);
   });
 

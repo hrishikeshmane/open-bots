@@ -11,6 +11,7 @@ let script = null;
 let personaRefresh = null;
 let clock = null;
 let catchUp = null;
+let fallback = null;
 
 /** bot-kit/limits. */
 export function loadLimitsKit() {
@@ -40,4 +41,10 @@ export function loadClockKit() {
 export function loadCatchUpKit() {
   catchUp ??= importKit("bot-kit/routines/catchUp");
   return catchUp;
+}
+
+/** bot-kit/fallback `planFallback`, `shouldGoBack`, `signInKeyOf`…: the fallback switch (fallbackWorker.mjs). */
+export function loadFallbackKit() {
+  fallback ??= importKit("bot-kit/fallback");
+  return fallback;
 }
