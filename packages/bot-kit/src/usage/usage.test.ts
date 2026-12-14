@@ -269,6 +269,8 @@ describe("per-Bot usage (F3): real counts, estimated plan share", () => {
     expect(needsFullRecord({ ...thread, runs: [...thread.runs.slice(0, 1), message("h1", "2026-10-12T09:00:00.000Z")] }, week)).toBe(true);
     // …and one older than the week asks for nothing.
     expect(needsFullRecord({ ...thread, runs: [...thread.runs.slice(0, 1), message("h0", "2026-10-01T09:00:00.000Z")] }, week)).toBe(false);
+    // …nor does one of the week that never ran (cancelled before it started): it has no tokens to read.
+    expect(needsFullRecord({ ...thread, runs: [...thread.runs.slice(0, 1), { ...message("h2", "2026-10-12T09:00:00.000Z"), status: "cancelled" }] }, week)).toBe(false);
   });
 
   it("says when the count and the tokens are lower bounds", () => {
