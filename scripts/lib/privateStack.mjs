@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { readHostEnv } from "../../apps/openbots/src/serviceEnv.mjs";
 // @ts-ignore: plain JS launcher modules
@@ -61,4 +62,33 @@ export function seedSandboxTools(scratch, env = process.env, options = {}) {
     fs.chmodSync(file, fs.statSync(file).mode | 0o200);
   }
   return source;
+}
+
+/** The stand-in `claude` hostFreeEnv puts on the launcher's PATH: it says a version and runs nothing. */
+export const STAND_IN_CLAUDE = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi\necho "stand-in claude: no model here" >&2\nexit 1\n';
+
+/**
+ * The environment for a private launcher that sees none of this host's own CLIs, settings or home,
+ * so a run is the same on a developer's computer (Claude Code and Codex installed, signed in) and
+ * on a CI runner (neither): a throwaway HOME (`<scratch>-home`), a PATH of node and the system
+ * folders, the caller's download cache (the pinned server and glibc), and no Claude Code settings.
+ * `claude: true` adds a stand-in `claude` (STAND_IN_CLAUDE, in `<scratch>-bin`) to that PATH: the
+ * launcher then finds Claude Code installed, as on a computer that has it, without running it.
+ * Returns `{ env, home, bin }`; the caller removes `home` and `bin` with its scratch.
+ */
+export function hostFreeEnv(scratch, base = process.env, { claude = false } = {}) {
+  const home = `${scratch}-home`;
+  const bin = `${scratch}-bin`;
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(bin, { recursive: true, mode: 0o700 });
+  if (claude) fs.writeFileSync(path.join(bin, "claude"), STAND_IN_CLAUDE, { mode: 0o755 });
+  const env = {};
+  for (const [name, value] of Object.entries(base)) if (!/^(CLAUDE|ANTHROPIC|AWS|CODEX)_/.test(name) && !["CODEX_HOME", "CLAUDE_CONFIG_DIR"].includes(name)) env[name] = value;
+  Object.assign(env, {
+    HOME: home,
+    PATH: [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter),
+    OPEN_BOTS_CACHE_DIR: base.OPEN_BOTS_CACHE_DIR ?? cacheDir(base),
+    OPEN_BOTS_CLAUDE_SETTINGS: path.join(home, "no-claude-settings.json"),
+  });
+  return { env, home, bin };
 }
