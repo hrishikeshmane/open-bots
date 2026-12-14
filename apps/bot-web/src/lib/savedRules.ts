@@ -9,13 +9,13 @@
  * every Bot's, for Settings → Rules, both read again whenever this tab changes or uses a rule
  * (`notifyRulesChanged`). Nothing works without a paired launcher, and nothing is offered then.
  */
+import type { SharedClaim } from "@open-bots/bot-kit/chat";
 import type { BotRulesView, CardCloser, ControlClient, RuleOffer, RuleUse } from "@open-bots/bot-kit/control";
 import { isLevelRuleId } from "@open-bots/bot-kit/permissions";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "~/connection/control";
-import type { SharedClaim } from "~/features/chat/approvalClaims";
 
 /** The only instance whose cards rules answer in this step (the launcher's RULES_INSTANCE_ID). */
 export const RULES_INSTANCE_ID = "claude-bots";

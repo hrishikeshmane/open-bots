@@ -210,7 +210,8 @@ try {
   await openPicker(desk);
   const focused = (await desk.evaluate(`document.activeElement?.closest('[data-testid=model-picker]') !== null && document.activeElement?.tagName === 'INPUT'`)) as boolean;
   check("the picker opens from the Model pill with the search focused", focused);
-  check("no Fallback row until the switch exists", !((await desk.evaluate(`!!${q("[data-testid=bot-fallback]")}`)) as boolean));
+  // The Fallback row (docs/design/fallback.md): there, reading None until the owner picks one (fallback-e2e drives it).
+  check("the Fallback row reads None until a fallback is picked", ((await desk.evaluate(`${q("[data-testid=works-with-fallback] [data-testid=bot-fallback]")}?.textContent?.trim() ?? null`)) as string | null) === "None");
   const groups = (await desk.evaluate(`[...document.querySelectorAll('[data-testid=model-picker-group]')].map((el) => el.textContent)`)) as Array<string>;
   check("both providers are listed, each with its state", groups.length >= 2 && groups.some((text) => text.includes("Second fake")), groups);
   check("the current row names the Bot's model", ((await desk.evaluate(`${q("[data-testid=model-picker-current]")}?.textContent ?? ''`)) as string).includes("model"));

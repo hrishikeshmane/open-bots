@@ -41,6 +41,7 @@ fails again once that entry no longer matches anything, so the list only shrinks
 | Web and phone share only packages; the phone never imports bot-ui | `apps/bot-web/src`, `apps/bot-mobile/src` | bot-ui is DOM components |
 | A feature never imports `app/router` | `apps/bot-web/src/features` | the router imports every `register.ts`: a cycle |
 | `lib/` and `connection/` never import a feature | `apps/bot-web/src` | they sit under the features |
+| No runtime import cycle (type-only and dynamic `import()` left out) | `apps/*`, `packages/*`, tests excluded | a cycle works only until one side reads the other while the modules load; break one with a leaf file both import |
 
 ## Where a new feature's parts go
 
@@ -50,7 +51,7 @@ fails again once that entry no longer matches anything, so the list only shrinks
   `packages/t3-adapter` ([t3-adapter.md](t3-adapter.md)).
 - **Something the browser cannot do** (files outside a project, the Bot folders, services): a
   launcher route in `apps/openbots/src/control/<area>.mjs`, its route line in `control/server.mjs`,
-  and a client method in bot-kit `control` that decodes the answer
+  and a client method in bot-kit `control/<area>.ts` that decodes the answer
   ([control-api.md](control-api.md)).
   Its handlers go in `control/<area>Api.mjs`: an `<area>Routes(deps)` that `control/server.mjs`
   spreads into its table where the area's routes sit; its scope goes in `control/scopes.mjs`.
@@ -66,22 +67,21 @@ Measured on `main` 748919ed (2026-12-13) with an import graph of `apps/`, `packa
 `scripts/` (2,074 files). Cost: S under a day, M one to three days, L more. Risk is what can break
 while doing it.
 
-1. **Control API answers are cast, not decoded.** bot-kit `control/index.ts` `call<A>()` returns
-   `response.json() as A`; 88 of its routes use it with a concrete type and no check (the rest go
-   through a `normalize*`). A launcher one version off (the phone, a second computer) hands the UI
-   a shape it does not expect, and the failure shows up far from the cause. Cost L (route by
-   route, mechanical); risk low per route.
-2. **`control/index.ts` does three jobs in 2,036 lines**: every route's types, their normalizers,
-   and the client. It is also where every unit adding a route collides. Split by area
-   (`control/<area>.ts` each with its types, normalizer and client methods, `index.ts` re-exporting)
-   after this wave. Cost M; risk low (types and moves only).
-3. **Import cycles.** Runtime cycles (type-only imports excluded): the launcher's
-   `bots.mjs` → `botFolderSettings.mjs` → `roomSeats.mjs` → `bots.mjs`; bot-web's
-   `connection/client.ts` → `control.ts` → `hooks.ts` → `client.ts`; connectors'
-   `ConnectAppsPage.tsx` ↔ `AppDetail.tsx`; and five bot-kit areas whose `index.ts` both defines
-   things and re-exports a file that imports back from it (`search`, `files`, `readiness`,
-   `connectors`, `usage`). Each works today only because nothing reads the other side at load
-   time. Cost S each; risk low.
+1. **Control API answers were cast, not decoded: fixed.** bot-kit `control/transport.ts` `call()`
+   answers `unknown`; every route decodes its answer (`decoded` with the guards in
+   `control/decode.ts`, or a `normalize*` through `mapped`), and a wrong shape is the plain 502
+   refusal at the boundary ([control-api.md](control-api.md)). New routes follow the same pattern.
+2. **`control/index.ts` did three jobs in 2,036 lines: split.** Each route area is one file under
+   `packages/bot-kit/src/control/` with its types, normalizers and calls (`healthCalls`,
+   `connectorsCalls`, …, each taking the one `Transport` from `transport.ts`); `index.ts` only
+   re-exports the same names as before and composes `makeControlClient` from the areas. A new
+   route goes in its area's file.
+3. **Import cycles: fixed.** The seven runtime cycles (the launcher's `bots.mjs` → `botFolderSettings.mjs`
+   → `roomSeats.mjs` → `bots.mjs`, connectors' `ConnectAppsPage.tsx` ↔ `AppDetail.tsx`, and five
+   bot-kit areas whose `index.ts` re-exported a file that imported back from it) are each broken
+   by a leaf file (`control/botTempDirs.mjs`, `RemoveAppDialog.tsx`, bot-kit `files/outLinks.ts`,
+   `readiness/safetyChecks.ts`, `search/fuzzy.ts`, `usage/tokens.ts`, `connectors/attention.ts`),
+   and `check-layers.mjs` now fails on any new one (`scripts/lib/importCycles.mjs`).
 4. **Files over 600 lines doing several jobs**: 64 outside tests and QA scripts. The ones that
    matter most: bot-kit `chat/feed.ts` (2,708), the launcher's `bin/openbots.mjs` (1,993: every
    command's parsing and output), `control/botsSettings.mjs` (1,785), `control/server.mjs` (1,607:
@@ -96,11 +96,19 @@ while doing it.
 6. **`t3-adapter/src/voice.ts` mixes the pure voice controller with the server's speech client**
    (`makeVoice`), and bot-ui imports it for the first. Split the client into `voiceClient.ts`.
    Cost S; risk low.
-7. **Slow and load-sensitive tests.** bot-kit `feed.incremental.test.ts` takes 20 s (a property
-   test); bot-web `wordFade.render.test.tsx` 15 s; `OpenBotStarter.render.test.tsx` times out at
-   its 5 s limit on a loaded machine (3 of its tests, run alone at load 32). Cost S; risk none.
+7. **Slow and load-sensitive tests** (fixed). bot-web `wordFade`, `OpenBotStarter` and
+   `SetupScreen` render tests imported their component cold inside each test after
+   `vi.resetModules()`, so the first test spent its time limit loading the graph on a busy machine
+   and a timed-out test's late mount broke the next ones. They now load it with the file; a test
+   that needs a fresh page still re-imports (evaluation only), a switch is read through a mock
+   getter, and polls and waits run on fake timers. bot-kit `feed.incremental.test.ts` (20 s) runs
+   eight of its 60 generated chats; `OPEN_BOTS_FEED_SEEDS=all` runs every one. A render test
+   imports what it renders at the top of the file and mounts into its own element.
 8. **Dead code.** Code nothing reaches: four files and about fifty exported names that nothing
    in the repo mentions. Removing it is mechanical: delete, then typecheck and the tests.
+
+Since then: the two known breaks are gone (`shortHostLabel` moved to bot-web `lib/hostLabel.ts`, the
+`SharedClaim` type to bot-kit `chat/approvals.ts`), so `KNOWN_BREAKS` is empty.
 
 Fixed with this guide: the layer rules above are enforced; `npm run check` now runs every
 `scripts/test/*.test.mjs` (one sat outside the old hand-kept list) and the desktop app's own

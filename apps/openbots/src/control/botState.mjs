@@ -102,6 +102,7 @@ const TOP_LEVEL_KEYS = [
   "offers",
   "voice",
   "templateUpdate",
+  "fallback",
   "createdAt",
   "updatedAt",
 ];
@@ -301,6 +302,15 @@ const grant = (value, where) => {
   )(value, where);
 };
 
+/** One fallback model (bot-kit domain BotFallbackModel): an instance, a model, up to 8 effort options. */
+const fallbackModel = struct(
+  {
+    instanceId: string(128, { line: true }),
+    model: string(200, { line: true }),
+    options: array(8, struct({ id: string(64, { line: true }), value: (value, where) => (typeof value === "boolean" ? undefined : string(64, { line: true })(value, where)) }, { strict: true })),
+  },
+  { optional: ["options"], strict: true },
+);
 const offerMark = struct(
   {
     offer: (value, where) => {
@@ -365,10 +375,16 @@ const FIELDS = {
   /** The Bot's reading voice for Read aloud (bot-kit voice/voices.ts): a device voice's name and language. */
   voice: struct({ name: string(200, { line: true }), lang: string(35, { line: true }) }, { strict: true }),
   templateUpdate,
+  /** The fallback models the owner picked, in order (docs/design/fallback.md): 1 to 5, distinct. Absent: none. */
+  fallback: (value, where) => {
+    struct({ kind: oneOf(["list"]), models: array(5, fallbackModel) }, { strict: true })(value, where);
+    if (value.models.length === 0) fail(`${where}.models`, "must name at least one model");
+    if (new Set(value.models.map((entry) => `${entry.instanceId} ${entry.model}`)).size !== value.models.length) fail(`${where}.models`, "must not repeat a model");
+  },
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 };
-const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun", "computer", "offers", "voice", "templateUpdate"];
+const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun", "computer", "offers", "voice", "templateUpdate", "fallback"];
 
 /**
  * Returns `value` unchanged when it has BotState's shape; otherwise throws GuardError(400,
@@ -395,6 +411,12 @@ export function validateBotState(value, { write } = {}) {
       `providerInstanceId: Bots run only on "${BOTS_INSTANCE_ID}" or "${CODEX_BOTS_INSTANCE_ID}"${write.dev === true ? ` (or "${FAKE_INSTANCE_ID}" on a dev launcher)` : ""}, not "${provider}"`,
       PROVIDER_NOT_ALLOWED,
     );
+  }
+  // A fallback model runs a Bot as much as its own model does: the same instances only.
+  for (const [index, entry] of (value.fallback?.models ?? []).entries()) {
+    if (write !== undefined && !providerAllowed(entry.instanceId, write.dev)) {
+      throw new GuardError(409, `fallback.models[${index}].instanceId: a fallback runs only on the Bots' own providers, not "${entry.instanceId}"`, PROVIDER_NOT_ALLOWED);
+    }
   }
   return value;
 }

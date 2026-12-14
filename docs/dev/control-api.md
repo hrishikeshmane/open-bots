@@ -6,6 +6,15 @@ The `openbots` supervisor serves a tiny HTTP API on **127.0.0.1:4779** (`--contr
 `OPEN_BOTS_CONTROL_PORT`) for writes bot-web cannot do through T3 because they live outside
 project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot-kit/control`.
 
+The client decodes every answer before a caller sees it: `transport.call` answers `unknown`, and
+each route hands it to `decoded(pending, decode)` with a guard from `control/decode.ts` next to its
+area's types (`shape<T>()` takes a guard for every field of `T`, so the compiler names one a decoder
+forgets), or to `mapped` with a `normalize*` that fills defaults (bots provider, channels, rooms,
+Codex, health). An answer of the wrong shape, or a body that is not JSON, is
+`{ ok: false, status: 502, error: "Couldn't read what your computer sent." }`. A new route gets its
+decoder and a test in its area's `*.test.ts` (`decode.fixtures.ts`: a good answer, then a missing
+field and a wrong type, each the 502).
+
 ### Auth
 
 `Authorization: Bearer <token>` on every request (bar CORS preflights, the challenge,
