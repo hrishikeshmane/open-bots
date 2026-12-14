@@ -279,8 +279,9 @@ a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Acti
 on a private stack with the fake agent (no browser, no build): one chat per `/fail usage|network|auth|overloaded|model`
 and a plain `/fail`. For each it prints what T3 records for the failed run (status, item kinds, the error's class, code,
 message and reset time) and checks the fallback design's decision on it (bot-kit chat `fallbackCause`, fallback
-`turnDidWork` and `shouldFallBack`; docs/design/fallback.md): the plain failure, which names nothing, never switches.
-Nothing switches. About 1 min.
+`turnDidWork`, `shouldFallBack` and the whole `planFallback` with a picked fallback; docs/design/fallback.md): the plain
+failure, which names nothing, never switches. Two more chats fail with a named cause after text and after a command:
+the plan says `did-work`, so no tool call is ever replayed. Nothing switches. About 1 min.
 
 ## The model picker
 

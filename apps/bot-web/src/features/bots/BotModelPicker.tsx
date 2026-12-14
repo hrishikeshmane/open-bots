@@ -52,7 +52,8 @@ export interface BotModelPickerProps {
   readonly className?: string;
 }
 
-const AUTOMATIC: BotFallback = { kind: "automatic" };
+/** Nothing stores a fallback yet, so every Bot reads None (off). */
+const NO_FALLBACK: BotFallback = { kind: "none" };
 
 const PILL =
   "inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-pill px-3 text-[13px] text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64 max-md:h-11";
@@ -76,8 +77,8 @@ export function BotModelPicker(props: BotModelPickerProps) {
   if (props.role === "fallback") {
     return (
       <span className={cn("inline-flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground", props.className)} data-testid="bot-fallback">
-        {/* Every Bot falls back automatically once the switch exists; nothing stores a choice yet. */}
-        <span className="truncate">{fallbackLabel(AUTOMATIC, (ref) => ref.model)}</span>
+        {/* A fallback is off until the owner picks one; nothing stores a choice yet. */}
+        <span className="truncate">{fallbackLabel(NO_FALLBACK, (ref) => ref.model)}</span>
         <span className="shrink-0 rounded-full bg-pill px-2 py-0.5 text-xs text-faint" title="The fallback model is designed but doesn't switch yet.">
           Not active yet
         </span>

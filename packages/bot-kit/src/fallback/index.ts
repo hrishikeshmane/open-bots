@@ -1,32 +1,39 @@
 /**
  * @open-bots/bot-kit/fallback: a Bot's fallback models (docs/design/fallback.md). When a turn fails
- * on a usage limit, a sign-out or a provider failure before it did anything, another model answers.
+ * for a named cause (a usage or rate limit, a sign-out, an overload, the network) before it did
+ * anything, the next model the owner picked answers that one message, and the chat says so.
  *
- *   shape       BotFallback (Automatic / None / an ordered list of up to five) and a chat's
- *               override (ChatFallback: "Same as the Bot" or its own), lenient decode, encode
- *   label       the settings rows' value ("Automatic", "Claude Haiku 5.5, then 2 more")
+ *   shape       BotFallback (None, the default, or an ordered list of up to five the owner picked)
+ *               and a chat's override (ChatFallback: "Same as the Bot" or its own), lenient decode, encode
+ *   label       the settings rows' value ("None", "Claude Haiku 5.5, then 2 more")
  *   decision    shouldFallBack: a named cause (bot-kit chat `fallbackCause`) and whether the
  *               turn did anything (turnDidWork) -> switch or not, and why
- *   candidates  fallbackCandidates: which models to try, in order, never the same sign-in after a
- *               usage limit or a sign-out, never a model that failed in the last ten minutes
- *   back        shouldGoBack: when the chat returns to its own model
- *   notice      fallbackNotice: the one chat line when it switches, and the one when it is back
+ *   candidates  fallbackCandidates: which picked models to try, in order, never one not signed in,
+ *               never the same sign-in after a usage limit or a sign-out, never one that failed lately
+ *   plan        planFallback: one failed run -> switch to which model, or why not (one hop per
+ *               message, a cap per chat per hour, never twice for one message)
+ *   back        shouldGoBack: whether the next message goes to the Bot's own model again
+ *   notice      fallbackNotice: the one chat line where it switched
  *
- * Pure, with type-only imports, so the launcher can load it under Node's type stripping (kit.mjs),
- * like bot-kit/limits.
+ * Pure. Its one value import (chat/providerErrors.ts) imports nothing, so the launcher can load it
+ * under Node's type stripping (kit.mjs), like bot-kit/limits.
  */
 import type { ModelOptionView, ModelRef } from "@open-bots/t3-adapter/types";
 
-import type { FallbackCause } from "../chat/providerErrors.ts";
+import { fallbackCause, type FallbackCause, type ProviderFailure } from "../chat/providerErrors.ts";
 
 /** The longest fallback list a Bot or chat keeps. */
 export const MAX_FALLBACK_MODELS = 5;
 /** A model that failed is skipped for this long. */
 export const FAILED_SKIP_MS = 10 * 60_000;
-/** At most this many switches for one failed message: each failed attempt waits out the provider's own retries. */
-export const MAX_FALLBACK_HOPS = 2;
-/** A usage limit that gave no reset time is tried again after this long. */
-export const USAGE_PROBE_MS = 60 * 60_000;
+/** At most this many switches for one message: one. The retry itself never switches again. */
+export const MAX_FALLBACK_HOPS = 1;
+/** At most this many switches in one chat within SWITCH_WINDOW_MS. */
+export const MAX_SWITCHES_PER_HOUR = 3;
+/** The window MAX_SWITCHES_PER_HOUR counts in. */
+export const SWITCH_WINDOW_MS = 60 * 60_000;
+/** The id prefix of a fallback's retry of a failed message: `fallback:<failed message id>`. */
+export const FALLBACK_RETRY_PREFIX = "fallback:";
 
 const MAX_INSTANCE_ID = 128;
 const MAX_MODEL = 200;
@@ -34,24 +41,23 @@ const MAX_OPTIONS = 16;
 
 // ---------------------------------------------------------------- shape
 
-/** A Bot's fallback. Automatic (not set): the other ready providers' default models. None: never switch. */
-export type BotFallback =
-  | { readonly kind: "automatic" }
-  | { readonly kind: "none" }
-  | { readonly kind: "list"; readonly models: ReadonlyArray<ModelRef> };
+/**
+ * A Bot's fallback. None (the default: nothing set): never switch. A list: the models the owner
+ * picked, in order. There is no automatic choice: a fallback never answers on a model the owner
+ * did not pick.
+ */
+export type BotFallback = { readonly kind: "none" } | { readonly kind: "list"; readonly models: ReadonlyArray<ModelRef> };
 
 /** A chat's fallback: the Bot's ("Same as {Bot}"), or its own. */
 export type ChatFallback = { readonly kind: "same-as-bot" } | BotFallback;
 
-/** A Bot's fallback as BotState stores it: absent is Automatic, so Automatic is never written. */
-export type StoredBotFallback = Exclude<BotFallback, { readonly kind: "automatic" }>;
+/** A Bot's fallback as BotState stores it: absent is None, so None is never written. */
+export type StoredBotFallback = Extract<BotFallback, { readonly kind: "list" }>;
 /** A chat's override as BotState `chatFallbacks` stores it: absent is "Same as the Bot". */
 export type StoredChatFallback = BotFallback;
 
-const AUTOMATIC: BotFallback = { kind: "automatic" };
 const NONE: BotFallback = { kind: "none" };
 const SAME_AS_BOT: ChatFallback = { kind: "same-as-bot" };
-
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max;
 
@@ -87,8 +93,8 @@ function cleanList(models: ReadonlyArray<ModelRef>, primary: ModelRef | null): R
 /** The Bot-level kinds from JSON, or null when it reads as none of them. */
 function decodeOwn(raw: unknown, primary: ModelRef | null): BotFallback | null {
   if (!isRecord(raw)) return null;
-  if (raw.kind === "automatic") return AUTOMATIC;
-  if (raw.kind === "none") return NONE;
+  // "automatic" was a design draft's kind, never stored: it reads as None (never a model nobody picked).
+  if (raw.kind === "none" || raw.kind === "automatic") return NONE;
   if (raw.kind !== "list" || !Array.isArray(raw.models)) return null;
   const models = cleanList(
     raw.models.map(decodeModelRef).filter((model) => model !== null),
@@ -98,20 +104,19 @@ function decodeOwn(raw: unknown, primary: ModelRef | null): BotFallback | null {
 }
 
 /**
- * A Bot's fallback from its stored value. Lenient: absent or anything that doesn't read is
- * Automatic, a list keeps its good entries (distinct, at most five, never `primary`) and is
- * Automatic when none are left.
+ * A Bot's fallback from its stored value. Lenient: absent or anything that doesn't read is None
+ * (off), a list keeps its good entries (distinct, at most five, never `primary`) and is None when
+ * none are left.
  */
 export function decodeBotFallback(raw: unknown, primary: ModelRef | null = null): BotFallback {
-  return decodeOwn(raw, primary) ?? AUTOMATIC;
+  return decodeOwn(raw, primary) ?? NONE;
 }
 
-/** What BotState stores for `fallback`: undefined for Automatic (leave the field out). An emptied list is None. */
+/** What BotState stores for `fallback`: undefined for None (leave the field out), and for an emptied list. */
 export function encodeBotFallback(fallback: BotFallback, primary: ModelRef | null = null): StoredBotFallback | undefined {
-  if (fallback.kind === "automatic") return undefined;
-  if (fallback.kind === "none") return { kind: "none" };
+  if (fallback.kind === "none") return undefined;
   const models = cleanList(fallback.models, primary);
-  return models.length > 0 ? { kind: "list", models: models.map(plainModel) } : { kind: "none" };
+  return models.length > 0 ? { kind: "list", models: models.map(plainModel) } : undefined;
 }
 
 /** A chat's override from BotState `chatFallbacks[threadId]`. Lenient: absent or unreadable follows the Bot. */
@@ -123,8 +128,7 @@ export function decodeChatFallback(raw: unknown, primary: ModelRef | null = null
 /** What BotState stores for a chat: undefined for "Same as the Bot" (remove the key). */
 export function encodeChatFallback(fallback: ChatFallback, primary: ModelRef | null = null): StoredChatFallback | undefined {
   if (fallback.kind === "same-as-bot") return undefined;
-  if (fallback.kind === "automatic") return { kind: "automatic" };
-  return encodeBotFallback(fallback, primary);
+  return encodeBotFallback(fallback, primary) ?? NONE;
 }
 
 /** The fallback a chat uses: its own, else its Bot's. */
@@ -140,7 +144,7 @@ const plainModel = (model: ModelRef): ModelRef =>
 // ---------------------------------------------------------------- label
 
 /**
- * A settings row's value: "Automatic", "None", "Same as Scout", "Claude Haiku 5.5",
+ * A settings row's value: "None", "Same as Scout", "Claude Haiku 5.5",
  * "Claude Haiku 5.5, then GPT-5.5", "Claude Haiku 5.5, then 2 more". `nameOf` names a model as
  * the picker does.
  */
@@ -148,8 +152,6 @@ export function fallbackLabel(fallback: ChatFallback, nameOf: (model: ModelRef) 
   switch (fallback.kind) {
     case "same-as-bot":
       return botName ? `Same as ${botName}` : "Same as the Bot";
-    case "automatic":
-      return "Automatic";
     case "none":
       return "None";
     case "list": {
@@ -251,11 +253,10 @@ export interface FailedModel {
  * model that just failed; `primaryInstance` names its driver and sign-in when it is not in
  * `ready` (a signed-out instance is not ready).
  *
- *   list       its models in order
- *   automatic  each other ready instance's default model, another driver first
- *   never      an instance not ready, a model it no longer lists, the failed model, one that
- *              failed in the last FAILED_SKIP_MS, and after a usage limit or a sign-out anything
- *              on the same sign-in (same instance, or same `signInKey`)
+ *   list       its models in the owner's order; None tries nothing
+ *   never      an instance not ready (signed out, off, spent), a model it no longer lists, the
+ *              failed model, one that failed in the last FAILED_SKIP_MS, and after a usage limit
+ *              or a sign-out anything on the same sign-in (same instance, or same `signInKey`)
  */
 export function fallbackCandidates(input: {
   readonly fallback: BotFallback;
@@ -267,7 +268,7 @@ export function fallbackCandidates(input: {
   readonly now: number;
 }): ReadonlyArray<ModelRef> {
   const { fallback, primary, reason, ready, now } = input;
-  if (fallback.kind === "none") return [];
+  if (fallback.kind !== "list") return [];
   const own = input.primaryInstance ?? ready.find((instance) => instance.instanceId === primary.instanceId) ?? null;
   const sameSignIn = (instance: ReadyInstance) => instance.instanceId === primary.instanceId || (own !== null && instance.signInKey === own.signInKey);
   const failedLately = (model: ModelRef) => (input.failedAt ?? []).some((failed) => sameModel(failed, model) && now - failed.at < FAILED_SKIP_MS);
@@ -278,18 +279,105 @@ export function fallbackCandidates(input: {
     if (sameModel(model, primary) || failedLately(model)) return false;
     return reason === "provider-down" || !sameSignIn(instance);
   };
-  let models: ReadonlyArray<ModelRef>;
-  if (fallback.kind === "list") {
-    models = fallback.models;
-  } else {
-    const others = ready.filter((instance) => instance.instanceId !== primary.instanceId);
-    const ordered = own === null ? others : [...others.filter((instance) => instance.driver !== own.driver), ...others.filter((instance) => instance.driver === own.driver)];
-    models = ordered.flatMap((instance) => {
-      const slug = (instance.models.find((entry) => entry.isDefault === true) ?? instance.models[0])?.slug;
-      return slug === undefined ? [] : [{ instanceId: instance.instanceId, model: slug }];
-    });
-  }
-  return cleanList(models.filter(usable), null);
+  return cleanList(fallback.models.filter(usable), null);
+}
+
+// ---------------------------------------------------------------- plan
+
+/** The retry's message id for a failed message: fixed, so a second look (a restart) sends nothing new. */
+export const fallbackRetryId = (messageId: string): string => `${FALLBACK_RETRY_PREFIX}${messageId}`;
+/** Whether a message is a fallback's retry (so its own failure never switches again: one hop per message). */
+export const isFallbackRetry = (messageId: string | null | undefined): boolean => typeof messageId === "string" && messageId.startsWith(FALLBACK_RETRY_PREFIX);
+
+/** A switch the launcher made, as its ledger keeps it (the fields the plan reads). */
+export interface FallbackSwitchRecord {
+  readonly threadId: string;
+  /** The failed message's id (never the retry's). */
+  readonly messageId: string;
+  readonly at: number;
+}
+
+/** Why a failed run does not switch. */
+export type FallbackStay =
+  | "not-failed" // it did not fail (it answered, or still works)
+  | "stopped" // a Stop, an interrupt, a cancel
+  | "is-retry" // it was the fallback's own retry: one hop per message
+  | "off" // the chat's fallback is None
+  | "unnamed" // fallbackCause named nothing (an unnamed or deterministic failure, a refused model)
+  | "did-work" // it did something before it failed (a tool, text): repeating it could repeat that
+  | "already-switched" // this message switched once already (the ledger says so)
+  | "cap" // this chat switched MAX_SWITCHES_PER_HOUR times in the last hour
+  | "no-candidate"; // no picked model is signed in and usable
+
+export type FallbackPlan =
+  | {
+      readonly switch: true;
+      readonly to: ModelRef;
+      readonly reason: FallbackReason;
+      readonly cause: FallbackCause;
+      /** The usage limit's reset (epoch ms) when the error carried one. */
+      readonly until: number | null;
+      /** The id to send the failed message again with (`fallbackRetryId`). */
+      readonly retryMessageId: string;
+    }
+  | { readonly switch: false; readonly why: FallbackStay };
+
+/** A run's statuses that mean someone stopped it. */
+const STOPPED = new Set(["interrupted", "cancelled"]);
+
+/**
+ * What to do about one finished run of a chat. Switches only when every rule holds, in this order:
+ * the run failed (not stopped); it was not itself a fallback's retry; the chat has a fallback; the
+ * failure has a named cause; the run did nothing; this message never switched; the chat is under
+ * its hourly cap; a picked model is signed in and usable (`fallbackCandidates`). Pure.
+ */
+export function planFallback(input: {
+  readonly threadId: string;
+  /** The run's user message id. */
+  readonly messageId: string;
+  /** The run's status (the adapter's ChatRun `status`). */
+  readonly runStatus: string;
+  /** The run's error item as a failure, or null when it has none. */
+  readonly failure: ProviderFailure | null;
+  /** The error's reset time (epoch ms), or null. */
+  readonly resetAt?: number | null;
+  /** The run's items (to tell whether it did anything). */
+  readonly items: ReadonlyArray<{ readonly kind: string; readonly text?: string | null; readonly attachments?: ReadonlyArray<unknown> }>;
+  /** The chat's effective fallback (`effectiveFallback`). */
+  readonly fallback: BotFallback;
+  /** The model the run failed on. */
+  readonly primary: ModelRef;
+  readonly primaryInstance?: { readonly driver: string; readonly signInKey: string } | null;
+  readonly ready: ReadonlyArray<ReadyInstance>;
+  /** Every switch the ledger keeps (any chat; the plan filters). */
+  readonly switches: ReadonlyArray<FallbackSwitchRecord>;
+  readonly failedAt?: ReadonlyArray<FailedModel>;
+  readonly now: number;
+}): FallbackPlan {
+  const stay = (why: FallbackStay): FallbackPlan => ({ switch: false, why });
+  if (STOPPED.has(input.runStatus)) return stay("stopped");
+  if (input.runStatus !== "failed") return stay("not-failed");
+  if (isFallbackRetry(input.messageId)) return stay("is-retry");
+  if (input.fallback.kind !== "list") return stay("off");
+  const cause = input.failure === null ? null : fallbackCause(input.failure);
+  const decision = shouldFallBack({ cause, didWork: turnDidWork(input.items), cancelled: false });
+  if (cause === null) return stay("unnamed");
+  if (!decision.switch || decision.reason === null) return stay("did-work");
+  if (input.switches.some((entry) => entry.threadId === input.threadId && entry.messageId === input.messageId)) return stay("already-switched");
+  const lately = input.switches.filter((entry) => entry.threadId === input.threadId && input.now - entry.at < SWITCH_WINDOW_MS && entry.at <= input.now);
+  if (lately.length >= MAX_SWITCHES_PER_HOUR) return stay("cap");
+  const [to] = fallbackCandidates({
+    fallback: input.fallback,
+    primary: input.primary,
+    reason: decision.reason,
+    ready: input.ready,
+    primaryInstance: input.primaryInstance ?? null,
+    failedAt: input.failedAt ?? [],
+    now: input.now,
+  });
+  if (to === undefined) return stay("no-candidate");
+  const until = decision.reason === "usage-limit" && typeof input.resetAt === "number" && Number.isFinite(input.resetAt) && input.resetAt > input.now ? input.resetAt : null;
+  return { switch: true, to, reason: decision.reason, cause, until, retryMessageId: fallbackRetryId(input.messageId) };
 }
 
 // ---------------------------------------------------------------- going back
@@ -305,52 +393,33 @@ export interface FallbackEpisode {
 }
 
 /**
- * Whether a chat on a fallback goes back to its own model now (checked while it is idle, never
- * mid-turn). Only once that model's provider is ready again; then a usage limit at its reset (or
- * after USAGE_PROBE_MS when none came), a sign-out at once, a provider failure after FAILED_SKIP_MS.
+ * Whether a chat that a fallback answered goes back to its own model for the next message
+ * (checked while it is idle, never mid-turn). A switch is for one message: the next goes to the
+ * Bot's own model again, and if that fails the same way it switches again (within the cap). Two
+ * exceptions keep it on the fallback, so it does not knock on a door it knows is shut: a usage
+ * limit before the reset it named, and an own model whose provider is not ready (signed out).
  */
 export function shouldGoBack(input: { readonly episode: FallbackEpisode; readonly now: number; readonly primaryReady: boolean }): boolean {
-  const { episode, now } = input;
   if (!input.primaryReady) return false;
-  switch (episode.reason) {
-    case "usage-limit":
-      return now >= (episode.until ?? episode.at + USAGE_PROBE_MS);
-    case "signed-out":
-      return true;
-    case "provider-down":
-      return now >= episode.at + FAILED_SKIP_MS;
-  }
+  const { episode, now } = input;
+  return !(episode.reason === "usage-limit" && episode.until !== null && now < episode.until);
 }
 
 // ---------------------------------------------------------------- notice
 
-/** A model as the chat names it: its provider ("Claude", "Codex") and the model ("GPT-5.5"). */
-export interface NoticeModel {
-  readonly provider: string;
-  readonly model: string;
-}
-
-const named = (model: NoticeModel) => (model.model === "" || model.model === model.provider ? model.provider : `${model.provider} (${model.model})`);
+const WHY: Readonly<Record<FallbackCause, string>> = {
+  "usage-limit": "usage limit",
+  "signed-out": "signed out",
+  overloaded: "overloaded",
+  network: "no connection",
+};
 
 /**
- * The one chat line when a chat moves to a fallback, or comes back. `until`: the reset as the
- * person reads it ("Thu 9:00 AM"). Within one provider the models are named instead.
+ * The one chat line where a fallback answered: "Claude Sonnet 5.5 could not answer (usage limit
+ * until 3:40 PM). Claude Opus 5.5 answered this one." `from` and `to` are the models as the picker
+ * names them; `until` is the reset as the person reads it. Never an error: it is a note.
  */
-export function fallbackNotice(
-  input:
-    | { readonly kind: "switch"; readonly reason: FallbackReason; readonly from: NoticeModel; readonly to: NoticeModel; readonly until?: string | null }
-    | { readonly kind: "back"; readonly to: NoticeModel },
-): string {
-  if (input.kind === "back") return `Back on ${named(input.to)}.`;
-  const sameProvider = input.from.provider === input.to.provider;
-  const who = sameProvider ? input.from.model : input.from.provider;
-  const answered = sameProvider ? input.to.model : named(input.to);
-  switch (input.reason) {
-    case "usage-limit":
-      return `${who} reached its usage limit${input.until ? ` until ${input.until}` : ""}, so ${answered} answered.`;
-    case "signed-out":
-      return `${who} is signed out, so ${answered} answered. Sign in again to switch back.`;
-    case "provider-down":
-      return `${who} couldn't answer just now, so ${answered} answered.`;
-  }
+export function fallbackNotice(input: { readonly cause: FallbackCause; readonly from: string; readonly to: string; readonly until?: string | null }): string {
+  const why = input.cause === "usage-limit" && input.until ? `${WHY[input.cause]} until ${input.until}` : WHY[input.cause];
+  return `${input.from} could not answer (${why}). ${input.to} answered this one.`;
 }
