@@ -1,0 +1,139 @@
+# Always on against a REAL systemd, and the Linux desktop app under xvfb beyond "it opened".
+#
+# A GitHub Linux runner is a throwaway VM whose PID 1 is systemd, so the service can be installed
+# for real here and nowhere else in CI (never on a developer's computer: scripts/qa/systemd-e2e.mjs
+# refuses to run without GITHUB_ACTIONS=true and --on-a-throwaway-runner). It makes a fresh user,
+# turns lingering on for it, installs the package the way a person does (install.sh against a copy
+# of the release site on 127.0.0.1) and shows: the unit starts and answers on loopback only, comes
+# back after its process is killed, a stop sticks, it starts again when the user manager starts
+# cold, and uninstall removes all of it.
+#
+# The desktop job builds the Linux app and opens it under xvfb with launchCheck.mjs's extra checks:
+# a second launch hands over to the first and exits, an `openbots://` link reaches the open window
+# (through the desktop's own handler for the scheme), and what the tray can be shown without a
+# desktop session. Nothing here releases or publishes anything.
+name: always-on
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/always-on.yml
+      - scripts/qa/systemd-e2e.mjs
+      - scripts/qa/release-server.mjs
+      - install.sh
+      - apps/openbots/bin/openbots.mjs
+      - apps/openbots/src/service.mjs
+      - apps/openbots/src/serviceCli.mjs
+      - apps/openbots/src/serviceEnv.mjs
+      - apps/openbots/src/setup.mjs
+      - apps/openbots/src/uninstall.mjs
+      - apps/desktop/scripts/launchCheck.mjs
+      - apps/desktop/src/main.mjs
+      - apps/desktop/src/deepLink.mjs
+      - apps/desktop/src/tray.mjs
+      - apps/desktop/scripts/sniWatcher.py
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: always-on-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  systemd:
+    name: Always on, real systemd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - id: version
+        name: The version
+        run: node scripts/release/assets.mjs --version >> "$GITHUB_OUTPUT"
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, the pinned chat server)
+        run: npm run setup
+      - name: Pack
+        run: npm run pack -- --build --out "$RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack/openbots-${{ steps.version.outputs.version }}.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Install it as a fresh user, with its own systemd user manager
+        run: node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball "$RUNNER_TEMP/pack/openbots-${{ steps.version.outputs.version }}.tgz" --artifacts-dir "$RUNNER_TEMP/systemd-e2e"
+      - name: Keep the transcript and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: systemd-e2e
+          path: ${{ runner.temp }}/systemd-e2e
+          if-no-files-found: ignore
+          retention-days: 14
+
+  desktop:
+    name: Desktop Linux under xvfb
+    needs: systemd
+    # The package job's tarball is all it needs: it runs even when the systemd job's checks fail.
+    if: ${{ !cancelled() && needs.systemd.outputs.version != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - name: Install the app's build tools
+        working-directory: apps/desktop
+        run: npm ci --no-audit --no-fund
+      - name: Build the app (AppImage and deb, unsigned)
+        working-directory: apps/desktop
+        env:
+          VERSION: ${{ needs.systemd.outputs.version }}
+        run: node scripts/dist.mjs --tarball "$RUNNER_TEMP/package/openbots-$VERSION.tgz" --arch x64
+      - name: Open it under xvfb, a second time, by a link, and from its tray
+        working-directory: apps/desktop
+        run: |
+          sudo apt-get update -qq || echo "::warning::apt-get update failed; using the package lists the runner has"
+          # xdg-utils: the desktop's handler for openbots:// links. python3-gi: the tray's stand-in watcher.
+          sudo apt-get install -y -qq xvfb xdg-utils python3-gi dbus
+          # A launch xdg-open starts has no --no-sandbox: let Chromium's own sandbox run on this
+          # runner (Ubuntu 24.04 restricts unprivileged user namespaces to programs AppArmor allows).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          chmod +x release/dist/*.AppImage
+          # Both packages are checked even when the first fails; the step fails if either did.
+          rc=0
+          dbus-run-session -- xvfb-run -a node scripts/launchCheck.mjs --executable "$(ls "$PWD"/release/dist/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/launch-check/appimage" --second-instance --deep-link --tray || rc=1
+          sudo apt-get install -y -qq "$(ls "$PWD"/release/dist/*.deb)"
+          dbus-run-session -- xvfb-run -a node scripts/launchCheck.mjs --executable /opt/OpenBots/openbots-desktop --artifacts-dir "$RUNNER_TEMP/launch-check/deb" --second-instance --deep-link --tray || rc=1
+          exit "$rc"
+      - name: Keep the launch check's output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-check-linux-x64
+          path: ${{ runner.temp }}/launch-check
+          if-no-files-found: ignore
+          retention-days: 14
