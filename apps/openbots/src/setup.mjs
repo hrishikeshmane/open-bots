@@ -33,6 +33,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { NO_DESKTOP, SSH_SESSION } from "./browser.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
 import { botsSandboxSupport, botTmpTooLong, findOnPath, ownerProviderEnvironment } from "./control/sandbox.mjs";
@@ -73,6 +74,9 @@ export const SETUP_SCOPES = Object.freeze(["orchestration:read", "orchestration:
 export const SETUP_LABEL = "openbots-setup";
 /** The Node the launcher needs (apps/openbots/package.json engines; the one version the docs state). */
 export const MIN_NODE = "24.13.1";
+
+/** Why this Node can't run OpenBots (too old), or null. Asked before anything is installed (qa-4 f-17). */
+export const nodeRefusal = (version = process.versions.node) => (newerVersion(MIN_NODE, version) ? `OpenBots needs Node ${MIN_NODE} or newer, and this is Node ${version}.` : null);
 
 /** `/etc/os-release` as a record (`{}` when there is none). */
 export function osRelease(text = (() => {
@@ -222,17 +226,26 @@ export function alwaysOnReport({ outcome, secrets = [], user = "$(id -un)", cli 
   return { rows, running, on: true };
 }
 
+/** `text` in at most `width - 1` characters (the last column left free, so nothing wraps), cut with "…"; as is when the width is unknown. */
+export function fitWidth(text, width) {
+  if (!Number.isInteger(width) || width < 2) return text;
+  const chars = [...text];
+  return chars.length < width ? text : `${chars.slice(0, width - 2).join("")}…`;
+}
+
 /**
  * A line a terminal redraws in place (`\r`, erase the line, the text), written only when its text
  * changes: a download's progress comes once per chunk (mac-pass: 19,666 redraws for the server's
  * 143 MB, about 1 MB of output, for 143 different lines). `write(text)` writes to the terminal.
+ * It is cut to the terminal's width (`columns()`, ending in "…"): a longer one wraps, and erasing
+ * the line clears only its last row, so the rows above stayed on screen (qa-4 f-12, 40 columns).
  */
-export function liveLine(write) {
+export function liveLine(write, { columns = () => process.stdout.columns } = {}) {
   let shown = null;
   return {
     show(text) {
       if (text === shown) return false;
-      write(`\r\x1b[2K${text}`);
+      write(`\r\x1b[2K${fitWidth(text, columns())}`);
       shown = text;
       return true;
     },
@@ -308,7 +321,8 @@ export async function runSetup(ctx) {
   const release = osRelease();
   if (!["linux", "darwin"].includes(process.platform)) return stop(`OpenBots runs on Linux and macOS, not ${process.platform}.`);
   // The chat server brings its own runtime; the launcher itself is tested on Node 24.
-  if (newerVersion(MIN_NODE, process.versions.node)) return stop(`OpenBots needs Node ${MIN_NODE} or newer, and this is Node ${process.versions.node}.`);
+  const oldNode = nodeRefusal();
+  if (oldNode !== null) return stop(oldNode, "NODE_TOO_OLD");
   ok("This computer", `${release.PRETTY_NAME ?? `${os.type()} ${os.release()}`} ${process.arch}, Node ${process.versions.node}`, false);
   // Windows through WSL (wsl.mjs): WSL 1 or a state folder on a Windows drive stops here; WSL 2 is said once.
   const wsl = ctx.wsl ?? null;
@@ -563,9 +577,7 @@ export async function runSetup(ctx) {
       print("");
       if (pairing.opened) print(`OpenBots is open in your browser, signed in.${problems === 0 && provider.mark === "✓" ? " Say hello to your first Bot." : " It shows what's left."}`);
       else {
-        print("Open this link in a browser on this computer within a minute to sign in (it works once):");
-        print(`  ${pairing.link}`);
-        if (pairing.reason === "this terminal is an SSH session") print(`From your own computer instead: ${cli} connect <this computer> (it opens the link there).`);
+        for (const line of pairingLinkLines(pairing, cli)) print(line);
       }
       // Off (asked, Settings' "no", or not a real install): how to keep it on. No manager or a failure: its row said it.
       const offLine = serviceKind === null && service.kind === null && alwaysOn.rows.length === 0;
@@ -583,6 +595,17 @@ export async function runSetup(ctx) {
     }
   }
   return { changes, ok: true };
+}
+
+/**
+ * Setup's ending when no browser opened here: the one-time link, and when the person's browser is
+ * on another computer (an SSH session, or no desktop session at all: a server's console, `su` into
+ * a service user) how to open it from there (qa-4 f-03).
+ */
+export function pairingLinkLines(pairing, cli = "openbots") {
+  const lines = ["Open this link in a browser on this computer within a minute to sign in (it works once):", `  ${pairing.link}`];
+  if (pairing.reason === SSH_SESSION || pairing.reason === NO_DESKTOP) lines.push(`From your own computer instead: ${cli} connect <this computer> (it opens the link there).`);
+  return lines;
 }
 
 /** --check: what the server's settings say about the Bots' instance, without starting or writing anything. */
@@ -833,12 +856,26 @@ export async function installSelf({ layout, version, binDir, decide, runtime = r
   const record = readInstall(layout) ?? {};
   const removed = pruneVersions(layout, [active, record.previous].filter(Boolean));
   if (removed.length > 0) changes.push(`removed old version${removed.length === 1 ? "" : "s"} ${removed.join(", ")}`);
-  const shim = writeShim(binDir, { ...runtime, launcher: appPaths(layout).launcher, root: layout.root }, { force: false });
+  const shim = writeCommand(binDir, { ...runtime, launcher: appPaths(layout).launcher, root: layout.root });
   if (shim.changed) {
     changes.push("command");
     writeInstall(layout, { binFile: shim.file });
   }
   return { changes, active, shim, binDir };
+}
+
+/**
+ * The `openbots` command in `binDir` (install.mjs writeShim, never over another program's). A folder
+ * it can't write is said as that, with the way round it, never as a raw EACCES on a temp file
+ * (qa-4 f-16: a read-only ~/.local/bin).
+ */
+export function writeCommand(binDir, options, write = writeShim) {
+  try {
+    return write(binDir, options, { force: false });
+  } catch (error) {
+    if (!["EACCES", "EPERM", "EROFS"].includes(error?.code)) throw error;
+    throw new Error(`can't put the openbots command in ${binDir}: that folder isn't writable here. Make it writable, or pick another folder with --bin-dir <folder> (or OPEN_BOTS_BIN_DIR)`, { cause: error });
+  }
 }
 
 /** This launcher runs from an installed version (not npx's cache, an `npm i -g`, or a checkout). */

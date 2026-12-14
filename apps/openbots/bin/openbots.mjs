@@ -16,6 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
+import { bareCommand } from "../src/cli/bareCommand.mjs";
 import { createCliContext, runFiles } from "../src/cli/context.mjs";
 import { runDelegations } from "../src/cli/delegations.mjs";
 import { runInstall } from "../src/cli/install.mjs";
@@ -397,9 +398,23 @@ try {
   cli.die(error.message, wordOf(error, "NOT_ISOLATED"));
 }
 cli.devCli = cli.layout.dev;
-// `npx openbots` with nothing installed sets it up (install-v04 §3.1); otherwise a bare command is `status`.
-// "Nothing installed" is no installed launcher (an uninstall keeps the data, not the install).
-cli.command = cli.positionals[0] ?? (PACKAGED && !cli.layout.dev && !fs.existsSync(appPaths(cli.layout).launcher) && process.stdin.isTTY && process.stdout.isTTY ? "setup" : "status");
+// `npx openbots` with nothing set up sets it up (src/cli/bareCommand.mjs); otherwise a bare command is `status`.
+// "Nothing set up" is no installed launcher (an uninstall keeps the data, not the install), or one
+// whose setup stopped before the first start recorded its ports.
+if (cli.positionals[0] === undefined) {
+  const bare = bareCommand({
+    packaged: PACKAGED,
+    dev: cli.layout.dev,
+    installed: fs.existsSync(appPaths(cli.layout).launcher),
+    started: readRecordedPorts(cli.layout) !== null,
+    terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  });
+  if (bare.command === null) {
+    cli.say(bare.line);
+    process.exit(1);
+  }
+  cli.command = bare.command;
+} else cli.command = cli.positionals[0];
 // Another copy this one hands the command to gets it spelled out: it decides nothing again.
 cli.handedArgs = handOffArgs(process.argv.slice(2), cli.command, cli.positionals[0]);
 // A service doesn't inherit a shell: `run` and the cron lines' `--from-service` apply the PATH and
