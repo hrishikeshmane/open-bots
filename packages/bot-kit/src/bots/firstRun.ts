@@ -11,6 +11,7 @@
  * by `FIRST_RUN_PACE`.
  */
 import type { BotFirstRun } from "../domain/index.ts";
+import { FIRST_RUN_NOTICED_MAX } from "../domain/index.ts";
 import { stripHiddenChars } from "./hidden.ts";
 import { escapeImports } from "./persona.ts";
 
@@ -38,6 +39,18 @@ export function firstRunPhase(firstRun: BotFirstRun | undefined | null): FirstRu
 /** The card has been shown: from here a reload shows the script at once. Unchanged past that. */
 export function firstRunSeen(firstRun: BotFirstRun): BotFirstRun {
   return firstRun.step === "name" ? { ...firstRun, step: "bot-name" } : firstRun;
+}
+
+/**
+ * The second bubble's words kept as they first showed (BotState.firstRun.noticed): from then on it
+ * says what it said, however many Bots or apps come later (a message never changes its words).
+ * Unchanged when kept already, or when the line can't be kept as one clean line.
+ */
+export function keepFirstRunNoticed(firstRun: BotFirstRun, noticed: string): BotFirstRun {
+  if (firstRun.noticed !== undefined) return firstRun;
+  const line = stripHiddenChars(noticed).replace(/\s+/g, " ").trim();
+  if (line === "" || line.length > FIRST_RUN_NOTICED_MAX) return firstRun;
+  return { ...firstRun, noticed: line };
 }
 
 /** The script ends for good: a job was picked, or the owner wrote first (`typed`, kept as `skipped`). */
@@ -169,8 +182,9 @@ export function firstRunNoticed(facts: FirstRunFacts): string {
 
 /**
  * The bubbles to show, in order. `facts` null: still being read, so only the hello shows (the
- * rest waits for them). A finished script keeps the hello and what it saw; its card is gone, and
- * the owner's first message stands where it was.
+ * rest waits for them), unless the script is finished and its second line is kept. A finished
+ * script keeps the hello and what it saw, in the words it first used (`noticed`); its card is gone,
+ * an unanswered bring-in offer stays, and the owner's first message stands where it was.
  */
 export function firstRunBubbles(
   firstRun: BotFirstRun | undefined | null,
@@ -183,16 +197,24 @@ export function firstRunBubbles(
   },
 ): ReadonlyArray<FirstRunBubble> {
   const phase = firstRunPhase(firstRun);
-  if (phase === null) return [];
+  if (phase === null || firstRun === null || firstRun === undefined) return [];
   const name = input.botName?.trim() || OPENBOT_NAME;
   const bubbles: Array<FirstRunBubble> = [{ id: "hello", text: FIRST_RUN_COPY.hello(name) }];
-  if (input.facts === null) return bubbles;
-  bubbles.push({ id: "noticed", text: firstRunNoticed(input.facts) });
-  if (phase !== "done") bubbles.push({ id: "jobs", question: FIRST_RUN_COPY.question, jobs: firstRunJobs(input.facts), other: FIRST_RUN_COPY.other });
+  // What it saw, as it first said it once kept; a finished script needs no facts beyond that.
+  const { facts } = input;
+  const kept = firstRun.noticed ?? null;
+  if (facts === null) {
+    if (phase !== "done" || kept === null) return bubbles;
+    bubbles.push({ id: "noticed", text: kept });
+  } else {
+    bubbles.push({ id: "noticed", text: kept ?? firstRunNoticed(facts) });
+    if (phase !== "done") bubbles.push({ id: "jobs", question: FIRST_RUN_COPY.question, jobs: firstRunJobs(facts), other: FIRST_RUN_COPY.other });
+  }
   const imported = input.imported ?? null;
   const cameOver = imported !== null && imported.title.trim() !== "";
-  // The offer waits with the card: once a job is picked or something came over, it is gone.
-  if (phase !== "done" && input.bringIn === true && !cameOver) bubbles.push({ id: "bring-in" });
+  // The offer stays until it is answered (Not now, or something came over), past the script's end:
+  // the owner's first message never takes an offer they didn't answer with it.
+  if (input.bringIn === true && !cameOver) bubbles.push({ id: "bring-in" });
   if (cameOver) bubbles.push({ id: "imported", text: imported.title, bullets: imported.bullets });
   return bubbles;
 }

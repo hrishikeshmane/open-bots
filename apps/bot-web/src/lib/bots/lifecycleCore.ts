@@ -6,6 +6,8 @@
  *   create     POST folder (exclusive) → t3.bots.createWorkspace (files, pinned Supervised home
  *              thread, paused routines) → PUT state (create-only). On any failure everything this
  *              attempt made is removed, and only that: the folder it created, the project, the state.
+ *              The tab notes the create before the folder and ends the note after (`beginCreate`):
+ *              a reload in between is undone by that tab on its next load (`./cutCreates`, QA h-09).
  *   duplicate  create, from a Bot whose bot.json open-bots wrote (specGate "duplicate")
  *   edit       t3.bots.update (persona files via projects.writeFile, titles, model incl. routines
  *              and side chats)
@@ -96,6 +98,12 @@ export interface LifecycleDeps {
    * Bot's chats along, side chats and routines' fresh-chat runs (docs/hld/side-chats.md).
    */
   readonly projectThreadIds: (input: { readonly environmentId: EnvironmentId; readonly projectId: string }) => Promise<ReadonlyArray<string>>;
+  /**
+   * Notes in this tab that a create started, before its folder is made; the function it returns
+   * ends the note, once the create finished or undid itself (`./cutCreates` beginCreate: a reload
+   * in between leaves the note, and the tab finishes the undo on its next load, QA h-09).
+   */
+  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string }) => () => void;
   readonly now: () => string;
 }
 
@@ -143,6 +151,16 @@ export function makeLifecycle(deps: LifecycleDeps) {
     /** OpenBot: its scripted first run (bot-kit `bots/firstRun.ts`) instead of an intro turn. */
     readonly firstRun?: boolean;
   }): Promise<ActionResult<{ readonly slug: string }>> {
+    // Noted before anything is made, ended however it ends: a reload in between is undone later.
+    const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name });
+    try {
+      return await createBotSteps(input);
+    } finally {
+      end();
+    }
+  }
+
+  async function createBotSteps(input: Parameters<typeof createBot>[0]): Promise<ActionResult<{ readonly slug: string }>> {
     const { environmentId, control, plan } = input;
     const folder = await control.createBotFolder(plan.slug);
     if (!folder.ok) {

@@ -39,14 +39,14 @@ function record(state: HandoffState, overrides: Partial<HandoffRecord> & { from?
 describe("rosterHandoffs", () => {
   it("says a waiting handoff on its sender's row, and nothing on the receiver's", () => {
     const records = [record("awaiting-owner")];
-    expect(rosterHandoffs(records, A, nameOf)).toEqual({ waiting: "Waits for you · Handoff to Inbox Concierge", awaiting: null });
+    expect(rosterHandoffs(records, A, nameOf)).toMatchObject({ waiting: "Waits for you · Handoff to Inbox Concierge", awaiting: null });
     expect(rosterHandoffs(records, B, nameOf)).toBeNull();
   });
 
   it("says a waiting answer on the row of the Bot that wrote it (where the push opens), and on the sender's, whose card holds Send back (qa-fresh Q-21)", () => {
     const records = [record("answer-awaiting-owner")];
-    expect(rosterHandoffs(records, B, nameOf)).toEqual({ waiting: "Waits for you · Answer for Research Analyst", awaiting: null });
-    expect(rosterHandoffs(records, A, nameOf)).toEqual({ waiting: "Waits for you · Answer from Inbox Concierge", awaiting: null });
+    expect(rosterHandoffs(records, B, nameOf)).toMatchObject({ waiting: "Waits for you · Answer for Research Analyst", awaiting: null });
+    expect(rosterHandoffs(records, A, nameOf)).toMatchObject({ waiting: "Waits for you · Answer from Inbox Concierge", awaiting: null });
   });
 
   it("a card waiting in a handoff's own chat makes the receiver's row need you (v0.5 QA bug 7), and an answer's chat the sender's", () => {
@@ -54,9 +54,9 @@ describe("rosterHandoffs", () => {
     const working = record("working", { delivery });
     const waits = (id: string) => id === "side-b" || id === "answer-a";
     expect(rosterHandoffs([working], B, nameOf)).toBeNull();
-    expect(rosterHandoffs([working], B, nameOf, waits)).toEqual({ waiting: "Waits for you · From Research Analyst", awaiting: null });
+    expect(rosterHandoffs([working], B, nameOf, waits)).toMatchObject({ waiting: "Waits for you · From Research Analyst", awaiting: null });
     // The sender only waits for the answer: the card is the receiver's.
-    expect(rosterHandoffs([working], A, nameOf, waits)).toEqual({ waiting: null, awaiting: "Waiting for Inbox Concierge's answer" });
+    expect(rosterHandoffs([working], A, nameOf, waits)).toMatchObject({ waiting: null, awaiting: "Waiting for Inbox Concierge's answer" });
     const answered = record("answer-delivered", { delivery, answer: { text: "Done", truncated: false, itemId: "i", runId: "r2", usedApps: [], at: "2026-10-17T10:00:00.000Z", consent: null, delivery: { ...delivery, threadId: "answer-a" } } });
     expect(rosterHandoffs([answered], A, nameOf, waits)?.waiting).toBe("Waits for you · Answer from Inbox Concierge");
     // A tap owed and a card waiting count together.
@@ -74,9 +74,16 @@ describe("rosterHandoffs", () => {
     expect(rosterHandoffs([record("working", { reply: false })], A, nameOf)).toBeNull();
   });
 
+  it("says when what waits on you came: the newest waiting record's last change, never another record's (qa-2 c-10)", () => {
+    const old = record("done", { from: B, to: C, updatedAt: "2026-10-17T11:00:00.000Z" });
+    const answer = record("answer-awaiting-owner", { updatedAt: "2026-10-17T09:45:00.000Z" });
+    expect(rosterHandoffs([old, answer], B, nameOf)?.waitingAt).toBe(Date.parse("2026-10-17T09:45:00.000Z"));
+    expect(rosterHandoffs([record("working")], A, nameOf)?.waitingAt ?? null).toBeNull();
+  });
+
   it("counts several taps owed in one chat, and names the oldest answer it waits for", () => {
     const records = [record("working", { to: C }), record("awaiting-owner"), record("answer-awaiting-owner", { from: C, to: A }), record("queued")];
-    expect(rosterHandoffs(records, A, nameOf)).toEqual({ waiting: "Waits for you · 2 handoffs", awaiting: "Waiting for Travel Planner's answer" });
+    expect(rosterHandoffs(records, A, nameOf)).toMatchObject({ waiting: "Waits for you · 2 handoffs", awaiting: "Waiting for Travel Planner's answer" });
   });
 
   it("names an unknown Bot by its id, and ignores records that aren't this Bot's", () => {

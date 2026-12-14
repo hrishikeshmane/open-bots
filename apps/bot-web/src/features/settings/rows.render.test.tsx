@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 vi.mock("@tanstack/react-router", () => ({ useLocation: () => "" }));
 
-const { Fold, Row, SavedMark, useSavedFlash } = await import("./rows");
+const { Fold, PILL, Row, SavedMark, SECONDARY, useSavedFlash } = await import("./rows");
+const { Button } = await import("@open-bots/bot-ui/components/button");
 
 let flash: () => void = () => {};
 function Field() {
@@ -121,5 +122,19 @@ describe("Settings › fields beside a row's switch", () => {
     draw(null);
     expect(parts()).toEqual(["text", "switch"]);
     expect(grid().className).toBe("min-h-[30px] grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4");
+  });
+});
+
+describe("a row's pill button", () => {
+  it("draws its focus ring outside the pill, where a filled pill can't hide it (QA a-08: Yes, brief me)", () => {
+    act(() =>
+      root.render(
+        createElement("div", null, createElement(Button, { className: PILL, id: "filled" }, "Yes, brief me"), createElement(Button, { className: SECONDARY, variant: "ghost", id: "quiet" }, "Not now")),
+      ),
+    );
+    for (const id of ["filled", "quiet"]) {
+      const classes = host.querySelector(`#${id}`)!.classList;
+      for (const name of ["focus-visible:outline-solid", "focus-visible:outline-2", "focus-visible:outline-offset-2", "focus-visible:outline-ring"]) expect(classes.contains(name), `${id} ${name}`).toBe(true);
+    }
   });
 });

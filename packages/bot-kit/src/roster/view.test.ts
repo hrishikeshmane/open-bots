@@ -574,6 +574,14 @@ describe("handoffs in the roster (QA v0.2 design note; Fable as-built r1)", () =
     expect(working).toMatchObject({ status: "needs-you", statusLine: "Waits for you · Handoff to Inbox Concierge", stoppable: true });
   });
 
+  it("dates the row by when the handoff it waits on came, not by its quiet home chat (qa-2 c-10)", () => {
+    const quiet = thread({ createdAt: at("09:24") });
+    expect(toRosterRow(bot("writer", { thread: quiet, handoffs: { ...waiting, waitingAt: Date.parse(at("09:45")) } })).activityAt).toBe(Date.parse(at("09:45")));
+    // An older handoff never moves a newer home chat back; and only while it waits.
+    expect(toRosterRow(bot("writer", { thread: thread({ latestRunCompletedAt: at("10:00") }), handoffs: { ...waiting, waitingAt: Date.parse(at("09:45")) } })).activityAt).toBe(Date.parse(at("10:00")));
+    expect(toRosterRow(bot("writer", { thread: quiet, handoffs: { ...awaiting, waitingAt: Date.parse(at("09:45")) } })).activityAt).toBe(Date.parse(at("09:24")));
+  });
+
   it("carries the primary Bot's star (absent: not primary)", () => {
     expect(toRosterRow(bot("a", { primary: true })).primary).toBe(true);
     expect(toRosterRow(bot("a")).primary).toBe(false);

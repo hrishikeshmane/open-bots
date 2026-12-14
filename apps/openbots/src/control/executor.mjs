@@ -11,8 +11,10 @@
 //
 // Modes (<state>/control/executor.json, written by `openbots executor setup`):
 //   managed   the launcher supervises `executor serve` (pinned version) on loopback with keys it
-//             minted in <state>/executor/secrets (sidecar.mjs); dev port 4399, prod 4312, or
-//             the next free one up when a first setup finds that taken (freeExecutorPort)
+//             minted in <state>/executor/secrets (sidecar.mjs); a first setup records the port
+//             asked for (`--executor-port`, `OPEN_BOTS_EXECUTOR_PORT`), else dev 4399, prod 4312
+//             moved as far as this launcher's server port moved from 4773 (executorFirstPort),
+//             or the next free one up when that is taken (freeExecutorPort)
 //   external  the user runs Executor (e.g. as its own Unix user); URL + raw key file given
 //   fake      dev/QA only (a dev launcher): connectors-mcp's FakeBackend over a fixture file in
 //             <state>/executor/fake/, which doubles as the fake vault (connect/disconnect edit it)
@@ -33,7 +35,7 @@ import { LAUNCHER_DEFAULT_PORTS } from "../notify/egress.mjs";
 import { canonicalPath, REPO_ROOT } from "../paths.mjs";
 import { BROWSER_BLOCKED_PORTS, portBindError, portHolder } from "../ports.mjs";
 import { cleanEnv } from "../env.mjs";
-import { launcherPorts } from "./endpoints.mjs";
+import { DEFAULT_T3_PORT, launcherPorts, readEndpoints } from "./endpoints.mjs";
 import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { appDetailView, overviewStatuses } from "./executorShape.mjs";
 
@@ -176,6 +178,30 @@ export function validateExecutorUrl(raw, { launcherPorts: taken = new Set() } = 
 /** How many ports a first setup tries, from the default up. */
 const PORT_SCAN = 40;
 
+/** Names a managed Executor's port for a first setup, like `--executor-port` (which wins over it). */
+export const EXECUTOR_PORT_ENV = "OPEN_BOTS_EXECUTOR_PORT";
+
+/** The port `OPEN_BOTS_EXECUTOR_PORT` asks for, as text (askedExecutorPort checks it), or undefined when it is unset or empty. */
+export function envExecutorPort(env = process.env) {
+  const raw = env[EXECUTOR_PORT_ENV];
+  return typeof raw === "string" && raw.trim() !== "" ? raw : undefined;
+}
+
+/**
+ * Where a first managed setup starts looking for a port: this layout's default (4399 dev, 4312
+ * prod) for a launcher on the default server port (4773), else that default moved as far as this
+ * launcher's server port (its recorded endpoints) moved from 4773: a stack started on 6175 starts
+ * at 5801 (dev). Two stacks on different server ports then never want the same Executor port,
+ * even when neither runs it yet (qa-2 e-06: every dev stack wanted 4399). A move that would leave
+ * the usable ports keeps the default.
+ */
+export function executorFirstPort(paths, { dev = false } = {}) {
+  const own = dev ? DEFAULT_EXECUTOR_PORT.dev : DEFAULT_EXECUTOR_PORT.prod;
+  const server = Number(new URL(readEndpoints(paths).t3).port);
+  const moved = own + (server - DEFAULT_T3_PORT);
+  return Number.isInteger(moved) && moved >= 1024 && moved + PORT_SCAN - 1 <= 65535 ? moved : own;
+}
+
 /** A bind error on [::1] that counts (ports.mjs `busyPorts`' rule): a host without IPv6 loopback has nothing to take it. */
 const v6LoopbackError = (code) => (code === null || ["EADDRNOTAVAIL", "EAFNOSUPPORT", "EINVAL"].includes(code) ? null : code);
 
@@ -185,14 +211,14 @@ export async function executorPortBusy(port, { bindError = portBindError } = {})
 }
 
 /**
- * The port a first managed setup records: the default for this layout, or the next one up that
- * can be listened on now. Never one browsers (and Node's fetch) refuse, the user's T3 ports, this
+ * The port a first managed setup records: executorFirstPort (this layout's default, moved with
+ * this launcher's server port), or the next one up that can be listened on now. Never one browsers (and Node's fetch) refuse, the user's T3 ports, this
  * launcher's (`launcherPorts`) or another OpenBots default (an install not started yet would find
  * its own taken). `from`: start there instead. Throws (`reason: "port"`) when none of the
  * PORT_SCAN ports from there is free.
  */
 export async function freeExecutorPort(paths, { dev = false, bindError = portBindError, from } = {}) {
-  const own = dev ? DEFAULT_EXECUTOR_PORT.dev : DEFAULT_EXECUTOR_PORT.prod;
+  const own = executorFirstPort(paths, { dev });
   const first = from ?? own;
   const last = Math.min(first + PORT_SCAN - 1, 65535);
   const skip = new Set([...RESERVED_PORTS, ...launcherPorts(paths), ...[...LAUNCHER_DEFAULT_PORTS].filter((port) => port !== own), ...BROWSER_BLOCKED_PORTS]);
@@ -203,14 +229,14 @@ export async function freeExecutorPort(paths, { dev = false, bindError = portBin
 }
 
 /**
- * A port asked for (`--executor-port`) as a number. Throws on one that is no port, one browsers and
+ * A port asked for (`--executor-port`, or `OPEN_BOTS_EXECUTOR_PORT`: `name` says which) as a number. Throws on one that is no port, one browsers and
  * Node's fetch refuse (the Bots' adapters could never reach it), the user's T3 ports or this
  * launcher's (validateExecutorUrl).
  */
-export function askedExecutorPort(paths, raw) {
+export function askedExecutorPort(paths, raw, { name = "--executor-port" } = {}) {
   const text = String(raw).trim();
   const port = /^\d{1,5}$/.test(text) ? Number(text) : 0;
-  if (port < 1 || port > 65535) throw new GuardError(400, `--executor-port takes a port (1-65535), not ${JSON.stringify(String(raw)).slice(0, 40)}`);
+  if (port < 1 || port > 65535) throw new GuardError(400, `${name} takes a port (1-65535), not ${JSON.stringify(String(raw)).slice(0, 40)}`);
   if (BROWSER_BLOCKED_PORTS.has(port)) throw new GuardError(400, `port ${port} is one browsers and Node refuse to connect to; pick another`);
   validateExecutorUrl(`http://127.0.0.1:${port}`, { launcherPorts: launcherPorts(paths) });
   return port;

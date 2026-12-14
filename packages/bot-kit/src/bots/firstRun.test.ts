@@ -12,6 +12,7 @@ import {
   firstRunNoticed,
   firstRunPhase,
   firstRunSeen,
+  keepFirstRunNoticed,
   withOwnerName,
   type FirstRunBubble,
   type FirstRunFacts,
@@ -103,11 +104,49 @@ describe("OpenBot's first run", () => {
     expect(bubbles[3]).toEqual({ id: "imported", text: imported.title, bullets: imported.bullets });
     expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, imported: { title: " ", bullets: [] } }))).toEqual(["hello", "noticed", "jobs"]);
     expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, imported: null }))).toEqual(["hello", "noticed", "jobs"]);
-    // The bring-in offer waits under the card, and goes once something came over or the script is done.
+    // The bring-in offer waits under the card, and goes once something came over.
     expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, bringIn: true }))).toEqual(["hello", "noticed", "jobs", "bring-in"]);
     expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, bringIn: true, imported }))).toEqual(["hello", "noticed", "jobs", "imported"]);
-    expect(ids(firstRunBubbles({ ...FIRST_RUN_START, step: "done" }, { facts: NOTHING, bringIn: true }))).toEqual(["hello", "noticed"]);
     expect(firstRunLastLine(FIRST_RUN_START, { facts: NOTHING, bringIn: true })).toBe(FIRST_RUN_COPY.question);
+  });
+
+  it("an unanswered bring-in offer outlives the script: the owner's first message doesn't take it away (QA a-03, d-02)", () => {
+    for (const how of ["picked", "typed"] as const) {
+      const done = finishFirstRun(firstRunSeen(FIRST_RUN_START), NOW, how);
+      expect(ids(firstRunBubbles(done, { facts: NOTHING, bringIn: true }))).toEqual(["hello", "noticed", "bring-in"]);
+      // Answered (Not now: the caller passes bringIn false), or something came over: gone.
+      expect(ids(firstRunBubbles(done, { facts: NOTHING, bringIn: false }))).toEqual(["hello", "noticed"]);
+      expect(ids(firstRunBubbles(done, { facts: NOTHING, bringIn: true, imported: { title: "Here's what came over:", bullets: [] } }))).toEqual(["hello", "noticed", "imported"]);
+      expect(firstRunLastLine(done, { facts: NOTHING, bringIn: true })).toBe(firstRunNoticed(NOTHING));
+    }
+  });
+
+  it("what the Bot said it saw keeps its words once kept: more Bots or apps later change nothing (QA a-04)", () => {
+    const said = firstRunNoticed(NOTHING);
+    const kept = keepFirstRunNoticed(firstRunSeen(FIRST_RUN_START), said);
+    expect(kept.noticed).toBe(said);
+    const later = facts({ otherBots: 7, connected: [GMAIL] });
+    for (const firstRun of [kept, finishFirstRun(kept, NOW, "typed")]) {
+      expect(firstRunBubbles(firstRun, { facts: later }).find((bubble) => bubble.id === "noticed")).toEqual({ id: "noticed", text: said });
+      // The card of jobs is live (it offers what can be done now); the line above it is a message.
+      if (firstRun.step !== "done") expect(jobsOf(firstRunBubbles(firstRun, { facts: later }))).toBeDefined();
+    }
+    expect(firstRunLastLine(finishFirstRun(kept, NOW, "typed"), { facts: later })).toBe(said);
+    // A finished script with its line kept needs no facts to show it.
+    expect(ids(firstRunBubbles(finishFirstRun(kept, NOW, "picked"), { facts: null }))).toEqual(["hello", "noticed"]);
+    // A running script still waits for the facts (its card needs them), so everything lands together.
+    expect(ids(firstRunBubbles(kept, { facts: null }))).toEqual(["hello"]);
+    // Not kept yet (stored before this): today's facts, as before.
+    expect(firstRunBubbles(FIRST_RUN_START, { facts: later }).find((bubble) => bubble.id === "noticed")).toEqual({ id: "noticed", text: firstRunNoticed(later) });
+  });
+
+  it("keeps the line once, as one clean line, and a valid BotState.firstRun", () => {
+    const kept = keepFirstRunNoticed(FIRST_RUN_START, "  I'm your only Bot so far,\n and\u200b no apps are connected yet. ");
+    expect(kept.noticed).toBe("I'm your only Bot so far, and no apps are connected yet.");
+    expect(keepFirstRunNoticed(kept, "You have 7 other Bots.")).toBe(kept);
+    expect(keepFirstRunNoticed(FIRST_RUN_START, "   ")).toBe(FIRST_RUN_START);
+    expect(keepFirstRunNoticed(FIRST_RUN_START, "x".repeat(401))).toBe(FIRST_RUN_START);
+    expect(decodeBotState({ ...baseState, firstRun: finishFirstRun(kept, NOW, "typed") }).firstRun).toEqual(finishFirstRun(kept, NOW, "typed"));
   });
 
   it("the roster row reads the last line the chat shows", () => {

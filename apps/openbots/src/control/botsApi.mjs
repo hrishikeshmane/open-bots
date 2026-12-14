@@ -2,7 +2,7 @@
 // its folder (made exclusively, deleted with everything kept for it outside), bot.json and its memory
 // files. The table, and every check before a handler, are server.mjs's; the scopes are scopes.mjs's.
 //
-//   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem, deleting? }] };
+//   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem, deleting? }], creating };
 //                                                      first finishes a delete cut off after its folder went
 //   GET|PUT|DELETE /v1/bots/:botId/state               BotState (<state>/bots-state/<botId>/state.json), ETag;
 //                                                      PUT honours If-Match / If-None-Match: *
