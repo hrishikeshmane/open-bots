@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { replayThreadChatSteps } from "@open-bots/t3-adapter/fixtures";
-import type { ChatItem, ChatRun, ThreadChatView } from "@open-bots/t3-adapter/types";
+import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -444,7 +444,7 @@ describe("feed: the streamed-reply patch at its edges", () => {
   });
 
   it("a run's status moving between working states: the live slot made again, nothing else; settling or anything more goes the full way", () => {
-    const withRun = (shell: ThreadChatView, run: Partial<ChatRun>, activity: Record<string, unknown> = {}): ThreadChatView =>
+    const withRun = (shell: ThreadChatView, run: Partial<(typeof runs)[number]>, activity: Record<string, unknown> = {}): ThreadChatView =>
       ({ ...shell, runs: [{ ...runs[0]!, ...run }], activity: { ...shell.activity, ...activity } }) as ThreadChatView;
     const shell = shellOf();
     const items = [user, { ...(command as object), status: "completed" } as unknown as ChatItem, reply("Sure", 2)];
