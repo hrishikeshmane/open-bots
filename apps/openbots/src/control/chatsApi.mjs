@@ -21,7 +21,8 @@
 //     Right before a Bot's delete (bot-web, ahead of removing its project): the launcher lists
 //     every thread of the stored state's project from T3 (active and archived: side chats and a
 //     routine's fresh-chat runs too) and keeps the list in the Bot's state dir (bots.mjs
-//     captureBotThreads), so the folder delete sweeps their logs as well. → { threads }
+//     captureBotThreads), so the folder delete sweeps their logs as well. It first records that
+//     the delete started (bots.mjs markBotDeleting). → { threads }
 //
 // 404: no such Bot, state or thread; 409: the home chat, or a thread of another project; 503: the
 // launcher isn't connected to the server (a sidecar, or T3 not up), or the server didn't answer.
@@ -142,6 +143,8 @@ export function chatsRoutes({ paths, connect = null, inUse = null, resweepMs = C
       async (_request, params) => {
         const state = storedState(params.bot);
         if (typeof state.projectId !== "string") throw new GuardError(409, "the Bot's stored state names no project");
+        // The delete's first step: from here it only moves forward (bots.mjs markBotDeleting).
+        Bots.markBotDeleting(paths, params.bot);
         if (connect === null) throw new GuardError(503, "the launcher isn't connected to the server");
         const threadIds = await onServer(
           connect,

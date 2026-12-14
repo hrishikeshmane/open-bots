@@ -60,11 +60,13 @@
 //   GET    /v1/connectors/:botId/allowlist|manifest    (PUT manifest / PUT bundle: 405, the launcher generates them)
 //   GET|DELETE /v1/connectors/:botId/bundle/:file      raw bytes
 //   POST|DELETE /v1/connectors/:botId/edits {tool,input,fields}  an owner's edit before its Allow (draftEdits.mjs)
-//   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem }] }
+//   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem, deleting? }] };
+//                                                      first finishes a delete cut off after its folder went
 //   GET|PUT|DELETE /v1/bots/:botId/state               BotState (<state>/bots-state/<botId>/state.json), ETag;
 //                                                      PUT honours If-Match / If-None-Match: *
 //   GET|POST|DELETE /v1/bots/:botId/folder             folder info / create it exclusively / delete it
-//                                                      (bot.json or made here; no .git anywhere; no symlink)
+//                                                      (bot.json or made here; no .git anywhere; no symlink),
+//                                                      and with it the Bot's connectors, caps and state
 //   DELETE /v1/bots/:botId/chats/:threadId              delete a side chat and what it left outside the folder (chatsApi.mjs)
 //   POST   /v1/bots/:botId/chats/capture               right before a Bot's delete: every thread of its project, kept for the
 //                                                     folder delete's sweeps (chatsApi.mjs)
@@ -607,6 +609,38 @@ export async function startControlServer({
   let closed = false;
   /** Aborted when the API closes: open long-polls answer at once instead of holding the close. */
   const closing = new AbortController();
+  const limitsService = limits ?? createLimitsService({ paths });
+  /**
+   * A Bot's stored state (DELETE …/state, a delete's last step) and what is keyed by its slug
+   * with it: its own permission level (a Bot made again on the slug starts on the default, never
+   * on a looser level it never chose), and its Slack chat's binding and the owner's words in it
+   * (the delete dialog lists them; what waited in the DM stays held for the next Bot).
+   */
+  const removeBotRecord = async (botId) => {
+    const removed = Bots.removeBotState(paths, botId);
+    await forgetBotLevel(paths, botId);
+    try {
+      await (channels?.host ? channels.host.botDeleted(botId) : forgetChannelBot(paths, botId));
+    } catch (error) {
+      onError(error);
+    }
+    return removed;
+  };
+  /**
+   * Once a deleted Bot's folder is gone: the steps bot-web's delete takes after it, in its order
+   * (connector settings and their audit first, which read the stored state; the caps and counts;
+   * the stored state last). Each is a no-op when already done; a failure is logged and the next
+   * listing tries again (the Bot isn't listed meanwhile).
+   */
+  const finishBotDelete = async (botId) => {
+    try {
+      await Grants.revokeAll(paths, botId);
+      await limitsService.removeBot(botId);
+      await removeBotRecord(botId);
+    } catch (error) {
+      onError(new Error(`finishing the delete of ${botId}: ${error?.message ?? error}`));
+    }
+  };
   /**
    * After a Bot's folder delete: its conversation is swept again at each of `resweepMs` (T3 logs
    * closing the deleted threads' sessions to their files later; bots.mjs sweepDeletedBot, RC3-05).
@@ -1032,6 +1066,9 @@ export async function startControlServer({
       return presence.update(await readJson(request, MAX_PRESENCE_BODY), { source: context.deviceId ?? "computer", remote: context.deviceId !== null });
     }],
     ["GET", ["v1", "bots"], async () => {
+      // A delete cut off after its folder went (the page reloaded or closed between its steps):
+      // finished here, so the Bot never lingers as a row nothing can open or delete.
+      for (const botId of Bots.unfinishedDeletes(paths)) await finishBotDelete(botId);
       const listing = Bots.listBots(paths);
       // A folder the bots settings don't list yet (made through T3 directly, or renamed): cover it now.
       if (uncoveredBotFolders(paths).length > 0) await afterFolderChange();
@@ -1049,34 +1086,24 @@ export async function startControlServer({
       if (!context.can("admin")) assertDeviceStateChange(Bots.storedBotState(paths, params.bot), body);
       return Bots.putBotState(paths, params.bot, body, conditions);
     }],
-    ["DELETE", ["v1", "bots", ":bot", "state"], async (_request, params) => {
-      const removed = Bots.removeBotState(paths, params.bot);
-      // The last step of a delete: its own permission level goes, so a Bot made again on the slug
-      // starts on the default, never on a looser level it never chose.
-      await forgetBotLevel(paths, params.bot);
-      // Its Slack chat's binding and the owner's words in it go too (the
-      // delete dialog lists them); what waited in the DM stays held for the next Bot.
-      try {
-        await (channels?.host ? channels.host.botDeleted(params.bot) : forgetChannelBot(paths, params.bot));
-      } catch (error) {
-        onError(error);
-      }
-      return removed;
-    }],
+    ["DELETE", ["v1", "bots", ":bot", "state"], async (_request, params) => removeBotRecord(params.bot)],
     ["GET", ["v1", "bots", ":bot", "folder"], (_request, params) => Bots.folderInfo(paths, params.bot)],
     ["POST", ["v1", "bots", ":bot", "folder"], async (request, params) => {
       Bots.assertBotId(params.bot);
       await readJson(request);
       return afterFolderChange(Bots.createBotFolder(paths, params.bot));
     }],
-    ["DELETE", ["v1", "bots", ":bot", "folder"], (_request, params) => {
-      // The threads come from the stored state, which bot-web removes right after this.
+    ["DELETE", ["v1", "bots", ":bot", "folder"], async (_request, params) => {
+      // The threads come from the stored state, which goes right after the folder.
       const threads = Bots.botThreadIds(paths, params.bot);
       // The sessions this sweep finds the Bot's: a later sweep takes their transcripts again even
       // when a closing session wrote one back without its folder (QA-2 B2).
       const knownSessions = new Set();
       const result = Bots.removeBotFolder(paths, params.bot, { knownSessions, computerHost });
       sweepLater(params.bot, { ...threads, knownSessions });
+      // The rest of the delete goes with the folder, in this request: a page that reloads or
+      // closes before its own next steps leaves no Bot behind (bot-web's repeats find nothing).
+      if (result.deleted) await finishBotDelete(params.bot);
       // Its room seats go with it (folders, chats, transcripts), and rooms left short pause (R2).
       if (roomHost !== null) void roomHost.botDeleted(params.bot).catch((error) => onError(error));
       return afterFolderChange(result);
@@ -1110,7 +1137,7 @@ export async function startControlServer({
     ["DELETE", ["v1", "bots", ":bot", "files", "inbox", ":name"], (_request, params) => Files.removeUpload(paths, params.bot, params.name)],
     ["GET", ["v1", "bots", ":bot", "pages"], (_request, params) => pages.list(params.bot)],
     ["POST", ["v1", "bots", ":bot", "pages", ":page", "view"], (_request, params) => pages.view(params.bot, params.page)],
-    ...limitsRoutes({ service: limits ?? createLimitsService({ paths }), readJson }),
+    ...limitsRoutes({ service: limitsService, readJson }),
     ...clockRoutes({ paths, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone }),
     ...rulesRoutes({ paths, answerer: rulesAnswerer, claims: ruleClaims, readJson }),
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
