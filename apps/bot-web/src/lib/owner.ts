@@ -14,7 +14,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "../connection/control";
-import { shortHostLabel } from "../features/connection/health";
+import { shortHostLabel } from "./hostLabel";
 
 export type OwnerNameState = { readonly name: string | null; readonly status: "loading" | "ready" | "unavailable" };
 
