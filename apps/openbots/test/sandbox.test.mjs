@@ -59,9 +59,9 @@ function executable(file, text = SCRIPT) {
 }
 const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
-/** A real bwrap and socat to try: OPEN_BOTS_TEST_TOOLS_BIN, the system's, or the dev state's tools/bin. */
+/** A real bwrap and socat to try: OPEN_BOTS_TEST_TOOLS_BIN, the system's, or $OPEN_BOTS_DEV_DIR/tools/bin (named, never found under $HOME). */
 function realTools() {
-  for (const dir of [process.env.OPEN_BOTS_TEST_TOOLS_BIN, "/usr/bin", path.join(os.homedir(), "opne-bots-dev", "tools", "bin")]) {
+  for (const dir of [process.env.OPEN_BOTS_TEST_TOOLS_BIN, "/usr/bin", process.env.OPEN_BOTS_DEV_DIR && path.join(process.env.OPEN_BOTS_DEV_DIR, "tools", "bin")]) {
     if (!dir) continue;
     const bwrap = findOnPath("bwrap", dir);
     const socat = findOnPath("socat", dir);
@@ -574,7 +574,7 @@ describe("sandbox tools on the bots PATH", () => {
     fs.rmdirSync(tmpdir);
   });
 
-  it("passes the real tools, when this machine has them", { skip: realTools() === null ? "no bwrap and socat here (system, or the dev state's tools/bin)" : false }, () => {
+  it("passes the real tools, when this machine has them", { skip: realTools() === null ? "no bwrap and socat here (OPEN_BOTS_TEST_TOOLS_BIN, /usr/bin or $OPEN_BOTS_DEV_DIR/tools/bin)" : false }, () => {
     const { bwrap, socat } = realTools();
     assert.equal(bwrapTrial(bwrap), null, bwrap);
     assert.equal(socatTrial(socat), null, socat);

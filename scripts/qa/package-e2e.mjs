@@ -175,9 +175,10 @@ if (only.has("sums")) {
 }
 
 if (only.has("suite")) {
-  // The checkout's other dirs the tests read (dev-only cases start a stand-in Vite in apps/bot-web;
-  // alwaysOn.test.mjs reads the desktop app's first-run setup flags from apps/desktop).
-  for (const dir of ["packages", "vendor", "scripts", path.join("apps", "bot-web"), path.join("apps", "desktop")]) fs.symlinkSync(path.join(repoRoot, dir), path.join(layout, dir));
+  // The checkout's other files the tests read (dev-only cases start a stand-in Vite in apps/bot-web;
+  // alwaysOn.test.mjs reads the desktop app's first-run setup flags from apps/desktop; wsl.test.mjs
+  // runs install.sh; install.test.mjs checks the guide setup links to is in docs/guide).
+  for (const dir of ["packages", "vendor", "scripts", "docs", "install.sh", path.join("apps", "bot-web"), path.join("apps", "desktop")]) fs.symlinkSync(path.join(repoRoot, dir), path.join(layout, dir));
   fs.cpSync(path.join(repoRoot, "apps", "openbots", "test"), path.join(pkg, "test"), { recursive: true });
   fs.symlinkSync(path.join(repoRoot, "apps", "openbots", "node_modules"), path.join(pkg, "node_modules"));
   const tests = fs.readdirSync(path.join(pkg, "test")).filter((name) => name.endsWith(".test.mjs")).map((name) => path.join("test", name));
