@@ -25,6 +25,9 @@
 //     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface;
 //                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size)
 //     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
+//     [--strict]  exit 1 when a shot breaks a taste rule (DIR/rules.json, always written): more than one
+//                 primary button in view, a settings group whose rows disagree about the icon tile, or a
+//                 page that scrolls sideways
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
 import { execFileSync } from "node:child_process";
@@ -57,6 +60,7 @@ const { values } = parseArgs({
     surfaces: { type: "string" },
     themes: { type: "string", default: "dark,light" },
     audit: { type: "boolean", default: false },
+    strict: { type: "boolean", default: false },
   },
 });
 const THEMES = values.themes!.split(",").map((name) => name.trim());
@@ -291,7 +295,30 @@ function auditPage(minTarget) {
     const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
     if (ratio < (large ? 3 : 4.5)) low.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100, size });
   }
-  return { smallTargets: small, lowContrast: low };
+  // One primary action per screen (taste-3): visible, enabled buttons filled with the primary token.
+  const probe = document.createElement("span");
+  probe.style.background = "var(--primary)";
+  document.body.append(probe);
+  const primaryFill = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const primaries = [];
+  for (const element of document.querySelectorAll("button,a[href],[role=button]")) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) continue;
+    if (!inView(element.getBoundingClientRect())) continue;
+    if (element.closest("[inert]")) continue;
+    if (getComputedStyle(element).backgroundColor === primaryFill) primaries.push(label(element));
+  }
+  // A settings group whose rows disagree about the icon tile: their titles start at two places.
+  const mixedIcons = [];
+  for (const group of document.querySelectorAll("[data-slot=settings-group]")) {
+    if (!inView(group.getBoundingClientRect())) continue;
+    const rows = [...group.querySelectorAll(":scope > [data-slot=settings-row]")];
+    const withIcon = rows.filter((row) => row.querySelector("[data-slot=settings-row-icon]"));
+    if (withIcon.length > 0 && withIcon.length < rows.length) mixedIcons.push(rows.filter((row) => !withIcon.includes(row)).map((row) => (row.querySelector("h3")?.textContent ?? "?").trim().slice(0, 40)).join(", "));
+  }
+  // Nothing scrolls sideways (a phone at 390 above all).
+  const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
+  return { smallTargets: small, lowContrast: low, primaries, mixedIcons, sideways };
 }
 
 // ---- the run -----------------------------------------------------------------------------------
@@ -778,6 +805,19 @@ try {
   }
   writeManifest();
   const failed = shots.filter((shot) => shot.status !== "ok");
+  // The taste rules (taste-3), from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
+  const broken: Array<{ shot: string; rule: string; what: string }> = [];
+  for (const [shot, entry] of Object.entries(counts)) {
+    const found = (entry as { audit?: { primaries?: Array<string>; mixedIcons?: Array<string>; sideways?: number } }).audit;
+    if (!found) continue;
+    if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
+    for (const rows of found.mixedIcons ?? []) broken.push({ shot, rule: "settings icons", what: `no icon tile: ${rows}` });
+    if ((found.sideways ?? 0) > 0) broken.push({ shot, rule: "no sideways scroll", what: `${found.sideways} px wider than the window` });
+  }
+  fs.writeFileSync(path.join(out, "rules.json"), `${JSON.stringify(broken, null, 2)}\n`);
+  say(`taste rules: ${broken.length === 0 ? "all kept" : `${broken.length} broken (rules.json)`}`);
+  for (const entry of broken) say(`  ${entry.rule}: ${entry.shot}: ${entry.what}`);
+  if (values.strict && broken.length > 0) exitCode = 1;
   say(`\n${shots.length - failed.length}/${shots.length} shots ok${failed.length ? `; not ok: ${failed.map((shot) => `${shot.file} (${shot.status})`).join(", ")}` : ""}`);
   say(`seeding skipped: ${seeding.filter((step) => !step.ok).map((step) => step.step).join(", ") || "nothing"}`);
   say(`shots, manifest.json and counts.json in ${out}`);

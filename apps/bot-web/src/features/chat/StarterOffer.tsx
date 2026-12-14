@@ -10,7 +10,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { STARTER_OFFER_COPY, starterOffer, starterOfferId, starterTurnOnBlock, type BotRecord, type StarterOffer } from "@open-bots/bot-kit/bots";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { runsPerDay, whenText } from "@open-bots/bot-kit/routines";
-import { Button } from "@open-bots/bot-ui/components/button";
+import { ChatCardButton } from "@open-bots/bot-ui/chat/ChatCard";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { CheckIcon } from "lucide-react";
@@ -26,7 +26,6 @@ import { readCssDuration } from "../../lib/cssTime";
 import { browserTimeZone, clockReadiness, installZone, useRoutineClock } from "../../lib/routineClock";
 import { turnOnStarter } from "../../lib/starterRoutine";
 import { toast } from "~/lib/toast";
-import { PHONE_TAP } from "../connection/ui";
 import { requestRoutineDialog } from "../details/intents";
 import type { ProposalContext } from "./ProposalRow";
 import { readRowMotion } from "./rowMotion";
@@ -150,17 +149,18 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
         </p>
         <div className="ms-auto flex shrink-0 items-center gap-1.5">
           {context.on ? (
-            <Button className={PHONE_TAP} data-testid="starter-offer-open" onClick={open} size="sm" variant="outline">
+            <ChatCardButton data-testid="starter-offer-open" onClick={open} tone="secondary">
               {STARTER_OFFER_COPY.open}
-            </Button>
+            </ChatCardButton>
           ) : (
             <>
-              <Button className={PHONE_TAP} data-testid="starter-offer-not-now" disabled={busy || leaving} onClick={() => setLeaving(true)} size="sm" variant="ghost">
+              {/* An offer, not a decision: both buttons are the chat cards' quiet pills, so a card that waits on the owner stays the one filled button on screen (taste-3). */}
+              <ChatCardButton data-testid="starter-offer-not-now" disabled={busy || leaving} onClick={() => setLeaving(true)} tone="ghost">
                 {STARTER_OFFER_COPY.notNow}
-              </Button>
-              <Button className={PHONE_TAP} data-testid="starter-offer-on" disabled={block !== null || busy || task === null} onClick={() => void turnOn()} size="sm">
+              </ChatCardButton>
+              <ChatCardButton data-testid="starter-offer-on" disabled={block !== null || busy || task === null} onClick={() => void turnOn()} tone="secondary">
                 {busy ? STARTER_OFFER_COPY.turningOn : STARTER_OFFER_COPY.turnOn}
-              </Button>
+              </ChatCardButton>
             </>
           )}
         </div>

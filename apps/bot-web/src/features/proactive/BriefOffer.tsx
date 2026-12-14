@@ -17,7 +17,7 @@ import { useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { saveProactive, useProactive } from "../../lib/proactive";
-import { PILL, SECONDARY } from "../settings/rows";
+import { SECONDARY } from "../settings/rows";
 
 export interface BriefOfferProps {
   /** Called once when the brief and check-ins are on. */
@@ -64,7 +64,8 @@ export function BriefOffer(props: BriefOfferProps) {
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button className={PILL} data-testid="brief-offer-yes" disabled={step === "saving" || view === null || view.primary === null} onClick={() => void turnOn()}>
+        {/* An offer, not a decision: its yes is the quiet pill too, so a card waiting on the owner stays the one filled button (taste-3). */}
+        <Button className={SECONDARY} data-testid="brief-offer-yes" disabled={step === "saving" || view === null || view.primary === null} onClick={() => void turnOn()} variant="ghost">
           {step === "saving" ? <Spinner className="size-4" /> : null}
           {PROACTIVE_COPY.offerYes}
         </Button>

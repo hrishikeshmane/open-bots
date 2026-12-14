@@ -89,7 +89,8 @@ export function BringInOffer(props: BringInOfferProps) {
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button className={PILL} data-testid="bring-in-offer-look" disabled={!flow.ready || state.step === "looking"} onClick={() => void flow.look()}>
+        {/* An offer, not a decision: its yes is the quiet pill too, so a card waiting on the owner stays the one filled button (taste-3). */}
+        <Button className={SECONDARY} data-testid="bring-in-offer-look" disabled={!flow.ready || state.step === "looking"} onClick={() => void flow.look()} variant="ghost">
           {state.step === "looking" ? <Spinner className="size-4" /> : null}
           {state.step === "looking" ? "Looking…" : "See what's there"}
         </Button>
