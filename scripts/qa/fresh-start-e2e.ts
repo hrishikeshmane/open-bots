@@ -271,8 +271,10 @@ try {
     { viewport: [1440, 900] },
     ...theme(true),
     { sleep: 600 },
-    // Tidy up: T3's /compact through the chat's send.
+    // Tidy up: T3's /compact through the chat's send. The Keep everything turn may still be running:
+    // Tidy up is off ("Wait until it's done.") until it ends, and a press on it then does nothing.
     ...openRing,
+    waitFor("document.querySelector('[data-testid=context-tidy-up]')?.disabled === false", 30_000),
     { click: "[data-testid=context-tidy-up]" },
     waitFor("[...document.querySelectorAll('[data-testid=event-chip]')].some((chip) => chip.textContent.includes('You tidied up this chat'))"),
     { sleep: 1_500 },
