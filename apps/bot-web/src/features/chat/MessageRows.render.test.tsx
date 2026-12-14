@@ -149,6 +149,24 @@ describe("message actions", () => {
     expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
   });
 
+  it("a screen reader hears who wrote each message, the Bot by name, first; the words stay as they are (qa-4 a11y)", async () => {
+    await render([user("1", "First"), reply("2", "Answer one")]);
+    const said = (key: string) => within(key).querySelector<HTMLElement>("[data-message-target] [data-testid=message-speaker]");
+    expect(said("user:1")?.dataset.speaker).toBe("You:");
+    expect(said("assistant:2")?.dataset.speaker).toBe("Chief of Staff:");
+    // Read from generated content, before the words; never seen, and not in the text a copy, a selection or find reads.
+    for (const key of ["user:1", "assistant:2"]) {
+      const target = within(key).querySelector<HTMLElement>("[data-message-target]")!;
+      expect(target.querySelector("[data-testid=message-speaker]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["sr-only", "before:content-[attr(data-speaker)]"]));
+      expect(target.querySelector("[data-testid=message-speaker]")!.textContent).toBe("");
+      expect(target.querySelector("[data-testid=message-speaker]")!.compareDocumentPosition(target.querySelector("[data-find-text], p") ?? target.lastChild!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(within("user:1").querySelector("[data-message-target]")?.textContent).toBe("First");
+    await ticks();
+    await click((await hover("assistant:2")).querySelector("[data-testid=message-quote]"));
+    expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
+  });
+
   it("moves between messages with ↑ and ↓ (one in the tab order), → into its tray and Esc back (FLOW-WALK A14)", async () => {
     await render([user("1", "First"), reply("2", "Answer one"), user("3", "Second")]);
     const rows = [...element.querySelectorAll<HTMLElement>("[data-message-row]")];

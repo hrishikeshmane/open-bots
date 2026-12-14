@@ -39,7 +39,7 @@ function RowText(props: { readonly title: string; readonly line: string; readonl
   return (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-sm font-medium text-foreground">{props.title}</span>
-      <span className="block text-xs text-muted-foreground/80" data-testid={props.testId}>
+      <span className="block text-xs text-faint" data-testid={props.testId}>
         {props.line}
       </span>
     </span>

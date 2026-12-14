@@ -141,10 +141,10 @@ function TelegramPairStep(props: { readonly flow: Flow; readonly view: TelegramV
       waiting={
         <>
           {link ? <OpenInTelegram href={link} /> : null}
-          <p className="max-w-xs text-xs text-muted-foreground/80" data-testid="channels-pair-fallback">
+          <p className="max-w-xs text-xs text-faint" data-testid="channels-pair-fallback">
             {`${link ? "or send" : "Send"} /start, then the code, to ${handle}. Waiting for it…`}
           </p>
-          <p className="max-w-xs text-xs text-muted-foreground/80" data-testid="channels-pair-photos">
+          <p className="max-w-xs text-xs text-faint" data-testid="channels-pair-photos">
             {PHOTOS_LINE}
           </p>
         </>

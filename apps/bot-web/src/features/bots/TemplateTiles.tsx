@@ -361,7 +361,7 @@ export function TemplateTiles(props: {
                 </span>
                 <span className="min-w-0 flex-1 space-y-1">
                   <span className="block truncate text-sm font-medium text-foreground">{template.name}</span>
-                  <span className="block text-xs leading-normal text-muted-foreground/80" data-testid="template-does">
+                  <span className="block text-xs leading-normal text-faint" data-testid="template-does">
                     {outcome.does}
                   </span>
                 </span>

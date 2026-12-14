@@ -133,7 +133,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
           <BellRingIcon aria-hidden className="size-4 shrink-0 self-start text-muted-foreground max-md:mt-1" />
           <div className="min-w-0 flex-1 max-md:basis-[calc(100%-2rem)]">
             <p className="text-sm font-medium text-foreground">Also when a Bot replies?</p>
-            <p className="text-xs text-muted-foreground/80">Just the Bot's name, never the reply.</p>
+            <p className="text-xs text-faint">Just the Bot's name, never the reply.</p>
           </div>
           <div className="flex gap-2 max-md:w-full max-md:justify-end">
             <Button
@@ -172,7 +172,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
       ) : null}
       {webPush.subscriptions.length > 0 ? (
         <div className="grid gap-0 px-3 py-2 sm:px-4" data-testid="device-list">
-          <p className="pb-1 text-xs text-muted-foreground/80">Devices that get pushes. Remove one to stop its pushes at once.</p>
+          <p className="pb-1 text-xs text-faint">Devices that get pushes. Remove one to stop its pushes at once.</p>
           {webPush.subscriptions.map((device) => (
             <div className="flex min-w-0 items-center gap-3 py-2 max-md:min-h-14" data-id={device.id} data-testid="device-row" key={device.id}>
               <MonitorSmartphoneIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
