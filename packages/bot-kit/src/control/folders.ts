@@ -151,7 +151,6 @@ const folders = {
   ),
   removed: decodeWith(shape<{ readonly deleted: boolean; readonly transcripts?: BotTranscriptsRemoval }>()({ deleted: bool, transcripts: optional(isTranscriptsRemoval) })),
   captured: decodeWith(shape<{ readonly threads: number }>()({ threads: int })),
-  repaired: decodeWith(shape<{ readonly repaired: ReadonlyArray<string>; readonly restarted: string }>()({ repaired: arrayOf(str), restarted: str })),
   chatDeleted: decodeWith(shape<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>()({ deleted: bool, transcripts: isTranscriptsRemoval })),
   spec: decodeWith(shape<{ readonly contents: string }>()({ contents: str })),
   memoryFiles: decodeWith(
@@ -213,11 +212,6 @@ export function foldersCalls({ base, segment, call, decoded }: Transport) {
      * (side chats, routines' fresh-chat runs, archived ones) for the folder delete to sweep.
      */
     captureBotChats: (botId: string) => decoded(call("POST", `/v1/bots/${segment(botId)}/chats/capture`, { json: {} }), folders.captured),
-    /**
-     * Before a send to a Claude Bot's chat whose last Claude run failed (CP-05): an empty transcript
-     * for each native session T3 would resume that Claude never saved, so T3 starts a fresh one.
-     */
-    repairClaudeSession: (botId: string, threadId: string) => decoded(call("POST", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}/claude-session`, { json: {} }), folders.repaired),
     deleteBotChat: (botId: string, threadId: string) =>
       decoded(call("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`), folders.chatDeleted),
     /**

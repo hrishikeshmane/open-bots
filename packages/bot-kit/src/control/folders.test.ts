@@ -16,7 +16,6 @@ const cases: ReadonlyArray<DecodeCase> = [
   { route: "GET /v1/bots/:bot/folder", run: (c) => c.botFolder("scout"), good: info, bad: [without(info, "checkouts"), { ...info, entries: "3" }, { ...info, transcripts: { sessions: 0 } }, { ...info, unreadable: null }] },
   { route: "DELETE /v1/bots/:bot/folder", run: (c) => c.removeBotFolder("scout"), good: { deleted: true, transcripts: removal }, bad: [{ transcripts: removal }, { deleted: true, transcripts: { ...removal, bytes: "10" } }] },
   { route: "POST /v1/bots/:bot/chats/capture", run: (c) => c.captureBotChats("scout"), good: { threads: 3 }, bad: [{}, { threads: [] }] },
-  { route: "POST …/chats/:thread/claude-session", run: (c) => c.repairClaudeSession("scout", "t-1"), good: { repaired: ["s-1"], restarted: "none" }, bad: [{ repaired: ["s-1"] }, { repaired: "s-1", restarted: "none" }] },
   { route: "DELETE /v1/bots/:bot/chats/:thread", run: (c) => c.deleteBotChat("scout", "t-1"), good: { deleted: true, transcripts: removal }, bad: [{ deleted: true }, { deleted: 1, transcripts: removal }] },
   { route: "GET /v1/bots/:bot/spec", run: (c) => c.botSpec("scout"), good: { contents: "{}" }, bad: [{}, { contents: {} }] },
   { route: "GET /v1/bots/:bot/memory", run: (c) => c.memoryFiles("scout"), good: { files: [{ path: "MEMORY.md", size: 3 }] }, bad: [{ files: [{ path: "MEMORY.md" }] }, { files: null }] },
