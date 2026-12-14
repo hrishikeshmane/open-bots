@@ -394,6 +394,9 @@ describe("an occurrence no server time can name (qa-4 t-03): the launcher runs i
     // It ran (the look after the run, or T3 fired the row early at the first 01:30): never again.
     expect(look("2026-11-01T06:31:00Z", row({ lastRunAt: "2026-11-01T06:30:02.000Z" })).filter((action) => action.type === "run")).toEqual([]);
     expect(look("2026-11-01T06:31:00Z", row({ lastRunAt: "2026-11-01T05:30:00.000Z" })).filter((action) => action.type === "run")).toEqual([]);
+    // An occurrence the server's own time names is the server's to run, even before its fire shows.
+    const named: RoutineClockEntry = { ...entry, wrote: { timeOfDay: "01:30", weekdays: null } };
+    expect(clockActions({ r1: named }, [row({ schedule: { type: "daily", timeOfDay: "01:30", weekdays: null }, lastRunAt: "2026-11-01T06:30:00.000Z" })], { serverZone: "America/New_York", nowMs: at("2026-11-02T06:30:00Z") })).toEqual([]);
     // Paused, saved after the instant, or a row that would still fire that day: not run.
     expect(look("2026-11-01T06:31:00Z", row({ enabled: false })).filter((action) => action.type === "run")).toEqual([]);
     expect(look("2026-11-01T06:31:00Z", row(), { ...entry, savedAt: "2026-11-01T06:30:30.000Z" }).filter((action) => action.type === "run")).toEqual([]);

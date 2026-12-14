@@ -146,6 +146,16 @@ describe("the routine clock runs an occurrence no server time can name", () => {
     assert.ok(logs.some((line) => /not running brief .* it changed since this look/.test(line)), logs.join("\n"));
   });
 
+  it("never runs one the server is running right now", async () => {
+    const time = clock("2026-11-01T06:30:00Z");
+    const t3 = fakeT3(time, [row({ id: "busy", schedule: { type: "daily", timeOfDay: "01:30", weekdays: null } })]);
+    writeClock(state.paths, { version: 1, timeZone: "Europe/Berlin", routines: { busy: { ...entry, wrote: { timeOfDay: "01:30", weekdays: null } } } });
+    const listed = await t3.session.listRoutines();
+    t3.routines[0].lastRunStatus = "running";
+    await applyClock({ paths: state.paths, t3: t3.session, routines: listed, serverZone: NY, nowMs: time.now(), ran: new Set() });
+    assert.equal(t3.calls.filter(([call]) => call === "runNow").length, 0);
+  });
+
   it("asks the service's checks first: a blocked run is not made, and says why", async () => {
     const time = clock("2026-11-01T06:30:00Z");
     const t3 = fakeT3(time, [row({ schedule: { type: "daily", timeOfDay: "01:30", weekdays: null } })]);
@@ -171,12 +181,24 @@ describe("the routine clock runs an occurrence no server time can name", () => {
     const ada = readLimitsLedger(state.paths, kit).bots.ada;
     assert.equal(kit.dayCounts(ada, { nowMs: time.now(), timeZone: NY }).automaticRuns, 1);
     assert.deepEqual(ada.runs.filter((run) => run.trigger === "clock").map((run) => run.at), ["2026-11-01T06:30:00.000Z"]);
-    // A Codex Bot's planted folder (the catch-up's check) stops it the same way.
-    writeClock(state.paths, { version: 1, timeZone: "Europe/Berlin", routines: { brief: { ...entry, wrote: { timeOfDay: "01:30", weekdays: [1] } } } });
-    const blocked = fakeT3(time, [row({ schedule: { type: "daily", timeOfDay: "01:30", weekdays: [1] }, lastRunAt: "2026-10-31T06:30:01.000Z" })]);
-    time.set("2026-11-01T06:30:00Z");
-    await createLimitsService({ paths: state.paths, connect: blocked.connect, listBots: () => bots, now: time.now, timeZone: NY, catchUpBlocked: () => "its folder holds AGENTS.md" }).cycle();
-    assert.equal(blocked.calls.filter(([call]) => call === "runNow").length, 0);
+  });
+
+  it("the limits worker never runs it on a model this host lacks, or for a Codex Bot whose folder holds what Codex would load", async () => {
+    const bots = [{ botId: "ada", projectId: "project-a", homeThreadId: "thread-a" }];
+    // Each case its own routine (the worker's at-most-once mark is per routine and instant).
+    const cases = [
+      ["folder", {}, { catchUpBlocked: () => "its folder holds AGENTS.md" }, /its folder holds AGENTS\.md/],
+      ["model", { model: { instanceId: "claude-bots", model: "gone-model" } }, { readModels: () => ({ restricted: true, available: ["opus"] }) }, /its model can't run on this computer/],
+    ];
+    for (const [id, rowPatch, options, reason] of cases) {
+      writeClock(state.paths, { version: 1, timeZone: "Europe/Berlin", routines: { [id]: { ...entry, wrote: { timeOfDay: "01:30", weekdays: [1] } } } });
+      const time = clock("2026-11-01T06:30:00Z");
+      const t3 = fakeT3(time, [row({ id, schedule: { type: "daily", timeOfDay: "01:30", weekdays: [1] }, ...rowPatch })]);
+      const logs = [];
+      await createLimitsService({ paths: state.paths, connect: t3.connect, listBots: () => bots, now: time.now, timeZone: NY, log: (line) => logs.push(line), ...options }).cycle();
+      assert.equal(t3.calls.filter(([call]) => call === "runNow").length, 0, id);
+      assert.ok(logs.some((line) => reason.test(line)), logs.join("\n"));
+    }
   });
 
   it("looks again at the instant rather than up to a look late, never in a busy loop", () => {
