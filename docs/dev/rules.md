@@ -357,8 +357,13 @@ where the code holds it today.
 - **Work on the launcher's event loop gives it back.** No synchronous pass over a few milliseconds;
   measure the longest block, not the total. Why: every Bot's permission check waits on that loop
   (`control/roomStore.mjs` `ROOM_SEARCH.sliceMs`: 893 ms blocked before, 18 ms after).
-- **A file another process reads is replaced whole, by rename.** Why: a file rewritten in place can be
-  read empty (`pidFile.mjs`).
+- **A file another process reads is replaced whole, by rename** (`pidFile.mjs` `writeWhole`, or
+  `fsguard.mjs` `writeManaged` inside a managed root), and so is one the next start reads. Why: a file
+  rewritten in place can be read empty, and a full disk mid-write left a cut server `settings.json`
+  that stopped every later start. `apps/openbots/test/cutFiles.test.mjs` lists each write that isn't
+  whole with why a cut copy is harmless; a new one fails it. A reader that finds a file cut anyway
+  moves it aside as `<name>.cut-<time>` (`setAsideCut`, never deleted), starts on defaults only where
+  defaults are the safe side, and says so once (`SETTINGS_SET_ASIDE`).
 - **A guard's exception names the smallest file that needs it.** A move that would widen an exception
   to a whole module moves the excepted code out instead. Why: an exception hides everything beside
   it (`apps/openbots/test/kit.test.mjs` names `cli/devFakeAgent.mjs`, not all of `cli/`).
