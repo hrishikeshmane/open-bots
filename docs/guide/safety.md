@@ -208,7 +208,9 @@ The launcher's API needs a key on every call. Who holds one:
 So **Sign out others** (Settings › Computer › Manage devices) ends every other browser's and
 phone's key at once, as well as its sign-in to the chat server: from then on they can't reach
 OpenBots at all, not even its settings, until you connect them again with a new link or code. A
-single device's **Sign out** does the same for that one, and so does `openbots sessions --revoke`;
+single device's **Sign out** (tap its row: it also says when that device was paired and last seen,
+what it is and the address it signed in from) does the same for that one, and so does
+`openbots sessions --revoke`;
 **Disconnect this browser** ends that browser's own key. Restarting OpenBots doesn't bring a key
 back.
 

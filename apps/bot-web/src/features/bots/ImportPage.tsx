@@ -56,6 +56,7 @@ import * as Result from "effect/Result";
 import { BanIcon, EyeIcon, FileUpIcon, InfoIcon, OctagonAlertIcon, ShieldCheckIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { botPath } from "../../app/shell/selection";
 import { useShell } from "../../app/shell/ShellContext";
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { CREATED_WITH } from "../../app/version";
@@ -365,7 +366,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         made.push({ slug: result.value.slug, lead: entry.lead });
       }
       const open = made.find((entry) => entry.lead) ?? made[0];
-      if (open !== undefined) void navigate({ to: `/bots/${open.slug}` });
+      if (open !== undefined) void navigate({ to: botPath(open.slug) });
     } catch (cause) {
       setError(errorSentence(cause));
     } finally {

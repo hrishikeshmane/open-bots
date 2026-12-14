@@ -25,6 +25,17 @@ export function isReservedSegment(segment: string): boolean {
   return RESERVED_SEGMENTS.has(segment.toLowerCase());
 }
 
+/**
+ * A slug's segment in an address (/bots/<segment>, /rooms/<segment>). No new slug is ever a
+ * reserved word, but a Bot folder made by hand or a room saved before the words were reserved can
+ * be: its address carries a "~" first, which no slug has (`/bots/~new`), so it never opens the
+ * system page and the system page never opens it. Every other slug is its own segment.
+ */
+export const slugSegmentOf = (slug: string): string => (isReservedSegment(slug) ? `~${slug}` : slug);
+
+/** The slug an address segment names (`slugSegmentOf` undone). */
+export const slugOfSegment = (segment: string): string => (segment.startsWith("~") ? segment.slice(1) : segment);
+
 /** Turns a display name into a Bot/Room slug: lowercase ascii, dashes, max 48 chars. */
 export function slugify(name: string): string {
   const slug = name

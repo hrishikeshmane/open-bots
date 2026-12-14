@@ -15,7 +15,7 @@
 // the directory, entries that overlap, or bytes after the directory's end. It unpacks into the
 // same temp folder and is renamed into place only when whole, so a half download is never found as
 // an install. A failure removes the temp folder and leaves nothing installed.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -459,7 +459,23 @@ export const browserDownloadSize = (release = browserRelease()) => (release ? `$
  * (seen on the Windows runner inside WSL: libnspr4.so, libnss3.so, libnssutil3.so, libasound.so.2).
  */
 export function missingLibraries(file, { run = (command, args) => spawnSync(command, args, { encoding: "utf8", timeout: 10_000 }) } = {}) {
-  const listed = run("ldd", [file]);
+  return notFound(run("ldd", [file]));
+}
+
+/**
+ * missingLibraries without holding the launcher's thread: what a Bot's browser that failed to
+ * start asks (computer/provider.mjs), so the Computer tab says which libraries and how to get them.
+ * No `ldd` (macOS) or any failure: none known.
+ */
+export async function missingLibrariesLater(file, { run = (command, args) => new Promise((resolve) => execFile(command, args, { encoding: "utf8", timeout: 10_000 }, (_error, stdout) => resolve({ stdout }))) } = {}) {
+  try {
+    return notFound(await run("ldd", [file]));
+  } catch {
+    return [];
+  }
+}
+
+function notFound(listed) {
   if (typeof listed?.stdout !== "string") return [];
   return listed.stdout.split("\n").filter((line) => /=>\s*not found/.test(line)).map((line) => line.trim().split(/\s+/)[0]);
 }

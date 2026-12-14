@@ -31,6 +31,10 @@ export interface AccessClientView {
   readonly sessionId: string;
   /** "Chrome on macOS", "Safari on iOS"; the pairing's label only when it names something. */
   readonly name: string;
+  /** Its browser and system ("Chrome on macOS"), whatever the name; null when T3 doesn't know. */
+  readonly described: string | null;
+  /** The address it signed in from, as T3 saw it (T3's own clients list shows it); null when unknown. */
+  readonly ipAddress: string | null;
   readonly kind: AccessDeviceKind;
   /** This browser's own session. */
   readonly current: boolean;
@@ -78,12 +82,14 @@ export function toAccessClient(session: AuthClientSession): AccessClientView | n
   const device = DEVICE_LABEL.exec(label);
   const browserToken = BROWSER_LABEL.exec(label);
   const kind = (KINDS.has(session.client.deviceType) ? session.client.deviceType : "unknown") as AccessDeviceKind;
-  const { browser, os } = session.client;
+  const { browser, os, ipAddress } = session.client;
   const described = browser && os ? `${browser} on ${os}` : (browser ?? os ?? null);
   const named = label !== "" && !TOOL_LABELS.has(label) && device === null && browserToken === null ? label : null;
   return {
     sessionId: session.sessionId,
     name: named ?? described ?? (device !== null ? "Phone" : kind === "unknown" ? "Unknown device" : `A ${kind}`),
+    described,
+    ipAddress: ipAddress ?? null,
     kind: device !== null && kind === "unknown" ? "mobile" : kind,
     current: session.current,
     connected: session.connected,

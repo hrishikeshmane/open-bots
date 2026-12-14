@@ -8,6 +8,8 @@
  *              attempt made is removed, and only that: the folder it created, the project, the state.
  *              The tab notes the create before the folder and ends the note after (`beginCreate`):
  *              a reload in between is undone by that tab on its next load (`./cutCreates`, QA h-09).
+ *              The project's id is chosen here and noted first, so a project the server makes after
+ *              an undo (its answer never came) is still found and removed.
  *   duplicate  create, from a Bot whose bot.json open-bots wrote (specGate "duplicate")
  *   edit       t3.bots.update (persona files via projects.writeFile, titles, model incl. routines
  *              and side chats)
@@ -103,7 +105,9 @@ export interface LifecycleDeps {
    * ends the note, once the create finished or undid itself (`./cutCreates` beginCreate: a reload
    * in between leaves the note, and the tab finishes the undo on its next load, QA h-09).
    */
-  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string }) => () => void;
+  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string; readonly projectId: string }) => (outcome?: { readonly projectMayAppear?: boolean }) => void;
+  /** A fresh id (the new Bot's server project). */
+  readonly newId: () => string;
   readonly now: () => string;
 }
 
@@ -152,15 +156,17 @@ export function makeLifecycle(deps: LifecycleDeps) {
     readonly firstRun?: boolean;
   }): Promise<ActionResult<{ readonly slug: string }>> {
     // Noted before anything is made, ended however it ends: a reload in between is undone later.
-    const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name });
+    const projectId = deps.newId();
+    const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name, projectId });
+    const outcome = { projectMayAppear: false };
     try {
-      return await createBotSteps(input);
+      return await createBotSteps(input, projectId, outcome);
     } finally {
-      end();
+      end(outcome);
     }
   }
 
-  async function createBotSteps(input: Parameters<typeof createBot>[0]): Promise<ActionResult<{ readonly slug: string }>> {
+  async function createBotSteps(input: Parameters<typeof createBot>[0], projectId: string, outcome: { projectMayAppear: boolean }): Promise<ActionResult<{ readonly slug: string }>> {
     const { environmentId, control, plan } = input;
     const folder = await control.createBotFolder(plan.slug);
     if (!folder.ok) {
@@ -188,6 +194,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     };
     const made = await deps.createWorkspace({
       environmentId,
+      projectId,
       workspaceRoot: plan.workspaceRoot,
       title: plan.spec.name,
       files: plan.files,
@@ -195,7 +202,9 @@ export function makeLifecycle(deps: LifecycleDeps) {
       routines: plan.routines,
     });
     if (!made.ok) {
-      // The adapter already removed its project and routines.
+      // The adapter already removed its project and routines, unless project.create's answer never
+      // came (the connection dropped): the server may still make it, so the note watches for it.
+      outcome.projectMayAppear = true;
       await undo(null);
       return failed(`Couldn't create the Bot: ${made.error}`);
     }

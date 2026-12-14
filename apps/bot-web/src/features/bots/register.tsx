@@ -22,6 +22,7 @@ import { PlusIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
+import { BOT_PARAMS, botPath } from "../../app/shell/selection";
 import { useShell } from "../../app/shell/ShellContext";
 import { formatChord } from "../../app/shell/shortcuts";
 import { ToolbarButton } from "../../app/shell/Toolbar";
@@ -113,16 +114,18 @@ export default defineFeature({
         createRoute({
           getParentRoute: () => shell,
           path: `/bots/$slug/${leaf}`,
+          params: BOT_PARAMS,
           component: lazyRouteComponent(() => import("./BotSettingsPage"), leaf === "edit" ? "BotSettingsPage" : leaf === "duplicate" ? "DuplicateBotPage" : "DeleteBotPage"),
-          staticData: { modal: { behind: (params) => ({ path: "/bots/$slug", params: { slug: params.slug ?? "" } }) } },
+          staticData: { modal: { behind: (params) => ({ path: "/bots/$slug", params: { slug: params.slug ?? "" }, pathname: botPath(params.slug ?? "") }) } },
           ...(leaf === "edit" ? { validateSearch: validateBotSettingsSearch } : {}),
         }),
       ),
       createRoute({
         getParentRoute: () => shell,
         path: "/bots/$slug/export",
+        params: BOT_PARAMS,
         component: lazyRouteComponent(() => import("./ExportPage"), "ExportPage"),
-        staticData: { modal: { behind: (params) => ({ path: "/bots/$slug", params: { slug: params.slug ?? "" } }) } },
+        staticData: { modal: { behind: (params) => ({ path: "/bots/$slug", params: { slug: params.slug ?? "" }, pathname: botPath(params.slug ?? "") }) } },
       }),
     ];
   },
@@ -144,9 +147,9 @@ export default defineFeature({
     { id: "bots.new-blank", title: "New blank Bot", group: "Bots", keywords: ["create", "empty"], when: onComputer, run: ({ navigate }) => navigate("/bots/new/blank") },
     { id: "bots.import", title: "Import Bot…", group: "Bots", keywords: ["openbot", "file", "json", "paste"], when: onComputer, run: ({ navigate }) => navigate("/bots/import") },
     { id: "bots.hidden", title: "Hidden Bots", group: "Bots", keywords: ["unhide", "show"], run: ({ navigate }) => navigate("/bots/hidden") },
-    { id: "bots.edit", title: "Edit this Bot", group: "Bots", keywords: ["settings", "persona", "rename", "profile"], when: botOnComputer, run: (context) => context.navigate(`/bots/${slugOf(context)}/edit`) },
-    { id: "bots.export", title: "Export this Bot…", group: "Bots", keywords: ["share", "openbot", "download"], when: botOnComputer, run: (context) => context.navigate(`/bots/${slugOf(context)}/export`) },
-    { id: "bots.duplicate", title: "Duplicate this Bot…", group: "Bots", keywords: ["copy", "clone"], when: botOnComputer, run: (context) => context.navigate(`/bots/${slugOf(context)}/duplicate`) },
+    { id: "bots.edit", title: "Edit this Bot", group: "Bots", keywords: ["settings", "persona", "rename", "profile"], when: botOnComputer, run: (context) => context.navigate(botPath(slugOf(context), "edit")) },
+    { id: "bots.export", title: "Export this Bot…", group: "Bots", keywords: ["share", "openbot", "download"], when: botOnComputer, run: (context) => context.navigate(botPath(slugOf(context), "export")) },
+    { id: "bots.duplicate", title: "Duplicate this Bot…", group: "Bots", keywords: ["copy", "clone"], when: botOnComputer, run: (context) => context.navigate(botPath(slugOf(context), "duplicate")) },
     {
       id: "bots.hide",
       title: "Hide this Bot",
@@ -158,10 +161,10 @@ export default defineFeature({
         const slug = slugOf(context);
         const result = control ? await setHiddenBySlug(control, slug, true) : ({ ok: false, error: "missing" } as const);
         // Without a stored state (or a launcher token), the edit page adopts one and hides it there.
-        context.navigate(result.ok ? "/" : `/bots/${slug}/edit`);
+        context.navigate(result.ok ? "/" : botPath(slug, "edit"));
       },
     },
-    { id: "bots.delete", title: "Delete this Bot…", group: "Bots", keywords: ["remove", "trash"], when: botOnComputer, run: (context) => context.navigate(`/bots/${slugOf(context)}/delete`) },
+    { id: "bots.delete", title: "Delete this Bot…", group: "Bots", keywords: ["remove", "trash"], when: botOnComputer, run: (context) => context.navigate(botPath(slugOf(context), "delete")) },
   ],
   paletteSources: [{ id: "bots.unhide", group: "Hidden Bots", useCommands: useUnhideCommands }],
   // SessionRestarter: a busy Bot thread's session restarts once it is quiet, after a persona or

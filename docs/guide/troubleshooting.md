@@ -116,6 +116,8 @@ apps are untested on musl systems": this is a musl Linux (such as Alpine), where
 The disk that holds OpenBots' state folder (`~/.openbots` unless you set `OPEN_BOTS_HOME`) has no
 room left, so the message was not saved. Free up some space on that disk, then send it again. If
 it says the data looks damaged, don't delete anything in the state folder: read `openbots logs` first.
+While the disk is full, OpenBots says so once in `openbots logs` and waits longer between tries
+(up to five minutes); once there is room again it picks up by itself, with no restart.
 
 **Setup says Bots' commands "can't run safely from a folder this deep".**
 OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose`

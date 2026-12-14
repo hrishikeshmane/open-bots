@@ -2,6 +2,7 @@ import { defineFeature } from "../../app/registry/types";
 import { desktop, followPalette } from "../../lib/desktop";
 import { DesktopOverlay } from "./DesktopOverlay";
 import "./desktop.css";
+import { botPath } from "../../app/shell/selection";
 
 /**
  * Inside the OpenBots desktop app (apps/desktop; nothing in a browser): the bridge overlay in the
@@ -27,7 +28,7 @@ export default defineFeature({
             keywords: ["window", "separate", "detach"],
             when: ({ selection }) => selection.kind === "bot" && desktop?.role === "main",
             run: ({ selection }) => {
-              if (selection.kind === "bot") desktop?.popOut(`/bots/${encodeURIComponent(selection.slug)}`);
+              if (selection.kind === "bot") desktop?.popOut(botPath(selection.slug));
             },
           },
         ],

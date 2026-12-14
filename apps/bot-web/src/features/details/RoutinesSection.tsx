@@ -45,6 +45,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { CalendarDaysIcon, CheckIcon, ClockIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { botPath } from "../../app/shell/selection";
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
@@ -146,7 +147,7 @@ export function useJumpToCard(bot: DetailsBot): (requestId: string) => Promise<b
   return useCallback(
     async (requestId: string) => {
       if (shell.mode !== "desktop") shell.setDetailsOpen(false);
-      if (pathname !== `/bots/${bot.slug}`) await navigate({ to: "/bots/$slug", params: { slug: bot.slug } });
+      if (pathname !== botPath(bot.slug)) await navigate({ to: "/bots/$slug", params: { slug: bot.slug } });
       return scrollToRequest(requestId);
     },
     [shell, pathname, navigate, bot.slug],
