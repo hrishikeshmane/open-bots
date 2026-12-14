@@ -630,7 +630,7 @@ describe("uninstall.mjs", () => {
 
   it("--purge refuses /, the home dir, its dot-dirs, the temp dir, a link and a live server's dir", () => {
     const home = path.join(scratch, `home-${(counter += 1)}`);
-    for (const dir of [".claude", ".codex", ".cache", ".openbots"]) fs.mkdirSync(path.join(home, dir), { recursive: true });
+    for (const dir of [".claude", ".codex", ".cache", ".openbots", ".t3"]) fs.mkdirSync(path.join(home, dir), { recursive: true });
     const env = {};
     assert.match(purgeRefusal("/", { home, env }), /filesystem's root/);
     assert.match(purgeRefusal(home, { home, env }), /home directory/);
@@ -642,7 +642,7 @@ describe("uninstall.mjs", () => {
     assert.match(purgeRefusal("/tmp", { home, env }), /temp dir|holds\) your home|symbolic link/);
     fs.symlinkSync(path.join(home, ".claude"), path.join(home, "link"));
     assert.match(purgeRefusal(path.join(home, "link"), { home, env }), /symbolic link/);
-    assert.match(purgeRefusal(path.join(os.homedir(), ".t3"), { env }), /live server directory|doesn't exist|dot-dir/);
+    assert.match(purgeRefusal(path.join(home, ".t3"), { home, env }), /live server directory|doesn't exist|dot-dir/);
   });
 
   it("--purge plans only a marked state dir and the exact <cache>/openbots, never OPEN_BOTS_CACHE_DIR as given", () => {
@@ -686,7 +686,8 @@ describe("uninstall.mjs", () => {
       const plan = uninstallPlan(layout, { purge: true, home: path.join(scratch, "nohome"), env: {} });
       assert.deepEqual(plan.purge, [layout.root, layout.botTmpDir]);
       const said = [];
-      await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+      // A home that holds none of these folders, so they print whole (the scratch dir can sit under the real home).
+      await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {}, home: path.join(scratch, "nohome") });
       assert.ok(said.includes(`  ${layout.botTmpDir}: the Bots' temp files`), said.join("\n"));
       assert.equal(fs.existsSync(layout.botTmpDir), false, "the temp root is gone");
       // Another state dir's temp root (its marker names that dir) is never taken.
@@ -718,7 +719,7 @@ describe("uninstall.mjs", () => {
     const plan = uninstallPlan(layout, {});
     assert.equal(plan.node, nodeRuntimeDir(layout));
     const said = [];
-    await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+    await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {}, home: path.join(scratch, "nohome") });
     assert.ok(said.includes(`  the Node OpenBots installed for itself, ${nodeRuntimeDir(layout)}`), said.join("\n"));
     assert.equal(fs.existsSync(nodeRuntimeDir(layout)), false);
     assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");

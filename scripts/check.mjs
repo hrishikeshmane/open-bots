@@ -40,7 +40,8 @@ const node = (script, ...rest) => {
     return run(process.execPath, ["--test", ...tests.map((name) => path.join("test", name))], { gentle: true, cwd: path.join(repoRoot, "apps", "desktop") });
   }
   if (script === "--test-scripts") {
-    return run(process.execPath, ["--test", ...SCRIPT_TESTS.map((file) => path.join(repoRoot, file))], { gentle: true });
+    // The launcher's stand-ins too (a scratch HOME, no host tools, the live ports refused): standInPath.mjs.
+    return run(process.execPath, ["--import", "./apps/openbots/test/standInPath.mjs", "--test", ...SCRIPT_TESTS.map((file) => path.join(repoRoot, file))], { gentle: true, cwd: repoRoot });
   }
   return run(process.execPath, [path.join(repoRoot, "scripts", script), ...rest], { gentle: true });
 };
