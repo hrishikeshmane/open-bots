@@ -3,6 +3,8 @@
  * OpenBots' own folder, and the Bots signed in with Claude Code's own login. Parsed at the boundary;
  * anything unexpected reads as idle.
  */
+import type { ControlResult, Transport } from "./transport.ts";
+
 
 export interface ClaudeSetupFailure {
   readonly reason: string;
@@ -79,6 +81,21 @@ export function normalizeClaudeSetup(value: unknown): ClaudeSetupState {
       url: signInPhase === "waiting" ? httpsUrl(signIn.url) : null,
       needsCode: signInPhase === "waiting" && signIn.needsCode === true,
       failure: signInPhase === "failed" || signInPhase === "cancelled" ? failureOf(signIn.failure) : null,
+    },
+  };
+}
+
+/** The control client's calls for this area (`makeControlClient` composes them). */
+export function claudeSetupCalls({ call, mapped }: Transport) {
+  return {
+    /** Connect Claude (`/v1/providers/claude`): install Claude Code into OpenBots' own folder, sign the Bots in. */
+    claudeSetup: {
+      get: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("GET", "/v1/providers/claude"), normalizeClaudeSetup),
+      install: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/install", { json: {} }), normalizeClaudeSetup),
+      signIn: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in", { json: {} }), normalizeClaudeSetup),
+      /** Types the code Claude's sign-in page shows into the sign-in. */
+      code: (code: string): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in/code", { json: { code } }), normalizeClaudeSetup),
+      cancel: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in/cancel", { json: {} }), normalizeClaudeSetup),
     },
   };
 }

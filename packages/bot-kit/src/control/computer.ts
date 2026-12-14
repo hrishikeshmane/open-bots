@@ -3,6 +3,10 @@
  * browser's status, frames, Take over, screenshots, On/Off and Sign out, as the control client
  * returns them. Pure.
  */
+import type { ComputerStreamInput } from "@open-bots/t3-adapter/types";
+import { text } from "./shape.ts";
+import type { ControlResult, Transport } from "./transport.ts";
+
 export type ComputerController = "agent" | "you" | "unclaimed";
 
 /** One audit row of what the Bot did in its browser (the host's, newest last). */
@@ -212,4 +216,67 @@ export function frameFromHeaders(headers: { readonly get: (name: string) => stri
   const height = Number(headers.get("x-frame-height"));
   if (!Number.isInteger(seq) || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
   return { seq, width, height, controller: controllerOf(headers.get("x-controller")), jpeg };
+}
+
+/** The control client's calls for this area (`makeControlClient` composes them). */
+export function computerCalls({ base, token, doFetch, segment, call, failure, mapped }: Transport) {
+  /**
+   * `GET /v1/bots/:bot/computer/frame?after=N`: a long-poll (the launcher holds it up to 25 s) for a
+   * frame newer than `after`: the frame, or null when nothing newer came (204). `signal` drops it.
+   */
+  async function computerFrame(botId: string, after: number, init: { readonly signal?: AbortSignal } = {}): Promise<ControlResult<ComputerFrame | null>> {
+    const path = `/v1/bots/${segment(botId)}/computer/frame?after=${Math.max(-1, Math.trunc(after))}`;
+    let response: Response;
+    try {
+      response = await doFetch(`${base}${path}`, { method: "GET", headers: { authorization: `Bearer ${token}` }, ...(init.signal ? { signal: init.signal } : {}) });
+    } catch {
+      return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
+    }
+    if (response.status === 204) return { ok: true, value: null };
+    if (!response.ok) return failure(response, "GET", path);
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch {
+      return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
+    }
+    const frame = frameFromHeaders(response.headers, bytes);
+    return frame === null ? { ok: false, status: 502, error: "Couldn't read what your computer sent." } : { ok: true, value: frame };
+  }
+
+  const computerInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<ComputerInfo>> => {
+    const result = await pending;
+    return result.ok ? { ok: true, value: normalizeComputerInfo(result.value) } : result;
+  };
+
+  return {
+    /** A Bot's own browser (./computer.ts; docs/hld/computer-use.md). */
+    computer: {
+      /** GET: on or off, the site, who holds control, signed-in sites, pending asks, the last steps. 503: no computer in this launcher. */
+      status: (botId: string) => computerInfo(call<unknown>("GET", `/v1/bots/${segment(botId)}/computer`)),
+      /** PUT {enabled}: On/Off (the computer only: 403 `local_only` on a phone). */
+      setEnabled: (botId: string, enabled: boolean) => computerInfo(call<unknown>("PUT", `/v1/bots/${segment(botId)}/computer`, { json: { enabled } })),
+      frame: computerFrame,
+      /**
+       * POST input: Take over (it starts the browser when it isn't running), Give back, and the owner's pointer,
+       * keys, text and address while holding control (409 `not_in_control` otherwise; 409 `refused` for an
+       * address it never opens); which tab to watch, and closing one.
+       */
+      input: (botId: string, input: ComputerStreamInput | ComputerOwnerInput) => call<{ readonly controller: ComputerController }>("POST", `/v1/bots/${segment(botId)}/computer/input`, { json: input }),
+      /** GET shots/:name: a chat screenshot's JPEG bytes (404: none). */
+      shot: (botId: string, name: string) => call<Uint8Array>("GET", `/v1/bots/${segment(botId)}/computer/shots/${segment(name)}`),
+      /**
+       * DELETE profile: Sign out of every site (the Bot's browser closes and forgets its cookies and downloads);
+       * `forgetSites`: also the sites it may use (its browser-site rules; `forgotSites` says how many).
+       */
+      signOut: (botId: string, options: { readonly forgetSites?: boolean } = {}) =>
+        call<{ readonly signedIn: ReadonlyArray<string>; readonly forgotSites?: number }>("DELETE", `/v1/bots/${segment(botId)}/computer/profile${options.forgetSites ? "?sites=forget" : ""}`),
+      /** POST downloads/:id/save: copies a downloaded file into the Bot's folder (`saved`: "downloads/<name>"). */
+      saveDownload: (botId: string, id: string) => call<{ readonly saved: string }>("POST", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}/save`, { json: {} }),
+      /** DELETE downloads/:id: forgets a downloaded file. */
+      deleteDownload: (botId: string, id: string) => call<{ readonly ok: boolean }>("DELETE", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}`),
+      /** POST /v1/computer/browser/install: installs the browser every Bot's computer runs, or joins the install under way (the computer only: 403 `local_only` on a phone). */
+      installBrowser: (): Promise<ControlResult<ComputerBrowserInstall | null>> => mapped(call<unknown>("POST", "/v1/computer/browser/install", { json: {} }), (body) => normalizeBrowserInstall((body as { readonly install?: unknown } | null)?.install)),
+    },
+  };
 }

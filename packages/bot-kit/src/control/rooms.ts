@@ -3,6 +3,9 @@
  * plain views, every field checked, anything malformed dropped (a room the launcher can't read
  * shows its problem, never a guess). Pure.
  */
+import { record, text } from "./shape.ts";
+import type { ControlResult, Transport } from "./transport.ts";
+
 export interface RoomMemberView {
   readonly slug: string;
   readonly mentionName: string;
@@ -140,4 +143,58 @@ export function newRoomMessageId(nowMs: number, random: (count: number) => Uint8
     ms = Math.floor(ms / 32);
   }
   return `rm_${time}${[...random(16)].map((byte) => CROCKFORD[byte % 32]).join("")}`;
+}
+
+export interface RoomsListValue {
+  readonly rooms: ReadonlyArray<RoomView>;
+  readonly max: number;
+  readonly maxBots: number;
+}
+
+/** `GET /v1/rooms` (and its stream topic) as the list: malformed rooms dropped. */
+export function roomsListOf(result: ControlResult<unknown>): ControlResult<RoomsListValue> {
+  if (!result.ok) return result;
+  const value = record(result.value);
+  return { ok: true, value: { rooms: (Array.isArray(value.rooms) ? value.rooms : []).map(normalizeRoomView).filter((room): room is RoomView => room !== null), max: typeof value.max === "number" ? value.max : 8, maxBots: typeof value.maxBots === "number" ? value.maxBots : 6 } };
+}
+
+/** The control client's calls for this area (`makeControlClient` composes them). */
+export function roomsCalls({ segment, call }: Transport) {
+  const roomResult = (result: ControlResult<unknown>): ControlResult<RoomView> => {
+    if (!result.ok) return result;
+    const room = normalizeRoomView(record(result.value).room);
+    return room === null ? { ok: false, status: 502, error: "Couldn't read what your computer sent." } : { ok: true, value: room };
+  };
+
+  return {
+    /** Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", R11). */
+    rooms: {
+      list: async (): Promise<ControlResult<RoomsListValue>> => roomsListOf(await call<unknown>("GET", "/v1/rooms")),
+      get: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("GET", `/v1/rooms/${segment(slug)}`)),
+      create: async (input: { readonly name: string; readonly purpose?: string; readonly bots: ReadonlyArray<string>; readonly lead: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
+        roomResult(await call<unknown>("POST", "/v1/rooms", { json: input })),
+      update: async (slug: string, patch: { readonly name?: string; readonly purpose?: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
+        roomResult(await call<unknown>("PUT", `/v1/rooms/${segment(slug)}`, { json: patch })),
+      remove: async (slug: string): Promise<ControlResult<unknown>> => call<unknown>("DELETE", `/v1/rooms/${segment(slug)}`),
+      /** Room settings › Members: add a Claude Bot (its seat is made first), or take one out (never below two). */
+      addMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/members`, { json: { bot } })),
+      removeMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("DELETE", `/v1/rooms/${segment(slug)}/members/${segment(bot)}`)),
+      log: async (slug: string, since: string | null = null): Promise<ControlResult<ReadonlyArray<RoomLine>>> => {
+        const result = await call<unknown>("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
+        return result.ok ? { ok: true, value: normalizeRoomLines(result.value) } : result;
+      },
+      /** `replyTo`: the member's reply this answers (Reply): with no mention, only its Bot wakes. */
+      post: async (slug: string, message: { readonly id: string; readonly text: string; readonly replyTo?: string | undefined }): Promise<ControlResult<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> => {
+        const result = await call<unknown>("POST", `/v1/rooms/${segment(slug)}/messages`, { json: message });
+        if (!result.ok) return result;
+        const value = record(result.value);
+        const unknown = (Array.isArray(value.unknown) ? value.unknown : []).filter((entry): entry is { name: string; reason: string } => typeof entry?.name === "string" && typeof entry?.reason === "string");
+        return { ok: true, value: { unknown } };
+      },
+      stop: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/stop`, { json: {} })),
+      resume: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/resume`, { json: {} })),
+      /** Stop all (the roster's): every room stops (a phone may: it only narrows). */
+      stopAll: async (): Promise<ControlResult<unknown>> => call<unknown>("POST", "/v1/rooms/stop-all", { json: {} }),
+    },
+  };
 }

@@ -4,6 +4,9 @@
  * `admin` and `device:mint`; a route it may not use answers 403 `local_only` ("Change this on your
  * computer.").
  */
+import { text } from "./shape.ts";
+import type { Transport } from "./transport.ts";
+
 export type ControlScope = "read" | "approve" | "state" | "memory" | "limits" | "push:self" | "presence" | "device:self" | "files" | "upload" | "computer" | "admin" | "device:mint";
 
 /**
@@ -293,4 +296,54 @@ export async function claimDevice(
   const body = (await response.json().catch(() => null)) as (DeviceClaim & { error?: string; code?: string }) | null;
   if (!response.ok || body === null) return { ok: false, status: response.status, error: body?.error ?? `couldn't connect (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
   return { ok: true, value: body };
+}
+
+/** The control client's calls for this area (`makeControlClient` composes them). */
+export function devicesCalls({ segment, call }: Transport) {
+  return {
+    /** Phones over remote access (./devices.ts; docs/hld/phone-loop.md §7.6). */
+    devices: {
+      /** This credential: its scopes, and its device when it is a phone's. */
+      self: () => call<DeviceSelf>("GET", "/v1/devices/self"),
+      /** Sign out this phone: its launcher token, server session and pushes go. */
+      signOut: () => call<DeviceRevoked>("DELETE", "/v1/devices/self"),
+      /** A fresh 2-minute server pairing and a rotated launcher token (the phone renews before its session ends). */
+      renew: () => call<DeviceClaim>("POST", "/v1/devices/self/renew", { json: {} }),
+      /** After the new pairing was exchanged: the server sessions from before go. */
+      renewed: () => call<{ readonly revoked: number }>("POST", "/v1/devices/self/renewed", { json: {} }),
+      /** The computer only: every paired phone. */
+      list: () => call<{ readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>("GET", "/v1/devices"),
+      /** The computer only: a one-time code and link for Add a phone (409 `remote_off` while remote access is off). */
+      code: (label?: string) => call<DeviceCode>("POST", "/v1/devices/codes", { json: label === undefined ? {} : { label } }),
+      revoke: (id: string) => call<DeviceRevoked>("DELETE", `/v1/devices/${segment(id)}`),
+      revokeAll: () => call<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>("DELETE", "/v1/devices"),
+    },
+    /** This computer's browsers, each with its own launcher token (the computer only; ./devices.ts `BrowserView`). */
+    browsers: {
+      /** Every one (`current`: this browser); `legacyUntil`: until when a token from before per-browser tokens may still be swapped. */
+      list: () => call<{ readonly browsers: ReadonlyArray<BrowserView>; readonly legacyUntil: string | null }>("GET", "/v1/browsers"),
+      /** Sign out others: every browser but this one, and the token every browser shared before, for good. */
+      signOutOthers: () => call<{ readonly revoked: number; readonly legacyEnded: boolean }>("DELETE", "/v1/browsers"),
+      /** This browser's own token (Forget this computer). */
+      signOut: () => call<{ readonly revoked: boolean }>("DELETE", "/v1/browsers/self"),
+      revoke: (id: string) => call<{ readonly revoked: boolean }>("DELETE", `/v1/browsers/${segment(id)}`),
+    },
+    /** Browsers on this computer asking to connect (the computer only; ./devices.ts `askToConnectBrowser`). */
+    browserRequests: {
+      list: () => call<{ readonly requests: ReadonlyArray<BrowserRequest> }>("GET", "/v1/pairing/browser-requests"),
+      /** The code the asking browser shows, typed here: 409 `bad_code`, `codes_voided` after five wrong ones. */
+      approve: (code: string) => call<{ readonly approved: BrowserRequest }>("POST", "/v1/pairing/browser-requests/approve", { json: { code } }),
+      /** Not now: every waiting browser is told no. */
+      declineAll: () => call<{ readonly declined: number }>("DELETE", "/v1/pairing/browser-requests"),
+    },
+    /** Remote access (the computer only): status, what Tailscale still needs, a check now, on, off. */
+    remote: {
+      status: () => call<RemoteStatus>("GET", "/v1/remote"),
+      setup: () => call<RemoteSetup>("GET", "/v1/remote/setup"),
+      /** Starts the launcher's own turn-on (`turnOn` in the status follows it); 409 `turning_on` while one runs. */
+      on: () => call<RemoteStatus>("POST", "/v1/remote/on", { json: {} }),
+      check: () => call<RemoteStatus>("POST", "/v1/remote/check", { json: {} }),
+      off: () => call<RemoteStatus>("POST", "/v1/remote/off", { json: {} }),
+    },
+  };
 }
