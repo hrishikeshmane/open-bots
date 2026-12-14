@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { BotFeedRow } from "./feed.ts";
-import { composerTurn, UNREACHABLE_PENDING, withUnreachablePending } from "./feedReach.ts";
+import { composerTurn, computerUnreachable, UNREACHABLE_PENDING, withUnreachablePending } from "./feedReach.ts";
 
 const reply: BotFeedRow = { kind: "assistant", key: "assistant:a", itemId: "a", runId: "run", text: "Fake agent here", streaming: true, attachments: [], at: "2026-12-14T00:00:00.000Z", header: null, continues: false } as BotFeedRow;
 const pending: Extract<BotFeedRow, { kind: "pending" }> = { kind: "pending", key: "pending", runId: "run", label: "Writing", startedAt: "2026-12-14T00:00:00.000Z", waitedMs: 1_000, expanded: false, stepCount: 2, progress: "2 of 3" };
@@ -30,5 +30,33 @@ describe("what the composer is told while the computer can't be reached", () => 
     expect(composerTurn({ running: true, unreachable: false, cardsHolding: 0 })).toEqual({ running: true, held: false });
     expect(composerTurn({ running: true, unreachable: false, cardsHolding: 2 })).toEqual({ running: true, held: true });
     expect(composerTurn({ running: false, unreachable: true, cardsHolding: 0 })).toEqual({ running: false, held: true });
+  });
+});
+
+describe("computerUnreachable: the one test the chat, the sidebar and Tasks use", () => {
+  it("is the coarse status offline or error, or the health down or offline", () => {
+    expect(computerUnreachable("offline", "connected")).toBe(true);
+    expect(computerUnreachable("error", "connected")).toBe(true);
+    // T3 retries a server that went away: the coarse status says connecting, the health says down.
+    expect(computerUnreachable("connecting", "server-down")).toBe(true);
+    expect(computerUnreachable("connecting", "offline")).toBe(true);
+    expect(computerUnreachable("connected", "connected")).toBe(false);
+    expect(computerUnreachable("connecting", "connecting")).toBe(false);
+    expect(computerUnreachable("connected", "syncing")).toBe(false);
+    expect(computerUnreachable("none", "none")).toBe(false);
+    // Signed out is a different state with its own words, not "can't reach".
+    expect(computerUnreachable("connected", "unauthorized")).toBe(false);
+  });
+
+  it("stays unreachable through a reconnect attempt, until the computer answers", () => {
+    // A page that never reached it yet: connecting is just connecting.
+    expect(computerUnreachable("connecting", "connecting", false)).toBe(false);
+    // Down, then an attempt between two retries: still unreachable.
+    expect(computerUnreachable("connecting", "connecting", true)).toBe(true);
+    expect(computerUnreachable("connecting", "server-down", true)).toBe(true);
+    // It answers: reachable again (syncing is an answer).
+    expect(computerUnreachable("connected", "connected", true)).toBe(false);
+    expect(computerUnreachable("connecting", "syncing", true)).toBe(false);
+    expect(computerUnreachable("connected", "unauthorized", true)).toBe(false);
   });
 });

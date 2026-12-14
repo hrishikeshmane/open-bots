@@ -22,7 +22,6 @@ import type { BotOfferMark } from "@open-bots/bot-kit/domain";
 import { displayName } from "@open-bots/bot-kit/roster";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
-import { XIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { t3 } from "../../connection/client";
@@ -144,27 +143,15 @@ export function PrimaryOfferRow(props: { readonly context: PrimaryOfferContext |
       ref={rowRef}
     >
       {/* Grok's bot bubble, as OpenBot's first run draws it: OpenBots' own words on the surface colour. */}
-      <div className="flex w-fit max-w-full items-start gap-2 rounded-2xl border border-border-soft bg-surface py-3 ps-4 pe-2 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]" data-testid="primary-offer-bubble">
+      <div className="flex w-fit max-w-full items-start gap-2 rounded-2xl border border-border-soft bg-surface px-4 py-3 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]" data-testid="primary-offer-bubble">
         <p className="min-w-0 flex-1" dir="auto">
           {PRIMARY_OFFER_COPY.bubble}
         </p>
-        {context.created ? null : (
-          <button
-            aria-label={PRIMARY_OFFER_COPY.dismiss}
-            className="press -my-1 grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-strong max-md:size-11"
-            data-testid="primary-offer-dismiss"
-            onClick={() => setLeaving("dismissed")}
-            title={PRIMARY_OFFER_COPY.dismiss}
-            type="button"
-          >
-            <XIcon className="size-3.5" />
-          </button>
-        )}
       </div>
       <ProposalRow
         context={props.proposals}
         environmentId={props.environmentId}
-        offer={{ source: context.source, summary: PRIMARY_OFFER_COPY.summary, onNotNow: () => setLeaving("not-now") }}
+        offer={{ source: context.source, summary: PRIMARY_OFFER_COPY.summary, onNotNow: () => setLeaving("not-now"), dontOffer: { label: PRIMARY_OFFER_COPY.dismiss, onSelect: () => setLeaving("dismissed") } }}
         row={{ itemId: "primary-offer", index: 0, json: context.json, refused: null }}
       />
     </div>

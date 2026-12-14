@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
-import { lookAheadSource } from "../../packages/bot-kit/src/bots/primary.ts";
+import { lookAheadSource, PRIMARY_OFFER_COPY } from "../../packages/bot-kit/src/bots/primary.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { serverScheduleFor } from "../../packages/bot-kit/src/routines/clock.ts";
@@ -125,6 +125,9 @@ try {
          promptFolded: card?.querySelector('[data-testid=proposal-details]:not([open]) [data-testid=proposal-prompt]') != null,
          prompt: card?.querySelector('[data-testid=proposal-prompt]')?.textContent ?? null,
          notNow: !!card?.querySelector('[data-testid=proposal-not-now]'),
+         bubbleButtons: node.querySelectorAll('[data-testid=primary-offer-bubble] button').length,
+         more: !!card?.querySelector('[data-testid=proposal-more]'),
+         dontOfferShown: (node.textContent ?? '').includes("Don't offer again"),
          last: [...document.querySelectorAll('[data-testid=chat-feed] [data-row-key]')].at(-1)?.getAttribute('data-row-key') ?? null,
        };`,
     );
@@ -220,6 +223,19 @@ try {
       ...theme(false),
       { sleep: 400 },
       { screenshot: path.join(out, "05-offer-390-light.png") },
+      // Don't offer again waits in the card's ⋯ (qa-3 question 4): a 44 px target on a phone, as is its item.
+      { click: `[data-testid=primary-offer] [data-testid=proposal-more]` },
+      waitFor(`!!document.querySelector('[data-testid=proposal-dont-offer]')`, 5_000),
+      { sleep: 300 },
+      json(
+        "scout-more",
+        `const size = (el) => el ? (({ width, height }) => [Math.round(width), Math.round(height)])(el.getBoundingClientRect()) : null;
+         const item = document.querySelector('[data-testid=proposal-dont-offer]');
+         return { more: size(document.querySelector('[data-testid=primary-offer] [data-testid=proposal-more]')), item: size(item), label: item?.textContent ?? null };`,
+      ),
+      { screenshot: path.join(out, "05b-offer-menu-390-light.png") },
+      { press: "Escape" },
+      { sleep: 400 },
       { click: `[data-testid=primary-offer] [data-testid=proposal-not-now]` },
       waitFor(`!${offer}`),
       { sleep: 1_500 },
@@ -241,18 +257,21 @@ try {
   check("a Bot that isn't primary shows no offer and no star", JSON.stringify(first.get("before")) === JSON.stringify({ offer: false, star: false }), first.get("before"));
   check("its row menu says Make primary", first.get("menu-word") === "Make primary", first.get("menu-word"));
   check("Make primary stars it by its name, and only it", JSON.stringify(first.get("star")) === JSON.stringify({ chief: true, scout: false }), first.get("star"));
-  type Offer = { bubble: string | null; state: string | null; title: string | null; when: string | null; perDay: string | null; summary: string | null; promptFolded: boolean; prompt: string | null; notNow: boolean; last: string | null };
+  type Offer = { bubble: string | null; state: string | null; title: string | null; when: string | null; perDay: string | null; summary: string | null; promptFolded: boolean; prompt: string | null; notNow: boolean; bubbleButtons: number; more: boolean; dontOfferShown: boolean; last: string | null };
   const shown = first.get("offer") as Offer | null;
-  check("its home chat shows OpenBots' offer bubble", shown?.bubble?.startsWith("I'm your primary Bot now.") === true, shown?.bubble);
+  check("its home chat shows OpenBots' offer bubble", shown?.bubble === PRIMARY_OFFER_COPY.bubble, shown?.bubble);
   check("…with the Look ahead routine card: weekdays at 8:30 AM, what it does in one plain line, no runs line", shown?.state === "ready" && shown.title === "Look ahead" && shown.when === "WhenWeekdays at 8:30 AM" && shown.perDay === null && shown.summary?.startsWith("Looks over your day") === true && shown.notNow, shown);
   check("…whose prompt, folded behind its disclosure, looks ahead and answers NO_REPLY on a quiet day", shown?.promptFolded === true && /^Look ahead at my day\./.test(shown?.prompt ?? "") && (shown?.prompt ?? "").includes("reply with just NO_REPLY") && (shown?.prompt ?? "").includes("Your teammates: Scout."), shown?.prompt);
   check("…after the chat's rows", shown?.last === "offer:look-ahead", shown?.last);
+  check("…one way out on the card, Not now: no × on the bubble, Don't offer again only in the card's ⋯", shown?.notNow === true && shown.bubbleButtons === 0 && shown.more && !shown.dontOfferShown, shown);
   check("Create routine: the card says it was created", (first.get("created") as Offer | null)?.state === "created", first.get("created"));
   check("the menu then says Remove as primary", first.get("menu-word-after") === "Remove as primary", first.get("menu-word-after"));
   check("Remove as primary takes the star away", (first.get("removed") as { star?: boolean } | null)?.star === false, first.get("removed"));
   const scoutOffer = first.get("scout-offer") as Offer | null;
   // Teammates by name alone (a handoff's "to" takes a name; the id only beside a shared name: bot-kit bots/primary.ts teamLine).
   check("a second Bot made primary offers Look ahead too (390)", scoutOffer?.state === "ready" && scoutOffer.title === "Look ahead" && (scoutOffer.prompt ?? "").includes("Your teammates: Chief of Staff."), scoutOffer);
+  const more = first.get("scout-more") as { more: [number, number] | null; item: [number, number] | null; label: string | null } | null;
+  check("on a phone, ⋯ opens Don't offer again; both are 44 px targets", more?.label === "Don't offer again" && (more.more?.every((side) => side >= 44) ?? false) && (more.item?.[1] ?? 0) >= 44, more);
   check("Not now hides the offer", (first.get("not-now") as { offer?: boolean } | null)?.offer === false, first.get("not-now"));
   check("…and it doesn't come back after a reload", (first.get("not-now-reload") as { offer?: boolean } | null)?.offer === false, first.get("not-now-reload"));
   check("the star sits on the second Bot alone", JSON.stringify(first.get("scout-star")) === JSON.stringify({ scout: true, chief: false }), first.get("scout-star"));

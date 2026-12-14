@@ -4,12 +4,13 @@
  * revoked session "Not authorized", instead of "Connecting…" forever.
  * Also the T3-version skew of a server and links into the server's own web UI.
  */
+import { computerUnreachable } from "@open-bots/bot-kit/chat";
 import { connectionHealth, type ConnectionHealth } from "@open-bots/bot-kit/readiness";
 import { resolveVersionSkew, type VersionSkew } from "@open-bots/t3-adapter";
 import { useSyncExternalStore } from "react";
 
 import { EXPECTED_T3_VERSION } from "../../app/version";
-import { useActiveEnvironment, useConnectionState, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
+import { useActiveEnvironment, useConnectionState, useConnectionStatus, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
 import { isSignedOut, subscribeKept } from "../../connection/keptData";
 import { shortHostLabel } from "../../lib/hostLabel";
 
@@ -41,6 +42,24 @@ export function useServerHealth(environment: SavedEnvironment | null): Connectio
   }
   return health;
 }
+
+/**
+ * This page can't reach the computer (bot-kit chat `computerUnreachable`, over the coarse status
+ * and the server's health): the chat, the sidebar's rows and Tasks then say nothing is at work.
+ */
+export function useComputerUnreachable(): boolean {
+  const connection = useConnectionStatus();
+  const health = useServerHealth(connection.environment);
+  const key = connection.environment?.environmentId ?? "";
+  // One memory per computer for the whole page: a page mounted between two retries knows it went away.
+  const unreachable = computerUnreachable(connection.status, health.state, wentAway.has(key));
+  if (unreachable) wentAway.add(key);
+  else wentAway.delete(key);
+  return unreachable;
+}
+
+/** The computers this page last found unreachable (computerUnreachable's `before`). */
+const wentAway = new Set<string>();
 
 /** The active server, its health, version and skew against the pinned T3 (t3-pin.json). */
 export function useActiveServer() {
