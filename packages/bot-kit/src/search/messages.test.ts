@@ -90,6 +90,29 @@ describe("message results", () => {
     expect(flights.map((result) => result.snippet)).toEqual(["…book the flights"]);
   });
 
+  it("shows a reply without the server's sender line it repeated, and drops a match only in it", () => {
+    const note = `[${["T", "3"].join("")} Code: scheduled task "scheduled-task:abc" sent this prompt, not the user typing in this chat.]`;
+    const results = messageResults(
+      [
+        match("t-chief", "p-chief", { source: "assistant", snippet: `${note} Good morning! Your brief is ready.` }),
+        match("t-side", "p-chief", { source: "assistant", snippet: "…typing in this chat.] Good morning! Your brief is ready." }),
+        match("t-inbox", "p-inbox", { source: "assistant", snippet: note }),
+        // The person's own words are never touched.
+        match("t-typed", "p-chief", { snippet: `I saw ${note} today` }),
+      ],
+      bots,
+      projects,
+      { otherChats: false, query: "morning" },
+    );
+    expect(results.map((result) => [result.key, result.snippet])).toEqual([
+      ["t-chief", "Good morning! Your brief is ready."],
+      ["t-side", "…Good morning! Your brief is ready."],
+      ["t-typed", `I saw ${note} today`],
+    ]);
+    // A word only in the line is no result.
+    expect(messageResults([match("t-chief", "p-chief", { source: "assistant", snippet: `…scheduled task "scheduled-task:abc" sent this prompt, not the user typing in this chat.] Done.` })], bots, projects, { otherChats: false, query: "scheduled" })).toEqual([]);
+  });
+
   it("lists a thread once", () => {
     expect(messageResults([match("t-chief", "p-chief"), match("t-chief", "p-chief", { snippet: "again" })], bots, projects, { otherChats: false })).toHaveLength(1);
   });
