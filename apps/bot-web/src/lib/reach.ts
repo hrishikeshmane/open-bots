@@ -58,37 +58,45 @@ export interface LauncherWord {
  * word was "restart" under RESTART_CAP_MS ago. A stop on purpose, a launcher this page never heard,
  * or one that went without a word (killed): not a restart.
  */
-export function launcherRestarting(word: LauncherWord | null, now: number, capMs = RESTART_CAP_MS): boolean {
+export function launcherRestarting(word: LauncherWord | null, now: number, capMs = RESTART_CAP_MS, downSince: number | null = null): boolean {
   if (word === null) return false;
   const stopping = word.stopping;
-  if (stopping === null) return word.live;
+  // A live launcher brings a server that exited back within seconds; one still down after the cap
+  // keeps exiting (a crash loop, its port held: qa-3 h-14), and "this page reconnects by itself" isn't true.
+  if (stopping === null) return word.live && (downSince === null || now - downSince < capMs);
   if (stopping.for !== "restart") return false;
   const at = Date.parse(stopping.at);
   return Number.isFinite(at) && now - at < capMs;
 }
 
-/** `launcherRestarting` that turns false by itself once a restart's cap has passed. */
-export function useLauncherRestarting(word: LauncherWord | null, down: boolean, capMs = RESTART_CAP_MS): boolean {
+/** `launcherRestarting` that turns false by itself once a restart's cap has passed, or once the server has been down that long. */
+export function useLauncherRestarting(word: LauncherWord | null, down: boolean, capMs = RESTART_CAP_MS, connected = !down): boolean {
   const [now, setNow] = useState(() => Date.now());
-  const at = word?.stopping?.for === "restart" ? Date.parse(word.stopping.at) : null;
+  // When this page saw the server go down, kept until it is connected again: a server that keeps
+  // exiting flips between down and reconnecting, and each flip is not a fresh restart (qa-3 h-14).
+  const [downSince, setDownSince] = useState<number | null>(() => (down ? Date.now() : null));
+  if (down && downSince === null) setDownSince(Date.now());
+  if (connected && downSince !== null) setDownSince(null);
+  const said = word?.stopping?.for === "restart" ? Date.parse(word.stopping.at) : null;
+  const at = said !== null && Number.isFinite(said) ? said : word?.stopping === null ? downSince : null;
   useEffect(() => {
-    if (!down || at === null || !Number.isFinite(at)) return;
+    if (!down || at === null) return;
     setNow(Date.now());
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, at + capMs - Date.now()) + 50);
     return () => clearTimeout(timer);
   }, [down, at, capMs]);
-  return down && launcherRestarting(word, Math.max(now, Date.now()), capMs);
+  return down && launcherRestarting(word, Math.max(now, Date.now()), capMs, downSince);
 }
 
 /**
  * `useLauncherRestarting` on the active launcher's /v1/health as this page last heard it: what
  * the chat banner and the connection notice both read (null word without a launcher token).
  */
-export function useServerRestarting(down: boolean): boolean {
+export function useServerRestarting(down: boolean, connected = !down): boolean {
   const health = useLauncherTopic(healthTopic, true);
   const word: LauncherWord | null =
     health.status === "ready" ? { live: true, stopping: health.value.stopping ?? null } : health.status === "error" && health.value !== null ? { live: false, stopping: health.value.stopping ?? null } : null;
-  return useLauncherRestarting(word, down);
+  return useLauncherRestarting(word, down, RESTART_CAP_MS, connected);
 }
 
 /** This origin answers (its /openbots.json, past the worker's cache), probed while `when`. Null until known. */
@@ -191,9 +199,13 @@ export function reachCopy(
               ? "It may be asleep, or the connection to it dropped. This is the copy of the app saved on this device; nothing can be answered until it's back."
               : "It may be asleep, or the connection to it dropped. Nothing can be answered until it's back.",
           };
-    case "server-down":
+    case "server-down": {
+      // The computer answers, so its launcher runs: a server it can't bring back keeps exiting (a
+      // crash loop: qa-3 h-14), where `start` only says it is running. `status` says why, and what to run.
+      const status = `\`${options.cli ?? "openbots"} status\``;
       return waiting
-        ? { title: `${waiting} is waiting on your computer`, body: `Your computer answers, but OpenBots' server isn't running there. Start it with ${start}, then answer.` }
-        : { title: "OpenBots' server isn't running", body: `Your computer answers, but the server on it doesn't. Start it with ${start}.` };
+        ? { title: `${waiting} is waiting on your computer`, body: `Your computer answers, but OpenBots' server there doesn't. ${status} on it says why; answer once it's back.` }
+        : { title: "OpenBots' server isn't answering", body: `Your computer answers, but the server on it doesn't. ${status} on it says why.` };
+    }
   }
 }
