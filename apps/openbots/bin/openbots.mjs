@@ -21,6 +21,7 @@ import { runDelegations } from "../src/cli/delegations.mjs";
 import { runInstall } from "../src/cli/install.mjs";
 import { runLifecycle } from "../src/cli/lifecycle.mjs";
 import { runPairing } from "../src/cli/pairing.mjs";
+import { runStatus } from "../src/cli/status.mjs";
 import { appPaths, linkRuntime, writeNodeShim } from "../src/install.mjs";
 import { PACKAGED } from "../src/kit.mjs";
 import { APP_DIR, assertIsolated, canonicalPath, resolveLayout } from "../src/paths.mjs";
@@ -455,7 +456,8 @@ fs.mkdirSync(cli.layout.runDir, { recursive: true, mode: 0o700 });
 
 /** Which group runs each command (src/cli/<group>.mjs). */
 const RUN = {
-  start: runLifecycle, run: runLifecycle, stop: runLifecycle, restart: runLifecycle, status: runLifecycle, logs: runLifecycle,
+  start: runLifecycle, run: runLifecycle, stop: runLifecycle, restart: runLifecycle,
+  status: runStatus, logs: runStatus,
   pair: runPairing, open: runPairing, url: runPairing, sessions: runPairing, token: runPairing,
   setup: runInstall, update: runInstall, uninstall: runInstall, service: runInstall,
   remote: runDelegations, devices: runDelegations, executor: runDelegations, tools: runDelegations, sign: runDelegations,

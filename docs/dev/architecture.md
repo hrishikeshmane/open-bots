@@ -57,7 +57,7 @@ fails again once that entry no longer matches anything, so the list only shrinks
   spreads into its table where the area's routes sit; its scope goes in `control/scopes.mjs`.
 - **An `openbots` command**: its words in `apps/openbots/bin/openbots.mjs` (the help text, the
   option, the command's group in `RUN`), its body in its group's `apps/openbots/src/cli/<group>.mjs`:
-  `lifecycle` (start, run, stop, restart, status, logs), `pairing` (pair, open, url, sessions,
+  `lifecycle` (start, run, stop, restart), `status` (status, logs), `pairing` (pair, open, url, sessions,
   token), `install` (setup, update, uninstall, service) or `delegations` (remote, devices,
   executor, tools, sign, answer, routines, receipts, skills, reset; most hand over to a
   `src/<name>Cli.mjs`). Each takes the one `cli` object from `src/cli/context.mjs`
