@@ -871,6 +871,37 @@ the pinned one from the mirror under `<state>/node-runtime/`, sets up and runs o
 cache>/node-runtime`), downloaded once and checked against the sha256 `install.sh` pins when it
 is missing. The desktop-app mode (`--app`) is not covered here.
 
+## Always on against a real systemd (CI runners only)
+
+`node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball openbots-<version>.tgz [--artifacts-dir DIR]`
+runs only on a GitHub runner: it refuses without `GITHUB_ACTIONS=true` and the flag, because it
+makes a user and restarts that user's service manager. Never run it on a computer you use.
+`.github/workflows/always-on.yml` runs it on a pull request that touches the service's files,
+weekly and by hand, after `npm run setup` and `npm run pack -- --build` (about 4½ minutes for the
+script, 6 for the job).
+
+It makes a fresh user (`sudo useradd -m`, whose home is the scratch home) and turns lingering on.
+Every OpenBots command then runs as that user in a clean environment (`sudo -u … env -i`, so no
+`CI` and setup's default sees a real install). Its own systemd user manager reads its
+`~/.config/systemd/user`. It installs the way a person does: `install.sh` against
+`release-server.mjs`, without `--no-service`. A stand-in `claude` is first on `PATH`.
+
+It checks:
+- the unit is written, enabled and active;
+- it answers on 127.0.0.1, and every socket the user listens on is loopback (`ss -e`, by uid);
+- killed by PID, it comes back under the unit: setup's own supervisor, the unit's supervisor, then
+  the unit's `openbots run`;
+- `openbots stop` says it stopped it, and 20 s later nothing runs or listens while it stays enabled;
+- `systemctl stop` then `start` of `user@<uid>.service` (the nearest thing to a reboot a runner
+  has) brings it back with no command of ours;
+- `openbots uninstall --yes` leaves no unit file, link, enabled or loaded unit, process, listener
+  or crontab line, and a second cold start of the manager starts nothing.
+
+The transcript, the unit, the journals and the logs are the run's `systemd-e2e` artifact.
+
+Not shown: a real reboot (boot, logind starting the lingering manager); a desktop login session
+rather than lingering; distributions other than the runner's Ubuntu with systemd 255.
+
 ## A newcomer's first run, measured
 
 `node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default]`
