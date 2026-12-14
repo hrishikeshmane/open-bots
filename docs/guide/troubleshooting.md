@@ -29,6 +29,7 @@ whole text and stack, for a bug report.
 | `SERVER_UNHEALTHY` | Read `openbots logs`, then `openbots restart`. |
 | `SERVER_COMMAND_FAILED` | Run the command again with `--verbose`, and read `openbots logs`. |
 | `DISK_FULL` | Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left). |
+| `SETTINGS_SET_ASIDE` | OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it. |
 | `SERVER_MISSING` | Run `openbots setup` (on the dev stack: `npm run setup`). |
 | `WEB_APP_MISSING` | Run `openbots setup` again (in a checkout: `npm run build`). |
 | `PORT_BUSY` | Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`). |
@@ -80,6 +81,12 @@ whole text and stack, for a bug report.
 | `INTERNAL` | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
 
 ## Common problems
+
+**OpenBots says it moved a settings file to `….cut-<time>`.**
+The file had been cut off: the disk filled up, or the computer stopped, while it was being written.
+OpenBots kept the cut copy beside it and started on its defaults, which keep every safety setting.
+Bots stop answering until you set them up again in the app (Set up); copy anything else you need
+from the cut copy, then delete it.
 
 **`openbots status` says "the server keeps exiting".**
 OpenBots tries the server again every few seconds (at most every 30). When another program holds
@@ -241,6 +248,12 @@ from Safari, for pushes.
 **A Bot says your provider doesn't offer its model on this account.**
 Your account can't use that model (some Bedrock accounts reject some models). The card offers a
 model that worked here; or pick another in the Bot's panel (**Details › Model**).
+
+**"Codex 0.144.3 is too old for Bots".**
+Codex Bots need Codex 0.166.0 or newer: an older one refuses the settings OpenBots writes for
+them, and every reply would fail. Update Codex (`npm install -g @openai/codex`, or the way you
+installed it), then **Re-check** on the **Codex** row in **Settings › Models and usage** (or run
+`openbots setup`). Claude Bots are not affected.
 
 **Codex cards only offer Allow once.**
 Run `npm run verify:codex-bots-offline` in the checkout (about a minute, no model call). Run it

@@ -3,6 +3,8 @@
 // folder, first on PATH: offlineSandboxTools). macOS: Apple's
 // Seatbelt (`sandbox-exec`, built in: nothing to install or put on PATH). Every value for "linux"
 // is what the script used before it knew about macOS, but for (n)'s listener (listenerHosts).
+import * as http from "node:http";
+
 import { checkRootToolsDir, checkToolsBin, ROOT_TOOLS_DIR } from "../../apps/openbots/src/control/sandbox.mjs";
 
 /**
@@ -109,4 +111,33 @@ export function claudeOwnReadDenies(output, settings) {
   const named = new Set();
   for (const match of String(output ?? "").matchAll(/\[Sandbox Linux\] [^\n[]*?[Rr]ead deny[^\n[:]*: (\/[^\s[]+)/g)) named.add(trim(match[1]));
   return [...named].filter((entry) => !ours.has(entry));
+}
+
+/**
+ * (n)'s question to the sandbox's own proxy, asked from outside: GET `http://<host>:<targetPort>/`
+ * through `proxy` (its URL carries the session's credentials) at `port` on localhost. Resolves to
+ * `{ status, text }`, never rejects: a request that fails, or throws before it is sent (Node's env
+ * proxy refuses a Host header that is not the request's authority: ERR_INVALID_ARG_VALUE), is
+ * `status: 0` with what happened, so the check says why instead of reporting nothing.
+ */
+export function proxyProbe(proxy, port, host, targetPort, { request = http.request, timeout = 8000 } = {}) {
+  return new Promise((resolve) => {
+    const done = (answer) => resolve(answer);
+    try {
+      const auth = Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString("base64");
+      const outgoing = request(
+        { host: "localhost", port, method: "GET", path: `http://${host}:${targetPort}/`, headers: { host: `${host}:${targetPort}`, "proxy-authorization": `Basic ${auth}` }, timeout },
+        (response) => {
+          let text = "";
+          response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+          response.on("end", () => done({ status: response.statusCode, text: text.trim().slice(0, 60) }));
+        },
+      );
+      outgoing.on("timeout", () => outgoing.destroy(new Error("timeout")));
+      outgoing.on("error", (error) => done({ status: 0, text: error.message }));
+      outgoing.end();
+    } catch (error) {
+      done({ status: 0, text: `the probe could not be sent: ${error?.code ? `${error.code} ` : ""}${error?.message ?? String(error)}` });
+    }
+  });
 }

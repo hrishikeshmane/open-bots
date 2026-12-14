@@ -116,6 +116,21 @@ describe("status blockers", () => {
     fs.rmSync(ownerLogin);
   });
 
+  it("says when the Codex that Codex Bots run is too old for them, and how to update it", () => {
+    const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } });
+    const old = statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => ({ version: "0.144.3", floor: "0.166.0" }) });
+    assert.deepEqual(old, [{ id: "codex", text: "Codex 0.144.3 is too old for Bots: they need Codex 0.166.0 or newer, so Codex Bots can't reply: update Codex (`npm install -g @openai/codex`, or the way you installed it), then `openbots setup`" }]);
+    assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => null }), []);
+    // codex-bots turned off on the server (a dev launcher without --with-codex): no Codex Bot runs, nothing to say.
+    const devSettings = path.join(dev.t3Home, "userdata", "settings.json");
+    fs.mkdirSync(path.dirname(devSettings), { recursive: true });
+    fs.writeFileSync(devSettings, JSON.stringify({ providerInstances: { "codex-bots": { driver: "codex", enabled: false } } }));
+    assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => ({ version: "0.144.3", floor: "0.166.0" }) }), []);
+    fs.rmSync(devSettings);
+    // A state it can't read says nothing rather than stopping status.
+    assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => { throw new Error("x"); } }), []);
+  });
+
   it("leaves out what it can't judge: macOS's keychain login, a dev stack's sign-in", () => {
     assert.deepEqual(blockers({ platform: "darwin", sandbox: ok }), []);
     const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } });

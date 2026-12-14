@@ -34,7 +34,8 @@ A routine you make yourself is active from the start (the dialog's **Active from
 creates it paused). Routines from a template or an import start paused.
 
 Each routine has its own time zone; the default is this install's, which **Settings › General › Routines**
-shows and changes.
+shows and changes. Across daylight saving changes, in its zone or this computer's, a routine still runs
+once a day at its own time.
 
 By default a routine runs in the Bot's home chat. Turn on **Run in a fresh chat each time** in the
 dialog to give each run its own chat, so a daily routine doesn't grow the home chat. The Bot's

@@ -235,7 +235,7 @@ function startUnlocked(paths, files, given) {
   // A state file a sidecar that gave up left behind (sidecarStatus `gaveUp`) goes with this new try.
   fs.rmSync(files.stateFile, { force: true });
   const sidecarConfig = { name: "executor", cwd: files.dir, logFile: files.logFile, pidFile: files.pidFile, stateFile: files.stateFile, ...spec, runtime: { dir: runtime.dir ?? null, binary: runtime.binary, compat: runtime.compat ?? null } };
-  fs.writeFileSync(files.configFile, `${JSON.stringify(sidecarConfig, null, 2)}\n`, { mode: 0o600 });
+  writeWhole(files.configFile, `${JSON.stringify(sidecarConfig, null, 2)}\n`);
   const out = fs.openSync(files.logFile, "a", 0o600);
   const child = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), files.configFile], { detached: true, stdio: ["ignore", out, out], env: cleanEnv() });
   child.unref();
