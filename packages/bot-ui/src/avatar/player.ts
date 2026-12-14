@@ -8,6 +8,7 @@
  *   them next draws something. A snapped character (the pixel family) wakes only on a frame whose
  *   drawing differs from the one shown (`Performer.nextChange`), never on the frames between, and a
  *   resting one only for its next beat; a family drawn on a curve asks for display frames while it moves.
+ * - Beats start on a shared frame grid, so avatars that move in the same frame share its paint.
  * - The player touches only the attributes that changed. The body's form (shade, light, grain) is
  *   static art laid in once (lottie.ts `dressAnimation`).
  * - An avatar that is off screen or in a hidden tab holds its pose: no frames, no timers. One that
@@ -202,8 +203,11 @@ export class AvatarPlayer implements Sleeper {
     if (next !== null) return this.performer.smooth ? clock().nextFrame(this) : clock().at(this, next);
     const rest = busy ? null : this.performer.nextBeat();
     if (rest === null) return clock().cancel(this);
+    // The beat starts on the page's frame grid, so avatars whose beats fall in the same frame repaint
+    // together: one paint instead of two, and the rest ends at most a frame later.
+    const grid = this.performer.frameMs;
     this.resting = true;
-    clock().at(this, now + rest);
+    clock().at(this, Math.ceil((now + rest) / grid) * grid);
   }
 }
 

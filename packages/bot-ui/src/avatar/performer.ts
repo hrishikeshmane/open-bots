@@ -67,6 +67,11 @@ export class Performer {
     this.frame = this.poseFrame(null);
   }
 
+  /** One frame of the family's animation, in ms. */
+  get frameMs(): number {
+    return 1000 / this.motion.fps;
+  }
+
   /** Drawn on a curve (the flat family): while it moves, every display frame differs. */
   get smooth(): boolean {
     return this.motion.snap === null;
