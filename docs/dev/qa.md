@@ -353,7 +353,8 @@ holds, per shot, the visible elements and an audit: controls under 44 px on a ph
 desktop) and text under WCAG AA contrast against the background behind it. `rules.json` lists
 the shots that break a taste rule: more than one primary (filled) button in view, a Settings group
 whose rows disagree about the icon tile (their titles start at two places), a line of words between
-a card's stacked buttons on a phone, or a page wider than
+a card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
+or a page wider than
 its window. `--strict` exits 1 when any is broken.
 
 ## Phone audit (safe areas, targets, zoom)

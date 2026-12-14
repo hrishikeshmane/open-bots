@@ -147,7 +147,8 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
           {context.on ? STARTER_OFFER_COPY.on(offer.title) : STARTER_OFFER_COPY.ready(offer.title)}
           <span className="text-muted-foreground"> · {when}</span>
         </p>
-        <div className="ms-auto flex shrink-0 items-center gap-1.5">
+        {/* A phone: the row of buttons takes the width and shares it, as a card's footer does (a squeezed "Not now" wrapped). */}
+        <div className="ms-auto flex shrink-0 items-center gap-1.5 max-md:w-full">
           {context.on ? (
             <ChatCardButton data-testid="starter-offer-open" onClick={open} tone="secondary">
               {STARTER_OFFER_COPY.open}
