@@ -21,6 +21,14 @@ export function signingKey(option, home = os.homedir()) {
   return DEFAULT_KEYS.map((name) => path.join(home, ".ssh", name)).find((file) => fs.existsSync(file)) ?? null;
 }
 
+/** Why `file` couldn't be read, in words (never an errno code like ENOENT; qa-4 words). */
+export function unreadableFile(file, cause) {
+  if (cause?.code === "ENOENT") return `there is no file ${file}`;
+  if (cause?.code === "EISDIR") return `${file} is a folder: pass the .openbots.json file the app exported`;
+  if (cause?.code === "EACCES" || cause?.code === "EPERM") return `OpenBots isn't allowed to read ${file}`;
+  return `${file} can't be read`;
+}
+
 export async function signCommand(file, values, { say, die, sshKeygen = "ssh-keygen", tmpRoot = os.tmpdir() }) {
   if (!file) die("sign takes a share file: openbots sign <name>.openbots.json [--key ~/.ssh/id_ed25519] [--github <handle>]", "USAGE");
   const kit = await importKit("bot-kit/bots/signature");
@@ -28,7 +36,7 @@ export async function signCommand(file, values, { say, die, sshKeygen = "ssh-key
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (cause) {
-    die(`can't read ${file}: ${cause.code ?? cause.message}`, "NOT_A_BOT_FILE");
+    die(unreadableFile(file, cause), "NOT_A_BOT_FILE");
   }
   const ready = kit.signableShareFile(text);
   // The file is the mistake (not JSON, not an exported Bot), never the key (qa-2 g-16).
@@ -43,7 +51,7 @@ export async function signCommand(file, values, { say, die, sshKeygen = "ssh-key
     fs.writeFileSync(payload, ready.payload, { mode: 0o600 });
     // stdin and the terminal stay attached, so a passphrase prompt works.
     const run = spawnSync(sshKeygen, ["-Y", "sign", "-n", kit.SIGNATURE_NAMESPACE, "-f", key, payload], { stdio: ["inherit", "pipe", "pipe"], encoding: "utf8" });
-    if (run.error) die(`couldn't run ${sshKeygen}: ${run.error.code ?? run.error.message}`, "SIGN_FAILED");
+    if (run.error) die(run.error.code === "ENOENT" ? `${sshKeygen} isn't installed here (it comes with OpenSSH 8.0 or newer)` : `couldn't run ${sshKeygen}`, "SIGN_FAILED");
     const signatureFile = `${payload}.sig`;
     if (run.status !== 0 || !fs.existsSync(signatureFile)) {
       const output = `${run.stderr ?? ""}${run.stdout ?? ""}`.trim();
