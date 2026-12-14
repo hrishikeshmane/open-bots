@@ -29,11 +29,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { foldName } from "../paths.mjs";
+import { botFolderTempDirs, projectsTempDir } from "./botTempDirs.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
 import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { markOpenBotMade } from "./ownerApi.mjs";
 import { planBotTranscripts, removeBotTranscripts, storedThreadIds, summarizeTranscripts } from "./transcripts.mjs";
+
+export { botFolderTempDirs, projectsTempDir };
 
 export { MAX_BOT_STATE_BYTES };
 const STATE_FILE = "state.json";
@@ -96,21 +99,6 @@ function projectsRoot(paths, { create = false } = {}) {
   if (stat === null) return null;
   if (stat.isSymbolicLink() || !stat.isDirectory()) throw new GuardError(500, `projects dir ${root} is not a plain directory; refusing`);
   return root;
-}
-
-/** The fallback temp dir under the projects dir (a dot name: never a Bot folder); null without one. */
-export const projectsTempDir = (paths) => (typeof paths.projectsDir === "string" ? path.join(path.resolve(paths.projectsDir), ".openbots-tmp") : null);
-
-/**
- * Where the launcher makes the temp file of a write into a Bot folder (fsguard writeManaged
- * `tempDirs`), never the folder itself: the Bot's agent works there and could change or hold
- * open a temp file before the rename. `<control>/tmp` (read- and write-denied to every Bot as
- * part of the control dir), or, when the projects dir is on another filesystem (a rename can't
- * cross one), `<projects>/.openbots-tmp` (outside every Bot's folder, and denied to Bots by name
- * in the bots settings and codex-bots' config).
- */
-export function botFolderTempDirs(paths) {
-  return [path.join(paths.controlDir, "tmp"), projectsTempDir(paths)].filter((dir) => dir !== null);
 }
 
 /**
