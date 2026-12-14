@@ -51,6 +51,19 @@ jobs:
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
           sudo aa-status | grep -q unprivileged_userns
           ! ls /etc/apparmor.d | grep -i bwrap
+      - name: Control (this throwaway runner only), the inside probes where nothing restricts them
+        # Shows the probes in the next step CAN pass: with the restriction off for a moment and no
+        # profile, the same three succeed inside OpenBots' bwrap. Turned back on before anything else
+        # runs. OpenBots itself never touches this setting.
+        run: |
+          probes='unshare -Ur true 2>/dev/null && echo "userns: WORKS" || echo "userns: refused"
+            unshare -Um sh -c "mount -t tmpfs probe /mnt" 2>/dev/null && echo "mount: WORKS" || echo "mount: refused"
+            unshare -Um sh -c "cd / && pivot_root . ." 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
+          printf '%s\n' "$probes" > "$RUNNER_TEMP/control.sh"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout 20 apps/openbots/sandbox-tools/linux-x64/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh "$RUNNER_TEMP/control.sh" | tee "$RUNNER_TEMP/control.txt" || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          for probe in userns mount pivot_root; do grep -qx "$probe: WORKS" "$RUNNER_TEMP/control.txt" || { echo "::error::control: $probe did not work even unrestricted, so its refusal later proves nothing"; exit 1; }; done
       - name: Setup as a person would, then do the one step it names
         run: |
           tgz="$(ls "$RUNNER_TEMP"/pack/openbots-*.tgz)"
@@ -90,12 +103,19 @@ jobs:
           ob stop || true
 
           echo "--- 4. what the sandbox starts gets no capabilities, as Ubuntu's own rule gives any program"
-          /usr/local/libexec/openbots/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh -c '
-            cat /proc/self/attr/current; echo
-            if unshare -Ur true 2>/dev/null; then echo "LOOSE: a nested capable user namespace worked"; exit 1; fi
-            echo "nested capable user namespace: refused, as for any program on Ubuntu"' || fails "the sandbox is looser than Ubuntu's own rule"
-          sudo dmesg | grep 'apparmor="DENIED"' | grep -q 'profile="openbots-bwrap//&openbots-sandboxed".*operation="capable"' || sudo dmesg | grep 'apparmor="DENIED"' | grep 'openbots-sandboxed' | grep -q 'operation="capable"' || fails "no capability denial was logged for the sandboxed profile"
-          echo "a capability asked for inside: denied by openbots-sandboxed (dmesg)"
+          # Each probe asks for what a capable user namespace would give: a uid map, a mount, a pivot_root.
+          # The control step before this one shows each one WORKS where nothing restricts it, so a refusal here means something.
+          probes='cat /proc/self/attr/current; echo
+            unshare -Ur true 2>/dev/null && echo "userns: WORKS" || echo "userns: refused"
+            unshare -Um sh -c "mount -t tmpfs probe /mnt" 2>/dev/null && echo "mount: WORKS" || echo "mount: refused"
+            unshare -Um sh -c "cd / && pivot_root . ." 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
+          printf '%s\n' "$probes" > "$RUNNER_TEMP/probes.sh"
+          timeout 20 /usr/local/libexec/openbots/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh "$RUNNER_TEMP/probes.sh" | tee "$dir/inside.txt"
+          grep -qx "openbots-bwrap//&openbots-sandboxed (enforce)" "$dir/inside.txt" || fails "the sandbox does not run under openbots-sandboxed"
+          for probe in userns mount pivot_root; do grep -qx "$probe: refused" "$dir/inside.txt" || fails "inside the sandbox, $probe was not refused"; done
+          sudo dmesg | grep 'apparmor="DENIED"' | grep 'openbots-sandboxed' | grep 'operation="capable"' | sed -E 's/.*(operation="capable".*capname="[a-z_]+").*/\1/' | sort -u | tee "$dir/denied.txt"
+          [ -s "$dir/denied.txt" ] || fails "no capability denial was logged for openbots-sandboxed"
+          echo "a nested capable user namespace, a mount and a pivot_root inside: refused, the denials logged for openbots-sandboxed"
           # The shape Claude Code's sandbox has: no network of its own, and its proxy reached through
           # socat over a Unix socket bound in from outside.
           relay="$(mktemp -d)"; nonce="relay-$RANDOM-$RANDOM"
