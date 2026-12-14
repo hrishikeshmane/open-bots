@@ -56,9 +56,6 @@ const nowIso = (ms) => new Date(ms).toISOString();
 const newRecordId = () => `ho_${crypto.randomBytes(8).toString("hex")}`;
 const newNonce = () => crypto.randomBytes(4).toString("hex");
 
-// Moved to handoffBots.mjs; re-exported here until every caller imports them from there.
-export { botName, handoffBots, pairRule } from "./handoffBots.mjs";
-
 /** Connector apps a run called (card copy only): `connectors.gmail_…`, `mcp__connectors__gmail_…`. */
 export function usedApps(items, runId) {
   const apps = new Set();
