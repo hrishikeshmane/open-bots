@@ -254,3 +254,76 @@ describe("the launcher's other files another process reads, under a full disk", 
     assert.deepEqual(leftovers(root), []);
   });
 });
+
+describe("the server's settings.json that parses but isn't settings", () => {
+  it("is kept aside too, never written over", () => {
+    const { cli, died } = scratchCli({ dev: false });
+    fs.mkdirSync(path.dirname(cli.settingsFile), { recursive: true });
+    fs.writeFileSync(cli.settingsFile, "[]\n");
+    stderrOf(() => write(cli));
+    assert.deepEqual(died, []);
+    const [aside] = asides(cli.settingsFile);
+    assert.equal(fs.readFileSync(path.join(path.dirname(cli.settingsFile), aside), "utf8"), "[]\n");
+  });
+});
+
+// Every write in the launcher that isn't whole is listed here, with why a cut copy of it can't stop
+// a start or mislead another process. A new in-place write of a file someone reads fails this test:
+// write it with writeWhole (pidFile.mjs) or writeManaged (control/fsguard.mjs) instead.
+const IN_PLACE_OK = Object.freeze({
+  "src/service.mjs stopMarkerFile(runDir)": "the stop marker: only whether it exists counts",
+  "src/service.mjs candidate wx": "a crontab backup made new, read by a person",
+  "src/signCli.mjs payload": "`openbots sign`'s scratch payload in its own temp folder",
+  "src/signCli.mjs out": "`openbots sign`'s output, the file the person named",
+  "src/prebuiltTools.mjs file": "into the install's work folder, hash-checked, moved in whole",
+  "src/paths.mjs file wx": "the state marker, made new; a cut one only makes `uninstall --purge` refuse (the safe side)",
+  "src/control/claudeSignIn.mjs path.join(configDir, APP_SIGN_IN_MARKER)": "a marker: only whether it exists counts",
+  "src/computer/host.mjs cp.runJson wx": "the browser lock, made new; a torn one reads as stale",
+  "src/computer/proxy.mjs logFile": "an appended log: its reader skips a cut last line",
+  "src/computer/audit.mjs file": "an appended log: readAudit skips a cut last line",
+  "src/control/sandbox.mjs path.join(hidden, \"marker\")": "the sandbox trial's scratch folder",
+  "src/control/sandbox.mjs path.join(visible, \"marker\")": "the sandbox trial's scratch folder",
+  "src/update.mjs tarball": "a download into the update's work folder, hash-checked",
+  "src/compatFetch.mjs tarball": "into the fetch's work folder",
+});
+const WHOLE_TARGET = /^(?:tmp|temp|tempFile|tempPath|fd|`\$\{[a-zA-Z.]+\}\.tmp`|path\.join\((?:tmp|staging|work)\b.*)(?: wx)?$/u;
+
+/** Each `fs.writeFileSync(` / `fs.appendFileSync(` call in `source`: its first argument, then " wx" when it only makes a new file. */
+function writeTargets(source) {
+  const targets = [];
+  for (const match of source.matchAll(/\bfs\.(?:writeFileSync|appendFileSync)\(/gu)) {
+    let depth = 0;
+    let end = match.index + match[0].length;
+    for (; end < source.length; end += 1) {
+      const char = source[end];
+      if ("([{".includes(char)) depth += 1;
+      else if (")]}".includes(char)) {
+        if (depth === 0) break;
+        depth -= 1;
+      } else if (char === "," && depth === 0) break;
+    }
+    const call = source.slice(end, source.indexOf("\n", end));
+    targets.push(`${source.slice(match.index + match[0].length, end).trim()}${/flag: "wx"/u.test(call) ? " wx" : ""}`);
+  }
+  return targets;
+}
+
+describe("the launcher writes whole what another process reads", () => {
+  it("every other write is listed with its reason", () => {
+    const appDir = path.join(path.dirname(new URL(import.meta.url).pathname), "..");
+    const found = [];
+    const walk = (rel) => {
+      for (const entry of fs.readdirSync(path.join(appDir, rel), { withFileTypes: true })) {
+        const child = `${rel}/${entry.name}`;
+        if (entry.isDirectory()) walk(child);
+        else if (/\.mjs$/u.test(entry.name)) for (const target of writeTargets(fs.readFileSync(path.join(appDir, child), "utf8"))) found.push(`${child} ${target}`);
+      }
+    };
+    walk("src");
+    walk("bin");
+    const unlisted = found.filter((key) => !WHOLE_TARGET.test(key.slice(key.indexOf(" ") + 1)) && !Object.hasOwn(IN_PLACE_OK, key));
+    assert.deepEqual(unlisted, [], "write these with writeWhole (pidFile.mjs) or writeManaged, or list why a cut copy is harmless");
+    const stale = Object.keys(IN_PLACE_OK).filter((key) => !found.includes(key));
+    assert.deepEqual(stale, [], "listed writes that are gone");
+  });
+});
