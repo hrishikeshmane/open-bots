@@ -151,6 +151,16 @@ export function providerLine({ claudeVersion = null, claude = false, codex = fal
   return { mark: "✓", text: found };
 }
 
+/** A busy port as one sentence (ports.mjs busyPortsMessage without its second sentence: the status word's line is the next step). */
+export const busyPortSentence = (message) => String(message).replace(/\s*Pick free ports with .*$/su, "").trim();
+
+/** Setup's closing line when it changed nothing (a second run, or `--check`). */
+export function setupSummary({ check, changes, problems }) {
+  if (check) return `Checked only: nothing changed.${problems > 0 ? ` ${problems === 1 ? "One thing needs" : `${problems} things need`} you (above).` : ""}`;
+  if (changes.length > 0) return null;
+  return problems === 0 ? "Already set up and running: nothing changed." : `Nothing changed. ${problems === 1 ? "One thing still needs" : `${problems} things still need`} you (above).`;
+}
+
 /** The first line of the `openbots` shim `npm run install-cli` writes (scripts/install-cli.mjs SHIM_MARKER; a test keeps them equal). */
 export const INSTALL_CLI_SHIM_MARKER = "# openbots shim, written by `npm run install-cli`";
 
@@ -168,16 +178,6 @@ export function checkoutShimInstalled(binDir, launcher = path.join(REPO_ROOT, "a
   } catch {
     return false;
   }
-}
-
-/** A busy port as one sentence (ports.mjs busyPortsMessage without its second sentence: the status word's line is the next step). */
-export const busyPortSentence = (message) => String(message).replace(/\s*Pick free ports with .*$/su, "").trim();
-
-/** Setup's closing line when it changed nothing (a second run, or `--check`). */
-export function setupSummary({ check, changes, problems }) {
-  if (check) return `Checked only: nothing changed.${problems > 0 ? ` ${problems === 1 ? "One thing needs" : `${problems} things need`} you (above).` : ""}`;
-  if (changes.length > 0) return null;
-  return problems === 0 ? "Already set up and running: nothing changed." : `Nothing changed. ${problems === 1 ? "One thing still needs" : `${problems} things still need`} you (above).`;
 }
 
 /** The login user's name for the lingering command; a uid with no password entry (a container) has none, and setup must not fail on it. */
