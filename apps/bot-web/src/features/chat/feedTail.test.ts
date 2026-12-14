@@ -19,7 +19,7 @@ function random(seed: number) {
 
 const KINDS = ["user", "assistant", "caption", "pending", "steps", "approval", "error", "chip"] as const;
 let made = 0;
-const rowOf = (key: string, kind: (typeof KINDS)[number]): BotFeedRow => ({ key, kind, n: (made += 1) }) as never;
+const rowOf = (key: string, kind: BotFeedRow["kind"]): BotFeedRow => ({ key, kind, n: (made += 1) }) as never;
 
 /**
  * Lists as the feed meets them, one change at a time: a streamed chunk (the last rows new objects),
