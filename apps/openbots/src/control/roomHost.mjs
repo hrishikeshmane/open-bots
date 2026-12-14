@@ -28,6 +28,7 @@ import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { readBotsModels, seatsNotIsolated } from "./botsSettings.mjs";
 import { BOTS_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_INSTANCE_ID } from "./botState.mjs";
 import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
+import { markChanged } from "./changed.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { readHandoffSettings } from "./handoffs.mjs";
 import { handoffBots } from "./handoffWorker.mjs";
@@ -1048,10 +1049,19 @@ export function createRoomHost({
       threads.clear();
       for (const project of item.projects) projects.set(project.id, project);
       for (const thread of item.threads) threads.set(thread.id, thread);
+      markChanged(["v1", "rooms"]);
     } else if (item.kind === "project") projects.set(item.project.id, item.project);
     else if (item.kind === "project-removed") projects.delete(item.projectId);
-    else if (item.kind === "thread-removed") threads.delete(item.threadId);
-    else if (item.kind === "thread") threads.set(item.thread.id, item.thread);
+    else if (item.kind === "thread-removed") {
+      threads.delete(item.threadId);
+      markChanged(["v1", "rooms"]);
+    } else if (item.kind === "thread") {
+      // A seat waiting on a card shows in the rooms list (`needsYou`): only that coming or going marks it.
+      const waits = (thread) => thread !== undefined && thread.pendingRuntimeRequest != null && thread.activeRunId != null;
+      const before = waits(threads.get(item.thread.id));
+      threads.set(item.thread.id, item.thread);
+      if (waits(item.thread) !== before) markChanged(["v1", "rooms"]);
+    }
   }
 
   async function run() {

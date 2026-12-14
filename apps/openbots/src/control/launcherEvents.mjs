@@ -6,34 +6,98 @@
 // A topic is a watchable GET path; its result is that GET's answer for the caller (`{ ok, value }`
 // or `{ ok: false, status, error, code? }`), computed by the route's own handler with the caller's
 // scopes, so a phone sees exactly what its GETs would show. One group per topic and caller view
-// reads it for every stream that watches it: again at once after a write under its path, and on
-// its own interval for changes no write makes (a Bot browsing, a message arriving).
+// reads it for every stream that watches it, once each time it may have changed: after a write
+// route under its path, after a launcher writer marks it (changed.mjs `markChanged`), when an
+// answer's own clock runs out (DEADLINES), and, only for state something outside the launcher
+// changes, on a slow interval (WATCHABLE).
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { EventStream } from "./executorLive.mjs";
 
-/** The routes a stream may watch, and how often the launcher re-reads each by itself (ms). */
+/**
+ * The routes a stream may watch, and how often the launcher re-reads each by itself (ms), or null:
+ * it changes only when the launcher writes it, and each writer marks it. An interval says what
+ * outside the launcher's own writes changes the answer.
+ */
 export const WATCHABLE = Object.freeze({
-  "GET /v1/health": 10_000,
+  // Memory only: the supervisor marks the server's start and exit; a stop is announced (server.announceHealth).
+  "GET /v1/health": null,
+  // The Bots' Claude Code sign-in (written by the claude CLI), the pinned server's own settings file,
+  // and a failed check of the server's address that this read itself tries again.
   "GET /v1/bots-provider": 15_000,
-  "GET /v1/routines/clock": 30_000,
+  // clock.json: only the launcher writes it (writeClock marks).
+  "GET /v1/routines/clock": null,
+  // The push worker is a child process that rewrites its status file without telling the launcher.
   "GET /v1/notifications": 15_000,
-  "GET /v1/channels": 3_000,
-  "GET /v1/channels/:surface/messages": 3_000,
+  // Channels' files (writeChannelsJson marks), the gateway's state (its service marks), the Bot list
+  // (writes under /v1/bots: RELATED); a session's or pairing code's end and the day's count: DEADLINES.
+  "GET /v1/channels": null,
+  "GET /v1/channels/:surface/messages": null,
+  // A pairing code lapses after 10 minutes, which no write marks (not in the answer), and the CLI may write devices.json.
   "GET /v1/devices": 5_000,
+  // `openbots browsers` revokes in its own process; the legacy key's end: DEADLINES.
   "GET /v1/browsers": 30_000,
+  // `openbots remote` in its own process, Tailscale itself, and the remote manager's own checks.
   "GET /v1/remote": 10_000,
   // Tailscale is read each time (a spawn), so not often; the page's Check again reads it at once.
   "GET /v1/remote/setup": 15_000,
+  // A request lapses 20 s after its page stops asking, which no write marks; asks mark it (server.mjs).
   "GET /v1/pairing/browser-requests": 5_000,
+  // The Bot's own browser changes by itself through Chromium (navigation, tabs, dialogs, downloads).
   "GET /v1/bots/:bot/computer": 2_000,
-  "GET /v1/bots/:bot/limits": 15_000,
+  // The limits worker marks each cycle (its answer carries the cycle's time, so it changes each one).
+  "GET /v1/bots/:bot/limits": null,
   "GET /v1/bots/:bot/events": 15_000,
+  // Executor's app catalog (Executor is its own process).
   "GET /v1/events/sources": 60_000,
+  // A sign-in finishes or lapses inside Executor.
   "GET /v1/executor/connections/:id": 3_000,
-  "GET /v1/handoffs": 2_500,
-  "GET /v1/handoffs/settings": 30_000,
-  "GET /v1/rooms": 3_000,
+  // The ledger and the handoff switch: only the handoff worker writes them (writeLedger and writeHandoffSettings mark).
+  "GET /v1/handoffs": null,
+  "GET /v1/handoffs/settings": null,
+  // Rooms' files (writeRoomSpec and writeRoomState mark), a seat waiting on a card (the room host
+  // marks), Bot names (RELATED); the budget's day: DEADLINES.
+  "GET /v1/rooms": null,
+  // Executor itself (up, down, its own config), and `openbots executor` in its own process.
   "GET /v1/executor": 30_000,
 });
+
+const QUARTER_HOUR_MS = 15 * 60_000;
+/** The next quarter hour: a "today" in any time zone (every offset is a whole quarter hour) rolls over on one. */
+const nextQuarterHour = (nowMs) => (Math.floor(nowMs / QUARTER_HOUR_MS) + 1) * QUARTER_HOUR_MS;
+const msOf = (iso) => {
+  const ms = typeof iso === "string" ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+};
+const later = (nowMs, ...times) => Math.min(...times.filter((time) => time > nowMs), Number.POSITIVE_INFINITY);
+
+/**
+ * Answers that change with time alone: `(value, nowMs)` → when this answer next changes by itself
+ * (epoch ms; Infinity: never). The group reads again then, and only then.
+ */
+export const DEADLINES = Object.freeze({
+  // A session ends while armed; a pairing code expires; today's count of replies starts again.
+  "GET /v1/channels": (value, nowMs) =>
+    later(
+      nowMs,
+      nextQuarterHour(nowMs),
+      ...(value?.surfaces ?? []).flatMap((surface) => [surface?.session?.armed ? msOf(surface.session.expiresAt) : Number.POSITIVE_INFINITY, msOf(surface?.pairing?.expiresAt)]),
+    ),
+  // Today's spend in each room's budget.
+  "GET /v1/rooms": (_value, nowMs) => nextQuarterHour(nowMs),
+  "GET /v1/browsers": (value, nowMs) => later(nowMs, msOf(value?.legacyUntil)),
+});
+
+/** Writes whose path is not the topic's but change it: `[written(segments), [paths it also changes]]`. */
+export const RELATED = Object.freeze([
+  // A Bot saved (the app writes its state after its bot.json), made or deleted: its name and
+  // identity in the channels' Bot list, a room's names, a handoff's names.
+  [(segments) => segments[1] === "bots" && (segments[3] === "state" || segments[3] === "folder"), [["v1", "channels"], ["v1", "rooms"], ["v1", "handoffs"]]],
+  // The owner's zone: handoffs' daily caps, a room's day, each Bot's limits day.
+  [(segments) => segments[1] === "routines" && segments[2] === "clock", [["v1", "handoffs"], ["v1", "rooms"], ["v1", "bots", "*", "limits"]]],
+  // The limits every Bot starts from.
+  [(segments) => segments[1] === "limits", [["v1", "bots", "*", "limits"]]],
+]);
 
 export const MAX_TOPICS = 32;
 const HEARTBEAT_MS = 20_000;
@@ -42,11 +106,11 @@ const SOON_MS = 60;
 
 const segmentsOf = (topic) => topic.split("?")[0].split("/").filter(Boolean);
 
-/** Whether a write at `written` (segments) may change `topic`: one path is a prefix of the other. */
+/** Whether a write at `written` (segments; a mark's "*" stands for any one) may change `topic`: one path is a prefix of the other. */
 export function touches(written, topic) {
   const watched = segmentsOf(topic);
   const length = Math.min(written.length, watched.length);
-  for (let index = 0; index < length; index += 1) if (written[index] !== watched[index]) return false;
+  for (let index = 0; index < length; index += 1) if (written[index] !== watched[index] && written[index] !== "*") return false;
   return length >= 2;
 }
 
@@ -61,11 +125,15 @@ export function parseTopics(url) {
   return topics;
 }
 
+/** The read a mark comes from, if any: a read that marks its own topic (Executor's catalog) never schedules itself again. */
+const readingNow = new AsyncLocalStorage();
+
 /**
  * The hub. `read(topic, context)` resolves the topic's result for that caller. `viewOf(context)`:
- * which callers see the same answers (the master token, or one phone). Timers are unref'd.
+ * which callers see the same answers (the master token, or one phone). `intervalOf(topic)`: its
+ * WATCHABLE interval (ms) or null; `deadlineOf(topic)`: its DEADLINES function or null. Timers are unref'd.
  */
-export function createEventHub({ read, viewOf = (context) => context?.deviceId ?? "master", intervalOf = () => null, onError = () => {} }) {
+export function createEventHub({ read, viewOf = (context) => context?.deviceId ?? "master", intervalOf = () => null, deadlineOf = () => null, onError = () => {}, now = () => Date.now() }) {
   const groups = new Map();
   const streams = new Set();
 
@@ -73,10 +141,32 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
     for (const stream of group.streams) stream.change(group.topic, group.result);
   };
 
-  const schedule = (group, ms) => {
-    if (group.timer !== null) clearTimeout(group.timer);
-    group.timer = setTimeout(() => void reread(group), ms);
+  /** Reads `group` again at `at` (epoch ms), unless a read is already due sooner. */
+  const plan = (group, at) => {
+    if (group.closed || !Number.isFinite(at)) return;
+    if (group.timer !== null) {
+      if (group.at <= at) return;
+      clearTimeout(group.timer);
+    }
+    group.at = at;
+    group.timer = setTimeout(() => void reread(group), Math.max(0, at - now()));
     group.timer.unref?.();
+  };
+
+  /** When the answer just read changes next with no write: its deadline or its interval, whichever comes first. */
+  const nextRead = (group) => {
+    const at = now();
+    let next = group.everyMs === null ? Number.POSITIVE_INFINITY : at + group.everyMs;
+    if (group.deadline !== null && group.result?.ok) {
+      try {
+        // A second after the deadline: what ends "at" a time reads as ended once it is past.
+        const due = group.deadline(group.result.value, at);
+        if (Number.isFinite(due)) next = Math.min(next, Math.max(due, at) + 1_000);
+      } catch (error) {
+        onError(error);
+      }
+    }
+    return next;
   };
 
   async function reread(group) {
@@ -86,7 +176,7 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
       group.again = true;
       return group.reading;
     }
-    group.reading = (async () => {
+    group.reading = readingNow.run(group, async () => {
       let result;
       try {
         result = await read(group.topic, group.context);
@@ -102,13 +192,13 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
         group.result = result;
         if (!first) fan(group);
       }
-    })().finally(() => {
+    }).finally(() => {
       group.reading = null;
       if (group.closed) return;
       if (group.again) {
         group.again = false;
         void reread(group);
-      } else if (group.everyMs !== null) schedule(group, group.everyMs);
+      } else plan(group, nextRead(group));
     });
     return group.reading;
   }
@@ -117,7 +207,7 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
     const key = `${topic}\u0000${viewOf(context)}`;
     let group = groups.get(key);
     if (group === undefined) {
-      group = { key, topic, context, everyMs: intervalOf(topic), json: null, result: null, streams: new Set(), timer: null, reading: null, again: false, closed: false };
+      group = { key, topic, context, everyMs: intervalOf(topic), deadline: deadlineOf(topic), json: null, result: null, streams: new Set(), timer: null, at: 0, reading: null, again: false, closed: false };
       groups.set(key, group);
     }
     return group;
@@ -171,9 +261,13 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
         },
       };
     },
-    /** A write at `segments` succeeded: every topic it may change is read again now. */
+    /** A write at `segments` succeeded, or a writer marked it: every topic it may change is read again now. */
     invalidate(segments) {
-      for (const group of groups.values()) if (touches(segments, group.topic)) schedule(group, SOON_MS);
+      const written = [segments, ...RELATED.flatMap(([when, also]) => (when(segments) ? also : []))];
+      const own = readingNow.getStore();
+      for (const group of groups.values()) {
+        if (group !== own && written.some((path) => touches(path, group.topic))) plan(group, now() + SOON_MS);
+      }
     },
     /** Ends every stream whose caller no longer authenticates (a revoked phone). */
     reauth() {

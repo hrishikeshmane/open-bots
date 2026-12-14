@@ -122,7 +122,8 @@ import * as Connectors from "./connectors.mjs";
 import * as Executor from "./executor.mjs";
 import { executorRoutes } from "./executorApi.mjs";
 import { createExecutorLive, EventStream } from "./executorLive.mjs";
-import { createEventHub, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
+import { onChanged } from "./changed.mjs";
+import { createEventHub, DEADLINES, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
 import { appsStartPlan, turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { connectorsRoutes } from "./connectorsApi.mjs";
@@ -883,7 +884,9 @@ export async function startControlServer({
       throw error;
     }
   };
-  const launcherStream = createEventHub({ read: readTopic, intervalOf: (topic) => WATCHABLE[topicRoute(topic).route?.key] ?? null, onError });
+  const launcherStream = createEventHub({ read: readTopic, intervalOf: (topic) => WATCHABLE[topicRoute(topic).route?.key] ?? null, deadlineOf: (topic) => DEADLINES[topicRoute(topic).route?.key] ?? null, onError });
+  // A launcher writer marked what it wrote (changed.mjs): the streams watching it read it again now.
+  const offChanged = onChanged((segments) => launcherStream.invalidate(segments));
   // OpenBots' own Executor changes (a sign-in completed on the return page, an add): a waiting sign-in reads its connection now.
   const offExecutorChange = Executor.onExecutorChange(() => launcherStream.invalidate(["v1", "executor"]));
 
@@ -1155,6 +1158,7 @@ export async function startControlServer({
     closing.abort();
     executorLive.close();
     offExecutorChange();
+    offChanged();
     launcherStream.close();
     if (codexTimer !== null) clearInterval(codexTimer);
     pickup?.stop();
