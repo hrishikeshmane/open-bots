@@ -5,7 +5,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
+import { onChanged } from "../src/control/changed.mjs";
 import { controlPaths } from "../src/control/config.mjs";
+import { touches } from "../src/control/launcherEvents.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { onLimitEvent } from "../src/limits/events.mjs";
@@ -99,9 +101,13 @@ describe("the limits worker", () => {
 
   it("pauses the Bot's enabled routines at the cap, and no other Bot's", async () => {
     const shared = [];
+    const marks = [];
     const off = onLimitEvent((event) => shared.push(event));
+    const offMarks = onChanged((segments) => marks.push(segments));
     await service.cycle();
     off();
+    offMarks();
+    assert.ok(marks.some((segments) => touches(segments, "/v1/bots/ada/limits")), "a cycle marks every Bot's limits for the stream");
     assert.deepEqual(shared.map((event) => [event.botId, event.type, event.count, event.cap]), [["ada", "paused", 3, 3]], "other launcher modules (pushes) get it too");
     assert.deepEqual(t3.calls, [["a1", false], ["a2", false]]);
     assert.equal(service.status().state, "running");

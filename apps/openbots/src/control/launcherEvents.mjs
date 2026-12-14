@@ -15,24 +15,33 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { EventStream } from "./executorLive.mjs";
 
 /**
- * The routes a stream may watch, and how often the launcher re-reads each by itself (ms), or null:
- * it changes only when the launcher writes it, and each writer marks it. An interval says what
- * outside the launcher's own writes changes the answer.
+ * A topic only the launcher writes is read when a writer marks it; this slow read is only for a
+ * person editing its files by hand (no other process writes them: the `openbots` CLI goes
+ * through this API, and a second launcher on the same state is refused at start).
+ */
+const BACKSTOP_MS = 60_000;
+
+/**
+ * The routes a stream may watch, and how often the launcher re-reads each by itself (ms), or null
+ * (memory only: nothing but the launcher can change it). An interval says what outside the
+ * launcher's own writes changes the answer.
  */
 export const WATCHABLE = Object.freeze({
-  // Memory only: the supervisor marks the server's start and exit; a stop is announced (server.announceHealth).
-  "GET /v1/health": null,
+  // Memory: the supervisor marks the server's start and exit and a stop is announced; the
+  // supervisor is no module a test can load, so its old read stays (0.1 ms a read).
+  "GET /v1/health": 10_000,
   // The Bots' Claude Code sign-in (written by the claude CLI), the pinned server's own settings file,
   // and a failed check of the server's address that this read itself tries again.
   "GET /v1/bots-provider": 15_000,
-  // clock.json: only the launcher writes it (writeClock marks).
-  "GET /v1/routines/clock": null,
+  // clock.json: only the launcher writes it (writeClock marks); the backstop is for a hand edit.
+  "GET /v1/routines/clock": BACKSTOP_MS,
   // The push worker is a child process that rewrites its status file without telling the launcher.
   "GET /v1/notifications": 15_000,
   // Channels' files (writeChannelsJson marks), the gateway's state (its service marks), the Bot list
-  // (writes under /v1/bots: RELATED); a session's or pairing code's end and the day's count: DEADLINES.
-  "GET /v1/channels": null,
-  "GET /v1/channels/:surface/messages": null,
+  // (writes under /v1/bots: RELATED); a session's or pairing code's end and the day's count:
+  // DEADLINES. The backstop is for a hand edit of those files.
+  "GET /v1/channels": BACKSTOP_MS,
+  "GET /v1/channels/:surface/messages": BACKSTOP_MS,
   // A pairing code lapses after 10 minutes, which no write marks (not in the answer), and the CLI may write devices.json.
   "GET /v1/devices": 5_000,
   // `openbots browsers` revokes in its own process; the legacy key's end: DEADLINES.
@@ -45,19 +54,21 @@ export const WATCHABLE = Object.freeze({
   "GET /v1/pairing/browser-requests": 5_000,
   // The Bot's own browser changes by itself through Chromium (navigation, tabs, dialogs, downloads).
   "GET /v1/bots/:bot/computer": 2_000,
-  // The limits worker marks each cycle (its answer carries the cycle's time, so it changes each one).
-  "GET /v1/bots/:bot/limits": null,
+  // The limits worker marks each cycle (its answer carries the cycle's time, so it changes each
+  // one); the backstop is for a hand edit of the limits files.
+  "GET /v1/bots/:bot/limits": BACKSTOP_MS,
   "GET /v1/bots/:bot/events": 15_000,
   // Executor's app catalog (Executor is its own process).
   "GET /v1/events/sources": 60_000,
   // A sign-in finishes or lapses inside Executor.
   "GET /v1/executor/connections/:id": 3_000,
-  // The ledger and the handoff switch: only the handoff worker writes them (writeLedger and writeHandoffSettings mark).
-  "GET /v1/handoffs": null,
-  "GET /v1/handoffs/settings": null,
+  // The ledger and the handoff switch: only the handoff worker writes them (writeLedger and
+  // writeHandoffSettings mark); the backstop is for a hand edit.
+  "GET /v1/handoffs": BACKSTOP_MS,
+  "GET /v1/handoffs/settings": BACKSTOP_MS,
   // Rooms' files (writeRoomSpec and writeRoomState mark), a seat waiting on a card (the room host
-  // marks), Bot names (RELATED); the budget's day: DEADLINES.
-  "GET /v1/rooms": null,
+  // marks), Bot names (RELATED); the budget's day: DEADLINES. The backstop is for a hand edit.
+  "GET /v1/rooms": BACKSTOP_MS,
   // Executor itself (up, down, its own config), and `openbots executor` in its own process.
   "GET /v1/executor": 30_000,
 });

@@ -14,6 +14,7 @@ import { after, describe, it } from "node:test";
 
 import * as Bots from "../src/control/bots.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { onChanged } from "../src/control/changed.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { createHandoffWorker } from "../src/control/handoffWorker.mjs";
 import { loadHandoffsKit, readLedger, writeHandoffSettings } from "../src/control/handoffs.mjs";
@@ -1357,5 +1358,39 @@ describe("rooms: search (GET /v1/search/rooms)", () => {
     const snippet = snippetAround(long, 300, 6);
     assert.match(snippet, /^…a+NEEDLEb+…$/);
     assert.equal(snippet.indexOf("NEEDLE"), 1 + ROOM_SEARCH.lead);
+  });
+});
+
+describe("rooms: the list is marked changed for the stream (launcherEvents.mjs)", () => {
+  it("a room made or removed, and a seat's card coming or going, mark /v1/rooms; nothing else does", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    let listen = null;
+    const watch = t3.watch;
+    t3.watch = (options, handlers) => {
+      listen = handlers.onItem;
+      return watch(options, handlers);
+    };
+    const host = await hostOn(m, t3);
+    const marks = [];
+    const off = onChanged((segments) => marks.push(segments.join("/")));
+    try {
+      const room = await host.create({ name: "Marks", bots: ["chief", "writer"], lead: "chief" });
+      assert.ok(marks.includes("v1/rooms"), "made");
+      marks.length = 0;
+      const card = { id: "t-seat", projectId: "p", activeRunId: "r1", latestRunId: "r1", pendingRuntimeRequest: { id: "q1" } };
+      listen({ kind: "thread", thread: card });
+      assert.deepEqual(marks, ["v1/rooms"], "a card came");
+      listen({ kind: "thread", thread: { ...card, latestUserMessageAt: "2026-12-14T10:00:00.000Z" } });
+      assert.deepEqual(marks, ["v1/rooms"], "a change no one sees in the list marks nothing");
+      listen({ kind: "thread", thread: { ...card, pendingRuntimeRequest: null } });
+      assert.deepEqual(marks, ["v1/rooms", "v1/rooms"], "the card went");
+      marks.length = 0;
+      await host.remove(room.slug);
+      assert.ok(marks.includes("v1/rooms"), "removed");
+    } finally {
+      off();
+      host.stop();
+    }
   });
 });
