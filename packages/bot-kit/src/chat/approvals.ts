@@ -258,3 +258,10 @@ export function folderRelativeTarget(detail: string, folder: string | null): str
     .map((line) => (line.startsWith(`${root}/`) && line.length > root.length + 1 ? line.slice(root.length + 1) : line))
     .join("\n");
 }
+
+/**
+ * The launcher's claim registry (saved rules, Fable round 1 change 5): the one every answerer
+ * shares, its rules answerer included, so a card the user holds is never answered by a rule or by
+ * any tab's edit grant. `null` without a paired launcher (then only this browser's claims hold).
+ */
+export type SharedClaim = (card: { readonly threadId: string; readonly requestId: string }, owner: "user" | "grant") => Promise<boolean>;
