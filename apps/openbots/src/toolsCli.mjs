@@ -318,7 +318,11 @@ export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl,
   const report = toolsReport(layout, { ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}) });
   sayReport(report, say);
   if (sub === "record") sayRecorded(report, say, "build or extract that tool again (docs/guide/sandbox-without-root.md) and record it again");
-  else if (report.own.dir === null && (report.trial || report.relay)) {
-    say("no working sandbox tools here: `openbots tools install --from <dir>` installs OpenBots' prebuilt ones (checked against this release's sha256), or build them by hand and `openbots tools record` them (docs/guide/sandbox-without-root.md)");
+  else {
+    // status: a sandbox that fails its trial is a failure a script can see (Bots don't start on it)
+    if (report.trial || report.relay || report.own.outdated) process.exitCode = 1;
+    if (report.own.dir === null && (report.trial || report.relay)) {
+      say("no working sandbox tools here: `openbots tools install` installs OpenBots' prebuilt ones (the copy this release carries, checked against its sha256; `--from <dir>` for another copy), or build them by hand and `openbots tools record` them (docs/guide/sandbox-without-root.md)");
+    }
   }
 }
