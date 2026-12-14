@@ -89,7 +89,8 @@ What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
   a later switch, for chats of 6, 200 and 2,000 messages, in a roster of 60 Bots.
 - **scroll**: the 2,000-message chat, frame times and long tasks in the first window, paging to the
   very top, then again with every row loaded (style and layout time per second too; rows in the
-  DOM and mounted rows, `[data-row-key]:not([data-row-empty])`, and DOM nodes after a GC); five
+  DOM, `[data-row-key]` (far rows are spacers: they have no element), and mounted rows,
+  `[data-row-key]:not([data-row-empty])`, and DOM nodes after a GC); five
   round trips top to bottom and back (DOM nodes and JS heap after each); a reply streamed into the
   fully loaded chat, and typing during it.
 - **stream**: main-thread time per second of a streamed reply, with style recalculation apart
