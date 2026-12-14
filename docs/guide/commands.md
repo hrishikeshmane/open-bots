@@ -53,7 +53,7 @@ The commands you use day to day, then the rarer options. `openbots help` lists e
 | `openbots run` | OpenBots in the foreground, in this terminal: what the always-on service runs. |
 | `openbots pair --forget-origin <port\|origin>` | Stop allowing a web app address you paired once (`--force` for OpenBots' own). |
 | `openbots url --https-port N --label L --no-qr --no-apply` | Another HTTPS port for the phone address, a label for the phone it pairs, no QR code, or print the `tailscale serve` line instead of running it. |
-| `openbots executor setup --external --url U --key-file F` | Use an Executor you run yourself; `--catalog-url U` reads the app list from another feed. |
+| `openbots executor setup --external --url U --key-file F` | Use an Executor you run yourself; `--catalog-url U` reads the app list from another feed, `--executor-port N` moves OpenBots' own Executor to another port. |
 | `--port N`, `--web-port N`, `--control-port N` | Any command: the server's, the web app's and OpenBots' own API's port (4773, 5174 and 4779 by default, or what the last start used). |
 | `--no-web` | `start` without serving the web app. |
 | `--no-service-worker` | Serve the web app without its offline copy, and remove one a browser already installed. |

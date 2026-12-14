@@ -115,7 +115,7 @@ Commands:
                         put the openbots skills (status, waiting, approve, routines, receipts) in an
                         agent's skills folder (~/.claude/skills, ~/.agents/skills); keeps files you
                         edited unless --force (backed up first)
-  executor setup [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
+  executor setup [--executor-port N] [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
                         Executor, the vault for connected apps
   tools status | install [--from <dir | file:// URL | https:// URL>] [--force] | record --bwrap <file> --socat <file>
                         the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
