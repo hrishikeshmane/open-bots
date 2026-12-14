@@ -21,7 +21,6 @@
 import {
   approvalDetail,
   isPermissionRequest,
-  isPlaceholderText,
   linkApprovalTool,
   mcpApprovalQuestion,
   safePermissionForm,
@@ -31,8 +30,6 @@ import {
 } from "@open-bots/t3-adapter/policy";
 import type {
   ChatAnswers,
-  ChatAttachmentView,
-  ChatHtmlRender,
   ChatItem,
   ChatPendingApproval,
   ChatPendingQuestion,
@@ -40,487 +37,44 @@ import type {
   ThreadChatView,
 } from "@open-bots/t3-adapter/types";
 
-import type { FirstRunBubble } from "../bots/firstRun.ts";
 import { introAttemptOf, isIntroMessage } from "../bots/intro.ts";
 import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
-import { runStopCause, stoppedChip, stoppedLabel } from "./stops.ts";
-import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalReason, approvalRequestView, fullAccessAsk, shownApprovalTarget, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
-import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorApp, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
+import { runStopCause, stoppedChip } from "./stops.ts";
+import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalReason, approvalRequestView, fullAccessAsk, shownApprovalTarget, webCallTitle } from "./approvals.ts";
+import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
 import { destinationShortLabel, safeText } from "./destination.ts";
 import { computerCallWhileOff, computerConfirmSummary, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE, shellCommandWrites } from "./shellWrites.ts";
 import { codexCommandResult, withCodexCall } from "./codexCalls.ts";
 import type { CodexCallResult } from "../control/codexBots.ts";
-import { draftEditable, type DraftEditable } from "./draftEdit.ts";
-import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
-import { baseName, dayKey, epochOf, formatClock, formatDuration, formatResetTime } from "./format.ts";
+import { draftEditable } from "./draftEdit.ts";
+import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft } from "./drafts.ts";
+import { baseName, dayKey, epochOf, formatClock, formatResetTime } from "./format.ts";
 import { relativeAt } from "../routines/markers.ts";
 import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietReply, withoutClosingQuietStart, withoutClosingToken } from "../routines/outcome.ts";
 import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
-import type { DeliveredKind, HandoffRecord } from "../handoffs/record.ts";
 import { replyBlocks } from "./fenced.ts";
 import { stripBudgetLine } from "../limits/budgetLine.ts";
 import { isTidyUpMessage } from "./maintenance.ts";
-import { messageSender, senderAttribution, type MessageSender } from "./sender.ts";
+import { messageSender, senderAttribution } from "./sender.ts";
 import { routineTitle } from "../routines/titles.ts";
 import { ANSWERED_ELSEWHERE, answerPreview, sameAnswers } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
-import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
-import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
-import { fallbackAnswering, fallbackAskingNotice, fallbackFeedMarks, type BotFallback } from "../fallback/index.ts";
+import { explainRunFailure } from "../readiness/runFailure.ts";
+import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp } from "./providerErrors.ts";
+import { fallbackAnswering, fallbackAskingNotice, fallbackFeedMarks } from "../fallback/index.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
-import { dayCaption, isoAt } from "./format.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
+import { type BotRowLayout, ACK_EMOJI, type AckEmoji, type PeerSender, type BotFeedRow, type FeedOptions, type AssistantItem } from "./feedRows.ts";
+import { modelNameKey, ALLOWED_BY_LEVEL, TIME_GAP_MS, timeCaption, TERMINAL_RUN, AWAY_DECLINED_TEXT, FRESH_BOUNDARY, NO_REPLY_TEXT, CODEX_GATE_CHECKING, CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, looksLikeChannelFrame, handoffCardNote, cardRefusal, isServerCutNotice, STEER_CUT_CHIP, steerCutReplies, defaultIsMemoryPath, memoryEditLine, unnamedTargetDetail, UNSAFE_FORM_NOTE, FILE_CONTENT_NOTE, clampWords, waitingMs, deriveWorkedFor, foldsWithTurn, COMPUTER_CONFIRM_TITLE, COMPUTER_CONFIRM_NO_SUMMARY } from "./feedRules.ts";
+import { sameReads, sameOptions, onlyStreamedTextChanged, onlyRepliesChanged, dayCaptionHolds } from "./feedChanges.ts";
 
-/** The line of a card the Bot's permission level answered (the launcher's `level:<level>` use). */
-/** The key of `FeedOptions.modelNames`: a model is its provider instance's slug. */
-export function modelNameKey(instanceId: string | null | undefined, slug: string): string {
-  return `${instanceId ?? ""}\u0000${slug}`;
-}
-
-export const ALLOWED_BY_LEVEL = "Allowed by its permissions";
-
-/** Messages more than this far apart start a new run under its own time stamp (shell design §3). */
-export const TIME_GAP_MS = 60 * 60_000;
-
-/**
- * The stamp over a run of messages (shell design §3), the day and the time always: "Today 3:38 PM",
- * "Yesterday 9:10 PM", "Monday 9:10 PM", "Oct 12 8:05 AM", "Oct 12, 2025 8:05 AM".
- */
-export function timeCaption(epoch: number, options: Pick<FeedOptions, "now" | "locale" | "timeZone">): string {
-  return `${dayCaption(epoch, options.now, options.locale, options.timeZone)} ${formatClock(isoAt(epoch), options.locale, options.timeZone) ?? ""}`.trim();
-}
-
-const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
-
-/** How a bot-owned row sits in its group: the first one of a turn carries the header. */
-/** The line of a card the launcher declined because nobody was there (bot-kit routines/away, the away decliner). */
-export const AWAY_DECLINED_TEXT = "Declined while you were away";
-
-export interface BotRowLayout {
-  /** Show the avatar, the Bot's name and this time (mockup `.by`): the first bot row of a turn. */
-  readonly header: { readonly at: string | null } | null;
-  /** The row directly continues the bot row above it (tighter spacing). */
-  readonly continues: boolean;
-}
-
-/**
- * The one-emoji acknowledgements a Bot may answer with instead of its "I'll …" sentence (the
- * persona's acknowledge rule, bots/persona.ts): folded onto the owner's message, never a bubble.
- */
-export const ACK_EMOJI = ["👍", "✅", "👀"] as const;
-export type AckEmoji = (typeof ACK_EMOJI)[number];
-
-/** A Bot's acknowledgement on the owner's message (DESIGN §6): which emoji, the reply that said it, when. */
-export interface BotReaction {
-  readonly emoji: AckEmoji;
-  /** The reply item that was only the emoji (the chat's Bot wrote it; its name comes from the chat). */
-  readonly by: string;
-  readonly at: string | null;
-}
-
-/** Another Bot named in a "Messages from …" caption: its id (for the face) and display name. */
-export interface PeerSender {
-  readonly id: string;
-  readonly name: string;
-}
-
-export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "stopped" | "redirected" | "ok" | "fail" | "switch" | "thread" | "compaction" | "info" | "intro" | "quiet" | "limit";
-
-export type BotFeedRow =
-  | { readonly kind: "caption"; readonly key: string; readonly text: string }
-  /** Where the messages since you last looked begin (feedUnread.ts): the chat puts it in; the deriver never makes one. */
-  | { readonly kind: "unread"; readonly key: string; readonly text: string }
-  | {
-      /**
-       * Start fresh (T3's `freshContext`): the line where the Bot's new conversation begins. Above it
-       * stays on screen, but the Bot no longer sees it. `next`: armed, before the message that starts it.
-       */
-      readonly kind: "boundary";
-      readonly key: string;
-      readonly text: string;
-      readonly note: string;
-      readonly next: boolean;
-    }
-  | {
-      /**
-       * "Messages from A and B" (DESIGN §7): before a run of messages other Bots sent into this
-       * chat (peer rows, with the handoff rows between them), the senders in order of first
-       * appearance (`peerCaptionParts` words it).
-       */
-      readonly kind: "peers";
-      readonly key: string;
-      readonly senders: ReadonlyArray<PeerSender>;
-    }
-  | ({
-      /**
-       * OpenBot's scripted first run (bots/firstRun.ts): OpenBots' own words, never the model's.
-       * The deriver never makes one; the chat puts them before the thread's rows.
-       */
-      readonly kind: "first-run";
-      readonly key: string;
-      readonly bubble: FirstRunBubble;
-      /** It arrives as the script plays (the feed's entrance motion); false when it shows at once (a reload). */
-      readonly entrance: boolean;
-    } & BotRowLayout)
-  | ({
-      /**
-       * An offer OpenBots makes in a Bot's home chat (bots/primary.ts: the primary Bot's Look ahead;
-       * bots/starter.ts: a template Bot's paused starter routine):
-       * its own words and an existing card, never a model turn. The deriver never makes one; the
-       * chat places it once in the flow (bot-web offerPlace.ts).
-       */
-      readonly kind: "offer";
-      readonly key: string;
-      readonly offer: "look-ahead" | "starter";
-    } & BotRowLayout)
-  | {
-      readonly kind: "user";
-      readonly key: string;
-      readonly messageId: string;
-      readonly text: string;
-      readonly attachments: ReadonlyArray<ChatAttachmentView>;
-      readonly at: string | null;
-      readonly steered: boolean;
-      /** Someone other than the user sent it ("Sent by another agent"), or "via Slack". */
-      readonly attribution: string | null;
-      /** Who wrote it when not the owner (sender.ts): the sheet and a quote name them, never "You". */
-      readonly sender: MessageSender;
-      /** An optimistic row not yet echoed by the server. */
-      readonly local: "sending" | "failed" | null;
-      readonly error: string | null;
-      /**
-       * The owner wrote it in a channel (`FeedOptions.channel`): `text` is their own words from the
-       * launcher, not the delivered envelope, and `attribution` says "via Slack".
-       */
-      readonly channel?: ChannelSurfaceName;
-      /**
-       * A channel chat's delivered message whose words the launcher's map doesn't have (not read
-       * yet, or an old one): `text` is CHANNEL_PLACEHOLDER's quiet line, never the frame.
-       */
-      readonly placeholder?: true;
-      /**
-       * The Bot acknowledged this message with one emoji as its turn's first output (DESIGN §6):
-       * a pill on the bubble, and that reply is not a row of its own.
-       */
-      readonly reaction?: BotReaction;
-    }
-  | ({
-      readonly kind: "worked";
-      readonly key: string;
-      readonly runId: string;
-      readonly label: string;
-      readonly durationMs: number | null;
-      readonly expanded: boolean;
-      readonly stepCount: number;
-      readonly failed: boolean;
-      /** Every step of the run, folded or not: the line says what ran ("Worked for 1s · Memory updated"). */
-      readonly steps: ReadonlyArray<StepRow>;
-    } & BotRowLayout)
-  | ({
-      readonly kind: "steps";
-      readonly key: string;
-      readonly runId: string | null;
-      readonly steps: ReadonlyArray<StepRow>;
-      /** Every step of a run under its own "Worked for" line, which already sums them up: no second summary line. */
-      readonly inFold?: boolean;
-    } & BotRowLayout)
-  | ({
-      readonly kind: "assistant";
-      readonly key: string;
-      readonly itemId: string;
-      /** T3's id for the reply's message (what a message link names: `#message=<id>`). */
-      readonly messageId?: string | undefined;
-      readonly runId: string | null;
-      readonly text: string;
-      readonly streaming: boolean;
-      readonly attachments: ReadonlyArray<ChatAttachmentView>;
-      /** When the reply came (ISO), for its hover time; every part of a reply has it. */
-      readonly at?: string | null;
-      /**
-       * The Bots of the "Messages from …" caption just above this turn: the reply colours whole-word
-       * mentions of these names (and only these), with their face (DESIGN §7).
-       */
-      readonly mentions?: ReadonlyArray<PeerSender>;
-    } & BotRowLayout)
-  | ({ readonly kind: "plan"; readonly key: string; readonly itemId: string; readonly markdown: string; readonly streaming: boolean } & BotRowLayout)
-  | ({
-      /**
-       * An app the Bot asked for in its reply (connectors/appRequest.ts): a card that opens the
-       * owner's own grant editor for it; the block grants nothing.
-       */
-      readonly kind: "app-request";
-      readonly key: string;
-      readonly itemId: string;
-      readonly runId: string | null;
-      /** Its place among the reply's app blocks: `app:<itemId>:<index>`. */
-      readonly index: number;
-      /** The block's JSON as the Bot wrote it (null: not closed); the card checks it (`parseAppRequest`). */
-      readonly json: string | null;
-      /** Why this card can't be used: it came from a run that is neither the owner's nor a routine's (`cardRefusal`). */
-      readonly refused: string | null;
-    } & BotRowLayout)
-  | ({
-      /**
-       * A connector call of this run failed (one row per app per run). The chat's compact tool
-       * output has no error code, so bot-web shows a Reconnect card only when Executor's catalog
-       * says the app needs signing in (again); otherwise nothing.
-       */
-      readonly kind: "app-attention";
-      readonly key: string;
-      /** The app's slug (the connector tool's). */
-      readonly app: string;
-      readonly itemId: string;
-      readonly runId: string | null;
-    } & BotRowLayout)
-  | ({
-      /**
-       * A handoff the reply carried (bot-kit handoffs): a card. Its state comes ONLY from the
-       * launcher's ledger (`handoff:<itemId>:<index>`); the block itself sends nothing.
-       */
-      readonly kind: "handoff";
-      readonly key: string;
-      readonly itemId: string;
-      readonly runId: string | null;
-      /** Its place among the reply's handoff blocks (a second one is unusable). */
-      readonly index: number;
-      readonly json: string | null;
-      /** Written inside another fence (a code block, another card's block): never used (`parseHandoffBlock` says so). */
-      readonly nested: boolean;
-    } & BotRowLayout)
-  | ({
-      /** Under the reply that answered a handoff (the receiver's chat): what became of the answer. */
-      readonly kind: "handoff-answer";
-      readonly key: string;
-      readonly itemId: string;
-      readonly record: HandoffRecord;
-    } & BotRowLayout)
-  | {
-      /**
-       * A message another of the owner's Bots handed over (`handoff`), or the answer to one
-       * (`answer`): a left-side bubble with that Bot's identity, rendered ONLY because the ledger
-       * names this message id as its delivery (never from the text, `senderThreadId` or
-       * `creationSource`). Its text is the request as the owner approved it, not the envelope.
-       */
-      readonly kind: "peer";
-      readonly key: string;
-      readonly messageId: string;
-      readonly role: "handoff" | "answer";
-      readonly record: HandoffRecord;
-      /** The Bot that wrote it (its id and display name). */
-      readonly from: string;
-      readonly fromName: string;
-      readonly at: string | null;
-    }
-  | ({
-      /** A routine proposal the reply carried (routines/proposal.ts): a card, nothing until the owner's tap. */
-      readonly kind: "proposal";
-      readonly key: string;
-      readonly itemId: string;
-      readonly runId: string | null;
-      /** Its place among the reply's blocks: `proposal:<itemId>:<index>` names the card's routine. */
-      readonly index: number;
-      /** The block's JSON as the Bot wrote it (null: not closed); the card checks it (`parseProposal`). */
-      readonly json: string | null;
-      /** Why this card can't be used: it came from a run that is neither the owner's nor a routine's (`cardRefusal`). */
-      readonly refused: string | null;
-    } & BotRowLayout)
-  | {
-      readonly kind: "chip";
-      readonly key: string;
-      readonly icon: ChipIcon;
-      /** Leading plain text ("Created routine"). */
-      readonly text: string;
-      /** Emphasised part ("End-of-week recap"). */
-      readonly strong: string | null;
-      /** Trailing faint part ("Fridays at 5:00 PM", "7:30 AM"). */
-      readonly detail: string | null;
-      readonly tone: "default" | "warn" | "ok" | "fail";
-      /** Longer text on expand / hover (a routine's prompt). */
-      readonly more: string | null;
-      /** Plain text right after `strong`, no gap (": nothing new"). */
-      readonly after?: string | null;
-      /**
-       * The chip is a disclosure: toggle this key like a "Worked for" fold. A quiet run's chip opens
-       * the run it folds (its run id); a plan-limit chip opens the reply as it came (`reply:<itemId>`).
-       */
-      readonly toggleRunId?: string | null;
-      readonly expanded?: boolean;
-      /** Words on the toggle ("Show reply"), else a chevron only. */
-      readonly toggleLabel?: string | null;
-      /** What the chip is, for tests and styles: "quiet", "plan-limit", "limit", "plan-warning". */
-      readonly tag?: string | null;
-    }
-  | {
-      /**
-       * A routine run in a fresh chat (docs/hld/side-chats.md), in the home chat where it would
-       * have been: its title, when, how it ended, and a way to it. Back-to-back runs of one routine
-       * (nothing between them) are one row: `count` runs, the newest's chat, time and status.
-       */
-      readonly kind: "chat-link";
-      readonly key: string;
-      readonly threadId: string;
-      readonly title: string;
-      readonly at: string;
-      readonly status: "running" | "waiting" | "failed" | "done";
-      readonly count: number;
-    }
-  | ({ readonly kind: "question"; readonly key: string; readonly request: ChatPendingQuestion; readonly answerable: boolean } & BotRowLayout)
-  | ({
-      readonly kind: "approval";
-      readonly key: string;
-      readonly approval: ChatPendingApproval;
-      readonly title: string;
-      readonly subtitle: string;
-      /** What is asked: the command, or the connector call's main field, or the provider's prompt. */
-      readonly detail: string | null;
-      /** `detail` is the real command line (mono block); otherwise plain text. */
-      readonly detailIsCommand: boolean;
-      /**
-       * Why it asks, under the target: the request's own words when they add to it (bot-kit
-       * `approvalReason`: untrusted, capped, plain), never on a connector's or the browser's card.
-       */
-      readonly reason?: string | null;
-      /** A full-access chat that still asks (T3 #22546): why, in plain words, and the provider's own reason; absent otherwise. */
-      readonly fullAccess?: { readonly why: string; readonly reason: string | null } | null;
-      readonly meta: string | null;
-      readonly app: ConnectorApp | null;
-      readonly toolName: string | null;
-      readonly connector: boolean;
-      readonly toolClass: ConnectorClass | null;
-      /** A WebFetch ("fetch"), WebSearch ("search") or other web call (policy `webCallOf`), else null: its icon. */
-      readonly web: "fetch" | "search" | "web" | null;
-      readonly actions: ReadonlyArray<ApprovalAction>;
-      /**
-       * "question": an MCP tool approval that arrived as a form (codex-acp). Answer it with
-       * `answers.allow` (null: the form cannot be answered one-time, so only Deny shows), or
-       * `answers.deny` (null: Deny stops the run). Never a persist choice.
-       */
-      readonly via: "approval" | "question";
-      readonly answers: { readonly allow: ChatAnswers | null; readonly deny: ChatAnswers | null } | null;
-      /** Why the card offers less than usual ("…can't be allowed from here"), or null. */
-      readonly note: string | null;
-      /** Everything asked, for "View full request" (the linked call's arguments in full). */
-      readonly request: ApprovalRequestView;
-      /** Closed by the server with nobody's answer (B13): read-only, no buttons; null otherwise. */
-      readonly ended: string | null;
-      /** The linked tool item, for `thread.getItem` when its input is trimmed. */
-      readonly toolItemId: string | null;
-      readonly needsFullInput: boolean;
-      /** A connector write whose text the owner may edit in place before Allow (draftEdit.ts); null or absent otherwise. */
-      readonly editable?: DraftEditable | null;
-    } & BotRowLayout)
-  | ({
-      readonly kind: "draft";
-      readonly key: string;
-      readonly approval: ChatPendingApproval;
-      readonly draft: OutboundDraft;
-      /** Everything asked, for the draft's "View full request" (the call's arguments in full). */
-      readonly request: ApprovalRequestView;
-      readonly toolItemId: string | null;
-      readonly toolName: string | null;
-      /** The tool input was cut on the wire: fetch the full item before Send. */
-      readonly needsFullInput: boolean;
-      /**
-       * Closed by the server with nobody's answer ("Interrupted: the server restarted", B13): the
-       * card stays, read-only, with what it asked; null for a live or pending card.
-       */
-      readonly ended: string | null;
-      /** What the owner may edit in place before Send (draftEdit.ts); null or absent: the card as it is. */
-      readonly editable?: DraftEditable | null;
-    } & BotRowLayout)
-  | ({
-      readonly kind: "outcome";
-      readonly key: string;
-      readonly icon: "sent" | "discarded" | "edited" | "allowed" | "denied" | "answered" | "secret-saved" | "secret-declined" | "ended" | "interrupted";
-      readonly text: string;
-      readonly detail: string | null;
-      readonly app: ConnectorApp | null;
-      /**
-       * An approved draft's call: its request, and whether the call went through (true), failed
-       * (false) or still runs (null). Only a call that went through makes a destination known.
-       */
-      readonly delivery?: { readonly requestId: string; readonly succeeded: boolean | null } | undefined;
-      /**
-       * The card this line stands for closed with nobody's yes or no (a Stop, its run's end): its
-       * request id, so a saved rule can still be offered for it ("Allow next time"); absent otherwise.
-       */
-      readonly closedRequestId?: string | undefined;
-    } & BotRowLayout)
-  | ({
-      readonly kind: "secret";
-      readonly key: string;
-      readonly itemId: string;
-      readonly label: string;
-      readonly reason: string;
-      readonly placeholder: string | null;
-      /** False for a request inherited from another thread (answer it there). */
-      readonly answerable: boolean;
-    } & BotRowLayout)
-  | ({ readonly kind: "artifact"; readonly key: string; readonly itemId: string; readonly html: ChatHtmlRender } & BotRowLayout)
-  | ({
-      readonly kind: "error";
-      readonly key: string;
-      readonly runId: string | null;
-      readonly title: string;
-      readonly message: string;
-      readonly failureClass: string;
-      readonly resetAt: string | null;
-      readonly canRetry: boolean;
-      /**
-       * The provider's own words, folded under the card (the raw API error Claude records as its
-       * reply, or T3's message when the card says it plainly), or null (fresh-install QA FI-12).
-       */
-      readonly details: string | null;
-      /**
-       * The one thing the card asks for (providerErrors `failureAction`): sign in, switch model (the
-       * model isn't offered to this account here, FI-02), see usage, check the connection, try
-       * again; null when nothing helps (the card only says why).
-       */
-      readonly action: FailureAction | null;
-      /** The model the run ran on (its slug), when known. */
-      readonly model: string | null;
-    } & BotRowLayout)
-  | {
-      readonly kind: "pending";
-      readonly key: "pending";
-      readonly label: string;
-      /** The run's work start (ISO); null before the server answers a send (count from `sentAt`). */
-      readonly startedAt: string | null;
-      /** Time already spent waiting on you, left out of the timer like the fold leaves it out. */
-      readonly waitedMs: number;
-      readonly runId: string | null;
-      readonly expanded: boolean;
-      readonly stepCount: number;
-      readonly progress: string | null;
-      /** The page can't reach the computer (feedReach.ts): no timer, and nothing counts from `sentAt`. */
-      readonly unreachable?: boolean;
-    };
-
-export type BotFeedRowKind = BotFeedRow["kind"];
-
-/** A message the user sent that the server has not echoed yet. */
-export interface LocalMessage {
-  readonly messageId: string;
-  readonly text: string;
-  readonly createdAt: string;
-  readonly status: "sending" | "failed";
-  readonly error?: string | null;
-  /** Sent with Start fresh: the boundary shows above it before the server's copy arrives. */
-  readonly freshContext?: boolean;
-}
-
-/** The Start fresh line's words: where the new conversation begins, and the one waiting for the next message. */
-export const FRESH_BOUNDARY = {
-  started: "Started fresh",
-  next: "Your next message starts fresh",
-  note: "It doesn't see the messages above. Memory, routines and files stay.",
-} as const;
+// Moved out of this file; re-exported so every importer keeps the same names.
+export { type BotRowLayout, ACK_EMOJI, type AckEmoji, type BotReaction, type PeerSender, type ChipIcon, type BotFeedRow, type BotFeedRowKind, type LocalMessage, type ChannelSurfaceName, type FeedOptions, type FeedEvent, isBotRow } from "./feedRows.ts";
+export { modelNameKey, ALLOWED_BY_LEVEL, TIME_GAP_MS, timeCaption, AWAY_DECLINED_TEXT, FRESH_BOUNDARY, NO_REPLY_TEXT, CODEX_GATE_CHECKING, CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, looksLikeChannelFrame, ONCE_ONLY_NOTE, withoutOnceOnly, CHANNEL_NAMES, handoffCardNote, cardRefusal, isServerCutNotice, STEER_CUT_CHIP, steerCutReplies, defaultIsMemoryPath, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, unnamedTargetDetail, UNSAFE_FORM_NOTE, FILE_CONTENT_NOTE, clampWords, waitingMs, deriveWorkedFor, foldsWithTurn, COMPUTER_CONFIRM_TITLE, COMPUTER_CONFIRM_NO_SUMMARY, draftDeliveries } from "./feedRules.ts";
+export { FEED_READS, onlyStreamedTextChanged, dayCaptionHolds } from "./feedChanges.ts";
 
 const freshBoundary = (messageId: string): Extract<BotFeedRow, { kind: "boundary" }> => ({ kind: "boundary", key: `boundary:${messageId}`, text: FRESH_BOUNDARY.started, note: FRESH_BOUNDARY.note, next: false });
-
-/** A run that did work and completed with no reply at all (no text, card or error). */
-export const NO_REPLY_TEXT = "It finished without replying";
 
 /** Why an app's card asked, in the owner's words ("Slack · asked because sending asks first"). */
 const CLASS_ASKS: Readonly<Record<ConnectorClass, string>> = {
@@ -531,328 +85,11 @@ const CLASS_ASKS: Readonly<Record<ConnectorClass, string>> = {
   financial: "payments ask",
 };
 
-/** A codex-bots approval the gate has not answered yet (FeedOptions.approvalGate). */
-export const CODEX_GATE_CHECKING = "Checking that this runs in the Bot's sandbox…";
-
-/** A channel a Bot's chat can be the owner's DM of (docs/hld/channels.md). */
-export type ChannelSurfaceName = "slack" | "telegram";
-
-/** How a channel's messages are attributed in the chat ("via Slack", "via Telegram"). */
-export const CHANNEL_ATTRIBUTION: Readonly<Record<ChannelSurfaceName, string>> = { slack: "via Slack", telegram: "via Telegram" };
-
-/** A channel chat's delivered message before (or without) the owner's words from the launcher. */
-export const CHANNEL_PLACEHOLDER: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Message from Slack", telegram: "Message from Telegram" };
-
-/** Text that opens like a channel frame (bot-kit channels `channelFrame`): `<channel-<nonce> …>`. */
-const CHANNEL_FRAME_START = /^\s*<channel-[0-9a-f]{8}(?:\s[^<>]*)?>/u;
-
-/**
- * Whether a message's text is shaped like a channel frame. Shape only: it decides nothing about
- * who wrote it, only that the raw tags are never shown in a channel chat (FeedOptions.channel).
- */
-export function looksLikeChannelFrame(text: string): boolean {
-  return CHANNEL_FRAME_START.test(text);
-}
-
-export interface FeedOptions {
-  readonly expandedRunIds: ReadonlySet<string>;
-  readonly localMessages?: ReadonlyArray<LocalMessage>;
-  /** Start fresh is armed: the next message starts a new conversation (a boundary waits at the end). */
-  readonly freshArmed?: boolean;
-  /** Day captions are relative to this (epoch ms). */
-  readonly now: number;
-  readonly locale?: string;
-  readonly timeZone?: string;
-  /** Routine titles by scheduled task id, for "Routine ran" chips. */
-  readonly routineTitles?: ReadonlyMap<string, string>;
-  /**
-   * The home chat's chips for routine runs in a fresh chat (bot-kit bots `routineChatLinks`), placed
-   * by time. One older than the loaded history waits until that history is loaded.
-   */
-  readonly chatLinks?: ReadonlyArray<{ readonly threadId: string; readonly routineId?: string; readonly title: string; readonly at: string; readonly status: "running" | "waiting" | "failed" | "done" }>;
-  /** A routine run's title as first seen (bot-kit `RoutineLog.runTitles`), by run id: wins over `routineTitles`. */
-  readonly runTitles?: Readonly<Record<string, string>>;
-  /**
-   * The server clock's label when it differs from this browser's ("UTC"), appended to fixed-time
-   * schedules in routine chips like the details pane does; null when the clocks match or it isn't known.
-   */
-  readonly routineZone?: string | null;
-  /** Paths (as items report them) that are the Bot's memory: MEMORY.md, USER.md, memory/**. */
-  readonly isMemoryPath?: (path: string) => boolean;
-  /** Full tool inputs fetched with `thread.getItem` (over 16 KB on the wire), by item id. Only the input is used. */
-  readonly fullInputs?: ReadonlyMap<string, ChatToolInput>;
-  /**
-   * The Bot's connector tools as its rules manifest describes them (`connectorCatalogFromManifest`):
-   * with it, draft vs approval cards follow connectors-mcp's own classes, and labels its tool names.
-   */
-  readonly connectorCatalog?: ConnectorCatalog | null;
-  /**
-   * Chips for things the thread itself doesn't record, placed by time (never inside a run's rows):
-   * e.g. routines created from the details pane (`routineFeedEvents`).
-   */
-  readonly events?: ReadonlyArray<FeedEvent>;
-  /**
-   * Drafts this browser just declined through Edit (approval request ids), until the note's own
-   * message (`draftEditMessageId`) arrives and says so for every device.
-   */
-  readonly editedRequests?: ReadonlySet<string>;
-  /**
-   * Sends and writes the owner edited in place before Allow (request id -> the edited fields, as
-   * this browser handed them over): their line says so and shows the subject that went.
-   */
-  readonly ownerEdits?: ReadonlyMap<string, Readonly<Record<string, string>>>;
-  /**
-   * File-change cards this tab's edit grant answered by itself (request id -> files: the adapter's
-   * `editGrants.autoAllowed`, RC3-08): their line reads "Allowed (this session) · Edited X".
-   */
-  readonly autoAllowedEdits?: Readonly<Record<string, ReadonlyArray<string>>>;
-  /**
-   * Cards the launcher's saved rules answered (request id -> the use: docs/hld/saved-rules.md):
-   * their line reads "Allowed by rule · <the rule's summary>"; one the Bot's permission level
-   * answered (`ruleId` "level:<level>") reads "Allowed by its permissions".
-   */
-  readonly ruleAllowed?: Readonly<Record<string, { readonly summary: string | null; readonly ruleId?: string }>>;
-  /**
-   * Question cards this tab sent an answer to (request id -> what it sent). Answered with other
-   * words (two tabs answered at once and the server took the other's, qa-3 h-16), the line reads
-   * "Answered elsewhere first" with the answer that was used, and stays in view.
-   */
-  readonly answersSentHere?: ReadonlyMap<string, ChatAnswers>;
-  /** Of those, the ones the user denied too late (the rule won the race and is suspended now). */
-  readonly ruleDenyLost?: ReadonlySet<string>;
-  /**
-   * Cards the launcher's away decliner closed (closers.mjs, `GET …/rules/closers`): their line reads
-   * "Declined while you were away", never the owner's own "Denied" (QA design note on 0.6.0-alpha.10).
-   */
-  readonly awayDeclined?: ReadonlySet<string>;
-  /**
-   * Cards a saved rule was made from ("Always allow": the rule's `origin`), the launcher's Allow
-   * once on them included: their line reads "Always allowed", not "Allowed once" (QA pass 2, shot 35).
-   */
-  readonly ruleSavedFrom?: ReadonlySet<string>;
-  /** Of those, the cards a browser-site rule came from ("Allow for this site"): request id → the site. Their line reads "Allowed for this site · <site>". */
-  readonly ruleSavedSites?: Readonly<Record<string, string>>;
-  /**
-   * Request id -> the tool Claude's own record names for a web card's call ("WebFetch",
-   * "WebSearch": the launcher's rules check `tool`). T3 shows both alike, so without it a web card
-   * reads "Use the web?".
-   */
-  readonly webTools?: Readonly<Record<string, string>>;
-  /**
-   * What stops Bot sessions right now (bot-kit readiness `botRunBlocker`), and the bots instance:
-   * a failed run there reads as that cause, not as T3's start error (QA-045).
-   */
-  readonly runBlocker?: RunBlocker | null;
-  readonly botsInstanceId?: string;
-  /** Who a sign-in error says to sign in to again (providerErrors `signInName`: "Amazon Bedrock"…). */
-  readonly signInTo?: string | null;
-  /**
-   * codex-bots (docs/hld/codex-bots.md §6.2): what OpenBots' gate says about each pending approval,
-   * by request id: null = it may be allowed, a string = why only Deny is offered. With the option
-   * set, an approval that has no entry yet is shown Deny only ("checking"), never allowable early.
-   */
-  /**
-   * The Bot's computer (docs/hld/computer-use.md): the host's newest pending ask's summary (`GET
-   * …/computer` `pending.at(-1).summary`), for a confirm card whose call carries none (Codex drops it).
-   */
-  readonly computerPendingSummary?: string | null;
-  /**
-   * When the Bot's computer was turned off (`GET …/computer` `offSince`), null while it is on: a
-   * browser call that failed since reads "Tried to use its computer, which is off" (computer.ts
-   * computerCallWhileOff), never a bare failed step.
-   */
-  readonly computerOffSince?: string | null;
-  /**
-   * A Codex Bot's calls as the launcher read them from the rollout (`POST /v1/codex-bots/call-result`),
-   * by native call id: every file of a patch (cards and steps), how a command T3 never heard back
-   * about ended (codexCalls.ts).
-   */
-  readonly codexCalls?: ReadonlyMap<string, CodexCallResult> | null;
-  /**
-   * A provider's model (`modelNameKey`) → its name as the server lists it ("GPT-5.6 Luna"), for the
-   * switch chip. By instance too: two providers can share a slug ("default"), Q-31.
-   */
-  readonly modelNames?: ReadonlyMap<string, string>;
-  /** The Bot's fallback (BotState.fallback, bot-kit fallback): while the switch is due, its failure card waits (`fallbackAnswering`). */
-  readonly fallback?: BotFallback | null;
-  readonly approvalGate?: {
-    readonly verdicts: ReadonlyMap<string, string | null>;
-    /** Requests whose "Allow this session" the gate refuses (Allow once only). */
-    readonly sessionRefused?: ReadonlySet<string>;
-  } | null;
-  /**
-   * When the server last started (launcher health `t3StartedAt`): T3 cancels open requests while
-   * it shuts down, so one closed just before this was cut off by a restart (B13).
-   */
-  readonly serverStartedAt?: string | null;
-  /**
-   * Handoffs (docs/hld/handoffs-rooms.md): the launcher's ledger as this chat needs it. Peer
-   * bubbles render ONLY for message ids it names; `origin` says who started a run (a card of a
-   * run that is neither the owner's nor a routine's offers Allow once and Deny only, and says it
-   * was asked during a handoff); `answers`: records whose answer is a reply of this chat, by the
-   * reply's item id. Bot-web passes it for every Bot chat (with `origin` unknown while the ledger
-   * can't be read, or when the chat's Bot isn't known: fail closed). Without it (a chat that is no
-   * Bot's), a run is the owner's only when its own message says so (`runOrigin` with an empty
-   * ledger: a server-made message is never the owner's), never by default (security r1 HIGH-1).
-   */
-  readonly handoffs?: {
-    readonly delivered: ReadonlyMap<string, { readonly record: HandoffRecord; readonly kind: DeliveredKind }>;
-    readonly origin: (runId: string | null) => RunOrigin;
-    /** False while the ledger can't be read (`origin` says unknown for every run then). Absent: readable. */
-    readonly readable?: boolean;
-    readonly nameOf: (botId: string) => string;
-    readonly answers: ReadonlyMap<string, HandoffRecord>;
-    /** A room seat's chat (rooms phase 1): the room's name, for its cards' "Asked in <room>". */
-    readonly roomName?: string;
-  } | null;
-  /**
-   * A Bot's channel chat (docs/hld/channels.md §5.2): the launcher's delivered message ids → the
-   * owner's own words (`GET /v1/channels/<surface>/messages`). A user item whose `messageId` is in
-   * `messages` is the owner's bubble with that text and "via Slack" (or "via Telegram"); never from the item's text or
-   * fields. A server-made message shaped like a channel frame that the map doesn't name (not read
-   * yet, or an old one) shows CHANNEL_PLACEHOLDER's quiet line instead of the raw tags, with no
-   * "via Slack"; any other message not in the map stays as it is.
-   */
-  readonly channel?: {
-    readonly surface: ChannelSurfaceName;
-    readonly messages: ReadonlyMap<string, { readonly text: string; readonly at: string }>;
-    /**
-     * The words aren't known yet (whether this is a channel chat, or its first read, is on its
-     * way): a frame-shaped server message renders nothing until then (no frame, no placeholder flash).
-     */
-    readonly pending?: boolean;
-    /** Not known yet whether this chat is a channel's at all (`pending` too): nothing is attributed or noted as the channel's. */
-    readonly unconfirmed?: boolean;
-  } | null;
-}
-
-/** The second sentence of a handoff or room card's note: a phone's room card leaves it out (its two buttons say it). */
-export const ONCE_ONLY_NOTE = "Allow once or Deny: nothing here is kept for later.";
-
-/** A card note without ONCE_ONLY_NOTE ("Asked in Launch crew."): a room's card at 390, kept short. */
-export const withoutOnceOnly = (note: string | null): string | null => (note === null ? null : note.replace(` ${ONCE_ONLY_NOTE}`, "") || null);
-
-/** A channel's name in a sentence ("Asked from Slack."). */
-export const CHANNEL_NAMES: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Slack", telegram: "Telegram" };
-
-/**
- * On a card asked during a handoff run: who handed it over. In a Bot's
- * channel chat (`channel`: the launcher names it among the ledger's chats, so its runs are
- * handoff-class) it says where the request came from instead.
- */
-export function handoffCardNote(origin: RunOrigin, fromName: string | null, channel: ChannelSurfaceName | null = null): string | null {
-  if (channel !== null && origin === "handoff") return `Asked from ${CHANNEL_NAMES[channel]}. ${ONCE_ONLY_NOTE}`;
-  // A room seat's card: `fromName` is the room's name.
-  if (origin === "room") return `Asked in ${fromName ?? "a group chat"}. ${ONCE_ONLY_NOTE}`;
-  if (origin === "handoff") return `Asked during a handoff${fromName ? ` from ${fromName}` : ""}. ${ONCE_ONLY_NOTE}`;
-  // Nobody can tell (origin "unknown"): no line; the card says enough (FLOW-WALK A9).
-  return null;
-}
-
 /** Who started `runId` when the feed has no ledger (a chat that is no Bot's): its own message decides, never a default. */
 const NO_LEDGER = { readable: true, delivered: new Set<string>() } as const;
 
-/**
- * Why a card a Bot wrote into its reply (a routine proposal, an app request) can't be used in this
- * run, or null (security r1 MEDIUM-3: depth 1 is about what a handed-over request can set up, not
- * only about handing on). Only the owner's run or a routine's may propose; a run a handoff or an
- * answer started may not, and neither may one nobody can attribute. While the ledger can't be read
- * the run's own message decides (a delivery is always server-made, so it is never the owner's).
- */
-export function cardRefusal(kind: "proposal" | "app-request", origin: RunOrigin): string | null {
-  if (ownerAttended(origin)) return null;
-  if (origin === "handoff") return kind === "proposal" ? "Bots can't add routines from a handoff." : "Bots can't ask for apps from a handoff.";
-  if (origin === "room") return kind === "proposal" ? "Bots can't add routines from a group chat." : "Bots can't ask for apps from a group chat.";
-  return kind === "proposal" ? "OpenBots couldn't tell what started this, so it can't add a routine." : "OpenBots couldn't tell what started this, so it can't ask for an app.";
-}
-
 /** How long before the server's start a session close still counts as that restart's. */
 const RESTART_WINDOW_MS = 60_000;
-
-/**
- * The note T3 leaves in a run a shutdown or a restart cut (ProviderRuntimeRecoveryService: a
- * `system_notice` with the run's `server-recovery` signal id, "Cancelled because the server shut
- * down before the provider work completed."). It survives a reload (it is in the thread's record),
- * so the cut reply's mark does too (qa-fresh Q-05).
- */
-export function isServerCutNotice(item: Pick<ChatItem, "id" | "kind">): boolean {
-  return item.kind === "notice" && item.id.endsWith(":signal:server-recovery");
-}
-
-
-/**
- * How soon after a steer a reply that was still being written must end for the steer to have cut
- * it (the fake agent: ~0.1 s). Longer, and the reply ran to its own end with the steer waiting.
- */
-const STEER_CUT_MS = 2_000;
-
-/** The chip under a reply a message sent while it was written cut short (a steer, a Deny that redirects). */
-export const STEER_CUT_CHIP = "Your message redirected it";
-
-/**
- * The replies a message sent while they were still being written cut short (qa-fresh Q-03): the
- * assistant message just before a steer in its run, written before the steer and ended within
- * `STEER_CUT_MS` after it. Assistant item id → the steer's item id.
- */
-export function steerCutReplies(items: ReadonlyArray<ChatItem>): ReadonlyMap<string, string> {
-  const cut = new Map<string, string>();
-  for (let index = 0; index < items.length; index += 1) {
-    const steer = items[index]!;
-    if (steer.kind !== "user" || (steer.inputIntent !== "steer" && steer.inputIntent !== "promoted_queued_to_steer")) continue;
-    const at = epochOf(steer.startedAt ?? steer.updatedAt);
-    if (at === null) continue;
-    for (let back = index - 1; back >= 0; back -= 1) {
-      const reply = items[back]!;
-      if (reply.kind === "user") break;
-      if (reply.kind !== "assistant" || reply.runId !== steer.runId) continue;
-      const started = epochOf(reply.startedAt);
-      const ended = epochOf(reply.completedAt);
-      if (reply.text.trim() !== "" && started !== null && ended !== null && started < at && ended >= at && ended - at <= STEER_CUT_MS) cut.set(reply.id, steer.id);
-      break;
-    }
-  }
-  return cut;
-}
-
-/** A centered chip from outside the thread's items (see `FeedOptions.events`). */
-export interface FeedEvent {
-  /** Unique among events; the row key is `event:<key>`. */
-  readonly key: string;
-  /** When it happened (ISO): where it sits in the timeline. */
-  readonly at: string;
-  readonly icon: ChipIcon;
-  readonly text: string;
-  readonly strong: string | null;
-  readonly detail: string | null;
-  readonly more: string | null;
-  /** Default "default"; "warn" for a limit that paused work. */
-  readonly tone?: "default" | "warn" | "ok" | "fail";
-  /** The chip's `tag` ("limit", "plan-warning"). */
-  readonly tag?: string;
-}
-
-/** The default memory rule: the Bot's private memory files (bot-kit domain/files.ts names). */
-export function defaultIsMemoryPath(path: string): boolean {
-  const normalized = path.replace(/\\/g, "/");
-  const name = normalized.split("/").at(-1) ?? normalized;
-  return name === "MEMORY.md" || name === "USER.md" || name === "SOUL.md" || name === "DREAMS.md" || /(^|\/)memory\//.test(normalized);
-}
-
-/**
- * A finished edit of the Bot's memory in plain words, or null when it touched any other file (a
- * file in its folder keeps its name: the owner can open it). USER.md is what it knows about the
- * owner; MEMORY.md and memory/ are its memory. The step list (a details view) keeps the names.
- */
-export function memoryEditLine(paths: ReadonlyArray<string>): string | null {
-  const kinds = new Set<"you" | "memory" | "other">();
-  for (const path of paths) {
-    const normalized = path.replace(/\\/g, "/");
-    const name = normalized.split("/").at(-1) ?? normalized;
-    kinds.add(name === "USER.md" ? "you" : name === "MEMORY.md" || /(^|\/)memory\//.test(normalized) ? "memory" : "other");
-  }
-  if (kinds.size === 0 || kinds.has("other")) return null;
-  return kinds.size === 2 ? "Updated its memory and what it knows about you" : kinds.has("you") ? "Updated what it knows about you" : "Memory updated";
-}
 
 const T3_ROUTINE_TOOLS: Readonly<Record<string, string>> = {
   schedule_task: "Created routine",
@@ -888,93 +125,6 @@ function shallowEqual(left: Record<string, unknown>, right: Record<string, unkno
 export { linkApprovalTool, type ApprovalToolLink } from "@open-bots/t3-adapter/policy";
 
 export { realCommand } from "./steps.ts";
-
-/** What an approval card says when the provider gave nothing concrete (never an empty card). */
-export const NO_COMMAND_DETAIL = "A command. The Bot didn't share the exact line.";
-export const NO_DETAIL = "The Bot didn't say what this does.";
-
-/**
- * A card's target when the provider sent nothing concrete (T3's "Ran command" placeholder): what is
- * known instead, so the card always names something (v0.7 §0). The tool by name, else what the run
- * was working on (the message that started it, or its routine), else the plain fallback.
- */
-export function unnamedTargetDetail(input: { readonly requestKind: string; readonly command: boolean; readonly toolName: string | null; readonly workingOn: string | null }): string {
-  const tool = input.toolName !== null && !isPlaceholderText(input.toolName) ? input.toolName.trim() : null;
-  if (!input.command && tool !== null) return `Uses ${tool}. The Bot didn't share the details.`;
-  const task = input.workingOn === null ? "" : clampWords(input.workingOn, 60);
-  // An envelope (a channel's frame, a handoff, the intro's marker) is not the owner's words.
-  if (task === "" || /^[<[]/.test(task)) return input.command ? NO_COMMAND_DETAIL : NO_DETAIL;
-  const what = input.command ? "A command" : input.requestKind === "file-change" ? "A file change" : input.requestKind === "file-read" ? "A file read" : "A step";
-  return `${what} for “${task}”. The Bot didn't share the exact ${input.command ? "line" : "details"}.`;
-}
-/** The note on a permission form that can only be denied here. */
-export const UNSAFE_FORM_NOTE = "This form would remember the permission, so it can't be allowed from here.";
-/**
- * The note on a file-change card: T3 sends only the path. Claude's permission callback gets the
- * whole Write/Edit input, but T3 forwards none of it, and its wire strips a file change's diff
- * (FOUNDATION "Upstream asks"). Said on the card, so nobody thinks they saw the change (RC-10).
- */
-export const FILE_CONTENT_NOTE = "The server doesn't send the file's new content with this request, so it can't be shown here.";
-
-/** "Northwind Q4 renewal is…": a preview clamped at a word boundary. */
-export function clampWords(text: string, max = 40): string {
-  const line = text.trim().split(/\r?\n/, 1)[0] ?? "";
-  if (line.length <= max) return line;
-  const cut = line.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > max * 0.5 ? cut.slice(0, space) : cut).replace(/[\s,;:—-]+$/u, "")}…`;
-}
-
-/**
- * Time a run spent waiting on the user (approval, question and secret cards), overlaps merged.
- * With `until` (the run's end), a wait counts up to it: a card answered after its run had ended
- * (Stop left it open) is not the run's time ("You stopped after 35s" read "<1s"), and one never
- * answered waited until the end.
- */
-export function waitingMs(runItems: ReadonlyArray<ChatItem>, until: number | null = null, { retries = false }: { readonly retries?: boolean } = {}): number {
-  const spans = runItems
-    .filter((item) => item.kind === "approval" || item.kind === "question" || item.kind === "secret" || (retries && item.kind === "error" && item.retry !== null && item.retry !== undefined))
-    .map((item) => {
-      const end = epochOf(item.completedAt);
-      return [epochOf(item.startedAt), until === null ? end : Math.min(end ?? until, until)] as const;
-    })
-    .filter((span): span is readonly [number, number] => span[0] !== null && span[1] !== null && span[1] > span[0])
-    .toSorted((a, b) => a[0] - b[0]);
-  let total = 0;
-  let cursor = -Infinity;
-  for (const [from, to] of spans) {
-    const begin = Math.max(from, cursor);
-    if (to > begin) total += to - begin;
-    cursor = Math.max(cursor, to);
-  }
-  return total;
-}
-
-/**
- * Duration and label of a settled run's fold, or null while it is active. Waiting on you does not
- * count, and neither do the provider's retries (a retry item's span: QA v0.4 bug 11, "Worked for
- * 8m" was mostly a 403's ten retries).
- */
-export function deriveWorkedFor(
-  run: Pick<ThreadChatView["runs"][number], "status" | "startedAt" | "completedAt" | "workStartedAt"> | undefined,
-  runItems: ReadonlyArray<ChatItem>,
-): { readonly label: string; readonly durationMs: number | null } | null {
-  if (!run || !TERMINAL_RUN.has(run.status)) return null;
-  const start = epochOf(run.workStartedAt ?? run.startedAt);
-  const end = epochOf(run.completedAt);
-  let durationMs = start !== null && end !== null ? Math.max(0, end - start - waitingMs(runItems, end, { retries: true })) : null;
-  if (durationMs === null && runItems.length > 0) {
-    // Web's fallback: first item start to the last item's end.
-    const first = epochOf(runItems[0]!.startedAt ?? runItems[0]!.updatedAt);
-    const last = Math.max(...runItems.map((item) => epochOf(item.completedAt ?? item.updatedAt) ?? 0));
-    durationMs = first !== null && last > 0 ? Math.max(0, last - first) : null;
-  }
-  // Under a second reads as "<1s" (T3's "1ms" is precise but odd in a chat).
-  const time = durationMs === null ? null : durationMs < 1_000 ? "<1s" : formatDuration(durationMs);
-  // Who stopped it, in plain words (T3 #24299): you, OpenBots, an agent or the provider.
-  if (run.status === "interrupted") return { label: stoppedLabel(runStopCause(runItems), time), durationMs };
-  return { label: time ? `Worked for ${time}` : "Worked", durationMs };
-}
 
 /**
  * What the last full derive saw and made, for `patchStream`: the inputs, the rows, and the parts
@@ -2657,43 +1807,6 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
 }
 
 /**
- * Whether the derive reads the same of the chat in both, but `except`: every FEED_READS field the
- * same object, the history by what it says (the adapter makes it anew each update) and the queue
- * only while a message of yours waits to be echoed (its only use).
- */
-function sameReads(before: ThreadChatView, after: ThreadChatView, options: FeedOptions, except: "items" | null): boolean {
-  const queueRead = (options.localMessages ?? []).length > 0;
-  for (const field of FEED_READS) {
-    if (field === except || before[field] === after[field]) continue;
-    if (field === "history" && before.history.hasMore === after.history.hasMore) continue;
-    if (field === "queue" && !queueRead) continue;
-    return false;
-  }
-  return true;
-}
-
-/**
- * The same options but the clock, and your messages the server has not echoed yet in `chat` (an
- * echoed one is never a row, so it going from the list changes nothing).
- */
-function sameOptions(before: FeedOptions, after: FeedOptions, chat: ThreadChatView): boolean {
-  if (sameExcept(before, after, "now")) return true;
-  if (!sameExcept({ ...before, localMessages: undefined }, { ...after, localMessages: undefined }, "now")) return false;
-  const echoed = new Set(chat.queue.messages.map((queued) => queued.messageId));
-  for (const item of chat.items) if (item.kind === "user") echoed.add(item.messageId);
-  const waiting = (options: FeedOptions) => (options.localMessages ?? []).filter((local) => !echoed.has(local.messageId));
-  const was = waiting(before);
-  const now = waiting(after);
-  return was.length === now.length && was.every((local, index) => local === now[index]);
-}
-
-/**
- * Every field of the chat the derive reads (the test checks it reads no other): a change to any
- * other (the provider session, the context window, the title) leaves the rows as they are.
- */
-export const FEED_READS = ["items", "runs", "requests", "pending", "activity", "queue", "history", "model", "threadId", "helperOf"] as const satisfies ReadonlyArray<keyof ThreadChatView>;
-
-/**
  * The day `options.now` falls on when the clock moving from the last derive's to it changes no
  * text the derive read off the clock (day captions while today and their "this week" stay, a plan
  * limit's reset), else null.
@@ -2705,52 +1818,6 @@ function clockHolds(state: Pick<LastDerive, "options" | "day" | "captionEpochs" 
   for (const epoch of state.captionEpochs) if (!dayCaptionHolds(epoch, state.options.now, options.now, state.day, day)) return null;
   for (const read of state.clockReads) if (read.read(options.now) !== read.value) return null;
   return day;
-}
-
-/** Every field of the two the same object, but `except`. */
-function sameExcept<T extends object>(before: T, after: T, except: keyof T): boolean {
-  if (before === after) return true;
-  const keys = Object.keys(after) as Array<keyof T>;
-  if (keys.length !== Object.keys(before).length) return false;
-  for (const key of keys) if (key !== except && (!Object.hasOwn(before, key) || before[key] !== after[key])) return false;
-  return true;
-}
-
-/**
- * The change a streamed token makes: every part of the chat the same object (the adapter shares
- * structure) but replies still being written, whose text (and the time they were updated) is new.
- * What reads only who did what (a run's origin, its cards) reads the same in both.
- */
-export function onlyStreamedTextChanged(before: ThreadChatView, after: ThreadChatView): boolean {
-  if (before === after) return true;
-  if (!sameExcept(before, after, "items") || before.items.length !== after.items.length) return false;
-  for (let index = 0; index < after.items.length; index += 1) {
-    const left = before.items[index]!;
-    const right = after.items[index]!;
-    if (left === right) continue;
-    if (left.kind !== "assistant" || right.kind !== "assistant" || left.id !== right.id || !left.streaming || !right.streaming) return false;
-    if (!sameExcept({ ...left, text: "", updatedAt: null }, { ...right, text: "", updatedAt: null }, "text")) return false;
-  }
-  return true;
-}
-
-/**
- * `onlyStreamedTextChanged`, or a reply still being written that finished in this change (its
- * text, status, completion and update time new, `streaming` now false), read as the derive reads
- * the chat (`sameReads`).
- */
-function onlyRepliesChanged(before: ThreadChatView, after: ThreadChatView, options: FeedOptions): boolean {
-  if (before === after) return true;
-  if (!sameReads(before, after, options, "items") || before.items.length !== after.items.length) return false;
-  const settled = (item: AssistantItem) => ({ ...item, text: "", updatedAt: null, streaming: true, status: "", completedAt: null });
-  for (let index = 0; index < after.items.length; index += 1) {
-    const left = before.items[index]!;
-    const right = after.items[index]!;
-    if (left === right) continue;
-    if (left.kind !== "assistant" || right.kind !== "assistant" || left.id !== right.id || !left.streaming) return false;
-    if (right.streaming ? !sameExcept({ ...left, text: "", updatedAt: null }, { ...right, text: "", updatedAt: null }, "text") : !sameExcept(settled(left), settled(right), "text")) return false;
-  }
-  return true;
 }
 
 /** The single live slot ("Comparing offsite venues 12s"), or null when nothing is under way. */
@@ -2778,8 +1845,6 @@ function pendingRow(
     progress: todoProgress(items, runId),
   };
 }
-
-type AssistantItem = Extract<ChatItem, { readonly kind: "assistant" }>;
 
 /**
  * A reply's words and the cards written into it, in order (header and layout come later). The
@@ -2830,20 +1895,6 @@ function replyRows(item: AssistantItem, streaming: boolean, routineRun: boolean,
 function streamingReplyRows(item: AssistantItem, routineRun: boolean, origin: () => RunOrigin): Array<DistributiveOmit<BotRowOf, "header" | "continues">> {
   if (!item.text.trim() || mayBecomeQuiet(item.text)) return [];
   return replyRows(item, true, routineRun, origin);
-}
-
-const DAY_MS = 86_400_000;
-
-/**
- * True when `dayCaption(epoch, after)` is sure to read as `dayCaption(epoch, before)` (format.ts;
- * the test checks the two agree): it reads `now` only through today's date, whether today is the
- * epoch's day or the next, and whether the epoch is less than six days back. `beforeDay` and
- * `afterDay` are `dayKey` of the two clocks.
- */
-export function dayCaptionHolds(epoch: number, before: number, after: number, beforeDay: string, afterDay: string): boolean {
-  if (beforeDay !== afterDay) return false;
-  const thisWeek = (now: number) => now - epoch < 6 * DAY_MS && epoch < now;
-  return thisWeek(before) === thisWeek(after);
 }
 
 const PEER_RUN: ReadonlySet<BotFeedRow["kind"]> = new Set(["peer", "handoff", "handoff-answer"]);
@@ -2924,26 +1975,6 @@ function foldAcknowledgements(pre: Array<Pre>, items: ReadonlyArray<ChatItem>): 
 
 const capitalize = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
 
-/**
- * A finished turn's rows that fold behind its "Worked for" line with the tool steps (simplify-v04
- * change 6, Fable decision 3): your own one-time allow, your answer, a memory update and the
- * server's restart note, and what the Bot's permission level let run (the level you chose: Grok's
- * seamless default, the work log keeps it). Never a deny, a failure, anything a rule or a session
- * grant allowed ("Allowed by rule", "Allowed (this session)", "Always allowed"), a level that beat
- * your Deny, "Created routine", an injection warning or provenance: those happened without you or
- * against you, so they stay in the chat.
- */
-export function foldsWithTurn(row: Pick<BotFeedRow, "kind"> & { readonly icon?: unknown; readonly text?: unknown; readonly tag?: unknown }): boolean {
-  if (row.kind === "outcome") return (row.icon === "allowed" && (row.text === "Allowed once" || row.text === ALLOWED_BY_LEVEL)) || (row.icon === "answered" && row.text !== ANSWERED_ELSEWHERE);
-  if (row.kind === "chip") return row.icon === "memory" || row.tag === "server-note";
-  return false;
-}
-
-/** The computer's confirm card (docs/hld/computer-use.md `preview_confirm`): the same words on Claude and Codex. */
-export const COMPUTER_CONFIRM_TITLE = "Allow this in the browser?";
-/** When neither the call nor the host says what it would do (never the provider's prompt). */
-export const COMPUTER_CONFIRM_NO_SUMMARY = "Your Bot wants to go ahead in its browser.";
-
 /** The confirm's summary from its linked call's input (`preview_confirm {token, summary}`), or null. */
 function computerConfirmOfLink(link: ApprovalToolLink | null): string | null {
   const tool = link?.tool ?? null;
@@ -2987,16 +2018,4 @@ function editedBody(edit: Readonly<Record<string, string>> | undefined): string 
 function callSucceeded(tool: Extract<ChatItem, { readonly kind: "tool" }>): boolean | null {
   if (tool.outputFailed || ["failed", "cancelled", "interrupted"].includes(tool.status)) return false;
   return tool.status === "completed" ? true : null;
-}
-
-/** Approved drafts' calls by request id, from the feed's outcome rows (see `delivery`). */
-export function draftDeliveries(rows: ReadonlyArray<BotFeedRow>): ReadonlyMap<string, boolean | null> {
-  const out = new Map<string, boolean | null>();
-  for (const row of rows) if (row.kind === "outcome" && row.delivery) out.set(row.delivery.requestId, row.delivery.succeeded);
-  return out;
-}
-
-/** Rows that render in the Bot's column (avatar gutter), as opposed to centered or user rows. */
-export function isBotRow(row: BotFeedRow): row is Extract<BotFeedRow, BotRowLayout> {
-  return "continues" in row;
 }
