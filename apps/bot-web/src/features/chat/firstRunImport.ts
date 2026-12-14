@@ -3,14 +3,23 @@
  *
  * The import itself is the import unit's (`features/bring-in`): its `BringInOffer` card shows
  * under the first run's card of starter jobs (FirstRun.tsx), reads nothing before a tap, and hands
- * back the "here's what came over" message once. This file is what the first run keeps of it, per
- * Bot and per browser: that the offer was answered ("Not now"), and the summary, which shows as
- * one more Bot bubble (bot-kit `firstRunBubbles` `imported`) and survives a reload.
+ * back the "here's what came over" message once. This file is what the first run keeps of it:
+ *
+ * - The answer ("Not now", or something came over) is the launcher's, one for the install
+ *   (`GET`/`PUT /v1/owner/bring-in`), so another browser, or this one after it was cleared, isn't
+ *   asked again. This browser keeps its own copy too, per Bot: an answer given before the launcher
+ *   kept one (or while it couldn't be reached, or on an older launcher) still counts where the
+ *   launcher has none, and the computer then records it there once.
+ * - The summary, per Bot in this browser, shows as one more Bot bubble (bot-kit `firstRunBubbles`
+ *   `imported`) and survives a reload.
  *
  * A convenience only (the bring-in's own ledger is the launcher's): storage that can't be read or
- * written means the offer shows again, never an error.
+ * written, and a launcher that doesn't answer, mean the offer shows again, never an error.
  */
 import type { FirstRunImported } from "@open-bots/bot-kit/bots";
+import type { BringInAnswer, BringInRecord, ControlResult } from "@open-bots/bot-kit/control";
+
+import { launcherControlClient } from "../../connection/control";
 
 export type FirstRunImportSummary = FirstRunImported;
 
@@ -46,20 +55,56 @@ const isSummary = (value: unknown): value is FirstRunImportSummary =>
   Array.isArray((value as FirstRunImportSummary).bullets) &&
   (value as FirstRunImportSummary).bullets.every((line) => typeof line === "string");
 
-/** What this Bot's first run brought in before, or null (asked once per Bot when its home chat opens). */
-export async function firstRunImportSummary(input: { readonly botSlug: string }): Promise<FirstRunImportSummary | null> {
-  const summary = readAll()[input.botSlug]?.summary;
-  return isSummary(summary) ? summary : null;
+/** The launcher calls the offer's answer needs (the control client's `owner.bringIn`). */
+export interface BringInClient {
+  readonly owner: {
+    readonly bringIn: {
+      readonly get: () => Promise<ControlResult<BringInRecord>>;
+      readonly set: (answer: BringInAnswer) => Promise<ControlResult<BringInRecord>>;
+    };
+  };
 }
 
-/** The offer was answered in this browser ("Not now", or something came over): it doesn't show again. */
-export function firstRunBringInAnswered(botSlug: string): boolean {
+const activeClient = (): BringInClient | null => launcherControlClient();
+
+/** This browser's own answer for the Bot (kept before the launcher recorded one), or null. */
+function localAnswer(botSlug: string): BringInAnswer | null {
   const kept = readAll()[botSlug];
-  return kept?.dismissed === true || isSummary(kept?.summary);
+  return isSummary(kept?.summary) ? "brought" : kept?.dismissed === true ? "not_now" : null;
 }
 
-export function dismissFirstRunBringIn(botSlug: string): void {
+/**
+ * Whether the offer was answered: the launcher's answer for the install, else this browser's own.
+ * `launcher` undefined: it didn't say (an older launcher, or one that can't be reached).
+ */
+export function bringInAnswered(launcher: BringInAnswer | null | undefined, local: BringInAnswer | null): boolean {
+  return (launcher ?? null) !== null || local !== null;
+}
+
+function recordAnswer(client: BringInClient | null, answer: BringInAnswer): Promise<unknown> {
+  return client === null ? Promise.resolve() : client.owner.bringIn.set(answer).catch(() => undefined);
+}
+
+/**
+ * What the first run shows of the bring-in for this Bot (asked once when its home chat opens):
+ * what came over before (this browser's summary, or null) and whether the offer was answered.
+ * `record` (the computer, never a phone): an answer only this browser has goes to the launcher.
+ */
+export async function firstRunBringIn(input: { readonly botSlug: string; readonly record?: boolean; readonly client?: BringInClient | null }): Promise<{ readonly summary: FirstRunImportSummary | null; readonly answered: boolean }> {
+  const kept = readAll()[input.botSlug]?.summary;
+  const summary = isSummary(kept) ? kept : null;
+  const local = localAnswer(input.botSlug);
+  const client = input.client === undefined ? activeClient() : input.client;
+  const read = client === null ? null : await client.owner.bringIn.get().catch(() => null);
+  const launcher = read?.ok === true ? read.value.answer : undefined;
+  if (launcher === null && local !== null && input.record !== false) void recordAnswer(client, local);
+  return { summary, answered: bringInAnswered(launcher, local) };
+}
+
+/** "Not now": kept here and on the launcher, so no browser asks again. */
+export function dismissFirstRunBringIn(botSlug: string, client: BringInClient | null = activeClient()): void {
   keep(botSlug, { dismissed: true });
+  void recordAnswer(client, "not_now");
 }
 
 const CLOSING = "Ask me about any of it.";
@@ -80,9 +125,10 @@ export function summaryFromMarkdown(markdown: string): FirstRunImportSummary {
   return { title: parts[0] ?? "", bullets };
 }
 
-/** Something came over: kept for this Bot, and returned for the bubble. */
-export function keepFirstRunImport(botSlug: string, markdown: string): FirstRunImportSummary {
+/** Something came over: kept for this Bot (the answer on the launcher too), and returned for the bubble. */
+export function keepFirstRunImport(botSlug: string, markdown: string, client: BringInClient | null = activeClient()): FirstRunImportSummary {
   const summary = summaryFromMarkdown(markdown);
   keep(botSlug, { summary });
+  void recordAnswer(client, "brought");
   return summary;
 }

@@ -262,9 +262,12 @@ its next view), so a sent line never changes as Bots and apps come and go. While
 these rows it reads from its top (`features/chat/firstRunTop.ts`): on a short phone the hello stays
 in view and the rest waits a scroll away. The bring-in offer (`features/bring-in/BringInOffer.tsx`,
 the import's own card) shows as one more row (`bring-in`) under the card: on the computer only,
-until it is answered in this browser; the owner's first message ends the script, not the offer. `features/chat/firstRunImport.ts` keeps that answer per Bot
-(localStorage, a convenience: the launcher's ledger is the record): "Not now", or what came over,
-which shows as the Bot's next bubble (`imported`) and again after a reload. Zero model
+until it is answered; the owner's first message ends the script, not the offer. The answer ("Not
+now", or something came over) is the launcher's, one for the install (`GET`/`PUT /v1/owner/bring-in`),
+so another browser isn't asked again; `features/chat/firstRunImport.ts` also keeps it per Bot in this
+browser (localStorage), which counts where the launcher has none (an answer from before the route:
+the computer records it there on its next read), and keeps what came over, which shows as the Bot's
+next bubble (`imported`) and again after a reload. Zero model
 turns: the owner's first message is the first turn. Every other new Bot opens on its hello (above),
 zero turns too. A Bot's question is the question
 card unless it is an ACP form elicitation or its options would remember a permission (t3-adapter

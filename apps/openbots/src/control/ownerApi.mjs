@@ -10,6 +10,13 @@
 //                                                     invisible format characters stripped,
 //                                                     blank → null, ≤ 60 characters, no control
 //                                                     characters (400 otherwise)
+//   GET /v1/owner/bring-in { answer: "not_now" | "brought" | null }   the answer to the first run's
+//                                                     offer to bring in from Claude Code and Codex
+//                                                     (<state>/control/bring-in.json): one for the
+//                                                     install, so another browser isn't asked again
+//   PUT /v1/owner/bring-in {answer}                   "not_now" or "brought" (400 otherwise: nothing
+//                                                     clears it); "brought" is never taken back by a
+//                                                     later "not_now"
 //
 // Phone scopes (scopes.mjs): reading is `read` (a paired phone shows the name too); changing it is
 // `admin` (the computer's, like every other host-wide setting).
@@ -20,6 +27,9 @@ import { GuardError, readManaged, writeManaged } from "./fsguard.mjs";
 export const OWNER_FILE = "owner.json";
 /** `<state>/control/openbot-made.json`: this install's first Bot was made once (when). */
 export const OPENBOT_MADE_FILE = "openbot-made.json";
+/** `<state>/control/bring-in.json`: the answer to the bring-in offer. */
+export const BRING_IN_FILE = "bring-in.json";
+const BRING_IN_ANSWERS = Object.freeze(["not_now", "brought"]);
 /** The longest name, in characters (code points). */
 export const MAX_OWNER_NAME = 60;
 const MAX_OWNER_BYTES = 4096;
@@ -95,6 +105,31 @@ export function writeOwner(paths, name) {
   return { name };
 }
 
+/** The recorded answer to the bring-in offer (null: none, or a file that doesn't read as one). */
+export function readBringIn(paths) {
+  let raw;
+  try {
+    raw = readManaged(paths.controlDir, [BRING_IN_FILE], { maxBytes: 1024 });
+  } catch (error) {
+    if (error instanceof GuardError) return { answer: null };
+    throw error;
+  }
+  if (raw === null) return { answer: null };
+  try {
+    const answer = JSON.parse(raw.toString("utf8"))?.answer;
+    return { answer: BRING_IN_ANSWERS.includes(answer) ? answer : null };
+  } catch {
+    return { answer: null };
+  }
+}
+
+/** Records the answer; "brought" stays once given (a later "not_now" answers what is kept). */
+export function writeBringIn(paths, answer, now = () => new Date().toISOString()) {
+  if (answer === "not_now" && readBringIn(paths).answer === "brought") return { answer: "brought" };
+  writeManaged(paths.controlDir, [BRING_IN_FILE], `${JSON.stringify({ version: 1, answer, at: now() })}\n`);
+  return { answer };
+}
+
 export function ownerRoutes({ paths, readJson }) {
   return [
     ["GET", ["v1", "owner"], () => readOwner(paths)],
@@ -106,6 +141,15 @@ export function ownerRoutes({ paths, readJson }) {
       if (!Object.hasOwn(body, "name")) throw bad("name: a string, or null");
       return writeOwner(paths, normalizeOwnerName(body.name));
     }],
+    ["GET", ["v1", "owner", "bring-in"], () => readBringIn(paths)],
+    ["PUT", ["v1", "owner", "bring-in"], async (request) => {
+      const body = await readJson(request);
+      if (body === null || typeof body !== "object" || Array.isArray(body)) throw bad("a JSON object: { answer }");
+      const extra = Object.keys(body).find((key) => key !== "answer");
+      if (extra !== undefined) throw bad(`unknown field ${extra}`);
+      if (!BRING_IN_ANSWERS.includes(body.answer)) throw bad('answer: "not_now" or "brought"');
+      return writeBringIn(paths, body.answer);
+    }],
   ];
 }
 
@@ -113,4 +157,6 @@ export function ownerRoutes({ paths, readJson }) {
 export const OWNER_ROUTE_SCOPES = Object.freeze({
   "GET /v1/owner": "read",
   "PUT /v1/owner": "admin",
+  "GET /v1/owner/bring-in": "read",
+  "PUT /v1/owner/bring-in": "admin",
 });

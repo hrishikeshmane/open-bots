@@ -6,10 +6,10 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { markOpenBotMade, MAX_OWNER_NAME, normalizeOwnerName, OPENBOT_MADE_FILE, OWNER_FILE, OWNER_ROUTE_SCOPES, readOwner } from "../src/control/ownerApi.mjs";
+import { BRING_IN_FILE, markOpenBotMade, MAX_OWNER_NAME, normalizeOwnerName, OPENBOT_MADE_FILE, OWNER_FILE, OWNER_ROUTE_SCOPES, readBringIn, readOwner } from "../src/control/ownerApi.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
-import { ensureControlToken } from "../src/control/token.mjs";
+import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
 function tempState() {
@@ -19,11 +19,11 @@ function tempState() {
   return { paths: controlPaths(layout, { home: root }), cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-function request(port, { method = "GET", url, token, body } = {}) {
+function request(port, { method = "GET", url, token, body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? null : JSON.stringify(body);
     const req = http.request(
-      { host: "127.0.0.1", port, method, path: url, headers: { Host: `127.0.0.1:${port}`, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(data ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {}) } },
+      { host: "127.0.0.1", port, method, path: url, headers: { Host: `127.0.0.1:${port}`, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(data ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {}), ...headers } },
       (res) => {
         let text = "";
         res.on("data", (chunk) => (text += chunk));
@@ -96,10 +96,27 @@ describe("the owner's name", () => {
     }
   });
 
-  it("phones read it; changing it is the computer's", () => {
-    assert.deepEqual(OWNER_ROUTE_SCOPES, { "GET /v1/owner": "read", "PUT /v1/owner": "admin" });
-    assert.equal(ROUTE_SCOPES["GET /v1/owner"], "read");
-    assert.equal(ROUTE_SCOPES["PUT /v1/owner"], "admin");
+  it("phones read it; changing it is the computer's (the name and the bring-in answer alike)", () => {
+    assert.deepEqual(OWNER_ROUTE_SCOPES, { "GET /v1/owner": "read", "PUT /v1/owner": "admin", "GET /v1/owner/bring-in": "read", "PUT /v1/owner/bring-in": "admin" });
+    for (const key of ["GET /v1/owner", "GET /v1/owner/bring-in"]) assert.equal(ROUTE_SCOPES[key], "read", key);
+    for (const key of ["PUT /v1/owner", "PUT /v1/owner/bring-in"]) assert.equal(ROUTE_SCOPES[key], "admin", key);
+  });
+
+  it("reads no bring-in answer without a file, or with one that isn't an answer", () => {
+    const state = tempState();
+    try {
+      assert.deepEqual(readBringIn(state.paths), { answer: null });
+      fs.mkdirSync(state.paths.controlDir, { recursive: true });
+      const file = path.join(state.paths.controlDir, BRING_IN_FILE);
+      for (const junk of ["not json", "null", JSON.stringify({ version: 1, answer: "maybe" }), JSON.stringify({ version: 1, answer: 1 }), JSON.stringify(["brought"])]) {
+        fs.writeFileSync(file, junk);
+        assert.deepEqual(readBringIn(state.paths), { answer: null }, junk);
+      }
+      fs.writeFileSync(file, JSON.stringify({ version: 1, answer: "brought", at: "2026-12-14T10:00:00.000Z" }));
+      assert.deepEqual(readBringIn(state.paths), { answer: "brought" });
+    } finally {
+      state.cleanup();
+    }
   });
 });
 
@@ -110,6 +127,7 @@ describe("the owner's name routes", () => {
   before(async () => {
     state = tempState();
     token = ensureControlToken(state.paths.controlDir);
+    addAllowedOrigins(state.paths.controlDir, ["http://127.0.0.1:5174"]);
     server = await startControlServer({ port: 0, paths: state.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false });
   });
   after(async () => {
@@ -139,5 +157,46 @@ describe("the owner's name routes", () => {
     assert.deepEqual((await request(port, { method: "PUT", url: "/v1/owner", token, body: { name: "Grace" } })).body, { name: "Grace" });
     assert.deepEqual((await request(port, { method: "PUT", url: "/v1/owner", token, body: { name: null } })).body, { name: null });
     assert.deepEqual((await request(port, { url: "/v1/owner", token })).body, { name: null });
+  });
+
+  it("keeps the bring-in answer for the install: none by default, Not now or Brought in, never cleared or taken back", async () => {
+    const port = server.address().port;
+    const url = "/v1/owner/bring-in";
+    const none = await request(port, { url, token });
+    assert.equal(none.status, 200, JSON.stringify(none.body));
+    assert.deepEqual(none.body, { answer: null });
+    const notNow = await request(port, { method: "PUT", url, token, body: { answer: "not_now" } });
+    assert.equal(notNow.status, 200, JSON.stringify(notNow.body));
+    assert.deepEqual(notNow.body, { answer: "not_now" });
+    assert.deepEqual((await request(port, { url, token })).body, { answer: "not_now" });
+    const file = path.join(state.paths.controlDir, BRING_IN_FILE);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).answer, "not_now");
+    assert.deepEqual((await request(port, { method: "PUT", url, token, body: { answer: "brought" } })).body, { answer: "brought" });
+    // Something came over: a later Not now (another browser that still showed the offer) doesn't take it back.
+    assert.deepEqual((await request(port, { method: "PUT", url, token, body: { answer: "not_now" } })).body, { answer: "brought" });
+    for (const body of [{ answer: null }, { answer: "maybe" }, { answer: 1 }, {}, { answer: "brought", extra: 1 }, ["brought"], "brought"]) {
+      const refused = await request(port, { method: "PUT", url, token, body });
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.equal(typeof refused.body.word, "string", JSON.stringify(refused.body));
+    }
+    assert.deepEqual((await request(port, { url, token })).body, { answer: "brought" });
+    // The name's route is unchanged beside it.
+    assert.deepEqual((await request(port, { url: "/v1/owner", token })).body, { name: null });
+  });
+
+  it("refuses the bring-in answer without the bearer (401) and to a browser origin it doesn't serve (403)", async () => {
+    const port = server.address().port;
+    const url = "/v1/owner/bring-in";
+    for (const method of ["GET", "PUT"]) {
+      const body = method === "PUT" ? { answer: "not_now" } : undefined;
+      assert.equal((await request(port, { method, url, body })).status, 401, `${method} without a bearer`);
+      assert.equal((await request(port, { method, url, body, token: "obc_wrong.wrong" })).status, 401, `${method} with a wrong bearer`);
+      assert.equal((await request(port, { method, url, body, token: `${token}x` })).status, 401, `${method} with a near bearer`);
+      const foreign = await request(port, { method, url, body, token, headers: { Origin: "https://elsewhere.example" } });
+      assert.equal(foreign.status, 403, `${method} from another origin`);
+      const ours = await request(port, { method, url, body, token, headers: { Origin: "http://127.0.0.1:5174" } });
+      assert.equal(ours.status, 200, `${method} from bot-web's origin: ${JSON.stringify(ours.body)}`);
+    }
   });
 });
