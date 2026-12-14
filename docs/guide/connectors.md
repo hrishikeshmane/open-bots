@@ -135,7 +135,9 @@ openbots executor status  # is it running (it never prints the key)
 ```
 
 When another program already uses the usual port (4312), the first setup takes the next free one
-up and keeps it. Once apps are set up their port stays: if another program takes it later, apps
+up and keeps it. OpenBots started on another port (`openbots start --port N`) moves the usual port
+by as much, so two copies on different ports don't want the same one: on 5000 it's 4539.
+`OPEN_BOTS_EXECUTOR_PORT=N` in the first setup's environment picks it like `--executor-port`. Once apps are set up their port stays: if another program takes it later, apps
 don't start, and `openbots executor start` and `openbots status` say which program has it. Stop
 that program, or move apps with `openbots executor setup --executor-port <a free port>` and then
 `openbots executor start`; every Bot's apps follow. `--executor-port` always means that port, and

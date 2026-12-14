@@ -115,7 +115,9 @@ version's copy once nothing runs from it.
 
 Bots' commands run inside a sandbox that needs `bwrap` and `socat` on Linux
 ([What you need](#what-you-need)). The app says so on its first screen when they're missing and
-gives the one command that installs OpenBots' own copies, with no `sudo`.
+gives the one command that installs OpenBots' own copies, with no `sudo`. On Ubuntu 23.10 and
+later that command is one `sudo` step instead, because AppArmor blocks the sandbox
+([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
 
 ## The one-line installer
 
@@ -196,7 +198,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
-| **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it). Another architecture: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`, or see [the sandbox without root](sandbox-without-root.md). |
+| **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it). Another architecture: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`, or see [the sandbox without root](sandbox-without-root.md). Ubuntu 23.10 and later: one `sudo` step, which setup prints ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
 | **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup says so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)). |
 
@@ -308,7 +310,9 @@ What it does, in order:
    must relay). When your computer's own don't pass, OpenBots uses the pinned copies inside the
    package (Linux x64), tried here before they are used: no question, no `sudo`, no download
    (`--tools-from` takes another copy; [the sandbox without root](sandbox-without-root.md)). Setup
-   never runs `sudo`. If the sandbox still can't work, one line says the one command that fixes it.
+   never runs `sudo`. If the sandbox still can't work, one line says the one command that fixes it:
+   on Ubuntu 23.10 and later, whose AppArmor blocks every sandbox tool it has no profile for, that
+   is a `sudo sh …` step you run once ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
    A Bot's own browser isn't part of setup: the Computer tab installs the browser when a Bot
    needs one ([A Bot's own browser](computer.md)).
 4. **Claude Code and Codex.** It looks for both and says in one line what it found, and whether
@@ -839,7 +843,7 @@ that pick the folder it lives in: `OPEN_BOTS_HOME` and `OPEN_BOTS_DEV_DIR` in it
 `OPEN_BOTS_DEDICATED_HOME` or `OPEN_BOTS_SERVER_HOME` in it, the launcher works out its folders
 again with them, so they act as they would from your shell. That is no less safe than your shell:
 only you can write the file, and Bots can't read it. `openbots status`
-names the settings it applied from the file (`settings from …/host.env: A, B`), never their values,
+says how many settings it applied from the file (`openbots status --verbose` names them: `settings from …/host.env: A, B`), never their values,
 and says nothing when there are none. The file is yours: OpenBots
 never writes it, and Bots can't read it.
 

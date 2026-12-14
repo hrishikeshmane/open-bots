@@ -578,11 +578,27 @@ export function createRoomHost({
 
   async function stop(slug) {
     let interrupt = null;
-    await update(slug, async ({ state, ctx }) => {
+    await update(slug, async ({ spec, state, ctx }) => {
       const kit = await loadRoomsKit();
-      const step = kit.onStop(state.router, ctx);
+      // A turn whose reply is already in (its run ended; only its tokens were still looked for, qa-2
+      // c-05): it answered before the Stop, so its reply is posted now and the Stop's line names only
+      // who really won't answer. Its tokens count as read so far (fail closed, as after the wait).
+      let router = state.router;
+      const before = [];
+      const current = router.state === "paused" && router.pausedReason === "stopped" ? null : (router.chain?.current ?? null);
+      if (current !== null && current.stopped !== true && current.delivery?.startedAt && lookups !== null) {
+        const settled = await settledTurn(spec, state, current, { waitUsage: false }).catch(() => null);
+        if (settled !== null) {
+          usageSince.delete(current.id);
+          // What waits behind it stays waiting (the Stop drops it, unsent): it never goes on from here.
+          const done = kit.onTurnFinished({ ...router, queue: [] }, { turnId: current.id, outcome: settled.outcome, ...settled.extras }, ctx);
+          router = { ...done.router, queue: [...router.queue, ...done.router.queue] };
+          before.push(...done.log);
+        }
+      }
+      const step = kit.onStop(router, ctx);
       interrupt = step.interrupt;
-      return step.router === state.router ? null : { state: { ...state, router: step.router }, log: step.log };
+      return step.router === state.router ? null : { state: { ...state, router: step.router }, log: [...before, ...step.log] };
     });
     const read = await readRoom(paths, slug);
     if (inflight.has(slug)) stopAsked.add(slug);
@@ -828,16 +844,32 @@ export function createRoomHost({
       }
       return;
     }
-    if (chat.items.some((item) => item.kind === "assistant" && item.runId === runId && item.streaming)) return;
+    const settled = await settledTurn(spec, state, turn, { waitUsage: true, chat, run });
+    if (settled === null) return;
+    usageSince.delete(turn.id);
+    await finish(slug, turn.id, settled.outcome, settled.extras);
+  }
+
+  /**
+   * A started turn whose run has ended, as the router takes it (`{ outcome, extras }`), or null: its
+   * run still going, its reply still streaming, or (`waitUsage`) its tokens still looked for.
+   */
+  async function settledTurn(spec, state, turn, { waitUsage, chat: known = null, run: knownRun = null }) {
+    const member = state.members.find((candidate) => candidate.slug === turn.slug);
+    if (member === undefined || member.memberThreadId === null) return null;
+    const runId = String(turn.delivery.runId);
+    const chat = known ?? (await lookups.threadChat(member.memberThreadId));
+    const run = knownRun ?? chat.runs.find((candidate) => candidate.id === runId);
+    if (run === undefined || !FINAL.has(run.status)) return null;
+    if (chat.items.some((item) => item.kind === "assistant" && item.runId === runId && item.streaming)) return null;
     // Its tokens, from T3's record: looked for up to usageWaitMs, then the estimate counts (fails closed).
     // A total not there yet (nothing, or only a lower bound) waits; then what was read counts, as a bound.
     const usage = await runTokens(member.memberThreadId, runId);
-    if (!usage.complete) {
+    if (waitUsage && !usage.complete) {
       const since = usageSince.get(turn.id) ?? now();
       usageSince.set(turn.id, since);
-      if (now() - since < usageWaitMs) return;
+      if (now() - since < usageWaitMs) return null;
     }
-    usageSince.delete(turn.id);
     const { tokens } = usage;
     const partial = !usage.complete;
     const reply = chat.items.findLast((item) => item.kind === "assistant" && item.runId === runId && !item.streaming) ?? null;
@@ -848,7 +880,7 @@ export function createRoomHost({
         : run.status === "interrupted" && turn.stopped !== true
           ? { kind: "failed", reason: `${name} was interrupted; nothing was posted.` }
           : { kind: "failed", reason: `${name} stopped with an error; nothing was posted.` };
-    await finish(slug, turn.id, outcome, { runId, threadId: member.memberThreadId, tokens, partial });
+    return { outcome, extras: { runId, threadId: member.memberThreadId, tokens, partial } };
   }
 
   /** A delivery a stopped launcher left in flight: its run kept, or tried again (freshDelivery.mjs `recoverFresh`). */

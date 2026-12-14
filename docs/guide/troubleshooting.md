@@ -48,12 +48,14 @@ report.
 | `EXECUTOR_NOT_SET_UP` | Run `openbots executor setup`. |
 | `EXECUTOR_FAILED` | Read the message, then `openbots executor status`. |
 | `SIGN_FAILED` | Check the key and ssh-keygen (OpenSSH 8.0 or newer), then run `openbots sign` again. |
+| `NOT_A_BOT_FILE` | Pass a Bot the app exported (a .openbots.json file), then run `openbots sign` again. |
 | `TAILSCALE_PROBLEM` | Install Tailscale, log in, turn on MagicDNS and HTTPS, then `openbots url check` (docs/guide/remote-access.md). |
 | `REMOTE_OFF` | Turn the phone address on with `openbots url`. |
 | `LOCAL_ONLY` | Change this on your computer, not from a phone. |
 | `NO_SUCH_BOT` | `openbots status --bots` lists your Bots by name. |
 | `AMBIGUOUS_BOT` | More than one Bot matches: name it exactly (`openbots status --bots` lists them). |
 | `NO_SUCH_CARD` | `openbots status --bots` lists what is waiting; the card may be answered already. |
+| `NO_SUCH_ROUTINE` | `openbots routines` lists your Bots' routines with their ids. |
 | `AMBIGUOUS_CARD` | Name the card by its id (`openbots status --bots --json` lists them). |
 | `NEEDS_USER_APPROVAL` | Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app). |
 | `REDIRECT_NOT_DELIVERED` | A card was declined while you were away but its note didn't reach the run: open the Bot's chat and tell it to skip that step. |
@@ -76,6 +78,12 @@ report.
 | `INTERNAL` | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
 
 ## Common problems
+
+**`openbots status` says "the server keeps exiting".**
+OpenBots tries the server again every few seconds (at most every 30). When another program holds
+the server's port, status names it: stop that program, or move OpenBots with
+`openbots restart --port N`. Otherwise `openbots logs` shows why it exits; `openbots stop` stops
+the tries.
 
 **npm says "404 Not Found" for `openbots`.**
 OpenBots isn't on the npm registry. Install the desktop app, or run the one-line installer
@@ -116,7 +124,38 @@ in (they are Linux x64 only). Setup's line names the one command for your distro
 [the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's
 wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install:
 start OpenBots from a plain Terminal or its service, not from inside another sandbox
-([On a Mac](install.md#on-a-mac)).
+([On a Mac](install.md#on-a-mac)). On Ubuntu 23.10 or later, setup's line names one `sudo sh …`
+step instead: see the next section.
+
+### Ubuntu: AppArmor blocks the sandbox
+
+**Setup says Bots' commands "can't run safely here yet: this computer's AppArmor blocks their
+sandbox", or the app's first screen says the same.** Ubuntu 23.10 and later keep every program
+AppArmor has no profile for from setting up a sandbox (`kernel.apparmor_restrict_unprivileged_userns`
+is 1). That stops OpenBots' own bubblewrap and Ubuntu's alike, so installing Ubuntu's `bubblewrap`
+doesn't help (and the one in Ubuntu 24.04 lacks the fix for
+[CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)).
+
+Run the one command setup prints, once. It looks like this (the path is your install's):
+
+```sh
+sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh
+```
+
+Then run `openbots setup` again. OpenBots never runs `sudo` itself. What the step does:
+
+- It copies OpenBots' own pinned `bwrap` and `socat` into `/usr/local/libexec/openbots`, owned by
+  root, and checks each copy's sha256 against the one this release pins. A mismatch changes nothing.
+- It adds one AppArmor profile, `/etc/apparmor.d/openbots-bwrap`, for that one `bwrap` file. That
+  copy may set up the sandbox; every command it then starts for a Bot runs with no special rights
+  (no capabilities), as Ubuntu's own rule gives any program.
+- It changes no setting: the restriction stays on for every other program. A copy of `bwrap`
+  anywhere else, your own folders included, is still refused.
+
+To undo it, add `--remove`: `sudo sh <the same path> --remove`. After an update that changes the
+pinned tools, setup asks for the step again, because the copies in `/usr/local/libexec/openbots`
+are then another version's and OpenBots stops using them. `openbots tools status` shows which
+tools the Bots use. On arm64 there are no pinned tools yet, so setup offers no step there.
 
 **Connect Claude says Claude Code couldn't be downloaded, the download didn't match its checksum, it isn't signed by its publisher, or the publisher offered an older version.**
 Nothing was installed, so trying again is safe (`CLAUDE_INSTALL_FAILED`). OpenBots downloads

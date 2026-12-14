@@ -230,14 +230,37 @@ export type BotOfferMark = typeof BotOfferMark.Type;
 export const BotVoiceChoice = Schema.Struct({ name: Line(200), lang: Line(35) });
 export type BotVoiceChoice = typeof BotVoiceChoice.Type;
 
+/** One model of a Bot's fallback list (bot-kit fallback `ModelRef`): an instance, a model, its effort options. */
+export const BotFallbackModel = Schema.Struct({
+  instanceId: Line(128),
+  model: Line(200),
+  options: Schema.optional(Schema.Array(Schema.Struct({ id: Line(64), value: Schema.Union([Line(64), Schema.Boolean]) })).check(Schema.isMaxLength(8))),
+});
+/**
+ * The fallback models the owner picked for a Bot, in order (docs/design/fallback.md): 1 to 5,
+ * distinct by instance and model. Absent: None, no fallback. bot-kit fallback decodes it leniently.
+ */
+export const BotFallbackSetting = Schema.Struct({
+  kind: Schema.Literal("list"),
+  models: Schema.Array(BotFallbackModel).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(5),
+    uniqueBy((entry: typeof BotFallbackModel.Type) => `${entry.instanceId} ${entry.model}`, "model"),
+  ),
+});
+export type BotFallbackSetting = typeof BotFallbackSetting.Type;
+
 export const FIRST_RUN_STEPS = ["name", "bot-name", "done"] as const;
+/** The longest `noticed` line kept (the launcher's check takes the same). */
+export const FIRST_RUN_NOTICED_MAX = 400;
 
 /**
  * OpenBot's first run (bots/firstRun.ts): OpenBots' own scripted rows (no model turn), a hello, what
  * the Bot sees on this install and a card of starter jobs. The steps keep the old name script's
  * spellings, which the launcher's check accepts: `name` = nothing shown yet, `bot-name` = the card
  * was shown, `done` = a job was picked or the owner wrote first (`skipped`); it never plays again.
- * `ownerName` and `botName` are only on installs that answered the old script. Only on OpenBot.
+ * `ownerName` and `botName` are only on installs that answered the old script. `noticed` is the
+ * second bubble's words as they first showed, so a sent line never changes. Only on OpenBot.
  */
 export const BotFirstRun = Schema.Struct({
   script: Schema.Literal("openbot"),
@@ -247,6 +270,8 @@ export const BotFirstRun = Schema.Struct({
   /** The old script's answer to the Bot's name. */
   botName: Schema.optional(Line(80)),
   skipped: Schema.optional(Schema.Boolean),
+  /** What the Bot said it saw on this install, word for word as it first showed (bots/firstRun.ts `keepFirstRunNoticed`). */
+  noticed: Schema.optional(Line(FIRST_RUN_NOTICED_MAX)),
   /** When it finished. */
   at: Schema.optional(IsoDateTime),
 });
@@ -370,6 +395,11 @@ const BotStateFields = Schema.Struct({
   voice: Schema.optional(BotVoiceChoice),
   /** The last template update, for its Undo (TemplateUpdateRecord). Optional, never defaulted. */
   templateUpdate: Schema.optional(TemplateUpdateRecord),
+  /**
+   * The fallback models the owner picked (BotFallbackSetting). Optional, never defaulted: absent
+   * means None (off), and a state without it encodes without it.
+   */
+  fallback: Schema.optional(BotFallbackSetting),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

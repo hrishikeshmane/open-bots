@@ -112,12 +112,18 @@ describe("validateBotState", () => {
     assert.equal(validateBotState(attempted), attempted);    // OpenBot's scripted first run.
     const firstRun = botState("openbot", { firstRun: { script: "openbot", step: "done", ownerName: "Ada", botName: "Penny", at: T } });
     assert.equal(validateBotState(firstRun), firstRun);
+    // What the Bot said it saw, kept word for word so it never rewrites itself (bot-kit keepFirstRunNoticed).
+    const noticed = botState("openbot", { firstRun: { script: "openbot", step: "done", noticed: "I'm your only Bot so far, and no apps are connected yet.", at: T } });
+    assert.equal(validateBotState(noticed), noticed);
     // The primary Bot's star and the offers the owner turned down (bots/primary.ts).
     const primary = botState("openbot", { primary: true, offers: [{ offer: "look-ahead", outcome: "not-now", at: T }] });
     assert.equal(validateBotState(primary), primary);
     // The Bot's reading voice for Read aloud (bot-kit voice/voices.ts).
     const voiced = botState("chief", { voice: { name: "Samantha", lang: "en-US" } });
     assert.equal(validateBotState(voiced), voiced);
+    // The fallback models the owner picked (docs/design/fallback.md).
+    const fallback = botState("chief", { fallback: { kind: "list", models: [{ instanceId: "codex-bots", model: "gpt-5.5", options: [{ id: "reasoningEffort", value: "medium" }, { id: "fast", value: true }] }] } });
+    assert.equal(validateBotState(fallback), fallback);
     // A template Bot's revision and its last template update, kept for Undo (bot-kit bots/templateUpdate.ts).
     const updated = botState("chief", {
       install: { ...botState("chief").install, source: { kind: "template", uri: "template:chief-of-staff" }, templateRevision: 4 },
@@ -167,6 +173,8 @@ describe("validateBotState", () => {
     ["an unknown first-run step", () => botState("a", { firstRun: { script: "openbot", step: "intro" } }), /firstRun\.step: must be one of name, bot-name, done/],
     ["a multi-line owner name", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", ownerName: "A\nB" } }), /firstRun\.ownerName: must be a single line/],
     ["an unknown first-run key", () => botState("a", { firstRun: { script: "openbot", step: "name", text: "hi" } }), /firstRun\.text: unknown key/],
+    ["a multi-line noticed line", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", noticed: "A\nB" } }), /firstRun\.noticed: must be a single line/],
+    ["a noticed line past 400", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", noticed: "x".repeat(401) } }), /firstRun\.noticed/],
     ["an unknown offer outcome", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "later", at: T }] }), /offers\[0\]\.outcome: must be one of not-now, dismissed/],
     ["an offer id that isn't kebab-case", () => botState("a", { offers: [{ offer: "Look ahead", outcome: "not-now", at: T }] }), /offers\[0\]\.offer: must be a kebab-case id/],
     ["a repeated offer", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "not-now", at: T }, { offer: "look-ahead", outcome: "dismissed", at: T }] }), /offers: must not repeat an offer/],
@@ -175,6 +183,11 @@ describe("validateBotState", () => {
     ["an over-long voice name", () => botState("a", { voice: { name: "x".repeat(201), lang: "en-US" } }), /voice\.name: must be at most 200 characters/],
     ["an over-long voice language", () => botState("a", { voice: { name: "Samantha", lang: "x".repeat(36) } }), /voice\.lang: must be at most 35 characters/],
     ["an unknown voice key", () => botState("a", { voice: { name: "Samantha", lang: "en-US", rate: 2 } }), /voice\.rate: unknown key/],
+    ["an empty fallback list", () => botState("a", { fallback: { kind: "list", models: [] } }), /fallback\.models: must name at least one model/],
+    ["a fallback that repeats a model", () => botState("a", { fallback: { kind: "list", models: [{ instanceId: "claude-bots", model: "m" }, { instanceId: "claude-bots", model: "m" }] } }), /fallback\.models: must not repeat a model/],
+    ["six fallback models", () => botState("a", { fallback: { kind: "list", models: Array.from({ length: 6 }, (_, index) => ({ instanceId: "claude-bots", model: `m${index}` })) } }), /fallback\.models: must have at most 5 items/],
+    ["an automatic fallback", () => botState("a", { fallback: { kind: "automatic" } }), /fallback\.kind: must be one of list/],
+    ["a fallback model with an unknown key", () => botState("a", { fallback: { kind: "list", models: [{ instanceId: "claude-bots", model: "m", effort: "high" }] } }), /fallback\.models\[0\]\.effort: unknown key/],
     ["a voice that isn't an object", () => botState("a", { voice: "Samantha" }), /voice: /],
     ["a template revision that is no whole number from 1", () => botState("a", { install: { ...botState("a").install, templateRevision: 0 } }), /install\.templateRevision: must be a whole number from 1 to 10000/],
     ["a template update with an unknown key", () => botState("a", { templateUpdate: { ...{ at: T, from: null, to: 4, previous: {}, applied: {} }, extra: 1 } }), /templateUpdate\.extra: unknown key/],
@@ -270,7 +283,7 @@ describe("bots API", () => {
     const response = await get("/v1/bots");
     assert.equal(response.status, 200);
     const { destinationSalt, ...listing } = response.json;
-    assert.deepEqual(listing, { root: path.resolve(projects()), roots: [path.resolve(projects())], taken: [], bots: [] });
+    assert.deepEqual(listing, { root: path.resolve(projects()), roots: [path.resolve(projects())], taken: [], bots: [], creating: [] });
     assert.match(destinationSalt, /^[0-9a-f]{64}$/);
     // Listing never creates the projects dir.
     assert.equal(fs.existsSync(projects()), false);
@@ -583,6 +596,14 @@ describe("bots API", () => {
       assert.throws(() => validateBotState(on(FAKE_INSTANCE_ID), { write: { dev: false } }), (error) => error.status === 409 && error.code === PROVIDER_NOT_ALLOWED);
       assert.doesNotThrow(() => validateBotState(on(BOTS_INSTANCE_ID), { write: { dev: false } }));
       assert.doesNotThrow(() => validateBotState(on(null), { write: { dev: false } }));
+      // A fallback model runs the Bot too: the same instances only, the owner's own Claude or Codex never.
+      const withFallback = (instanceId) => botState("prov", { providerInstanceId: BOTS_INSTANCE_ID, model: "m", fallback: { kind: "list", models: [{ instanceId, model: "m2" }] } });
+      for (const instance of ["codex", "claudeAgent"]) {
+        assert.throws(() => validateBotState(withFallback(instance), { write: { dev: true } }), (error) => error.status === 409 && error.code === PROVIDER_NOT_ALLOWED && /fallback\.models\[0\]\.instanceId/.test(error.message), instance);
+      }
+      assert.doesNotThrow(() => validateBotState(withFallback(CODEX_BOTS_INSTANCE_ID), { write: { dev: false } }));
+      assert.throws(() => validateBotState(withFallback(FAKE_INSTANCE_ID), { write: { dev: false } }), (error) => error.status === 409);
+      assert.doesNotThrow(() => validateBotState(withFallback(FAKE_INSTANCE_ID), { write: { dev: true } }));
       // A worktree's own fake agent counts as the fake agent: dev only, and only the tooling's exact ids.
       assert.ok(adapter.includes(`WORKTREE_FAKE_INSTANCE = ${WORKTREE_FAKE_INSTANCE}`), "the adapter's worktree pattern is the launcher's");
       for (const instance of ["fake-wt-f4c5260a", "fake-wt-f4c5260a-4242"]) {
@@ -743,6 +764,48 @@ describe("bots API", () => {
       assert.ok(fs.existsSync(path.join(folder, "thesis.md")));
       fs.rmSync(folder, { recursive: true });
       await del("/v1/bots/reused/state");
+    });
+
+    it("lists a folder as a create in progress only while this API's record matches it and no state is saved (h-09)", async () => {
+      const creating = async () => (await get("/v1/bots")).json.creating;
+      assert.equal((await post("halfway")).status, 200);
+      assert.deepEqual(await creating(), ["halfway"], "the folder POST made it: a create in progress");
+      // T3 wrote files (bot.json too) and the page reloaded before the state: still in progress.
+      fs.writeFileSync(path.join(projects(), "halfway", "bot.json"), "{}");
+      assert.deepEqual(await creating(), ["halfway"]);
+      // A planted or changed marker is no proof: not listed, so never undone.
+      const marker = path.join(projects(), "halfway", ".openbots-creation");
+      const nonce = fs.readFileSync(marker, "utf8");
+      fs.writeFileSync(marker, "0".repeat(64));
+      assert.deepEqual(await creating(), []);
+      fs.rmSync(marker);
+      assert.deepEqual(await creating(), [], "no marker");
+      fs.writeFileSync(marker, nonce);
+      assert.deepEqual(await creating(), ["halfway"]);
+      // A folder someone made by hand, with a bot.json, is never a create in progress.
+      botFolder("by-hand");
+      assert.deepEqual(await creating(), ["halfway"]);
+      // The real folder moved aside and a link left in its place: a link is never a create in
+      // progress, though it leads to the very folder this API made (same inode, same marker), so a
+      // page can't be led to undo whatever a link points at.
+      const real = path.join(projects(), "halfway");
+      const aside = path.join(path.dirname(projects()), "halfway-aside");
+      fs.renameSync(real, aside);
+      fs.symlinkSync(aside, real);
+      assert.deepEqual(await creating(), [], "a link in the folder's place");
+      fs.rmSync(real);
+      fs.renameSync(aside, real);
+      assert.deepEqual(await creating(), ["halfway"]);
+      // The record left over beside a stored state (written by an older launcher) doesn't count.
+      fs.writeFileSync(stored("halfway"), JSON.stringify(botState("halfway")));
+      assert.deepEqual(await creating(), []);
+      fs.rmSync(stored("halfway"));
+      // Once the state is saved the create is done.
+      assert.equal((await put("halfway", botState("halfway"))).status, 200);
+      assert.deepEqual(await creating(), []);
+      fs.rmSync(path.join(projects(), "by-hand"), { recursive: true });
+      assert.equal((await del("/v1/bots/halfway/folder")).json.deleted, true);
+      await del("/v1/bots/halfway/state");
     });
 
     it("forgets the creation once the Bot's state is saved", async () => {

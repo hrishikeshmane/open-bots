@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { specIntegrity } from "../domain/index.ts";
+
 import {
   ECDSA_FINGERPRINT,
   ECDSA_PUBLIC,
@@ -105,8 +107,7 @@ describe("SSH signatures (made here)", () => {
 
 describe("signing a share file", () => {
   const spec = { specVersion: 1, id: "x", name: "X" };
-  it("signs only an untouched .openbots.json, over its canonical spec", async () => {
-    const { specIntegrity } = await import("../domain/index.ts");
+  it("signs only an untouched .openbots.json, over its canonical spec", () => {
     const file = { openbot: 1, spec, integrity: specIntegrity(spec), exportedAt: "2026-10-18T00:00:00.000Z" };
     const ready = signableShareFile(JSON.stringify(file));
     if (typeof ready === "string") throw new Error(ready);

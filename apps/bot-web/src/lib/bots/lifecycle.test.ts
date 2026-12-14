@@ -89,6 +89,7 @@ function fakeDeps(
     // bot.json on disk: what the test records were read from, unless a test says otherwise.
     readBotJson: async () => t3ok(plan.files["bot.json"]!),
     projectThreadIds: async () => ["t1", "t-side", "t-run"],
+    beginCreate: () => () => undefined,
     now: () => "2026-10-14T09:00:00.000Z",
   };
   return { deps, log };
@@ -145,6 +146,47 @@ describe("createBot", () => {
     expect(result).toMatchObject({ ok: false });
     expect(log).toEqual(["createWorkspace /r/travel-planner routines=0", "removeBot p1", "refresh"]);
     expect(calls).toEqual(["createBotFolder travel-planner", "putBotState travel-planner create", "removeBotFolder travel-planner", "removeBotState travel-planner"]);
+  });
+});
+
+describe("createBot notes the create in this tab, so a reload in between is undone (QA h-09)", () => {
+  /** Deps whose create note logs into the control client's call log, in order with the launcher calls. */
+  function noted(calls: Array<string>, fail: Parameters<typeof fakeDeps>[0] = {}) {
+    const { deps } = fakeDeps(fail);
+    return {
+      ...deps,
+      beginCreate: (input: { readonly slug: string; readonly name: string }) => {
+        calls.push(`begin ${input.slug} ${input.name}`);
+        return () => void calls.push(`end ${input.slug}`);
+      },
+    } satisfies LifecycleDeps;
+  }
+
+  it("before the folder, and ends it once the Bot is made", async () => {
+    const { control, log: calls } = fakeControl();
+    const result = await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "putBotState travel-planner create", "end travel-planner"]);
+  });
+
+  it("ends it after the create undid itself", async () => {
+    const { control, log: calls } = fakeControl({ putBotState: no(500, "disk full") });
+    const result = await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(result.ok).toBe(false);
+    expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "putBotState travel-planner create", "removeBotFolder travel-planner", "removeBotState travel-planner", "end travel-planner"]);
+  });
+
+  it("ends it when the folder is refused (nothing was made)", async () => {
+    const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists") });
+    await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "end travel-planner"]);
+  });
+
+  it("ends it when T3 refuses the workspace and the create undid itself", async () => {
+    const { control, log: calls } = fakeControl();
+    await makeLifecycle(noted(calls, { create: "routine schedule is invalid" })).createBot({ environmentId: env, control, plan });
+    expect(calls.at(0)).toBe("begin travel-planner Travel Planner");
+    expect(calls.at(-1)).toBe("end travel-planner");
   });
 });
 

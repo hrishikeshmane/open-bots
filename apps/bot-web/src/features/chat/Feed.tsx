@@ -41,6 +41,7 @@ import { joinsAbove, rowJoins } from "./rowJoin";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
 import { LivePendingRow } from "./PendingRow";
 import { UnreadLine } from "./UnreadLine";
+import { onlyFirstRun, useFirstRunTop } from "./firstRunTop";
 import { useOpenAtLine } from "./useUnreadLine";
 import { useTypingHold } from "./typingHold";
 import { holdAt, useFeedWindow, type HeldRow } from "./useFeedWindow";
@@ -891,6 +892,8 @@ export function Feed(props: {
   // it reads where you were.
   const known = useRef<RowSnapshot | null>(null);
   const live = chat?.sync.status === "live";
+  // Only the scripted hello: read from the top, and no jump pill (there is nothing newer to jump to).
+  const firstRunOnly = onlyFirstRun(rows);
   useLayoutEffect(() => {
     const previous = known.current;
     const next = live ? snapshotRows(rows, previous) : null;
@@ -1074,6 +1077,8 @@ export function Feed(props: {
 
   // A chat that opens with new messages above the fold opens at the "New" line (useUnreadLine.ts).
   useOpenAtLine({ scroller, scope: props.actions.chatScope, ready: live, away: () => void (atBottom.current = false) });
+  // A chat that is only the scripted hello reads from its top: the hello never leaves the view (firstRunTop.ts).
+  useFirstRunTop({ scroller, rows, ready: live, following: () => atBottom.current, away: () => void (atBottom.current = false) });
 
   // Where the content ended after this commit, for the next one's tail-shrink check. First, the
   // window: held where you read, and moved if the view needs it (after the feed's own scroll work).
@@ -1183,7 +1188,7 @@ export function Feed(props: {
           {view.group(shownRows)}
         </div>
       </div>
-      {showJump ? (
+      {showJump && !firstRunOnly ? (
         // The wrapper rises in, the inner one fades aside, the button presses (one motion
         // primitive per element: a transition-opacity beside enter-rise-lg replaced its rise,
         // MOTION-REVIEW F16). Centred with auto margins, which also holds in RTL.

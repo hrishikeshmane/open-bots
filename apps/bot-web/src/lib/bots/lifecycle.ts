@@ -18,11 +18,12 @@ import { appAtomRegistry } from "../atomRegistry";
 import { runCommand } from "../commands";
 import { invalidateBotJson, lastBotRecord, MISSING_FILE, primeBotJson, refreshBotDirectory } from "./directory";
 import { botModelProblem, makeLifecycle, modelOf, type ActionResult } from "./lifecycleCore";
+import { beginCreate } from "./cutCreates";
 import { restartBotSessions } from "./sessions";
 
 export { botModelProblem, modelOf, type ActionResult, type DeleteReport, type SaveReport, type SessionRestartReport } from "./lifecycleCore";
 
-export const { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, deleteBot, rememberDestinationsBySlug, restartIntro, storeFirstRun } = makeLifecycle({
+export const { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, setFallbackBySlug, deleteBot, rememberDestinationsBySlug, restartIntro, storeFirstRun } = makeLifecycle({
   createWorkspace: (input) => runCommand(t3.bots.createWorkspace, input),
   updateBot: (input) => runCommand(t3.bots.update, input),
   removeBot: (input) => runCommand(t3.bots.remove, input),
@@ -41,6 +42,7 @@ export const { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider
     const archived = await runCommand(t3.bots.archivedThreadIds, { environmentId, projectId });
     return [...shell.threads.filter((thread) => thread.projectId === projectId).map((thread) => thread.id as string), ...(archived.ok ? archived.value : [])];
   },
+  beginCreate,
   now: () => new Date().toISOString(),
 });
 

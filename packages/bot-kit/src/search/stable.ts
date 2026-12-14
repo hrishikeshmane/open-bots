@@ -7,7 +7,7 @@
  *   nextShownOrder(previous, query, rankedKeys, limit)   ShownOrder: keep it in state, show keys[0, shown)
  *   visibleResults(query, ready, previous)               what to show while `query`'s answer is out
  */
-import { normalizeForSearch } from "./index.ts";
+import { normalizeForSearch } from "./fuzzy.ts";
 
 export interface ShownOrder {
   readonly query: string;

@@ -19,7 +19,8 @@ import { findHiddenChars, stripHiddenChars } from "../bots/hidden.ts";
 import { connectorApp } from "../chat/connectors.ts";
 import { APP_REQUEST_FENCE, MAX_APP_REQUESTS_PER_REPLY, splitAppRequests } from "../chat/fenced.ts";
 import type { CatalogApp, ToolClassName } from "../control/index.ts";
-import { appAttention, type GrantCeiling, type GrantDraft } from "./index.ts";
+import { appAttention } from "./attention.ts";
+import type { GrantCeiling, GrantDraft } from "./index.ts";
 
 export { APP_REQUEST_FENCE, MAX_APP_REQUESTS_PER_REPLY, splitAppRequests };
 export const MAX_WHY = 300;

@@ -175,7 +175,8 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
           <p className="text-[13.5px] text-muted-foreground">{GROUP_CHAT_USAGE_LINE}</p>
           <button
             aria-expanded={usage}
-            className="flex w-fit items-center gap-1 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            // A finger's 44px on a phone (qa-2 c-14: it was 58x20 at 390).
+            className="flex w-fit items-center gap-1 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 pointer-coarse:min-h-11"
             data-testid="new-room-usage"
             onClick={() => setUsage((value) => !value)}
             type="button"

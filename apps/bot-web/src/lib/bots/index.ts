@@ -12,6 +12,8 @@
  *   useBotChats(slug)        its home chat, side chats, archived ones and the home chat's chips for
  *                            routine runs in a fresh chat (docs/hld/side-chats.md)
  *   refreshBotDirectory()    re-read after a change made elsewhere
+ *   useCreatesInProgress()   the launcher's creates in progress once the directory is confirmed
+ *                            (cutCreates.ts: a reload's cut-off create, undone by the tab that made it)
  *
  * Write (BotState through the control API, T3 through the adapter; each refreshes the directory)
  *   updateBotState(slug, { pinned?, hidden?, section?, tag? })   roster row actions
@@ -54,10 +56,12 @@ export {
   useBotCount,
   useBotDirectory,
   useBotRecord,
+  useCreatesInProgress,
   type BotDirectory,
   type BotSpecState,
   type SpecReadStatus,
 } from "./directory";
+export { beginCreate, cutCreateFailedTitle, cutCreateTitle, settleCutCreates } from "./cutCreates";
 export { botName } from "./knownNames";
 export {
   botModelProblem,
@@ -77,6 +81,7 @@ export {
   restartIntro,
   saveBot,
   setHiddenBySlug,
+  setFallbackBySlug,
   setPlacementBySlug,
   storeFirstRun,
   updateBotState,

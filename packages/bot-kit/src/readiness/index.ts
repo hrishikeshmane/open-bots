@@ -14,6 +14,7 @@ import { codexReadinessChecks, codexReadinessWarnings, type CodexReadinessInput 
 import type { BotsProviderStatus, ModelRef, ProviderView, ServerConnectionView, VersionSkew } from "@open-bots/t3-adapter/types";
 
 import { CODEX_BOTS_INSTANCE_ID, MCP_SERVER_NAME, UNSANDBOXED_CONNECTORS_WARNING, type BotsProviderInfo, type ControlResult, type ExecutorStatus } from "../control/index.ts";
+import { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 import type { ReadinessAction, RunBlocker } from "./runFailure.ts";
 import { NTFY_HONEST_COPY, type NotificationsInfo } from "../notify/config.ts";
 import type { PlanNotice } from "../limits/index.ts";
@@ -510,6 +511,9 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
   });
 }
 
+/** The sandbox row's summary when AppArmor blocks it (the launcher sent a SandboxFix). */
+export const SANDBOX_APPARMOR_SUMMARY = "Bots can't start: this computer's AppArmor blocks their sandbox.";
+
 export type SandboxState = "sandboxed" | "sandboxed-optional" | "blocked" | "unsandboxed" | "unknown";
 
 /** Where Claude's Bash sandbox stands for Bots. */
@@ -563,6 +567,17 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           summary: "Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
           hint: `Run this on the computer your Bots live on: it puts OpenBots' prebuilt bubblewrap (0.12 or newer) and socat in place, checked against their pinned sha256, no root needed. This moves on by itself once they work. ${missing}`,
           commands: [`${cli} tools install`],
+        });
+      }
+      if (info?.sandbox.fix) {
+        // AppArmor's user-namespace rule (Ubuntu 23.10+): the one step, run by the person with sudo.
+        return check({
+          ...base,
+          status: "error",
+          blocking: true,
+          summary: SANDBOX_APPARMOR_SUMMARY,
+          hint: `Run this once on the computer your Bots live on. It lets only OpenBots' own sandbox tool through; every other program stays as restricted as before. This moves on by itself after \`${cli} setup\`. To undo it: ${info.sandbox.fix.undo}`,
+          commands: [info.sandbox.fix.command, `${cli} setup`],
         });
       }
       if (seatbelt) {
@@ -1120,9 +1135,6 @@ export function planWarning(plan: PlanNotice | null | undefined): ReadinessWarni
   };
 }
 
-/** The checks whose warning is a safety cue: Bash running unsandboxed, apps acting unconfined, the server reachable from elsewhere. */
-export const SAFETY_CHECK_IDS: ReadonlySet<string> = new Set(["sandbox", "executor", "server-links"]);
-
 /**
  * The first safety check that warns or fails, or null (design review of M1): while one does, the
  * account menu keeps its Readiness row even when Bots can run, so "Bash runs unsandboxed" never
@@ -1279,6 +1291,17 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
     // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the
     // dev checkout's). Anything else (macOS's sandbox failing its check) points at the check itself.
     const install = blocked.commands.find((command) => /\btools install$/u.test(command)) ?? null;
+    const appArmorStep = blocked.summary === SANDBOX_APPARMOR_SUMMARY ? (blocked.commands[0] ?? null) : null;
+    if (appArmorStep !== null) {
+      return {
+        checkId: "sandbox",
+        title: "The sandbox isn't ready",
+        message: `Bots can't start until the sandbox is ready: this computer's AppArmor blocks it. Run ${appArmorStep} once on the computer your Bots run on, then try again.`,
+        details: null,
+        action: blocked.action,
+        since: from,
+      };
+    }
     return {
       checkId: "sandbox",
       title: "The sandbox isn't ready",
@@ -1295,6 +1318,7 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Computer › Sandbox and tools" : "Models and usage"}.`, action: blocked.action, since: from };
 }
 
+export { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
 export { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine, USAGE_NOT_REPORTED, type ProviderDot, type ProviderRow, type ProviderRowAction, type ProviderRowId } from "./providers.ts";

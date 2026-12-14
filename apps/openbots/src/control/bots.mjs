@@ -29,11 +29,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { foldName } from "../paths.mjs";
+import { botFolderTempDirs, projectsTempDir } from "./botTempDirs.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
 import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { markOpenBotMade } from "./ownerApi.mjs";
 import { planBotTranscripts, removeBotTranscripts, storedThreadIds, summarizeTranscripts } from "./transcripts.mjs";
+
+export { botFolderTempDirs, projectsTempDir };
 
 export { MAX_BOT_STATE_BYTES };
 const STATE_FILE = "state.json";
@@ -96,21 +99,6 @@ function projectsRoot(paths, { create = false } = {}) {
   if (stat === null) return null;
   if (stat.isSymbolicLink() || !stat.isDirectory()) throw new GuardError(500, `projects dir ${root} is not a plain directory; refusing`);
   return root;
-}
-
-/** The fallback temp dir under the projects dir (a dot name: never a Bot folder); null without one. */
-export const projectsTempDir = (paths) => (typeof paths.projectsDir === "string" ? path.join(path.resolve(paths.projectsDir), ".openbots-tmp") : null);
-
-/**
- * Where the launcher makes the temp file of a write into a Bot folder (fsguard writeManaged
- * `tempDirs`), never the folder itself: the Bot's agent works there and could change or hold
- * open a temp file before the rename. `<control>/tmp` (read- and write-denied to every Bot as
- * part of the control dir), or, when the projects dir is on another filesystem (a rename can't
- * cross one), `<projects>/.openbots-tmp` (outside every Bot's folder, and denied to Bots by name
- * in the bots settings and codex-bots' config).
- */
-export function botFolderTempDirs(paths) {
-  return [path.join(paths.controlDir, "tmp"), projectsTempDir(paths)].filter((dir) => dir !== null);
 }
 
 /**
@@ -387,6 +375,8 @@ export function starOpenBotOnce(paths, { now = () => new Date().toISOString() } 
  * and the Bot is listed whole). A Bot whose delete got past its folder is not listed.
  * `taken` is every name a new Bot must not use: folders in the projects dir, stored states and
  * connector state (a new Bot must never inherit an old allowlist).
+ * `creating`: the folders whose create is still in progress (`createsInProgress`), sorted: what a
+ * page whose create was cut off (a reload) may undo, and nothing else.
  */
 export function listBots(paths, { now = Date.now() } = {}) {
   const rootPath = path.resolve(paths.projectsDir);
@@ -418,7 +408,32 @@ export function listBots(paths, { now = Date.now() } = {}) {
     bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision, ...(deleting ? { deleting: true } : {}) });
   }
   const salt = destinationSalt(paths);
-  return { root: rootPath, roots: rootSpellings(paths), taken, bots, ...(salt === null ? {} : { destinationSalt: salt }) };
+  const creating = createsInProgress(paths, root, entries);
+  return { root: rootPath, roots: rootSpellings(paths), taken, bots, creating, ...(salt === null ? {} : { destinationSalt: salt }) };
+}
+
+/**
+ * The Bot folders (of `entries`, the names in the projects dir) whose create is still in progress:
+ * this API made the folder (its creation record matches the folder's inode and the marker's
+ * nonce, `createdHere`) and no state was saved for it. Only these may a cut-off create undo
+ * (h-09: the page reloaded between the folder, the server's project and the state); a folder
+ * someone made, or a Bot whose state was saved, is never one.
+ */
+function createsInProgress(paths, root, entries) {
+  if (root === null) return [];
+  const creating = [];
+  for (const botId of entries) {
+    if (!BOT_SLUG.test(botId) || creating.length >= MAX_BOTS) continue;
+    try {
+      const folder = lstatOrNull(path.join(root, botId));
+      if (folder === null || folder.isSymbolicLink() || !folder.isDirectory()) continue;
+      if (readManaged(paths.botsStateDir, [botId, STATE_FILE], { maxBytes: MAX_STORED_BYTES }) !== null) continue;
+      if (createdHere(paths, root, botId, folder)) creating.push(botId);
+    } catch {
+      // Unreadable or refused: not shown to be a create in progress, so never undone.
+    }
+  }
+  return creating.sort();
 }
 
 /** GET /v1/bots/:botId/state: the stored BotState with its revision as ETag; 404 when there is none. */

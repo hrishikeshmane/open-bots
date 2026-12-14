@@ -6,7 +6,11 @@
  */
 import { normalizeBotsProviderInfo, normalizeClaudeSetup } from "@open-bots/bot-kit/control";
 import { readinessReport, type ReadinessInput } from "@open-bots/bot-kit/readiness";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+
+import { SetupScreen } from "./SetupScreen";
 
 const status = { current: { instanceId: "claude-bots", configured: true, enabled: true, authenticated: false, authStatus: "unauthenticated", installed: true, status: "ready", message: null, homePath: null } as Record<string, unknown> };
 const launcher = { current: normalizeClaudeSetup({ installed: true }) };
@@ -64,30 +68,34 @@ vi.mock("@tanstack/react-router", async () => {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// The screen is loaded once, with the file (a fresh import per test re-evaluated its whole graph
+// inside each test's time, past the limit on a loaded machine), and its clocks are fake: the card's
+// polls and waits run only when a test moves time on, never because the machine was slow.
 let cleanup: (() => Promise<void>) | null = null;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+});
 afterEach(async () => {
   await cleanup?.();
   cleanup = null;
+  vi.useRealTimers();
   calls.length = 0;
   codex.current = null;
   info = READY;
 });
 
 async function openSetup(): Promise<HTMLElement> {
-  vi.resetModules();
-  const React = await import("react");
-  const { createRoot } = await import("react-dom/client");
-  const { SetupScreen } = await import("./SetupScreen");
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await React.act(async () => root.render(React.createElement(SetupScreen)));
-  for (let tick = 0; tick < 3; tick += 1) await React.act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   cleanup = async () => {
-    await React.act(async () => root.unmount());
+    await act(async () => root.unmount());
     host.remove();
   };
-  const screen = document.querySelector<HTMLElement>("[data-testid=setup-wizard]");
+  await act(async () => root.render(createElement(SetupScreen)));
+  // The launcher's answer (a resolved promise) and the renders it causes; no poll comes due.
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  const screen = host.querySelector<HTMLElement>("[data-testid=setup-wizard]");
   expect(screen).not.toBeNull();
   return screen!;
 }
@@ -95,7 +103,7 @@ async function openSetup(): Promise<HTMLElement> {
 const PLUMBING = /instance|provider|config dir|sandbox|probe|executor|\bT3\b|claude-bots/i;
 const buttons = (screen: HTMLElement) => [...screen.querySelectorAll("button, a[data-slot=button]")].map((button) => button.textContent?.trim());
 
-describe("the one setup screen", { timeout: 20_000 }, () => {
+describe("the one setup screen", () => {
   it("signed out: one card, Connect Claude, in plain words", async () => {
     status.current = { ...status.current, installed: true, authenticated: false };
     launcher.current = normalizeClaudeSetup({ installed: true });
@@ -113,8 +121,7 @@ describe("the one setup screen", { timeout: 20_000 }, () => {
     launcher.current = normalizeClaudeSetup({ installed: false });
     const screen = await openSetup();
     expect(screen.textContent).toContain("OpenBots gets Claude Code for your Bots, then you sign in.");
-    const React = await import("react");
-    await React.act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=connect-claude-start]")!.click());
+    await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=connect-claude-start]")!.click());
     expect(calls).toEqual(["install"]);
   });
 
@@ -125,8 +132,7 @@ describe("the one setup screen", { timeout: 20_000 }, () => {
     const screen = await openSetup();
     expect(buttons(screen).filter((text) => text === "Connect Claude")).toHaveLength(1);
     expect(screen.querySelector("[data-testid=setup-codex-steps]")).toBeNull();
-    const React = await import("react");
-    await React.act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
+    await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
     expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("CODEX_HOME=~/.openbots/codex-bots codex login");
     expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("Start blank");
   });
@@ -148,6 +154,28 @@ describe("the one setup screen", { timeout: 20_000 }, () => {
     expect(screen.querySelector("[data-testid=setup-fix]")?.textContent).toContain("openbots tools install");
     const guide = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]");
     expect(guide?.href).toMatch(/^https:\/\/github\.com\/.+\/docs\/guide\/sandbox-without-root\.md$/);
+  });
+
+  it("AppArmor blocks the sandbox (stock Ubuntu 23.10+): the one sudo step, why in plain words, and how to undo it one tap away", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    onTestFinished(() => void (status.current = before));
+    const step = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
+    info = normalizeBotsProviderInfo({
+      instanceId: "claude-bots",
+      loginCommand: "claude",
+      settingsPresent: true,
+      sandbox: { available: false, missing: ["bwrap", "socat"], required: true, reported: true, fix: { id: "apparmor", command: step, undo: `${step} --remove`, why: "AppArmor" } },
+    });
+    const screen = await openSetup();
+    expect(screen.getAttribute("data-step")).toBe("fix");
+    const fix = screen.querySelector("[data-testid=setup-fix]")?.textContent ?? "";
+    expect(fix).toContain(step);
+    expect(fix).toContain("This computer's AppArmor blocks the sandbox they run in.");
+    expect(fix).not.toMatch(/tools install|apt/);
+    const guide = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]");
+    expect(guide?.href).toMatch(/\/docs\/guide\/troubleshooting\.md#ubuntu-apparmor-blocks-the-sandbox$/);
+    expect(guide?.textContent).toBe("What this changes, and how to undo it");
   });
 
   it("shows the download's real progress", async () => {
@@ -192,8 +220,7 @@ describe("the one setup screen", { timeout: 20_000 }, () => {
     launcher.current = normalizeClaudeSetup({ installed: true, signIn: { phase: "cancelled", failure: { reason: "cancelled", message: "Signing in stopped.", next: "Try again when you're ready." } } });
     const screen = await openSetup();
     expect(screen.textContent).toContain("Signing in stopped.");
-    const React = await import("react");
-    await React.act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=connect-claude-retry]")!.click());
+    await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=connect-claude-retry]")!.click());
     expect(calls).toEqual(["sign-in"]);
   });
 });

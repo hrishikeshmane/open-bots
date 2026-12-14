@@ -11,7 +11,17 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const imports = vi.hoisted(() => ({ summary: null as FirstRunImported | null, answered: true, phone: false, kept: [] as Array<string>, dismissed: 0 }));
+const imports = vi.hoisted(() => ({
+  summary: null as FirstRunImported | null,
+  answered: true,
+  phone: false,
+  kept: [] as Array<string>,
+  dismissed: 0,
+  // The other Bots on this install, and what the first run stored (with a launcher to store it on).
+  others: [] as Array<{ slug: string }>,
+  control: false,
+  stored: [] as Array<(saved: never) => unknown>,
+}));
 vi.mock("./firstRunImport", () => ({
   firstRunImportSummary: async () => imports.summary,
   firstRunBringInAnswered: () => imports.answered,
@@ -23,12 +33,15 @@ vi.mock("../bring-in/BringInOffer", () => ({
   BringInOffer: (props: { onSummary?: (markdown: string) => void; onDismiss?: () => void }) =>
     createElement("div", { "data-testid": "bring-in-offer" }, createElement("button", { "data-testid": "offer-done", onClick: () => props.onSummary?.("Here's what came over from Claude Code:\n\n- 1 new Bot: Reviewer\n\nAsk me about any of it.") }), createElement("button", { "data-testid": "offer-not-now", onClick: () => props.onDismiss?.() })),
 }));
-vi.mock("../../lib/bots", () => ({ storeFirstRun: async () => ({ ok: true }), useBotDirectory: () => ({ status: "ready", records: [{ slug: "openbot" }] }) }));
+vi.mock("../../lib/bots", () => ({
+  storeFirstRun: async (_control: unknown, _slug: string, update: (saved: never) => unknown) => (imports.stored.push(update), { ok: true }),
+  useBotDirectory: () => ({ status: "ready", records: [{ slug: "openbot" }, ...imports.others] }),
+}));
 vi.mock("../../lib/connectors", () => ({ useExecutor: () => ({ status: "ready", value: { configured: false, reachable: false } }), useConnectorCatalog: () => ({ status: "loading" }) }));
 vi.mock("../connectors/appsModel", () => ({ useAppCards: () => ({ cards: [], error: null, apps: [] }) }));
 vi.mock("../connectors/AppCard", () => ({ connectCard: async () => undefined }));
 vi.mock("../connectors/dialogStore", () => ({ openConnectApps: () => undefined }));
-vi.mock("../../connection/control", () => ({ launcherControlClient: () => null, useIsPhoneCredential: () => imports.phone }));
+vi.mock("../../connection/control", () => ({ launcherControlClient: () => (imports.control ? {} : null), useIsPhoneCredential: () => imports.phone }));
 vi.mock("../../lib/bots/knownNames", () => ({ botName: (record: { slug: string; spec: { name: string } | null }) => record.spec?.name ?? record.slug }));
 
 // The app's shortcuts (on window), with no commands: what they do with a letter typed on the page is what counts here.
@@ -50,6 +63,9 @@ afterEach(() => {
   imports.phone = false;
   imports.kept = [];
   imports.dismissed = 0;
+  imports.others = [];
+  imports.control = false;
+  imports.stored = [];
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -234,7 +250,9 @@ describe("a new Bot's hello (any Bot but OpenBot: bot-kit introHello)", () => {
 });
 
 describe("the import seam", () => {
-  const record = { slug: "openbot", homeThread: { id: "t1" }, spec: { name: "OpenBot" }, state: { firstRun: { script: "openbot", step: "bot-name" } } } as never;
+  const seen = { slug: "openbot", homeThread: { id: "t1" }, spec: { name: "OpenBot" }, state: { firstRun: { script: "openbot", step: "bot-name" } } } as never;
+  let record = seen;
+  afterEach(() => void (record = seen));
   function Harness() {
     const run = useFirstRun({ record, threadId: "t1", send: async () => true, focusComposer: () => undefined });
     return createElement(
@@ -283,6 +301,35 @@ describe("the import seam", () => {
     expect(shownRows()).toEqual(["hello", "noticed", "jobs", "imported"]);
     expect(host!.querySelector("[data-bubble=imported] p")?.textContent).toBe("Here's what came over from Claude Code:");
     expect(imports.kept).toHaveLength(1);
+  });
+
+  it("an offer not answered stays after the owner's first message, until it is (QA a-03, d-02)", async () => {
+    imports.answered = false;
+    record = { slug: "openbot", homeThread: { id: "t1" }, spec: { name: "OpenBot" }, state: { firstRun: { script: "openbot", step: "done", skipped: true, at: "2026-12-14T09:00:00.000Z" } } } as never;
+    await mount();
+    expect(shownRows()).toEqual(["hello", "noticed", "bring-in"]);
+    await tap("offer-not-now");
+    expect(shownRows()).toEqual(["hello", "noticed"]);
+    expect(imports.dismissed).toBe(1);
+  });
+
+  it("what the Bot said it saw keeps its words: seven Bots later it still says what it said (QA a-04)", async () => {
+    const said = "I'm your only Bot so far, and no apps are connected yet.";
+    imports.others = Array.from({ length: 7 }, (_, index) => ({ slug: `bot-${index}` }));
+    record = { slug: "openbot", homeThread: { id: "t1" }, spec: { name: "OpenBot" }, state: { firstRun: { script: "openbot", step: "done", noticed: said, at: "2026-12-14T09:00:00.000Z" } } } as never;
+    await mount();
+    expect(host!.querySelector("[data-bubble=noticed]")?.textContent).toBe(said);
+  });
+
+  it("keeps the words it shows when none were kept yet, so they never change after", async () => {
+    imports.control = true;
+    await mount();
+    const kept = imports.stored.map((update) => update({ script: "openbot", step: "bot-name" } as never)).find((next) => next !== null) as { noticed?: string } | undefined;
+    expect(kept?.noticed).toBe(firstRunNoticed(NOTHING));
+    // Once: the view doesn't write it again while the stored state catches up.
+    await act(async () => undefined);
+    expect(imports.stored).toHaveLength(1);
+    expect(host!.querySelector("[data-bubble=noticed]")?.textContent).toBe(firstRunNoticed(NOTHING));
   });
 
   it("never offers it on a phone", async () => {

@@ -1,0 +1,249 @@
+// Stock Ubuntu 23.10+ (kernel.apparmor_restrict_unprivileged_userns = 1): AppArmor refuses every
+// bwrap it has no profile for, so the Bots' sandbox needs one step the person runs with sudo
+// (src/control/apparmor/apparmor-setup.sh). Every input is injected: nothing here depends on this
+// host's AppArmor, its bwrap or its root-owned folders. The runner proof is .github/workflows/ubuntu-stock.yml.
+import assert from "node:assert/strict";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import {
+  APPARMOR_SETUP_SCRIPT,
+  APPARMOR_USERNS_SYSCTL,
+  appArmorRestrictsUserns,
+  appArmorScriptPath,
+  botsPath,
+  checkRootToolsDir,
+  ROOT_TOOLS_DIR,
+  sandboxFix,
+  sandboxSupport,
+} from "../src/control/sandbox.mjs";
+import { PREBUILT_SANDBOX_TOOLS } from "../src/prebuiltTools.mjs";
+import { sandboxSetupLine } from "../src/setup.mjs";
+import { statusBlockers } from "../src/statusBlockers.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+import { scratchDir } from "./scratch.mjs";
+
+const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
+const REFUSED = "bwrap (fails the sandbox trial: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted)";
+const UID_MAP = "bwrap (fails the sandbox trial: bwrap: setting up uid map: Permission denied)";
+const blocked = (missing) => ({ available: false, missing, warnings: [], binaries: {}, toolsBin: null });
+const script = "/opt/openbots/src/control/apparmor/apparmor-setup.sh";
+const fixFor = (support, options = {}) => sandboxFix(support, { platform: "linux", arch: "x64", restricted: true, script, exists: () => true, ...options });
+
+describe("AppArmor's user-namespace rule: detection", () => {
+  it("reads the sysctl, and anything but 1 (or no file) is no restriction", () => {
+    const at = [];
+    assert.equal(appArmorRestrictsUserns({ read: (file) => (at.push(file), "1\n") }), true);
+    assert.deepEqual(at, [APPARMOR_USERNS_SYSCTL]);
+    assert.equal(appArmorRestrictsUserns({ read: () => "0\n" }), false);
+    assert.equal(appArmorRestrictsUserns({ read: () => { throw Object.assign(new Error("no"), { code: "ENOENT" }); } }), false);
+  });
+
+  it("offers the one step for exactly the refusals the rule causes, on Linux x64 with the rule on", () => {
+    for (const missing of [[REFUSED], [UID_MAP, "socat"], ["bwrap", "socat"]]) {
+      const fix = fixFor(blocked(missing));
+      assert.deepEqual(fix, {
+        id: "apparmor",
+        command: `sudo sh ${script}`,
+        undo: `sudo sh ${script} --remove`,
+        why: "this computer's AppArmor stops programs it has no profile for from setting up a sandbox: kernel.apparmor_restrict_unprivileged_userns is 1",
+      }, missing.join());
+    }
+    // Not the rule's doing, or nothing to do: no step.
+    assert.equal(fixFor(blocked(["socat"])), null, "only socat missing: the rule is not in the way");
+    assert.equal(fixFor(blocked(["bwrap (fails the sandbox trial: /x/bwrap exited 0 but nothing ran inside it: not a working bubblewrap)"])), null);
+    assert.equal(fixFor({ available: true, missing: [] }), null);
+    assert.equal(fixFor(blocked([REFUSED]), { restricted: false }), null, "the rule off: the distro's packages or the guide");
+    assert.equal(fixFor(blocked([REFUSED]), { platform: "darwin" }), null);
+    assert.equal(fixFor(blocked([REFUSED]), { arch: "arm64" }), null, "no pinned tools for arm64: the build guide");
+    assert.equal(fixFor(blocked([REFUSED]), { exists: () => false }), null, "a copy without the script offers nothing it can't run");
+    // The command may spell the script `~/…` (appArmorScriptPath): it is the real file that must exist.
+    const checked = [];
+    const tilde = sandboxFix(blocked(["bwrap", "socat"]), { platform: "linux", arch: "x64", restricted: true, script: "~/.openbots/app/current/x.sh", file: "/real/x.sh", exists: (file) => (checked.push(file), file === "/real/x.sh") });
+    assert.equal(tilde?.command, "sudo sh ~/.openbots/app/current/x.sh");
+    assert.deepEqual(checked, ["/real/x.sh"]);
+  });
+
+  it("offers nothing when the sandbox works, or when nothing is known about it", () => {
+    assert.equal(fixFor({ available: true, missing: [], warnings: [], binaries: {}, toolsBin: null }), null);
+    assert.equal(fixFor({ available: true, missing: [REFUSED], warnings: [], binaries: {}, toolsBin: null }), null, "a working sandbox is never told to take the step");
+    assert.equal(fixFor(null), null);
+    assert.equal(fixFor(undefined), null);
+  });
+
+  it("says when the step's folder holds another version's tools, and quotes a path with a space", () => {
+    const stale = fixFor(blocked([REFUSED]), { rootTools: { dir: null, problems: [`${ROOT_TOOLS_DIR}/bwrap is not this release's pinned bwrap (from another version of OpenBots?)`] } });
+    assert.match(stale.why, /the copy in \/usr\/local\/libexec\/openbots is not this version's/);
+    const spaced = fixFor(blocked([REFUSED]), { script: "/home/a b/it's/apparmor-setup.sh" });
+    assert.equal(spaced.command, "sudo sh '/home/a b/it'\\''s/apparmor-setup.sh'");
+    assert.equal(spaced.undo, `${spaced.command} --remove`);
+  });
+});
+
+describe("AppArmor step's folder: what the Bots may run from it", () => {
+  const root = scratchDir("openbots-apparmor-");
+  const pins = { x64: { tools: { bwrap: { sha256: sha256("bwrap stand-in\n") }, socat: { sha256: sha256("socat stand-in\n") } } } };
+  const put = (dir, name, text = `${name} stand-in\n`, mode = 0o755) => {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+    fs.chmodSync(dir, 0o755);
+    fs.writeFileSync(path.join(dir, name), text);
+    fs.chmodSync(path.join(dir, name), mode);
+  };
+  // This user stands in for root: the ownership rule is the same one, with the owner injected.
+  const check = (dir) => checkRootToolsDir(dir, { owner: "user", arch: "x64", pins });
+
+  it("takes a folder of the pinned bwrap and socat only, owned and writable by its owner alone", () => {
+    const good = path.join(root, "good");
+    put(good, "bwrap");
+    put(good, "socat");
+    assert.deepEqual(check(good), { dir: good, problems: [] });
+    assert.deepEqual(check(path.join(root, "absent")), { dir: null, problems: [] }, "no folder: nothing to say");
+    const other = path.join(root, "other");
+    put(other, "bwrap", "an older release's bwrap\n");
+    put(other, "socat");
+    assert.match(check(other).problems.join(), /bwrap is not this release's pinned bwrap/);
+    const loose = path.join(root, "loose");
+    put(loose, "bwrap", "bwrap stand-in\n", 0o775);
+    put(loose, "socat");
+    assert.match(check(loose).problems.join(), /bwrap: writable by group or others/);
+    const linked = path.join(root, "linked");
+    put(linked, "socat");
+    fs.symlinkSync(path.join(good, "bwrap"), path.join(linked, "bwrap"));
+    assert.match(check(linked).problems.join(), /bwrap: a symlink/);
+    const half = path.join(root, "half");
+    put(half, "bwrap");
+    assert.match(check(half).problems.join(), /no socat in/);
+    assert.equal(checkRootToolsDir(good, { owner: "root", arch: "x64", pins }).dir, process.getuid?.() === 0 ? good : null, "the real rule wants root's");
+  });
+
+  // Each of these is one comparison of the trust decision: with it removed, a folder anyone can
+  // change, or binaries nobody pinned, would go first on the Bots' PATH.
+  it("refuses a folder others can write, or that its owner does not own, though its files are right", () => {
+    const open = path.join(root, "open");
+    put(open, "bwrap");
+    put(open, "socat");
+    fs.chmodSync(open, 0o775);
+    assert.deepEqual(check(open).dir, null);
+    assert.match(check(open).problems.join(), /open: writable by group or others \(mode 775\)/);
+    fs.chmodSync(open, 0o755);
+    assert.equal(check(open).dir, open, "the same folder, closed again, is taken");
+    const someoneElse = (process.getuid?.() ?? 0) + 1;
+    const stat = (target) => (target === open ? Object.assign(Object.create(Object.getPrototypeOf(fs.statSync(target))), fs.statSync(target), { uid: someoneElse }) : fs.statSync(target));
+    const foreign = checkRootToolsDir(open, { owner: "user", arch: "x64", pins, stat });
+    assert.equal(foreign.dir, null);
+    assert.match(foreign.problems.join(), new RegExp(`open: owned by uid ${someoneElse}, not this user`));
+  });
+
+  it("refuses the folder on a computer OpenBots has no pinned tools for: nothing there was checked", () => {
+    const good = path.join(root, "good");
+    const unpinned = checkRootToolsDir(good, { owner: "user", arch: "riscv64", pins });
+    assert.equal(unpinned.dir, null);
+    assert.match(unpinned.problems.join(), /OpenBots has no pinned sandbox tools for riscv64/);
+    const built = botsPath({ env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], rootTools: { dir: good, owner: "user", arch: "riscv64", pins }, installDirs: [] });
+    assert.deepEqual(built.entries, [], "unchecked binaries are never on the Bots' PATH");
+  });
+
+  it("refuses a file where the folder should be", () => {
+    const file = path.join(root, "a-file");
+    fs.writeFileSync(file, "not a folder\n");
+    assert.equal(check(file).dir, null);
+    assert.match(check(file).problems.join(), /is not a directory/);
+  });
+
+  it("goes first on the Bots' PATH when it passes, so its bwrap is the one AppArmor lets through", () => {
+    const good = path.join(root, "good");
+    const tools = path.join(root, "state", "tools", "bin");
+    const built = botsPath({ env: { PATH: "/nonexistent" }, toolsBin: tools, nodeBin: null, systemDirs: [], rootTools: { dir: good, owner: "user", arch: "x64", pins }, installDirs: [] });
+    assert.deepEqual(built.entries[0], { dir: good, kind: "system" });
+    const none = botsPath({ env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], rootTools: { dir: path.join(root, "other"), owner: "user", arch: "x64", pins }, installDirs: [] });
+    assert.deepEqual(none.entries, [], "another release's copies are never on it");
+    const support = sandboxSupport({ platform: "linux", env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], rootTools: { dir: good, owner: "user", arch: "x64", pins }, trial: () => null, relayTrial: () => null, versionOf: () => "bubblewrap 0.13.1" });
+    assert.deepEqual(support, { available: true, missing: [], warnings: [], binaries: { bwrap: path.join(good, "bwrap"), socat: path.join(good, "socat") }, toolsBin: null });
+  });
+});
+
+describe("the AppArmor step's script", () => {
+  const text = fs.readFileSync(APPARMOR_SETUP_SCRIPT, "utf8");
+
+  it("checks the copies against this release's pins, the same ones the launcher checks", () => {
+    assert.equal(/^BWRAP_SHA256=([0-9a-f]{64})$/m.exec(text)?.[1], PREBUILT_SANDBOX_TOOLS.x64.tools.bwrap.sha256);
+    assert.equal(/^SOCAT_SHA256=([0-9a-f]{64})$/m.exec(text)?.[1], PREBUILT_SANDBOX_TOOLS.x64.tools.socat.sha256);
+    assert.equal(/^DIR=(.+)$/m.exec(text)?.[1], ROOT_TOOLS_DIR);
+    assert.ok(fs.existsSync(path.join(path.dirname(APPARMOR_SETUP_SCRIPT), "../../../sandbox-tools/linux-x64/bwrap")), "the tools sit where the script looks for them");
+  });
+
+  it("profiles that one root-owned bwrap only, and holds what it starts to no capabilities", () => {
+    const profile = text.slice(text.indexOf("<<'PROFILE_END'"), text.indexOf("\nPROFILE_END"));
+    const heads = profile.split("\n").filter((line) => /^\s*profile\s/.test(line));
+    assert.deepEqual(heads, [
+      `profile openbots-bwrap ${ROOT_TOOLS_DIR}/bwrap flags=(attach_disconnected,mediate_deleted) {`,
+      // No path: nothing attaches to it; only bwrap's children get it, stacked.
+      "profile openbots-sandboxed flags=(attach_disconnected,mediate_deleted) {",
+    ]);
+    const sandboxed = profile.slice(profile.indexOf("profile openbots-sandboxed"));
+    const bwrap = profile.slice(profile.indexOf("profile openbots-bwrap"), profile.indexOf("profile openbots-sandboxed"));
+    assert.match(bwrap, /^\s*allow pix \/\*\* -> &openbots-sandboxed,$/m, "bwrap's children are stacked (allowed under no_new_privs), never moved to a wider profile");
+    assert.match(sandboxed, /^\s*audit deny capability,$/m, "as Ubuntu's unprivileged_userns: no capabilities, nested namespaces included");
+    assert.match(sandboxed, /^\s*audit deny change_profile,$/m);
+    assert.match(sandboxed, /^\s*allow pix \/\*\* -> &openbots-sandboxed,$/m, "and so is everything they start");
+    assert.doesNotMatch(sandboxed, /allow capability|allow mount|pivot_root|io_uring/);
+    // Line for line Ubuntu 24.04's /etc/apparmor.d/unprivileged_userns (read on the runner), its own
+    // name in the self-stack: only the flags differ (attach_disconnected, for a socket bound in).
+    const rules = (body) => body.split("\n").map((line) => line.trim()).filter((line) => line.endsWith(",") && !line.startsWith("profile") && !line.startsWith("include"));
+    assert.deepEqual(rules(sandboxed.slice(0, sandboxed.indexOf("}"))), [
+      "audit deny capability,",
+      "audit deny change_profile,",
+      "allow network,",
+      "allow signal,",
+      "allow dbus,",
+      "allow file rwlkm /**,",
+      "allow unix,",
+      "allow mqueue,",
+      "allow ptrace,",
+      "allow userns,",
+      "allow pix /** -> &openbots-sandboxed,",
+    ]);
+    assert.doesNotMatch(profile, /unconfined/, "an unconfined profile ignores the stacking (runner: nested user namespaces then work)");
+  });
+
+  it("never turns the restriction off, and refuses to run without root", () => {
+    assert.doesNotMatch(text, /sysctl|apparmor_restrict_unprivileged_userns\s*=\s*0|\/proc\/sys/);
+    assert.match(text, /\[ "\$\(id -u\)" -eq 0 \] \|\| die/);
+    assert.match(text, /--remove/);
+  });
+});
+
+describe("what setup, status and the tools command say", () => {
+  const fix = fixFor(blocked([REFUSED]));
+  const support = { ...blocked([REFUSED]), fix };
+
+  it("setup names the one step instead of the distro's packages", () => {
+    const line = sandboxSetupLine({ support, release: { ID: "ubuntu" }, has: () => true });
+    assert.equal(line, `can't run safely here yet: this computer's AppArmor blocks their sandbox. Run \`sudo sh ${script}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\` again`);
+    assert.match(sandboxSetupLine({ support, release: { ID: "ubuntu" }, has: () => true, full: true }), /kernel\.apparmor_restrict_unprivileged_userns is 1; undo: `sudo sh .* --remove`; bwrap \(fails the sandbox trial/);
+    // Without the rule (Debian, a 22.04): the distro's packages, as before.
+    assert.equal(sandboxSetupLine({ support: { ...support, fix: null }, release: { ID: "ubuntu" }, has: () => true }), "can't run safely here yet: run `sudo apt-get install -y bubblewrap socat`, then `openbots setup` again");
+  });
+
+  it("status leads with the same step", () => {
+    const root = scratchDir("openbots-apparmor-status-");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+    const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: support, executorTrouble: () => null, serviceEnv: {} });
+    assert.deepEqual(first, { id: "sandbox", text: `the sandbox isn't ready: this computer's AppArmor blocks it. Run \`sudo sh ${script}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\`` });
+  });
+
+  it("names the script through the install's `current` link, with ~ for the home", () => {
+    const home = scratchDir("openbots-apparmor-home-");
+    const version = path.join(home, ".openbots", "app", "versions", "1.0.0", "src", "control", "apparmor");
+    fs.mkdirSync(version, { recursive: true });
+    const real = path.join(version, "apparmor-setup.sh");
+    fs.writeFileSync(real, "#!/bin/sh\n");
+    fs.symlinkSync(path.join("versions", "1.0.0"), path.join(home, ".openbots", "app", "current"));
+    const paths = { toolsDir: path.join(home, ".openbots", "tools") };
+    assert.equal(appArmorScriptPath(paths, { script: real, home }), "~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh");
+    assert.equal(appArmorScriptPath({ toolsDir: path.join(os.tmpdir(), "elsewhere", "tools") }, { script: real, home: "/nonexistent-home" }), real, "a checkout: its own path");
+  });
+});
