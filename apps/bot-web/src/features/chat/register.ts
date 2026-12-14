@@ -2,7 +2,7 @@ import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 
 import { defineFeature } from "../../app/registry/types";
 import { hostedPage } from "../../app/shell/mainHost";
-import { ROOM_PARAMS } from "../../app/shell/selection";
+import { BOT_CHAT_PARAMS, BOT_PARAMS, ROOM_PARAMS } from "../../app/shell/selection";
 import { chatFindAvailable, requestChatFind } from "./find/intent";
 import { CHAT_HOSTS, loadBotChatPage, loadRoomChatPage } from "./hosts";
 
@@ -31,8 +31,8 @@ export default defineFeature({
     },
   ],
   routes: ({ shell }) => [
-    createRoute({ getParentRoute: () => shell, path: "/bots/$slug", component: hostedPage(loadBotChatPage) }),
-    createRoute({ getParentRoute: () => shell, path: "/bots/$slug/chats/$threadId", component: hostedPage(loadBotChatPage) }),
+    createRoute({ getParentRoute: () => shell, path: "/bots/$slug", params: BOT_PARAMS, component: hostedPage(loadBotChatPage) }),
+    createRoute({ getParentRoute: () => shell, path: "/bots/$slug/chats/$threadId", params: BOT_CHAT_PARAMS, component: hostedPage(loadBotChatPage) }),
     createRoute({ getParentRoute: () => shell, path: "/rooms/$slug", params: ROOM_PARAMS, component: hostedPage(loadRoomChatPage) }),
     ...(import.meta.env.DEV
       ? [

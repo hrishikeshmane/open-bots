@@ -48,6 +48,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, FileWarningIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { botPath } from "../../app/shell/selection";
 import { IdentitySection } from "../details/IdentitySection";
 import { registerPanelLeaveGuard } from "../details/panelNav";
 import { baselineAfterMove, formSnapshot, useUnsavedGuard } from "./UnsavedGuard";
@@ -234,7 +235,7 @@ function InvalidSpec(props: { readonly directory: BotDirectory; readonly record:
                 <Button className={PHONE_TAP} data-testid="spec-start-over" onClick={() => setStartOver(true)} size="sm" type="button" variant="outline">
                   Start over
                 </Button>
-                <Button className={PHONE_TAP} data-testid="spec-invalid-delete" onClick={() => void navigate({ to: `/bots/${record.slug}/delete`, replace: true })} size="sm" type="button" variant="destructive-outline">
+                <Button className={PHONE_TAP} data-testid="spec-invalid-delete" onClick={() => void navigate({ to: botPath(record.slug, "delete"), replace: true })} size="sm" type="button" variant="destructive-outline">
                   <Trash2Icon /> Delete…
                 </Button>
               </div>
@@ -562,7 +563,7 @@ export function DuplicateDialog(props: { readonly directory: BotDirectory; reado
         model,
         context: { root: directory.root, taken: directory.taken, now: new Date().toISOString(), createdWith: CREATED_WITH, driver: providers.driverOf(model.instanceId) },
       });
-      if (result.ok) void navigate({ to: `/bots/${result.value.slug}` });
+      if (result.ok) void navigate({ to: botPath(result.value.slug) });
       else setError(result.error);
     } finally {
       setBusy(false);

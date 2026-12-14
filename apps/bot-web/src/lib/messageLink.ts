@@ -5,12 +5,13 @@
  * the reply that made them with the same paths.
  */
 import { chatIdOfSegment } from "@open-bots/bot-kit/bots";
+import { botPath } from "../app/shell/selection";
 
 export const MESSAGE_HASH_KEY = "message";
 
 /** The in-app path of a message (no origin). `threadId` only for a side chat. */
 export function messagePath(input: { readonly slug: string; readonly messageId: string; readonly threadId?: string | null }): string {
-  const base = input.threadId ? `/bots/${encodeURIComponent(input.slug)}/chats/${encodeURIComponent(input.threadId)}` : `/bots/${encodeURIComponent(input.slug)}`;
+  const base = input.threadId ? botPath(input.slug, `chats/${encodeURIComponent(input.threadId)}`) : botPath(input.slug);
   return `${base}#${MESSAGE_HASH_KEY}=${encodeURIComponent(input.messageId)}`;
 }
 

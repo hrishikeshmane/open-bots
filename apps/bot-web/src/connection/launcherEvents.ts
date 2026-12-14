@@ -90,7 +90,14 @@ const LINGER_MS = 2_000;
 /** Topics added within this long open one stream together (a page mounting its parts). */
 const GATHER_MS = 50;
 
-const keyOf = (control: LauncherControl) => `${control.environmentId} ${control.url} ${control.token}`;
+/**
+ * A hub is one launcher (its environment and URL), never one key: a browser's launcher key changes
+ * (another tab paired and saved a new one, an old shared key swapped for this browser's own) while
+ * stores that follow a topic (rooms, handoffs) still hold the record they started with. Keyed by the
+ * token, each change left the old hub's stream open beside the new one: one more held connection per
+ * tab per pairing, until Chrome's six per origin were all streams and nothing reached the launcher.
+ */
+const keyOf = (control: LauncherControl) => `${control.environmentId} ${control.url}`;
 
 interface Hub {
   readonly watch: (topic: string, listener: () => void) => () => void;
@@ -98,6 +105,8 @@ interface Hub {
   readonly dispatch: (event: LauncherEvent) => void;
   readonly read: (topic: string) => Promise<void>;
   readonly status: () => StreamStatus;
+  /** The record this launcher is reached with now (a new key): an open stream moves to it. */
+  readonly retarget: (control: LauncherControl) => void;
 }
 
 const hubs = new Map<string, Hub>();
@@ -117,7 +126,14 @@ function parseBlock(block: string): LauncherEvent | null {
   }
 }
 
-function makeHub(control: LauncherControl): Hub {
+function makeHub(initial: LauncherControl): Hub {
+  let control = initial;
+  /** The record to call with: the one saved now for this launcher when it has one (another tab's new key). */
+  const current = (): LauncherControl => {
+    const saved = readLauncherControl(control.environmentId);
+    if (saved !== null && saved.url === control.url && (saved.token !== control.token || saved.device !== control.device)) control = saved;
+    return control;
+  };
   let state = INITIAL_EVENTS;
   const wanted = new Map<string, number>();
   const listeners = new Map<string, Set<() => void>>();
@@ -141,7 +157,7 @@ function makeHub(control: LauncherControl): Hub {
 
   const read = async (topic: string) => {
     const started = versions.get(topic) ?? 0;
-    const result = await launcherControlClient(control)?.read(topic);
+    const result = await launcherControlClient(current())?.read(topic);
     if (result === undefined || (versions.get(topic) ?? 0) !== started) return;
     dispatch({ type: "local", topic, result: result.ok ? { ok: true, value: result.value } : result });
   };
@@ -166,7 +182,7 @@ function makeHub(control: LauncherControl): Hub {
       silence = setTimeout(() => mine.abort(), SILENCE_MS);
     };
     try {
-      const opened = await launcherControlClient(control)!.stream(topics, { signal: mine.signal });
+      const opened = await launcherControlClient(current())!.stream(topics, { signal: mine.signal });
       if (!opened.ok) {
         // An older launcher has no stream: read the topics with plain GETs, slowly.
         if (opened.status === 404 || opened.status === 405) {
@@ -267,6 +283,15 @@ function makeHub(control: LauncherControl): Hub {
     dispatch,
     read,
     status: () => state.status,
+    retarget(next) {
+      // A caller holding an older record than the one saved now changes nothing (current() wins).
+      const saved = readLauncherControl(next.environmentId);
+      const want = saved !== null && saved.url === next.url ? saved : next;
+      if (want.token === control.token && want.device === control.device) return;
+      control = want;
+      // The stream open on the old key closes, and the next one goes out on this one.
+      if (abort !== null) reconnect();
+    },
   };
 }
 
@@ -274,6 +299,7 @@ function hubFor(control: LauncherControl): Hub {
   const key = keyOf(control);
   let hub = hubs.get(key);
   if (hub === undefined) hubs.set(key, (hub = makeHub(control)));
+  else hub.retarget(control);
   return hub;
 }
 

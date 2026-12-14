@@ -2,11 +2,13 @@ import type { BrowserView, DeviceView } from "@open-bots/bot-kit/control";
 import type { AccessClientView } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEVICES_SHOWN, deviceRows } from "./DevicesSettings";
+import { DEVICES_SHOWN, deviceRows, deviceTitles } from "./DevicesSettings";
 
 const client = (sessionId: string, fields: Partial<AccessClientView> = {}): AccessClientView => ({
   sessionId,
   name: "Chrome on macOS",
+  described: "Chrome on macOS",
+  ipAddress: null,
   kind: "desktop",
   current: false,
   connected: false,
@@ -135,5 +137,46 @@ describe("Settings › Computer › Manage devices: the ones you'd look for firs
     const rows = deviceRows([...many, client("me", { current: true })], []);
     expect(DEVICES_SHOWN).toBeLessThanOrEqual(6);
     expect(rows.slice(0, DEVICES_SHOWN).map((row) => row.key)).toEqual(["me", "s149", "s148", "s147", "s146"].slice(0, DEVICES_SHOWN));
+  });
+});
+
+describe("telling devices apart (QA e-09: every browser read \"Chrome on Linux\")", () => {
+  const day = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric" });
+  const minute = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+  it("adds when it was paired to a name two rows share, to the day, and keeps a name no other row has", () => {
+    const rows = deviceRows([client("s1", { name: "Chrome on Linux", signedInAt: "2026-11-01T10:00:00.000Z" }), client("s2", { name: "Chrome on Linux", signedInAt: "2026-11-04T10:00:00.000Z" }), client("s3", { name: "Work laptop" })], []);
+    const titles = deviceTitles(rows);
+    expect(titles.get("s1")).toBe(`Chrome on Linux · paired ${day("2026-11-01T10:00:00.000Z")}`);
+    expect(titles.get("s2")).toBe(`Chrome on Linux · paired ${day("2026-11-04T10:00:00.000Z")}`);
+    expect(titles.get("s3")).toBe("Work laptop");
+  });
+
+  it("to the minute when two were paired the same day", () => {
+    const rows = deviceRows([client("s1", { name: "Chrome on Linux", signedInAt: "2026-11-01T10:00:00.000Z" }), client("s2", { name: "Chrome on Linux", signedInAt: "2026-11-01T15:30:00.000Z" })], []);
+    const titles = deviceTitles(rows);
+    expect(titles.get("s1")).toBe(`Chrome on Linux · paired ${minute("2026-11-01T10:00:00.000Z")}`);
+    expect(titles.get("s2")).toBe(`Chrome on Linux · paired ${minute("2026-11-01T15:30:00.000Z")}`);
+    expect(titles.get("s1")).not.toBe(titles.get("s2"));
+  });
+
+  it("to the second when two were paired the same minute (a person pairing two browsers in a row)", () => {
+    const second = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+    const rows = deviceRows([client("s1", { name: "Chrome on Linux", signedInAt: "2026-11-01T10:00:05.000Z" }), client("s2", { name: "Chrome on Linux", signedInAt: "2026-11-01T10:00:40.000Z" }), client("s3", { name: "Chrome on Linux", signedInAt: "2026-11-04T10:00:00.000Z" })], []);
+    const titles = deviceTitles(rows);
+    expect(titles.get("s1")).toBe(`Chrome on Linux · paired ${second("2026-11-01T10:00:05.000Z")}`);
+    expect(new Set(["s1", "s2", "s3"].map((key) => titles.get(key))).size).toBe(3);
+  });
+
+  it("leaves this device's name as it is: \"This device\" beside it tells it apart", () => {
+    const rows = deviceRows([client("s1", { name: "Chrome on Linux", current: true }), client("s2", { name: "Chrome on Linux" })], []);
+    const titles = deviceTitles(rows);
+    expect(titles.get("s1")).toBe("Chrome on Linux");
+    expect(titles.get("s2")).toBe("Chrome on Linux");
+  });
+
+  it("keeps what it is and where it signed in from for the details", () => {
+    const [row] = deviceRows([client("s1", { name: "Work laptop", described: "Chrome on Linux", ipAddress: "192.168.1.20" })], []);
+    expect(row).toMatchObject({ name: "Work laptop", described: "Chrome on Linux", ipAddress: "192.168.1.20" });
   });
 });

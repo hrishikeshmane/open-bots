@@ -50,6 +50,7 @@ import { cn } from "../lib/utils";
 import { textDirection } from "../lib/textDirection";
 import { BotMarkdown, type MarkdownMention } from "../markdown/BotMarkdown";
 import { AppTile } from "./AppTile";
+import { FailureAction } from "./FailureAction";
 import { BotAvatar } from "./BotAvatar";
 import { EXPAND_EVENT } from "./events";
 import { FoldedMessageHeader } from "./FoldedMessageHeader";
@@ -365,14 +366,14 @@ export const UserBubble = memo(function UserBubble(props: {
           <CircleAlertIcon aria-hidden="true" className="size-3.5" />
           {props.error ?? "Not sent"}
           {props.onRetry ? (
-            <button className="font-medium underline underline-offset-2 max-md:min-h-11" data-testid="user-message-retry" onClick={props.onRetry} type="button">
+            <FailureAction onClick={props.onRetry} testId="user-message-retry">
               Retry
-            </button>
+            </FailureAction>
           ) : null}
           {props.onDelete ? (
-            <button className="font-medium underline underline-offset-2 max-md:min-h-11" data-testid="user-message-delete" onClick={props.onDelete} type="button">
+            <FailureAction onClick={props.onDelete} testId="user-message-delete">
               Delete
-            </button>
+            </FailureAction>
           ) : null}
         </span>
       ) : props.local === "sending" ? (

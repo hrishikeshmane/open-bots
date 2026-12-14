@@ -13,6 +13,7 @@ import type { ComposerMenuItem } from "@open-bots/bot-ui/composer/composerSlashC
 import type { ChatFileAttachmentRef, CommandResult, EnvironmentId, ProviderView } from "@open-bots/t3-adapter";
 import { BlocksIcon, BrainIcon, RefreshCwIcon, Repeat2Icon, SparklesIcon, TerminalIcon, WandSparklesIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
+import { botPath } from "../../app/shell/selection";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
@@ -66,7 +67,7 @@ export function useComposerExtras(input: {
           },
         },
         { id: "action:routines", type: "action", label: "Routines", description: "What runs on its own", keywords: ["schedule"], icon: <Repeat2Icon />, run: () => setDetailsOpen(true) },
-        { id: "action:memory", type: "action", label: "Memory", description: "What it remembers", keywords: ["notes", "remember"], icon: <BrainIcon />, run: () => commandContext.navigate(`/bots/${botSlug}/memory`) },
+        { id: "action:memory", type: "action", label: "Memory", description: "What it remembers", keywords: ["notes", "remember"], icon: <BrainIcon />, run: () => commandContext.navigate(botPath(botSlug, "memory")) },
         { id: "action:apps", type: "action", label: "Connect apps…", description: "Gmail, Calendar, Slack…", keywords: ["connectors", "integrations", "sign in"], icon: <BlocksIcon />, run: () => openConnectApps() },
       );
     }
