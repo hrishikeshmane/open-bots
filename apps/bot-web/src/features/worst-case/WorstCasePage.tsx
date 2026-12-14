@@ -18,7 +18,7 @@ import { Feed, type FeedActions } from "../chat/Feed";
 import type { MessageActions } from "../chat/MessageRows";
 import { FileRows } from "../files/FileRows";
 import { DesktopRoster, PhoneHome } from "../roster/RosterSection";
-import { DeviceRow } from "../settings/DevicesSettings";
+import { DeviceRow, deviceTitles } from "../settings/DevicesSettings";
 import { Row, Section, SwitchRow } from "../settings/rows";
 import { CHAT_NOW, chatView, DATA_MODES, devices, files, fixtureRoster, headerBots, MODE_LABELS, parseMode, settingsRows, type DataMode } from "./fixtures";
 
@@ -161,8 +161,8 @@ export function WorstCasePage() {
         <Surface id="settings" title="Settings rows">
           <div className="grid max-w-[720px] gap-6">
             <Section id="worst-devices" title="Devices">
-              {devices(mode).map((item) => (
-                <DeviceRow item={item} key={item.key} now={CHAT_NOW} onSignOut={() => {}} />
+              {devices(mode).map((item, _index, all) => (
+                <DeviceRow item={item} key={item.key} now={CHAT_NOW} onSignOut={() => {}} title={deviceTitles(all).get(item.key) ?? item.name} />
               ))}
             </Section>
             <Section id="worst-rows" title="Rows">
