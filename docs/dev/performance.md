@@ -117,23 +117,34 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
 
 ## Where OpenBots is still behind, and why
 
-- **Idle page main-thread time.** The cause is the avatars. Every roster row asks its avatar for
-  the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`, `AVATAR_STATE`), so each row on
-  screen has a live player that plays beats (blinks, glances). With 30 rows about 17 are on screen.
+- **Idle page main-thread time (now 1.1x the reference).** The cost was the avatars. Every roster
+  row asks its avatar for the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`,
+  `AVATAR_STATE`), so each row on screen has a live player that plays beats (blinks, glances).
+  With 30 rows about 17 are on screen; together they change about 8 times a second.
   - Until 2026-12-14 a shared loop asked for a frame on every refresh while any of them was
-    mid-beat: 474 frames in 10 s for about 70 that changed anything. Now every avatar sleeps on one
-    clock (`packages/bot-ui/src/avatar/clock.ts`) with one timer, set for the next frame whose
-    drawing differs (`Performer.nextChange`) or the next beat. Beats start on the 24 fps grid, so
-    avatars that move in the same frame share one paint, and a playing avatar draws on its own
-    layer (`will-change: transform` on its stage). The pixels and the frames are the same.
-  - Measured (`perf-vs-t3.ts --only idle`, 3 interleaved runs, load about 31): the reference 3.8
-    ms/s, the old loop 40.5, now 22.2. With reduced motion (no players) the same page is 3.9.
-  - What is left is the real repaints, about 8 a second. Each one that moves or reshapes the
-    drawing (a transform or a path) makes Chrome redo the whole page's compositor update
-    (`PaintArtifactCompositor::Update`), about 2.5 ms, or 0.9 ms on the avatar's own layer. A
-    change of fill alone costs none (traced: 120 frames of each kind). Getting to the reference
-    needs one of two things: an avatar drawn so a frame changes only paint (a canvas, or frames
-    shown by fill), or resting rows that hold still, which changes the look the owner accepted.
+    mid-beat. Now every avatar sleeps on one clock (`packages/bot-ui/src/avatar/clock.ts`) with one
+    timer, set for the next frame whose drawing differs (`Performer.nextChange`) or the next beat,
+    and beats start on the 24 fps grid. That took the page from 40.5 to 22.2 ms/s.
+  - What was left was the frames themselves: every svg change (a path, a transform, even a fill or
+    `visibility`) ran a full paint, a compositor update (`Layerize`, formerly
+    `PaintArtifactCompositor::Update`) and a commit on the main thread: 0.8 to 3 ms each.
+  - Now (`painter.ts`) a worker owns a canvas over each pixel avatar's stage and copies the frame
+    from a sheet the browser rasterised once from the svg's own markup. The page sends one message
+    per frame and paints nothing. The svg draws any frame not in a sheet yet, the flat family, and
+    every frame on screens other than 1x and 2x, where the canvas is not proven identical.
+    `node scripts/qa/avatar-paint-identity.mjs` compares every drawing of every pixel character
+    both ways, pixel for pixel.
+  - How each way of showing a frame measured (2026-12-14, the real sidebar with reduced motion so
+    no other avatar moved, 120 changes 50 ms apart, 3 interleaved runs, main-thread ms per change
+    over a no-op timer): a path's `d` 1.0 (today's blink), a group's transform 3.0 (a glance),
+    two paths swapping fill 0.84, `visibility` 1.0, `display` 1.0, a group's opacity 3.0, a canvas
+    drawn on the main thread 0.34 (no paint, still a frame and a commit), a sprite's
+    `background-position` 0.92, an OffscreenCanvas in a worker 0.04.
+  - Measured after (3 interleaved runs each, load 5 to 17): `perf-vs-t3.ts --only idle` the
+    reference 5.2 (4 to 5.7) ms/s, `main` 21.6 (21 to 24.4), now 5.8 (5.1 to 7.9). With no profiler
+    over 30 s: `main` 19.7, now 6.3, and with reduced motion (no players: the floor) 4.2. A trace of
+    10 s: 66 to 102 compositor updates and about 138 paints on `main`, 0 to 1 and 0 now. What is
+    left over the floor is the player's script (the clock, the performer, a message a frame).
   - The reference has no animated avatars.
 - **The launcher's CPU with a tab open (3.7x, about 10 ms a second).** The chat page's
   `/v1/stream` watches 13 topics. The launcher reads each topic again on its own interval
