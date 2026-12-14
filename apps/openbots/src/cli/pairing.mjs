@@ -9,6 +9,7 @@ import { forgetPairingOrigins, launcherWebPort, pairingControlParams } from "../
 import { readControlToken } from "../control/token.mjs";
 import { cleanEnv } from "../env.mjs";
 import { checkListener } from "../listener.mjs";
+import { homeShort } from "../paths.mjs";
 import { terminalQr } from "../remote/qr.mjs";
 import { resolveT3 } from "../runtime.mjs";
 import { clearCachedSession, DEFAULT_PAIRING_TTL, DEFAULT_SCRIPT_TTL, expandScopes, formatPairedSessions, pairedSessions, parseIssuedSession, readCachedSession, SCRIPT_LABEL, SCRIPT_SCOPES, scriptSessionsToPrune, tokenOptionsProblem, writeCachedSession } from "../scriptToken.mjs";
@@ -39,7 +40,7 @@ export function mintPairing(cli, browserId = null) {
  */
 export async function verifyPairTargets(cli) {
   // Never started (nothing recorded, no supervisor): what answers on the default ports is another install's.
-  if (cli.recordedPorts === null && liveSupervisor(cli) === null && cli.ports.t3.source === "default") cli.die(`this install (${cli.layout.root}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
+  if (cli.recordedPorts === null && liveSupervisor(cli) === null && cli.ports.t3.source === "default") cli.die(`this install (${homeShort(cli.layout.root)}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
   const env = await descriptor(cli);
   // "drop --port" only when a --port was given; stopped meanwhile (a `stop` after a restart): said as that (qa-2 g-16, g-20).
   const notRunning = () => {

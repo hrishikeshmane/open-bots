@@ -1,0 +1,6 @@
+$ openbots open
+exit 1
+--- stdout
+--- stderr
+[openbots] error: this install (~/openbots-state) hasn't started yet; start it first (`openbots start`)
+[openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).

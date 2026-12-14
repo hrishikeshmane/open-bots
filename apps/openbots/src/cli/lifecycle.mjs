@@ -197,7 +197,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     // Running or still booting (e.g. mid-restart in another worktree): wait for
     // it instead of spawning a second supervisor on the same home.
     const env = await waitForHealth(cli, existing);
-    if (!env) cli.die(`supervisor ${existing} is running but the server is not healthy; see ${currentServerLog(cli)}`, "SERVER_UNHEALTHY");
+    if (!env) cli.die(`OpenBots is already running here (supervisor pid ${existing}), but its server doesn't answer; its log is ${homeShort(currentServerLog(cli))}`, "SERVER_UNHEALTHY");
     cli.say(`already running: server ${env.serverVersion} at ${cli.t3Url} (supervisor pid ${existing})`);
     return null;
   }
@@ -662,7 +662,7 @@ export async function runLifecycle(cli, command) {
       // An install that was never started (no recorded ports, nothing running) has nothing to restart,
       // and would come up on the default ports, where a dev stack may be (fresh-install re-check NEW-5).
       if (cli.recordedPorts === null && !supervisorAlive(cli, readPid(cli))) {
-        cli.die(`this install (${cli.layout.root}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`, "NOTHING_TO_RESTART");
+        cli.die(`this install (${homeShort(cli.layout.root)}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`, "NOTHING_TO_RESTART");
       }
       // It comes back on the ports it had: a port variable in the shell never moves it (a flag does, and says so).
       setAsideVariables(cli, { keys: cli.layout.dev && cli.values["no-web"] ? ["t3", "control"] : ["t3", "web", "control"], whileRunning: false });

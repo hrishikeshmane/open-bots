@@ -180,7 +180,7 @@ export function refuseConflictingPorts(cli, { keys }) {
   const conflicts = portConflicts(cli.ports, cli.recordedPorts, keys);
   if (conflicts.length > 0) {
     cli.die(
-      `this install (${cli.layout.root}) is running on server :${cli.recordedPorts.t3}, web app :${cli.recordedPorts.web}, launcher API :${cli.recordedPorts.control}: ${describeConflicts(conflicts)}. ` +
+      `this install (${homeShort(cli.layout.root)}) is running on server :${cli.recordedPorts.t3}, web app :${cli.recordedPorts.web}, launcher API :${cli.recordedPorts.control}: ${describeConflicts(conflicts)}. ` +
         "Drop the flag (commands use the recorded ports), or `openbots restart` with the new ports to move it.",
       "PORT_CONFLICT",
     );
@@ -272,7 +272,7 @@ export function serverCommand(cli) {
 /** The server's home is made by the first `start`: before it there is no server data to read or write. */
 export const neverStarted = (cli) => !fs.existsSync(cli.layout.t3Home);
 
-export const NEVER_STARTED = (cli) => `this install (${cli.layout.root}) hasn't started yet; start it first (\`openbots start\`)`;
+export const NEVER_STARTED = (cli) => `this install (${homeShort(cli.layout.root)}) hasn't started yet; start it first (\`openbots start\`)`;
 
 export function t3Cli(cli, args, { throws = false } = {}) {
   // Its CLI runs in the server's home: before a first start there is none (spawn ENOENT), so say so

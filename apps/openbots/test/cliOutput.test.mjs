@@ -75,6 +75,8 @@ const CASES = [
   { name: "pair-phone", args: ["pair", "--phone"] },
   { name: "pair-forget-origin", args: ["pair", "--forget-origin", "5187"] },
   { name: "open", args: ["open", "--print"] },
+  // No desktop here: the refusal comes alone, never after "open this link" (qa-4 words).
+  { name: "open-no-desktop", args: ["open"], only: "linux", env: { DISPLAY: "", WAYLAND_DISPLAY: "", SSH_CONNECTION: "", SSH_TTY: "", WSL_DISTRO_NAME: "" } },
   { name: "url", args: ["url"] },
   { name: "url-plain", args: ["url", "--plain"] },
   { name: "url-status", args: ["url", "status"] },
@@ -142,7 +144,7 @@ function runCase(testCase) {
     fs.writeFileSync(path.join(state, "control", "bots-options.json"), `${JSON.stringify({ version: 1, sandbox: "optional" })}\n`, { mode: 0o600 });
   }
   const dev = testCase.layout === "dev";
-  const env = { ...baseEnv(), ...(dev ? { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_DEV: "1" } : { OPEN_BOTS_HOME: state }) };
+  const env = { ...baseEnv(), ...(dev ? { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_DEV: "1" } : { OPEN_BOTS_HOME: state }), ...testCase.env };
   const result = spawnSync(process.execPath, [BIN, ...testCase.args], { encoding: "utf8", env, input: "", timeout: 60_000 });
   fs.rmSync(state, { recursive: true, force: true });
   if (result.error) return `could not run ${testCase.args.join(" ")}: ${result.error.message}\n`;
