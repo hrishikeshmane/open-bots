@@ -175,6 +175,14 @@ name (`SELF_DRIVING_TOOLS`). `npm run
 verify:bots-offline` proves the persona deny, the sandbox, the exclusions, the built PATH (a
 planted `git` never runs) and the skill gap with no model.
 
+**A Codex too old for Codex Bots** (`control/codexFloor.mjs`): an older Codex than the server's
+own refuses codex-bots' `config.toml` ("unknown configuration field"), so every turn fails. Each
+ensure reads the native binary's `--version` (`codexVerify.mjs installedCodexVersion`) and records
+it with the binary's identity; `GET /v1/codex-bots` reports `tooOld: { version, floor }` while
+that same binary is installed (bot-kit readiness: the **Codex Bots setup** check is an error and
+`codexRunBlocker` stops their sessions with it), `openbots status` lists it under "needs you"
+(`statusBlockers.mjs`, id `codex`), and `openbots setup` says it in place of "and Codex".
+
 **The Codex Bots instance** (docs/hld/codex-bots.md, FOUNDATION.md §11i): T3 instance `codex-bots`
 (driver `codex`, `homePath` = `<state>/codex-bots`, so `CODEX_HOME` is never `~/.codex`; no
 `shadowHomePath`, no `binaryPath`, launch args `CODEX_LAUNCH_ARGS`: `--strict-config`, prompt logging
