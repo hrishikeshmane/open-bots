@@ -7,25 +7,13 @@
 //                                                     port; no bearer, no browsers (challenge.mjs: the CLI checks
 //                                                     a port is this install's without sending the token)
 //   GET    /v1/stream?topic=<GET path>&topic=…         SSE: the watched GETs' answers, then each change (launcherEvents.mjs)
-//   GET    /v1/bots-provider                           BotsProviderInfo
 //   POST   /v1/t3-guard                                one T3 tool call of a Claude Bot session, from the T3 guard's
 //                                                     hook with its own token (t3Guard/api.mjs): { decision, reason, mac }
-//   POST   /v1/bots-provider/ensure                    create the bots CLAUDE_CONFIG_DIR, (re)write settings.json;
-//                                                     then untouched Bots' AGENTS.md brought up to date (personaRefresh.mjs)
-//   PUT    /v1/bots-provider/ask-rules   {rules}       managed connector ask rules (user rules stay)
-//   PUT    /v1/bots-provider/options     {sandbox?, userMcpServers?}  super-user opt-outs/opt-ins
-//   GET    /v1/codex-bots                              CodexBotsInfo (docs/hld/codex-bots.md)
-//   POST   /v1/codex-bots/ensure                       create CODEX_HOME, (re)write its config.toml (before the instance is registered);
-//                                                     then the AGENTS.md refresh, as above; {retrySandbox:true} reruns the sandbox trial
-//   GET    /v1/codex-bots/folder/:bot                  { botId, names }: what in the Bot folder Codex would load by itself
-//   POST   /v1/bots/edit-check {folder,files}         may a Claude session's edit grant allow this file edit: { allowed, reason, paths }
+//   GET|POST|PUT /v1/bots-provider…, /v1/codex-bots…, POST /v1/bots/edit-check   the Bots' providers' settings, the Codex
+//                                                     approval gate's facts, the edit grant's check: botsProviderApi.mjs
 //   GET|POST|DELETE /v1/bots/:bot/rules…, /v1/rules/claims, GET|PUT /v1/permissions   saved approval rules ("Always allow")
 //                                                     and permission levels: rulesApi.mjs
 //   GET|POST|PUT /v1/handoffs…                    handoffs between Bots (the ledger, the owner's taps, settings): handoffsApi.mjs
-//   POST   /v1/codex-bots/call-result {callId|callIds,folder}  what a Codex Bot's call(s) did, from the rollout: a patch's files,
-//                                                     a command's exit code and output's end (codexRollout.mjs codexCallResult)
-//   POST   /v1/codex-bots/approval-check {callId,kind,folder,prepare?} what a Codex approval would do: { verdict, reason, paths?, sessionAllowed }
-//                                                     (prepare: an accept; an allowed file change's missing folders are made, RC4-01)
 //   GET    /v1/executor                                Executor status (mode, reachable, key file, protection, sidecar, findings)
 //   GET    /v1/executor/catalog[?fresh=1]              grantable apps: requirements, linked accounts, tools with classes
 //   POST   /v1/executor/sign-in {app,requirement,method?,account?}  sign in inside OpenBots (executorSignIn.mjs):
@@ -165,19 +153,16 @@
 // (bots.mjs).
 import * as fs from "node:fs";
 import * as http from "node:http";
-import * as path from "node:path";
 
-import { canonicalPath } from "../paths.mjs";
 import * as Bots from "./bots.mjs";
 import { storedThreadIds } from "./transcripts.mjs";
-import { codexBotsInfo, codexBotsVerify, ensureCodexBotsConfig, scanCodexFolders } from "./codexBotsConfig.mjs";
+import { ensureCodexBotsConfig } from "./codexBotsConfig.mjs";
 import { createProviderPickup, PICKUP_EVERY_MS } from "./providerPickup.mjs";
-import { codexApprovalCheck, codexCallResult, codexCallResults } from "./codexRollout.mjs";
-import { editGrantCheck } from "./editGrant.mjs";
+import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { botsProviderInfo, ensureBotsSettings, lastProbeFailed, T3_ALLOWED_TOOLS, uncoveredBotFolders } from "./botsSettings.mjs";
+import { ensureBotsSettings, T3_ALLOWED_TOOLS, uncoveredBotFolders } from "./botsSettings.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
@@ -845,8 +830,6 @@ export async function startControlServer({
     log(plan.ensure ? "apps: getting them ready" : `apps: not started: ${plan.why}`);
     if (plan.ensure) startTurnOn();
   }
-  /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
-  const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   const query = (request) => new URL(String(request.url ?? "/"), "http://control.invalid").searchParams;
   // The room host rewrites the bots settings after it makes or changes a seat (its denies come first).
   roomHost?.bindEnsure(() => ensure());
@@ -863,75 +846,7 @@ export async function startControlServer({
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
     ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null, stopping: stopping() ?? null })],
-    ["GET", ["v1", "bots-provider"], async () => {
-      // A failed check of T3's address is looked at again (readiness' Re-check): once T3 answers,
-      // an ensure records it and the problem goes; while it still fails, nothing is rewritten.
-      if (lastProbeFailed(paths) && fs.existsSync(paths.claudeBotsDir)) {
-        const probe = await probeT3(readEndpoints(paths).t3);
-        if (probe.ok) return ensure({}, { probe });
-      }
-      return botsProviderInfo(paths);
-    }],
-    ["POST", ["v1", "bots-provider", "ensure"], async (request) => {
-      await readJson(request);
-      const info = await ensure();
-      await refreshPersonas();
-      return info;
-    }],
-    ["PUT", ["v1", "bots-provider", "ask-rules"], async (request) => {
-      const body = await readJson(request);
-      return ensure({ askRules: body?.rules });
-    }],
-    ["PUT", ["v1", "bots-provider", "options"], async (request) => ensure({ options: await readJson(request) })],
-    // codex-bots (codexBotsConfig.mjs, codexRollout.mjs): its CODEX_HOME, and the escalation gate's facts.
-    ["GET", ["v1", "codex-bots"], () => ({ ...codexBotsInfo(paths), approvalChecks: { ...codexChecks } })],
-    ["POST", ["v1", "codex-bots", "ensure"], async (request) => {
-      // `retrySandbox` (Re-check, RC3-04): run the sandbox trial again even if one just failed.
-      const body = await readJson(request);
-      const info = ensureCodexBotsConfig(paths, { freshTrial: body?.retrySandbox === true });
-      await refreshPersonas();
-      return info;
-    }],
-    // Before a send to a Codex Bot (Fable round 1 should-fix): does its folder hold what Codex would
-    // load by itself? One lstat per name, never a read.
-    ["GET", ["v1", "codex-bots", "folder", ":bot"], (_request, params) => {
-      Bots.assertBotId(params.bot);
-      const folder = path.join(path.resolve(paths.projectsDir), params.bot);
-      const found = scanCodexFolders([folder]);
-      return { botId: params.bot, names: found[0]?.names ?? [] };
-    }],
-    // May the thread's Claude session grant allow this file edit (RC3-08, editGrant.mjs)? Resolved inside a
-    // known Bot folder, never a persona or protected path. Fails closed.
-    ["POST", ["v1", "bots", "edit-check"], async (request) => {
-      const body = await readJson(request);
-      return editGrantCheck({ folder: body?.folder, files: body?.files }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
-    }],
-    ["POST", ["v1", "codex-bots", "approval-check"], async (request) => {
-      const body = await readJson(request);
-      const result = codexApprovalCheck(paths, { callId: body?.callId, kind: body?.kind, folder: body?.folder, prepare: body?.prepare === true }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
-      // Lookups that could not read the model's call (Fable round 1 item 4: refused AND surfaced):
-      // a Codex whose rollout format changed would leave Codex Bots able only to deny.
-      const now = new Date().toISOString();
-      if (result.verdict === "unknown" && /no such call|could not be read|carries no patch|session's folder is not known/.test(result.reason)) {
-        codexChecks.unread += 1;
-        codexChecks.lastUnread = { at: now, kind: String(body?.kind ?? ""), reason: result.reason };
-      } else {
-        codexChecks.read += 1;
-        codexChecks.lastReadAt = now;
-      }
-      // "Allow this session" on a command only while the installed Codex is the one the offline
-      // suite last passed on (e2: its session cache keeps the escalation bit). Fable round 2, change 2.
-      return { ...result, sessionAllowed: result.verdict === "sandboxed" ? codexBotsVerify(paths).state === "verified" : result.verdict === "allowed" };
-    }],
-    // What a Codex Bot's call did, for the chat's rows T3 leaves short (every file of a patch, a
-    // refused command's exit code): read from the rollout, bound to the asking folder.
-    ["POST", ["v1", "codex-bots", "call-result"], async (request) => {
-      const body = await readJson(request);
-      const botFolders = Bots.botFolderPaths(paths).map(canonicalPath);
-      // `callIds`: a batch on one scan budget (bot-web's); `callId`: one call.
-      if (Array.isArray(body?.callIds)) return codexCallResults(paths, { callIds: body.callIds, folder: body?.folder }, { botFolders });
-      return codexCallResult(paths, { callId: body?.callId, folder: body?.folder }, { botFolders });
-    }],
+    ...botsProviderRoutes({ paths, readJson, ensure, refreshPersonas }),
     // Executor (executor.mjs): status, the grantable catalog, the connect flow, disconnect.
     // A dev launcher whose apps step starts the fake Executor (QA) has no glibc to need.
     ["GET", ["v1", "executor"], async () => ({ ...(await Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config), ...devHostProblem() })), turnOn, heldApps: ExecutorApps.heldApps(paths) })],
