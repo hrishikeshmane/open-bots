@@ -152,7 +152,9 @@ export function ActionBar(props: { readonly children: ReactNode; readonly start?
           {props.error}
         </p>
       ) : null}
-      <div className="flex items-center gap-2">
+      {/* A note too long to sit beside the buttons ("Saved · applies from its next turn" in the
+          318px Bot panel) takes a line of its own above them, never a column a word wide (QA a-10). */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="action-bar-row">
         {props.start}
         <div className="ms-auto flex items-center gap-2">{props.children}</div>
       </div>
