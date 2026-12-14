@@ -78,15 +78,17 @@ export function ownSendKeys(rows: ReadonlyArray<BotFeedRow>, sentHere: ReadonlyS
 
 const isOwnSend = (row: BotFeedRow, sentHere: ReadonlySet<string>) => row.kind === "user" && row.attribution === null && (row.local === "sending" || (row.steered && sentHere.has(row.messageId)));
 
-/** `ownSendKeys`, re-reading only the rows from where the list changed (every row again once this tab sent another message). */
+/**
+ * `ownSendKeys`, re-reading only the rows from where the list changed: a message this tab sends
+ * joins `sentHere` before its row comes, so a row already read never turns into one (every row is
+ * read again for another chat's set).
+ */
 function createOwnSendKeys() {
-  let sentHere: ReadonlySet<string> = new Set();
-  let size = -1;
-  const matches = createMatches<BotFeedRow>((row) => isOwnSend(row, sentHere));
+  let sentHere: ReadonlySet<string> | null = null;
+  const matches = createMatches<BotFeedRow>((row) => isOwnSend(row, sentHere ?? new Set()));
   return (rows: ReadonlyArray<BotFeedRow>, sent: ReadonlySet<string>): ReadonlySet<string> => {
-    const reset = sent !== sentHere || sent.size !== size;
+    const reset = sent !== sentHere;
     sentHere = sent;
-    size = sent.size;
     return new Set(matches(rows, reset).map((index) => rows[index]!.key));
   };
 }

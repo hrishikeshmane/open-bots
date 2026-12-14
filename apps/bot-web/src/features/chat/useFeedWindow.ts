@@ -237,12 +237,15 @@ export function useFeedWindow(options: {
   const keptChunks = (() => {
     const before = chunkCache.current;
     const count = rows.length;
-    if (before === null || before.rows.length !== count) return null;
+    if (before === null) return null;
     const from = firstChange(before.rows, rows);
     const limit = count - FLAT_TAIL;
     if (from <= limit) return null;
     for (let index = 0; index < Math.min(count, limit + 1); index += 1) if (before.mounted[index] !== mounted[index]) return null;
-    for (let index = from; index < count; index += 1) if (before.ids[index] !== null || chunkOf.current.has(rows[index]!.key)) return null;
+    // No box ends just before a changed row or holds one (after rows left the end, a box can reach
+    // into the tail): its edge's join may have changed. Rows that came at the end are past `before`'s
+    // ids (undefined), so they go the full way too, where a box may form of them.
+    for (let index = Math.max(0, from - 1); index < count; index += 1) if (before.ids[index] !== null) return null;
     return before.ids;
   })();
   const chunks = keptChunks ?? assignChunks({ count: rows.length, keyAt: (index) => rows[index]!.key, empty: (index) => mounted[index] === 0, joinedAbove: joinedAbove ?? (() => false), assigned: chunkOf.current });
@@ -251,9 +254,6 @@ export function useFeedWindow(options: {
   // A box of empty rows, once measured, is drawn as one spacer (feedWindow `spacerLayout`): its layout by box id.
   const layouts = useRef(new Map<string, BoxLayout>());
   const spacerElements = useRef(new Map<string, { readonly layout: BoxLayout; readonly element: ReactElement }>());
-  // The row objects (the row above, then the box's) a box's layout was last checked against: the
-  // same objects have the same keys, so the check is not read again key by key on every chunk.
-  const checked = useRef(new Map<string, { readonly layout: BoxLayout; readonly rows: ReadonlyArray<KeyedRow | null> }>());
   // Each box's element (a box of rows or a spacer: the same element), by box id.
   const boxes = useRef(new Map<string, HTMLElement>());
   const boxRefs = useRef(new Map<string, (node: HTMLDivElement | null) => (() => void) | undefined>());
@@ -294,13 +294,7 @@ export function useFeedWindow(options: {
       const from = index;
       const size = end - index + 1;
       const keyAt = (at: number) => (at === 0 ? (from === 0 ? "" : rows[from - 1]!.key) : rows[from + at - 1]!.key);
-      const rowAt = (at: number) => (at === 0 ? (from === 0 ? null : rows[from - 1]!) : rows[from + at - 1]!);
-      const stored = layouts.current.get(id);
-      const known = checked.current.get(id);
-      let same = empty && stored !== undefined && known !== undefined && known.layout === stored && known.rows.length === size;
-      for (let at = 0; same && at < size; at += 1) if (known!.rows[at] !== rowAt(at)) same = false;
-      let layout = same ? stored! : spacerLayout(stored, empty, size, keyAt);
-      if (layout !== null && !same) checked.current.set(id, { layout, rows: Array.from({ length: size }, (_, at) => rowAt(at)) });
+      let layout = spacerLayout(layouts.current.get(id), empty, size, keyAt);
       // Every row measured with its content (a page of history just measured, rows the view left):
       // the box's layout from those measurements, so it is a spacer at once, with no layout read
       // and no render of its empty rows first.
@@ -650,7 +644,6 @@ export function useFeedWindow(options: {
     for (const key of measuring.current) if (!keys.has(key)) measuring.current.delete(key);
     for (const key of chunkOf.current.keys()) if (!keys.has(key)) chunkOf.current.delete(key);
     for (const id of layouts.current.keys()) if (!keys.has(id)) layouts.current.delete(id);
-    for (const id of checked.current.keys()) if (!keys.has(id)) checked.current.delete(id);
     for (const key of margins.current.keys()) if (!keys.has(key)) margins.current.delete(key);
     for (const id of boxRefs.current.keys()) if (!keys.has(id)) boxRefs.current.delete(id);
     for (const [key, height] of heights.current) {

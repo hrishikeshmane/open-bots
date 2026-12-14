@@ -93,7 +93,8 @@ export function enteringRows(rows: ReadonlyArray<BotFeedRow>, previous: RowSnaps
   if (previous.first !== null && firstKey(rows) !== previous.first && rows.some((row) => row.key === previous.first)) return [];
   // Step lists a fold just opened don't count toward the burst cap: opening is your click, and
   // a run that interleaves text and tools opens five or more of them at once.
-  // The rows before where the list changed are the snapshot's own: known, none of them new.
+  // The rows before where the list changed are the snapshot's own: known, none of them new (and
+  // every new row is after them, so after any anchor among them).
   const from = firstChange(previous.rows, rows);
   let fresh = 0;
   let opened = 0;
@@ -105,7 +106,6 @@ export function enteringRows(rows: ReadonlyArray<BotFeedRow>, previous: RowSnaps
       else fresh += 1;
     } else if (!LIVE_SLOTS.has(row.kind)) anchor = index;
   }
-  for (let index = from - 1; anchor === -1 && index >= 0; index -= 1) if (!LIVE_SLOTS.has(rows[index]!.kind)) anchor = index;
   if ((fresh === 0 && opened === 0) || fresh > MAX_ENTERING_ROWS) return [];
   const entering: Array<BotFeedRow> = [];
   for (let index = from; index < rows.length; index += 1) {

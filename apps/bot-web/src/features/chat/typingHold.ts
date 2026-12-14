@@ -62,7 +62,6 @@ export function useTypingHold(rows: ReadonlyArray<BotFeedRow>, chatLive: boolean
     // The rows before the change were read last time: every key there is already seen.
     const from = firstChange(state.read, rows);
     state.read = rows;
-    if (pendingAt !== -1 && pendingAt < from) state.pending = rows[pendingAt]!;
     for (let index = from; index < rows.length; index += 1) {
       const row = rows[index]!;
       if (row.kind === "pending") state.pending = row;
