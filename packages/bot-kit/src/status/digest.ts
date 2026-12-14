@@ -217,8 +217,8 @@ export function digestText(digest: Digest, options: { readonly now?: number; rea
   const lines: Array<string> = [];
   for (const bot of digest.bots) {
     const parts = [bot.name, bot.health];
-    if (bot.lastRun) parts.push(`last run ${when(bot.lastRun.at)} (${bot.lastRun.outcome})`);
-    if (bot.runsToday) parts.push(`${bot.runsToday.count} of ${bot.runsToday.cap} automatic runs today${bot.runsToday.paused ? ", paused" : ""}`);
+    if (bot.lastRun) parts.push(`last worked ${when(bot.lastRun.at)} (${bot.lastRun.outcome})`);
+    if (bot.runsToday) parts.push(`${bot.runsToday.count} of ${bot.runsToday.cap} times started on its own today${bot.runsToday.paused ? ", paused" : ""}`);
     if (bot.nextRoutine) parts.push(`next: ${bot.nextRoutine.title} at ${when(bot.nextRoutine.at)}`);
     lines.push(parts.join(" · "));
     const waits: Array<string> = [];

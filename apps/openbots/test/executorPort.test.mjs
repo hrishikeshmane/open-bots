@@ -11,8 +11,9 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { DEFAULT_EXECUTOR_PORT, executorPortUser, freeExecutorPort, readExecutorConfig, writeExecutorConfig } from "../src/control/executor.mjs";
+import { DEFAULT_EXECUTOR_PORT, executorFirstPort, executorPortUser, freeExecutorPort, readExecutorConfig, writeExecutorConfig } from "../src/control/executor.mjs";
 import { sidecarStatus, stopSidecar } from "../src/control/executorSidecar.mjs";
+import { writeEndpoints } from "../src/control/endpoints.mjs";
 import { applyGrants } from "../src/control/grants.mjs";
 import { executorCommand, managedExecutorTrouble, setUpExecutor, turnOnExecutor } from "../src/executorCli.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -124,6 +125,72 @@ describe("a first managed setup picks its port", () => {
     const io = cli();
     await assert.rejects(executorCommand("setup", {}, m.layout, { ...io, bindError }), (error) => error.word === "EXECUTOR_FAILED" && /pick a port with --executor-port/.test(error.message));
     assert.equal(readExecutorConfig(m.paths).config, null);
+  });
+});
+
+describe("a stack on its own ports picks its Executor's port from them (qa-2 e-06)", () => {
+  /** A launcher that started on `server` and `control` (control/launcher.mjs records them). */
+  const started = (m, server, control = server + 1) => writeEndpoints(m.paths, { t3: `http://127.0.0.1:${server}`, control: `http://127.0.0.1:${control}` });
+  const recordedPort = (m, dev) => Number(new URL(readExecutorConfig(m.paths, { dev }).config.url).port);
+
+  it("the default ports keep the documented defaults; other ports move it as far as the server port moved", () => {
+    const dev = machine({ dev: true });
+    assert.equal(executorFirstPort(dev.paths, { dev: true }), DEFAULT_EXECUTOR_PORT.dev, "nothing recorded yet: 4773");
+    started(dev, 4773, 4779);
+    assert.equal(executorFirstPort(dev.paths, { dev: true }), DEFAULT_EXECUTOR_PORT.dev);
+    started(dev, 6175, 6176);
+    assert.equal(executorFirstPort(dev.paths, { dev: true }), DEFAULT_EXECUTOR_PORT.dev + 6175 - 4773);
+    const prod = machine();
+    started(prod, 5000, 5001);
+    assert.equal(executorFirstPort(prod.paths), PROD + 5000 - 4773);
+    started(prod, 1100, 1101);
+    assert.equal(executorFirstPort(prod.paths), PROD, "a move below 1024 keeps the default");
+  });
+
+  it("two dev stacks on different ports, neither running apps yet, record different ports, neither the shared default", async () => {
+    const ports = [];
+    for (const server of [6175, 6478]) {
+      const m = machine({ dev: true });
+      started(m, server);
+      await assert.rejects(turnOnExecutor(m.paths, { dev: true, env: {}, hostProblem: null, bindError: binds().bindError, ensureRuntime: noDownload }), (error) => error.reason === "install");
+      ports.push(recordedPort(m, true));
+    }
+    assert.deepEqual(ports, [DEFAULT_EXECUTOR_PORT.dev + 6175 - 4773, DEFAULT_EXECUTOR_PORT.dev + 6478 - 4773]);
+    assert.ok(!ports.includes(DEFAULT_EXECUTOR_PORT.dev), ports.join(", "));
+  });
+
+  it("a moved first choice that is taken goes up from there, and never lands on a default another install wants", async () => {
+    const m = machine({ dev: true });
+    started(m, 4774, 4790);
+    const check = binds((port) => port === DEFAULT_EXECUTOR_PORT.dev + 1);
+    assert.equal(await freeExecutorPort(m.paths, { dev: true, bindError: check.bindError }), DEFAULT_EXECUTOR_PORT.dev + 2);
+    const back = machine({ dev: true });
+    started(back, 4772, 4790);
+    assert.equal(await freeExecutorPort(back.paths, { dev: true, bindError: binds((port) => port === DEFAULT_EXECUTOR_PORT.dev - 1).bindError }), DEFAULT_EXECUTOR_PORT.dev + 1, "4399 is the default stack's");
+  });
+
+  it("OPEN_BOTS_EXECUTOR_PORT names it: the launcher's start and `executor setup` record exactly that port", async () => {
+    const m = machine({ dev: true });
+    started(m, 6175);
+    await assert.rejects(turnOnExecutor(m.paths, { dev: true, env: { OPEN_BOTS_EXECUTOR_PORT: "5432" }, hostProblem: null, bindError: binds().bindError, ensureRuntime: noDownload }), (error) => error.reason === "install");
+    assert.equal(recordedPort(m, true), 5432);
+    const prod = machine();
+    await executorCommand("setup", {}, prod.layout, { ...cli(), env: { OPEN_BOTS_EXECUTOR_PORT: "5433" }, bindError: binds().bindError });
+    assert.equal(recordedPort(prod, false), 5433);
+    const flag = machine();
+    await executorCommand("setup", { "executor-port": "5434" }, flag.layout, { ...cli(), env: { OPEN_BOTS_EXECUTOR_PORT: "5433" }, bindError: binds().bindError });
+    assert.equal(recordedPort(flag, false), 5434, "--executor-port wins");
+  });
+
+  it("OPEN_BOTS_EXECUTOR_PORT is never another port: a taken one or no port is refused, nothing recorded; a recorded port stays", async () => {
+    const m = machine({ dev: true });
+    await assert.rejects(turnOnExecutor(m.paths, { dev: true, env: { OPEN_BOTS_EXECUTOR_PORT: "5432" }, hostProblem: null, bindError: binds((port) => port === 5432).bindError, ensureRuntime: noDownload }), (error) => error.reason === "port");
+    await assert.rejects(turnOnExecutor(m.paths, { dev: true, env: { OPEN_BOTS_EXECUTOR_PORT: "apps" }, hostProblem: null, bindError: binds().bindError, ensureRuntime: noDownload }), /OPEN_BOTS_EXECUTOR_PORT takes a port/);
+    assert.equal(readExecutorConfig(m.paths, { dev: true }).config, null);
+    await executorCommand("setup", {}, m.layout, { ...cli(), env: {}, bindError: binds().bindError });
+    const kept = recordedPort(m, true);
+    await executorCommand("setup", {}, m.layout, { ...cli(), env: { OPEN_BOTS_EXECUTOR_PORT: "5435" }, bindError: binds().bindError });
+    assert.equal(recordedPort(m, true), kept, "every Bot's apps carry the recorded address: only --executor-port moves it");
   });
 });
 

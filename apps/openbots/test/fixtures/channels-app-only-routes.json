@@ -73,6 +73,7 @@
  "GET /v1/rooms",
  "GET /v1/rooms/:room",
  "GET /v1/rooms/:room/log",
+ "GET /v1/search/rooms",
  "GET /v1/routines/clock",
  "GET /v1/status/bots",
  "POST /v1/bots-provider/ensure",

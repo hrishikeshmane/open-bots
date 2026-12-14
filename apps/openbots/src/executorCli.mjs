@@ -23,9 +23,11 @@ import {
   askedExecutorPort,
   checkKeyFile,
   DEFAULT_CATALOG_URL,
-  DEFAULT_EXECUTOR_PORT,
   ensureManagedKeys,
+  envExecutorPort,
+  EXECUTOR_PORT_ENV,
   executorCompat,
+  executorFirstPort,
   executorHostProblem,
   executorPortBusy,
   executorPortUser,
@@ -213,7 +215,7 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
       {
         version: 1,
         mode: "managed",
-        port: Number(port ?? (kept ? portOf(kept.url) : dev ? DEFAULT_EXECUTOR_PORT.dev : DEFAULT_EXECUTOR_PORT.prod)),
+        port: Number(port ?? (kept ? portOf(kept.url) : executorFirstPort(paths, { dev }))),
         keyFile: keys.keyFile,
         dataDir: dataDir ? path.resolve(dataDir) : kept?.dataDir,
         catalogUrl: catalogUrl || kept?.catalogUrl,
@@ -233,8 +235,8 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
  * start); none yet is set up managed (`fake: true`, a dev launcher's QA, the fake instead).
  * A managed one runs the pinned release (executorFetch.mjs: downloaded and checked on the first
  * start). `onProgress(percent)` (0-100) as it goes: the download is most of it.
- * A first managed setup takes `port` when given (never another), else the default or the next
- * free one up (freeExecutorPort). A port someone else holds (`reason: "port"`) is refused before
+ * A first managed setup takes `port` when given, else `OPEN_BOTS_EXECUTOR_PORT` from `env` (never
+ * another), else executorFirstPort or the next free one up (freeExecutorPort). A port someone else holds (`reason: "port"`) is refused before
  * anything is written, downloaded or started: a recorded one is never moved, since every Bot's
  * apps carry its address.
  * Resolves `{ mode, setUp, started, reachable, error, declined, port, refreshed }` once it answers
@@ -243,7 +245,7 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
  */
 export async function turnOnExecutor(
   paths,
-  { dev = false, fake = false, port, timeoutMs = 120_000, hostProblem = executorHostProblem(), onProgress = () => {}, ensureRuntime = managedRuntime, bindError, portSettleMs = 2_000, refresh = refreshGrants } = {},
+  { dev = false, fake = false, port, env = process.env, timeoutMs = 120_000, hostProblem = executorHostProblem(), onProgress = () => {}, ensureRuntime = managedRuntime, bindError, portSettleMs = 2_000, refresh = refreshGrants } = {},
 ) {
   const read = readExecutorConfig(paths, { dev });
   if (read.config === null && read.problem) throw new Error(read.problem);
@@ -252,7 +254,8 @@ export async function turnOnExecutor(
   let config = read.config;
   const setUp = config === null;
   if (config === null && !fake) {
-    const asked = port === undefined ? null : askedExecutorPort(paths, port);
+    const fromEnv = port === undefined ? envExecutorPort(env) : undefined;
+    const asked = port !== undefined ? askedExecutorPort(paths, port) : fromEnv !== undefined ? askedExecutorPort(paths, fromEnv, { name: EXECUTOR_PORT_ENV }) : null;
     const refusal = asked === null ? null : await portRefusal(paths, asked, { bindError });
     if (refusal) throw refusal;
     config = setUpExecutor(paths, { dev, port: asked ?? (await freeExecutorPort(paths, { dev, bindError })) }).config;
@@ -278,7 +281,7 @@ export async function turnOnExecutor(
 }
 
 /** `openbots executor <sub>`. `bindError` (ports.mjs `portBindError`) and `ensureRuntime` are for tests. */
-export async function executorCommand(sub, values, layout, { say, die, bindError, ensureRuntime = managedRuntime }) {
+export async function executorCommand(sub, values, layout, { say, die, bindError, ensureRuntime = managedRuntime, env = process.env }) {
   const paths = assertManagedRoots(controlPaths(layout));
   const dev = layout.dev;
   switch (sub) {
@@ -289,9 +292,12 @@ export async function executorCommand(sub, values, layout, { say, die, bindError
       const before = readExecutorConfig(paths, { dev }).config;
       const kept = before?.mode === "managed" ? before : null;
       let port;
-      if (mode === "managed" && values["executor-port"] !== undefined) {
+      // A first setup takes OPEN_BOTS_EXECUTOR_PORT like --executor-port; one set up keeps its port unless the flag moves it.
+      const askedRaw = values["executor-port"] ?? (kept === null ? envExecutorPort(env) : undefined);
+      const askedName = values["executor-port"] !== undefined ? "--executor-port" : EXECUTOR_PORT_ENV;
+      if (mode === "managed" && askedRaw !== undefined) {
         try {
-          port = askedExecutorPort(paths, values["executor-port"]);
+          port = askedExecutorPort(paths, askedRaw, { name: askedName });
         } catch (error) {
           die(error.message, "USAGE");
         }
@@ -302,7 +308,7 @@ export async function executorCommand(sub, values, layout, { say, die, bindError
           die(`${refusal.message}; nothing changed: pick another with --executor-port${free === null ? "" : `, such as ${free}`}`, "EXECUTOR_FAILED");
         }
       } else if (mode === "managed" && kept === null) {
-        const usual = dev ? DEFAULT_EXECUTOR_PORT.dev : DEFAULT_EXECUTOR_PORT.prod;
+        const usual = executorFirstPort(paths, { dev });
         try {
           port = await freeExecutorPort(paths, { dev, bindError });
         } catch (error) {

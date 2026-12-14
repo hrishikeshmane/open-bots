@@ -125,8 +125,9 @@ Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, shell de
 form's path, `useAvatarSave`), name and role, then three tabs (`bot-panel-tab-details|computer|advanced`).
 Details: Waiting for you (`details-needs-you`, from the sections' reports, `features/details/fold.tsx`
 `useDetailsAttention`), Routines (`details-routines`), Works with (Model `works-with-model`: the model
-picker in place, `BotModelPicker`, This Bot saved through `switchBotModel`; Apps `works-with-apps`; no Fallback row
-until the switch exists) and Library (Chats from two chats, `library-chats`; Files `library-files`).
+picker in place, `BotModelPicker`, This Bot saved through `switchBotModel`; Fallback `works-with-fallback`:
+`features/bots/BotFallbackPicker.tsx`, the same picker without the Bot's own model, saved to BotState.fallback through
+`setFallbackBySlug`, test ids `bot-fallback`, `fallback-picker`, `fallback-none`; Apps `works-with-apps`) and Library (Chats from two chats, `library-chats`; Files `library-files`).
 Computer: the Computer tab (`features/details/ComputerTab.tsx`, shell design §4.1:
 `computer-tab-view` with `data-state` loading/unavailable/off/unready/idle/live; the live page on the one stream per
 Bot `features/details/screenHub.ts` shares with the Computer page, only while seen; Take over / Give back, back,
@@ -181,8 +182,8 @@ effort. The starting model for new Bots is bot-kit `pickNewBotModel` (Claude Son
 owner chose; `prefs.defaultModel` may store an effort, `PROVIDER_EFFORT` for "Default effort" picked on purpose).
 Settings › Starting model shows it as "Claude Sonnet 5.5 · Medium" (`startingModelLabel`) with the effort menu,
 and counts the Bots on another model or effort of that instance (`botsOffStartingModel`) with one tap that moves
-them through `switchBotModel`. The Bot panel's Details › Model row mounts it; no Fallback row shows until
-the switch is built (`SHOW_FALLBACK_ROW`, docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
+them through `switchBotModel`. The Bot panel's Details › Model row mounts it; the Fallback row below it has its own
+picker (`BotFallbackPicker`, `SHOW_FALLBACK_ROW`, docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
 `model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 
 ## Commands

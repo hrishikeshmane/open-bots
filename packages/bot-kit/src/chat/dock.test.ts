@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ApprovalAction } from "./approvals.ts";
+import { approvalActions, type ApprovalAction } from "./approvals.ts";
 import { alsoWaitingText, alwaysAllowLabel, decisionAnnouncement, dockAnnouncement, decisionLabel, redirectsSend, splitApprovalActions, splitDecisions, waitsOnYou, type DockedRow } from "./dock.ts";
 import type { BotFeedRow } from "./feed.ts";
 
@@ -105,8 +105,7 @@ describe("what the dock announces", () => {
 });
 
 describe("the session grant names its scope", () => {
-  it("from the request's kind", async () => {
-    const { approvalActions } = await import("./approvals.ts");
+  it("from the request's kind", () => {
     const label = (requestKind: string) => approvalActions({ options: null, sessionAllowed: true, requestKind }).find((action) => action.decision === "acceptForSession")?.label;
     expect(label("file-change")).toBe("Allow edits this session");
     expect(label("command")).toBe("Allow this command this session");

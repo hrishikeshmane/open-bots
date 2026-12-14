@@ -316,6 +316,26 @@ describe("control API over remote access", () => {
     assert.equal((await request(port, { method: "PUT", url: "/v1/bots/scout/limits", headers: { ...remote(), ...bearer, ...json }, body: { runsPerDay: 100 } })).json.code, "local_only");
   });
 
+  it("the group chat search is refused (403 local_only) to a phone credential whose scopes don't reach it, as the room log is, and so is a call with no bearer", async () => {
+    const { controlToken, device } = await pairPhone("Narrow phone");
+    const bearer = { authorization: `Bearer ${controlToken}` };
+    // The same phone, its stored scopes narrowed to ones that don't include `read` (the route's).
+    const file = path.join(box.paths.controlDir, "devices.json");
+    const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+    stored.devices = stored.devices.map((entry) => (entry.id === device.id ? { ...entry, scopes: ["approve", "device:self"] } : entry));
+    fs.writeFileSync(file, JSON.stringify(stored), { mode: 0o600 });
+    for (const url of ["/v1/search/rooms?q=cheapest", "/v1/rooms/crew/log"]) {
+      const refused = await request(port, { url, headers: { ...remote(), ...bearer } });
+      assert.equal(refused.status, 403, `${url}: ${JSON.stringify(refused.json)}`);
+      assert.equal(refused.json.code, "local_only");
+      assert.equal(refused.json.scope, "read");
+    }
+    // With no bearer at all, remotely, the search is refused exactly as the room log is (the local 401 is roomSearch.test.mjs's).
+    const bare = await Promise.all(["/v1/search/rooms?q=cheapest", "/v1/rooms/crew/log"].map((url) => request(port, { url, headers: remote() })));
+    assert.ok(bare[0].status >= 400, JSON.stringify(bare[0].json));
+    assert.deepEqual([bare[0].status, bare[0].json], [bare[1].status, bare[1].json]);
+  });
+
   it("one origin (v0.4 M4): a same-origin read stands for its Origin by Sec-Fetch-Site on the remote name, and nothing else does", async () => {
     remoteOn(box.paths.controlDir, { layout: "one-origin", ports: { web: 443, server: 443, launcher: 443 }, targets: { web: 5174, server: 4776, launcher: 4779, router: 4778 } });
     const one = (extra = {}) => ({ host: HOST, "tailscale-user-login": OWNER, origin: WEB, "x-forwarded-for": "100.64.0.7", ...extra });

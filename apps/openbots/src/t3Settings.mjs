@@ -183,10 +183,11 @@ export function readT3Settings(file) {
  * instance on `botsTextGenerationModel(models)` (`models`: what resolves on this host). Dev
  * (`dev.fakeAgent`: the fake agent's `{ commandPath, commandArgs }`): the fake instance on, an
  * existing `claude-bots` on only with `withClaude`, an existing `codex-bots` only with `withCodex`,
- * and new threads on the fake agent. Other
+ * and new threads on the fake agent. `keepAwake` (keepAwake.mjs `keepAwakeWorks`: a boolean)
+ * sets `keepAwakeWhileAgentsWork`; `null` leaves it. Other
  * instances and keys stay as they are. Returns a new object.
  */
-export function launcherT3Settings(settings, { dev = null, models = null, builtInHomes = null, botsEnvironment = null, ownerProviderNames = null, codexEnvironment = null, env = process.env } = {}) {
+export function launcherT3Settings(settings, { dev = null, models = null, builtInHomes = null, botsEnvironment = null, ownerProviderNames = null, codexEnvironment = null, keepAwake = null, env = process.env } = {}) {
   const next = isRecord(settings) ? { ...settings } : {};
   const instances = isRecord(next.providerInstances) ? { ...next.providerInstances } : {};
   // Never on the user's own ~/.codex or ~/.claude, whatever the file or T3's UI said; `--with-claude` does not change it.
@@ -237,6 +238,11 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // screen, which once said a reply "was delivered in full" when it wasn't. Off, the cut reply keeps
   // its words and its Try again (bot-kit chat/feed.ts). Always: no OpenBots screen shows the setting.
   next.continueThreadsAfterServerUpdate = false;
+  // Keep the computer awake while Bots work only where the server's sleep inhibitor can work
+  // (keepAwake.mjs `keepAwakeWorks`, asked at each start): where logind refuses it, the server
+  // tried and warned on every turn (qa-2). `null` (macOS, WSL, not asked): as the file says. No
+  // OpenBots screen shows the setting, so the launcher's answer is the one that counts.
+  if (typeof keepAwake === "boolean") next.keepAwakeWhileAgentsWork = keepAwake;
   const projectOverrides = continueOffInProjects(builtInsOffInProjects(next.projectSettingsOverrides));
   if (projectOverrides !== next.projectSettingsOverrides) next.projectSettingsOverrides = projectOverrides;
   // A dev launcher without `--with-claude` keeps real Claude off, but T3 runs a requested title on

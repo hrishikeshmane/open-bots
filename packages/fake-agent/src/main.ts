@@ -85,6 +85,11 @@ const sessions = new SessionRegistry(undefined, (cwd) => loadSessionInstructions
  */
 const resumes = process.argv.includes("--resume") || process.env.OPEN_BOTS_FAKE_RESUME === "1";
 const defaultScript = process.env.OPEN_BOTS_FAKE_DEFAULT_SCRIPT;
+/**
+ * `--answers-failures`: a second fake that stands in for a fallback model (scripts/qa/fallback-e2e.ts):
+ * `/fail …` is answered as plain text, so a retry the launcher sends it answers where the first fake failed.
+ */
+const answersFailures = process.argv.includes("--answers-failures");
 const historyDir = NodePath.join(process.env.OPEN_BOTS_FAKE_STATE_DIR ?? NodeOS.tmpdir(), "openbots-fake-sessions");
 const historyFile = (id: string) => NodePath.join(historyDir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
 function loadHistory(id: string): Array<string> {
@@ -203,7 +208,8 @@ const program = Effect.gen(function* () {
     const { session, running, prompt, superseded, idPrefix } = sessions.startPrompt(sessionId, process.cwd());
     return Effect.gen(function* () {
       if (superseded) yield* trace({ event: "superseded", sessionId });
-      const asked = extractUserRequest(promptText(request));
+      const request_ = extractUserRequest(promptText(request));
+      const asked = answersFailures && /^\s*\/fail\b/i.test(request_) ? request_.replace(/^\s*\/fail\b\s*/i, "") || "hello" : request_;
       const earlier = [...session.history];
       const selection = selectScript(asked, {
         ...(defaultScript === undefined ? {} : { defaultScript }),

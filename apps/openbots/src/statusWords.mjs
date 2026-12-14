@@ -42,6 +42,7 @@ export const STATUS_WORDS = Object.freeze({
   EXECUTOR_NOT_SET_UP: "Run `openbots executor setup`.",
   EXECUTOR_FAILED: "Read the message, then `openbots executor status`.",
   SIGN_FAILED: "Check the key and ssh-keygen (OpenSSH 8.0 or newer), then run `openbots sign` again.",
+  NOT_A_BOT_FILE: "Pass a Bot the app exported (a .openbots.json file), then run `openbots sign` again.",
   // Your phone
   TAILSCALE_PROBLEM: "Install Tailscale, log in, turn on MagicDNS and HTTPS, then `openbots url check` (docs/guide/remote-access.md).",
   REMOTE_OFF: "Turn the phone address on with `openbots url`.",
@@ -50,6 +51,7 @@ export const STATUS_WORDS = Object.freeze({
   NO_SUCH_BOT: "`openbots status --bots` lists your Bots by name.",
   AMBIGUOUS_BOT: "More than one Bot matches: name it exactly (`openbots status --bots` lists them).",
   NO_SUCH_CARD: "`openbots status --bots` lists what is waiting; the card may be answered already.",
+  NO_SUCH_ROUTINE: "`openbots routines` lists your Bots' routines with their ids.",
   AMBIGUOUS_CARD: "Name the card by its id (`openbots status --bots --json` lists them).",
   NEEDS_USER_APPROVAL: "Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app).",
   REDIRECT_NOT_DELIVERED: "A card was declined while you were away but its note didn't reach the run: open the Bot's chat and tell it to skip that step.",
