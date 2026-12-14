@@ -4,8 +4,11 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { readChannelsConfig, writeChannelsConfig } from "../src/channels/config.mjs";
 import { controlPaths } from "../src/control/config.mjs";
-import { createEventHub, parseTopics, touches, WATCHABLE } from "../src/control/launcherEvents.mjs";
+import { readClock, writeClock } from "../src/limits/clock.mjs";
+import { markChanged } from "../src/control/changed.mjs";
+import { createEventHub, DEADLINES, parseTopics, RELATED, touches, WATCHABLE } from "../src/control/launcherEvents.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
@@ -93,6 +96,123 @@ describe("the launcher's event hub", () => {
     await tick(80);
     assert.equal(reads.get("/v1/bots/scout/computer"), count, "no reads after the last stream closed");
     assert.deepEqual(hub.state(), { streams: 0, groups: 0 });
+  });
+
+  it("reads a topic only the launcher writes once, until a writer marks it (the chat page's handoffs, rooms, channels, health)", async () => {
+    // The launcher's CPU with a tab open (docs/dev/performance.md): these were read every 2.5 to 10 s by themselves.
+    const keyOf = { "/v1/handoffs?open=1": "GET /v1/handoffs", "/v1/handoffs/settings": "GET /v1/handoffs/settings", "/v1/rooms": "GET /v1/rooms", "/v1/channels": "GET /v1/channels", "/v1/health": "GET /v1/health", "/v1/routines/clock": "GET /v1/routines/clock" };
+    const values = Object.fromEntries(Object.keys(keyOf).map((topic) => [topic, { n: 0 }]));
+    const { hub, reads } = hubOver(values, { intervalOf: (topic) => WATCHABLE[keyOf[topic]] });
+    const tab = recorder();
+    await hub.open(Object.keys(keyOf), {}, tab.send);
+    await tick(3_200);
+    for (const topic of Object.keys(keyOf)) assert.equal(reads.get(topic), 1, `${topic} is not read again by itself`);
+    values["/v1/rooms"] = { n: 1 };
+    hub.invalidate(["v1", "rooms"]);
+    await tick(150);
+    assert.equal(reads.get("/v1/rooms"), 2, "a mark reads it again");
+    assert.equal(reads.get("/v1/channels"), 1, "and nothing else");
+    assert.deepEqual(tab.events.at(-1), { event: "change", seq: 2, topic: "/v1/rooms", result: { ok: true, value: { n: 1 } } });
+    hub.close();
+  });
+
+  it("still reads a topic only the launcher writes once a minute, for a file edited by hand (the backstop)", () => {
+    // No mark reaches the stream when a person edits one of these files themselves: without a slow
+    // read the page would show the old state until the next write.
+    const backstopped = ["GET /v1/routines/clock", "GET /v1/channels", "GET /v1/channels/:surface/messages", "GET /v1/bots/:bot/limits", "GET /v1/handoffs", "GET /v1/handoffs/settings", "GET /v1/rooms"];
+    for (const key of backstopped) assert.equal(WATCHABLE[key], 60_000, `${key} keeps its one-minute read`);
+  });
+
+  it("…and the hub makes that read by itself, with no mark", async () => {
+    const values = { "/v1/rooms": { n: 0 } };
+    // The table's own interval for the topic, scaled down 1,000 times so the test waits 0.2 s, not 3 minutes.
+    const { hub, reads } = hubOver(values, { intervalOf: () => WATCHABLE["GET /v1/rooms"] / 1_000 });
+    const tab = recorder();
+    const stream = await hub.open(["/v1/rooms"], {}, tab.send);
+    values["/v1/rooms"] = { n: 1 };
+    await tick(250);
+    assert.ok(reads.get("/v1/rooms") >= 2, `read again with no mark (${reads.get("/v1/rooms")} reads)`);
+    assert.deepEqual(tab.events.at(-1)?.result, { ok: true, value: { n: 1 } }, "and the page is told what the file says now");
+    stream.close();
+    hub.close();
+  });
+
+  it("names, for every topic that keeps an interval, what outside the launcher changes it", () => {
+    const source = fs.readFileSync(new URL("../src/control/launcherEvents.mjs", import.meta.url), "utf8");
+    const table = source.slice(source.indexOf("export const WATCHABLE"), source.indexOf("});", source.indexOf("export const WATCHABLE")));
+    for (const [key, every] of Object.entries(WATCHABLE)) {
+      assert.ok(every === null || (Number.isInteger(every) && every >= 2_000), `${key}: null, or an interval of at least 2 s`);
+      const line = table.indexOf(`"${key}"`);
+      const comment = table.lastIndexOf("//", line);
+      assert.ok(comment !== -1 && table.slice(comment, line).trim().length > 4, `${key} has a comment above it`);
+    }
+  });
+
+  it("reads an answer that ends by itself again once its time is up, and not before", async () => {
+    let value = { surfaces: [{ session: { armed: true, expiresAt: new Date(Date.now() + 300).toISOString() }, pairing: { expiresAt: null } }] };
+    const { hub, reads } = hubOver({ "/v1/channels": () => value }, { deadlineOf: () => DEADLINES["GET /v1/channels"] });
+    const tab = recorder();
+    await hub.open(["/v1/channels"], {}, tab.send);
+    value = { surfaces: [{ session: { armed: false, expiresAt: null }, pairing: { expiresAt: null } }] };
+    await tick(900);
+    assert.equal(reads.get("/v1/channels"), 1, "not before its time (and a second's slack)");
+    await tick(900);
+    assert.equal(reads.get("/v1/channels"), 2, "read again once the session's time is up");
+    assert.equal(tab.events.at(-1).result.value.surfaces[0].session.armed, false);
+    hub.close();
+  });
+
+  it("a write that lands while its topic is being read is read again after (never lost)", async () => {
+    let release;
+    let n = 0;
+    let reads = 0;
+    const hub = createEventHub({
+      read: async () => {
+        reads += 1;
+        n += 1;
+        const value = { n };
+        if (n === 2) await new Promise((resolve) => (release = resolve));
+        return { ok: true, value };
+      },
+    });
+    const tab = recorder();
+    await hub.open(["/v1/handoffs"], {}, tab.send);
+    hub.invalidate(["v1", "handoffs"]);
+    await tick(100);
+    // Read 2 has begun and not ended: this write may not be in what it returns.
+    hub.invalidate(["v1", "handoffs"]);
+    release();
+    await tick(200);
+    assert.equal(reads, 3);
+    assert.deepEqual(tab.events.at(-1).result, { ok: true, value: { n: 3 } });
+    hub.close();
+  });
+
+  it("a read that marks its own topic does not read it again (Executor's catalog), but other topics are", async () => {
+    let hub;
+    const reads = new Map();
+    hub = createEventHub({
+      read: async (topic) => {
+        reads.set(topic, (reads.get(topic) ?? 0) + 1);
+        if (topic === "/v1/executor/connections/c1") hub.invalidate(["v1", "executor"]);
+        return { ok: true, value: {} };
+      },
+    });
+    await hub.open(["/v1/executor/connections/c1", "/v1/executor"], {}, () => true);
+    await tick(300);
+    assert.equal(reads.get("/v1/executor/connections/c1"), 1, "no loop");
+    assert.equal(reads.get("/v1/executor"), 2, "Executor's status is read again");
+    hub.close();
+  });
+
+  it("a write changes the topics it names besides its own path (RELATED)", () => {
+    const also = (segments) => RELATED.flatMap(([when, paths]) => (when(segments) ? paths : []));
+    assert.ok(also(["v1", "bots", "scout", "state"]).some((path) => touches(path, "/v1/channels")), "a Bot's name: channels");
+    assert.ok(also(["v1", "bots", "scout", "folder"]).some((path) => touches(path, "/v1/rooms")), "a Bot deleted: rooms");
+    assert.deepEqual(also(["v1", "bots", "scout", "computer", "input"]), [], "a pointer move re-reads nothing else");
+    assert.ok(also(["v1", "routines", "clock"]).some((path) => touches(path, "/v1/bots/scout/limits")), "the zone: each Bot's limits");
+    assert.ok(touches(["v1", "bots", "*", "limits"], "/v1/bots/scout/limits"), "a mark's * stands for any Bot");
+    assert.equal(touches(["v1", "bots", "*", "limits"], "/v1/bots/scout/computer"), false);
   });
 
   it("a stream that fell behind skips changes, then gets a fresh snapshot when it drains", async () => {
@@ -282,6 +402,46 @@ describe("GET /v1/stream", () => {
     assert.equal(change.result.value.timeZone, "Asia/Tokyo");
     assert.ok(Date.now() - started < 1_000, "a write reaches the stream within a second");
     stream.close();
+  });
+
+  it("a launcher writer's change reaches the stream within a second, with no write route (the routine clock, channels' settings)", async () => {
+    const stream = openStream(port, ["/v1/routines/clock", "/v1/channels"], auth());
+    try {
+      const snapshot = await stream.next((event) => event.event === "snapshot");
+      const wasOn = snapshot.topics["/v1/channels"].value.surfaces.find((surface) => surface.surface === "telegram").enabled;
+      let started = Date.now();
+      writeClock(box.paths, { ...(await readClock(box.paths)), timeZone: "America/Lima" });
+      const clock = await stream.next((event) => event.event === "change" && event.topic === "/v1/routines/clock", 1_000);
+      assert.equal(clock.result.value.timeZone, "America/Lima");
+      assert.ok(Date.now() - started < 1_000);
+      const config = await readChannelsConfig(box.paths);
+      started = Date.now();
+      writeChannelsConfig(box.paths, { ...config, surfaces: { ...config.surfaces, telegram: { ...config.surfaces.telegram, enabled: !wasOn } } });
+      const channels = await stream.next((event) => event.event === "change" && event.topic === "/v1/channels", 1_000);
+      assert.equal(channels.result.value.surfaces.find((surface) => surface.surface === "telegram").enabled, !wasOn);
+      assert.ok(Date.now() - started < 1_000);
+    } finally {
+      stream.close();
+    }
+  });
+
+  it("says when the server started at once when the supervisor marks it", async () => {
+    const other = machine();
+    let startedAt = null;
+    const token = ensureControlToken(other.paths.controlDir);
+    const api = await startControlServer({ port: 0, paths: other.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, t3StartedAt: () => startedAt });
+    const stream = openStream(api.address().port, ["/v1/health"], { authorization: `Bearer ${token}` });
+    try {
+      await stream.next((event) => event.event === "snapshot");
+      startedAt = "2026-12-14T10:00:00.000Z";
+      markChanged(["v1", "health"]);
+      const change = await stream.next((event) => event.event === "change", 1_000);
+      assert.equal(change.result.value.t3StartedAt, startedAt);
+    } finally {
+      stream.close();
+      api.close();
+      other.cleanup();
+    }
   });
 
   it("streams the handoff ledger, the handoff switch, the rooms list and Executor's status as their GETs answer (an idle tab's reads)", async () => {

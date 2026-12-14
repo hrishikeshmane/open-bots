@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { markChanged } from "./control/changed.mjs";
 import { createChatSweeper } from "./control/chatSweep.mjs";
 import { listBots, storedBotState } from "./control/bots.mjs";
 import { computerRunsHere } from "./computer/box.mjs";
@@ -144,10 +145,13 @@ function launch() {
   });
   fs.closeSync(log);
   writeState();
+  // /v1/health says when the server started (and nothing while it is down).
+  markChanged(["v1", "health"]);
   note(`server started (pid ${child.pid})`);
   child.on("exit", (code, signal) => {
     note(`server exited (code ${code}, signal ${signal})`);
     child = null;
+    markChanged(["v1", "health"]);
     if (stopping) return;
     if (Date.now() - startedAt > HEALTHY_AFTER_MS) backoffMs = MIN_BACKOFF_MS;
     restarts += 1;

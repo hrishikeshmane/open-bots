@@ -14,6 +14,7 @@ import { after, describe, it } from "node:test";
 
 import * as Bots from "../src/control/bots.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { onChanged } from "../src/control/changed.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { createHandoffWorker } from "../src/control/handoffWorker.mjs";
 import { loadHandoffsKit, readLedger, writeHandoffSettings } from "../src/control/handoffs.mjs";
@@ -22,7 +23,7 @@ import { importKit } from "../src/kit.mjs";
 import { createRoomHost, roomSlugOf } from "../src/control/roomHost.mjs";
 import { ROOM_ROUTE_SCOPES, roomsRoutes } from "../src/control/roomsApi.mjs";
 import { seatFolder } from "../src/control/roomSeats.mjs";
-import { newRoomMessageId, readRoom, readRoomLog, ROOM_SEARCH, searchRoomLogs, snippetAround } from "../src/control/roomStore.mjs";
+import { newRoomMessageId, readRoom, readRoomLog, removeRoomFiles, ROOM_SEARCH, searchRoomLogs, snippetAround, writeRoomSpec, writeRoomState } from "../src/control/roomStore.mjs";
 import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
 import { addRule } from "../src/control/rules.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
@@ -1357,5 +1358,48 @@ describe("rooms: search (GET /v1/search/rooms)", () => {
     const snippet = snippetAround(long, 300, 6);
     assert.match(snippet, /^…a+NEEDLEb+…$/);
     assert.equal(snippet.indexOf("NEEDLE"), 1 + ROOM_SEARCH.lead);
+  });
+});
+
+describe("rooms: the list is marked changed for the stream (launcherEvents.mjs)", () => {
+  it("a room made or removed, and a seat's card coming or going, mark /v1/rooms; nothing else does", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    let listen = null;
+    const watch = t3.watch;
+    t3.watch = (options, handlers) => {
+      listen = handlers.onItem;
+      return watch(options, handlers);
+    };
+    const host = await hostOn(m, t3);
+    const marks = [];
+    const off = onChanged((segments) => marks.push(segments.join("/")));
+    try {
+      const room = await host.create({ name: "Marks", bots: ["chief", "writer"], lead: "chief" });
+      assert.ok(marks.includes("v1/rooms"), "made");
+      marks.length = 0;
+      const card = { id: "t-seat", projectId: "p", activeRunId: "r1", latestRunId: "r1", pendingRuntimeRequest: { id: "q1" } };
+      listen({ kind: "thread", thread: card });
+      assert.deepEqual(marks, ["v1/rooms"], "a card came");
+      listen({ kind: "thread", thread: { ...card, latestUserMessageAt: "2026-12-14T10:00:00.000Z" } });
+      assert.deepEqual(marks, ["v1/rooms"], "a change no one sees in the list marks nothing");
+      listen({ kind: "thread", thread: { ...card, pendingRuntimeRequest: null } });
+      assert.deepEqual(marks, ["v1/rooms", "v1/rooms"], "the card went");
+      marks.length = 0;
+      listen({ kind: "thread-removed", threadId: "t-seat" });
+      assert.deepEqual(marks, ["v1/rooms"], "a seat's chat removed");
+      marks.length = 0;
+      listen({ kind: "snapshot", projects: [], threads: [card] });
+      assert.deepEqual(marks, ["v1/rooms"], "the server's whole list again (a reconnect)");
+      const { spec, state } = await readRoom(m.paths, room.slug);
+      for (const [what, write] of [["room.json", () => writeRoomSpec(m.paths, room.slug, spec)], ["state.json", () => writeRoomState(m.paths, room.slug, state)], ["the room's files removed", () => removeRoomFiles(m.paths, room.slug)]]) {
+        marks.length = 0;
+        await write();
+        assert.deepEqual(marks, ["v1/rooms"], what);
+      }
+    } finally {
+      off();
+      host.stop();
+    }
   });
 });

@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { importKit } from "../kit.mjs";
+import { markChanged } from "./changed.mjs";
 import { assertSegment, ensureRoot, GuardError, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
 
 const MAX_JSON_BYTES = 1024 * 1024;
@@ -97,12 +98,14 @@ export async function writeRoomSpec(paths, slug, spec) {
   const kit = await loadRoomKit();
   ensureRoot(root(paths));
   writeManaged(root(paths), [slug, "room.json"], `${JSON.stringify(kit.encodeRoomSpec(kit.decodeRoomSpec(spec)), null, 2)}\n`, { mode: 0o600 });
+  markChanged(["v1", "rooms"]);
 }
 
 export async function writeRoomState(paths, slug, state) {
   const kit = await loadRoomKit();
   ensureRoot(root(paths));
   writeManaged(root(paths), [slug, "state.json"], `${JSON.stringify(kit.encodeRoomState(kit.decodeRoomState(state)), null, 2)}\n`, { mode: 0o600 });
+  markChanged(["v1", "rooms"]);
 }
 
 /** Appends log lines (each decoded first: a line the schema refuses is never written), into the file of its UTC day. */
@@ -187,7 +190,9 @@ export async function readRoomLog(paths, slug, { since = null, limit = 500, days
 /** Removes a room's files (its delete). */
 export function removeRoomFiles(paths, slug) {
   assertSegment(slug, "room");
-  return removeManaged(root(paths), [slug], { recursive: true });
+  const removed = removeManaged(root(paths), [slug], { recursive: true });
+  markChanged(["v1", "rooms"]);
+  return removed;
 }
 
 /** This install's id (the Principal's `installId`): made once, kept in the rooms dir. */

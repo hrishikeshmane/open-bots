@@ -28,7 +28,7 @@ what that GET answers for the caller, as a `ControlResult` (`{ ok: true, value }
 - the fallback poll is just that GET.
 
 Only the routes in `WATCHABLE` (`apps/openbots/src/control/launcherEvents.mjs`) can be topics. Each one
-says how often the launcher re-reads it by itself.
+says how often the launcher re-reads it by itself, or `null`: only when it changes.
 
 ## The wire
 
@@ -60,14 +60,29 @@ Many tabs on the same topic share one group, so a topic is read once however man
    path is a prefix of the write's path, or the other way round, is re-read at once. `PUT
    /v1/notifications` updates `/v1/notifications`; `POST /v1/bots/x/computer/input` updates
    `/v1/bots/x/computer`. Writes reach every tab and phone in well under a second.
-2. **Background work.** State that changes without a control-API write (a Bot browsing, a Slack
-   message arriving, T3 restarting, the push worker's last send) is re-read on the topic's own
-   interval, in the launcher process, only while someone watches it. Nothing goes on the wire
-   unless the value changed.
+2. **The launcher's own writers.** State the launcher changes without a write route (the handoff
+   worker's ledger, the channels host and gateway, the room host, the routine clock, the limits
+   worker's cycle, the server starting or exiting) is marked by its writer with one line,
+   `markChanged(segments)` (`apps/openbots/src/control/changed.mjs`). The control API re-reads
+   every watched topic under those segments, once. A read that marks its own topic while it runs
+   (Executor's catalog) does not schedule itself again.
+3. **Time.** An answer that changes with time alone names when (`DEADLINES`: a channel session's
+   or pairing code's end, the quarter hour that a "today" in any time zone rolls over on, the old
+   browser key's end), and is read again a second after that.
+4. **Outside the launcher.** Only a topic whose answer something else changes keeps an interval
+   (`WATCHABLE`, each with what changes it: the Bots' Claude Code sign-in, the pinned server's own
+   settings, Executor, Tailscale, the `openbots` CLI in its own process, a Bot's browser, the push
+   worker's own status file, a pairing code or request lapsing with no write). Every other topic
+   has none (`null`).
 
-The second source is still a timer, but it is one in-process read per topic for all clients,
-with no network traffic when nothing changed. Event hooks inside each subsystem can replace a
-topic's interval later without changing the wire.
+Writes whose path is not the topic's but change it are listed in `RELATED` (a Bot's state or
+folder written: the channels' Bot list, a room's names and the handoffs' names; the routine clock:
+handoffs, rooms and every Bot's limits; `/v1/limits`: every Bot's limits). Nothing goes on the wire
+unless the value changed.
+
+The chat page's topics used to be re-read about 2.5 times a second by their intervals; the
+channels list alone cost about 16 ms of the launcher's CPU a second with 30 Bots
+(`docs/dev/performance.md`).
 
 A phone's stream ends when its device token stops authenticating (revoked, signed out), checked
 after every write under `/v1/devices` and on every heartbeat.
