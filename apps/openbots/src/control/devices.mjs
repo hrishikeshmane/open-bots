@@ -27,6 +27,13 @@ export const MAX_WRONG_CODES = 5;
 export const MAX_DEVICES = 20;
 export const TOUCH_EVERY_MS = 5 * 60_000;
 export const UNSEEN_DROP_MS = 60 * 24 * 3_600_000;
+
+/**
+ * Seen within the last 60 days at `at`: the one rule for a device's key, at the prune and at every
+ * call alike. A date that can't be read counts as never seen, so an unreadable record fails closed
+ * (`NaN < cutoff` is false: compared the other way round, it was accepted until the next prune).
+ */
+export const seenRecently = (entry, at) => (Date.parse(entry.lastSeenAt ?? entry.createdAt) || 0) >= at - UNSEEN_DROP_MS;
 export const RENEW_GRACE_MS = 2 * 60_000;
 /** The T3 session label for a device's narrowed pairing: `auth session list` finds its sessions by it. */
 export const deviceSessionLabel = (id) => `openbots-device:${id}`;
@@ -144,10 +151,10 @@ export function createDevices({ controlDir, now = () => Date.now(), random = (n)
 
   /** Drops devices unseen for 60 days; returns them. */
   function prune() {
-    const cutoff = now() - UNSEEN_DROP_MS;
+    const at = now();
     const dropped = locked(() => {
       const list = read();
-      const keep = list.filter((entry) => Date.parse(entry.lastSeenAt ?? entry.createdAt) >= cutoff);
+      const keep = list.filter((entry) => seenRecently(entry, at));
       if (keep.length !== list.length) write(keep);
       return list.filter((entry) => !keep.includes(entry));
     });
@@ -223,7 +230,7 @@ export function createDevices({ controlDir, now = () => Date.now(), random = (n)
       const [, id, secret] = match;
       const record = read().find((entry) => entry.id === id);
       // Unseen for 60 days: refused at once, not only after the next prune (up to 6 hours later).
-      if (!record || Date.parse(record.lastSeenAt ?? record.createdAt) < now() - UNSEEN_DROP_MS) {
+      if (!record || !seenRecently(record, now())) {
         sha256(secret);
         return null;
       }

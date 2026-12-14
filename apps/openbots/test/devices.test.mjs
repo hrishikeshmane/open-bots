@@ -132,6 +132,21 @@ describe("device registry", () => {
     assert.deepEqual(devices.prune().map((entry) => entry.id), [second.device.id]);
     assert.equal(devices.authenticate(second.token), null);
   });
+
+  it("a device whose dates can't be read opens nothing, the same as one unseen for 60 days (fails closed)", () => {
+    const { device, token } = devices.claim({ code: devices.mintCode().code, origin: WEB });
+    assert.equal(devices.authenticate(token)?.id, device.id);
+    const file = path.join(dir, "devices.json");
+    const edit = (change) => {
+      const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+      fs.writeFileSync(file, JSON.stringify({ ...stored, devices: stored.devices.map((entry) => (entry.id === device.id ? change(entry) : entry)) }), { mode: 0o600 });
+    };
+    edit((entry) => ({ ...entry, lastSeenAt: "garbage", createdAt: "also garbage" }));
+    assert.equal(devices.authenticate(token), null, "an unreadable last-seen date is never seen");
+    edit((entry) => ({ ...entry, lastSeenAt: undefined, createdAt: "garbage" }));
+    assert.equal(devices.authenticate(token), null, "an unreadable creation date with no last-seen");
+    assert.ok(devices.prune().some((entry) => entry.id === device.id), "and the prune drops it too");
+  });
 });
 
 describe("what a phone may change", () => {
