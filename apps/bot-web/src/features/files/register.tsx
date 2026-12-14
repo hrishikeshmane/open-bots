@@ -1,6 +1,7 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 
 import { defineFeature } from "../../app/registry/types";
+import { BOT_PARAMS, botPath } from "../../app/shell/selection";
 import { FileViewerOverlay } from "./viewer";
 
 /**
@@ -10,7 +11,7 @@ import { FileViewerOverlay } from "./viewer";
  */
 export default defineFeature({
   id: "files",
-  routes: ({ shell }) => [createRoute({ getParentRoute: () => shell, path: "/bots/$slug/files", component: lazyRouteComponent(() => import("./FilesPage"), "FilesPage") })],
+  routes: ({ shell }) => [createRoute({ getParentRoute: () => shell, path: "/bots/$slug/files", params: BOT_PARAMS, component: lazyRouteComponent(() => import("./FilesPage"), "FilesPage") })],
   commands: [
     {
       id: "files.open",
@@ -18,7 +19,7 @@ export default defineFeature({
       group: "Bots",
       keywords: ["files", "inbox", "out", "downloads", "attachments", "documents"],
       when: (context) => context.selection.kind === "bot",
-      run: (context) => context.navigate(`/bots/${context.selection.kind === "bot" ? context.selection.slug : ""}/files`),
+      run: (context) => context.navigate(botPath(context.selection.kind === "bot" ? context.selection.slug : "", "files")),
     },
   ],
   overlays: [{ id: "files.viewer", component: FileViewerOverlay }],

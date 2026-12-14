@@ -46,6 +46,7 @@ import { MIN_ROOM_BOTS } from "@open-bots/bot-kit/rooms";
 import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, SparklesIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { botPath } from "../../app/shell/selection";
 import { closeAppModal, modalMayClose } from "../../app/shell/appModal";
 import { SearchField } from "../../app/shell/SearchField";
 import { useShell } from "../../app/shell/ShellContext";
@@ -311,7 +312,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
       edited.current = false;
       clearNewBotDraft(keptKey);
       // Straight into its chat (simplify-v04 change 8): a Bot that needs an app asks there, with the connect-app card.
-      void navigate({ to: `/bots/${result.value.slug}` });
+      void navigate({ to: botPath(result.value.slug) });
     } catch (cause) {
       setError(errorSentence(cause));
     } finally {

@@ -14,6 +14,7 @@ import { isConnectorTool } from "@open-bots/t3-adapter/policy";
 import type { ThreadChatView, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 
 import { chatPathSegment } from "../bots/chats.ts";
+import { slugSegmentOf } from "../domain/slug.ts";
 import { stripHiddenChars } from "../bots/hidden.ts";
 import { webCallLabel } from "../chat/approvals.ts";
 import { classifyConnectorTool, connectorTool } from "../chat/connectors.ts";
@@ -341,9 +342,13 @@ const lowerFirst = (text: string) => (/^[A-Z][a-z]/.test(text) ? `${text.charAt(
 const upperFirst = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const more = (count: number) => (count > 0 ? ` (+${count} more)` : "");
 
+/** A Bot's segment in a bot-web address: its slug, or `~new` for a hand-made folder named like a page (`slugSegmentOf`). */
+export const botSegment = (slug: string): string => encodeURIComponent(slugSegmentOf(slug));
+
 /** A Bot's chat in bot-web: its home chat, or one side chat. */
 export function botPath(slug: string, chat: string | null | undefined): string {
-  return chat ? `/bots/${encodeURIComponent(slug)}/chats/${encodeURIComponent(chatPathSegment(chat))}` : `/bots/${encodeURIComponent(slug)}`;
+  const bot = `/bots/${botSegment(slug)}`;
+  return chat ? `${bot}/chats/${encodeURIComponent(chatPathSegment(chat))}` : bot;
 }
 
 /** An event as one line: its headline (or phrase, without the name) and, in summary mode, its detail. */

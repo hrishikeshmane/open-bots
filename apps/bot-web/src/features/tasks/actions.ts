@@ -21,7 +21,7 @@ import { claimForUserEverywhere } from "../chat/approvalClaims";
 import { askedOf, requestIdOf } from "../chat/DecisionDock";
 import { stopNotice } from "../roster/model";
 import { showStopNotice } from "../roster/actions";
-import { roomPath } from "../../app/shell/selection";
+import { botPath, roomPath } from "../../app/shell/selection";
 import { chatIdOf } from "./useTasks";
 
 export type TaskAction = ({ readonly kind: "open" } | { readonly kind: "answer"; readonly index: number } | { readonly kind: "allow" } | { readonly kind: "stop" }) & { readonly byKey?: boolean };
@@ -32,7 +32,7 @@ type Records = ReadonlyMap<string, BotRecord>;
 export function taskPath(task: (WaitingTask | WorkingTask | DoneTask) & { readonly requestId?: string | null }, records: Records): string {
   const record = records.get(task.slug);
   const home = record?.homeThread?.id ?? null;
-  const base = task.room ? roomPath(task.room.slug) : task.threadId && task.threadId !== home ? `/bots/${encodeURIComponent(task.slug)}/chats/${encodeURIComponent(task.threadId)}` : `/bots/${encodeURIComponent(task.slug)}`;
+  const base = task.room ? roomPath(task.room.slug) : task.threadId && task.threadId !== home ? botPath(task.slug, `chats/${encodeURIComponent(task.threadId)}`) : botPath(task.slug);
   return task.requestId && !task.room ? `${base}?card=${encodeURIComponent(task.requestId)}` : base;
 }
 

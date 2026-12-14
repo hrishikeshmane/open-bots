@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BotSlug, SpecId } from "./primitives.ts";
-import { isReservedSegment, RESERVED_SEGMENTS, slugify, uniqueSlug } from "./slug.ts";
+import { isReservedSegment, RESERVED_SEGMENTS, slugify, slugOfSegment, slugSegmentOf, uniqueSlug } from "./slug.ts";
 
 describe("slugify", () => {
   it("makes stable, unique slugs", () => {
@@ -27,5 +27,17 @@ describe("slugify", () => {
     expect([...RESERVED_SEGMENTS]).toEqual(["new", "import", "export", "templates", "archived", "hidden", "settings", "search", "pinned"]);
     expect(uniqueSlug(slugify("New"), new Set())).toBe("new-2");
     expect(uniqueSlug("hidden", new Set(["hidden-2"]))).toBe("hidden-3");
+  });
+});
+
+describe("a slug's segment in an address", () => {
+  it("carries a ~ for a reserved word, so it never opens the system page; every other slug is its own segment", () => {
+    for (const word of RESERVED_SEGMENTS) {
+      expect(slugSegmentOf(word)).toBe(`~${word}`);
+      expect(slugOfSegment(slugSegmentOf(word))).toBe(word);
+    }
+    expect(slugSegmentOf("chief-of-staff")).toBe("chief-of-staff");
+    expect(slugOfSegment("chief-of-staff")).toBe("chief-of-staff");
+    expect(slugSegmentOf("new-2")).toBe("new-2");
   });
 });
