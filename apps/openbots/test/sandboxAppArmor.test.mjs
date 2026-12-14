@@ -67,6 +67,13 @@ describe("AppArmor's user-namespace rule: detection", () => {
     assert.deepEqual(checked, ["/real/x.sh"]);
   });
 
+  it("offers nothing when the sandbox works, or when nothing is known about it", () => {
+    assert.equal(fixFor({ available: true, missing: [], warnings: [], binaries: {}, toolsBin: null }), null);
+    assert.equal(fixFor({ available: true, missing: [REFUSED], warnings: [], binaries: {}, toolsBin: null }), null, "a working sandbox is never told to take the step");
+    assert.equal(fixFor(null), null);
+    assert.equal(fixFor(undefined), null);
+  });
+
   it("says when the step's folder holds another version's tools, and quotes a path with a space", () => {
     const stale = fixFor(blocked([REFUSED]), { rootTools: { dir: null, problems: [`${ROOT_TOOLS_DIR}/bwrap is not this release's pinned bwrap (from another version of OpenBots?)`] } });
     assert.match(stale.why, /the copy in \/usr\/local\/libexec\/openbots is not this version's/);
@@ -112,6 +119,40 @@ describe("AppArmor step's folder: what the Bots may run from it", () => {
     assert.equal(checkRootToolsDir(good, { owner: "root", arch: "x64", pins }).dir, process.getuid?.() === 0 ? good : null, "the real rule wants root's");
   });
 
+  // Each of these is one comparison of the trust decision: with it removed, a folder anyone can
+  // change, or binaries nobody pinned, would go first on the Bots' PATH.
+  it("refuses a folder others can write, or that its owner does not own, though its files are right", () => {
+    const open = path.join(root, "open");
+    put(open, "bwrap");
+    put(open, "socat");
+    fs.chmodSync(open, 0o775);
+    assert.deepEqual(check(open).dir, null);
+    assert.match(check(open).problems.join(), /open: writable by group or others \(mode 775\)/);
+    fs.chmodSync(open, 0o755);
+    assert.equal(check(open).dir, open, "the same folder, closed again, is taken");
+    const someoneElse = (process.getuid?.() ?? 0) + 1;
+    const stat = (target) => (target === open ? Object.assign(Object.create(Object.getPrototypeOf(fs.statSync(target))), fs.statSync(target), { uid: someoneElse }) : fs.statSync(target));
+    const foreign = checkRootToolsDir(open, { owner: "user", arch: "x64", pins, stat });
+    assert.equal(foreign.dir, null);
+    assert.match(foreign.problems.join(), new RegExp(`open: owned by uid ${someoneElse}, not this user`));
+  });
+
+  it("refuses the folder on a computer OpenBots has no pinned tools for: nothing there was checked", () => {
+    const good = path.join(root, "good");
+    const unpinned = checkRootToolsDir(good, { owner: "user", arch: "riscv64", pins });
+    assert.equal(unpinned.dir, null);
+    assert.match(unpinned.problems.join(), /OpenBots has no pinned sandbox tools for riscv64/);
+    const built = botsPath({ env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], rootTools: { dir: good, owner: "user", arch: "riscv64", pins }, installDirs: [] });
+    assert.deepEqual(built.entries, [], "unchecked binaries are never on the Bots' PATH");
+  });
+
+  it("refuses a file where the folder should be", () => {
+    const file = path.join(root, "a-file");
+    fs.writeFileSync(file, "not a folder\n");
+    assert.equal(check(file).dir, null);
+    assert.match(check(file).problems.join(), /is not a directory/);
+  });
+
   it("goes first on the Bots' PATH when it passes, so its bwrap is the one AppArmor lets through", () => {
     const good = path.join(root, "good");
     const tools = path.join(root, "state", "tools", "bin");
@@ -134,21 +175,11 @@ describe("the AppArmor step's script", () => {
     assert.ok(fs.existsSync(path.join(path.dirname(APPARMOR_SETUP_SCRIPT), "../../../sandbox-tools/linux-x64/bwrap")), "the tools sit where the script looks for them");
   });
 
-  it("profiles that one root-owned bwrap only, and holds what it starts to no capabilities", () => {
+  it("profiles that one root-owned bwrap only, and holds what it starts to Ubuntu's own rule", () => {
     const profile = text.slice(text.indexOf("<<'PROFILE_END'"), text.indexOf("\nPROFILE_END"));
     const heads = profile.split("\n").filter((line) => /^\s*profile\s/.test(line));
-    assert.deepEqual(heads, [
-      `profile openbots-bwrap ${ROOT_TOOLS_DIR}/bwrap flags=(attach_disconnected,mediate_deleted) {`,
-      // No path: nothing attaches to it; only bwrap's children get it, stacked.
-      "profile openbots-sandboxed flags=(attach_disconnected,mediate_deleted) {",
-    ]);
-    const sandboxed = profile.slice(profile.indexOf("profile openbots-sandboxed"));
-    const bwrap = profile.slice(profile.indexOf("profile openbots-bwrap"), profile.indexOf("profile openbots-sandboxed"));
-    assert.match(bwrap, /^\s*allow pix \/\*\* -> &openbots-sandboxed,$/m, "bwrap's children are stacked (allowed under no_new_privs), never moved to a wider profile");
-    assert.match(sandboxed, /^\s*audit deny capability,$/m, "as Ubuntu's unprivileged_userns: no capabilities, nested namespaces included");
-    assert.match(sandboxed, /^\s*audit deny change_profile,$/m);
-    assert.match(sandboxed, /^\s*allow pix \/\*\* -> &openbots-sandboxed,$/m, "and so is everything they start");
-    assert.doesNotMatch(sandboxed, /allow capability|allow mount|pivot_root/);
+    assert.deepEqual(heads, [`profile openbots-bwrap ${ROOT_TOOLS_DIR}/bwrap flags=(attach_disconnected,mediate_deleted) {`]);
+    assert.match(profile, /^\s*allow pix \/\*\* -> &unprivileged_userns,$/m, "children stacked with unprivileged_userns: no capabilities");
     assert.doesNotMatch(profile, /unconfined/, "an unconfined profile ignores the stacking (runner: nested user namespaces then work)");
   });
 
