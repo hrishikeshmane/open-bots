@@ -1241,11 +1241,12 @@ describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
     expect(errors(derive({ ...chat, activity: { ...chat.activity, working: true } }))[0]?.canRetry).toBe(false);
   });
 
-  it("leaves Stopped under a reply a message sent while it was written cut short", () => {
+  it("says under a reply a message sent while it was written cut short that your message redirected it, never a Stop's Stopped (qa-2 b-03)", () => {
     const chat = recorded("steer-cut");
     const rows = derive(chat);
-    const stopped = chips(rows).filter((row) => row.icon === "stopped");
-    expect(stopped.map((row) => row.text)).toEqual(["Stopped"]);
+    expect(chips(rows).filter((row) => row.icon === "stopped" || row.text === "Stopped")).toEqual([]);
+    const stopped = chips(rows).filter((row) => row.icon === "redirected");
+    expect(stopped.map((row) => row.text)).toEqual(["Your message redirected it"]);
     const at = rows.indexOf(stopped[0]!);
     expect(rows.slice(0, at).filter((row) => row.kind === "assistant")).toHaveLength(1);
     expect(rows[at + 1]?.kind).toBe("user");
@@ -1259,6 +1260,6 @@ describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
     expect(steerCutReplies(endedAt(-500).items).size).toBe(0);
     expect(steerCutReplies(endedAt(10_000).items).size).toBe(0);
     expect(steerCutReplies(endedAt(90).items).size).toBe(1);
-    expect(chips(derive(endedAt(10_000))).some((row) => row.icon === "stopped")).toBe(false);
+    expect(chips(derive(endedAt(10_000))).some((row) => row.icon === "redirected" || row.icon === "stopped")).toBe(false);
   });
 });
