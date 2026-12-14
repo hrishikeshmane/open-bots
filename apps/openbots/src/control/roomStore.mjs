@@ -202,7 +202,7 @@ export function installId(paths) {
 }
 
 /** The room search's bounds (GET /v1/search/rooms): the query, the hits, the day files and bytes read per search. */
-export const ROOM_SEARCH = Object.freeze({ minQuery: 2, maxQuery: 200, defaultLimit: 20, maxLimit: 50, days: 60, maxBytes: 64 * 1024 * 1024, snippet: 160, lead: 48 });
+export const ROOM_SEARCH = Object.freeze({ minQuery: 2, maxQuery: 200, defaultLimit: 20, maxLimit: 50, days: 60, maxBytes: 64 * 1024 * 1024, snippet: 160, lead: 48, sliceMs: 8 });
 /** The lines a person wrote or reads as a message (events are the room's own words, never searched). */
 const SEARCHED_KINDS = new Set(["owner", "reply", "handoff"]);
 /** A query a raw JSON line can be matched on before decoding (JSON escapes these). */
@@ -226,14 +226,30 @@ const authorOf = (author) =>
  * Reads only `<rooms>/<slug>/log/*.jsonl` through fsguard (no links), the newest `days` files of
  * each room, at most `maxBytes` in all (`truncated`: older files were left unread). A room whose
  * files don't read, and a line that doesn't decode, are skipped (never shown).
+ *
+ * The launcher has one thread, and every Bot's permission check waits on it: the search gives the
+ * thread back after each file and after every `sliceMs` of matching (measured before this: 60 MiB of
+ * logs held it 170 ms, 890 ms for a query with a quote in it, which decodes every line). `now` and
+ * `pause` are a test's clock and its count of the times the thread was given back.
  */
-export async function searchRoomLogs(paths, query, { limit = ROOM_SEARCH.defaultLimit, days = ROOM_SEARCH.days, maxBytes = ROOM_SEARCH.maxBytes } = {}) {
+export async function searchRoomLogs(
+  paths,
+  query,
+  { limit = ROOM_SEARCH.defaultLimit, days = ROOM_SEARCH.days, maxBytes = ROOM_SEARCH.maxBytes, sliceMs = ROOM_SEARCH.sliceMs, now = () => performance.now(), pause = () => new Promise((resolve) => setImmediate(resolve)) } = {},
+) {
   const kit = await loadRoomKit();
   const needle = query.toLowerCase();
   const raw = !ESCAPED.test(needle);
   const hits = [];
   let budget = maxBytes;
   let truncated = false;
+  let since = now();
+  /** Gives the thread back when this slice has run its time. */
+  const breathe = async (always = false) => {
+    if (!always && now() - since < sliceMs) return;
+    await pause();
+    since = now();
+  };
   for (const slug of listRoomSlugs(paths)) {
     const room = await readRoom(paths, slug);
     if (room.problem) continue;
@@ -258,8 +274,12 @@ export async function searchRoomLogs(paths, query, { limit = ROOM_SEARCH.default
       }
       if (data === null) continue;
       budget -= data.length;
+      // A file read is one block: the thread goes back before its lines are matched.
+      await breathe(true);
       const texts = data.toString("utf8").split("\n");
       for (let index = texts.length - 1; index >= 0 && found.length < limit; index -= 1) {
+        // Checked every 256 lines: reading the clock per line would cost more than it saves.
+        if ((index & 255) === 0) await breathe();
         const text = texts[index];
         if (text.trim() === "" || (raw && !text.toLowerCase().includes(needle))) continue;
         let line;

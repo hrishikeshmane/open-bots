@@ -1250,6 +1250,33 @@ describe("rooms: search (GET /v1/search/rooms)", () => {
   const route = (host) => new Map(roomsRoutes({ host, readJson: async () => ({}) }).map(([method, segments, handler]) => [`${method} /${segments.join("/")}`, handler])).get("GET /v1/search/rooms");
   const get = (host, query) => route(host)({ url: `/v1/search/rooms?${query}` }, {});
 
+
+  it("gives the launcher's one thread back as it goes: after each file read and each slice of matching, with the same answer", async () => {
+    const { m, host } = await crew();
+    const dir = path.join(m.paths.roomsStateDir, "crew", "log");
+    const day = fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl")).sort().at(-1);
+    const sample = JSON.parse(fs.readFileSync(path.join(dir, day), "utf8").split("\n").find((line) => line.includes("CHEAPEST")));
+    // Two older day files of 2,000 lines each, none holding the word.
+    for (const older of ["2026-01-01", "2026-01-02"]) {
+      fs.writeFileSync(path.join(dir, `${older}.jsonl`), Array.from({ length: 2_000 }, (_, n) => `${JSON.stringify({ ...sample, id: newRoomMessageId(), text: `nothing here ${n}`, createdAt: `${older}T00:00:00.000Z` })}\n`).join(""));
+    }
+    const plain = await searchRoomLogs(m.paths, "cheapest");
+    // A clock that moves 1 ms per look: with an 8 ms slice the thread is given back about every 8 looks.
+    let clock = 0;
+    let pauses = 0;
+    const counted = await searchRoomLogs(m.paths, "cheapest", { now: () => (clock += 1), pause: async () => void (pauses += 1) });
+    assert.deepEqual(counted, plain, "the same hits in the same order");
+    assert.ok(plain.results.length >= 2);
+    // Three files read (one pause each) and over 4,000 lines matched in slices.
+    assert.ok(pauses >= 3 + 2, `the thread was given back ${pauses} times`);
+    // Never given back when a slice has not run its time and no file was read: one tiny file, one pause.
+    fs.rmSync(path.join(dir, "2026-01-01.jsonl"));
+    fs.rmSync(path.join(dir, "2026-01-02.jsonl"));
+    let quiet = 0;
+    await searchRoomLogs(m.paths, "cheapest", { now: () => 0, pause: async () => void (quiet += 1) });
+    assert.equal(quiet, 1, "one file, one pause, none for time");
+    host.stop();
+  });
   it("finds a message in any case, newest first, with the room, its id, who wrote it, its time and a snippet around the match", async () => {
     const { m, host } = await crew();
     const found = await get(host, "q=cheapest");
