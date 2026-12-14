@@ -15,7 +15,7 @@ import { PeerMarkdown, type PeerMention } from "@open-bots/bot-ui/markdown/PeerM
 import { toast } from "~/lib/toast";
 
 import type { RoomLine } from "../../lib/rooms";
-import { copyText, REPLY_TRAY, selectionIn, useHold, useMessageActions, WIDE_TABLE_BUBBLE, YourReaction } from "./MessageRows";
+import { copyMessageText, REPLY_TRAY, selectionIn, useHold, useMessageActions, WIDE_TABLE_BUBBLE, YourReaction } from "./MessageRows";
 import { messageTime } from "./messageTime";
 import { toggleMessageReaction, useReaction } from "./reactions";
 import type { ChatIdentity } from "./useBot";
@@ -60,7 +60,7 @@ export function RoomBotMessage(props: {
           {actions && tray ? (
             <MessageToolbar
               className={REPLY_TRAY}
-              onCopy={() => copyText(props.text)}
+              onCopy={() => copyMessageText(props.text)}
               onQuote={() => actions.onQuote({ text: quoteOf(props.text, selectionIn(line.id)), author, rowKey: line.id })}
               onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
               quoteLabel={actions.quoteLabel}
@@ -94,7 +94,7 @@ export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phon
           actions && !props.phone && !props.sending ? (
             <MessageToolbar
               className="mt-1 shrink-0"
-              onCopy={() => copyText(split.text)}
+              onCopy={() => copyMessageText(split.text)}
               onQuote={() => actions.onQuote({ text: quoteOf(split.text, selectionIn(line.id)), author: "You", rowKey: line.id })}
               onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
               quoteLabel={actions.quoteLabel}
