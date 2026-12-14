@@ -90,7 +90,19 @@ const LINGER_MS = 2_000;
 /** Topics added within this long open one stream together (a page mounting its parts). */
 const GATHER_MS = 50;
 
-const keyOf = (control: LauncherControl) => `${control.environmentId} ${control.url} ${control.token}`;
+/**
+ * One hub per launcher: its server and URL, not the key. This browser's key can change while the
+ * page is open (the first visit after an upgrade swaps the old shared key for its own; a pairing in
+ * another tab saves a new one), and what already follows a topic must go on with the new key
+ * rather than keep the old one the launcher now refuses (qa-4 upg U-1).
+ */
+const keyOf = (control: LauncherControl) => `${control.environmentId} ${control.url}`;
+
+/** The key saved now for this hub's launcher (same server and URL), else the one the hub began with. */
+const savedControl = (control: LauncherControl): LauncherControl => {
+  const saved = readLauncherControl(control.environmentId);
+  return saved !== null && saved.url === control.url ? saved : control;
+};
 
 interface Hub {
   readonly watch: (topic: string, listener: () => void) => () => void;
@@ -141,7 +153,7 @@ function makeHub(control: LauncherControl): Hub {
 
   const read = async (topic: string) => {
     const started = versions.get(topic) ?? 0;
-    const result = await launcherControlClient(control)?.read(topic);
+    const result = await launcherControlClient(savedControl(control))?.read(topic);
     if (result === undefined || (versions.get(topic) ?? 0) !== started) return;
     dispatch({ type: "local", topic, result: result.ok ? { ok: true, value: result.value } : result });
   };
@@ -166,7 +178,7 @@ function makeHub(control: LauncherControl): Hub {
       silence = setTimeout(() => mine.abort(), SILENCE_MS);
     };
     try {
-      const opened = await launcherControlClient(control)!.stream(topics, { signal: mine.signal });
+      const opened = await launcherControlClient(savedControl(control))!.stream(topics, { signal: mine.signal });
       if (!opened.ok) {
         // An older launcher has no stream: read the topics with plain GETs, slowly.
         if (opened.status === 404 || opened.status === 405) {
