@@ -19,6 +19,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { QUIET_CHROME_ARGS, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
 
@@ -51,6 +52,7 @@ export function socketCensus() {
 /** `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux. */
 export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
+  seedQuietProfile(profile);
   const marker = randomUUID();
   const launchedAt = Date.now();
   const chrome = spawn(
@@ -62,12 +64,8 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-gpu",
-      // The test browser's own calls home (component updates, time and variations fetches: a full
-      // Chrome like a CI runner's makes them, the headless shell doesn't): none, so what a run sees is the page's.
-      "--disable-background-networking",
-      "--disable-component-update",
-      // The network-time fetch (clients2.google.com/time) is not background networking: a feature of its own.
-      "--disable-features=NetworkTimeServiceQuerying",
+      // The test browser's own calls home: none (chromeProfile.mjs), so what a run sees is the page's.
+      ...QUIET_CHROME_ARGS,
       // No window of this run is put in the background for being covered by another (Playwright's defaults too).
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
