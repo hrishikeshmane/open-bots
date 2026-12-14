@@ -593,7 +593,8 @@ describe("the window's boxes after every change in generated chats", () => {
     element.remove();
   });
 
-  it("are the boxes assignChunks makes when every row is read again, and each spacer holds its own rows", { timeout: 120_000 }, async () => {
+  // 500 changes, about 21 s of CPU at rest and 97 to 113 s on a quarter of a core (measured): its ceiling is that work's.
+  it("are the boxes assignChunks makes when every row is read again, and each spacer holds its own rows", { timeout: 600_000 }, async () => {
     let changes = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
       const int = random(seed);
