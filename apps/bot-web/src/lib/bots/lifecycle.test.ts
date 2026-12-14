@@ -113,7 +113,9 @@ describe("createBot", () => {
     const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists") });
     const { deps, log } = fakeDeps();
     const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("already in use") });
+    // Two windows pressing Create together: the loser is told what happened and what one press does, in
+    // the Bot's name; never its folder name or a name field the dialog doesn't have (qa-3 h-07).
+    expect(result).toEqual({ ok: false, error: `“${plan.spec.name}” was just made in another window or tab. Press Create again to make one more.` });
     expect(calls).toEqual(["createBotFolder travel-planner"]);
     expect(log).toEqual(["refresh"]);
   });
