@@ -1,6 +1,8 @@
 # Environment variables
 
 Every `OPEN_BOTS_*` variable the launcher, the scripts and bot-web read, and the per-host settings file.
+`node scripts/check-env-docs.mjs` (part of `npm run check`) fails when the code reads a variable this
+page doesn't name, or this page names one no code has any more.
 
 ## Environment variables
 
@@ -89,6 +91,7 @@ The launcher:
 - `OPEN_BOTS_NODE` (internal): the `node` the launcher hands to programs it doesn't start itself (an MCP server's or a hook's command, the service, the Bots' `node`) when it runs on the desktop app's Electron: `<state>/node/bin/node`, a script that sets `ELECTRON_RUN_AS_NODE` itself (env.mjs `nodeCommand`, install.mjs `writeNodeShim`). Unset on a plain Node install.
 - `OPEN_BOTS_CLAUDE_SETTINGS`: the Claude Code settings file whose `env` provider variables the Bots get (default `$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`; sandbox.mjs `ownerProviderEnvironment`). The launcher's tests point it at none, so they never read the owner's.
 - `OPEN_BOTS_SETUP_CHANGES` (internal): `openbots setup` hands the installed copy the list of what it changed, as JSON.
+- `OPEN_BOTS_SERVICE_DEFAULT=on`: tests only. `openbots setup` turns the always-on service on without being asked only for an installed copy in the login user's own `~/.openbots`; this lets a test that brings a fake service manager on PATH count as one (a checkout, a throwaway `HOME`, a state dir of its own). A dev stack and CI still never get it (service.mjs `defaultServiceRefusal`).
 
 A dev launcher only (QA):
 
@@ -101,6 +104,7 @@ A dev launcher only (QA):
 - `OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW`: how many room turns in a row may carry no token counts before the room pauses. The fake agent's ACP turns report none ([Bots](bots.md), Rooms).
 - `OPEN_BOTS_DEV_TAILNET_ADDRESS`, `OPEN_BOTS_DEV_TAILNET_CA`: where remote access's self-test resolves the tailnet name, and a PEM file it trusts (remoteCli.mjs; remote-e2e's fake Serve).
 - `OPEN_BOTS_TEST_IMPORT_HOME`: an absolute folder that Bring in from Claude Code and Codex reads as the home instead of the owner's, ignoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME` (control/importReader.mjs `importHomes`). Tests and QA point it at a fixture home (`node scripts/lib/importFixtures.mjs <dir>`, outside the state dir: a home inside it is refused). A prod launcher ignores it.
+- `OPEN_BOTS_TEST_DEFAULT_PORTS=<server>,<web>,<control>`: tests only. The ports an install uses when nothing else names them, instead of 4773, 5174 and 4779 (ports.mjs `defaultPorts`), so a test of a first start on a machine whose usual ports are taken holds ports of its own, never another stack's (`apps/openbots/test/firstStartPorts.test.mjs`). They are still defaults: a first start moves a taken one, and 3773 and 3774 are refused as every port is (NOT_ISOLATED). A value that isn't three ports is BAD_SETTING.
 - `OPEN_BOTS_COMPUTER_TEST_ALLOW`: lets a test's fixture servers on loopback through a Bot computer's proxy (computer/proxy.mjs `effectiveTestAllow`).
 
 Processes the launcher starts:
@@ -108,17 +112,21 @@ Processes the launcher starts:
 - `OPEN_BOTS_COMPUTER_SOCKET`: the computer MCP server's host socket, as `--socket` (computer/mcp.mjs).
 - The fake agent (`packages/fake-agent/src/main.ts`): `OPEN_BOTS_FAKE_CHUNK_DELAY_MS` (between streamed chunks, default 35), `OPEN_BOTS_FAKE_DEFAULT_SCRIPT` (the script for plain prompts, default echo), `OPEN_BOTS_FAKE_SCRIPT_DIR` (more script folders, path-delimited), `OPEN_BOTS_FAKE_STATE_DIR` (where it keeps each session's history, default the temp dir), `OPEN_BOTS_FAKE_TRACE_DIR` (one JSON line per ACP message in and out) and `OPEN_BOTS_FAKE_RESUME=1` (as `--resume`).
 
-bot-web and the desktop app:
+bot-web, the phone app and the desktop app:
 
 - `OPEN_BOTS_DEFAULT_SERVER_URL`: the server Vite's `/openbots.json` names (default `http://127.0.0.1:4773`, `apps/bot-web/vite.config.ts`).
 - `OPEN_BOTS_CONTROL_PORT` (the launcher's, above) also sets the `controlUrl` Vite's `/openbots.json` names (default 4779): where an unpaired browser asks to connect with a code.
 - `OPEN_BOTS_WEB_VERSION`: the version `npm run pack` bakes into the build and `openbots-build.json` (`scripts/lib/webVersion.mjs`).
+- `apps/bot-mobile`: `EXPO_PUBLIC_OPENBOTS_QA_DRIVER=http://127.0.0.1:<port>` (Expo inlines only `EXPO_PUBLIC_*` names, so this one breaks the prefix rule): Metro bundles the simulator QA driver (`src/dev/qa.ts`, steps from `scripts/qa-driver.mjs`) only when it is set; a release build never has it (apps/bot-mobile/README.md, "QA in the simulator").
 - `apps/desktop`: `OPEN_BOTS_DESKTOP_WEB_PORT` (the dev build's bot-web Vite, default 5174), `OPEN_BOTS_DESKTOP_NODE` (the Node that runs the dev launcher), `OPEN_BOTS_DESKTOP_USER_DATA` (Electron's user data folder), `OPEN_BOTS_DESKTOP_QUICK_ASK` (Quick Ask's shortcut until one is set in Settings, which `desktop.json` in the user data folder keeps; default `Alt+Shift+Space`; a value `src/settings.mjs` `parseAccelerator` refuses is ignored) and `OPEN_BOTS_DESKTOP_QA=1` (a dev build's QA hooks for `apps/desktop/scripts/qa.mjs`). A packaged app reads `OPEN_BOTS_DESKTOP_USER_DATA` too (`scripts/launchCheck.mjs` sets it), and on Linux `APPIMAGE` (set by an AppImage's runtime: the app then unpacks its launcher runtime under `$XDG_DATA_HOME/openbots/runtime/`, `src/appImage.mjs`). `npm run dist` reads `OPEN_BOTS_SERVER_ARCHIVE` for the chat server it bundles, and on macOS `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` ([Releases](release.md)).
 
 Scripts and tests:
 
 - `OPEN_BOTS_PRIVATE_SCAN=skip`: the private-word scan says SKIPPED and passes; `--release` refuses it ([Commands](commands.md)).
 - `OPEN_BOTS_CHROME`: the Chrome `scripts/qa/browser.mjs` runs. `OPEN_BOTS_QA_USERNS=1`: browser.mjs as root inside a user namespace (server-offline-e2e sets it). `OPEN_BOTS_QA_BROWSER` (internal): the marker browser.mjs puts on each Chrome it starts, for `scripts/qa/dbus-reaper.mjs`.
+- `OPEN_BOTS_QA_CHROME_START_MS`: how long browser.mjs waits for Chrome to print its DevTools address (default 60000; a busy runner has taken more than 15 s).
+- `OPEN_BOTS_QA_FOCUS_PULSE=1`: browser.mjs and `scripts/qa/cdp.mjs` send every page a window `focus` event every 2.5 s, as a person switching back to the tab does (`e2e-all.mjs --focus-pulse` sets it). Off by default, so a read that only a refocus retries still shows as a failure.
+- `OPEN_BOTS_QA_CLAUDE_VERSION`: the version the stand-in `claude` (`scripts/qa/fixtures/claude-stand-in.cjs`, connect-claude-e2e's) reports (default 2.1.332).
 - `OPEN_BOTS_QA_SLACK_APP_TOKEN`, `OPEN_BOTS_QA_SLACK_BOT_TOKEN`, `OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`: `scripts/qa/channels-real.ts` ([Testing and QA](qa.md)).
 - `OPEN_BOTS_QA_MAX_TURNS`: `scripts/qa/handoff-session-allow-real.ts`'s real turns (default 6).
 - `OPEN_BOTS_SMOKE_TOKEN`, `OPEN_BOTS_SMOKE_MANAGE_TOKEN`: the bearers `npm run smoke:fake` mints for `packages/fake-agent/src/smoke.ts`.
@@ -127,4 +135,5 @@ Scripts and tests:
 - `OPEN_BOTS_FEED_SEEDS=all`: bot-kit's `chat/feed.incremental.test.ts` checks all 60 generated chats, not its eight (about 20 s more; CI sets it, so every push checks all 60; run it yourself after a change to `chat/feed.ts`).
 - `OPEN_BOTS_E2E=1`: the launcher's `test/cli.test.mjs` also runs its end-to-end cases (the server-port squatter).
 - `OPEN_BOTS_TEST_TOOLS_BIN`: a real bwrap and socat for `test/sandbox.test.mjs`.
+- `OPEN_BOTS_TEST_HOST_LOG=<file>`: `apps/openbots/test/standInPath.mjs` appends every stand-in call and every fixed port a launcher test listens on or connects to (a survey aid; `scripts/test/hostIsolation.test.mjs` proves it).
 - Internal: `OPEN_BOTS_TEST_STAND_INS` (`test/standInPath.mjs`'s folder of stand-in `claude` and `codex`), `OPEN_BOTS_OFFLINE_E2E_INSIDE` (server-offline-e2e inside its network namespace), `OPEN_BOTS_CODEX_VERIFY_RETRY` (verify:codex-bots-offline's one retry run).

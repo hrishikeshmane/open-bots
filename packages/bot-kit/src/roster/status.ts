@@ -14,7 +14,7 @@ import { isComputerConfirm } from "../chat/computer.ts";
 import { splitFileTrailers } from "../files/index.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
-import { dayKey, epochOf } from "../chat/format.ts";
+import { dayKey, epochOf, previousDayKey } from "../chat/format.ts";
 import { replyBlocks } from "../chat/fenced.ts";
 import { withoutQuote } from "../chat/messageActions.ts";
 import { failureAction, failureWords, modelUnavailable, providerErrorReply } from "../chat/providerErrors.ts";
@@ -320,7 +320,8 @@ export function rowTime(epoch: number | null, now: number, locale?: string, time
   if (epoch === null || !Number.isFinite(epoch)) return null;
   const day = dayKey(epoch, timeZone);
   if (day === dayKey(now, timeZone)) return timeFormat("clock", locale, timeZone, { hour: "numeric", minute: "2-digit" }).format(epoch);
-  if (day === dayKey(now - 86_400_000, timeZone)) return "Yesterday";
+  // The day before by the calendar: after a 23-hour day (DST starts) 24 hours back is two days back.
+  if (day === previousDayKey(dayKey(now, timeZone))) return "Yesterday";
   if (epoch < now && now - epoch < 6 * 86_400_000) return timeFormat("weekday", locale, timeZone, { weekday: "short" }).format(epoch);
   if (day.slice(0, 4) === dayKey(now, timeZone).slice(0, 4)) return timeFormat("day", locale, timeZone, { month: "short", day: "numeric" }).format(epoch);
   return timeFormat("day-year", locale, timeZone, { month: "short", day: "numeric", year: "numeric" }).format(epoch);

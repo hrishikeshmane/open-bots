@@ -6,7 +6,7 @@ OpenBots runs on Windows inside WSL 2, Windows' built-in Linux. There it is the 
 
 1. Open **PowerShell as administrator**, run `wsl --install`, then restart Windows when it asks you to. This installs Ubuntu. If you already have WSL, check the VERSION column of `wsl -l -v` reads 2.
 2. Open **Ubuntu** from the Start menu and pick a user name and password.
-3. In that Ubuntu window, run `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh`
+3. In that Ubuntu window, run `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh`. OpenBots has no published release yet, and until the first one this stops with "there is no OpenBots release yet": run it from a clone inside Ubuntu instead ([From a checkout](install.md#from-a-checkout)).
 4. OpenBots opens in your Windows browser, signed in. If it doesn't, open the link the installer prints.
 5. Later, from any Ubuntu window: `openbots open`.
 
@@ -24,7 +24,7 @@ OpenBots runs on Windows inside WSL 2, Windows' built-in Linux. There it is the 
 - **Your Windows browser reaches it at 127.0.0.1.** WSL forwards Windows' 127.0.0.1 to Ubuntu (its `localhostForwarding`, on by default). If the page won't load in Windows, check that `%UserProfile%\.wslconfig` doesn't set `localhostForwarding=false`, or set `networkingMode=mirrored` under `[wsl2]`, then run `wsl --shutdown`. OpenBots only ever listens on 127.0.0.1, so nothing on your network can reach it.
 - **Keep OpenBots on the Linux side.** Its folder is `~/.openbots` inside Ubuntu. In Explorer it is at `\\wsl.localhost\Ubuntu\home\<you>\.openbots`. OpenBots won't put its state on a Windows drive (`/mnt/c`): files there are slow, and from WSL every file there looks open to everyone, so OpenBots can't keep your keys private. A file a Bot needs from Windows can go in through the chat's attach button.
 - **The sandbox tools come with OpenBots.** A fresh Ubuntu has no `bubblewrap` or `socat`. Setup installs its own copies (`openbots tools install`), or you can run `sudo apt install bubblewrap socat`.
-- **A Bot's own browser** downloads the first time a Bot needs one, as on Linux. A fresh Ubuntu lacks two of the libraries it needs, so run `sudo apt install libnss3 libasound2t64` once. `openbots tools install` tells you if any are missing.
+- **A Bot's own browser** downloads the first time a Bot needs one, as on Linux (`openbots tools install` fetches it at once). A fresh Ubuntu lacks two of the libraries it needs, so run `sudo apt install libnss3 libasound2t64` once. `openbots tools install` tells you if any are missing.
 - **The clock after sleep.** If times look wrong after Windows wakes from sleep, run `wsl --shutdown` in PowerShell and open Ubuntu again.
 
 ## Not there yet
@@ -36,4 +36,4 @@ OpenBots runs on Windows inside WSL 2, Windows' built-in Linux. There it is the 
 
 ## Where this was tried
 
-On GitHub's Windows runner (Windows Server 2025, WSL 2 with Ubuntu 24.04, systemd on), on every change to this part of OpenBots (the `windows-wsl` workflow). Each run installs from the release package, gets a reply from the test Bot inside WSL, then opens the web app from the Windows side, in PowerShell and in Windows' own Edge. Not yet tried by a person on Windows 10 or 11, or across a Windows restart or sleep.
+On GitHub's Windows runner (Windows Server 2025, WSL 2 with Ubuntu 24.04, systemd on), on every change to this part of OpenBots (the `windows-wsl` workflow). Each run packs that change's release package, installs it with the one-line installer against a local copy of the release site, gets a reply from the test Bot inside WSL, then fetches the web app from the Windows side in PowerShell and opens it in Windows' own Edge. It installs no always-on service. Not yet tried by a person on Windows 10 or 11, or across a Windows restart or sleep.
