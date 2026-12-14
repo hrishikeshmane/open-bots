@@ -175,9 +175,6 @@ function UsageCard(props: { readonly room: RoomView }) {
   );
 }
 
-/** The composer's words while a pause's card holds the group chat (the field is off until then). */
-export const ROOM_PAUSED_FIELD: Readonly<Record<"budget" | "usage", string>> = { budget: "Paused until the budget is raised", usage: "Paused. Resume to go on" };
-
 /** What queued messages wait for in a paused room (its way out); otherwise the reply at work. */
 const QUEUE_WAITS_FOR: Partial<Record<NonNullable<RoomView["pausedReason"]>, string>> = { budget: "you raise the budget", usage: "you resume", members: "you add a Bot" };
 
@@ -506,8 +503,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
     room.problem !== null
       ? "This group chat can't be read right now"
       : pauseCard !== null
-        ? // Off for a reason the card above says; the field says it too, never "Message …" (qa-2 c-07).
-          ROOM_PAUSED_FIELD[pauseCard]
+        ? `Message ${room.name}`
         : room.pausedReason === "members"
           ? "Add a Bot to keep this group chat going"
           : null;
