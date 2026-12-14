@@ -8,6 +8,7 @@
 import { AppRouteModal, AppRouteModalClose } from "@open-bots/bot-ui/components/AppRouteModal";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { CommandDialog, CommandDialogPopup } from "@open-bots/bot-ui/components/command";
+import { ToastProvider, toastManager } from "@open-bots/bot-ui/components/toast";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -105,6 +106,30 @@ describe("AppRouteModal", () => {
     await press("Escape");
     await settle();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc closes it while a toast is up (a group chat's \"Budget saved\"): a toast is not a layer above", async () => {
+    const onClose = vi.fn();
+    host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host!);
+      root.render(
+        <ToastProvider>
+          <AppRouteModal label="Settings" onClose={onClose}>
+            <p>Settings body</p>
+          </AppRouteModal>
+        </ToastProvider>,
+      );
+    });
+    await settle();
+    await act(async () => void toastManager.add({ title: "Budget saved", timeout: 60_000 }));
+    await settle();
+    expect(document.querySelector("[data-slot=toast-viewport] [role=dialog]")).not.toBeNull();
+    await press("Escape", popup()!);
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => toastManager.close());
   });
 
   it("Esc a field inside already used (it cleared New Bot's search) keeps the modal open; the next Esc closes it", async () => {

@@ -131,6 +131,9 @@ export function MessageToolbar(props: {
   const reactButton = useRef<HTMLButtonElement>(null);
   // Focus follows the picker: into it on open (your reaction, else the first), back to React on close.
   const returnFocus = useRef(false);
+  // An item that hands focus elsewhere (Edit puts the caret in the composer): the menu's close
+  // takes it back there, not to ⋯ (Base UI's default).
+  const focusAfter = useRef<HTMLElement | null>(null);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
@@ -207,7 +210,16 @@ export function MessageToolbar(props: {
                 </button>
               }
             />
-            <MenuPopup align="end" data-testid="message-menu" side="top">
+            <MenuPopup
+              align="end"
+              data-testid="message-menu"
+              finalFocus={() => {
+                const target = focusAfter.current;
+                focusAfter.current = null;
+                return target?.isConnected ? target : true;
+              }}
+              side="top"
+            >
               {props.time ? (
                 <MenuGroup>
                   <MenuGroupLabel className="font-normal tabular-nums" data-testid="message-time">
@@ -234,7 +246,15 @@ export function MessageToolbar(props: {
                 </MenuItem>
               ) : null}
               {props.onEdit ? (
-                <MenuItem data-testid="message-edit" onClick={props.onEdit}>
+                <MenuItem
+                  data-testid="message-edit"
+                  onClick={(event) => {
+                    props.onEdit?.();
+                    const focused = document.activeElement;
+                    const menu = event.currentTarget.closest("[data-testid=message-menu]");
+                    focusAfter.current = focused instanceof HTMLElement && focused !== document.body && !menu?.contains(focused) ? focused : null;
+                  }}
+                >
                   <PencilIcon /> Edit as a new message
                 </MenuItem>
               ) : null}
