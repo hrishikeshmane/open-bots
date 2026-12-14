@@ -17,6 +17,10 @@
  *
  * `createBotFeedDeriver()` keeps per-instance caches (no module state) so unchanged rows keep
  * their identity between updates and only the streaming row re-renders.
+ *
+ * Around it, each imported from here and never importing back: the row and option shapes
+ * (feedRows.ts), the small rules and words (feedRules.ts), and the patch path's comparisons
+ * (feedChanges.ts).
  */
 import {
   approvalDetail,
@@ -68,11 +72,6 @@ import { isLevelRuleId } from "../permissions/index.ts";
 import { type BotRowLayout, ACK_EMOJI, type AckEmoji, type PeerSender, type BotFeedRow, type FeedOptions, type AssistantItem } from "./feedRows.ts";
 import { modelNameKey, ALLOWED_BY_LEVEL, TIME_GAP_MS, timeCaption, TERMINAL_RUN, AWAY_DECLINED_TEXT, FRESH_BOUNDARY, NO_REPLY_TEXT, CODEX_GATE_CHECKING, CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, looksLikeChannelFrame, handoffCardNote, cardRefusal, isServerCutNotice, STEER_CUT_CHIP, steerCutReplies, defaultIsMemoryPath, memoryEditLine, unnamedTargetDetail, UNSAFE_FORM_NOTE, FILE_CONTENT_NOTE, clampWords, waitingMs, deriveWorkedFor, foldsWithTurn, COMPUTER_CONFIRM_TITLE, COMPUTER_CONFIRM_NO_SUMMARY } from "./feedRules.ts";
 import { sameReads, sameOptions, onlyStreamedTextChanged, onlyRepliesChanged, dayCaptionHolds } from "./feedChanges.ts";
-
-// Moved out of this file; re-exported so every importer keeps the same names.
-export { type BotRowLayout, ACK_EMOJI, type AckEmoji, type BotReaction, type PeerSender, type ChipIcon, type BotFeedRow, type BotFeedRowKind, type LocalMessage, type ChannelSurfaceName, type FeedOptions, type FeedEvent, isBotRow } from "./feedRows.ts";
-export { modelNameKey, ALLOWED_BY_LEVEL, TIME_GAP_MS, timeCaption, AWAY_DECLINED_TEXT, FRESH_BOUNDARY, NO_REPLY_TEXT, CODEX_GATE_CHECKING, CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, looksLikeChannelFrame, ONCE_ONLY_NOTE, withoutOnceOnly, CHANNEL_NAMES, handoffCardNote, cardRefusal, isServerCutNotice, STEER_CUT_CHIP, steerCutReplies, defaultIsMemoryPath, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, unnamedTargetDetail, UNSAFE_FORM_NOTE, FILE_CONTENT_NOTE, clampWords, waitingMs, deriveWorkedFor, foldsWithTurn, COMPUTER_CONFIRM_TITLE, COMPUTER_CONFIRM_NO_SUMMARY, draftDeliveries } from "./feedRules.ts";
-export { FEED_READS, onlyStreamedTextChanged, dayCaptionHolds } from "./feedChanges.ts";
 
 const freshBoundary = (messageId: string): Extract<BotFeedRow, { kind: "boundary" }> => ({ kind: "boundary", key: `boundary:${messageId}`, text: FRESH_BOUNDARY.started, note: FRESH_BOUNDARY.note, next: false });
 

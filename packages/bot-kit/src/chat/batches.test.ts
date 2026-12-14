@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { BATCH_MAX, batchKindOf, batchPlanLabel, batchResultLabel, batchResultSummary, batchTitle, groupDecisions, type DecisionBatch } from "./batches.ts";
 import type { DockedRow } from "./dock.ts";
-import { FILE_CONTENT_NOTE, NO_DETAIL } from "./feed.ts";
+import { FILE_CONTENT_NOTE, NO_DETAIL } from "./feedRules.ts";
 
 const ALLOW = [
   { decision: "accept", label: "Allow once", tone: "primary", warning: null },
