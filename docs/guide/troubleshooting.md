@@ -97,6 +97,12 @@ download that failed (no network to deb.debian.org or PyPI): set `OPEN_BOTS_GLIB
 `OPEN_BOTS_PATCHELF` as for the server. "Connected apps need a newer system": this computer is musl,
 an architecture other than x64 or arm64, or has `OPEN_BOTS_EXECUTOR_COMPAT=0` set.
 
+**A message fails with "Your computer's disk is full", or "OpenBots couldn't save this on your computer".**
+The disk that holds OpenBots' state folder (`~/.openbots` unless you set `OPEN_BOTS_HOME`) has no
+room left, so the message was not saved. Free up some space on that disk, then send it again. Words
+that say the data "looks damaged" mean the opposite of a quick fix: don't delete anything in the
+state folder, and read `openbots logs` first.
+
 **Setup says Bots' commands "can't run safely from a folder this deep".**
 Your home folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says by
 how much; a link in it counts as the real path). Pick a state folder you own whose full path is 64 characters or less, run
