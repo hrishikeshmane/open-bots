@@ -4,7 +4,8 @@
 // < 768px) instead of `sm`, the popup's scale is skipped under reduced motion, Esc is ignored
 // while another layer (a palette, a dialog; never a toast) is open above it, it mounts closed and opens before
 // paint so a pointer open animates in (the phone's rises 16px; keyboard: instant, theme.css), a
-// page may size the popup, closing gives the focus back to where it was when it opened, and one
+// page may size the popup, closing gives the focus back to where it was when it opened (a menu's
+// item: its menu's button; a modal in another's place: where that one would have), and one
 // Esc on the focused X closes its tooltip and the modal together, and an Esc a text field inside
 // used (a search clearing its query) is not a close.
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
@@ -47,6 +48,38 @@ function layerAbove(popup: HTMLElement | null): HTMLElement | null {
 let mounted = 0;
 
 /**
+ * Where the route modal that just went would have given the focus back, and when: a dialog that
+ * opens in its place (New Bot → Import, or → New group chat, a lazy route that mounts a moment
+ * later) gives it there instead, since what had the focus as it opened (the tile) left with the first.
+ */
+let handedOn: { readonly element: HTMLElement; readonly at: number } | null = null;
+const HANDED_ON_MS = 3_000;
+
+/**
+ * What to give the focus back to: the element that had it, or for a menu's item (the account
+ * menu's Settings), which is gone once the menu closes, the button that opened that menu.
+ */
+function focusToReturn(active: Element | null): HTMLElement | null {
+  if (!(active instanceof HTMLElement) || active === document.body) return null;
+  const menu = active.closest("[role=menu]");
+  if (menu === null) return active;
+  const trigger = document.getElementById(menu.getAttribute("aria-labelledby") ?? "");
+  return trigger instanceof HTMLElement && trigger.closest("[role=menu]") === null ? trigger : null;
+}
+
+/**
+ * For a route's dialog as it opens (this modal, or a page's own Dialog such as New group chat, as
+ * its `finalFocus`): where to give the focus back when it closes (qa-4 a11y).
+ */
+export function focusToGiveBack(): HTMLElement | null {
+  const own = focusToReturn(document.activeElement);
+  if (own !== null) return own;
+  const handed = handedOn;
+  handedOn = null;
+  return handed !== null && performance.now() - handed.at < HANDED_ON_MS && handed.element.isConnected ? handed.element : null;
+}
+
+/**
  * Large modal for the Settings and Usage routes. Esc, the close button, or a press on the
  * backdrop returns to the page that opened it. Keyboard guards that skip dialogs exempt
  * `[data-app-modal]`, because these pages own their shortcuts.
@@ -70,19 +103,18 @@ export function AppRouteModal({
   // its starting style runs. theme.css moves it only after a pointer (⌘,, Esc, a page load: at once).
   // In place of another route modal it mounts open: the backdrop stays, nothing fades in again.
   const [open, setOpen] = useState(() => mounted > 0);
-  useLayoutEffect(() => {
-    mounted += 1;
-    return () => {
-      mounted -= 1;
-    };
-  }, []);
-  // What had the focus as it opened (the composer under ⌘,), before the popup takes it. A menu's
-  // item (the account menu's Settings) is gone by then: nothing to give back.
+  // What had the focus as it opened (the composer under ⌘,), before the popup takes it; for a menu's
+  // item, gone by then, its menu's button; in another route modal's place, where that one would have.
   const returnFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const active = document.activeElement;
-    returnFocus.current = active instanceof HTMLElement && active !== document.body && active.closest("[role=menu]") === null ? active : null;
+    mounted += 1;
+    returnFocus.current = focusToGiveBack();
     setOpen(true);
+    return () => {
+      mounted -= 1;
+      // Before a dialog that takes this one's place reads it (its layout effect runs after this one).
+      handedOn = returnFocus.current === null ? null : { element: returnFocus.current, at: performance.now() };
+    };
   }, []);
   // Closed (Esc, the X, the backdrop, Back), the focus that went with the popup goes back: Esc and
   // you type on. After the commit, so the page behind is no longer inert.
