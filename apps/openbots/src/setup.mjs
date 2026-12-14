@@ -34,7 +34,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
-import { compatLine, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
+import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
 import { botsSandboxSupport, botTmpTooLong, findOnPath, ownerProviderEnvironment } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, newerVersion, onPath, pruneVersions, readInstall, runtimeNode, switchCurrent, writeInstall, writeShim } from "./install.mjs";
@@ -442,7 +442,7 @@ export async function runSetup(ctx) {
   if (!check && writeServiceEnv(layout, { PATH: servicePath({ binDir }), ...mergeServiceEnv(saved, { set, forget }) })) changes.push("service environment");
 
   // `--no-apps` before the server starts: a launcher that starts gets apps ready unless they're off.
-  appsBeforeStart(paths, { dev: ctx.layout.dev, check, noApps: values["no-apps"] === true, port: values["executor-port"] });
+  appsBeforeStart(paths, { dev: ctx.layout.dev, check, noApps: values["no-apps"] === true, port: values["executor-port"] ?? envExecutorPort() });
 
   // The server, started: the rest needs it (the launcher's own API and the server's CLI, no browser).
   let started = false;
@@ -604,7 +604,7 @@ async function controlCall(ctx, paths, method, route) {
 /**
  * Apps before the server starts (a launcher that starts gets them ready unless they're off), only
  * while none are set up: `--no-apps` (scripts, CI) records the owner's "apps off"; `--executor-port`
- * sets a managed Executor up on that port for the start to download and run. `off` | `set up` | null.
+ * (or `OPEN_BOTS_EXECUTOR_PORT`, so a service started without it keeps the port) sets a managed Executor up on that port for the start to download and run. `off` | `set up` | null.
  */
 export function appsBeforeStart(paths, { dev = false, check = false, noApps = false, port, hostProblem = executorHostProblem() } = {}) {
   if (check || readExecutorConfig(paths, { dev }).config !== null) return null;
