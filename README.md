@@ -67,7 +67,7 @@ Bots ask before they send, delete or pay, and your data stays on your machine. [
 
 **Everything about a Bot, beside its chat.** Three tabs: Details (what needs you, its routines, its model and apps), Computer and Advanced.
 
-<img src="docs/showcase/bot-panel-1440-dark.png" width="720" alt="Chief of Staff's chat with its panel open: Details, Computer and Advanced tabs; Waiting for you, Morning brief failed; its routines, one failed and two paused; its model, Claude Sonnet 5.5, and its apps, chats and files">
+<img src="docs/showcase/bot-panel-1440-dark.png" width="720" alt="Chief of Staff's chat with its panel open: Details, Computer and Advanced tabs; Waiting for you, Morning brief failed; its routines, one failed and two paused; its model, Claude Sonnet 5.5 at Medium, no fallback, and its apps, chats and files">
 
 **Connect about 1,800 apps.** Search, browse by category, and sign in once.
 
