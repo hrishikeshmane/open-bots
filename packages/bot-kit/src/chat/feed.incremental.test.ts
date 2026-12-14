@@ -181,7 +181,7 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
     let full = 0;
     let streamed = 0;
     let steps = 0;
-    const ways = { full: 0, stream: 0, runs: 0, append: 0, kept: 0 };
+    const ways = { full: 0, stream: 0, append: 0, kept: 0 };
     for (const seed of FEED_SEEDS) {
       const rng = random(seed);
       const zone = rng.pick(ZONES);
@@ -416,7 +416,7 @@ describe("feed: the streamed-reply patch at its edges", () => {
   const chatOf = (shell: ThreadChatView, items: ReadonlyArray<ChatItem>): ThreadChatView => ({ ...shell, items });
   /** Each chat after the one before it, the patch's rows against a fresh full derive; how many went the patch's way. */
   const walk = (chats: ReadonlyArray<ThreadChatView>, nowOf: (index: number) => number = () => Date.parse(at(60)), extra: Partial<FeedOptions> = {}) => {
-    const ways = { full: 0, stream: 0, runs: 0, append: 0, kept: 0 };
+    const ways = { full: 0, stream: 0, append: 0, kept: 0 };
     const deriver = createBotFeedDeriver({ onDerive: (how) => (ways[how] += 1) });
     const expanded = new Set<string>();
     for (const [index, chat] of chats.entries()) {
@@ -441,44 +441,6 @@ describe("feed: the streamed-reply patch at its edges", () => {
     // A handoff's answer goes under it once it is written.
     const answers = { handoffs: { delivered: new Map(), origin: () => "owner" as const, nameOf: (id: string) => id, answers: new Map([["i2", { id: "h1" } as never]]) } };
     expect(walk([chatOf(shell, [user, reply("Sure", 2)]), chatOf(shell, [user, done("Sure.")])], undefined, answers).stream).toBe(0);
-  });
-
-  it("a run's status moving between working states: the live slot made again, nothing else; settling or anything more goes the full way", () => {
-    const withRun = (shell: ThreadChatView, run: Partial<(typeof runs)[number]>, activity: Record<string, unknown> = {}): ThreadChatView =>
-      ({ ...shell, runs: [{ ...runs[0]!, ...run }], activity: { ...shell.activity, ...activity } }) as ThreadChatView;
-    const shell = shellOf();
-    const items = [user, { ...(command as object), status: "completed" } as unknown as ChatItem, reply("Sure", 2)];
-    const starting = withRun(shell, { status: "starting", startedAt: null, workStartedAt: null }, { runStatus: "starting" });
-    // Starting to running: the live run's own start comes with it.
-    const running = withRun(shell, { status: "running", startedAt: at(1), workStartedAt: at(1) }, { runStatus: "running", workStartedAt: at(1) });
-    expect(walk([chatOf(starting, items), chatOf(running, items)]).runs).toBe(1);
-    // Running to waiting: the run Stop interrupts goes while the live run stays.
-    const waiting = withRun(shell, { status: "waiting", startedAt: at(1), workStartedAt: at(1) }, { runStatus: "waiting", workStartedAt: at(1), interruptibleRunId: null });
-    expect(walk([chatOf(running, items), chatOf(waiting, items)]).runs).toBe(1);
-    // Settling it: the full derive (its fold, its card).
-    const completed = withRun(shell, { status: "completed", startedAt: at(1), workStartedAt: at(1), completedAt: at(4) }, { runStatus: "completed", working: false, activeRunId: null, interruptibleRunId: null, workStartedAt: null });
-    expect(walk([chatOf(waiting, items), chatOf(completed, items)]).runs).toBe(0);
-    // A run that is not the live one moving its start: a fold may read it.
-    const other = withRun(shell, { status: "running", startedAt: at(1), workStartedAt: at(1) }, { activeRunId: "r9", interruptibleRunId: "r9" });
-    const otherMoved = withRun(shell, { status: "waiting", startedAt: at(2), workStartedAt: at(2) }, { activeRunId: "r9", interruptibleRunId: "r9" });
-    expect(walk([chatOf(other, items), chatOf(otherMoved, items)]).runs).toBe(0);
-    // Work ending, the live run changing, an error, or the run Stop interrupts going with no live run: the full way.
-    expect(walk([chatOf(running, items), chatOf(withRun(shell, { status: "waiting", startedAt: at(1), workStartedAt: at(1) }, { working: false }), items)]).runs).toBe(0);
-    expect(walk([chatOf(running, items), chatOf(withRun(shell, { status: "waiting", startedAt: at(1), workStartedAt: at(1) }, { lastError: "boom" }), items)]).runs).toBe(0);
-    const noLive = withRun(shell, { status: "running", startedAt: at(1), workStartedAt: at(1) }, { activeRunId: null });
-    expect(walk([chatOf(noLive, items), chatOf(withRun(shell, { status: "waiting", startedAt: at(1), workStartedAt: at(1) }, { activeRunId: null, interruptibleRunId: null }), items)]).runs).toBe(0);
-    // Another field of the run (its model): the full way.
-    expect(walk([chatOf(running, items), chatOf(withRun(shell, { status: "waiting", startedAt: at(1), workStartedAt: at(1), model: "other" }, { runStatus: "waiting" }), items)]).runs).toBe(0);
-    // Settling with nothing else new: a quiet reply folds its run away.
-    const quiet = [user, { ...(command as object), status: "completed" } as unknown as ChatItem, { ...(reply("NO_REPLY", 3) as object), streaming: false, status: "completed", completedAt: at(3) } as unknown as ChatItem];
-    expect(walk([chatOf(waiting, quiet), chatOf(withRun(shell, { status: "completed", startedAt: at(1), workStartedAt: at(1) }, { runStatus: "waiting", workStartedAt: at(1), interruptibleRunId: null }), quiet)]).runs).toBe(0);
-    // Work ending while your message still sends (the live slot stays): the run's fold comes.
-    const sending = { localMessages: [{ messageId: "local-1", text: "One more", createdAt: at(5), status: "sending" as const }] };
-    expect(walk([chatOf(running, items), chatOf(withRun(shell, { status: "waiting", startedAt: at(1), workStartedAt: at(1) }, { runStatus: "waiting", workStartedAt: at(1), working: false }), items)], undefined, sending).runs).toBe(0);
-    // The live run another one: this run's fold comes.
-    expect(walk([chatOf(running, items), chatOf(withRun(shell, { status: "waiting", startedAt: at(1), workStartedAt: at(1) }, { runStatus: "waiting", workStartedAt: at(1), activeRunId: "r9", interruptibleRunId: "r9" }), items)]).runs).toBe(0);
-    // A run coming: the full way.
-    expect(walk([chatOf(running, items), chatOf({ ...running, runs: [...running.runs, { ...runs[0]!, id: "r2", ordinal: 2, status: "queued" }] } as ThreadChatView, items)]).runs).toBe(0);
   });
 
   it("the history saying no more is above, with nothing else changed: the rows read it", () => {

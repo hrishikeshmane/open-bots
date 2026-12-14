@@ -1013,7 +1013,7 @@ interface LayoutTail {
  * A new deriver with its own caches; make one per mounted thread. `observe.onDerive` hears which
  * way each call went: a full derive, or the patch of a reply streaming in (tests).
  */
-export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full" | "stream" | "runs" | "append" | "kept") => void } = {}) {
+export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full" | "stream" | "append" | "kept") => void } = {}) {
   let previousByKey = new Map<string, BotFeedRow>();
   let last: LastDerive | null = null;
   const stepCache = new WeakMap<ChatItem, { readonly outcome: string; readonly catalog: ConnectorCatalog | null; readonly step: StepRow | null }>();
@@ -2527,50 +2527,6 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
   };
 
   /**
-   * The rows after a change to nothing but a run's status between two working states (queued,
-   * starting, running, waiting: never one that settles it), the live run's start, and the live
-   * parts of the activity (its timer, its run status, its token reports, the run Stop interrupts
-   * while a live run stays), or null. Only the live slot reads those: it is
-   * made again, every other row is the last derive's own. Anything else about the activity (work
-   * starting or ending, the run Stop interrupts, its error), another field of a run, a run coming
-   * or going, goes the full way: those place folds and cards.
-   */
-  const patchRuns = (state: LastDerive, chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> | null => {
-    const before = state.chat;
-    if (before.runs === chat.runs && before.activity === chat.activity) return null;
-    if (!sameOptions(state.options, options, chat) || !sameReads(before, { ...chat, runs: before.runs, activity: before.activity }, options, null)) return null;
-    if (before.runs.length !== chat.runs.length) return null;
-    for (let index = 0; index < chat.runs.length; index += 1) {
-      const was = before.runs[index]!;
-      const now = chat.runs[index]!;
-      if (was === now) continue;
-      if (TERMINAL_RUN.has(was.status) || TERMINAL_RUN.has(now.status)) return null;
-      // The live run's own start may move with it (its first attempt starting): no fold reads the live run.
-      const live = now.id === chat.activity.activeRunId;
-      if (!sameExcept({ ...was, status: "", ...(live ? { startedAt: null, workStartedAt: null } : {}) }, { ...now, status: "", ...(live ? { startedAt: null, workStartedAt: null } : {}) }, "status")) return null;
-    }
-    const a = before.activity;
-    const b = chat.activity;
-    // The run Stop interrupts may go (a run waiting on its end) while the live run stays: only the live slot read it.
-    if (a.working !== b.working || a.activeRunId !== b.activeRunId || (a.interruptibleRunId !== b.interruptibleRunId && b.activeRunId === null) || a.lastError !== b.lastError) return null;
-    const day = clockHolds(state, options);
-    if (day === null) return null;
-    const indexByKey = (state.indexByKey ??= new Map(state.rows.map((row, index) => [row.key, index])));
-    const slot = indexByKey.get("pending");
-    const items = state.items;
-    // There, or not, as before: it goes only when no work goes on (the same) or a card waits (the same pending and items).
-    const pending = pendingRow(chat, items, options, state.localSending, (runId) => items.filter((item) => item.runId === runId), state.stepCounts);
-    let rows = state.rows;
-    if (pending !== null && slot !== undefined && !shallowEqual(rows[slot!] as never, pending as never)) {
-      rows = rows.slice();
-      (rows as Array<BotFeedRow>)[slot!] = pending;
-      previousByKey.set(pending.key, pending);
-    }
-    last = { ...state, chat, options, rows, indexByKey, day };
-    return rows;
-  };
-
-  /**
    * The rows after a change that only appended a reply, still being written, to the end of a run
    * that has not settled, or null. Its rows go at the end, before the live slot, laid out from
    * where the last derive's layout stood (`LayoutTail`); every other row is the last derive's own.
@@ -2686,9 +2642,8 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
   return (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
     const kept = last === null ? null : keepRows(last, chat, options);
     const patched = kept ?? (last === null ? null : patchStream(last, chat, options));
-    const statused = patched ?? (last === null ? null : patchRuns(last, chat, options));
-    const appended = statused ?? (last === null ? null : appendReply(last, chat, options));
-    observe.onDerive?.(kept !== null ? "kept" : patched !== null ? "stream" : statused !== null ? "runs" : appended !== null ? "append" : "full");
+    const appended = patched ?? (last === null ? null : appendReply(last, chat, options));
+    observe.onDerive?.(kept !== null ? "kept" : patched !== null ? "stream" : appended !== null ? "append" : "full");
     return appended ?? derive(chat, options);
   };
 }
