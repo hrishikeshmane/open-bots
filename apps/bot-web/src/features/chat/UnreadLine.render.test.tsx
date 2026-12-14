@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { CHUNK_ATTR } from "./useFeedWindow";
+import { SPACER_ATTR } from "./useFeedWindow";
 import { UnreadLine } from "./UnreadLine";
 
 const { Feed } = await import("./Feed");
@@ -178,19 +178,23 @@ describe("the New line", () => {
     expect(html).not.toMatch(/<(button|a|input)\b/);
   });
 
-  it("is a row of the windowed feed: its wrapper in order, in a box of older rows when far away, filled when reached", async () => {
+  it("is a row of the windowed feed: in order, and it keeps its content however far up (the chat opens at it)", async () => {
     const rows = Array.from({ length: 300 }, (_, index) => caption(index));
     const withLine = [...rows.slice(0, 100), UNREAD_ROW, ...rows.slice(100)];
     const feed = await mount(withLine);
     await feed.scrollTo(withLine.length * ROW_PX - VIEW_PX);
-    expect([...feed.feed.querySelectorAll<HTMLElement>("[data-row-key]")].map((row) => row.dataset.rowKey)).toEqual(withLine.map((row) => row.key));
-    // Far from the view: an empty wrapper at its height, inside a box with its neighbours.
-    expect(feed.line().hasAttribute("data-row-empty")).toBe(true);
-    expect(feed.line().parentElement!.hasAttribute(CHUNK_ATTR)).toBe(true);
-    expect(feed.line().dataset.row).toBe("unread");
-    // Scrolled to: the line draws again, and the box keeps it in its place.
-    await feed.scrollTo(98 * ROW_PX);
+    // Far rows: each box of them drawn as one spacer (no element per row); the rows drawn keep their order.
+    const drawn = [...feed.feed.querySelectorAll<HTMLElement>("[data-row-key]")].map((row) => row.dataset.rowKey!);
+    expect(feed.feed.querySelectorAll(`[${SPACER_ATTR}]`).length).toBeGreaterThan(0);
+    expect(drawn.length).toBeLessThan(withLine.length);
+    expect(drawn).toEqual(withLine.map((row) => row.key).filter((key) => drawn.includes(key)));
+    // The line, 200 rows up, is drawn with its content, never inside a spacer.
     expect(feed.line().hasAttribute("data-row-empty")).toBe(false);
+    expect(feed.line().closest(`[${SPACER_ATTR}]`)).toBeNull();
+    expect(feed.line().dataset.row).toBe("unread");
+    expect(feed.line().querySelector("[data-testid=unread-line]")).not.toBeNull();
+    // Scrolled to: it is where it was.
+    await feed.scrollTo(98 * ROW_PX);
     expect(feed.line().querySelector("[data-testid=unread-line]")).not.toBeNull();
     await feed.unmount();
   });
