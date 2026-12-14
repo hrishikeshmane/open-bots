@@ -40,6 +40,7 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { CheckIcon, LockIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { botPath } from "../../app/shell/selection";
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useServerInfo } from "../../connection/hooks";
 import { runtimeConfig } from "../../connection/runtimeConfig";
@@ -208,7 +209,7 @@ function GrantEditor(props: {
   const save = async () => {
     if ((await apply(current, "save")) === true) {
       setDrafts(null);
-      if (props.setup) void navigate({ to: `/bots/${props.slug}` });
+      if (props.setup) void navigate({ to: botPath(props.slug) });
     }
   };
 

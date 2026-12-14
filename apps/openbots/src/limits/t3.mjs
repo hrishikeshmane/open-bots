@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 
-import { diskFullText } from "../diskSpace.mjs";
+import { diskFullText, LOW_DISK_BYTES, roomWords } from "../diskSpace.mjs";
 import { cleanEnv } from "../env.mjs";
 import { parseIssuedSession } from "../scriptToken.mjs";
 import { isUnauthorized } from "../serverGuard.mjs";
@@ -22,6 +22,20 @@ const RENEW_BEFORE_MS = 3_600_000;
 const t3Run = ({ command, env = {}, t3Home }, args, timeout) =>
   spawnSync(command, [...args, "--base-dir", t3Home], { cwd: t3Home, encoding: "utf8", env: cleanEnv({ ...env, T3CODE_TELEMETRY_ENABLED: "false" }), timeout });
 
+const DISK_FULL_WORDS = "its disk is full";
+
+/**
+ * The first and the longest wait before the session is tried again after a mint failed on a full
+ * disk (follow-up of qa-3 h-05 / #119: every worker retried on its own, about once a second at
+ * first, each try a blocking run of the server's CLI and a log line). It doubles, with jitter (each
+ * wait between half and the whole); a free-space probe ends a wait at once when room comes back, so
+ * the cap is never what a person waits for.
+ */
+export const DISK_HOLD_FIRST_MS = 2_000;
+export const DISK_HOLD_MAX_MS = 300_000;
+/** Room is back when this much more is free than when the mint failed (and at least LOW_DISK_BYTES): a log line freeing a little is not. */
+const ROOM_BACK_BYTES = 16 * 1024 * 1024;
+
 /**
  * What a failed server command said, for the launcher's log: "its disk is full" when it was that
  * (qa-3 h-05: a full disk logged `failed: }`, the last line of a JSON stack, five times a second),
@@ -29,7 +43,7 @@ const t3Run = ({ command, env = {}, t3Home }, args, timeout) =>
  */
 export function failureWords(result) {
   const text = `${result.stderr || ""}\n${result.stdout || ""}`;
-  if (diskFullText(text)) return "its disk is full";
+  if (diskFullText(text)) return DISK_FULL_WORDS;
   const lines = text.split("\n").map((line) => line.trim()).filter((line) => /[A-Za-z]{3}/.test(line) && !/^at\s/.test(line));
   return lines.at(-1) ?? `exit ${result.status}`;
 }
@@ -38,7 +52,13 @@ export function failureWords(result) {
 export function mintWithT3Cli(t3, { label = LAUNCHER_SESSION_LABEL, scopes = LAUNCHER_SESSION_SCOPES, ttl = SESSION_TTL } = {}) {
   return () => {
     const result = t3Run(t3, ["auth", "session", "issue", "--json", "--ttl", ttl, "--label", label, ...scopes.flatMap((scope) => ["--scope", scope])], 60_000);
-    if (result.status !== 0) throw new Error(`the server's \`auth session issue\` failed: ${failureWords(result)}`);
+    if (result.status !== 0) {
+      const words = failureWords(result);
+      const error = new Error(`the server's \`auth session issue\` failed: ${words}`);
+      // cachedSession backs off on this code; a worker's shell watch leaves it unsaid (the session says it once).
+      if (words === DISK_FULL_WORDS) error.code = "disk_full";
+      throw error;
+    }
     return parseIssuedSession(result.stdout);
   };
 }
@@ -55,8 +75,42 @@ export function revokeWithT3Cli(t3) {
  * A cached bearer: `token()` mints when there is none or it ends within an hour (revoking the one
  * it replaces); `invalidate()` after a 401; `close()` revokes the current one (the launcher stops).
  */
-export function cachedSession({ mint, revoke = null, file = null, now = () => Date.now(), log = () => {} }) {
+export function cachedSession({ mint, revoke = null, file = null, now = () => Date.now(), log = () => {}, room = () => null, random = Math.random }) {
   let session = null;
+  /** After a mint failed on a full disk: `{ error, tries, until, bytes }` (bytes free then, or null). */
+  let hold = null;
+  const roomBack = () => {
+    const bytes = room();
+    return bytes !== null && bytes >= LOW_DISK_BYTES && bytes >= (hold.bytes ?? 0) + ROOM_BACK_BYTES;
+  };
+  const holdOn = (error) => {
+    const bytes = room();
+    const tries = (hold?.tries ?? 0) + 1;
+    const wait = Math.min(DISK_HOLD_MAX_MS, DISK_HOLD_FIRST_MS * 2 ** (tries - 1));
+    if (hold === null) log(`the disk holding the server's data is full${bytes === null ? "" : ` (${roomWords(bytes)} left)`}: the launcher's server session is tried again now and then, and at once when there is room. Free some space on that disk.`);
+    hold = { error, tries, until: now() + wait * (0.5 + random() * 0.5), bytes };
+  };
+  /** A new session, or the held full-disk error while the disk has no room (no run of the server's CLI per call). */
+  const mintOrHold = () => {
+    if (hold !== null && now() < hold.until && !roomBack()) throw hold.error;
+    let fresh;
+    try {
+      fresh = mint();
+    } catch (error) {
+      if (error?.code !== "disk_full") {
+        hold = null;
+        throw error;
+      }
+      holdOn(error);
+      throw error;
+    }
+    if (hold !== null) {
+      const bytes = room();
+      log(`the disk holding the server's data has room again${bytes === null ? "" : ` (${roomWords(bytes)} free)`}: the launcher's server session is back`);
+      hold = null;
+    }
+    return fresh;
+  };
   if (file !== null) {
     try {
       session = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -93,7 +147,7 @@ export function cachedSession({ mint, revoke = null, file = null, now = () => Da
     token() {
       if (!usable(session)) {
         const old = session;
-        session = mint();
+        session = mintOrHold();
         save();
         drop(old);
       }

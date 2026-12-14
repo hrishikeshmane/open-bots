@@ -21,7 +21,6 @@ import {
   decodeBotState,
   formatSpecPath,
   integrityOf,
-  isReservedSegment,
   type BotSpec,
   type BotState,
   type SpecIssue,
@@ -310,7 +309,8 @@ export interface JoinInput {
 
 /**
  * Every Bot of an environment: folders the control API lists (they hold a bot.json, or have a
- * stored state), each with its project (see `botProject`) and home thread, and its spec from
+ * stored state), a folder named like a system page (made by hand: "new") too, its address
+ * carrying a "~" (`slugSegmentOf`), each with its project (see `botProject`) and home thread, and its spec from
  * `specs` / `specFor`. Sorted by slug. Linear in Bots + projects + threads: projects are indexed
  * by folder and threads by project once per array, and each stored state and bot.json text is
  * decoded (and digested) once.
@@ -321,7 +321,6 @@ export function joinBotRecords(input: JoinInput): ReadonlyArray<BotRecord> {
   const threads = threadsByProject(input.threads);
   const records: Array<BotRecord> = [];
   for (const entry of input.listing.bots) {
-    if (isReservedSegment(entry.botId)) continue;
     const { state, problem: decodeProblem } = decodeStoredState(entry.state);
     const project = projectOf(entry.botId, roots, state, projects);
     const raw = input.specFor ? (project ? input.specFor({ slug: entry.botId, project, state }) : null) : (input.specs?.get(entry.botId) ?? null);

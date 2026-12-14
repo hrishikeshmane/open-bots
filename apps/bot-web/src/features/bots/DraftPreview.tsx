@@ -17,6 +17,7 @@ import type { ModelRef } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, InfoIcon, OctagonAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { botPath } from "../../app/shell/selection";
 
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient } from "../../connection/control";
@@ -67,7 +68,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
         setError(result.error);
         return;
       }
-      void navigate({ to: `/bots/${result.value.slug}` });
+      void navigate({ to: botPath(result.value.slug) });
     } catch (cause) {
       setError(errorSentence(cause));
     } finally {

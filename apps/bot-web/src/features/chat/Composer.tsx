@@ -50,6 +50,7 @@ import { applyComposerMenuItem, detectComposerTrigger, searchComposerMenuItems, 
 import { isHeicImageFile, prepareImageForAttachment, readFileAsDataUrl } from "@open-bots/bot-ui/lib/imageCompression";
 import { ComposerControl, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
 import { ComposerSendButton, ComposerStopButton } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
+import { FailureAction } from "@open-bots/bot-ui/chat/FailureAction";
 import { FileName } from "@open-bots/bot-ui/chat/FileName";
 import { ComposerSurface, composerMainSurfaceClassName } from "@open-bots/bot-ui/chat/ComposerSurface";
 import { QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
@@ -460,6 +461,9 @@ export const Composer = memo(forwardRef<
   const [docs, setDocs] = useState<ReadonlyArray<PendingFile>>([]);
   const [uploading, setUploading] = useState<{ readonly done: number; readonly total: number } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
+  // A send the computer didn't answer mid-upload (qa-3 h-02): the line offers Retry, the failed
+  // message's own, which sends it again as the person sent it. Never by itself (D135 q7).
+  const [retry, setRetry] = useState<{ readonly alternate: boolean } | null>(null);
   const attachFiles = props.attachFiles;
   const canAttach = props.canAttachImages || props.onUploadFile !== undefined || attachFiles !== undefined;
   const [sending, setSending] = useState(false);
@@ -690,6 +694,7 @@ export const Composer = memo(forwardRef<
       const attached = images.flatMap((image): Array<Image & { readonly file: File; readonly id: number }> => (image.status === "ready" ? [image] : []));
       setSending(true);
       setImageError(null);
+      setRetry(null);
       // T3's file attachments first: what is still going up is waited for; one that failed keeps
       // everything here (Remove it, or attach it again).
       const current = docs;
@@ -725,6 +730,7 @@ export const Composer = memo(forwardRef<
           if (!outcome.ok) {
             setDocs(withDone);
             setImageError(outcome.error);
+            if (outcome.retry === true) setRetry({ alternate: useAlternate });
             setUploading(null);
             setSending(false);
             return;
@@ -863,6 +869,7 @@ export const Composer = memo(forwardRef<
 
   const attach = async (list: FileList | ReadonlyArray<File> | null) => {
     setImageError(null);
+    setRetry(null);
     const picked = [...(list ?? [])];
     if (files.current) files.current.value = "";
     const fileAttachmentBytes = attachFiles?.maxBytes ?? null;
@@ -1079,6 +1086,14 @@ export const Composer = memo(forwardRef<
         {imageError ? (
           <span className="text-xs text-destructive-foreground" data-testid="composer-attach-error">
             {imageError}
+            {retry ? (
+              <>
+                {" "}
+                <FailureAction onClick={() => void send(retry.alternate)} testId="composer-attach-retry">
+                  Retry
+                </FailureAction>
+              </>
+            ) : null}
           </span>
         ) : null}
       </div>

@@ -4,6 +4,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import {
+  answeredInChat,
   computerToolOfItem,
   createBotFeedDeriver,
   draftEditMessageId,
@@ -32,6 +33,7 @@ import { routineClock } from "@open-bots/bot-kit/routines";
 import type { RunBlocker } from "@open-bots/bot-kit/readiness";
 import {
   BOTS_PROVIDER_INSTANCE_ID,
+  answeredAlready,
   CODEX_BOTS_INSTANCE_ID,
   redirectPlan,
   sendFailure,
@@ -265,6 +267,9 @@ export function useChat(
   const [editedRequests, setEditedRequests] = useState<ReadonlySet<string>>(() => new Set());
   // Sends and writes this tab allowed with the owner's edit in place (request id -> what changed): their line says so.
   const [ownerEdits, setOwnerEdits] = useState<ReadonlyMap<string, Readonly<Record<string, string>>>>(() => new Map());
+  // Question cards answered from this tab (request id -> what it sent): when another tab or device
+  // answered first, the server keeps that answer, and this tab's line says so (qa-3 h-16).
+  const [answersSentHere, setAnswersSentHere] = useState<ReadonlyMap<string, ChatAnswers>>(() => new Map());
   const fetching = useRef(new Set<string>());
 
   useEffect(() => {
@@ -350,6 +355,7 @@ export function useChat(
             connectorCatalog,
             editedRequests,
             ownerEdits,
+            answersSentHere,
             runBlocker,
             botsInstanceId: chat.model.instanceId === CODEX_BOTS_INSTANCE_ID ? CODEX_BOTS_INSTANCE_ID : BOTS_PROVIDER_INSTANCE_ID,
             serverStartedAt,
@@ -372,7 +378,7 @@ export function useChat(
             fallback,
           }),
     // fallbackTick: only there to derive again when the fallback's wait ends.
-    [fallback, fallbackTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    [fallback, fallbackTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, answersSentHere, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
@@ -781,10 +787,14 @@ export function useChat(
 
   const answer = useCallback(
     async (requestId: string, answers: ChatAnswers) => {
+      setAnswersSentHere((current) => new Map(current).set(requestId, answers));
       const result = await runCommand(t3.thread.answerQuestion, { environmentId, threadId, requestId, answers });
-      return result.ok ? null : result.error;
+      if (result.ok) return null;
+      // Refused because it was answered already (another tab or device first): the card's line says
+      // so with the answer used, not the server's refusal, whichever of the two reaches this tab first.
+      return answeredAlready(result) || answeredInChat(latestChat()?.items ?? [], requestId) ? null : result.error;
     },
-    [environmentId, threadId],
+    [environmentId, threadId, latestChat],
   );
 
   const dismiss = useCallback(

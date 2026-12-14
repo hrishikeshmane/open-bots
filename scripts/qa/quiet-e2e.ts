@@ -160,7 +160,9 @@ function settingsState() {
     const devices = rows.filter((row) => row.matches("[data-testid=device-row]") || row.querySelector(":scope > [data-testid=device-row]") !== null).length;
     return sum + rows.length - Math.max(0, devices - 1);
   }, 0);
-  const folds = [...(page?.querySelectorAll("[data-testid^=fold-]") ?? [])].filter(vis);
+  // A fold is its section (rows.tsx, bot-ui FoldedSettingsSection); its summary line inside carries
+  // `fold-<id>-summary` (4960bff5) and is no second fold.
+  const folds = [...(page?.querySelectorAll("section[data-testid^=fold-]") ?? [])].filter(vis);
   return {
     section: page?.getAttribute("data-section") ?? null,
     rows: groupRows + folds.length,
@@ -1199,13 +1201,18 @@ try {
     waitUntil("document.querySelector('[data-testid=composer-input]')", 30_000),
     { sleep: 3_000 },
     json("starter-not-now", "return { row: !!document.querySelector('[data-testid=starter-offer]') };"),
-    // A digit only moves to a tile; a second tap on a taken name makes "Research Analyst 2", and its Undo removes it.
+    // New Bot opens in its search (PR #120: type to filter at once); ↓ moves into the rows, and there a
+    // digit only moves to a tile. A second tap on a taken name makes "Research Analyst 2", and its Undo removes it.
     { goto: `${web}/bots/new` },
     { waitFor: "[data-testid=template-create-research-analyst]" },
     { sleep: 1_200 },
+    json("digit-opened", "return { focused: document.activeElement?.getAttribute('data-testid') ?? null };"),
+    { press: "ArrowDown" },
+    { sleep: 400 },
+    json("digit-down", "return { focused: document.activeElement?.getAttribute('data-testid') ?? null };"),
     { press: "4" },
     { sleep: 800 },
-    json("digit", "return { path: location.pathname, focused: document.activeElement?.getAttribute('data-testid') ?? null };"),
+    json("digit", "return { path: location.pathname, focused: document.activeElement?.getAttribute('data-testid') ?? null, search: document.querySelector('[data-testid=template-search]')?.value ?? null, rows: document.querySelectorAll('[data-testid^=template-create-]').length };"),
     { click: "[data-testid=template-create-research-analyst]" },
     { click: "[data-testid=template-preview] [data-testid=template-preview-create]" },
     waitUntil("/^\\/bots\\/research-analyst-2/.test(location.pathname) && document.querySelector('[data-slot=toast-action]')", 40_000),
@@ -1289,8 +1296,12 @@ try {
   check("8/S4: …and its panel names its level, 'Asks for important things'", oneTap?.asks === "Asks for important things", oneTap?.asks);
   const oneTapToast = m5b.get("one-tap-toast") as Array<string> | undefined;
   check("8: the tap says 'Created Research Analyst' with Undo", oneTapToast?.some((text) => text.includes("Created Research Analyst") && text.includes("Undo")) === true, oneTapToast);
-  const digit = m5b.get("digit") as { path: string; focused: string | null } | undefined;
-  check("8: a digit only focuses its tile (no Bot made)", digit?.path === "/bots/new" && digit.focused === "template-create-research-analyst", digit);
+  const digitOpened = m5b.get("digit-opened") as { focused: string | null } | undefined;
+  const digitDown = m5b.get("digit-down") as { focused: string | null } | undefined;
+  const digit = m5b.get("digit") as { path: string; focused: string | null; search: string | null; rows: number } | undefined;
+  check("8: New Bot opens in its search (PR #120)", digitOpened?.focused === "template-search", digitOpened);
+  check("8: ↓ from the search reaches the first row", digitDown?.focused === "template-create-chief-of-staff", digitDown);
+  check("8: in the rows a digit only focuses its tile (no Bot made, nothing typed in the search)", digit?.path === "/bots/new" && digit.focused === "template-create-research-analyst" && digit.search === "" && digit.rows === 14, digit);
   const second = m5b.get("second-tap") as { path: string; toast: Array<string> } | undefined;
   check("8: a second tap on a taken name makes 'Research Analyst 2'", second?.path === "/bots/research-analyst-2" && second.toast.some((text) => text.includes("Created Research Analyst 2")), second);
   const undone = m5b.get("undone") as { path: string; rows: Array<string> } | undefined;

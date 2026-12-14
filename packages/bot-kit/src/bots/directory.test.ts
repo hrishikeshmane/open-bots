@@ -77,8 +77,12 @@ describe("joinBotRecords", () => {
   });
   const bySlug = (slug: string) => records.find((record) => record.slug === slug)!;
 
+  it("lists a folder named like a system page (made by hand: \"new\"), at its own folder: it is the person's, never silently not a Bot", () => {
+    expect(bySlug("new")).toMatchObject({ slug: "new", workspaceRoot: "/r/new", project: null });
+  });
+
   it("matches a Bot to the project on <root>/<slug>, preferring its state's projectId", () => {
-    expect(records.map((record) => record.slug)).toEqual(["alias", "broken", "hijack", "legacy", "moved", "notes", "orphan-state", "travel-planner"]);
+    expect(records.map((record) => record.slug)).toEqual(["alias", "broken", "hijack", "legacy", "moved", "new", "notes", "orphan-state", "travel-planner"]);
     const travel = bySlug("travel-planner");
     expect(travel.project?.id).toBe("p-travel");
     expect(travel.homeThread?.id).toBe("t-home");

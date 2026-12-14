@@ -613,6 +613,8 @@ export interface RoutineInput {
 
 export interface CreateBotWorkspaceInput {
   readonly environmentId: EnvironmentId;
+  /** The project's id, when the caller chose it (noted before it is sent: bot-web `cutCreates`); fresh otherwise. */
+  readonly projectId?: string;
   /** Absolute folder for the Bot (created if missing). */
   readonly workspaceRoot: string;
   /** Project title, and the home thread's title. */

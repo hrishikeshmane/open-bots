@@ -10,7 +10,11 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 
 import { launcherControlClient } from "../connection/control";
 
-export type UploadOutcome = { readonly ok: true; readonly entry: FileEntry } | { readonly ok: false; readonly error: string };
+/**
+ * `retry`: the computer didn't answer (a restart, a dropped connection), so the same upload may go
+ * through on a second try; a refusal (too large, the inbox full) would only fail again.
+ */
+export type UploadOutcome = { readonly ok: true; readonly entry: FileEntry } | { readonly ok: false; readonly error: string; readonly retry?: boolean };
 
 const NOT_PAIRED = "Connect this browser again to send files.";
 
@@ -35,7 +39,7 @@ export async function uploadToInbox(slug: string, file: File): Promise<UploadOut
   const result = await control.uploadFile(slug, file.name, bytes);
   if (!result.ok) {
     files.changed(slug);
-    return { ok: false, error: `${file.name}: ${failure(result, "The file")}` };
+    return { ok: false, error: `${file.name}: ${failure(result, "The file")}`, retry: result.status === 0 };
   }
   files.changed(slug);
   return { ok: true, entry: result.value };
