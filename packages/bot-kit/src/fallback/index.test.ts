@@ -276,6 +276,23 @@ describe("planFallback", () => {
     }
   });
 
+  it("never switches after a tool or text, whatever words the error carries (coordinator review)", () => {
+    // Two no longer read as a cause at all; two still do, and the work before them is what stops them.
+    const shaped = [
+      ["ENOENT: no such file overloaded.txt", "unnamed"],
+      ["psql: could not authenticate to the database", "unnamed"],
+      ['Tool failed: user asked "why did I hit my usage limit?"', "did-work"],
+      ["Claude AI usage limit reached.", "did-work"],
+    ] as const;
+    for (const [message, why] of shaped) {
+      for (const work of [{ kind: "dynamic_tool" }, { kind: "command" }, { kind: "assistant", text: "Let me check." }]) {
+        expect(planFallback({ ...base, failure: failure(message), items: [{ kind: "user", text: "hi" }, work, { kind: "error" }] }), `${message} after ${work.kind}`).toEqual({ switch: false, why });
+      }
+    }
+    // The one of them still named with no work before it (a usage limit asked about in words) is stopped by the work only.
+    expect(planFallback({ ...base, failure: failure('Tool failed: user asked "why did I hit my usage limit?"'), items: [{ kind: "user", text: "hi" }, { kind: "dynamic_tool" }, { kind: "error" }] })).toEqual({ switch: false, why: "did-work" });
+  });
+
   it("never switches a run that answered, still works, or was stopped", () => {
     expect(planFallback({ ...base, runStatus: "completed" })).toEqual({ switch: false, why: "not-failed" });
     expect(planFallback({ ...base, runStatus: "running" })).toEqual({ switch: false, why: "not-failed" });

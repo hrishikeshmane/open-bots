@@ -102,13 +102,18 @@ reads the same failure the card reads (`failureAction`) and shares its patterns,
 fall-through: the card's "Try again" is offered for any failure a retry might get past, and the
 fallback switches only for a class it can name (D128).
 
-| `fallbackCause` | When | Switch? | Reason |
+When the API answered with a status (T3's `api_error_<status>`, or Claude Code's own
+"API Error: <status>" at the start of its words), the status alone decides; words beside it never
+do, since a 400 or a 422 is the request itself and would be sent, and billed, again on the fallback.
+Only with no status (an ACP agent's -32603) do the provider's own words decide.
+
+| `fallbackCause` | With a status | With no status | Reason |
 |---|---|---|---|
-| `usage-limit` | T3's `usage_limit` class, a 429, or the provider's words for a usage, plan or rate limit | yes | `usage-limit` |
-| `signed-out` | a 401 or 403, ACP's auth_required (-32000), the provider's words for a sign-in that ended | yes | `signed-out` |
-| `overloaded` | a 502, 503, 504 or 529, or the provider's words ("Overloaded", `overloaded_error`, "Service Unavailable") | yes | `provider-down` |
-| `network` | T3's `transport_error`, or the words of a connection that dropped or was refused | yes | `provider-down` |
-| null | anything else: a refused model (it and a 404 are checked first), T3's own refusals, a prompt too long, an image error, a spent budget, another 4xx, a plain 500, and every failure whose words name nothing | **no** | |
+| `usage-limit` | 429; a 400 saying "credit balance is too low" (the Anthropic API's empty prepaid balance) | T3's `usage_limit` class, or the provider's words for a usage, plan or rate limit | `usage-limit` |
+| `signed-out` | 401, 403 (after the refused-model check) | ACP's auth_required (-32000), the server's exact "Claude could not authenticate", "not logged in", an expired token | `signed-out` |
+| `overloaded` | 502, 503, 504, 529 | "Overloaded", `overloaded_error`, "Service Unavailable" (never a name like `overloaded.txt`) | `provider-down` |
+| `network` | none | T3's `transport_error`, or the words of a connection that dropped or was refused | `provider-down` |
+| null | any other status (400, 404, 422, 500…) | a refused model, T3's own refusals, a prompt too long, an image error, a spent budget, and every failure whose words name nothing | **no switch** |
 
 **An unnamed failure never switches.** An ACP agent reports any error it doesn't otherwise name as
 -32603, so T3 records it as `provider_error` with no status, and the card reads it as `retry`. That
