@@ -130,10 +130,12 @@ export function createBrowserPcmCapture(
         throw error;
       }
     },
-    record: ({ forDuration }) => {
+    record: (options) => {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- AudioWorklet MessagePorts do not accept a target origin
       worklet?.port.postMessage("start");
-      durationTimer = setTimeout(input.onDurationLimit, forDuration * 1_000);
+      // T3 v0.1.15 passes its five-minute cap; T3 main passes none and records until stop.
+      const forDuration = options?.forDuration;
+      if (forDuration !== undefined) durationTimer = setTimeout(input.onDurationLimit, forDuration * 1_000);
     },
     stop: async () => {
       if (!worklet) return;

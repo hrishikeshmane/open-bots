@@ -539,3 +539,22 @@ describe("open requests the server has not confirmed (a reload from the cache)",
     expect(cached.items.filter((item) => item.kind === "approval").map((item) => item.id)).toEqual(answered.map((item) => item.id));
   });
 });
+
+describe("a reply that repeats the server's sender line, as the launcher reads it", () => {
+  // The launcher relays a reply to Slack, Telegram, a room or a handoff's answer from the script
+  // client's `threadChat`, which is this view (script.ts): the line never leaves with it.
+  it("is without it in the chat view", () => {
+    const name = ["T", "3"].join("");
+    const note = `[${name} Code: scheduled task "scheduled-task:abc" sent this prompt, not the user typing in this chat.]`;
+    const stream = (JSON.parse(JSON.stringify(recording.stream)) as Array<{ kind: string; event?: { type: string; payload: { type?: string; text?: string } } }>).map((raw) => {
+      const payload = raw.event?.type === "turn-item.updated" ? raw.event.payload : null;
+      if (payload?.type === "assistant_message" && typeof payload.text === "string") payload.text = `${note}\n\n${payload.text}`;
+      return raw;
+    });
+    const replies = replayThreadChat(stream)!.items.flatMap((item) => (item.kind === "assistant" ? [item.text] : []));
+    const original = replayThreadChat(recording.stream)!.items.flatMap((item) => (item.kind === "assistant" ? [item.text] : []));
+    expect(replies.length).toBeGreaterThan(0);
+    expect(replies).toEqual(original);
+  });
+});
+

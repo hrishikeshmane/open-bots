@@ -1,21 +1,18 @@
 #!/usr/bin/env node
-// CP-05 end to end through REAL T3 with a STUB model (no model call, no credentials): a Claude
-// Bot's first run fails before Claude saved its first prompt (the sandbox tools are missing, so
-// the CLI stops at start). A private throwaway T3 (this checkout's launcher, a scratch state dir,
-// T3 on --t3-port, its control API on --control-port; never 3773/3774 or the shared 4773/4779) runs
-// a claude-bots Bot on the native Claude binary, its model a local Anthropic Messages stub.
+// A Claude chat whose first run failed before Claude saved its first prompt recovers on its own
+// (formerly CP-05), end to end through REAL T3 with a STUB model (no model call, no credentials).
+// A private throwaway T3 (this checkout's launcher, a scratch state dir, T3 on --t3-port, its
+// control API on --control-port; never 3773/3774 or the shared 4773/4779) runs a claude-bots Bot on
+// the native Claude binary, its model a local Anthropic Messages stub.
 //   1. no sandbox tools on the Bot's PATH (a host's own bwrap and socat are hidden from it, so this
 //      runs the same with or without them): the first turn fails at start for the sandbox, and
-//      Claude saved no transcript; bot-web's predicate then asks for the repair before the next send;
-//   2. the tools installed: the repair bot-web calls before that send (POST
-//      /v1/bots/:bot/chats/:thread/claude-session) writes an empty transcript for the one session
-//      Claude never saved, and the next turn replies, the chat's earlier message handed to a fresh
-//      session (T3's own recovery). The chat's session is not running after the failed start, so
-//      there is nothing to restart ("none"). Measured on T3 0.1.15 (e2e-green, 2026-12-12): without
-//      the repair that turn now replies too (the pinned server falls back to a fresh session by
-//      itself); before it, it failed "No conversation found with session ID …";
-//   3. bot-web's predicate no longer asks, and a second repair finds nothing to do (the fresh
-//      session has its transcript).
+//      Claude saved no transcript for the session T3 recorded;
+//   2. the tools installed, the next send just goes: it replies, and the chat's earlier message
+//      reaches the model, because the pinned server starts a fresh session with a context handoff
+//      when the one it resumes has no conversation (T3 #37610, in every server since 0.1.15). The
+//      launcher used to write an empty transcript first for this (its claude-session repair);
+//      that is gone, so this script is the check that the server still recovers by itself;
+//   3. the session after that resumes normally: a third turn replies on the saved transcript.
 //
 //   node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882] [--claude <native binary>] [--keep]
 import { execFileSync } from "node:child_process";
@@ -27,7 +24,6 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
-import { claudeSessionMayBeStale } from "../../packages/bot-kit/src/chat/providerErrors.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
@@ -245,7 +241,6 @@ try {
   const why = /Sandbox required but unavailable[^\n'"]{0,160}/.exec(serverLog(logFrom))?.[0] ?? null;
   check("1: the first turn fails before Claude starts (the sandbox is unavailable)", first.runs.at(-1)?.status === "failed" && (why !== null || errorsOf(first).some((text) => /sandbox/i.test(text))), { status: first.runs.at(-1)?.status, errors: errorsOf(first), logged: why });
   check("1: Claude saved no transcript for the session T3 started", transcripts().length === 0, transcripts());
-  check("1: bot-web's predicate asks for the repair before the next send", claudeSessionMayBeStale(first, "claude-bots"));
 
   // 2. The tools arrive (the launcher's own copies, else this host's on the launcher's PATH).
   if (toolsSource !== null) seedSandboxTools(scratch);
@@ -259,23 +254,18 @@ try {
   // The thread's session restarts (bot-web's restart after a settings change), so the next turn runs with the tools on PATH.
   const restarted = await withT3Script(t3("orchestration:operate", "orchestration:read"), (client) => client.restartIdleSession(threadId));
   check("2: the chat's quiet session restarts onto the new PATH", restarted === "restarted" || restarted === "none", restarted);
-  // bot-web asks for the repair before this send (the predicate above).
-  const repaired = await control.repairClaudeSession(slug, threadId);
-  check(
-    "2: the launcher repairs the one session Claude never saved (an empty transcript); the chat's session is not running, or restarts",
-    repaired.ok && repaired.value.repaired.length === 1 && (repaired.value.restarted === "restarted" || repaired.value.restarted === "none") && transcripts().some((entry) => entry.size === 0 && entry.name === `${repaired.value.repaired[0]}.jsonl`),
-    repaired.ok ? { repaired: repaired.value, transcripts: transcripts() } : repaired.error,
-  );
   const asked = requests;
   const second = await turn("again STALE-TWO");
   check("2: the next turn replies (no \"No conversation found with session ID\")", second.runs.at(-1)?.status === "completed" && repliesOf(second).includes("done") && requests > asked, { status: second.runs.at(-1)?.status, replies: repliesOf(second), errors: errorsOf(second), requests });
   const sent = bodies.slice(asked).join("\n");
   check("2: the fresh session's request carries the failed turn's message and the new one (T3's handoff reached the model)", sent.includes("STALE-ONE") && sent.includes("STALE-TWO"), { one: sent.includes("STALE-ONE"), two: sent.includes("STALE-TWO") });
+  check("2: Claude saved the fresh session's transcript", transcripts().some((entry) => entry.size > 0), transcripts());
 
-  // 3. Settled: nothing more to repair.
-  check("3: and bot-web's predicate no longer asks", !claudeSessionMayBeStale(second, "claude-bots"));
-  const again = await control.repairClaudeSession(slug, threadId);
-  check("3: a second repair finds nothing to do (the fresh session has its transcript)", again.ok && again.value.repaired.length === 0 && transcripts().some((entry) => entry.size > 0), again.ok ? { again: again.value, transcripts: transcripts() } : again.error);
+  // 3. Settled: the next turn resumes the saved session.
+  const before3 = requests;
+  const third = await turn("and STALE-THREE");
+  const sent3 = bodies.slice(before3).join("\n");
+  check("3: a third turn replies on the same session (its request carries STALE-TWO, no new handoff needed)", third.runs.at(-1)?.status === "completed" && repliesOf(third).includes("done") && sent3.includes("STALE-TWO") && sent3.includes("STALE-THREE"), { status: third.runs.at(-1)?.status, replies: repliesOf(third), errors: errorsOf(third) });
   say(`stub model requests: ${requests} (no other model was reachable)`);
 } catch (error) {
   if (cannotRun === null) {
