@@ -231,13 +231,16 @@ export const BotVoiceChoice = Schema.Struct({ name: Line(200), lang: Line(35) })
 export type BotVoiceChoice = typeof BotVoiceChoice.Type;
 
 export const FIRST_RUN_STEPS = ["name", "bot-name", "done"] as const;
+/** The longest `noticed` line kept (the launcher's check takes the same). */
+export const FIRST_RUN_NOTICED_MAX = 400;
 
 /**
  * OpenBot's first run (bots/firstRun.ts): OpenBots' own scripted rows (no model turn), a hello, what
  * the Bot sees on this install and a card of starter jobs. The steps keep the old name script's
  * spellings, which the launcher's check accepts: `name` = nothing shown yet, `bot-name` = the card
  * was shown, `done` = a job was picked or the owner wrote first (`skipped`); it never plays again.
- * `ownerName` and `botName` are only on installs that answered the old script. Only on OpenBot.
+ * `ownerName` and `botName` are only on installs that answered the old script. `noticed` is the
+ * second bubble's words as they first showed, so a sent line never changes. Only on OpenBot.
  */
 export const BotFirstRun = Schema.Struct({
   script: Schema.Literal("openbot"),
@@ -247,6 +250,8 @@ export const BotFirstRun = Schema.Struct({
   /** The old script's answer to the Bot's name. */
   botName: Schema.optional(Line(80)),
   skipped: Schema.optional(Schema.Boolean),
+  /** What the Bot said it saw on this install, word for word as it first showed (bots/firstRun.ts `keepFirstRunNoticed`). */
+  noticed: Schema.optional(Line(FIRST_RUN_NOTICED_MAX)),
   /** When it finished. */
   at: Schema.optional(IsoDateTime),
 });
