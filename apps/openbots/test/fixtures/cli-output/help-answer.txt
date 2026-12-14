@@ -1,0 +1,11 @@
+$ openbots answer --help
+exit 0
+--- stdout
+  openbots answer <card> --preview | --decision decline | --decision allow --user-approved --expect <hash> [--bot <name>]
+                                 answer an approval card from the terminal (its id as status --bots shows it):
+                                 decline needs nothing; allow only with --user-approved, the owner's yes for
+                                 that card (else NEEDS_USER_APPROVAL, nothing sent); allow is Allow once
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

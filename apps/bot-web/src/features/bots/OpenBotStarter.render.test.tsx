@@ -9,8 +9,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // Loaded once with the file, so its transform and first evaluation happen before any test's time
-// starts; each test then re-imports it after `vi.resetModules()` (a fresh page), which only
-// re-evaluates. Importing it cold inside the first test took past its 5 s on a loaded machine.
+// starts (importing it cold inside the first test took past its 5 s on a loaded machine). Each
+// test then gets a fresh copy of the starter alone (a fresh page): see pairNewBrowser.
+import { afterPairing } from "../connection/firstRun";
 import "./OpenBotStarter";
 
 interface State {
@@ -69,12 +70,16 @@ afterEach(async () => {
   unmount = null;
 });
 
+let page = 0;
 /** A browser that never made OpenBot pairs and lands on Home, with no Bot on the install. What does Home then say? */
 async function pairNewBrowser(): Promise<{ readonly settingUp: boolean }> {
-  // The starter keeps one attempt per page load: a fresh page each time.
-  vi.resetModules();
-  const { afterPairing } = await import("../connection/firstRun");
-  const { OpenBotStarter, useOpenBotStart } = await import("./OpenBotStarter");
+  // The starter keeps one attempt per page load: a fresh page each time. Only the starter's own
+  // module is evaluated again (a URL of its own per page; its imports, mocks included, are the
+  // ones loaded): `vi.resetModules()` re-evaluated every module under it, about 230 ms of each
+  // test's CPU, which a loaded machine turned into timeouts. The pairing's marks (firstRun) are
+  // set afresh by afterPairing below, as a new page's pairing sets them.
+  page += 1;
+  const { OpenBotStarter, useOpenBotStart } = (await import(/* @vite-ignore */ `./OpenBotStarter?page=${page}`)) as typeof import("./OpenBotStarter");
   let settingUp = false;
   function HomeProbe() {
     settingUp = useOpenBotStart().due;

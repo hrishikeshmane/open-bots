@@ -1,0 +1,5 @@
+$ openbots uninstall
+exit 0
+--- stdout
+[openbots] nothing to remove: OpenBots isn't installed for <state> (a checkout is removed by deleting it; `npm run install-cli -- --uninstall` removes its command)
+--- stderr

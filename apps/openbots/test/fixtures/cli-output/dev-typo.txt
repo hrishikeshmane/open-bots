@@ -1,0 +1,6 @@
+$ OPEN_BOTS_DEV=1 openbots strat
+exit 1
+--- stdout
+--- stderr
+[openbots] error: unknown command "strat": did you mean `npm run openbots -- start`?
+[openbots] USAGE: Run `npm run openbots -- --help` for the commands and options.

@@ -1,0 +1,261 @@
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { findOnPath } from "../control/sandbox.mjs";
+import { stopManagedExecutor } from "../executorCli.mjs";
+import { appPaths, currentVersion, defaultBinDir, installVersion } from "../install.mjs";
+import { PACKAGED } from "../kit.mjs";
+import { busyPorts, busyPortsMessage } from "../ports.mjs";
+import { phoneUrl } from "../remoteCli.mjs";
+import { installServerRuntime } from "../runtime.mjs";
+import { offlineArchive } from "../serverFetch.mjs";
+import { markStopped, serviceProblemText, serviceWords } from "../service.mjs";
+import { installSelf, runningFromInstall, runSetup } from "../setup.mjs";
+import { wordOf } from "../statusWords.mjs";
+import { runUninstall, uninstallPlan } from "../uninstall.mjs";
+import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
+import { wslInfo, wslRefusal } from "../wsl.mjs";
+import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, sleep, supervisorAlive, t3Cli } from "./context.mjs";
+import { serviceCli, startUnlocked, stopUnlocked } from "./lifecycle.mjs";
+import { setupPairing, verifyPairTargets } from "./pairing.mjs";
+
+export async function runInstall(cli, command) {
+  switch (command) {
+    case "setup": {
+      if (cli.layout.dev) cli.die("setup is for an install; contributors use `npm run setup` and `npm run dev`", "WRONG_INSTALL");
+      // Before the copy installs itself: WSL 1, or a state folder on a Windows drive (wsl.mjs).
+      const wslProblem = wslRefusal(wslInfo(), { stateDir: cli.layout.root });
+      if (wslProblem !== null) cli.die(wslProblem.message, wslProblem.word);
+      refuseConflictingPorts(cli, { keys: ["t3", "web", "control"] });
+      const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+      const binDir = path.resolve(cli.values["bin-dir"] ?? defaultBinDir());
+      // Setup says in its own rows what started; the launcher's start lines (pids, folders) are for `--verbose`.
+      const calm = !cli.values.verbose;
+      // npx's (or npm's) copy installs itself, then the installed one runs the rest: what runs from
+      // here on (the server, the service) is the install's, never a cache that can go away. An older
+      // copy never replaces a newer install by itself (`openbots update` moves versions).
+      if (PACKAGED && !cli.values.check && !runningFromInstall(cli.layout)) {
+        let installed;
+        try {
+          installed = await installSelf({ layout: cli.layout, version: cli.version, binDir, decide: async () => false });
+        } catch (error) {
+          // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
+          cli.die(error.message, wordOf(error, "SETUP_FAILED"));
+        }
+        const handed = spawnSync(process.execPath, [appPaths(cli.layout).launcher, ...cli.handedArgs], {
+          stdio: "inherit",
+          env: { ...process.env, OPEN_BOTS_SETUP_CHANGES: JSON.stringify(installed.changes) },
+        });
+        process.exit(handed.status ?? 1);
+      }
+      let inheritedChanges = [];
+      try {
+        inheritedChanges = JSON.parse(process.env.OPEN_BOTS_SETUP_CHANGES ?? "[]");
+      } catch {
+        // none
+      }
+      const result = await runSetup({
+        layout: cli.layout,
+        version: cli.version,
+        values: cli.values,
+        interactive,
+        askYes,
+        inheritedChanges: Array.isArray(inheritedChanges) ? inheritedChanges : [],
+        // Getters: a first start may move the ports (portsProblem, chooseFirstStartPorts).
+        get ports() {
+          return { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort };
+        },
+        get webUrl() {
+          return cli.webUrl;
+        },
+        get t3Url() {
+          return cli.t3Url;
+        },
+        running: (...args) => runningNow(cli, ...args),
+        portsProblem: async () => {
+          if (supervisorAlive(cli, readPid(cli))) return null;
+          await chooseFirstStartPorts(cli);
+          const busy = await busyPorts(cli.ports, ["t3", "web", "control"]);
+          return busy.length > 0 ? busyPortsMessage(busy) : null;
+        },
+        startServer: async () => {
+          cli.hushed = calm;
+          try {
+            if (managedService(cli)) return void (await serviceCli(cli).through("start"));
+            markStopped(cli.layout.runDir, false);
+            await locked(cli, () => startUnlocked(cli));
+          } finally {
+            cli.hushed = false;
+          }
+        },
+        verifyTargets: (...args) => verifyPairTargets(cli, ...args),
+        t3Cli: (...args) => t3Cli(cli, ...args),
+        pairing: (...args) => setupPairing(cli, ...args),
+        wsl: wslInfo(),
+        service: {
+          status: () => serviceCli(cli).status(),
+          install: async (options) => {
+            cli.hushed = calm;
+            try {
+              return await serviceCli(cli, { throwing: options?.adopt === true }).install(options);
+            } finally {
+              cli.hushed = false;
+            }
+          },
+        },
+        tailscaleFound: () => findOnPath("tailscale", process.env.PATH ?? "") !== null || Boolean(process.env.OPEN_BOTS_TAILSCALE),
+        // `openbots url` as one function (remoteCli.mjs): the URL, a terminal QR code and the code.
+        // Its errors come back to setup (which says them and goes on) instead of ending the process.
+        phoneUrl: (options) =>
+          phoneUrl(
+            {
+              layout: cli.layout,
+              ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort },
+              say: cli.say,
+              die: (message) => {
+                throw new Error(message);
+              },
+              running: () => supervisorAlive(cli, readPid(cli)),
+              ownEnvironmentId: (...args) => ownEnvironmentId(cli, ...args),
+            },
+            options,
+          ),
+      });
+      // What stopped it, as every failure: one sentence, then its status word and the one next step.
+      if (result.failure) cli.die(result.failure.message, result.failure.word);
+      if (!result.ok) process.exitCode = 1;
+      break;
+    }
+    case "update": {
+      if (cli.layout.dev || !PACKAGED) cli.die("update is for an installed release; a checkout updates with `git pull && npm run setup && npm run build`, then `openbots restart`", "WRONG_INSTALL");
+      const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+      const launcherOf = (version) => versionLauncher(cli.layout, version);
+      try {
+        // No argument: the newest release; a version (not a path that exists): that release. Both
+        // come from GitHub with the tarball's sha256 from the release's SHA256SUMS.
+        const spec = cli.positionals[1] ?? null;
+        const wanted = spec === null || (versionSpec(spec) !== null && !fs.existsSync(spec)) ? spec : undefined;
+        let release = null;
+        if (wanted !== undefined) {
+          if (cli.values.sha256 !== undefined) cli.die("--sha256 goes with a release file, folder or URL: a release found by version is checked against its own SHA256SUMS", "USAGE");
+          const installed = currentVersion(cli.layout) ?? cli.version;
+          release = await resolveRelease({ spec: wanted, installed });
+          if (release.version === null) {
+            cli.say(nothingToUpdateWords(installed, release.newest, releaseSource().web));
+            break;
+          }
+        }
+        const result = await runUpdate({
+          layout: cli.layout,
+          say: cli.say,
+          running: () => supervisorAlive(cli, readPid(cli)),
+          // What runs, whatever `current` says: its version and runtime are never pruned from under it.
+          runningVersion: () => {
+            const pid = readPid(cli);
+            return supervisorAlive(cli, pid) ? supervisorVersion(cli.layout, pid) : null;
+          },
+          // Checked (sha256, links, version, SHA256SUMS) before any of it or npm runs.
+          fetch: () =>
+            release === null
+              ? fetchRelease(spec, { sha256: cli.values.sha256 })
+              : fetchRelease(release.url, { sha256: release.sha256, loopbackBase: release.loopbackBase, expectedFrom: "the one the release's SHA256SUMS lists" }),
+          // The release's pinned server first (downloaded, or --server-archive, and checked by its
+          // sha256; a failure leaves nothing installed), then the release beside the current one.
+          install: async (release) => {
+            await installServerRuntime(cli.layout, { pin: release.serverPin, offline: offlineArchive(cli.values["server-archive"]), log: cli.say });
+            installVersion(cli.layout, { sourceDir: release.dir, version: release.version, log: cli.say });
+          },
+          check: (version) => spawnSync(process.execPath, [launcherOf(version), "setup", "--check"], { encoding: "utf8", env: { ...process.env, OPEN_BOTS_HOME: cli.layout.root } }).status === 0,
+          confirm: async () => {
+            if (cli.values.yes) return true;
+            if (!interactive) {
+              cli.say("Not a terminal, so OpenBots keeps running its current version. Rerun with --yes to restart now, or run `openbots restart` later.");
+              return false;
+            }
+            return askYes("  Restart now? [Y/n] ", true);
+          },
+          // The new launcher restarts it: its supervisor, its web app (through the service when there is one).
+          restart: (version) => void spawnSync(process.execPath, [launcherOf(version), "restart", "--quiet"], { stdio: "inherit", env: process.env }),
+          // Up, and the supervisor is that very version's (a supervisor of unknown version is not).
+          // Ctrl-C while waiting counts as "didn't come up": the update rolls back instead of leaving it half-switched.
+          healthy: async (version, timeoutMs) => {
+            let interrupted = false;
+            const onInterrupt = () => {
+              interrupted = true;
+              cli.say("interrupted: going back to the version before");
+            };
+            process.on("SIGINT", onInterrupt);
+            try {
+              const deadline = Date.now() + timeoutMs;
+              while (Date.now() < deadline && !interrupted) {
+                if ((await runningNow(cli)) && supervisorVersion(cli.layout, readPid(cli)) === version) return true;
+                await sleep(2_000);
+              }
+              return false;
+            } finally {
+              process.off("SIGINT", onInterrupt);
+            }
+          },
+        });
+        if (result.outcome === "rolled-back" || result.outcome === "refused") process.exitCode = 1;
+      } catch (error) {
+        cli.die(error.message, wordOf(error, "UPDATE_FAILED"));
+      }
+      break;
+    }
+    case "uninstall": {
+      if (cli.layout.dev) cli.die("uninstall is for an install; a checkout is removed by deleting it", "WRONG_INSTALL");
+      const plan = uninstallPlan(cli.layout, { purge: cli.values.purge, binFile: path.join(path.resolve(cli.values["bin-dir"] ?? defaultBinDir()), "openbots") });
+      const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+      await runUninstall({
+        layout: cli.layout,
+        plan,
+        say: cli.say,
+        confirm: async () => {
+          if (cli.values.yes) return true;
+          if (!interactive) {
+            cli.say("Not a terminal, so nothing was removed. Rerun with --yes to confirm from a script.");
+            return false;
+          }
+          return askYes(`  Remove OpenBots${cli.values.purge ? " and its data" : ""} from this computer? [y/N] `, false);
+        },
+        // A second question, "no" by default, at a terminal only: once the command is gone there is no OpenBots left to purge with.
+        askPurge: interactive && !cli.values.yes ? (question) => askYes(question, false) : null,
+        stop: async () => {
+          // Stopped by hand first, so the cron watchdog can't start it again before its lines go.
+          markStopped(cli.layout.runDir, true);
+          // The Tailscale Serve mapping this install made goes too (as at a stop): nothing would answer it.
+          await remoteCli(cli).releaseForStop();
+          if (managedService(cli)) await serviceCli(cli).through("stop").catch(() => {});
+          await locked(cli, () => stopUnlocked(cli));
+          await stopManagedExecutor(cli.layout, cli.say);
+        },
+        removeService: () => serviceCli(cli).uninstall(),
+      });
+      break;
+    }
+    case "service": {
+      if (cli.layout.dev) cli.die("the service is for an install; the dev stack uses `npm run dev`", "WRONG_INSTALL");
+      const sub = cli.positionals[1] ?? "status";
+      const manager = serviceCli(cli);
+      if (sub === "install") {
+        refuseConflictingPorts(cli, { keys: ["t3", "web", "control"] });
+        const interactive = process.stdin.isTTY && process.stdout.isTTY && !cli.values.yes;
+        await manager.install({ interactive, ask: (question, yes) => askYes(question, yes) });
+      } else if (sub === "uninstall") await manager.uninstall();
+      else if (sub === "show") manager.show();
+      else if (sub === "restart") {
+        if (!(await manager.through("restart"))) cli.die("no service manager runs this install (`openbots restart` restarts it)", "NO_SERVICE_MANAGER");
+      } else if (sub === "status") {
+        const status = manager.status();
+        if (cli.values.json) process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
+        else {
+          cli.say(`always on: ${status.kind === null || status.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
+          for (const problem of status.problems) cli.say(`  ! ${serviceProblemText(problem, { name: status.name })}`);
+        }
+      } else cli.die(`service takes install, show, status, restart or uninstall, not ${JSON.stringify(sub)}`, "USAGE");
+      break;
+    }
+  }
+}

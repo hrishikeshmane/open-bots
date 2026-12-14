@@ -1,0 +1,10 @@
+$ openbots remote --help
+exit 0
+--- stdout
+  openbots remote enable [--https-port N] [--router-port N] [--no-apply] | status [--json] | check | off
+                                 the same as `url` without the pairing code (--ports web=…,server=…,launcher=…:
+                                 the old three-origin setup)
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

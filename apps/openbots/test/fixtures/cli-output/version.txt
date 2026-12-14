@@ -1,0 +1,5 @@
+$ openbots --version
+exit 0
+--- stdout
+openbots <version>
+--- stderr

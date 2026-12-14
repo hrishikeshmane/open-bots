@@ -199,23 +199,33 @@ describe("a group chat's page", () => {
     Element.prototype.scrollIntoView = function (this: HTMLElement) {
       scrolled.push(this.dataset.rowKey);
     };
+    // The link's own timers (lib/cards.ts: it puts the row back at 300 and 900 ms, and looks for an
+    // unloaded one for 3 s) run on the test's clock and end inside the test: on real timers they
+    // fired after the file's page was gone, into whatever ran next ("document is not defined").
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const drain = () => act(async () => void (await vi.advanceTimersByTimeAsync(3_100)));
     try {
       window.history.replaceState(null, "", "/rooms/crew#message=rm_2");
       await mount();
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(20)));
       expect(q("[data-row-key=rm_2]")?.hasAttribute("data-linked")).toBe(true);
       expect(scrolled).toContain("rm_2");
       expect(window.location.hash).toBe("");
+      await drain();
       act(() => root?.unmount());
       host?.remove();
       scrolled.length = 0;
       window.history.replaceState(null, "", "/rooms/crew#message=rm_older");
       await mount();
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(20)));
       expect(scrolled).toEqual([]);
       expect(host!.querySelector("[data-linked]")).toBeNull();
       expect(window.location.hash).toBe("");
+      await drain();
+      expect(scrolled).toEqual([]);
+      expect(vi.getTimerCount(), "a timer outlives the test").toBe(0);
     } finally {
+      vi.useRealTimers();
       Element.prototype.scrollIntoView = scrollIntoView;
       window.history.replaceState(null, "", "/");
     }

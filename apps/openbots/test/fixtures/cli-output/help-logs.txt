@@ -1,0 +1,10 @@
+$ openbots logs --help
+exit 0
+--- stdout
+  openbots logs [lines] [--raw] [--service]
+                                 the last lines of the launcher's and the server's logs (secrets redacted; default 60;
+                                 --raw: the server's lines as it wrote them, no OpenBots names; --service: the service's too)
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

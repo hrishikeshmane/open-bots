@@ -1,0 +1,6 @@
+$ openbots logs -5
+exit 1
+--- stdout
+--- stderr
+[openbots] error: unknown option -5: a number goes without the dash (`openbots logs 5`)
+[openbots] USAGE: Run `openbots --help` for the commands and options.

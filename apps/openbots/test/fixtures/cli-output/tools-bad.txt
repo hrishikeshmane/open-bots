@@ -1,0 +1,6 @@
+$ openbots tools go
+exit 1
+--- stdout
+--- stderr
+[openbots] error: unknown tools command "go": tools status | tools install [--from <dir | URL>] [--force] | tools record --bwrap <file> --socat <file>
+[openbots] USAGE: Run `openbots --help` for the commands and options.

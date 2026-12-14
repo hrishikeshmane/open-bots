@@ -24,6 +24,7 @@ import { handoffRunsWorking, pauseHandoffs } from "../../lib/handoffs";
 import { useBotDirectory } from "../../lib/bots";
 import { currentRooms, stopAllRooms, useRooms } from "../../lib/rooms";
 import { RoomFaces } from "../rooms/RoomFaces";
+import { roomPath } from "../../app/shell/selection";
 import { navKeyOf, navTargets } from "../rooms/roomNav";
 import { roomRowView } from "../rooms/roomRow";
 import { promptNewSection, promptTag, shortcutSheet, stopAllPrompt } from "./ui";
@@ -151,7 +152,7 @@ function useBotJumpCommands(): ReadonlyArray<Command> {
         ...(index < 9 ? { shortcut: `mod+${index + 1}` } : {}),
         keywords: ["group chat", "room", "open", "jump", room.slug, ...names],
         icon: <RoomFaces badge={view.badge} faces={room.members.map((member) => ({ slug: member.slug, color: specOf(member.slug)?.avatar.color ?? null, shape: specOf(member.slug)?.avatar.shape ?? null }))} size={28} />,
-        run: ({ navigate }: CommandContext) => navigate(`/rooms/${encodeURIComponent(room.slug)}`),
+        run: ({ navigate }: CommandContext) => navigate(roomPath(room.slug)),
       };
     });
     return [...bots, ...groups];

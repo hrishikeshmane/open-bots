@@ -27,6 +27,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { hideHomes } from "../homeRoots.mjs";
 import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot, envPairs } from "../paths.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
@@ -293,7 +294,11 @@ export function sandboxFix(support, { platform = process.platform, arch = proces
   const bwrapEntry = missing.find((entry) => entry === "bwrap" || entry.startsWith("bwrap (fails the sandbox trial: "));
   if (!bwrapEntry) return null;
   if (bwrapEntry !== "bwrap" && !USERNS_REFUSED.test(bwrapEntry)) return null;
-  const quoted = /^[\w@%+=:,./~-]+$/.test(script) ? script : `'${script.replaceAll("'", "'\\''")}'`;
+  const SAFE = /^[\w@%+=:,./~-]+$/;
+  // `$OPEN_BOTS_HOME/...` (appArmorScriptPath): the variable expanded by the person's shell, the rest as typed.
+  const variable = /^\$([A-Z_][A-Z0-9_]*)(\/.*)$/.exec(script);
+  const single = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+  const quoted = SAFE.test(script) ? script : variable ? `"$${variable[1]}"${SAFE.test(variable[2]) ? variable[2] : single(variable[2])}` : single(script);
   const stale = rootTools?.problems?.length > 0;
   return {
     id: "apparmor",
@@ -1116,9 +1121,14 @@ export function botsSandboxSupport(paths, options = {}) {
 /**
  * How the AppArmor step's command names its script: through `<state>/app/current` when that is
  * the copy running (an installed OpenBots: the same line after an update), else this file's own
- * path. `~` for the home folder, as people type it.
+ * path. `~` for the home folder, as people type it. When the paste-safe cleaning `status` applies
+ * (homeRoots.mjs hideHomes, the cleaner's own step, never loosened) would rewrite that spelling (a
+ * state folder in another account's home, or under a folder named `home` or `Users`: D106), the
+ * state folder is named through the variable that put it there (`$OPEN_BOTS_HOME/app/...`, quoted
+ * by sandboxFix), which the cleaning leaves whole and which names no account. With no such
+ * variable the path is printed as it is (and `status` shows it cleaned).
  */
-export function appArmorScriptPath(paths, { script = APPARMOR_SETUP_SCRIPT, home = os.homedir() } = {}) {
+export function appArmorScriptPath(paths, { script = APPARMOR_SETUP_SCRIPT, home = os.homedir(), env = process.env } = {}) {
   let shown = script;
   const root = paths?.toolsDir ? path.dirname(paths.toolsDir) : null;
   if (root) {
@@ -1129,7 +1139,13 @@ export function appArmorScriptPath(paths, { script = APPARMOR_SETUP_SCRIPT, home
       // not an installed copy: its own path
     }
   }
-  return home && (shown === home || shown.startsWith(`${home}${path.sep}`)) ? `~${shown.slice(home.length)}` : shown;
+  const typed = home && (shown === home || shown.startsWith(`${home}${path.sep}`)) ? `~${shown.slice(home.length)}` : shown;
+  if (hideHomes(typed, home ? [home] : []) === typed) return typed;
+  if (root && shown.startsWith(`${root}${path.sep}`)) {
+    const variable = ["OPEN_BOTS_HOME", "OPEN_BOTS_DEV_DIR"].find((name) => typeof env[name] === "string" && env[name] !== "" && path.resolve(env[name]) === path.resolve(root));
+    if (variable) return `$${variable}${shown.slice(root.length)}`;
+  }
+  return typed;
 }
 
 // ------------------------------------------------- verify: did a Bash command run in bwrap?
