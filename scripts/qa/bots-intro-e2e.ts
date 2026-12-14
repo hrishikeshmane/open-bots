@@ -12,6 +12,7 @@
 //      sidebar row not waiting on you, BotState.intro "pending"; a reload shows the same; a message
 //      typed then gets its reply under the hello;
 //   2. Skip intro: the chat opens empty and BotState.intro is "skipped";
+//   2b. Back on a template's preview closes the preview, a second Back New Bot; Forward reopens; Esc leaves no extra entry;
 //   3. one tap on a template tile (Inbox Triage): its chat opens at once on the template's own
 //      hello (no Connect apps detour), no card, the row previews the hello;
 //   --shots DIR: three template Bots' first screen (Chief of Staff, Study Buddy, Travel Planner) at
@@ -230,6 +231,36 @@ const tapTemplate = (id: string, key: string): Array<Step> => [
   until(`${key}.hello`, hasHello),
 ];
 
+// 2b. Back on a template's preview (QA h-13): New Bot opened from the chat above, a tile's preview,
+//    then Back closes the preview and New Bot stays; a second Back closes New Bot (the chat again);
+//    Forward twice opens the preview again; Esc closes it without leaving an extra entry (one Back
+//    then closes New Bot).
+const preview = `document.querySelector('[data-testid=template-preview]')`;
+const gallery = `(location.pathname === '/bots/new' && location.search === '' && !!${q("[data-testid=template-gallery]")})`;
+const backAtChat = `(location.pathname === window.__h13from && !${q("[data-testid=new-bot]")})`;
+steps.push(
+  { eval: "(window.__h13from = location.pathname)" },
+  { eval: pointer(`document.querySelector('[data-testid=toolbar-new-bot], [data-testid=rail-new-bot]')`) },
+  until("h13.gallery", `${gallery} && !!${q("[data-testid=template-create-inbox-triage]")} && !${q("[data-testid=template-create-inbox-triage]")}.disabled`),
+  { sleep: 600 },
+  { click: "[data-testid=template-create-inbox-triage]" },
+  until("h13.open", `location.search === '?preview=inbox-triage' && !!${q("[data-testid=template-preview-create]")}`, 10_000),
+  { sleep: 400 },
+  { eval: "history.back()" },
+  until("h13.back1", `${gallery} && !${preview}`, 10_000),
+  { eval: "history.back()" },
+  until("h13.back2", backAtChat, 10_000),
+  { eval: "history.forward()" },
+  until("h13.fwd1", `${gallery} && !${preview}`, 10_000),
+  { eval: "history.forward()" },
+  until("h13.fwd2", `location.search === '?preview=inbox-triage' && !!${q("[data-testid=template-preview-create]")}`, 10_000),
+  { sleep: 400 },
+  { press: "Escape" },
+  until("h13.esc", `${gallery} && !${preview}`, 10_000),
+  { eval: "history.back()" },
+  until("h13.esc.back", backAtChat, 10_000),
+);
+
 // 3. One tap on a template tile that suggests apps (simplify-v04 change 8): the Bot is made and its
 //    chat opens on its hello, no Connect apps detour (a Bot that needs an app asks in the chat).
 steps.push(
@@ -345,6 +376,10 @@ try {
   check("Skip intro: the note says the chat opens empty", got("b.note") === "Its chat opens empty.", got("b.note"));
   check("Skip intro: the chat opens empty and stays empty", got("b.empty") === true && got("b.empty.after") === true && got("b.chips") === 0 && got("b.hello") === 0, [got("b.empty"), got("b.empty.after"), got("b.hello")]);
   check("Skip intro: BotState.intro is skipped", (got("b.state") as { status?: string } | null)?.status === "skipped", got("b.state"));
+
+  check("Back on a template's preview closes the preview; New Bot stays on its gallery (QA h-13)", got("h13.gallery") === true && got("h13.open") === true && got("h13.back1") === true, [got("h13.gallery"), got("h13.open"), got("h13.back1")]);
+  check("…a second Back closes New Bot, Forward twice opens the preview again", got("h13.back2") === true && got("h13.fwd1") === true && got("h13.fwd2") === true, [got("h13.back2"), got("h13.fwd1"), got("h13.fwd2")]);
+  check("…Esc closes the preview without an extra entry: one Back then closes New Bot", got("h13.esc") === true && got("h13.esc.back") === true, [got("h13.esc"), got("h13.esc.back")]);
 
   const c = String(got("c.slug") ?? "");
   const triage = findTemplate("inbox-triage")!;
