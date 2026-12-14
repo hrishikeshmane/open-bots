@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { toChatItem } from "./chatView.ts";
 import { describeError } from "./commands.ts";
-import { serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
+import { serverCopy, serverNote, serverSentence, withoutSenderNote, withoutSenderNoteSnippet } from "./copy.ts";
 
 // Built at runtime so this file holds no such string itself (the copy guard reads strings).
 const NAME = ["T", "3"].join("");
@@ -131,3 +131,67 @@ describe("withoutSenderNote (a reply that repeats the line the server put before
     expect((item as { text?: string } | null)?.text).toBe("Good morning.");
   });
 });
+
+describe("withoutSenderNoteSnippet (a search snippet of a reply that repeats the sender line)", () => {
+  const scheduled = `[${NAME} Code: scheduled task "scheduled-task:abc" sent this prompt, not the user typing in this chat.]`;
+  const agent = `[${NAME} Code: the agent in ${NAME} thread "thread:1" sent this message, not the user.]`;
+  const linked = `[${NAME} Code: the agent in ${NAME} thread "thread:1" on linked environment "env:2" sent this message, not the user.]`;
+  const tools = `[${NAME} Code: this message came through ${NAME} Code's tools, not from the user typing in this chat.]`;
+
+  it("drops a whole note, one the cut began inside and one it ended inside; the cut marks stay", () => {
+    expect(withoutSenderNoteSnippet(`${scheduled} Good morning! Here is your brief.`)).toBe("Good morning! Here is your brief.");
+    expect(withoutSenderNoteSnippet(`…the brief. ${agent} Done.`)).toBe("…the brief. Done.");
+    expect(withoutSenderNoteSnippet(`…typing in this chat.] Good morning! Here is your brief.`)).toBe("…Good morning! Here is your brief.");
+    expect(withoutSenderNoteSnippet(`…"env:2" sent this message, not the user.] Ok.`)).toBe("…Ok.");
+    expect(withoutSenderNoteSnippet(`…"scheduled-task:abc" sent this prompt, not the user typing in this chat.] Ok.`)).toBe("…Ok.");
+    expect(withoutSenderNoteSnippet(`Here is your brief. [${NAME} Code: scheduled task "sch…`)).toBe("Here is your brief.…");
+    expect(withoutSenderNoteSnippet(`Here is your brief. [${NAME} Co…`)).toBe("Here is your brief.…");
+    expect(withoutSenderNoteSnippet(`…Here. ${linked} ${tools}…`)).toBe("…Here.…");
+    // Nothing but the note: nothing to show (bot-kit's results then leave it out).
+    expect(withoutSenderNoteSnippet(scheduled)).toBe("");
+    expect(withoutSenderNoteSnippet(`…not the user.]`)).toBe("…");
+  });
+
+  it("leaves everything else byte-identical", () => {
+    for (const text of [...BOTS_WORDS, "the quarterly report", "…see [1] a footnote…", "[x] done…", "a list [", "the docs [here…", "see […", "a [T…", `[${NAME} Code: something else]`, `…not the user] done`, `x${scheduled} y`, "…] a bracket of the Bot's own", "…t.] cut inside a word", `It said ${scheduled}… no`.replace(scheduled, `[${NAME} Code: other`)]) {
+      expect(withoutSenderNoteSnippet(text)).toBe(text);
+    }
+  });
+
+  // Every snippet T3's search can cut around a match (ThreadSearch `buildSearchSnippet`, whose
+  // module can't load here: it starts at a word within 24 characters before the match, collapses
+  // whitespace, keeps at most 238 characters, "…" where it cut), and from the start of the reply,
+  // one cut at every length.
+  it("removes every trace of the note from any snippet cut from such a reply", () => {
+    const snippetsOf = (text: string) => {
+      const out: Array<string> = [];
+      for (let start = 0; start < text.length; start += 1) {
+        if (start > 0 && !/\s/u.test(text[start - 1]!)) continue;
+        const shown = text.slice(start).replace(/\s+/gu, " ").trim();
+        const ends = start === 0 ? Array.from({ length: shown.length }, (_, index) => index + 1) : [Math.min(shown.length, 238)];
+        for (const end of ends) out.push(`${start > 0 ? "…" : ""}${shown.slice(0, end)}${end < shown.length ? "…" : ""}`);
+      }
+      return out;
+    };
+    const before = "Here is what I found in the quarterly numbers for you.";
+    const after = "Good morning! Revenue is up and the Lisbon trip is booked for Friday.";
+    const fragments = [`${NAME} Code`, "sent this", "typing in this chat", "not the user", "scheduled-task", "linked environment", "came through"];
+    const wrong: Array<string> = [];
+    let checked = 0;
+    for (const note of [scheduled, agent, linked, tools]) {
+      const padded = Array.from({ length: 24 }, (_, count) => `${before}\n${"Detail line. ".repeat(count)}\n\n${note}\n\n${after}`);
+      for (const text of [`${note}\n\n${after}`, `${before}\n\n${note}`, `${before} ${note} ${after}`, ...padded]) {
+        for (const snippet of snippetsOf(text)) {
+          const shown = withoutSenderNoteSnippet(snippet);
+          // The reply's own words are all still there, whole or as cut.
+          const lost = snippet.split(/[ …]/u).some((word) => word !== "" && !note.includes(word) && !shown.includes(word));
+          if (lost || fragments.some((fragment) => shown.includes(fragment)) || shown.includes(`[${NAME}`) || /^[^[]*\]/u.test(shown)) wrong.push(`${snippet} -> ${shown}`);
+          checked += 1;
+        }
+      }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+    expect(checked).toBeGreaterThan(5_000);
+  });
+});
+

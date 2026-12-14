@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   cleanupContext,
+  recordingLimitOf,
   throwIfVoiceTranscriptionAborted,
   toSpeechStatusView,
   VOICE_RECORDING_LIMIT_SECONDS,
@@ -13,16 +14,20 @@ import {
   type VoiceInputControllerDependencies,
   type VoiceInputState,
   type VoiceRecorder,
+  type VoiceRecordOptions,
 } from "./voice.ts";
 
 function harness(initial: VoiceDraftSnapshot, extra: Partial<VoiceInputControllerDependencies> = {}) {
   let draft: VoiceDraftSnapshot | null = initial;
   const commits: Array<{ text: string; selection: { start: number; end: number } }> = [];
   const states: VoiceInputState[] = [];
+  const records: Array<VoiceRecordOptions | undefined> = [];
   const recorder: VoiceRecorder = {
     uri: "voice:1",
     prepareToRecordAsync: async () => undefined,
-    record: () => undefined,
+    record: (options) => {
+      records.push(options);
+    },
     stop: async () => undefined,
   };
   const dependencies: VoiceInputControllerDependencies = {
@@ -47,6 +52,7 @@ function harness(initial: VoiceDraftSnapshot, extra: Partial<VoiceInputControlle
     controller: new VoiceInputController(dependencies),
     commits,
     states,
+    records,
     setDraft: (next: VoiceDraftSnapshot) => {
       draft = next;
     },
@@ -60,8 +66,23 @@ const DRAFT: VoiceDraftSnapshot = {
 };
 
 describe("@open-bots/t3-adapter/voice", () => {
+  // T3 v0.1.15 caps a recording at five minutes; T3 main dropped the cap and its export. The clock's
+  // limit must be the one the controller hands the recorder, on either.
+  it("reports the recording cap T3's controller hands the recorder", async () => {
+    const { controller, records } = harness(DRAFT);
+    await controller.start();
+    expect(records).toHaveLength(1);
+    expect(records[0]?.forDuration ?? null).toBe(VOICE_RECORDING_LIMIT_SECONDS);
+    controller.cancel();
+  });
+
+  it("reads T3's cap only when it is a positive number of seconds", () => {
+    expect(recordingLimitOf({ VOICE_RECORDING_LIMIT_SECONDS: 300 })).toBe(300);
+    expect(recordingLimitOf({})).toBeNull();
+    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "300", null]) expect(recordingLimitOf({ VOICE_RECORDING_LIMIT_SECONDS: value })).toBeNull();
+  });
+
   it("re-exports T3's voice input", () => {
-    expect(VOICE_RECORDING_LIMIT_SECONDS).toBe(300);
     const recording: VoiceInputState = { phase: "recording", error: null, errorAction: null };
     expect(voiceInputBlocksSubmission(recording)).toBe(true);
     expect(voiceInputFreezesEditor({ phase: "idle", error: null, errorAction: null })).toBe(false);

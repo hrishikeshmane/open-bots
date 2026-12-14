@@ -57,8 +57,8 @@ export const RULES = [
     id: "bot-kit-pure",
     from: under("packages/bot-kit/"),
     forbid: (t) => isReact(t) || isNodeBuiltin(t) || inPackage("@open-bots/bot-ui")(t) || inPackage("@open-bots/t3-adapter")(t),
-    allow: subpathOf("@open-bots/t3-adapter", ["types", "ids", "policy", "editGrant", "checks"]),
-    why: "bot-kit is pure TS that runs in the browser, the phone and the launcher: no React, no Node built-ins, no UI, and from the adapter only its plain types and pure checks, never its client runtime",
+    allow: subpathOf("@open-bots/t3-adapter", ["types", "ids", "policy", "editGrant", "checks", "copy"]),
+    why: "bot-kit is pure TS that runs in the browser, the phone and the launcher: no React, no Node built-ins, no UI, and from the adapter only its plain types, pure checks and the server's words (copy), never its client runtime",
   },
   {
     id: "bot-ui-no-server",
