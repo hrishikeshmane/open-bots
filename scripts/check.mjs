@@ -57,6 +57,7 @@ for (const [label, script, ...rest] of [
   ["no user-facing T3, thread or a Bot's run", "check-no-t3-copy.mjs"],
   ["status words", "check-status-words.mjs"],
   ["no npx openbots", "check-no-npx.mjs"],
+  ["environment variables documented", "check-env-docs.mjs"],
   ["bot-ui copies", "sync-ui.mjs", "check"],
   ["avatar animations and the phone's avatar art", "check-avatars.mjs"],
   ["private-word scan", "scan-private.mjs"],
