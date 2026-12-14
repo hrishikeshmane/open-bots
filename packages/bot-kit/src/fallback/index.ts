@@ -466,6 +466,8 @@ export function fallbackFeedMarks(chat: {
     const failedMessageId = retry.userMessageId.slice(FALLBACK_RETRY_PREFIX.length);
     const failed = chat.runs.find((run) => run.userMessageId === failedMessageId);
     if (failed === undefined) continue;
+    // A Try again that reached the server before the switch ran on the same model: an ordinary retry, shown as one.
+    if ((retry.instanceId ?? null) === (failed.instanceId ?? null) && (retry.model ?? null) === (failed.model ?? null)) continue;
     retriedRuns.add(failed.id);
     const error = chat.items.findLast((item) => item.kind === "error" && item.runId === failed.id && (item.retry === null || item.retry === undefined));
     const cause =
@@ -497,4 +499,83 @@ export function fallbackFeedMarks(chat: {
     }
   }
   return { retriedRuns, notices, quietItems };
+}
+
+// ---------------------------------------------------------------- the failed message, as the app and the worker read it
+
+/** How long the chat waits for the launcher's switch before the failure card offers Try again again. */
+export const FALLBACK_ANSWER_WAIT_MS = 30_000;
+
+type ChatLike = {
+  readonly runs: ReadonlyArray<{ readonly id: string; readonly status: string; readonly userMessageId: string; readonly instanceId?: string | null; readonly model?: string | null; readonly completedAt?: string | null; readonly startedAt?: string | null; readonly requestedAt?: string | null }>;
+  readonly items: ReadonlyArray<
+    {
+      readonly id?: string;
+      readonly kind: string;
+      readonly runId?: string | null;
+      readonly messageId?: string;
+      readonly text?: string | null;
+      readonly attachments?: ReadonlyArray<unknown>;
+      readonly createdBy?: string | null;
+      readonly creationSource?: string | null;
+      readonly scheduledTaskId?: string | null;
+      readonly senderThreadId?: string | null;
+      readonly resetAt?: string | null;
+      readonly retry?: unknown;
+    } & Partial<ProviderFailure>
+  >;
+};
+
+/**
+ * The chat's newest run, when it is a failed message a fallback may answer: one the owner typed in
+ * the app (no routine, no other chat's delivery, no attachments the retry would drop), not itself a
+ * retry, whose failure has a named cause and that did nothing first, in a chat with a fallback
+ * picked. The worker then asks `planFallback` (with the ledger and the ready providers); the app
+ * reads the same answer for the failure card (`fallbackAnswering`, `fallbackTryAgainIds`). Pure.
+ */
+export function fallbackFailedMessage(chat: ChatLike, fallback: BotFallback | null | undefined) {
+  if (fallback?.kind !== "list") return null;
+  const run = chat.runs.at(-1);
+  if (run === undefined || run.status !== "failed" || isFallbackRetry(run.userMessageId)) return null;
+  const user = chat.items.find((item) => item.kind === "user" && item.messageId === run.userMessageId);
+  if (user === undefined || user.createdBy !== "user" || user.creationSource !== "web" || (user.scheduledTaskId ?? null) !== null || (user.senderThreadId ?? null) !== null) return null;
+  if ((user.attachments ?? []).length > 0 || typeof user.text !== "string" || user.text.trim() === "") return null;
+  const items = chat.items.filter((item) => item.runId === run.id || item === user);
+  if (turnDidWork(items)) return null;
+  const error = items.findLast((item) => item.kind === "error" && (item.retry === null || item.retry === undefined)) ?? items.findLast((item) => item.kind === "error");
+  if (error === undefined) return null;
+  const failure: ProviderFailure = { failureClass: error.failureClass ?? "unknown", code: error.code ?? null, message: error.message ?? null, retryable: error.retryable ?? null };
+  const cause = fallbackCause(failure);
+  if (cause === null) return null;
+  const resetAt = typeof error.resetAt === "string" ? Date.parse(error.resetAt) : Number.NaN;
+  const endedAt = Date.parse(String(run.completedAt ?? run.startedAt ?? run.requestedAt ?? ""));
+  return { run, user, items, failure, cause, resetAt: Number.isFinite(resetAt) ? resetAt : null, endedAt: Number.isFinite(endedAt) ? endedAt : null };
+}
+
+/**
+ * While the launcher's switch is due (the failure is named, the chat has a fallback, it ended less
+ * than FALLBACK_ANSWER_WAIT_MS ago): the failed run, why, and when the wait is over. The failure card
+ * then offers no Try again, so a press can't race the switch; after the wait, today's card. Pure.
+ */
+export function fallbackAnswering(chat: ChatLike, fallback: BotFallback | null | undefined, now: number): { readonly runId: string; readonly cause: FallbackCause; readonly until: number } | null {
+  const failed = fallbackFailedMessage(chat, fallback);
+  if (failed === null || failed.endedAt === null) return null;
+  const until = failed.endedAt + FALLBACK_ANSWER_WAIT_MS;
+  return now < until ? { runId: failed.run.id, cause: failed.cause, until } : null;
+}
+
+/**
+ * The ids Try again sends with on a failed message a fallback may answer: the worker's own
+ * (`fallbackRetryId`, `fallbackRetryCommandId`). The server replays a command it already accepted by
+ * its command id, so a press and the switch are one message whichever comes first, never two
+ * answers. Null: Try again sends a new message, as before. Pure.
+ */
+export function fallbackTryAgainIds(chat: ChatLike, fallback: BotFallback | null | undefined): { readonly messageId: string; readonly commandId: string } | null {
+  const failed = fallbackFailedMessage(chat, fallback);
+  return failed === null ? null : { messageId: fallbackRetryId(failed.run.userMessageId), commandId: fallbackRetryCommandId(failed.run.userMessageId) };
+}
+
+/** The chat line while the fallback is being asked: "Claude Sonnet 5.5 could not answer (usage limit). Asking GPT-5.5…" */
+export function fallbackAskingNotice(input: { readonly cause: FallbackCause; readonly from: string; readonly to: string }): string {
+  return `${input.from} could not answer (${WHY[input.cause]}). Asking ${input.to}…`;
 }

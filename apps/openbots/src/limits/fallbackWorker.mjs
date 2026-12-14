@@ -39,10 +39,6 @@ export function providerReady(provider, dev) {
 }
 
 const sameModel = (a, b) => a?.instanceId === b?.instanceId && a?.model === b?.model;
-const epoch = (iso) => {
-  const value = Date.parse(String(iso ?? ""));
-  return Number.isFinite(value) ? value : null;
-};
 
 /** The Bots with fallback models picked: `{ botId, threads, fallback }`. */
 export function botsWithFallback(paths, kit) {
@@ -55,22 +51,6 @@ export function botsWithFallback(paths, kit) {
     const threads = [state.homeThreadId, ...(Array.isArray(state.chatThreadIds) ? state.chatThreadIds : [])].filter((id) => typeof id === "string");
     return [{ botId: bot.botId, threads: [...new Set(threads)], fallback }];
   });
-}
-
-/** The message the owner typed, as the run's user item: null for a routine's, a handoff's, a server's, or one with attachments. */
-function ownersMessage(chat, run) {
-  const user = chat.items.find((item) => item.kind === "user" && item.messageId === run.userMessageId);
-  if (user === undefined) return null;
-  if (user.createdBy !== "user" || user.creationSource !== "web" || user.scheduledTaskId !== null || user.senderThreadId !== null) return null;
-  if ((user.attachments ?? []).length > 0 || typeof user.text !== "string" || user.text.trim() === "") return null;
-  return user;
-}
-
-/** The run's failure as bot-kit's ProviderFailure: its last error item (not a live retry). */
-function failureOf(items) {
-  const error = items.findLast((item) => item.kind === "error" && (item.retry === null || item.retry === undefined)) ?? items.findLast((item) => item.kind === "error");
-  if (error === undefined) return { failure: null, resetAt: null };
-  return { failure: { failureClass: error.failureClass, code: error.code ?? null, message: error.message ?? null, retryable: error.retryable ?? null }, resetAt: epoch(error.resetAt) };
 }
 
 /**
@@ -125,14 +105,12 @@ export function createFallbackWorker({ paths, connect, log = () => {}, now = Dat
   async function lookAtChat(session, helpers, bot, threadId, chat, ready, providers, ledger) {
     const open = ledger.switches.find((entry) => entry.threadId === threadId && entry.backAt === null);
     if (open !== undefined) return lookAtOpen(session, helpers, open, chat, ready);
-    const run = (chat.runs ?? []).at(-1);
-    if (run === undefined || run.status !== "failed") return;
-    const endedAt = epoch(run.completedAt) ?? epoch(run.startedAt) ?? epoch(run.requestedAt);
-    if (endedAt === null || now() - endedAt > FRESH_FAILURE_MS) return;
-    const user = ownersMessage(chat, run);
-    if (user === null) return;
-    const items = chat.items.filter((item) => item.runId === run.id || item === user);
-    const { failure, resetAt } = failureOf(items);
+    // The same reading the app's failure card makes (bot-kit `fallbackFailedMessage`): the owner's own
+    // message, not a retry, a named cause, no work first. Then the ledger and the providers decide.
+    const failed = helpers.fallbackFailedMessage(chat, bot.fallback);
+    if (failed === null) return;
+    const { run, items, failure, resetAt } = failed;
+    if (failed.endedAt === null || now() - failed.endedAt > FRESH_FAILURE_MS) return;
     const primary = typeof run.instanceId === "string" && typeof run.model === "string" ? { instanceId: run.instanceId, model: run.model } : chat.model;
     const primaryProvider = providers.find((provider) => provider.instanceId === primary.instanceId);
     const plan = helpers.planFallback({

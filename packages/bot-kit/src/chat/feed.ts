@@ -67,7 +67,7 @@ import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
-import { fallbackFeedMarks } from "../fallback/index.ts";
+import { fallbackAnswering, fallbackAskingNotice, fallbackFeedMarks, type BotFallback } from "../fallback/index.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
 import { dayCaption, isoAt } from "./format.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
@@ -665,6 +665,8 @@ export interface FeedOptions {
    * switch chip. By instance too: two providers can share a slug ("default"), Q-31.
    */
   readonly modelNames?: ReadonlyMap<string, string>;
+  /** The Bot's fallback (BotState.fallback, bot-kit fallback): while the switch is due, its failure card waits (`fallbackAnswering`). */
+  readonly fallback?: BotFallback | null;
   readonly approvalGate?: {
     readonly verdicts: ReadonlyMap<string, string | null>;
     /** Requests whose "Allow this session" the gate refuses (Allow once only). */
@@ -1068,6 +1070,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       (instanceId, model) => options.modelNames?.get(modelNameKey(instanceId, model)) ?? model,
       (resetAt) => clockRead((now) => formatResetTime(resetAt, now, options.locale, options.timeZone)),
     );
+    // Read off the clock, so the derive runs again when the wait is over (clockHolds).
+    const fallbackDueKey = clockRead((now) => fallbackAnswering({ runs: chat.runs, items }, options.fallback, now)?.runId ?? null);
+    const fallbackDue = fallbackDueKey === null ? null : fallbackAnswering({ runs: chat.runs, items }, options.fallback, options.now);
     const editKeys = new Set<string>();
     for (const item of items) {
       const key = item.kind === "user" ? draftEditKeyOfMessageId(item.messageId) : null;
@@ -1924,6 +1929,24 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           if (item.retry && isLiveItem(item) && !signingIn) break;
           // A failure a fallback model answered again: the note says so; its card would ask for a fix nobody needs now.
           if (item.runId !== null && fallbackMarks.retriedRuns.has(item.runId)) break;
+          // The launcher's switch is due: no card to press (a press would race it), one line saying who is asked.
+          if (fallbackDue !== null && item.runId === fallbackDue.runId && options.fallback?.kind === "list" && options.fallback.models[0] !== undefined) {
+            const run = runsById.get(item.runId);
+            const to = options.fallback.models[0];
+            const name = (instanceId: string, model: string) => options.modelNames?.get(modelNameKey(instanceId, model)) ?? model;
+            center(item, {
+              kind: "chip",
+              key: `chip:fallback-asking:${item.id}`,
+              icon: "switch",
+              text: fallbackAskingNotice({ cause: fallbackDue.cause, from: run?.instanceId && run.model ? name(run.instanceId, run.model) : (run?.model ?? "Its model"), to: name(to.instanceId, to.model) }),
+              strong: null,
+              detail: null,
+              tone: "default",
+              more: null,
+              tag: "fallback",
+            });
+            break;
+          }
           if (item.code === "workspace_preparation_failed" && item.status === "cancelled") break;
           if (item.status !== "failed" && !signingIn) {
             pushStep(item);

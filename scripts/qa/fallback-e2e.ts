@@ -277,6 +277,43 @@ try {
     };
     const theme = (page: Page, dark: boolean) => page.evaluate(`document.documentElement.classList.toggle('dark', ${dark}), 'ok'`);
     const text = (page: Page, selector: string) => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.textContent.trim())`) as Promise<Array<string>>;
+    // The race (coordinator review): for the wait after a named failure the card offers no Try again,
+    // so nothing can be pressed while the switch is due, and the message gets exactly one answer.
+    {
+      const threadId = await newChat(scout, "fallback race");
+      const page = await chrome!.newPage({ width: 1440, height: 900 });
+      await page.goto(pairLink());
+      await page.waitFor("[data-testid=app-shell]", { timeout: 60_000 });
+      await page.goto(`${web}/bots/${scout.slug}/chats/${threadId}`);
+      await page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
+      await sleep(1500);
+      const messageId = await send(threadId, "/fail network");
+      const retryId = fallbackRetryId(messageId);
+      let offered = 0;
+      let asking = false;
+      const deadline = Date.now() + SETTLE_MS;
+      let view = await chat(threadId);
+      while (Date.now() < deadline && !view.runs.some((run) => run.userMessageId === retryId && over(run))) {
+        offered += (await page.evaluate("document.querySelectorAll('[data-testid=error-retry]').length")) as number;
+        asking ||= ((await page.evaluate("document.body.innerText")) as string).includes("Asking ");
+        await sleep(250);
+        view = await chat(threadId);
+      }
+      await sleep(1500);
+      view = await chat(threadId);
+      const answers = view.runs.filter((run) => run.userMessageId === retryId);
+      check("race: while the switch was due, the card offered no Try again", offered === 0, { offered });
+      check("race: the chat said which model it was asking", asking);
+      check("race: the message got exactly one answer, from the fallback", answers.length === 1 && answers[0]?.status === "completed" && answers[0]?.instanceId === BACKUP.instanceId, brief(view));
+      // A press that comes late (another tab still showing the card) sends Try again's ids: the
+      // switch's own. The server keeps one message, though the text differs (the budget line).
+      const before = view.runs.length;
+      await withT3Script(t3(), (client) => client.send(threadId, "/fail network\n\n[today: 1 run]", { messageId: retryId, commandId: fallbackRetryCommandId(messageId) }));
+      await sleep(QUIET_MS);
+      const after = await chat(threadId);
+      check("race: a late Try again with the switch's ids adds no second answer", after.runs.length === before, brief(after));
+      await page.close();
+    }
     for (const width of [1440, 390]) {
       const page = await chrome!.newPage({ width, height: width < 768 ? 844 : 900 });
       await page.goto(pairLink());

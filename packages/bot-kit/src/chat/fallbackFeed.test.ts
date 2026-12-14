@@ -6,6 +6,7 @@
 import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
+import { FALLBACK_ANSWER_WAIT_MS, fallbackAnswering, fallbackTryAgainIds } from "../fallback/index.ts";
 import { createBotFeedDeriver, modelNameKey, type BotFeedRow, type FeedOptions } from "./feed.ts";
 
 const T0 = "2026-12-14T15:00:00.000Z";
@@ -95,5 +96,55 @@ describe("a fallback's switch in the feed", () => {
     const rows = kinds(derive(view));
     expect(rows).toContain("error");
     expect(rows.some((row) => row.startsWith("chip:Switched to"))).toBe(true);
+  });
+});
+
+describe("while the switch is due, the failure card can't race it (coordinator review)", () => {
+  const PICKED = { kind: "list", models: [{ instanceId: "codex-bots", model: "gpt-5.5" }] } as const;
+  const failedChat = () => chat([run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5")], [user("r1", "m1", "Summarise my inbox"), failure("r1", "API Error: Connection error.")]);
+  // The run ended at T0 + 60 s (run fixture's completedAt).
+  const ended = Date.parse(T0) + 60_000;
+
+  it("shows one line asking the fallback and no card to press, for the wait", () => {
+    const rows = derive(failedChat(), { fallback: PICKED, now: ended + 1_000 });
+    expect(rows.some((row) => row.kind === "error")).toBe(false);
+    expect(kinds(rows)).toContain("chip:Claude Sonnet 5.5 could not answer (no connection). Asking GPT-5.5…");
+  });
+
+  it("is today's card, with Try again, once the wait is over or with no fallback picked", () => {
+    for (const options of [{ fallback: PICKED, now: ended + FALLBACK_ANSWER_WAIT_MS }, { fallback: null, now: ended + 1_000 }]) {
+      const card = derive(failedChat(), options).find((row) => row.kind === "error");
+      expect(card).toMatchObject({ canRetry: true, action: "check-connection" });
+    }
+  });
+
+  it("derives again when the wait ends, though the chat did not change", () => {
+    const deriver = createBotFeedDeriver();
+    const view = failedChat();
+    const base = { expandedRunIds: new Set<string>(), locale: "en-US", timeZone: "UTC", modelNames, fallback: PICKED };
+    expect(deriver(view, { ...base, now: ended + 1_000 }).some((row) => row.kind === "error")).toBe(false);
+    expect(deriver(view, { ...base, now: ended + FALLBACK_ANSWER_WAIT_MS + 1 }).some((row) => row.kind === "error")).toBe(true);
+  });
+
+  it("never waits for a failure the switch won't take: unnamed, after work, or a retry's own", () => {
+    const unnamed = chat([run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5")], [user("r1", "m1", "Hi"), failure("r1", "Fake agent: scripted failure")]);
+    const worked = chat([run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5")], [user("r1", "m1", "Hi"), say("r1", "Half"), failure("r1", "API Error: Connection error.")]);
+    for (const view of [unnamed, worked]) expect(derive(view, { fallback: PICKED, now: ended + 1_000 }).some((row) => row.kind === "error")).toBe(true);
+  });
+
+  it("Try again sends with the switch's own ids, so the server keeps one message", () => {
+    expect(fallbackTryAgainIds(failedChat(), PICKED)).toEqual({ messageId: "fallback:m1", commandId: "fallback-command:m1" });
+    expect(fallbackTryAgainIds(failedChat(), null)).toBeNull();
+    expect(fallbackAnswering(failedChat(), PICKED, ended + 1_000)).toEqual({ runId: "r1", cause: "network", until: ended + FALLBACK_ANSWER_WAIT_MS });
+  });
+
+  it("shows a Try again that beat the switch to the server as an ordinary retry, not a switch", () => {
+    const view = chat(
+      [run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5"), run("r2", "fallback:m1", "completed", "claude-bots", "claude-sonnet-5-5")],
+      [user("r1", "m1", "Hi"), failure("r1", "API Error: Connection error."), user("r2", "fallback:m1", "Hi"), say("r2", "Hello.")],
+    );
+    const rows = kinds(derive(view, { fallback: PICKED, now: ended + 1_000 }));
+    expect(rows.some((row) => row.includes("answered this one"))).toBe(false);
+    expect(rows.filter((row) => row === "user:Hi")).toHaveLength(2);
   });
 });
