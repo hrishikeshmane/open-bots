@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isoAt } from "../chat/format.ts";
+import { dayCounts, EMPTY_BOT_LEDGER, limitDecision, observeBot } from "../limits/index.ts";
+import { checkEventDraft, eventDraftFrom, NEW_EVENT_DRAFT } from "./draft.ts";
 
 import {
   assertReadCall,
@@ -202,8 +204,7 @@ describe("words and the shared parts", () => {
 });
 
 describe("the cap counts event runs (T3 webhook fires)", () => {
-  it("an event routine's runs are automatic work, and the cap pauses it", async () => {
-    const { dayCounts, EMPTY_BOT_LEDGER, limitDecision, observeBot } = await import("../limits/index.ts");
+  it("an event routine's runs are automatic work, and the cap pauses it", () => {
     const nowMs = Date.parse("2026-10-21T12:00:00Z");
     const routine = { id: "scheduled-task:ev", title: "Triage", enabled: true, schedule: { type: "webhook" }, runCount: 0, lastRunAt: null, nextRunAt: null, updatedAt: "2026-10-21T08:00:00Z" };
     const first = observeBot(EMPTY_BOT_LEDGER, { routines: [routine], runs: [], nowMs, timeZone: "UTC" });
@@ -216,8 +217,7 @@ describe("the cap counts event runs (T3 webhook fires)", () => {
 });
 
 describe("the dialog's draft", () => {
-  it("starts on the first connected app, round-trips a saved filter, and checks its fields", async () => {
-    const { checkEventDraft, eventDraftFrom, NEW_EVENT_DRAFT } = await import("./draft.ts");
+  it("starts on the first connected app, round-trips a saved filter, and checks its fields", () => {
     expect(eventDraftFrom(null, [{ app: "linear", appId: "app_l", name: "Linear" }])).toMatchObject({ app: "linear", appId: "app_l" });
     expect(eventDraftFrom(null, [])).toEqual(NEW_EVENT_DRAFT);
     const saved = { filter: { app: "github", repo: "octo/app", kind: "pr", label: "bug" } as EventFilter, appId: "app_gh" };

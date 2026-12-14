@@ -33,6 +33,8 @@ jobs:
         # CI has no private-word list (it is the owner's, never committed): the scan prints that it
         # was skipped. Only CI sets this; `npm run pack -- --publishable` refuses it.
         env:
+          # Every generated chat of bot-kit's feed test (a developer's run checks eight of the 60).
+          OPEN_BOTS_FEED_SEEDS: all
           OPEN_BOTS_PRIVATE_SCAN: skip
         run: npm run check -- --build
       - name: Fake-agent smoke turn against the server from the pinned release archive

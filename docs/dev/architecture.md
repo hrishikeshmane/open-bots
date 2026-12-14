@@ -93,9 +93,14 @@ while doing it.
 6. **`t3-adapter/src/voice.ts` mixes the pure voice controller with the server's speech client**
    (`makeVoice`), and bot-ui imports it for the first. Split the client into `voiceClient.ts`.
    Cost S; risk low.
-7. **Slow and load-sensitive tests.** bot-kit `feed.incremental.test.ts` takes 20 s (a property
-   test); bot-web `wordFade.render.test.tsx` 15 s; `OpenBotStarter.render.test.tsx` times out at
-   its 5 s limit on a loaded machine (3 of its tests, run alone at load 32). Cost S; risk none.
+7. **Slow and load-sensitive tests** (fixed). bot-web `wordFade`, `OpenBotStarter` and
+   `SetupScreen` render tests imported their component cold inside each test after
+   `vi.resetModules()`, so the first test spent its time limit loading the graph on a busy machine
+   and a timed-out test's late mount broke the next ones. They now load it with the file; a test
+   that needs a fresh page still re-imports (evaluation only), a switch is read through a mock
+   getter, and polls and waits run on fake timers. bot-kit `feed.incremental.test.ts` (20 s) runs
+   eight of its 60 generated chats; `OPEN_BOTS_FEED_SEEDS=all` runs every one. A render test
+   imports what it renders at the top of the file and mounts into its own element.
 8. **Dead code.** Code nothing reaches: four files and about fifty exported names that nothing
    in the repo mentions. Removing it is mechanical: delete, then typecheck and the tests.
 
