@@ -195,7 +195,7 @@ function ThemeRow() {
     <Row
       description={
         <>
-          Each tile shows the look. System follows this computer between Light and Dark.<span className={KEY_HINT_CLASS}> {formatChord("mod+shift+l")} switches.</span>
+          System follows this computer between Light and Dark.<span className={KEY_HINT_CLASS}> {formatChord("mod+shift+l")} switches.</span>
         </>
       }
       icon={PaletteIcon}

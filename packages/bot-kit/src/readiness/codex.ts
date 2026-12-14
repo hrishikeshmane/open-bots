@@ -151,7 +151,7 @@ function approvalsCheck(base: { id: string; title: string }, info: CodexBotsInfo
       summary:
         info.verified.state === "changed"
           ? "Allow once only: Codex changed since its offline checks passed."
-          : "Allow once only: Codex's offline checks haven't passed on this machine yet.",
+          : "Allow once only: Codex's offline checks haven't passed on this computer yet.",
       hint: "Run this in your OpenBots folder (about a minute, offline: no model calls), then Re-check. Command cards then offer Allow this session too.",
       commands: [CODEX_VERIFY_COMMAND],
     });
