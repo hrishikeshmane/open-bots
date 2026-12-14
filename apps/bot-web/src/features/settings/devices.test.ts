@@ -160,6 +160,21 @@ describe("telling devices apart (QA e-09: every browser read \"Chrome on Linux\"
     expect(titles.get("s1")).not.toBe(titles.get("s2"));
   });
 
+  it("to the second when two were paired the same minute (a person pairing two browsers in a row)", () => {
+    const second = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+    const rows = deviceRows([client("s1", { name: "Chrome on Linux", signedInAt: "2026-11-01T10:00:05.000Z" }), client("s2", { name: "Chrome on Linux", signedInAt: "2026-11-01T10:00:40.000Z" }), client("s3", { name: "Chrome on Linux", signedInAt: "2026-11-04T10:00:00.000Z" })], []);
+    const titles = deviceTitles(rows);
+    expect(titles.get("s1")).toBe(`Chrome on Linux · paired ${second("2026-11-01T10:00:05.000Z")}`);
+    expect(new Set(["s1", "s2", "s3"].map((key) => titles.get(key))).size).toBe(3);
+  });
+
+  it("leaves this device's name as it is: \"This device\" beside it tells it apart", () => {
+    const rows = deviceRows([client("s1", { name: "Chrome on Linux", current: true }), client("s2", { name: "Chrome on Linux" })], []);
+    const titles = deviceTitles(rows);
+    expect(titles.get("s1")).toBe("Chrome on Linux");
+    expect(titles.get("s2")).toBe("Chrome on Linux");
+  });
+
   it("keeps what it is and where it signed in from for the details", () => {
     const [row] = deviceRows([client("s1", { name: "Work laptop", described: "Chrome on Linux", ipAddress: "192.168.1.20" })], []);
     expect(row).toMatchObject({ name: "Work laptop", described: "Chrome on Linux", ipAddress: "192.168.1.20" });
