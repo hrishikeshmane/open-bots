@@ -68,6 +68,9 @@ import { errorSentence } from "../errorSentence";
 export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string };
 
 /** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server" (qa-4 words). */
+/** A create whose folder call got no answer: what happened, and that nothing is left to clean up by hand. */
+export const CUT_OFF_CREATE = (name: string) => `Your computer stopped answering while “${name}” was being made. Try again once it's back.`;
+
 export const NOT_ON_COMPUTER = "This Bot can't be found on your computer right now. Reload the page, then try again.";
 
 /** A Bot's saved state that doesn't decode: said plainly (the decode error is no help to a person). */
@@ -106,7 +109,7 @@ export interface LifecycleDeps {
    * ends the note, once the create finished or undid itself (`./cutCreates` beginCreate: a reload
    * in between leaves the note, and the tab finishes the undo on its next load, QA h-09).
    */
-  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string }) => () => void;
+  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string }) => (options?: { readonly keep?: boolean }) => void;
   readonly now: () => string;
 }
 
@@ -156,17 +159,22 @@ export function makeLifecycle(deps: LifecycleDeps) {
   }): Promise<ActionResult<{ readonly slug: string }>> {
     // Noted before anything is made, ended however it ends: a reload in between is undone later.
     const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name });
+    const cut = { left: false };
     try {
-      return await createBotSteps(input);
+      return await createBotSteps(input, cut);
     } finally {
-      end();
+      // Something may be left that the create couldn't undo (the launcher stopped answering): the
+      // note stays, so this tab finishes the undo once the launcher lists it again (CutCreateFinisher).
+      end(cut.left ? { keep: true } : undefined);
     }
   }
 
-  async function createBotSteps(input: Parameters<typeof createBot>[0]): Promise<ActionResult<{ readonly slug: string }>> {
+  async function createBotSteps(input: Parameters<typeof createBot>[0], cut: { left: boolean }): Promise<ActionResult<{ readonly slug: string }>> {
     const { environmentId, control, plan } = input;
     const folder = await control.createBotFolder(plan.slug);
     if (!folder.ok) {
+      // No answer at all (status 0): the launcher may have made the folder before it stopped.
+      cut.left = folder.status === 0;
       await deps.refresh(control);
       return failed(
         folder.status === 409 && folder.code === "transcripts_kept"
@@ -179,14 +187,18 @@ export function makeLifecycle(deps: LifecycleDeps) {
               ? // Something else holds the name (a folder someone made, a deleted Bot's app settings): no
                 // Bot by it is in the sidebar, so say what the launcher said, never that one was made.
                 `Can't make a Bot named “${plan.slug}”: ${folder.error}`
-            : `Couldn't create the Bot's folder: ${folder.error}`,
+            : folder.status === 0
+              ? // It may have made the folder before it stopped: the kept note finishes the undo (cutCreates).
+                CUT_OFF_CREATE(plan.spec.name)
+              : `Couldn't create the Bot's folder: ${folder.error}`,
       );
     }
     // From here on, a failure undoes exactly what this attempt made.
     const undo = async (projectId: string | null) => {
-      if (projectId !== null) await deps.removeBot({ environmentId, projectId });
-      await control.removeBotFolder(plan.slug);
-      await control.removeBotState(plan.slug);
+      const removed = projectId === null ? true : (await deps.removeBot({ environmentId, projectId })).ok;
+      const folderGone = (await control.removeBotFolder(plan.slug)).ok;
+      const recordGone = (await control.removeBotState(plan.slug)).ok;
+      cut.left = !(removed && folderGone && recordGone);
       await deps.refresh(control);
     };
     const made = await deps.createWorkspace({

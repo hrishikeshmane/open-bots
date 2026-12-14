@@ -184,7 +184,7 @@ reload keeps sessionStorage, so on its next load that tab (the `bots.cut-create`
 `features/bots/CutCreateFinisher.tsx`), once the directory is `confirmed`, finishes the undo for
 that slug only: the server's project on that folder, if there is one, then the folder and the
 record through the routes the create's own undo uses, then a fresh listing, and says so once:
-"<name> wasn't made: the page reloaded while it was being made." with New Bot. It touches nothing
+"<name> wasn't made: it was cut off while it was being made." with New Bot. It touches nothing
 unless the launcher lists the folder in `creating` (`GET /v1/bots`: the record matches the folder's
 inode and marker, and no state is stored), and nothing on a note older than 15 minutes (D131),
 dated ahead, or for another server: those are dropped untouched. Other tabs never see the note; a

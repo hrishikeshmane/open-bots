@@ -86,7 +86,7 @@ const webLocks = (): LockManager | null => (typeof navigator === "undefined" ? n
  * (after it finished or undid itself). Holds the create's Web Lock meanwhile, so a duplicated tab
  * never takes this create for a cut-off one.
  */
-export function beginCreate(input: { readonly environmentId: string; readonly slug: string; readonly name: string; readonly now?: () => Date }, storage: Storage | null = sessionStore(), locks: LockManager | null = webLocks()): () => void {
+export function beginCreate(input: { readonly environmentId: string; readonly slug: string; readonly name: string; readonly now?: () => Date }, storage: Storage | null = sessionStore(), locks: LockManager | null = webLocks()): (options?: { readonly keep?: boolean }) => void {
   const note: CreateNote = { environmentId: input.environmentId, slug: input.slug, name: input.name, startedAt: (input.now?.() ?? new Date()).toISOString() };
   writeCreateNotes([...readCreateNotes(storage).filter((other) => !sameCreate(other, note)), note], storage);
   running.add(keyOf(note));
@@ -98,12 +98,14 @@ export function beginCreate(input: { readonly environmentId: string; readonly sl
     void locks.request(lockName(note), () => held).catch(() => undefined);
   }
   let ended = false;
-  return () => {
+  // `keep`: the create stopped with something it couldn't undo (the launcher stopped answering): the
+  // note stays for this tab to settle once the launcher lists the folder again (settleCutCreates).
+  return (options) => {
     if (ended) return;
     ended = true;
     running.delete(keyOf(note));
     release();
-    dropCreateNote(note, storage);
+    if (options?.keep !== true) dropCreateNote(note, storage);
   };
 }
 
@@ -191,5 +193,5 @@ async function finishOne(environmentId: EnvironmentId, note: CreateNote, project
 }
 
 /** The notice's words (OpenBots' plain style). */
-export const cutCreateTitle = (name: string): string => `${name} wasn't made: the page reloaded while it was being made.`;
+export const cutCreateTitle = (name: string): string => `${name} wasn't made: it was cut off while it was being made.`;
 export const cutCreateFailedTitle = (name: string): string => `Couldn't finish undoing ${name}`;

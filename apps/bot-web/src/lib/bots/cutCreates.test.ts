@@ -71,6 +71,17 @@ describe("beginCreate (QA h-09)", () => {
     expect(storage.items.has(CREATE_NOTES_KEY)).toBe(false);
   });
 
+  it("keeps the note when told the create left something it couldn't undo, and a later settle finishes it (qa-4 upg K-2)", async () => {
+    const storage = memoryStorage();
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", now: () => new Date(NOW - 1_000) }, storage, null);
+    end({ keep: true });
+    expect(readCreateNotes(storage).map((kept) => kept.slug)).toEqual(["travel-planner"]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: [{ slug: "travel-planner", projectIds: [] }] }, deps);
+    expect(log).toEqual(["removeBotFolder travel-planner", "removeBotState travel-planner", "refresh", "notify ok Travel Planner"]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
   it("holds the create's lock until it ends", async () => {
     const { locks, held } = fakeLocks();
     const end = beginCreate({ environmentId: env, slug: "held", name: "Held" }, memoryStorage(), locks);
@@ -193,6 +204,6 @@ describe("createsInProgress", () => {
 
 describe("the notice", () => {
   it("says it plainly", () => {
-    expect(cutCreateTitle("Travel Planner")).toBe("Travel Planner wasn't made: the page reloaded while it was being made.");
+    expect(cutCreateTitle("Travel Planner")).toBe("Travel Planner wasn't made: it was cut off while it was being made.");
   });
 });

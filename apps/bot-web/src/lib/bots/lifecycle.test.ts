@@ -21,7 +21,7 @@ import { BOT_AVATAR_SHAPES } from "@open-bots/bot-ui/avatar/BotAvatar";
 import type { ChatSendInput, CommandResult, EnvironmentId, ProjectSummary, ThreadSummary } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { botModelProblem, CHANGED_ELSEWHERE, makeLifecycle, type LifecycleDeps } from "./lifecycleCore";
+import { botModelProblem, CHANGED_ELSEWHERE, CUT_OFF_CREATE, makeLifecycle, type LifecycleDeps } from "./lifecycleCore";
 
 const env = "env-1" as EnvironmentId;
 const model = { instanceId: "fake", model: "default" };
@@ -167,7 +167,7 @@ describe("createBot notes the create in this tab, so a reload in between is undo
       ...deps,
       beginCreate: (input: { readonly slug: string; readonly name: string }) => {
         calls.push(`begin ${input.slug} ${input.name}`);
-        return () => void calls.push(`end ${input.slug}`);
+        return (options?: { readonly keep?: boolean }) => void calls.push(`end ${input.slug}${options?.keep === true ? " kept" : ""}`);
       },
     } satisfies LifecycleDeps;
   }
@@ -190,6 +190,21 @@ describe("createBot notes the create in this tab, so a reload in between is undo
     const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists") });
     await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
     expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "end travel-planner"]);
+  });
+
+  it("keeps it when the folder call got no answer: the launcher may have made the folder before it stopped (qa-4 upg K-2)", async () => {
+    const { control, log: calls } = fakeControl({ createBotFolder: no(0, "Can't reach your computer right now.", "unreachable") });
+    const result = await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(result).toEqual({ ok: false, error: CUT_OFF_CREATE(plan.spec.name) });
+    expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "end travel-planner kept"]);
+  });
+
+  it("keeps it when the undo couldn't finish (the launcher stopped answering mid-create)", async () => {
+    const unreachable = no(0, "Can't reach your computer right now.", "unreachable");
+    const { control, log: calls } = fakeControl({ putBotState: unreachable, removeBotFolder: unreachable, removeBotState: unreachable });
+    const result = await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(result.ok).toBe(false);
+    expect(calls.at(-1)).toBe("end travel-planner kept");
   });
 
   it("ends it when T3 refuses the workspace and the create undid itself", async () => {
