@@ -683,7 +683,7 @@ try {
     { name: "new-room", path: "/rooms/new", ready: () => ["[data-testid=main-pane]"] },
     { name: "bring-in", path: "/bring-in", ready: () => ["[data-testid=main-pane]"] },
     // Search with a word the seeded chats and the group chat both hold (taste-3).
-    { name: "search", path: "/bots/search?q=offsite", ready: () => ["[data-testid=search-page-bots]", "[data-testid=search-page-input]", "[data-testid=main-pane]"] },
+    { name: "search", path: "/bots/search?q=offsite", ready: () => ["[data-testid=search-page-messages] [data-testid=search-result]", "[data-testid=search-page-input]", "[data-testid=main-pane]"] },
     ...SETTINGS_PAGES.map((id): Surface => ({ name: `settings-${id}`, path: `/settings#${id}`, ready: () => [`[data-testid=settings][data-section=${id}]`, "[data-testid=settings]", "[data-testid=main-pane]"] })),
     {
       name: "palette",
