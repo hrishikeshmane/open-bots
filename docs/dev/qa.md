@@ -21,7 +21,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `apps-v2-e2e.ts` | `--only apps-v2` | Connect apps against the fake Executor: catalog, sign-in, keys | the suite | 4 min (load 3-5, suite) |
 | `bot-load-e2e.ts` | `--only bot-load` | A Bot's chat opens on every load; an unreadable bot.json says so | the suite | 48 s (load 4), 15 checks |
 | `bot-panel-e2e.ts` | `--only bot-panel` | The Bot panel on the built app | the suite | 2 min (load 3-7, suite) |
-| `bots-intro-e2e.ts` | `--only bots-intro` | A new Bot's first words | the suite | 69 s (load 6-5, suite) |
+| `bots-intro-e2e.ts` | `--only bots-intro` | A new Bot's first words; Back on a template's preview closes the preview, then New Bot | the suite | 69 s (load 6-5, suite) |
 | `bring-in-e2e.ts` | `--only bring-in` | Bring in from Claude Code and Codex | the suite | 72 s (load 5-5, suite) |
 | `channels-e2e.ts` | `--only channels` | A Bot in a Slack DM against the stub Slack | the suite | 4 min (load 7-6, suite) |
 | `channels-telegram-e2e.ts` | `--only channels-telegram` | A Bot in Telegram and the router, stub Telegram | the suite | 2 min (load 5-5, suite) |
