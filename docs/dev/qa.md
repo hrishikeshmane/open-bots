@@ -783,6 +783,7 @@ Build the web app first (`node scripts/ws.mjs build @open-bots/bot-web`), then:
 node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base 5660     # the whole suite on 4 lanes
 node scripts/qa/e2e-all.mjs --out DIR2 --lanes 4 --port-base 5660 --rerun DIR   # only what failed in DIR
 node scripts/qa/e2e-all.mjs --out DIR --lanes 2 --port-base 5660 --only dock,files
+node scripts/qa/e2e-all.mjs --out DIR --lanes 2 --port-base 5660 --shard 1/4   # the first of four parts (each script in one part)
 node scripts/qa/e2e-all.mjs --list                                   # each script's flags, or why it is not run
 ```
 
