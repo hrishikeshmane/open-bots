@@ -312,7 +312,8 @@ function auditPage(minTarget) {
   const mixedIcons = [];
   for (const group of document.querySelectorAll("[data-slot=settings-group]")) {
     if (!inView(group.getBoundingClientRect())) continue;
-    const rows = [...group.querySelectorAll(":scope > [data-slot=settings-row]")];
+    // Its own rows (a SwitchRow wraps its row in a label), never a row nested in another row or another group.
+    const rows = [...group.querySelectorAll("[data-slot=settings-row]")].filter((row) => row.closest("[data-slot=settings-group]") === group && !row.parentElement?.closest("[data-slot=settings-row]"));
     const withIcon = rows.filter((row) => row.querySelector("[data-slot=settings-row-icon]"));
     if (withIcon.length > 0 && withIcon.length < rows.length) mixedIcons.push(rows.filter((row) => !withIcon.includes(row)).map((row) => (row.querySelector("h3")?.textContent ?? "?").trim().slice(0, 40)).join(", "));
   }
