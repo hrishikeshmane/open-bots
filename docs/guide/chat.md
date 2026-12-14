@@ -145,7 +145,8 @@ Claude Bots only.
 ## Files
 
 - **In:** attach files with **+** in the chat box (up to 25 MB each). They land in the Bot's
-  `inbox/` folder, and the message names them. Images also go to the model as images when it
+  `inbox/` folder, and the message names them. A picture shows in your message as the picture
+  (tap it to open it); other files show as cards. Images also go to the model as images when it
   takes them.
 - **Out:** a Bot saves files in its `out/` folder and links them in its reply. They show as file
   cards with **Preview** and **Download**.
