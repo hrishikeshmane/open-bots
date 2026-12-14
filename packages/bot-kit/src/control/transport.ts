@@ -20,6 +20,14 @@ export type ControlResult<A> =
       readonly detail?: Readonly<Record<string, unknown>>;
     };
 
+/**
+ * A refusal with no words of its own (a proxy's error page in front of a stopped launcher, another
+ * program on the port): what happened and what to do, never the request's method and route.
+ */
+export function unworded(status: number): string {
+  return status >= 500 ? `Your computer answered with an error (${status}). Try again in a moment.` : `Your computer refused this (${status}). Reload the page, then try again.`;
+}
+
 /** What a client sees when the launcher's answer is not the shape its route promises (or not JSON at all). */
 export const UNREADABLE: Extract<ControlResult<never>, { ok: false }> = Object.freeze({ ok: false, status: 502, error: "Couldn't read what your computer sent." });
 
@@ -36,13 +44,13 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
   const token = options.token;
   const segment = (value: string) => encodeURIComponent(value);
 
-  async function failure(response: Response, method: string, path: string): Promise<Extract<ControlResult<never>, { ok: false }>> {
+  async function failure(response: Response): Promise<Extract<ControlResult<never>, { ok: false }>> {
     const type = response.headers.get("content-type") ?? "";
     const body = type.includes("json") ? ((await response.json().catch(() => null)) as { error?: string; code?: string; reason?: string; detail?: unknown } | null) : null;
     return {
       ok: false,
       status: response.status,
-      error: body?.error ?? `${method} ${path} failed (${response.status})`,
+      error: body?.error ?? unworded(response.status),
       ...(typeof body?.code === "string" ? { code: body.code } : {}),
       ...(typeof body?.reason === "string" ? { reason: body.reason } : {}),
       ...(body?.detail !== null && typeof body?.detail === "object" && !Array.isArray(body.detail) ? { detail: body.detail as Record<string, unknown> } : {}),
@@ -81,7 +89,7 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
       return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
     }
     const type = response.headers.get("content-type") ?? "";
-    if (!response.ok) return failure(response, method, path);
+    if (!response.ok) return failure(response);
     if (type.includes("json")) {
       // A body that is not JSON (cut off, or something else on the port) is the same refusal as a wrong shape.
       const value: unknown = await response.json().catch(() => UNREADABLE);
