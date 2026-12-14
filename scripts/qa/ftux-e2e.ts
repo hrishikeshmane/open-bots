@@ -324,7 +324,11 @@ try {
   check("three jobs then the last choice: inbox (needs Gmail), research, planning", list.length === 4 && list[0]!.startsWith("inbox:") && list[1]!.startsWith("research:") && list[2]!.startsWith("plan:") && list[3] === `other:${FIRST_RUN_COPY.other}`, list);
   check("no name question anywhere, no field in the script", got("a.names") === false && got("a.fields") === 0, [got("a.names"), got("a.fields")]);
   check("the composer is live; no empty-chat placeholder; nothing sent", got("a.composer") === true && got("a.empty") === false && got("a.userBubbles") === 0, [got("a.composer"), got("a.empty"), got("a.userBubbles")]);
-  check("BotState.firstRun: the card has shown", JSON.stringify(got("a.state")) === JSON.stringify({ script: "openbot", step: "bot-name" }), got("a.state"));
+  check(
+    "BotState.firstRun: the card has shown, and what it saw is kept in the words it showed",
+    JSON.stringify(got("a.state")) === JSON.stringify({ script: "openbot", step: "bot-name", noticed: (got("a.texts") as Array<string | null> | undefined)?.[1] ?? null }),
+    [got("a.state"), got("a.texts")],
+  );
   check("reload: everything at once, nothing moving", got("b.chat") === true && got("b.all") === true && got("b.moving") === 0, [pick.ms("b.chat"), got("b.all"), got("b.moving")]);
   check("the inbox job says it needs Gmail, and opens Connect apps", got("c.needs") === true && got("c.dialog") === true && got("c.closed") === true, [got("c.needs"), got("c.dialog"), got("c.closed")]);
   check("the last choice puts the cursor in the composer, by tap and by its key", got("c.other.tap") === true && got("c.other.key") === true, [got("c.other.tap"), got("c.other.key"), got("c.where"), got("c.active")]);

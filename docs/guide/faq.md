@@ -24,6 +24,18 @@ another model, the Starting model row says how many and moves them on a tap. If 
 setup doesn't offer Sonnet 5.5, new Bots start on its own default and the row says so. Codex Bots
 run on Codex's models, also at Medium.
 
+**What happens when my Bot's model can't answer?**
+Nothing changes unless you pick a fallback: the reply shows what went wrong and what to do. In a Bot's
+panel, **Details › Fallback** picks one other model. Then, when the Bot's model can't answer a message
+you sent because of a usage limit, a sign-out, an overload or a dropped connection, and before it did
+anything, the fallback answers that one message and the chat says so in one line ("Claude Sonnet 5.5
+could not answer (usage limit). GPT-5.5 answered this one."). Your next message goes to the Bot's own
+model again. It never uses a model you didn't pick or a provider that isn't signed in, never repeats
+work that already started, and switches at most three times an hour in one chat. It covers the
+messages you type in the app; routines, Slack and Telegram chats, handoffs and group chats keep
+today's failure card. Each switch is recorded on the computer in `control/limits/fallback.json` in
+the OpenBots state folder.
+
 **Does it work when my computer is off or asleep?**
 No. Bots and routines run while your computer and OpenBots run. Setup installs a small user service
 so OpenBots keeps running when you log out and comes back after a restart (Settings › Computer ›

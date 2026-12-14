@@ -25,9 +25,13 @@ export const LOOK_AHEAD_WEEKDAYS: ReadonlyArray<number> = [1, 2, 3, 4, 5];
 /** At most this many teammates are named in the prompt. */
 export const LOOK_AHEAD_TEAM_MAX = 12;
 
-/** The bubble's words, exactly. `summary`: what the routine does, on its card (its prompt sits behind a disclosure). */
+/**
+ * The bubble's words, exactly. `summary`: what the routine does, on its card (its prompt sits behind a disclosure).
+ * The bubble claims no change ("I'm your primary Bot now"): the offer also shows on a Bot that has had the star since
+ * install (QA d-04), and the star beside its name already says it.
+ */
 export const PRIMARY_OFFER_COPY = {
-  bubble: "I'm your primary Bot now. Want me to look ahead each weekday morning and offer to take things off your plate? I'll stay quiet when there's nothing.",
+  bubble: "Want me to look ahead each weekday morning and offer to take things off your plate? I'll stay quiet when there's nothing.",
   summary: "Looks over your day and suggests up to three things it could take off your plate. It only suggests, and stays quiet when there's nothing.",
   notNow: "Not now",
   dismiss: "Don't offer again",

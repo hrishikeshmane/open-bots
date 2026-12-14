@@ -30,7 +30,7 @@ export interface SelectOptions {
 /**
  * `/fail <cause>`: the ACP error a real provider's agent answers a prompt with for that cause, so
  * the chat's classifier (bot-kit providerErrors `failureAction`) reads it as it reads theirs: ACP's
- * auth_required code for a sign-in, Claude's own words for a model, a usage limit and the network.
+ * auth_required code for a sign-in, Claude's own words for a model, a usage limit, the network and an overload.
  */
 export const FAILURES: Readonly<Record<FailCause, { readonly message: string; readonly code?: number }>> = {
   plain: { message: "Fake agent: scripted failure" },
@@ -38,6 +38,8 @@ export const FAILURES: Readonly<Record<FailCause, { readonly message: string; re
   model: { message: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid." },
   usage: { message: "Claude AI usage limit reached." },
   network: { message: "API Error: Connection error." },
+  // Claude Code's words for the Anthropic API's 529.
+  overloaded: { message: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}' },
 };
 
 /** The Phase 0 scenarios, unchanged in what they emit and say. */

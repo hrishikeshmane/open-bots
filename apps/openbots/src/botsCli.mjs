@@ -153,10 +153,19 @@ export function receiptsText(audit, { bot }) {
     const outcome = entry.phase === "intent" ? "may have been sent" : (entry.decision ?? entry.result ?? entry.errorCode ?? "");
     return [entry.ts, what, entry.class, outcome].filter(Boolean).join("  ");
   });
-  const chain = audit?.chain?.status ?? "unchained";
+  // The chain's word as a person reads it, the way the app's activity page says it (qa-2 g-19).
+  const chain = CHAIN_WORDS[audit?.chain?.status ?? "unchained"] ?? `the record could not be checked (${audit?.chain?.status})`;
   const head = audit?.archived ? `${bot}: earlier receipts (its apps were removed ${audit.archivedAt ?? ""})`.trim() : `${bot}: ${lines.length === 0 ? "no receipts yet" : `${lines.length} of ${audit.total} receipts, newest first`}`;
-  return [head, ...lines, `the record's chain: ${chain}`].join("\n");
+  return [head, ...lines, chain].join("\n");
 }
+
+/** `chain.status` (control/audit) → one line. */
+const CHAIN_WORDS = Object.freeze({
+  verified: "the record is intact: no receipt was changed",
+  altered: "the record was changed after it was written (`--json` shows where)",
+  unchained: "the record can't be checked yet: these receipts are from before it was chained",
+  too_large: "the record is too large to check here",
+});
 
 /** One routine as a line: its title and id, on or paused, when next (`when`: the digest's clock in the owner's zone). */
 const routineLine = (routine, when) => `  ${routine.title} (${routine.id})${routine.enabled ? "" : " · paused"}${routine.nextRunAt ? ` · next ${when(routine.nextRunAt)}` : ""}${routine.lastRunStatus === "failed" ? " · last run failed" : ""}`;
@@ -240,7 +249,8 @@ export function createBotsCli(ctx) {
     if (positionals[1] === "run") {
       const id = positionals[2];
       const owner = bots.find((entry) => entry.routines.some((routine) => routine.id === id));
-      if (!id || owner === undefined) die(`no routine is ${JSON.stringify(id ?? "")}: \`openbots routines\` lists them`, id ? "NOT_FOUND" : "USAGE");
+      if (!id) die("routines run takes a routine's id: `openbots routines` lists them", "USAGE");
+      if (owner === undefined) die(`no routine has the id ${JSON.stringify(id)}${bot === null ? "" : ` for that Bot`}`, "NO_SUCH_ROUTINE");
       await withSession((session) => session.runNow(id));
       say(`started ${owner.routines.find((routine) => routine.id === id).title} for ${owner.name}`);
       return;
