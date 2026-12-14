@@ -117,7 +117,7 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
 
 ## Where OpenBots is still behind, and why
 
-- **Idle page main-thread time (now 1.1x the reference).** The cost was the avatars. Every roster
+- **Idle page main-thread time (now 0.9x to 1.55x the reference).** The cost was the avatars. Every roster
   row asks its avatar for the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`,
   `AVATAR_STATE`), so each row on screen has a live player that plays beats (blinks, glances).
   With 30 rows about 17 are on screen; together they change about 8 times a second.
@@ -140,11 +140,15 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
     two paths swapping fill 0.84, `visibility` 1.0, `display` 1.0, a group's opacity 3.0, a canvas
     drawn on the main thread 0.34 (no paint, still a frame and a commit), a sprite's
     `background-position` 0.92, an OffscreenCanvas in a worker 0.04.
-  - Measured after (3 interleaved runs each, load 5 to 17): `perf-vs-t3.ts --only idle` the
-    reference 5.2 (4 to 5.7) ms/s, `main` 21.6 (21 to 24.4), now 5.8 (5.1 to 7.9). With no profiler
-    over 30 s: `main` 19.7, now 6.3, and with reduced motion (no players: the floor) 4.2. A trace of
-    10 s: 66 to 102 compositor updates and about 138 paints on `main`, 0 to 1 and 0 now. What is
-    left over the floor is the player's script (the clock, the performer, a message a frame).
+  - Measured after, `perf-vs-t3.ts --only idle`, 3 interleaved runs each: at load 3 to 7 (the
+    quietest) the reference 3.3 (3.2 to 3.6) ms/s, `main` 20.0 (18.1 to 21.1), now 5.1 (4.5 to
+    5.2), 1.55x; at load 5 to 19 the reference 5.2 and 7.9, now 5.8 and 7.1. With no profiler over
+    30 s: `main` 17.6 to 20.9, now 5.0 to 6.3, and with reduced motion (no players: the floor) 3.5
+    to 4.6. A trace of 10 s: 66 to 102 compositor updates and about 138 paints on `main`, 0 to 1
+    and 0 now. What is left over the floor is the player's own script (the clock, the performer,
+    one message a frame: about 1 ms/s) and the timer tasks that wake it, about 8 a second.
+  - Preparing an avatar's sheets waits for idle time, so a cold load costs what it did (3 runs:
+    main-thread tasks 1224 ms on `main`, 1122 now, ranges overlapping).
   - The reference has no animated avatars.
 - **The launcher's CPU with a tab open (3.7x, about 10 ms a second).** The chat page's
   `/v1/stream` watches 13 topics. The launcher reads each topic again on its own interval

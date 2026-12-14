@@ -83,7 +83,7 @@ bot-ui test compares the files on disk with what the generator writes.
   or in a hidden tab it holds its pose.
 - **A frame costs almost nothing:** an svg change makes the browser repaint and re-layer the page
   (1 to 3 ms each). For the pixel family on a 1x or 2x screen, `painter.ts` copies each drawing
-  the avatar shows into a sheet once (the svg's own markup, rasterised by the browser at the
+  the avatar shows into a sheet once, when the page is idle (the svg's own markup, rasterised by the browser at the
   stage's exact size) and a worker draws frames from it into a canvas over the stage. The svg
   shows a frame until its drawing is in a sheet, and the canvas takes over only after the worker
   has drawn it, so a frame is never late or different. Proven pixel for pixel by
