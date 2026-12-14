@@ -47,7 +47,23 @@ function waitsOnResults(shell: AttentionShell): boolean {
   return (shell.backgroundTasks ?? 0) > 0 || shell.blockedOnThreadWait === true;
 }
 
-export function deriveAttention(shell: AttentionShell | null | undefined): Attention {
+export interface AttentionOptions {
+  /**
+   * This page can't reach the computer (chat `computerUnreachable`): the shell is the last one it
+   * heard, so a run in it may have ended or not. Nothing is said to be at work; the rest stands
+   * (a card that needs you, a failure, news since you last looked).
+   */
+  readonly unreachable?: boolean;
+}
+
+export function deriveAttention(shell: AttentionShell | null | undefined, options: AttentionOptions = {}): Attention {
+  const live = liveAttention(shell);
+  if (options.unreachable !== true || (live.state !== "working" && live.state !== "thinking")) return live;
+  // What the row says for a Bot at rest: its news since you last looked, else nothing.
+  return live.unread ? { state: "done", unread: true, label: "Done" } : IDLE;
+}
+
+function liveAttention(shell: AttentionShell | null | undefined): Attention {
   if (!shell) return IDLE;
   const completedAt = epoch(shell.latestRunCompletedAt);
   const visitedAt = epoch(shell.lastVisitedAt);

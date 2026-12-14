@@ -67,7 +67,9 @@ export function holdRows(
         grace = { shown: showing(row, before.shown), working: before.working, card };
         until(deadline);
       } else grace = { ...grace, card };
-    } else if (before?.working && row.status !== "working" && row.status !== "error") {
+    } else if (before?.working && row.status !== "working" && row.status !== "error" && row.workUnknown !== true) {
+      // (A row that stops reading as working because the computer can't be reached is not a run
+      // that ended: holding Working… would say for 2 s what nobody knows.)
       const stoppedAt = before.working.stoppedAt ?? now;
       const deadline = stoppedAt + WORKING_EXIT_GRACE_MS;
       if (deadline > now) {

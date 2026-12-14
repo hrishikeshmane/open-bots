@@ -153,7 +153,7 @@ function useRowLook(slug: string | undefined, avatar: RosterRow["avatar"]): Look
  * pins) act out the Bot's status; unbadged ones (palette, overlay, sheet) stay still.
  */
 export function RosterAvatar(props: {
-  readonly row: Pick<RosterRow, "avatar" | "status" | "name"> & Partial<Pick<RosterRow, "waitingOnYou" | "primary" | "slug">>;
+  readonly row: Pick<RosterRow, "avatar" | "status" | "name"> & Partial<Pick<RosterRow, "waitingOnYou" | "primary" | "slug" | "workUnknown">>;
   readonly size: number;
   readonly badge: "pin" | "list" | "none";
   readonly className?: string;
@@ -178,7 +178,7 @@ export function RosterAvatar(props: {
           seed={row.slug}
           shape={look.shape}
           size={size}
-          state={props.badge === "none" ? undefined : AVATAR_STATE[row.status]}
+          state={props.badge === "none" ? undefined : row.workUnknown === true ? null : AVATAR_STATE[row.status]}
         />
       )}
       {props.badge === "none" ? null : (

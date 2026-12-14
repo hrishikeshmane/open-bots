@@ -19,6 +19,7 @@ import { botName, useBotDirectory } from "../../lib/bots";
 import { useOpenHandoffs } from "../../lib/handoffs";
 import { useRooms } from "../../lib/rooms";
 import { useChannels } from "../channels/store";
+import { useComputerUnreachable } from "../connection/health";
 import { browserZone } from "../details/ui";
 import { cachedPreview, requestPreview, usePreviewVersion } from "../roster/previews";
 
@@ -81,6 +82,8 @@ export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Ta
   const previews = usePreviewVersion();
   const now = useMinute();
   const zone = browserZone();
+  // While the computer can't be reached nothing is listed as at work (the chat's own test).
+  const unreachable = useComputerUnreachable();
   // A held card's hold ending wakes the list.
   const [holdTick, setHoldTick] = useState(0);
 
@@ -112,10 +115,11 @@ export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Ta
       roomOf: (threadId) => seats.get(threadId) ?? null,
       nameOf: (slug) => names.get(slug) ?? "",
       heldCards: hold.held,
+      unreachable,
     });
     // `previews`: a preview arrived; `now`: the minute moved (today, a hand-back's day).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, hold]);
+  }, [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, hold, unreachable]);
 
   // What the page says about a waiting card or a finished reply is the chat's newest message: one
   // bounded read each, the sidebar's own cache (only when asked: the badge needs none).

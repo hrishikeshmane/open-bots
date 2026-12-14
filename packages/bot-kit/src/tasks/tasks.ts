@@ -85,6 +85,12 @@ export interface TasksInput {
   readonly heldCards?: ReadonlySet<string>;
   /** A Bot's name as its row shows it (bot-web `botName`); the slug when unknown. */
   readonly nameOf?: (slug: string) => string;
+  /**
+   * This page can't reach the computer (chat `computerUnreachable`): nothing is listed under
+   * Working (the shell is the last one heard; the run may have ended), and a chat that was at work
+   * is not listed as done either. Waiting and Done stand.
+   */
+  readonly unreachable?: boolean;
 }
 
 export type WaitingKind = "question" | "approval" | "sign-in" | "handoff" | "answer" | "held" | "hand-back" | "failed";
@@ -252,13 +258,15 @@ export function buildTasks(input: TasksInput): Tasks {
   const working: Array<WorkingTask> = [];
   for (const chat of chats) {
     if (busy.has(chat.id) || !works(chat)) continue;
+    // Not said to be at work, nor finished: its routine's row waits too.
+    busy.add(chat.id);
+    if (input.unreachable === true) continue;
     const bot = byProject.get(chat.projectId)!;
     const routine = routineIn(chat);
     const message = preview(chat.id);
     const words = message && !message.fromUser && message.role !== "user" && message.streaming ? summarizeMessage(message.text, 200) : "";
     const line = routine ? routine.title : words || deriveAttention(chat).label || "Working…";
     working.push({ key: `working:${chat.id}`, slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at: epochOf(chat.latestRunStartedAt) ?? epochOf(routine?.lastRunAt), runId: chat.activeRunId ?? null, routineId: routine?.id ?? null });
-    busy.add(chat.id);
   }
 
   const done: Array<DoneTask> = [];
