@@ -30,6 +30,8 @@
 //   {"hover": selector} (the mouse moves to its centre; with --fine-pointer, hover styles apply)
 //   {"drag": selector, "by": [dx, dy], "steps": 20, "stepMs": 8} (a real mouse drag from its centre)
 //   {"dblclick": selector} (a real mouse double-click at its centre)
+//   {"mouseClick": selector} (a real mouse click at its centre, scrolled into view first: a person's
+//   click, with the user activation that a popup or a new tab needs; {"click"} is el.click(), which has none)
 //   {"touch": true|false} (touch emulation) | {"tap": selector} (a touch tap at its centre; the
 //   finger stays down 60 ms, or "holdMs": 700 for a long press) | {"pen": selector} (a stylus press
 //   there, pointerType "pen", with the same "holdMs")
@@ -414,6 +416,12 @@ async function step(action) {
       await new Promise((resolve) => setTimeout(resolve, action.stepMs ?? 8));
     }
     await page("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y: y + dy, button: "left", buttons: 0, clickCount: 1 });
+  } else if (action.mouseClick) {
+    await waitFor(action.mouseClick);
+    const { x, y } = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(action.mouseClick)}); el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
   } else if (action.dblclick) {
     await waitFor(action.dblclick);
     const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.dblclick)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
