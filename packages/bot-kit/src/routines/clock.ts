@@ -14,6 +14,15 @@
  *   nextRuns(when, zone, nowMs, n)             the card's "next three runs"
  *   runsPerDay(when)                           against the cap on automatic work
  *   parseClockEntry / clockActions             the launcher's record and its worker's decisions
+ *   clockRunAt(entry, serverZone, nowMs)       an occurrence no server time can name (the launcher runs it)
+ *
+ * One occurrence a year can have no server time at all: a routine on another zone's clock whose
+ * time lands in the SERVER's repeated autumn hour, on its second reading (Berlin 07:30 on a New
+ * York computer, Nov 1: 01:30 EST, the second 01:30). T3 fires a wall time's first reading only
+ * (Schedule.ts resolves it afresh), so for that day the worker gives the row the occurrence after
+ * it (T3 fires nothing that day) and runs the occurrence itself at its instant with T3's Run now
+ * (`clockActions` "run"). Never T3's once: the server deletes a once task after its run, and the
+ * row is the person's routine.
  */
 import { isoAt } from "../chat/format.ts";
 import { scheduleClock, scheduleDays, scheduleEvery } from "../chat/schedule.ts";
@@ -152,7 +161,16 @@ export function serverScheduleFor(
   nowMs: number,
 ): { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> } | null {
   const next = nextOccurrence(when, zone, nowMs);
-  if (next === null) return null;
+  return next === null ? null : serverScheduleAt(when, zone, serverZone, next);
+}
+
+/** T3's fixed_time that reads the occurrence at `next` on the server's wall clock (its first reading, if that hour repeats). */
+function serverScheduleAt(
+  when: Extract<RoutineWhen, { kind: "daily" }>,
+  zone: string,
+  serverZone: string,
+  next: number,
+): { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> } {
   const local = wallParts(next, zone);
   const server = wallParts(next, serverZone);
   const timeOfDay = `${String(server.hour).padStart(2, "0")}:${String(server.minute).padStart(2, "0")}`;
@@ -177,9 +195,69 @@ export function t3NextRun(schedule: { readonly timeOfDay: string; readonly weekd
 
 /** T3's next run for `schedule` lands on the routine's own next occurrence (within a minute). */
 function landsOn(schedule: { readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> | null }, when: Extract<RoutineWhen, { kind: "daily" }>, zone: string, serverZone: string, nowMs: number): boolean {
-  const target = nextOccurrence(when, zone, nowMs);
-  const t3 = t3NextRun(schedule, serverZone, nowMs);
+  return landsAt(schedule, nextOccurrence(when, zone, nowMs), serverZone, nowMs);
+}
+
+/** T3's next run for `schedule`, counted from `fromMs`, is `target` (within a minute). */
+function landsAt(schedule: { readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> | null }, target: number | null, serverZone: string, fromMs: number): boolean {
+  const t3 = t3NextRun(schedule, serverZone, fromMs);
   return target !== null && t3 !== null && Math.abs(t3 - target) <= 60_000;
+}
+
+/**
+ * Whether T3 can fire a fixed_time at this instant: it fires a wall time's FIRST reading, so the
+ * second reading of the server's repeated autumn hour has no server time (Schedule.ts).
+ */
+function serverCanName(instant: number, serverZone: string): boolean {
+  const server = wallParts(instant, serverZone);
+  return wallInstant(server.year, server.month, server.day, server.hour, server.minute, serverZone) === instant;
+}
+
+/** A daily routine's occurrence before `beforeMs` (the latest one at or before it), on one of its days. */
+function previousOccurrence(when: Extract<RoutineWhen, { kind: "daily" }>, zone: string, beforeMs: number): number | null {
+  const match = TIME.exec(when.time);
+  if (!match) return null;
+  const days = when.weekdays && when.weekdays.length > 0 && when.weekdays.length < 7 ? new Set(when.weekdays) : null;
+  const today = wallParts(beforeMs, zone);
+  const base = daysFromCivil(today.year, today.month, today.day);
+  for (let offset = 0; offset >= -8; offset -= 1) {
+    if (days !== null && !days.has(mod(base + offset + 4, 7))) continue;
+    const date = civilFromDays(base + offset);
+    const instant = wallInstant(date.year, date.month, date.day, Number(match[1]), Number(match[2]), zone);
+    if (instant <= beforeMs) return instant;
+  }
+  return null;
+}
+
+/** How late the launcher may still run an occurrence no server time can name: T3's own grace for a fixed time (Schedule.ts). */
+export const CLOCK_RUN_GRACE_MS = 10 * 60_000;
+
+/**
+ * The routine's next occurrence when no server fixed_time can fire at it, else null: the instant
+ * the launcher's worker runs it itself (and wakes for). Daily routines only.
+ */
+export function clockRunAt(entry: Pick<RoutineClockEntry, "when" | "timeZone">, serverZone: string, nowMs: number): number | null {
+  if (entry.when.kind !== "daily") return null;
+  const next = nextOccurrence(entry.when, entry.timeZone, nowMs);
+  return next !== null && !serverCanName(next, serverZone) ? next : null;
+}
+
+/**
+ * The server fixed_time to write so T3's next run (counted from `fromMs`) is `target`: its server
+ * time, or that time on the target's server weekday only (widened by the worker later). Null when
+ * neither lands on it.
+ */
+function landingSchedule(
+  when: Extract<RoutineWhen, { kind: "daily" }>,
+  zone: string,
+  serverZone: string,
+  target: number,
+  fromMs: number,
+): { readonly schedule: { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> }; readonly exact: boolean } | null {
+  const desired = serverScheduleAt(when, zone, serverZone, target);
+  if (landsAt(desired, target, serverZone, fromMs)) return { schedule: desired, exact: true };
+  const narrowed = { type: "daily" as const, timeOfDay: desired.timeOfDay, weekdays: [wallParts(target, serverZone).weekday] };
+  return landsAt(narrowed, target, serverZone, fromMs) ? { schedule: narrowed, exact: false } : null;
 }
 
 /**
@@ -194,13 +272,15 @@ export function safeServerSchedule(
   serverZone: string,
   nowMs: number,
 ): { readonly schedule: { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> }; readonly exact: boolean } | null {
-  const desired = serverScheduleFor(when, zone, serverZone, nowMs);
-  if (desired === null) return null;
-  if (landsOn(desired, when, zone, serverZone, nowMs)) return { schedule: desired, exact: true };
   const target = nextOccurrence(when, zone, nowMs);
   if (target === null) return null;
-  const narrowed = { type: "daily" as const, timeOfDay: desired.timeOfDay, weekdays: [wallParts(target, serverZone).weekday] };
-  return landsOn(narrowed, when, zone, serverZone, nowMs) ? { schedule: narrowed, exact: false } : null;
+  // No server time names it (the server's repeated hour): the row waits for the one after it, and
+  // the launcher runs this one itself (`clockActions` "run").
+  if (!serverCanName(target, serverZone)) {
+    const after = nextOccurrence(when, zone, target);
+    return after === null ? null : landingSchedule(when, zone, serverZone, after, nowMs);
+  }
+  return landingSchedule(when, zone, serverZone, target, nowMs);
 }
 
 /** A server fixed_time read back in another zone (a routine with no record of its own), at its next run. */
@@ -420,6 +500,11 @@ export interface ClockRow {
 export type ClockAction =
   /** Give the row this server fixed_time (DST moved the user's time on the server's clock). */
   | { readonly type: "retime"; readonly id: string; readonly schedule: { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> } }
+  /**
+   * Run it now with T3's Run now, once: its occurrence at `dueAt` has no server time (`clockRunAt`),
+   * and the row (after any re-time listed before this) won't fire before the next one.
+   */
+  | { readonly type: "run"; readonly id: string; readonly dueAt: string }
   /** Give an earlier build's once row (an interval) T3's one-time schedule at its instant. */
   | { readonly type: "once"; readonly id: string; readonly schedule: { readonly type: "once"; readonly runAt: string } }
   /** Record that a once routine ran, or that its time passed; `disable`: an earlier build's interval row, so it never repeats. */
@@ -444,6 +529,35 @@ const sameTime = (a: string | undefined, b: string) => {
   };
   return a !== undefined && parse(a) === parse(b);
 };
+
+/**
+ * The occurrence the launcher runs on this look, or null: one with no server time (`clockRunAt`
+ * just before it) that came at most `CLOCK_RUN_GRACE_MS` ago, on an enabled row the record was
+ * saved before, that hasn't run for it (on time, or an hour early at the first reading), and
+ * whose schedule after this look (`after`) fires next at the routine's next occurrence: so T3
+ * never runs it a second time that day.
+ */
+function clockRunDue(
+  entry: RoutineClockEntry,
+  row: ClockRow,
+  after: { readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> | null },
+  options: { readonly serverZone: string; readonly nowMs: number },
+): number | null {
+  if (!row.enabled || entry.when.kind !== "daily") return null;
+  const due = previousOccurrence(entry.when, entry.timeZone, options.nowMs);
+  if (due === null || options.nowMs - due > CLOCK_RUN_GRACE_MS || serverCanName(due, options.serverZone)) return null;
+  const savedMs = Date.parse(entry.savedAt);
+  if (!(savedMs < due)) return null;
+  const lastMs = row.lastRunAt === null ? null : Date.parse(row.lastRunAt);
+  if (lastMs !== null && Number.isFinite(lastMs)) {
+    if (lastMs >= due - ONCE_DRIFT_MS) return null;
+    // The first reading of the same server time: T3 fired the row an hour early for it.
+    const server = wallParts(due, options.serverZone);
+    const early = wallInstant(server.year, server.month, server.day, server.hour, server.minute, options.serverZone);
+    if (Math.abs(lastMs - early) <= ONCE_DRIFT_MS) return null;
+  }
+  return landsOn(after, entry.when, entry.timeZone, options.serverZone, options.nowMs) ? due : null;
+}
 
 /** What the launcher's worker does for each record, given T3's rows now (one look). */
 export function clockActions(
@@ -477,17 +591,29 @@ export function clockActions(
         actions.push({ type: "forget", id });
         continue;
       }
-      const desired = serverScheduleFor(when, entry.timeZone, options.serverZone, options.nowMs);
-      // T3 recomputes the next run from now: re-time only once that is the routine's own next
-      // occurrence. On a DST change day it isn't until the new server time has passed today (else
-      // the routine would run twice: at the old time, then at the new one the same day).
-      if (
-        desired !== null &&
-        !(sameTime(row.schedule.timeOfDay, desired.timeOfDay) && sameDays(row.schedule.weekdays, desired.weekdays)) &&
-        landsOn(desired, when, entry.timeZone, options.serverZone, options.nowMs)
-      ) {
-        actions.push({ type: "retime", id, schedule: desired });
+      const current = { timeOfDay: row.schedule.timeOfDay ?? "", weekdays: row.schedule.weekdays ?? null };
+      const isCurrent = (schedule: { readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> | null }) => sameTime(row.schedule.timeOfDay, schedule.timeOfDay) && sameDays(row.schedule.weekdays, schedule.weekdays);
+      let after: { readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> | null } = current;
+      if (clockRunAt(entry, options.serverZone, options.nowMs) !== null) {
+        // The next occurrence has no server time: the row skips to the one after it now (T3 would
+        // otherwise fire that day at the wrong reading), and the launcher runs it at its instant.
+        const skip = safeServerSchedule(when, entry.timeZone, options.serverZone, options.nowMs);
+        if (skip !== null && !isCurrent(skip.schedule)) {
+          actions.push({ type: "retime", id, schedule: skip.schedule });
+          after = skip.schedule;
+        }
+      } else {
+        const desired = serverScheduleFor(when, entry.timeZone, options.serverZone, options.nowMs);
+        // T3 recomputes the next run from now: re-time only once that is the routine's own next
+        // occurrence. On a DST change day it isn't until the new server time has passed today (else
+        // the routine would run twice: at the old time, then at the new one the same day).
+        if (desired !== null && !isCurrent(desired) && landsOn(desired, when, entry.timeZone, options.serverZone, options.nowMs)) {
+          actions.push({ type: "retime", id, schedule: desired });
+          after = desired;
+        }
       }
+      const due = clockRunDue(entry, row, after, options);
+      if (due !== null) actions.push({ type: "run", id, dueAt: isoAt(due) });
       continue;
     }
     if (when.kind !== "once") continue;

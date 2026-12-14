@@ -7,7 +7,8 @@
  * clock on its weekdays (`t3NextRun`). A daily routine on the launcher's routine clock follows its
  * own zone instead (`nextOccurrence`): the launcher's worker re-times the row across DST so T3's
  * next run is always that, and outside a DST change both agree to the minute (t3-adapter's
- * scheduleParity test checks them against T3's own function). A once reminder runs once. Pure.
+ * scheduleParity test checks them against T3's own function). The one occurrence a year no server
+ * time can name (clock.ts `clockRunAt`) is the launcher's run and comes first. A once reminder runs once. Pure.
  *
  *   upcomingRuns(routine, options)   the instants it runs next (the dialog's "next three")
  *   routineWeek(routines, options)   seven days of runs on the viewer's clock, busy routines folded
@@ -16,7 +17,7 @@ import type { RoutineView } from "@open-bots/t3-adapter/types";
 
 import { dayKey, epochOf } from "../chat/format.ts";
 import { scheduleEvery } from "../chat/schedule.ts";
-import { nextOccurrence, t3NextRun, wallInstant, type RoutineClockEntry } from "./clock.ts";
+import { clockRunAt, nextOccurrence, t3NextRun, wallInstant, type RoutineClockEntry } from "./clock.ts";
 import { serverOffsetAt } from "./schedule.ts";
 import { T3_MISSED_GRACE_MS } from "./timing.ts";
 import { routineTitle } from "./titles.ts";
@@ -73,6 +74,10 @@ export function upcomingRuns(routine: UpcomingRoutine, options: UpcomingOptions)
     first = nextFixed(routine, options.nowMs, options);
     if (first === null) return [];
   }
+  // An occurrence no server time can name comes before T3's next run: the launcher runs it (clock.ts).
+  const entry = options.entry ?? null;
+  const launcher = routine.schedule.type === "daily" && entry?.when.kind === "daily" && options.serverZone !== null ? clockRunAt(entry, options.serverZone, options.nowMs) : null;
+  if (launcher !== null && launcher < first) first = launcher;
   const runs: Array<number> = [];
   let at: number | null = first;
   while (at !== null && at <= until && runs.length < max) {

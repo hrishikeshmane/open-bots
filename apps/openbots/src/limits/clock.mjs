@@ -10,7 +10,10 @@
 // so the limits worker applies bot-kit `clockActions` on each look: re-times a daily routine when
 // DST (either zone's) moves its time on the server's clock, and records when a once routine (T3's
 // own one-time schedule) ran or was paused past its time. A once routine an earlier build kept as
-// an interval moves to T3's once (or is paused once it ran), so it never repeats.
+// an interval moves to T3's once (or is paused once it ran), so it never repeats. One occurrence
+// a year can have no server time (a routine on another zone's clock landing on the second reading
+// of this computer's repeated autumn hour): the row skips that day and the worker runs it itself
+// at its instant, once, with T3's Run now (`clockActions` "run"; it wakes for it: `onWake`).
 //
 //   GET    /v1/routines/clock                  { version, serverTimeZone, timeZone, routines }
 //   PUT    /v1/routines/clock {timeZone}       the install's zone
@@ -34,6 +37,8 @@ export const CLAIM_MS = 2 * 60_000;
 const claims = new Map();
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+/** Occurrences this process ran itself (`<taskId> <dueAt>`): marked before the call, so a failed or slow one never runs twice. */
+const ranHere = new Set();
 export const EMPTY_CLOCK = Object.freeze({ version: 1, timeZone: null, routines: Object.freeze({}) });
 
 /** The stored clock; entries that don't validate are dropped (a routine then just shows T3's own schedule). */
@@ -73,21 +78,18 @@ export function writeClock(paths, clock) {
  * listed): applies bot-kit `clockActions`, each on its own (a routine deleted meanwhile must not
  * stop the others), and saves the records it changed. Only enabled rows are re-timed: a paused
  * one waits (re-timing it would change its `updatedAt`, which the limits' midnight resume reads
- * as the owner's own change). Returns how many actions it applied.
+ * as the owner's own change). A "run" (an occurrence no server time can name) reads the row again
+ * right before T3's Run now and runs only if the same rule still says so; `mayRun(entry, row)`
+ * gives a reason not to (the service's model and folder checks), `onRun({ id, botId, at })` is told
+ * of each run (the ledger counts it as automatic work), `onWake(ms | null)` of the next such
+ * instant. Returns how many actions it applied.
  */
-export async function applyClock({ paths, t3, routines, serverZone, nowMs, only = null, log = () => {} }) {
+export async function applyClock({ paths, t3, routines, serverZone, nowMs, only = null, log = () => {}, mayRun = () => null, onRun = () => {}, onWake = () => {}, ran = ranHere }) {
   const kit = await loadClockKit();
   const clock = await readClock(paths);
   const entries = Object.fromEntries(Object.entries(clock.routines).filter(([, entry]) => only === null || only.has(entry.botId)));
   if (Object.keys(entries).length === 0) return 0;
-  const rows = routines.map((routine) => ({
-    id: routine.id,
-    enabled: routine.enabled,
-    schedule: routine.schedule,
-    runCount: routine.runCount,
-    lastRunAt: routine.lastRunAt,
-    nextRunAt: routine.nextRunAt,
-  }));
+  const rows = routines.map(toClockRow);
   const byId = new Map(routines.map((routine) => [routine.id, routine]));
   const next = { ...clock.routines };
   let applied = 0;
@@ -111,6 +113,27 @@ export async function applyClock({ paths, t3, routines, serverZone, nowMs, only 
         if (action.disable) await t3.setEnabled(action.id, false);
         next[action.id] = { ...entry, state: action.state };
         log(`routines: once ${action.id} ${action.state === "done" ? "ran" : "missed its time"}`);
+      } else if (action.type === "run") {
+        const mark = `${action.id} ${action.dueAt}`;
+        if (ran.has(mark)) continue;
+        // T3's Run now ignores `enabled`: the row read again right before, and the same rule asked
+        // again (a pause, a run, an edit or a failed re-time since this look's list says no).
+        const fresh = (await t3.listRoutines()).find((routine) => routine.id === action.id) ?? null;
+        const again = fresh === null || fresh.lastRunStatus === "running" ? [] : kit.clockActions({ [action.id]: next[action.id] }, [toClockRow(fresh)], { serverZone, nowMs });
+        if (again.length !== 1 || again[0].type !== "run" || again[0].dueAt !== action.dueAt) {
+          log(`routines: not running ${action.id} for ${action.dueAt}: it changed since this look`);
+          continue;
+        }
+        const blocked = mayRun(entry, fresh);
+        if (blocked) {
+          ran.add(mark);
+          log(`routines: not running ${action.id} for ${action.dueAt}: ${blocked}`);
+          continue;
+        }
+        ran.add(mark);
+        const view = await t3.runNow(action.id);
+        onRun({ id: action.id, botId: entry.botId, at: view?.lastRunAt ?? new Date(nowMs).toISOString() });
+        log(`routines: ran ${action.id} for ${action.dueAt} (no time on the server's clock names it)`);
       }
       applied += 1;
     } catch (error) {
@@ -118,8 +141,25 @@ export async function applyClock({ paths, t3, routines, serverZone, nowMs, only 
     }
   }
   if (applied > 0) writeClock(paths, { ...clock, routines: next });
+  // The next instant the worker runs itself, so it looks then rather than up to a look late.
+  let wake = null;
+  for (const [id, entry] of Object.entries(next)) {
+    if (!(id in entries) || byId.get(id)?.enabled !== true) continue;
+    const at = kit.clockRunAt(entry, serverZone, nowMs);
+    if (at !== null && (wake === null || at < wake)) wake = at;
+  }
+  onWake(wake);
   return applied;
 }
+
+const toClockRow = (routine) => ({
+  id: routine.id,
+  enabled: routine.enabled,
+  schedule: routine.schedule,
+  runCount: routine.runCount,
+  lastRunAt: routine.lastRunAt,
+  nextRunAt: routine.nextRunAt,
+});
 
 /** The control API's routes for the clock. `serverZone`: this host's zone (the limits service's). */
 export function clockRoutes({ paths, readJson, serverZone }) {
