@@ -125,5 +125,3 @@ export function createScreenHub(connect: ScreenConnect, now: () => number = () =
   };
 }
 
-export type ScreenHub = ReturnType<typeof createScreenHub>;
-
