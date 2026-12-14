@@ -77,6 +77,24 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
     void navigate({ to: "/rooms/$slug", params: { slug: result.value.slug } });
   };
   const leadName = lead === null ? null : (bots.find((bot) => bot.slug === lead)?.name ?? lead);
+  // At the cap there is nothing to fill in: say so first, not under the fold after the form (qa-4 e-07).
+  if (full) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle className="text-[19px] font-medium tracking-[-0.01em]">New group chat</DialogTitle>
+          <DialogDescription className="text-[14px] text-muted-foreground" data-testid="new-room-why">
+            {blocker}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button className={cn(PHONE_TAP, "rounded-full px-4")} data-testid="new-room-full-close" onClick={props.onDone} variant="outline">
+            Close
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
   return (
     <form
       className="contents"
@@ -193,7 +211,7 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
           ) : null}
         </div>
         {/* Why Create is off, once there are Bots to pick (said quietly; it changes as you pick). */}
-        {blocker !== null && (full || bots.length > 0) ? (
+        {blocker !== null && bots.length > 0 ? (
           <p aria-live="polite" className="text-[13.5px] text-muted-foreground" data-testid="new-room-why">
             {blocker}
           </p>
