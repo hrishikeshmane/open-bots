@@ -51,6 +51,12 @@ jobs:
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
           sudo aa-status | grep -q unprivileged_userns
           ! ls /etc/apparmor.d | grep -i bwrap
+          # openbots-sandboxed must be Ubuntu's own unprivileged_userns, rule for rule (only its flags differ).
+          rules() { sed -n "/^profile $1/,/^}/p" "$2" | grep -E '^[[:space:]]*(audit|allow|deny)' | sed -E "s/$1/SELF/; s/^[[:space:]]+//; s/[[:space:]]+,$/,/"; }
+          rules openbots-sandboxed apps/openbots/src/control/apparmor/apparmor-setup.sh > "$RUNNER_TEMP/ours.txt"
+          rules unprivileged_userns /etc/apparmor.d/unprivileged_userns > "$RUNNER_TEMP/ubuntu.txt"
+          cat "$RUNNER_TEMP/ubuntu.txt"
+          diff "$RUNNER_TEMP/ubuntu.txt" "$RUNNER_TEMP/ours.txt" && echo "openbots-sandboxed: the same rules as Ubuntu's unprivileged_userns"
       - name: Control (this throwaway runner only), the inside probes where nothing restricts them
         # Shows the probes in the next step CAN pass: with the restriction off for a moment and no
         # profile, the same three succeed inside OpenBots' bwrap. Turned back on before anything else

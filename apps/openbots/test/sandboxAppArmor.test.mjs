@@ -189,7 +189,23 @@ describe("the AppArmor step's script", () => {
     assert.match(sandboxed, /^\s*audit deny capability,$/m, "as Ubuntu's unprivileged_userns: no capabilities, nested namespaces included");
     assert.match(sandboxed, /^\s*audit deny change_profile,$/m);
     assert.match(sandboxed, /^\s*allow pix \/\*\* -> &openbots-sandboxed,$/m, "and so is everything they start");
-    assert.doesNotMatch(sandboxed, /allow capability|allow mount|pivot_root/);
+    assert.doesNotMatch(sandboxed, /allow capability|allow mount|pivot_root|io_uring/);
+    // Line for line Ubuntu 24.04's /etc/apparmor.d/unprivileged_userns (read on the runner), its own
+    // name in the self-stack: only the flags differ (attach_disconnected, for a socket bound in).
+    const rules = (body) => body.split("\n").map((line) => line.trim()).filter((line) => line.endsWith(",") && !line.startsWith("profile") && !line.startsWith("include"));
+    assert.deepEqual(rules(sandboxed.slice(0, sandboxed.indexOf("}"))), [
+      "audit deny capability,",
+      "audit deny change_profile,",
+      "allow network,",
+      "allow signal,",
+      "allow dbus,",
+      "allow file rwlkm /**,",
+      "allow unix,",
+      "allow mqueue,",
+      "allow ptrace,",
+      "allow userns,",
+      "allow pix /** -> &openbots-sandboxed,",
+    ]);
     assert.doesNotMatch(profile, /unconfined/, "an unconfined profile ignores the stacking (runner: nested user namespaces then work)");
   });
 

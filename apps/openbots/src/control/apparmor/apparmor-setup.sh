@@ -62,9 +62,10 @@ umask 022
 cat > "$PROFILE.new" <<'PROFILE_END'
 # OpenBots' sandbox tool, written by OpenBots' apparmor-setup.sh (undo: sudo sh apparmor-setup.sh --remove).
 # bwrap in /usr/local/libexec/openbots (root's, pinned by sha256) may set up its sandbox. What it
-# starts is stacked with openbots-sandboxed: no capabilities, as Ubuntu's own unprivileged_userns
-# profile gives any program, and also a socket bound in from outside the sandbox can be reached
-# (bwrap's mounts make such paths look disconnected, which unprivileged_userns refuses).
+# starts is stacked with openbots-sandboxed: the rules of Ubuntu's own unprivileged_userns profile
+# (24.04), line for line, with one difference, its flags: attach_disconnected, so a socket bound in
+# from outside the sandbox can be reached (bwrap's mounts make such paths look disconnected, and
+# unprivileged_userns then refuses the connect Claude Code's network proxy needs).
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -90,14 +91,13 @@ profile openbots-bwrap /usr/local/libexec/openbots/bwrap flags=(attach_disconnec
 profile openbots-sandboxed flags=(attach_disconnected,mediate_deleted) {
   audit deny capability,
   audit deny change_profile,
-  allow file rwlkm /{**,},
   allow network,
-  allow unix,
-  allow ptrace,
   allow signal,
-  allow mqueue,
-  allow io_uring,
   allow dbus,
+  allow file rwlkm /**,
+  allow unix,
+  allow mqueue,
+  allow ptrace,
   allow userns,
   allow pix /** -> &openbots-sandboxed,
 
