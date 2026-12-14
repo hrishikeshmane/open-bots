@@ -478,3 +478,118 @@ describe("useChat commands", () => {
     });
   });
 });
+
+// qa-3 h-04: a failed new message's words survive a reload, as words in the field, never sent by themselves.
+describe("a failed message's words after a reload", () => {
+  let controller: ReturnType<typeof useChat> | null = null;
+  let frames: Array<FrameRequestCallback> = [];
+  let root: ReturnType<typeof createRoot> | null = null;
+  const givenBack: Array<string> = [];
+  const offline = { ok: false, error: "Offline", cause: { _tag: "EnvironmentRpcUnavailableError" } } as never;
+  const diskFull = { ok: false, error: "Your computer's disk is full, so this wasn't saved.", cause: { _tag: "OrchestrationV2DispatchCommandError" } } as never;
+  const lost = { ok: false, error: "Request timed out", cause: { _tag: "RpcClientError" } } as never;
+  const loading = { ...idle, sync: { status: "loading", error: null } };
+  const withMessage = (messageId: string): ThreadChatView => ({
+    ...idle,
+    items: [{ kind: "user", id: "item-1", messageId, text: "Plan the offsite", attachments: [], runId: null, status: "completed" } as never],
+  });
+
+  const flush = () => act(async () => frames.splice(0).forEach((frame) => frame(0)));
+  /** This page opens the chat (first load, or a reload: a new page, nothing in memory). */
+  const open = async (chat: ThreadChatView = idle) => {
+    if (root) await act(async () => root!.unmount());
+    appAtomRegistry.set(chatAtom.current as never, chat);
+    function Probe() {
+      controller = useChat("env-1" as never, "thread-1" as never, { giveBack: (text) => givenBack.push(text) });
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    await act(async () => root!.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+  };
+  const failNew = async (failure: unknown, text = "Plan the offsite") => {
+    runCommand.mockResolvedValueOnce(failure as never);
+    await act(async () => void (await controller!.send(text)));
+    await flush();
+    const row = controller!.rows.find((candidate) => candidate.kind === "user" && candidate.local === "failed") as Extract<BotFeedRow, { kind: "user" }>;
+    expect(row).toBeDefined();
+    return row;
+  };
+
+  beforeEach(async () => {
+    runCommand.mockReset();
+    runCommand.mockResolvedValue({ ok: true, value: undefined });
+    sessionStorage.clear();
+    givenBack.length = 0;
+    chatAtom.current = Atom.make<ThreadChatView | null>(idle);
+    frames = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+    await open();
+  });
+  afterEach(async () => {
+    if (root) await act(async () => root!.unmount());
+    root = null;
+    vi.restoreAllMocks();
+  });
+
+  it("a send the computer couldn't save (disk full, or unreachable) comes back to the field, once", async () => {
+    await failNew(diskFull);
+    await failNew(offline, "And book a room");
+    // This page shows the failed bubbles with Retry: no second copy in the field.
+    expect(givenBack).toEqual([]);
+    await open({ ...idle, sync: { status: "reconnecting", error: null } });
+    // Neither reached the server: back at once, even before the chat is live (the computer may still be away).
+    expect(givenBack).toEqual(["Plan the offsite\nAnd book a room"]);
+    await open();
+    expect(givenBack).toHaveLength(1);
+  });
+
+  it("not after a Retry that worked, nor after Delete, nor once the server's copy arrived", async () => {
+    const retried = await failNew(offline);
+    await act(async () => controller!.retryLocal(retried.messageId));
+    await flush();
+    const deleted = await failNew(offline, "Delete me");
+    await act(async () => controller!.discardLocal(deleted.messageId));
+    const echoed = await failNew(offline, "Echoed");
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, withMessage(echoed.messageId)));
+    await flush();
+    await open();
+    expect(givenBack).toEqual([]);
+  });
+
+  it("one that may have reached the Bot comes back only once the live chat shows it isn't there", async () => {
+    const maybe = await failNew(lost);
+    await open(loading);
+    expect(givenBack).toEqual([]);
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, idle));
+    await flush();
+    expect(givenBack).toEqual(["Plan the offsite"]);
+    // And never if the chat has it: it was sent.
+    givenBack.length = 0;
+    const taken = await failNew(lost, "Taken");
+    await open(loading);
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, withMessage(taken.messageId)));
+    await flush();
+    await open();
+    expect(givenBack).toEqual([]);
+    expect(maybe.messageId).not.toBe(taken.messageId);
+  });
+
+  it("a reload while its Retry is on its way waits for the live chat too", async () => {
+    const row = await failNew(offline);
+    runCommand.mockImplementationOnce(() => new Promise(() => undefined) as never);
+    await act(async () => controller!.retryLocal(row.messageId));
+    await open(loading);
+    expect(givenBack).toEqual([]);
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, withMessage(row.messageId)));
+    await flush();
+    expect(givenBack).toEqual([]);
+  });
+
+  it("a steer or queue that failed isn't held: the composer gave its words back already", async () => {
+    appAtomRegistry.set(chatAtom.current as never, working("run-1"));
+    runCommand.mockResolvedValueOnce(offline);
+    await act(async () => void (await controller!.send("Also check Porto")));
+    await open();
+    expect(givenBack).toEqual([]);
+  });
+});
