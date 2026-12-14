@@ -10,10 +10,13 @@
 //   - the cap: a fourth failure in one chat within the hour stays failed;
 //   - a launcher restart in the middle: a switch recorded and not sent when the launcher went
 //     down is finished once after it starts, and a second restart sends nothing more;
-//   - off: a Bot with no fallback picked never switches.
+//   - off: a Bot with no fallback picked never switches;
+//   - with --out DIR (needs a built bot-web): the usage chat in headless Chrome shows the message once,
+//     one note and no error card; the Bot panel's Fallback row names the backup; a pick and No fallback
+//     save BotState.fallback. Shots at 1440 and 390, light and dark, in DIR.
 // Each check reads the chat from the server and the launcher's ledger.
 //
-//   node scripts/qa/fallback-e2e.ts [--state-root DIR] [--t3-port N --control-port N --web-port N] [--keep] [--only usage,cap,…]
+//   node scripts/qa/fallback-e2e.ts [--state-root DIR] [--t3-port N --control-port N --web-port N] [--keep] [--only usage,cap,…] [--out DIR]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -27,6 +30,8 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { fallbackRetryCommandId, fallbackRetryId } from "../../packages/bot-kit/src/fallback/index.ts";
 import { withRoutinesSession, withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
+import { launchChrome } from "./cdp.mjs";
+
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
   options: {
@@ -36,6 +41,7 @@ const { values } = parseArgs({
     "web-port": { type: "string", default: "5197" },
     keep: { type: "boolean", default: false },
     only: { type: "string" },
+    out: { type: "string" },
   },
 });
 const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
@@ -61,7 +67,8 @@ const env: Record<string, string | undefined> = { ...process.env };
 for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
 Object.assign(env, { OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
-const start = () => openbots("start", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web, "--no-web");
+const out = values.out ? path.resolve(values.out) : null;
+const start = () => openbots("start", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web, ...(out === null ? ["--no-web"] : []));
 const t3Url = `http://127.0.0.1:${ports.t3}`;
 const t3 = () => {
   const scopes = ["orchestration:read", "orchestration:operate", "providers:manage", "filesystem:read", "filesystem:write"];
@@ -101,6 +108,15 @@ async function until<T>(label: string, read: () => Promise<T>, ok: (value: T) =>
 }
 const brief = (view: Chat) => ({ model: `${view.model.instanceId}/${view.model.model}`, runs: view.runs.map((run) => `${run.status}@${run.instanceId}:${run.userMessageId.slice(0, 18)}`) });
 
+type Page = {
+  goto: (url: string) => Promise<unknown>;
+  waitFor: (selector: string, options?: { timeout?: number }) => Promise<unknown>;
+  evaluate: (expression: string) => Promise<unknown>;
+  screenshot: (file: string) => Promise<string>;
+  close: () => Promise<void>;
+};
+let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+let usageChat: string | null = null;
 let up = false;
 let exitCode = 0;
 try {
@@ -193,6 +209,7 @@ try {
       check(`${name}: the backup answered it, once`, retries.length === 1 && retries[0]?.status === "completed" && retries[0]?.instanceId === BACKUP.instanceId, brief(view));
       check(`${name}: the chat is back on its own model, and the ledger says so`, view.model.instanceId === FAKE.instanceId && record?.backAt != null && record.to.instanceId === BACKUP.instanceId, { model: view.model, record });
       if (name === "usage") {
+        usageChat = threadId;
         // The way back: the next message runs on the Bot's own model.
         const before = view.runs.length;
         const next = await send(threadId, "And the next one?");
@@ -243,16 +260,87 @@ try {
     say(`  restart: ${JSON.stringify(brief(view))}`);
     check("a restart in the middle: the switch is finished once after the launcher starts", retries.length === 1 && retries[0]?.instanceId === BACKUP.instanceId && view.runs.length === 2, brief(view));
     // A second restart after it is over sends nothing more.
-    openbots("restart", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web, "--no-web");
+    openbots("restart", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web, ...(out === null ? ["--no-web"] : []));
     await sleep(QUIET_MS);
     const again = await chat(threadId);
     check("a second restart sends nothing more (never answered twice)", again.runs.length === 2, brief(again));
     check("the ledger holds one record for the message", ledger().filter((entry) => entry.messageId === messageId).length === 1, ledger());
   }
+  if (out !== null && usageChat !== null) {
+    fs.mkdirSync(out, { recursive: true });
+    const web = `http://127.0.0.1:${ports.web}`;
+    chrome = (await launchChrome()) as typeof chrome;
+    const pairLink = () => {
+      const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
+      if (!link) throw new Error("no pairing link");
+      return link;
+    };
+    const theme = (page: Page, dark: boolean) => page.evaluate(`document.documentElement.classList.toggle('dark', ${dark}), 'ok'`);
+    const text = (page: Page, selector: string) => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.textContent.trim())`) as Promise<Array<string>>;
+    for (const width of [1440, 390]) {
+      const page = await chrome!.newPage({ width, height: width < 768 ? 844 : 900 });
+      await page.goto(pairLink());
+      await page.waitFor("[data-testid=app-shell]", { timeout: 60_000 });
+      await page.goto(`${web}/bots/${scout.slug}/chats/${usageChat}`);
+      await page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
+      await sleep(2500);
+      const body = (await page.evaluate("document.querySelector('main')?.innerText ?? document.body.innerText")) as string;
+      const notes = body.split("\n").filter((line) => /could not answer \(usage limit\)\. .* answered this one\./.test(line));
+      const asked = body.split("\n").filter((line) => line.trim() === "/fail usage").length;
+      if (width === 1440) {
+        check("browser: the chat shows one note where it switched", notes.length === 1, body.slice(0, 1500));
+        check("browser: the message shows once, with no error card", asked === 1 && !body.includes("Usage limit reached") && !/Switched to/.test(body), { asked, body: body.slice(0, 1500) });
+        check("browser: the note has no word people must not read", notes.every((line) => !/\bT3\b|\bthread\b|\brun\b/i.test(line)), notes);
+      }
+      for (const dark of [false, true]) {
+        await theme(page, dark);
+        await sleep(400);
+        await page.screenshot(path.join(out, `chat-${width}-${dark ? "dark" : "light"}.png`));
+      }
+      // The Bot panel's Fallback row.
+      await page.goto(`${web}/bots/${scout.slug}`);
+      await page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
+      await sleep(1500);
+      if (!((await page.evaluate("!!document.querySelector('[data-testid=bot-panel]')")) as boolean)) await page.evaluate("document.querySelector('[data-testid=chat-pill-toggle]')?.click(), 'ok'");
+      await page.waitFor("[data-testid=works-with-fallback]", { timeout: 30_000 });
+      await sleep(800);
+      const row = await text(page, "[data-testid=works-with-fallback] [data-testid=bot-fallback]");
+      if (width === 1440) check("browser: the Bot panel's Fallback row names the picked model", row.length === 1 && row[0] !== "None" && row[0] !== "", row);
+      for (const dark of [false, true]) {
+        await theme(page, dark);
+        await sleep(400);
+        await page.screenshot(path.join(out, `panel-${width}-${dark ? "dark" : "light"}.png`));
+      }
+      if (width === 1440) {
+        // Open it: the Bot's own model is not offered; No fallback turns it off and saves.
+        await page.evaluate("document.querySelector('[data-testid=works-with-fallback] [data-testid=bot-fallback]').click(), 'ok'");
+        await page.waitFor("[data-testid=fallback-none]", { timeout: 10_000 });
+        await sleep(600);
+        const offered = (await page.evaluate("[...document.querySelectorAll('[data-testid=model-picker-model]')].map((el) => el.dataset.instance + '/' + el.dataset.model)")) as Array<string>;
+        check("browser: the picker never offers the Bot's own model", !offered.includes(`${FAKE.instanceId}/${FAKE.model}`) && offered.includes(`${BACKUP.instanceId}/${BACKUP.model}`), offered);
+        await page.screenshot(path.join(out, "picker-1440-dark.png"));
+        await page.evaluate("document.querySelector('[data-testid=fallback-none]').click(), 'ok'");
+        const cleared = await until("the state lost its fallback", async () => (await control.botState(scout.slug)) as { ok: boolean; value?: { fallback?: unknown } }, (read) => read.ok && read.value?.fallback === undefined, 15_000);
+        check("browser: No fallback saves None (the key leaves the state)", cleared.ok && cleared.value?.fallback === undefined, cleared);
+        await sleep(800);
+        const after = await text(page, "[data-testid=works-with-fallback] [data-testid=bot-fallback]");
+        check("browser: the row reads None after", after[0] === "None", after);
+        // And back: a pick saves a one-model list.
+        await page.evaluate("document.querySelector('[data-testid=works-with-fallback] [data-testid=bot-fallback]').click(), 'ok'");
+        await page.waitFor("[data-testid=model-picker-model]", { timeout: 10_000 });
+        await sleep(400);
+        await page.evaluate(`document.querySelector('[data-testid=model-picker-model][data-instance=${JSON.stringify(BACKUP.instanceId)}]').click(), 'ok'`);
+        const picked = await until("the state got its fallback back", async () => (await control.botState(scout.slug)) as { ok: boolean; value?: { fallback?: { models?: Array<{ instanceId: string }> } } }, (read) => read.ok && read.value?.fallback?.models?.[0]?.instanceId === BACKUP.instanceId, 15_000);
+        check("browser: a pick saves it as the Bot's fallback", picked.ok && picked.value?.fallback?.models?.length === 1, picked);
+      }
+      await page.close();
+    }
+  }
 } catch (cause) {
   exitCode = 1;
   say(`ERROR ${cause instanceof Error ? (cause.stack ?? cause.message) : String(cause)}`);
 } finally {
+  chrome?.close();
   if (up && !values.keep) {
     try {
       openbots("stop");

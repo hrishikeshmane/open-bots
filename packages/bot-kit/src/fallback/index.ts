@@ -472,10 +472,9 @@ export function fallbackFeedMarks(chat: {
       error === undefined ? null : fallbackCause({ failureClass: error.failureClass ?? "unknown", code: error.code ?? null, message: error.message ?? null, retryable: error.retryable ?? null });
     const name = (run: typeof failed) => (run.instanceId && run.model ? nameOf(run.instanceId, run.model) : (run.model ?? "Its model"));
     const until = cause === "usage-limit" && typeof error?.resetAt === "string" ? untilOf(error.resetAt) : null;
-    notices.set(
-      retry.userMessageId,
-      cause === null ? `${name(failed)} could not answer. ${name(retry)} answered this one.` : fallbackNotice({ cause, from: name(failed), to: name(retry), until }),
-    );
+    // Two sign-ins can list a model under one name: then the second one is said to be another sign-in.
+    const to = name(retry) === name(failed) ? `The same model on another sign-in` : name(retry);
+    notices.set(retry.userMessageId, cause === null ? `${name(failed)} could not answer. ${to} answered this one.` : fallbackNotice({ cause, from: name(failed), to, until }));
     // The server's own "Switched to" items around it: the one just before the retry, and the way back after it.
     const retryAt = chat.items.findIndex((item) => item.kind === "user" && item.messageId === retry.userMessageId);
     if (retryAt < 0) continue;

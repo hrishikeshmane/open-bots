@@ -1,11 +1,13 @@
 # Fallback models
 
-Status: design, the pure decision (`packages/bot-kit/src/fallback`: classify, pick next, one hop,
-the cap, going back, the notice) and the launcher's switch ledger
-(`apps/openbots/src/limits/fallbackLedger.mjs`), each tested, and the input measured on the fake agent
-(below). Nothing switches yet: no worker calls them, and the Bot panel shows no Fallback row
-(`SHOW_FALLBACK_ROW` is false) until the switch is whole and tested (D42). "The rest, sized" at the
-end is exactly what is left.
+Status: built for the messages the owner types in the app (2026-12-14). The launcher's worker
+(`apps/openbots/src/limits/fallbackWorker.mjs`) switches on the pure decision
+(`packages/bot-kit/src/fallback`), keeps its ledger (`apps/openbots/src/limits/fallbackLedger.mjs`),
+the feed shows the one note (`fallbackFeedMarks` in `chat/feed.ts`), and the Bot panel's Fallback row
+picks one model (`apps/bot-web/src/features/bots/BotFallbackPicker.tsx`). Proven end to end on the
+fake provider (`scripts/qa/fallback-e2e.ts`). Routines, Slack and Telegram chats, handoffs and group
+chats are left out, each with its reason ("Where else a Bot answers"). "The rest, sized" at the end
+says what is left.
 
 ## Goal
 
@@ -53,21 +55,21 @@ predates the field keeps accepting every write that doesn't set it (its validato
 keys). Absent means None, so `encodeBotFallback` returns `undefined` for None and for an emptied list.
 
 ```ts
-// botState.ts, next to knownDestinations (NOT BUILT)
-fallback: Schema.optional(StoredBotFallback),
-chatFallbacks: Schema.optional(Schema.Record(ThreadId, StoredChatFallback).check(maxKeys(256))),
-// StoredBotFallback = { kind: "list"; models: ModelRef[1..5], unique by instanceId+model }
-// StoredChatFallback = { kind: "none" } | StoredBotFallback   (absent key = same as the Bot)
+// botState.ts, next to templateUpdate (built)
+fallback: Schema.optional(BotFallbackSetting), // { kind: "list"; models: ModelRef[1..5], unique by instanceId+model }
+// not built: chatFallbacks: Schema.optional(Schema.Record(ThreadId, { kind: "none" } | BotFallbackSetting))
 ```
 
 The per-chat override sits in the same state, keyed by thread id, because the T3 thread has no
 field for it and the launcher must read it without a browser. A chat with no entry follows the Bot.
 Both fields are `admin` (the computer), like `providerInstanceId` and `model`: not in
-`stateScope.mjs` `DEVICE_KEYS`.
+`stateScope.mjs` `DEVICE_KEYS`, so a phone can't set them. A write whose fallback names an instance
+the Bots may not run on is refused like the Bot's own model (409 `provider_not_allowed`).
 
 The switches the launcher made are its own file, never BotState: `<state>/control/limits/fallback.json`
 (`fallbackLedger.mjs`, built). One record per switch: Bot, chat, the failed message's id, the
-retry's id, from, to, reason, cause, when, the reset if one came. Kept a week, at most 1,000. It is
+retry's message and command ids, from (with its effort, to go back to), to, reason, cause, when,
+the reset if one came, when it went back. Kept a week, at most 1,000. It is
 the owner's readable ledger (`fallbackSwitchesOf`) and the plan's memory: a second record for the
 same message is refused, and a file that can't be read whole is never replaced and stops the
 switch (`FallbackLedgerError`), since it could no longer tell whether a message already switched.
@@ -83,9 +85,11 @@ decider: two open clients (a phone and a desktop) would each retry the same fail
 
 The adapter only sees turns while a client is open, so a routine that fails at 3 AM would stay
 failed. It would also need a lock between clients. Its one advantage is speed: it sees the
-failure on the stream at once. The launcher matches that with `watchShell` (a push, not a 30 s
-poll). Its costs: the switch code is `.mjs` loading this module through `kit.mjs`, and the
-launcher must read server providers and the failed run's items itself.
+failure on the stream at once. The built worker looks every 5 s instead (one session per look,
+like the limits worker), and only while some Bot has a fallback picked or a switch is open: no
+server call otherwise. A shell watch would answer faster; 5 s on top of the provider's own retries
+was judged small enough. The worker is `.mjs` loading this module through `kit.mjs`, and it reads
+the server's providers and the chat (`threadChat`) itself.
 
 Model changes still go through T3's thread metadata (`thread.model-selection.set`, the script
 client's `setThreadModel`, the same command the adapter's `setModel` sends). Across providers,
@@ -202,17 +206,23 @@ that does not change; the fallback's hourly cap does apply to them.
 
 ## Where else a Bot answers
 
-- **Routines** (scheduled, event, the brief and check-ins): same rule, through the same worker
-  (it watches every chat). Their retry is counted as above.
-- **Slack and Telegram chats**: same rule. The relay must follow the retry (`fallback:` id) and
-  relay its answer, once (step 9). Until that is built, the switch must not run for channel chats,
-  or the person in Slack would get the failure and never the answer.
+The worker looks only at the Bot's home chat and the side chats the owner made (BotState
+`chatThreadIds`), and only at a message the owner typed in the app (`createdBy` user, `creationSource`
+web, no routine, no sender chat). Everything else keeps today's failure card:
+
+- **Routines** (scheduled, event, the brief and check-ins): left out. A retry must count under the
+  failed run's fire key in the limits ledger (one run, its tokens added) and must not be sent while
+  the limit has paused the Bot; neither is built (step 5).
+- **Slack and Telegram chats**: left out. The relay waits on the failed run; it must follow the
+  `fallback:` retry and relay that answer once (step 9), or the person in Slack would get the
+  failure and never the answer.
 - **Handoffs: left out.** A handoff chat's runs are handoff-class (`handoffs/origin.ts`), which is
   what keeps a saved rule from answering their cards. A retry is a new message with another id;
   nobody has proven that the class survives it, and a retry that read as attended could let a rule
-  answer a card the owner never saw. Left out until a test shows the class holds.
+  answer a card the owner never saw.
 - **Group chats: left out**, for the same reason (every seat run is handoff-class) and because a
   seat answering on another model changes who speaks in the room without the room seeing it.
+- **A message with attachments**: left out; the retry carries the text only.
 
 ## What the chat shows
 
@@ -225,8 +235,10 @@ One line where it happened (`fallbackNotice`, built), once, as a note and never 
 The models are named as the picker names them. There is no "back on" line: the notice says "this
 one", and the next answer simply comes from the Bot's own model. The failed run and its retry read
 as one exchange: the feed folds the retry's repeated user message into the first, puts the note
-between that message and the answer, and drops the failed run's error card when the retry answered.
-If the retry fails too, its failure card shows (not built).
+between that message and the answer, and drops the failed run's error card and the server's own
+"Switched to" chips around it (`fallbackFeedMarks`). If the retry fails too, its failure card shows.
+When both models carry one name (two sign-ins), the note says "The same model on another sign-in
+answered this one."
 
 ## Cost
 
@@ -234,60 +246,36 @@ Each switch adds one extra turn for one message, and the failed attempt failed b
 anything, so it costs close to nothing. The fallback model's sign-in pays for its answer, which is
 why the note says who answered. A chat can switch at most three times an hour.
 
-## What ships so far
+## What is built
 
-- This doc.
-- `packages/bot-kit/src/chat/providerErrors.ts` `fallbackCause` (named causes only; PR #107).
-- `packages/bot-kit/src/fallback/index.ts` and its tests: the shape (None by default), lenient
-  decode, labels, the decision, candidates, `planFallback` (one hop, never twice, the hourly cap),
-  going back, the notice. Each of the plan's guards fails a test when removed (measured).
-- `apps/openbots/src/limits/fallbackLedger.mjs` and `test/fallbackLedger.test.mjs`: the ledger.
-- `scripts/qa/fallback-probe.ts`: every cause, the plan, and work-before-failure on the fake agent.
-- The Fallback row's component (`BotModelPicker` `role="fallback"`, reads "None"), hidden:
-  `SHOW_FALLBACK_ROW` is false.
+- `packages/bot-kit/src/chat/providerErrors.ts` `fallbackCause`: named causes only.
+- `packages/bot-kit/src/fallback/index.ts`: the shape (None by default), lenient decode, labels, the
+  decision, candidates, `planFallback` (one hop, never twice, the hourly cap), going back, the note,
+  `fallbackFeedMarks`. Each of the plan's guards fails a test when removed (measured).
+- BotState `fallback` (`domain/botState.ts`, the launcher's `control/botState.mjs`): admin only, the
+  Bots' own providers only.
+- `apps/openbots/src/limits/fallbackLedger.mjs` and `fallbackWorker.mjs`, started by the supervisor
+  beside the limits worker; kit entry `bot-kit/fallback`; the script session's `providers`,
+  `setThreadModel`, `resend`.
+- The feed's note, and the Bot panel's Fallback row (one model, or No fallback).
+- QA: `fallback-probe.ts` (the input), `fallback-mechanics-probe.ts` (the server's replay rule),
+  `fallback-e2e.ts` (the switch end to end).
 
 ## The rest, sized
 
-Each step below is NOT built.
+Not built:
 
-1. **S · BotState fields.** `packages/bot-kit/src/domain/botState.ts`: `fallback`, `chatFallbacks` as
-   in Storage (Effect schemas over `ModelRef`). `apps/openbots/src/control/botState.mjs`:
-   `TOP_LEVEL_KEYS`, `FIELDS`, `OPTIONAL`, each list entry's `instanceId` through `providerAllowed`
-   (stored values kept, as for `providerInstanceId`). Tests in both.
-2. **S · Kit entry.** `apps/openbots/src/kit.mjs` `KIT_ENTRIES["bot-kit/fallback"]` and
-   `["bot-kit/chat/providerErrors"]`, plus the release kit bundle list. Done in part: the decision
-   takes `fallbackCause`'s `FallbackCause` (D128's narrowing).
-3. **Built (not wired) · Fallback ledger.** `apps/openbots/src/limits/fallbackLedger.mjs` (above). Left: the
-   models that failed lately (`failedAt`) can be read from its records' `from` and `at`.
-4. **L · The switch worker.** New `apps/openbots/src/fallback/service.mjs`, started beside the limits
-   worker in `control/server.mjs`. `watchShell` on Bot projects. When a run turns failed, it reads
-   the chat (`threadChat`, not `thread`: the probe's lesson): the run, its items and its error item
-   → `planFallback` with the ledger's records. Ready instances come from the server's providers, with
-   `signInKeyOf`. On a switch: `recordFallbackSwitch` FIRST, then `setThreadModel`, then `deliver`
-   the failed message (text and attachments) with id `fallback:<id>`. When the retry settles and the
-   chat is idle, `shouldGoBack` → `setThreadModel` back. Send with both fixed ids (above): with
-   them, a restart between the record and the send replays the command and adds nothing. Script client: a provider read if missing (`packages/t3-adapter/src/script.ts`). Channel
-   chats, handoff chats and group chat seats are skipped by this worker until step 9 (above).
-5. **M · The cap.** `packages/t3-adapter/src/routineRuns.ts` (`scheduledTaskIdOfMessageId` reads
+1. **M · Routines.** `packages/t3-adapter/src/routineRuns.ts` (`scheduledTaskIdOfMessageId` reads
    through the `fallback:` prefix), `packages/bot-kit/src/limits/index.ts` `observeBot` (same fire
-   key, tokens added), `routines/outcome.ts` (the retry's reply is the routine's). In
-   `apps/openbots/src/limits/service.mjs`, the paused check before a routine retry.
-6. **S · Control API.** `GET /v1/bots/:bot/fallback` (episodes for the feed) in
-   `apps/openbots/src/control/server.mjs`, and its client in `packages/bot-kit/src/control`.
-7. **M · Feed lines.** `packages/bot-kit/src/chat/feed.ts`: fold the `fallback:` user message,
-   the one note row (`fallbackNotice`), the failed card dropped after a good retry. Row rendering in
-   `apps/bot-web/src/features/chat` (a notice row from bot-ui).
-8. **M · Settings rows active.** The chat row (Same as {Bot} / None / a list) and
-   the Bot's ordered list (up to five, reorder, the model picker to add) in the Bot panel
-   (`apps/bot-web/src/features/bots`), saved through the state PUT. Turn `SHOW_FALLBACK_ROW` on (and the Bot panel's rows) and drop
-   "not active yet", only after step 10 passes. The owner's readable ledger goes one tap away in the
-   same row (step 6's route).
-9. **S · Channels and handoffs follow the retry.** `packages/t3-adapter/src/delivery.ts`
-   `runOfMessage` and `apps/openbots/src/channels/service.mjs`: a delivery waiting on a failed run
-   follows its `fallback:` retry and relays that answer.
-10. **M · QA.** The fake already fails before any output in every way the table names (`/fail usage`,
-    `network`, `auth`, `overloaded`, `model`; `scripts/qa/fallback-probe.ts` reads them through the decision), and
-    `scripts/qa/model-picker-e2e.ts` shows how to add a second fake instance (`scripts/qa`). An e2e on a private
-    stack with the fake provider only checks: each probe cause (switch or not), the note once, the retry's
-    answer, the cap (a fourth failure in an hour stays failed), the way back (the next message on the own
-    model), and a launcher restart between the record and the send (nothing sent twice, nothing lost).
+   key, tokens added), `routines/outcome.ts` (the retry's reply is the routine's); in the worker, the
+   limits service's paused check before a routine's retry; then let the worker take routine messages.
+2. **S · Channels.** `packages/t3-adapter/src/delivery.ts` `runOfMessage` and
+   `apps/openbots/src/channels/`: a delivery waiting on a failed run follows its `fallback:` retry and
+   relays that answer; then let the worker take channel chats.
+3. **S · Handoffs and group chats.** A test that a `fallback:` retry of a handoff-class message stays
+   handoff-class (`handoffs/origin.ts`), before either is let in.
+4. **S · The ledger on screen.** The owner reads each switch in its chat; a list of every switch
+   (`fallbackSwitchesOf`) one tap from the Fallback row needs a control route.
+5. **S · A per-chat override** (`chatFallbacks`) and a list of more than one model in the row: the data
+   and the plan take both; the row offers one model.
+6. **S · Attachments** in the retry.

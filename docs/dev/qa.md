@@ -283,6 +283,14 @@ message and reset time) and checks the fallback design's decision on it (bot-kit
 failure, which names nothing, never switches. Two more chats fail with a named cause after text and after a command:
 the plan says `did-work`, so no tool call is ever replayed. Nothing switches. About 1 min.
 
+`node scripts/qa/fallback-e2e.ts [--state-root DIR] [--t3-port 5195 --control-port 5196 --web-port 5197] [--only usage,cap,…] [--out DIR] [--keep]`
+is the switch end to end on a private stack with the fake provider only: a Bot whose fallback is a second fake
+instance started with `--answers-failures` (it answers `/fail …` as plain text). Each probe cause switches or not,
+the next message goes back to the Bot's own model, a fourth failure in an hour stays failed, a Bot with no fallback
+never switches, and a switch recorded before a launcher stop is finished once after it starts (a second restart
+sends nothing). With `--out` (needs a built bot-web) it also checks the chat's one note and the Bot panel's
+Fallback row in headless Chrome and shoots both at 1440 and 390, light and dark. About 8 min.
+
 `node scripts/qa/fallback-mechanics-probe.ts [--state-root DIR] [--t3-port 5185 --control-port 5186 --web-port 5187] [--keep]`
 measures what a switch relies on, on a private stack with two fake-agent instances: a failed chat moved to the other
 instance answers the retry there; the same command sent again adds no run, a new command with the same message id

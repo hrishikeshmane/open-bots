@@ -81,6 +81,15 @@ describe("a fallback's switch in the feed", () => {
     expect(rows.find((row) => row.kind === "error")).toMatchObject({ runId: "r2" });
   });
 
+  it("says another sign-in answered when both list the model under one name", () => {
+    const view = chat(
+      [run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5"), run("r2", "fallback:m1", "completed", "claude-key", "claude-sonnet-5-5")],
+      [user("r1", "m1", "Hi"), failure("r1", "Claude AI usage limit reached."), user("r2", "fallback:m1", "Hi"), say("r2", "Hello.")],
+    );
+    const names = new Map([...modelNames, [modelNameKey("claude-key", "claude-sonnet-5-5"), "Claude Sonnet 5.5"]]);
+    expect(kinds(derive(view, { modelNames: names }))).toContain("chip:Claude Sonnet 5.5 could not answer (usage limit). The same model on another sign-in answered this one.");
+  });
+
   it("leaves a chat with no switch exactly as it was", () => {
     const view = chat([run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5")], [user("r1", "m1", "Hi"), failure("r1", "Claude AI usage limit reached."), handoff("codex-bots", "gpt-5.5")]);
     const rows = kinds(derive(view));
