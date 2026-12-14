@@ -19,8 +19,9 @@ Commands:
                         --tools-from: another copy of OpenBots' prebuilt sandbox
                         tools than the package's; --forget-env drops a variable the service kept;
                         --server-archive: the server's release archive from a file, not a download
-  start                 start the server, the web app and the launcher API, then print a pairing link
-                        (through the service when one is installed)
+  start [--print]       start the server, the web app and the launcher API (through the service when
+                        one is installed), then open OpenBots in this computer's browser, signed in
+                        (it prints the link where there is no browser: over SSH, no desktop, --print)
   stop                  stop them (and a managed Executor); with a service, it stays stopped
   restart               restart the server (a managed Executor keeps running)
   status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
