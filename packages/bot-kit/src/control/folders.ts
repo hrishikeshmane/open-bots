@@ -124,12 +124,12 @@ export function uploadSegment(name: string): string {
 }
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function foldersCalls({ base, segment, call }: Transport) {
+export function foldersCalls({ base, segment, call, cast }: Transport) {
   return {
     /** Every Bot (stored state and/or folder) and the names a new slug must avoid. */
-    listBots: () => call<BotsListing>("GET", "/v1/bots"),
+    listBots: () => cast<BotsListing>("GET", "/v1/bots"),
     /** The stored BotState (404 when there is none), with its revision as `etag`; botId is the Bot's local slug. */
-    botState: (botId: string) => call<unknown>("GET", `/v1/bots/${segment(botId)}/state`),
+    botState: (botId: string) => call("GET", `/v1/bots/${segment(botId)}/state`),
     /**
      * Stores an encoded BotState (its `slug` must equal botId); returns what was stored, with the
      * new revision as `etag`. A stored state is only replaced over the revision it was read at:
@@ -137,12 +137,12 @@ export function foldersCalls({ base, segment, call }: Transport) {
      * stored state yet (412 for an `ifMatch` then: nothing to match).
      */
     putBotState: (botId: string, state: unknown, conditions: { readonly ifMatch?: string | null; readonly create?: boolean } = {}) =>
-      call<unknown>("PUT", `/v1/bots/${segment(botId)}/state`, { json: state }, {
+      call("PUT", `/v1/bots/${segment(botId)}/state`, { json: state }, {
         ...(conditions.ifMatch ? { "if-match": conditions.ifMatch.startsWith('"') ? conditions.ifMatch : `"${conditions.ifMatch}"` } : {}),
         ...(conditions.create ? { "if-none-match": "*" } : {}),
       }),
     /** Removes the stored state. */
-    removeBotState: (botId: string) => call<{ readonly deleted: boolean }>("DELETE", `/v1/bots/${segment(botId)}/state`),
+    removeBotState: (botId: string) => cast<{ readonly deleted: boolean }>("DELETE", `/v1/bots/${segment(botId)}/state`),
     /**
      * Creates `<root>/<botId>` exclusively (409 when the name is in use) for a new Bot, after
      * removing an earlier Bot's Claude transcripts filed under that path (`leftovers`). 409 with
@@ -150,16 +150,16 @@ export function foldersCalls({ base, segment, call }: Transport) {
      * Bot would see them (another folder's sessions that Claude names alike, a symlink…).
      */
     createBotFolder: (botId: string) =>
-      call<{ readonly created: true; readonly path: string; readonly leftovers?: BotTranscriptsRemoval }>("POST", `/v1/bots/${segment(botId)}/folder`, { json: {} }),
+      cast<{ readonly created: true; readonly path: string; readonly leftovers?: BotTranscriptsRemoval }>("POST", `/v1/bots/${segment(botId)}/folder`, { json: {} }),
     /** What deleting `<root>/<botId>` would remove (git checkouts inside block it). */
-    botFolder: (botId: string) => call<BotFolderInfo>("GET", `/v1/bots/${segment(botId)}/folder`),
+    botFolder: (botId: string) => cast<BotFolderInfo>("GET", `/v1/bots/${segment(botId)}/folder`),
     /**
      * Deletes `<root>/<botId>`: a plain folder with a bot.json (or made here for a create that
      * failed), no .git anywhere; then, with no folder left there, Claude's transcripts of its
      * sessions and T3's logs of the threads its stored state names (`transcripts`; older
      * launchers omit it). Call it before removing the state.
      */
-    removeBotFolder: (botId: string) => call<{ readonly deleted: boolean; readonly transcripts?: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/folder`),
+    removeBotFolder: (botId: string) => cast<{ readonly deleted: boolean; readonly transcripts?: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/folder`),
     /**
      * Deletes one of the Bot's side chats (docs/hld/side-chats.md): the launcher reads the thread
      * from the server (it must be in the Bot's folder, and not its home chat or an earlier one),
@@ -169,29 +169,29 @@ export function foldersCalls({ base, segment, call }: Transport) {
      * Right before a Bot's delete: the launcher lists every thread of its project from the server
      * (side chats, routines' fresh-chat runs, archived ones) for the folder delete to sweep.
      */
-    captureBotChats: (botId: string) => call<{ readonly threads: number }>("POST", `/v1/bots/${segment(botId)}/chats/capture`, { json: {} }),
+    captureBotChats: (botId: string) => cast<{ readonly threads: number }>("POST", `/v1/bots/${segment(botId)}/chats/capture`, { json: {} }),
     /**
      * Before a send to a Claude Bot's chat whose last Claude run failed (CP-05): an empty transcript
      * for each native session T3 would resume that Claude never saved, so T3 starts a fresh one.
      */
-    repairClaudeSession: (botId: string, threadId: string) => call<{ readonly repaired: ReadonlyArray<string>; readonly restarted: string }>("POST", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}/claude-session`, { json: {} }),
+    repairClaudeSession: (botId: string, threadId: string) => cast<{ readonly repaired: ReadonlyArray<string>; readonly restarted: string }>("POST", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}/claude-session`, { json: {} }),
     deleteBotChat: (botId: string, threadId: string) =>
-      call<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`),
+      cast<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`),
     /**
      * A memory file of the Bot's folder (`MEMORY.md`, `memory/…/<name>.md`), never through a
      * symlink: its contents and revision (404 when missing, 403 when a link is on the way).
      */
     /** The Bot's bot.json as the launcher reads it (a phone's server session can't read files). */
-    botSpec: (botId: string) => call<{ readonly contents: string }>("GET", `/v1/bots/${segment(botId)}/spec`),
+    botSpec: (botId: string) => cast<{ readonly contents: string }>("GET", `/v1/bots/${segment(botId)}/spec`),
     /** The Bot's memory files (MEMORY.md, USER.md, memory/**.md), for a phone. */
-    memoryFiles: (botId: string) => call<{ readonly files: ReadonlyArray<{ readonly path: string; readonly size: number }> }>("GET", `/v1/bots/${segment(botId)}/memory`),
-    memoryFile: (botId: string, file: string) => call<MemoryFileRead>("GET", `/v1/bots/${segment(botId)}/memory/${file.split("/").map(segment).join("/")}`),
+    memoryFiles: (botId: string) => cast<{ readonly files: ReadonlyArray<{ readonly path: string; readonly size: number }> }>("GET", `/v1/bots/${segment(botId)}/memory`),
+    memoryFile: (botId: string, file: string) => cast<MemoryFileRead>("GET", `/v1/bots/${segment(botId)}/memory/${file.split("/").map(segment).join("/")}`),
     /**
      * Writes a memory file atomically. Over an existing file it needs the `ifMatch` revision it
      * was read at (412 when it changed since, 428 without); a new file takes none.
      */
     putMemoryFile: (botId: string, file: string, contents: string, conditions: { readonly ifMatch?: string | null } = {}) =>
-      call<MemoryFileWrite>("PUT", `/v1/bots/${segment(botId)}/memory/${file.split("/").map(segment).join("/")}`, { json: { contents } }, {
+      cast<MemoryFileWrite>("PUT", `/v1/bots/${segment(botId)}/memory/${file.split("/").map(segment).join("/")}`, { json: { contents } }, {
         ...(conditions.ifMatch ? { "if-match": conditions.ifMatch.startsWith('"') ? conditions.ifMatch : `"${conditions.ifMatch}"` } : {}),
       }),
     /**
@@ -199,28 +199,28 @@ export function foldersCalls({ base, segment, call }: Transport) {
      * launcher makes the name (a taken one gets " (2)") and answers the entry; 413 `inbox_full`.
      */
     uploadFile: (botId: string, name: string, bytes: Uint8Array) =>
-      call<FileEntry>("PUT", `/v1/bots/${segment(botId)}/files/inbox/${segment(uploadSegment(name))}`, { bytes }),
+      cast<FileEntry>("PUT", `/v1/bots/${segment(botId)}/files/inbox/${segment(uploadSegment(name))}`, { bytes }),
     /**
      * GET /v1/bots/:botId/files/inbox|out: newest first, at most 500 under one work budget
      * (`truncated`: there is more). `paths` (at most 50, `out/…` or `inbox/…`): just those files.
      */
     listFiles: (botId: string, area: FileArea, options: { readonly paths?: ReadonlyArray<string> } = {}) =>
-      call<{ readonly files: ReadonlyArray<FileEntry>; readonly truncated?: boolean }>(
+      cast<{ readonly files: ReadonlyArray<FileEntry>; readonly truncated?: boolean }>(
         "GET",
         `/v1/bots/${segment(botId)}/files/${area}${options.paths && options.paths.length > 0 ? `?${options.paths.map((path) => `path=${encodeURIComponent(path)}`).join("&")}` : ""}`,
       ),
     /** GET /v1/bots/:botId/files/<path>: the bytes and the type the launcher sniffed (`mime`). */
-    downloadFile: (botId: string, path: string) => call<Uint8Array>("GET", `/v1/bots/${segment(botId)}/files/${path.split("/").map(segment).join("/")}`),
+    downloadFile: (botId: string, path: string) => cast<Uint8Array>("GET", `/v1/bots/${segment(botId)}/files/${path.split("/").map(segment).join("/")}`),
     /** A Bot's Pages: the latest per title, and a short-lived link that shows one with no network. */
     pages: {
-      list: (botId: string) => call<{ readonly pages: ReadonlyArray<PageEntry> }>("GET", `/v1/bots/${segment(botId)}/pages`),
+      list: (botId: string) => cast<{ readonly pages: ReadonlyArray<PageEntry> }>("GET", `/v1/bots/${segment(botId)}/pages`),
       viewUrl: async (botId: string, pageId: string): Promise<ControlResult<string>> => {
-        const result = await call<{ readonly path?: unknown }>("POST", `/v1/bots/${segment(botId)}/pages/${segment(pageId)}/view`, { json: {} });
+        const result = await cast<{ readonly path?: unknown }>("POST", `/v1/bots/${segment(botId)}/pages/${segment(pageId)}/view`, { json: {} });
         if (!result.ok) return result;
         return typeof result.value.path === "string" && result.value.path.startsWith("/v1/page-view/") ? { ok: true, value: `${base}${result.value.path}` } : { ok: false, status: 502, error: "The launcher's page link didn't read." };
       },
     },
     /** DELETE /v1/bots/:botId/files/inbox/:name. */
-    removeUpload: (botId: string, name: string) => call<{ readonly removed: string }>("DELETE", `/v1/bots/${segment(botId)}/files/inbox/${segment(name)}`),
+    removeUpload: (botId: string, name: string) => cast<{ readonly removed: string }>("DELETE", `/v1/bots/${segment(botId)}/files/inbox/${segment(name)}`),
   };
 }

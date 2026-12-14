@@ -169,32 +169,32 @@ export function roomsCalls({ segment, call }: Transport) {
   return {
     /** Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", R11). */
     rooms: {
-      list: async (): Promise<ControlResult<RoomsListValue>> => roomsListOf(await call<unknown>("GET", "/v1/rooms")),
-      get: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("GET", `/v1/rooms/${segment(slug)}`)),
+      list: async (): Promise<ControlResult<RoomsListValue>> => roomsListOf(await call("GET", "/v1/rooms")),
+      get: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call("GET", `/v1/rooms/${segment(slug)}`)),
       create: async (input: { readonly name: string; readonly purpose?: string; readonly bots: ReadonlyArray<string>; readonly lead: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
-        roomResult(await call<unknown>("POST", "/v1/rooms", { json: input })),
+        roomResult(await call("POST", "/v1/rooms", { json: input })),
       update: async (slug: string, patch: { readonly name?: string; readonly purpose?: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
-        roomResult(await call<unknown>("PUT", `/v1/rooms/${segment(slug)}`, { json: patch })),
-      remove: async (slug: string): Promise<ControlResult<unknown>> => call<unknown>("DELETE", `/v1/rooms/${segment(slug)}`),
+        roomResult(await call("PUT", `/v1/rooms/${segment(slug)}`, { json: patch })),
+      remove: async (slug: string): Promise<ControlResult<unknown>> => call("DELETE", `/v1/rooms/${segment(slug)}`),
       /** Room settings › Members: add a Claude Bot (its seat is made first), or take one out (never below two). */
-      addMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/members`, { json: { bot } })),
-      removeMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("DELETE", `/v1/rooms/${segment(slug)}/members/${segment(bot)}`)),
+      addMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call("POST", `/v1/rooms/${segment(slug)}/members`, { json: { bot } })),
+      removeMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call("DELETE", `/v1/rooms/${segment(slug)}/members/${segment(bot)}`)),
       log: async (slug: string, since: string | null = null): Promise<ControlResult<ReadonlyArray<RoomLine>>> => {
-        const result = await call<unknown>("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
+        const result = await call("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
         return result.ok ? { ok: true, value: normalizeRoomLines(result.value) } : result;
       },
       /** `replyTo`: the member's reply this answers (Reply): with no mention, only its Bot wakes. */
       post: async (slug: string, message: { readonly id: string; readonly text: string; readonly replyTo?: string | undefined }): Promise<ControlResult<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> => {
-        const result = await call<unknown>("POST", `/v1/rooms/${segment(slug)}/messages`, { json: message });
+        const result = await call("POST", `/v1/rooms/${segment(slug)}/messages`, { json: message });
         if (!result.ok) return result;
         const value = record(result.value);
         const unknown = (Array.isArray(value.unknown) ? value.unknown : []).filter((entry): entry is { name: string; reason: string } => typeof entry?.name === "string" && typeof entry?.reason === "string");
         return { ok: true, value: { unknown } };
       },
-      stop: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/stop`, { json: {} })),
-      resume: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/resume`, { json: {} })),
+      stop: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call("POST", `/v1/rooms/${segment(slug)}/stop`, { json: {} })),
+      resume: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call("POST", `/v1/rooms/${segment(slug)}/resume`, { json: {} })),
       /** Stop all (the roster's): every room stops (a phone may: it only narrows). */
-      stopAll: async (): Promise<ControlResult<unknown>> => call<unknown>("POST", "/v1/rooms/stop-all", { json: {} }),
+      stopAll: async (): Promise<ControlResult<unknown>> => call("POST", "/v1/rooms/stop-all", { json: {} }),
     },
   };
 }

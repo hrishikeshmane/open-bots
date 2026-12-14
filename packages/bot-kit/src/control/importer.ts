@@ -4,7 +4,7 @@ import { record, text } from "./shape.ts";
 import type { ControlResult, Transport } from "./transport.ts";
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function importerCalls({ segment, call }: Transport) {
+export function importerCalls({ segment, call, cast }: Transport) {
   return {
     /**
      * Bring in from Claude Code and Codex (docs/design/import.md; the computer only). `scan` reads
@@ -12,15 +12,15 @@ export function importerCalls({ segment, call }: Transport) {
      * run and for Undo; notes are memory files the launcher writes into a Bot with their MEMORY.md line.
      */
     importer: {
-      scan: () => call<ImportScan>("POST", "/v1/import/scan", { json: {} }),
-      ledger: () => call<ImportLedger>("GET", "/v1/import/ledger"),
-      record: (run: ImportRun) => call<ImportLedger>("POST", "/v1/import/runs", { json: run }),
-      forget: (runId: string) => call<ImportLedger>("DELETE", `/v1/import/runs/${segment(runId)}`),
-      forgetMade: (runId: string, keys: ReadonlyArray<string>) => call<ImportLedger>("DELETE", `/v1/import/runs/${segment(runId)}/made`, { json: { keys } }),
+      scan: () => cast<ImportScan>("POST", "/v1/import/scan", { json: {} }),
+      ledger: () => cast<ImportLedger>("GET", "/v1/import/ledger"),
+      record: (run: ImportRun) => cast<ImportLedger>("POST", "/v1/import/runs", { json: run }),
+      forget: (runId: string) => cast<ImportLedger>("DELETE", `/v1/import/runs/${segment(runId)}`),
+      forgetMade: (runId: string, keys: ReadonlyArray<string>) => cast<ImportLedger>("DELETE", `/v1/import/runs/${segment(runId)}/made`, { json: { keys } }),
       writeNote: (note: { readonly slug: string; readonly path: string; readonly contents: string; readonly line: string }) =>
-        call<{ readonly path: string; readonly integrity: string }>("POST", "/v1/import/notes", { json: note }),
+        cast<{ readonly path: string; readonly integrity: string }>("POST", "/v1/import/notes", { json: note }),
       removeNote: (note: { readonly slug: string; readonly path: string; readonly integrity: string; readonly line: string }) =>
-        call<{ readonly removed: boolean; readonly reason?: "changed" | "missing" }>("POST", "/v1/import/notes/remove", { json: note }),
+        cast<{ readonly removed: boolean; readonly reason?: "changed" | "missing" }>("POST", "/v1/import/notes/remove", { json: note }),
     },
     /**
      * "Describe a Bot" (research 23 §3(c)): the launcher runs ONE model turn on the server's text
@@ -31,7 +31,7 @@ export function importerCalls({ segment, call }: Transport) {
      */
     drafts: {
       write: async (text: string): Promise<ControlResult<{ readonly reply: string; readonly model: { readonly instanceId: string; readonly model: string } }>> => {
-        const result = await call<unknown>("POST", "/v1/drafts", { json: { text } });
+        const result = await call("POST", "/v1/drafts", { json: { text } });
         if (!result.ok) return result;
         const value = record(result.value);
         const model = record(value.model);

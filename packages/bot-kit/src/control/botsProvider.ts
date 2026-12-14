@@ -485,14 +485,14 @@ export function botsProviderCalls({ call }: Transport) {
   };
 
   return {
-    botsProvider: () => botsInfo(call<unknown>("GET", "/v1/bots-provider")),
+    botsProvider: () => botsInfo(call("GET", "/v1/bots-provider")),
     /** Creates the dir if needed and (re)writes its settings.json; idempotent. */
-    ensureBotsProvider: () => botsInfo(call<unknown>("POST", "/v1/bots-provider/ensure", { json: {} })),
+    ensureBotsProvider: () => botsInfo(call("POST", "/v1/bots-provider/ensure", { json: {} })),
     /** Replaces the launcher-managed connector ask rules (`mcp__<server>__<tool>`); user rules stay. */
     setConnectorAskRules: (rules: ReadonlyArray<string>) =>
-      botsInfo(call<unknown>("PUT", "/v1/bots-provider/ask-rules", { json: { rules } })),
+      botsInfo(call("PUT", "/v1/bots-provider/ask-rules", { json: { rules } })),
     /** Patches the super-user options and rewrites the settings. */
     setBotsProviderOptions: (options: Partial<Pick<BotsProviderOptions, "sandbox" | "userMcpServers" | "unsandboxedConnectors">> & { readonly confirm?: string }) =>
-      botsInfo(call<unknown>("PUT", "/v1/bots-provider/options", { json: options })),
+      botsInfo(call("PUT", "/v1/bots-provider/options", { json: options })),
   };
 }

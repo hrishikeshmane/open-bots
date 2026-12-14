@@ -20,22 +20,22 @@ export function ownerCalls({ call }: Transport) {
      * `openBotMade`: the install's first Bot was made once (false from a launcher that doesn't say).
      */
     owner: {
-      get: async (): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call<unknown>("GET", "/v1/owner")),
-      set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call<unknown>("PUT", "/v1/owner", { json: { name } })),
+      get: async (): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call("GET", "/v1/owner")),
+      set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call("PUT", "/v1/owner", { json: { name } })),
     },
     /** Per-Bot permission levels (Settings › Permissions): the default and each Bot's own level. */
     permissions: {
       get: async (): Promise<ControlResult<PermissionsView>> => {
-        const result = await call<unknown>("GET", "/v1/permissions");
+        const result = await call("GET", "/v1/permissions");
         return result.ok ? { ok: true, value: parsePermissions(result.value) } : result;
       },
       setDefault: async (defaultLevel: PermissionLevel): Promise<ControlResult<PermissionsView>> => {
-        const result = await call<unknown>("PUT", "/v1/permissions", { json: { defaultLevel } });
+        const result = await call("PUT", "/v1/permissions", { json: { defaultLevel } });
         return result.ok ? { ok: true, value: parsePermissions(result.value) } : result;
       },
       /** `level: null` puts the Bot back on the default. */
       setBot: async (bot: string, level: PermissionLevel | null): Promise<ControlResult<PermissionsView>> => {
-        const result = await call<unknown>("PUT", "/v1/permissions", { json: { bot, level } });
+        const result = await call("PUT", "/v1/permissions", { json: { bot, level } });
         return result.ok ? { ok: true, value: parsePermissions(result.value) } : result;
       },
     },

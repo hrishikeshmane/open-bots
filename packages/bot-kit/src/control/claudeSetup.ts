@@ -90,12 +90,12 @@ export function claudeSetupCalls({ call, mapped }: Transport) {
   return {
     /** Connect Claude (`/v1/providers/claude`): install Claude Code into OpenBots' own folder, sign the Bots in. */
     claudeSetup: {
-      get: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("GET", "/v1/providers/claude"), normalizeClaudeSetup),
-      install: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/install", { json: {} }), normalizeClaudeSetup),
-      signIn: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in", { json: {} }), normalizeClaudeSetup),
+      get: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call("GET", "/v1/providers/claude"), normalizeClaudeSetup),
+      install: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call("POST", "/v1/providers/claude/install", { json: {} }), normalizeClaudeSetup),
+      signIn: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call("POST", "/v1/providers/claude/sign-in", { json: {} }), normalizeClaudeSetup),
       /** Types the code Claude's sign-in page shows into the sign-in. */
-      code: (code: string): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in/code", { json: { code } }), normalizeClaudeSetup),
-      cancel: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in/cancel", { json: {} }), normalizeClaudeSetup),
+      code: (code: string): Promise<ControlResult<ClaudeSetupState>> => mapped(call("POST", "/v1/providers/claude/sign-in/code", { json: { code } }), normalizeClaudeSetup),
+      cancel: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call("POST", "/v1/providers/claude/sign-in/cancel", { json: {} }), normalizeClaudeSetup),
     },
   };
 }

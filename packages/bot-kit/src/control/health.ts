@@ -44,9 +44,9 @@ export function normalizeControlHealth(raw: unknown): ControlHealth {
 /** The control client's calls for this area (`makeControlClient` composes them). */
 export function healthCalls({ base, token, doFetch, call, failure, mapped }: Transport) {
   return {
-    health: () => mapped(call<unknown>("GET", "/v1/health"), normalizeControlHealth),
+    health: () => mapped(call("GET", "/v1/health"), normalizeControlHealth),
     /** Any GET path's raw answer (a watched topic read without the stream: bot-web `launcherEvents`). */
-    read: (path: string) => call<unknown>("GET", path),
+    read: (path: string) => call("GET", path),
     /** `GET /v1/stream?topic=…`: the launcher's event stream (docs/design/launcher-events.md), its body to read. */
     stream: async (topics: ReadonlyArray<string>, init: { readonly signal: AbortSignal }): Promise<ControlResult<NonNullable<Response["body"]>>> => {
       const path = `/v1/stream?${topics.map((topic) => `topic=${encodeURIComponent(topic)}`).join("&")}`;

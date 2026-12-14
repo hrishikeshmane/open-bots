@@ -396,78 +396,78 @@ export interface ConnectorsState {
 /** One Bot on this install: a stored state, a Bot folder (`<root>/<botId>` with a bot.json), or both. */
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function connectorsCalls({ segment, call }: Transport) {
+export function connectorsCalls({ segment, call, cast }: Transport) {
   return {
-    connectors: (botId: string) => call<ConnectorsState>("GET", `/v1/connectors/${segment(botId)}`),
+    connectors: (botId: string) => cast<ConnectorsState>("GET", `/v1/connectors/${segment(botId)}`),
     /** Revokes every app of a Bot: its `.mcp.json` entry, rules bundle and connector state; the rules are recomputed. */
-    removeConnectors: (botId: string) => call<RevokeResult>("DELETE", `/v1/connectors/${segment(botId)}`),
+    removeConnectors: (botId: string) => cast<RevokeResult>("DELETE", `/v1/connectors/${segment(botId)}`),
     /**
      * A draft edited in place: hands the owner's text to the launcher BEFORE the card's Allow, bound
      * to the Bot, the tool and the call's original arguments (one-shot, 2 minutes). The Bot's
      * connectors adapter sends it when exactly that call arrives (connectors-mcp edits.ts).
      */
     handOverDraftEdit: (botId: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly fields: Readonly<Record<string, string>> }) =>
-      call<{ readonly expiresAt: string; readonly fields: ReadonlyArray<string> }>("POST", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
+      cast<{ readonly expiresAt: string; readonly fields: ReadonlyArray<string> }>("POST", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
     /** Drops a handed-over edit again (the Allow after it failed). */
     dropDraftEdit: (botId: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }) =>
-      call<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
+      cast<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
     /**
      * Applies a Bot's grant end to end (the launcher writes the allowlist, generates the rules
      * bundle, installs the `.mcp.json` entry and the managed rules). An empty `apps` revokes all.
      */
     applyGrants: (botId: string, allowlist: ConnectorAllowlist) =>
-      call<GrantResult | RevokeResult>("PUT", `/v1/connectors/${segment(botId)}/grants`, { json: allowlist }),
+      cast<GrantResult | RevokeResult>("PUT", `/v1/connectors/${segment(botId)}/grants`, { json: allowlist }),
     /** Every Bot's grant and whether it is installed. */
-    connectorsOverview: () => call<ConnectorsOverview>("GET", "/v1/connectors"),
+    connectorsOverview: () => cast<ConnectorsOverview>("GET", "/v1/connectors"),
     /** Turns an app's tools off for every Bot (`off`: Executor tool names; empty turns all on), then regenerates its Bots. */
     setToolsOff: (slug: string, off: ReadonlyArray<string>) =>
-      call<{ readonly slug: string; readonly off: ReadonlyArray<string>; readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("PUT", "/v1/connectors/tools-off", { json: { slug, off } }),
+      cast<{ readonly slug: string; readonly off: ReadonlyArray<string>; readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("PUT", "/v1/connectors/tools-off", { json: { slug, off } }),
     /** Regenerates installed Bots (granted `app`, or all), e.g. after an account changed. */
     refreshConnectors: (app?: string) =>
-      call<{ readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("POST", "/v1/connectors/refresh", { json: app === undefined ? {} : { app } }),
+      cast<{ readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("POST", "/v1/connectors/refresh", { json: app === undefined ? {} : { app } }),
     /** The Bot's connector audit, newest first. */
-    connectorAudit: (botId: string, limit = 50) => call<ConnectorAuditPage>("GET", `/v1/connectors/${segment(botId)}/audit?limit=${Math.max(1, Math.min(500, Math.trunc(limit)))}`),
+    connectorAudit: (botId: string, limit = 50) => cast<ConnectorAuditPage>("GET", `/v1/connectors/${segment(botId)}/audit?limit=${Math.max(1, Math.min(500, Math.trunc(limit)))}`),
     /** Executor as the launcher sees it (never its key). */
-    executor: () => call<ExecutorStatus>("GET", "/v1/executor"),
+    executor: () => cast<ExecutorStatus>("GET", "/v1/executor"),
     /** Every grantable app with requirements, linked accounts and classed tools. */
-    executorCatalog: (options: { readonly fresh?: boolean } = {}) => call<ExecutorCatalog>("GET", `/v1/executor/catalog${options.fresh ? "?fresh=1" : ""}`),
+    executorCatalog: (options: { readonly fresh?: boolean } = {}) => cast<ExecutorCatalog>("GET", `/v1/executor/catalog${options.fresh ? "?fresh=1" : ""}`),
     /** Starts signing in to an app requirement (`account`: that account again; `method`: a key instead of the browser). */
     signIn: (input: { readonly app: string; readonly requirement: string; readonly method?: string; readonly account?: string; readonly label?: string; readonly origin?: string }) =>
-      call<SignInStart>("POST", "/v1/executor/sign-in", { json: input }),
+      cast<SignInStart>("POST", "/v1/executor/sign-in", { json: input }),
     /** Our return page's URL (`/apps/callback?code=…&state=…`) → the account. */
-    completeSignIn: (callbackUrl: string) => call<SignInDone>("POST", "/v1/executor/sign-in/complete", { json: { callbackUrl } }),
+    completeSignIn: (callbackUrl: string) => cast<SignInDone>("POST", "/v1/executor/sign-in/complete", { json: { callbackUrl } }),
     /** A key or credentials for a `fields` sign-in (`check: false`: Connect anyway, unchecked). */
     submitSignIn: (input: { readonly connection: string; readonly method: string; readonly fields: Readonly<Record<string, string>>; readonly label?: string; readonly check?: boolean }) =>
-      call<SignInDone>("POST", "/v1/executor/sign-in/submit", { json: input }),
-    signInKeys: () => call<{ readonly keys: ReadonlyArray<SignInKey> }>("GET", "/v1/executor/sign-in-keys"),
+      cast<SignInDone>("POST", "/v1/executor/sign-in/submit", { json: input }),
+    signInKeys: () => cast<{ readonly keys: ReadonlyArray<SignInKey> }>("GET", "/v1/executor/sign-in-keys"),
     saveSignInKey: (family: "google" | "microsoft", input: { readonly clientId: string; readonly clientSecret: string }) =>
-      call<{ readonly keys: ReadonlyArray<SignInKey> }>("PUT", `/v1/executor/sign-in-keys/${family}`, { json: input }),
-    removeSignInKey: (family: "google" | "microsoft") => call<{ readonly keys: ReadonlyArray<SignInKey> }>("DELETE", `/v1/executor/sign-in-keys/${family}`),
-    renameAccount: (id: string, label: string) => call<{ readonly account: { readonly id: string; readonly label: string } }>("POST", `/v1/executor/accounts/${segment(id)}/rename`, { json: { label } }),
-    connection: (id: string) => call<ConnectionState>("GET", `/v1/executor/connections/${segment(id)}`),
-    cancelConnection: (id: string) => call<ConnectionState>("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: {} }),
+      cast<{ readonly keys: ReadonlyArray<SignInKey> }>("PUT", `/v1/executor/sign-in-keys/${family}`, { json: input }),
+    removeSignInKey: (family: "google" | "microsoft") => cast<{ readonly keys: ReadonlyArray<SignInKey> }>("DELETE", `/v1/executor/sign-in-keys/${family}`),
+    renameAccount: (id: string, label: string) => cast<{ readonly account: { readonly id: string; readonly label: string } }>("POST", `/v1/executor/accounts/${segment(id)}/rename`, { json: { label } }),
+    connection: (id: string) => cast<ConnectionState>("GET", `/v1/executor/connections/${segment(id)}`),
+    cancelConnection: (id: string) => cast<ConnectionState>("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: {} }),
     /** Unlinks an account from an app (and deletes it from Executor's vault when nothing else uses it). */
     disconnectAccount: (input: { readonly app: string; readonly requirement: string; readonly account: string; readonly scope?: "app" | "user" }) =>
-      call<DisconnectResult>("POST", "/v1/executor/disconnect", { json: input }),
+      cast<DisconnectResult>("POST", "/v1/executor/disconnect", { json: input }),
     /** Turn on apps: the launcher sets up (managed) and starts Executor in the background; poll `executor()` for `turnOn`. */
-    turnOnExecutor: () => call<ExecutorTurnOn>("POST", "/v1/executor/turn-on", { json: {} }),
+    turnOnExecutor: () => cast<ExecutorTurnOn>("POST", "/v1/executor/turn-on", { json: {} }),
     /** Apps on another computer (user@host): coming soon. */
-    remoteExecutor: (host: string) => call<RemoteExecutorResult>("POST", "/v1/executor/remote", { json: { host } }),
+    remoteExecutor: (host: string) => cast<RemoteExecutorResult>("POST", "/v1/executor/remote", { json: { host } }),
     /** Executor's own catalog of apps to add (empty when Executor has no catalog feed). */
-    availableApps: () => call<AvailableApps>("GET", "/v1/executor/available"),
+    availableApps: () => cast<AvailableApps>("GET", "/v1/executor/available"),
     /** An app icon's bytes (`/v1/executor/icons/<file>`, an `AppIcon.url`), read with the bearer: bot-web shows it from a blob. */
-    executorIcon: (url: string) => (/^\/v1\/executor\/icons\/[0-9a-f]{16}\.(svg|png|webp)$/.test(url) ? call<Uint8Array>("GET", url) : Promise.resolve({ ok: false as const, status: 400, error: "not an app icon" })),
+    executorIcon: (url: string) => (/^\/v1\/executor\/icons\/[0-9a-f]{16}\.(svg|png|webp)$/.test(url) ? cast<Uint8Array>("GET", url) : Promise.resolve({ ok: false as const, status: 400, error: "not an app icon" })),
     /** Adds an app from Executor's catalog (grants it to no Bot). */
-    addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => call<AddedApp>("POST", "/v1/executor/apps", { json: input }),
+    addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => cast<AddedApp>("POST", "/v1/executor/apps", { json: input }),
     /** Adds your own API: an OpenAPI spec or an MCP server by its address, with its key if it needs one (grants it to no Bot). */
-    addCustomApp: (input: { readonly name: string; readonly url: string; readonly kind?: CustomApiKind; readonly key?: string; readonly keyHost?: string }) => call<AddedCustomApp>("POST", "/v1/executor/apps/custom", { json: input }),
+    addCustomApp: (input: { readonly name: string; readonly url: string; readonly kind?: CustomApiKind; readonly key?: string; readonly keyHost?: string }) => cast<AddedCustomApp>("POST", "/v1/executor/apps/custom", { json: input }),
     /** Removes an app from Executor; every Bot granted it loses it first (a failed delete: 502 `delete_failed`, `detail` names them). */
-    removeApp: (id: string) => call<RemovedApp>("POST", "/v1/executor/apps/remove", { json: { id } }),
+    removeApp: (id: string) => cast<RemovedApp>("POST", "/v1/executor/apps/remove", { json: { id } }),
     /** Gives a held-back slug back once its app is gone from Executor (409 `still_there` before). */
-    releaseHeldApp: (slug: string) => call<{ readonly released: string }>("POST", "/v1/executor/held/release", { json: { slug } }),
+    releaseHeldApp: (slug: string) => cast<{ readonly released: string }>("POST", "/v1/executor/held/release", { json: { slug } }),
     getBundleFile: (botId: string, name: string) =>
-      call<Uint8Array>("GET", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
+      cast<Uint8Array>("GET", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
     removeBundleFile: (botId: string, name: string) =>
-      call<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
+      cast<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
   };
 }

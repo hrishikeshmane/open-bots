@@ -106,7 +106,7 @@ export function rulesCalls({ call }: Transport) {
      * persona or protected path. Anything else (or no answer) is a refusal: the card asks.
      */
     editGrantCheck: async (input: { readonly folder: string; readonly files: ReadonlyArray<string> }): Promise<ControlResult<{ readonly allowed: boolean; readonly reason: string | null }>> => {
-      const result = await call<unknown>("POST", "/v1/bots/edit-check", { json: input });
+      const result = await call("POST", "/v1/bots/edit-check", { json: input });
       if (!result.ok) return result;
       const value = record(result.value);
       return { ok: true, value: { allowed: value.allowed === true, reason: typeof value.reason === "string" ? value.reason : null } };
@@ -118,14 +118,14 @@ export function rulesCalls({ call }: Transport) {
     rules: {
       /** The Bot's rules for its Rules page; `status: "broken"` (with `problem`) answers nothing. */
       list: async (botId: string): Promise<ControlResult<BotRulesView>> => {
-        const result = await call<unknown>("GET", `/v1/bots/${encodeURIComponent(botId)}/rules`);
+        const result = await call("GET", `/v1/bots/${encodeURIComponent(botId)}/rules`);
         if (!result.ok) return result;
         const value = record(result.value);
         return { ok: true, value: { status: value.status === "ok" ? "ok" : "broken", problem: typeof value.problem === "string" ? value.problem : null, rules: (Array.isArray(value.rules) ? value.rules : []).flatMap((rule) => normalizeSavedRule(rule)) } };
       },
       /** May this card be "Always allow"? */
       check: async (botId: string, card: RuleCardRef): Promise<ControlResult<RuleOffer>> => {
-        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/check`, { json: card });
+        const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/check`, { json: card });
         if (!result.ok) return result;
         const value = record(result.value);
         return { ok: true, value: { offered: value.offered === true && typeof value.exact === "string", kind: typeof value.kind === "string" ? value.kind : null, summary: typeof value.summary === "string" ? value.summary : null, exact: typeof value.exact === "string" ? value.exact : null, next: value.next === true, saved: value.next === true && value.saved === true, tool: typeof value.tool === "string" ? value.tool : null, note: typeof value.note === "string" ? value.note : null, reason: typeof value.reason === "string" ? value.reason : null } };
@@ -136,27 +136,27 @@ export function rulesCalls({ call }: Transport) {
        * `nextTime`: "Allow next time" on a card whose session ended (the offer's `next`): the rule only.
        */
       create: async (botId: string, card: RuleCardRef, exact: string, options: { readonly nextTime?: boolean } = {}): Promise<ControlResult<{ readonly rule: SavedRule | null; readonly answered: boolean; readonly summary: string | null }>> => {
-        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules`, { json: { ...card, exact, ...(options.nextTime ? { nextTime: true } : {}) } });
+        const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/rules`, { json: { ...card, exact, ...(options.nextTime ? { nextTime: true } : {}) } });
         if (!result.ok) return result;
         const value = record(result.value);
         return { ok: true, value: { rule: normalizeSavedRule(value.rule)[0] ?? null, answered: value.answered === true, summary: typeof value.summary === "string" ? value.summary : null } };
       },
       revoke: async (botId: string, ruleId: string): Promise<ControlResult<null>> => {
-        const result = await call<unknown>("DELETE", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}`);
+        const result = await call("DELETE", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}`);
         return result.ok ? { ok: true, value: null } : result;
       },
       /** The user's Deny lost the race to the rule (`deny-race`), or the user pauses it. */
       suspend: async (botId: string, ruleId: string, input: { readonly reason: "deny-race" | "paused"; readonly requestId?: string }): Promise<ControlResult<null>> => {
-        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}/suspend`, { json: input });
+        const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}/suspend`, { json: input });
         return result.ok ? { ok: true, value: null } : result;
       },
       resume: async (botId: string, ruleId: string): Promise<ControlResult<null>> => {
-        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}/resume`, { json: {} });
+        const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}/resume`, { json: {} });
         return result.ok ? { ok: true, value: null } : result;
       },
       /** The cards rules allowed in a thread: the feed's "Allowed by rule". */
       uses: async (botId: string, threadId: string): Promise<ControlResult<ReadonlyArray<RuleUse>>> => {
-        const result = await call<unknown>("GET", `/v1/bots/${encodeURIComponent(botId)}/rules/uses?thread=${encodeURIComponent(threadId)}`);
+        const result = await call("GET", `/v1/bots/${encodeURIComponent(botId)}/rules/uses?thread=${encodeURIComponent(threadId)}`);
         if (!result.ok) return result;
         const uses = record(result.value).uses;
         return {
@@ -171,7 +171,7 @@ export function rulesCalls({ call }: Transport) {
       },
       /** Who closed each card of a thread, when the launcher knows (closers.mjs): the feed's "Declined while you were away". */
       closers: async (botId: string, threadId: string): Promise<ControlResult<Readonly<Record<string, CardCloser>>>> => {
-        const result = await call<unknown>("GET", `/v1/bots/${encodeURIComponent(botId)}/rules/closers?thread=${encodeURIComponent(threadId)}`);
+        const result = await call("GET", `/v1/bots/${encodeURIComponent(botId)}/rules/closers?thread=${encodeURIComponent(threadId)}`);
         if (!result.ok) return result;
         const closers: Record<string, CardCloser> = {};
         for (const [requestId, closer] of Object.entries(record(record(result.value).closers))) if (closer === "away" || closer === "rule" || closer === "terminal") closers[requestId] = closer;
@@ -179,13 +179,13 @@ export function rulesCalls({ call }: Transport) {
       },
       /** Claims a card: the user has it on screen (`user`, always granted), or a tab's edit grant would answer it (`grant`). */
       claim: async (card: RuleCardRef, owner: "user" | "grant"): Promise<ControlResult<{ readonly claimed: boolean; readonly holder: string | null }>> => {
-        const result = await call<unknown>("POST", "/v1/rules/claims", { json: { ...card, owner } });
+        const result = await call("POST", "/v1/rules/claims", { json: { ...card, owner } });
         if (!result.ok) return result;
         const value = record(result.value);
         return { ok: true, value: { claimed: value.claimed === true, holder: typeof value.holder === "string" ? value.holder : null } };
       },
       release: async (card: RuleCardRef, owner: "user" | "grant"): Promise<ControlResult<null>> => {
-        const result = await call<unknown>("DELETE", "/v1/rules/claims", { json: { ...card, owner } });
+        const result = await call("DELETE", "/v1/rules/claims", { json: { ...card, owner } });
         return result.ok ? { ok: true, value: null } : result;
       },
     },

@@ -71,9 +71,9 @@ export function serviceCalls({ call, mapped }: Transport) {
   return {
     /** The always-on service (`/v1/service`, admin): whether OpenBots starts by itself after a restart. A launcher from before answers 404. */
     service: {
-      get: (): Promise<ControlResult<ServiceStatus>> => mapped(call<unknown>("GET", "/v1/service"), normalizeServiceStatus),
+      get: (): Promise<ControlResult<ServiceStatus>> => mapped(call("GET", "/v1/service"), normalizeServiceStatus),
       /** Settings' switch: on or off for restarts; nothing running is stopped. Answers what is true afterwards (and `failure`). */
-      set: (on: boolean): Promise<ControlResult<ServiceStatus>> => mapped(call<unknown>("PUT", "/v1/service", { json: { on } }), normalizeServiceStatus),
+      set: (on: boolean): Promise<ControlResult<ServiceStatus>> => mapped(call("PUT", "/v1/service", { json: { on } }), normalizeServiceStatus),
     },
   };
 }

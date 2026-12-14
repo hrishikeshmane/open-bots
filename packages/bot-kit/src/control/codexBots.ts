@@ -222,7 +222,7 @@ export function normalizeCodexCallResults(raw: unknown): Readonly<Record<string,
 }
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function codexBotsCalls({ segment, call }: Transport) {
+export function codexBotsCalls({ segment, call, cast }: Transport) {
   const codexInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<CodexBotsInfo>> => {
     const result = await pending;
     return result.ok ? { ok: true, value: normalizeCodexBotsInfo(result.value) } : result;
@@ -230,26 +230,26 @@ export function codexBotsCalls({ segment, call }: Transport) {
 
   return {
     /** The codex-bots instance's CODEX_HOME and config as the launcher keeps them (docs/hld/codex-bots.md). */
-    codexBots: () => codexInfo(call<unknown>("GET", "/v1/codex-bots")),
+    codexBots: () => codexInfo(call("GET", "/v1/codex-bots")),
     /** Creates CODEX_HOME and (re)writes its config.toml; run it before registering the instance. */
     /** `retrySandbox`: run Codex's sandbox trial again even if one just failed (Re-check, RC3-04). */
-    ensureCodexBots: (options: { readonly retrySandbox?: boolean } = {}) => codexInfo(call<unknown>("POST", "/v1/codex-bots/ensure", { json: options.retrySandbox === true ? { retrySandbox: true } : {} })),
+    ensureCodexBots: (options: { readonly retrySandbox?: boolean } = {}) => codexInfo(call("POST", "/v1/codex-bots/ensure", { json: options.retrySandbox === true ? { retrySandbox: true } : {} })),
     /** What Codex would load by itself from a Bot's folder (`.codex/`, `.agents/`, AGENTS.override.md, `.git`): checked before a send. */
-    codexFolderCheck: (botId: string) => call<{ readonly botId: string; readonly names: ReadonlyArray<string> }>("GET", `/v1/codex-bots/folder/${segment(botId)}`),
+    codexFolderCheck: (botId: string) => cast<{ readonly botId: string; readonly names: ReadonlyArray<string> }>("GET", `/v1/codex-bots/folder/${segment(botId)}`),
     /** What accepting a codex-bots approval would do: the model's own call, read from the session's rollout. */
     /** `folder`: the asking thread's Bot folder; the launcher answers only for a call its own session made. */
     codexApprovalCheck: async (input: { readonly callId: string; readonly kind: "command" | "file-change"; readonly folder: string; readonly prepare?: boolean }): Promise<ControlResult<CodexApprovalCheckResult>> => {
-      const result = await call<unknown>("POST", "/v1/codex-bots/approval-check", { json: input });
+      const result = await call("POST", "/v1/codex-bots/approval-check", { json: input });
       return result.ok ? { ok: true, value: normalizeCodexApprovalCheck(result.value) } : result;
     },
     /** What a Codex Bot's call did (a patch's files, a command's exit code), from its rollout; null: no such call of this Bot. */
     codexCallResult: async (input: { readonly callId: string; readonly folder: string }): Promise<ControlResult<CodexCallResult | null>> => {
-      const result = await call<unknown>("POST", "/v1/codex-bots/call-result", { json: input });
+      const result = await call("POST", "/v1/codex-bots/call-result", { json: input });
       return result.ok ? { ok: true, value: normalizeCodexCallResult(result.value) } : result;
     },
     /** Several calls in one request on one scan budget (at most 20): null for an id the launcher found nothing for. */
     codexCallResults: async (input: { readonly callIds: ReadonlyArray<string>; readonly folder: string }): Promise<ControlResult<Readonly<Record<string, CodexCallResult | null>>>> => {
-      const result = await call<unknown>("POST", "/v1/codex-bots/call-result", { json: input });
+      const result = await call("POST", "/v1/codex-bots/call-result", { json: input });
       return result.ok ? { ok: true, value: normalizeCodexCallResults(result.value) } : result;
     },
   };

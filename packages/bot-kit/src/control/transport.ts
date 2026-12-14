@@ -20,6 +20,9 @@ export type ControlResult<A> =
       readonly detail?: Readonly<Record<string, unknown>>;
     };
 
+/** What a client sees when the launcher's answer is not the shape its route promises (or not JSON at all). */
+export const UNREADABLE: Extract<ControlResult<never>, { ok: false }> = Object.freeze({ ok: false, status: 502, error: "Couldn't read what your computer sent." });
+
 export interface ControlClientOptions {
   /** e.g. http://127.0.0.1:4779 */
   readonly url: string;
@@ -46,12 +49,16 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
     };
   }
 
-  async function call<A>(
+  /**
+   * One request; its answer undecoded (`unknown`: JSON, or the bytes of a download). A route hands
+   * it to `decoded` (or `mapped`, for a normalizer that fills defaults) before a caller sees it.
+   */
+  async function call(
     method: string,
     path: string,
     body?: { json: unknown } | { bytes: Uint8Array },
     extraHeaders: Readonly<Record<string, string>> = {},
-  ): Promise<ControlResult<A>> {
+  ): Promise<ControlResult<unknown>> {
     const headers: Record<string, string> = { authorization: `Bearer ${options.token}`, ...extraHeaders };
     let payload: string | Uint8Array | undefined;
     if (body && "json" in body) {
@@ -75,8 +82,12 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
     }
     const type = response.headers.get("content-type") ?? "";
     if (!response.ok) return failure(response, method, path);
-    if (type.includes("json")) return { ok: true, value: (await response.json()) as A, etag: response.headers.get("etag") };
-    return { ok: true, value: new Uint8Array(await response.arrayBuffer()) as A, mime: response.headers.get("x-openbots-mime") };
+    if (type.includes("json")) {
+      // A body that is not JSON (cut off, or something else on the port) is the same refusal as a wrong shape.
+      const value: unknown = await response.json().catch(() => UNREADABLE);
+      return value === UNREADABLE ? UNREADABLE : { ok: true, value, etag: response.headers.get("etag") };
+    }
+    return { ok: true, value: new Uint8Array(await response.arrayBuffer()), mime: response.headers.get("x-openbots-mime") };
   }
 
   const mapped = async <A>(pending: Promise<ControlResult<unknown>>, normalize: (raw: unknown) => A): Promise<ControlResult<A>> => {
@@ -84,7 +95,18 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
     return result.ok ? { ok: true, value: normalize(result.value) } : result;
   };
 
-  return { base, token, doFetch, segment, call, failure, mapped };
+  /** The answer checked by `decode` (the value, or null when its shape is wrong: the 502 refusal); its `etag` and `mime` kept. */
+  const decoded = async <A>(pending: Promise<ControlResult<unknown>>, decode: (raw: unknown) => A | null): Promise<ControlResult<A>> => {
+    const result = await pending;
+    if (!result.ok) return result;
+    const value = decode(result.value);
+    return value === null ? UNREADABLE : { ...result, value };
+  };
+
+  /** Being removed: the old unchecked cast, for the routes not decoded yet (one area per commit). */
+  const cast = async <A>(...args: Parameters<typeof call>): Promise<ControlResult<A>> => (await call(...args)) as ControlResult<A>;
+
+  return { base, token, doFetch, segment, call, failure, mapped, decoded, cast };
 }
 
 export type Transport = ReturnType<typeof makeTransport>;

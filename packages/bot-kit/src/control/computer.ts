@@ -219,7 +219,7 @@ export function frameFromHeaders(headers: { readonly get: (name: string) => stri
 }
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function computerCalls({ base, token, doFetch, segment, call, failure, mapped }: Transport) {
+export function computerCalls({ base, token, doFetch, segment, call, cast, failure, mapped }: Transport) {
   /**
    * `GET /v1/bots/:bot/computer/frame?after=N`: a long-poll (the launcher holds it up to 25 s) for a
    * frame newer than `after`: the frame, or null when nothing newer came (204). `signal` drops it.
@@ -253,30 +253,30 @@ export function computerCalls({ base, token, doFetch, segment, call, failure, ma
     /** A Bot's own browser (./computer.ts; docs/hld/computer-use.md). */
     computer: {
       /** GET: on or off, the site, who holds control, signed-in sites, pending asks, the last steps. 503: no computer in this launcher. */
-      status: (botId: string) => computerInfo(call<unknown>("GET", `/v1/bots/${segment(botId)}/computer`)),
+      status: (botId: string) => computerInfo(call("GET", `/v1/bots/${segment(botId)}/computer`)),
       /** PUT {enabled}: On/Off (the computer only: 403 `local_only` on a phone). */
-      setEnabled: (botId: string, enabled: boolean) => computerInfo(call<unknown>("PUT", `/v1/bots/${segment(botId)}/computer`, { json: { enabled } })),
+      setEnabled: (botId: string, enabled: boolean) => computerInfo(call("PUT", `/v1/bots/${segment(botId)}/computer`, { json: { enabled } })),
       frame: computerFrame,
       /**
        * POST input: Take over (it starts the browser when it isn't running), Give back, and the owner's pointer,
        * keys, text and address while holding control (409 `not_in_control` otherwise; 409 `refused` for an
        * address it never opens); which tab to watch, and closing one.
        */
-      input: (botId: string, input: ComputerStreamInput | ComputerOwnerInput) => call<{ readonly controller: ComputerController }>("POST", `/v1/bots/${segment(botId)}/computer/input`, { json: input }),
+      input: (botId: string, input: ComputerStreamInput | ComputerOwnerInput) => cast<{ readonly controller: ComputerController }>("POST", `/v1/bots/${segment(botId)}/computer/input`, { json: input }),
       /** GET shots/:name: a chat screenshot's JPEG bytes (404: none). */
-      shot: (botId: string, name: string) => call<Uint8Array>("GET", `/v1/bots/${segment(botId)}/computer/shots/${segment(name)}`),
+      shot: (botId: string, name: string) => cast<Uint8Array>("GET", `/v1/bots/${segment(botId)}/computer/shots/${segment(name)}`),
       /**
        * DELETE profile: Sign out of every site (the Bot's browser closes and forgets its cookies and downloads);
        * `forgetSites`: also the sites it may use (its browser-site rules; `forgotSites` says how many).
        */
       signOut: (botId: string, options: { readonly forgetSites?: boolean } = {}) =>
-        call<{ readonly signedIn: ReadonlyArray<string>; readonly forgotSites?: number }>("DELETE", `/v1/bots/${segment(botId)}/computer/profile${options.forgetSites ? "?sites=forget" : ""}`),
+        cast<{ readonly signedIn: ReadonlyArray<string>; readonly forgotSites?: number }>("DELETE", `/v1/bots/${segment(botId)}/computer/profile${options.forgetSites ? "?sites=forget" : ""}`),
       /** POST downloads/:id/save: copies a downloaded file into the Bot's folder (`saved`: "downloads/<name>"). */
-      saveDownload: (botId: string, id: string) => call<{ readonly saved: string }>("POST", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}/save`, { json: {} }),
+      saveDownload: (botId: string, id: string) => cast<{ readonly saved: string }>("POST", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}/save`, { json: {} }),
       /** DELETE downloads/:id: forgets a downloaded file. */
-      deleteDownload: (botId: string, id: string) => call<{ readonly ok: boolean }>("DELETE", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}`),
+      deleteDownload: (botId: string, id: string) => cast<{ readonly ok: boolean }>("DELETE", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}`),
       /** POST /v1/computer/browser/install: installs the browser every Bot's computer runs, or joins the install under way (the computer only: 403 `local_only` on a phone). */
-      installBrowser: (): Promise<ControlResult<ComputerBrowserInstall | null>> => mapped(call<unknown>("POST", "/v1/computer/browser/install", { json: {} }), (body) => normalizeBrowserInstall((body as { readonly install?: unknown } | null)?.install)),
+      installBrowser: (): Promise<ControlResult<ComputerBrowserInstall | null>> => mapped(call("POST", "/v1/computer/browser/install", { json: {} }), (body) => normalizeBrowserInstall((body as { readonly install?: unknown } | null)?.install)),
     },
   };
 }

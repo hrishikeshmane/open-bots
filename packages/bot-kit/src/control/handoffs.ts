@@ -43,7 +43,7 @@ export function handoffSettingsOf(result: ControlResult<unknown>): ControlResult
 /** The control client's calls for this area (`makeControlClient` composes them). */
 export function handoffsCalls({ call }: Transport) {
   async function handoffAction(id: string, action: "decline" | "answer" | "stop"): Promise<ControlResult<HandoffRecord | null>> {
-    const result = await call<unknown>("POST", `/v1/handoffs/${encodeURIComponent(id)}/${action}`, { json: {} });
+    const result = await call("POST", `/v1/handoffs/${encodeURIComponent(id)}/${action}`, { json: {} });
     return result.ok ? { ok: true, value: normalizeHandoffRecords([record(result.value).record])[0] ?? null } : result;
   }
 
@@ -54,12 +54,12 @@ export function handoffsCalls({ call }: Transport) {
      * is delivered, and every run counts as a handoff run (fail closed).
      */
     handoffs: {
-      list: async (botId: string): Promise<ControlResult<HandoffList>> => handoffList(await call<unknown>("GET", `/v1/handoffs?bot=${encodeURIComponent(botId)}`)),
+      list: async (botId: string): Promise<ControlResult<HandoffList>> => handoffList(await call("GET", `/v1/handoffs?bot=${encodeURIComponent(botId)}`)),
       /** Every Bot's open records in one read (`?open=1`): the roster's lines and the needs-you badge. */
-      listOpen: async (): Promise<ControlResult<HandoffList>> => handoffList(await call<unknown>("GET", "/v1/handoffs?open=1")),
+      listOpen: async (): Promise<ControlResult<HandoffList>> => handoffList(await call("GET", "/v1/handoffs?open=1")),
       /** Send once, or Always allow (`always`: the pair's rule for this direction, owner-started chains only). */
       send: async (id: string, options: { readonly always?: boolean } = {}): Promise<ControlResult<{ readonly record: HandoffRecord | null; readonly ruleId: string | null }>> => {
-        const result = await call<unknown>("POST", `/v1/handoffs/${encodeURIComponent(id)}/send`, { json: options.always === true ? { always: true } : {} });
+        const result = await call("POST", `/v1/handoffs/${encodeURIComponent(id)}/send`, { json: options.always === true ? { always: true } : {} });
         if (!result.ok) return result;
         const value = record(result.value);
         return { ok: true, value: { record: normalizeHandoffRecords([value.record])[0] ?? null, ruleId: typeof value.ruleId === "string" ? value.ruleId : null } };
@@ -69,22 +69,22 @@ export function handoffsCalls({ call }: Transport) {
       /** Send the waiting answer back. */
       sendAnswer: (id: string): Promise<ControlResult<HandoffRecord | null>> => handoffAction(id, "answer"),
       stop: (id: string): Promise<ControlResult<HandoffRecord | null>> => handoffAction(id, "stop"),
-      settings: async (): Promise<ControlResult<HandoffSettings>> => handoffSettingsOf(await call<unknown>("GET", "/v1/handoffs/settings")),
+      settings: async (): Promise<ControlResult<HandoffSettings>> => handoffSettingsOf(await call("GET", "/v1/handoffs/settings")),
       /** The settings, and the launcher's note when the handoff ledger nears what it can read (null otherwise, and from an older launcher). */
       settingsView: async (): Promise<ControlResult<{ readonly settings: HandoffSettings; readonly ledgerWarning: string | null }>> => {
-        const result = await call<unknown>("GET", "/v1/handoffs/settings");
+        const result = await call("GET", "/v1/handoffs/settings");
         if (!result.ok) return result;
         const value = record(result.value);
         return { ok: true, value: { settings: normalizeHandoffSettings(value.settings), ledgerWarning: typeof value.ledgerWarning === "string" && value.ledgerWarning !== "" ? value.ledgerWarning : null } };
       },
       saveSettings: async (patch: { readonly paused?: boolean; readonly caps?: Partial<HandoffSettings["caps"]> }): Promise<ControlResult<HandoffSettings>> => {
-        const result = await call<unknown>("PUT", "/v1/handoffs/settings", { json: patch });
+        const result = await call("PUT", "/v1/handoffs/settings", { json: patch });
         return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
       },
       /** Stop all (and a roster Stop): pause handoffs until the owner turns them back on in Settings (a phone may: it only narrows). */
       /** `stopRuns` (Stop all): every run in a handoff's chat is interrupted too (security review M2). */
       pause: async (options: { readonly stopRuns?: boolean } = {}): Promise<ControlResult<HandoffSettings>> => {
-        const result = await call<unknown>("POST", "/v1/handoffs/pause", { json: options.stopRuns === true ? { stopRuns: true } : {} });
+        const result = await call("POST", "/v1/handoffs/pause", { json: options.stopRuns === true ? { stopRuns: true } : {} });
         return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
       },
     },
