@@ -122,7 +122,7 @@ export async function updateBotState(slug: string, patch: BotPlacementPatch): Pr
     const result = await setPlacementBySlug(control, slug, placement.value);
     if (result.ok || result.error !== "missing") return result;
     const known = lastBotRecord(slug);
-    if (known === null) return { ok: false, error: `No Bot called “${slug}” on this server.` };
+    if (known === null) return { ok: false, error: `${nameOf(slug)} isn't in your Bots any more. Reload the page, then try again.` };
     return await placeBot({ environmentId: known.environmentId, control, record: known.record, placement: placement.value });
   } catch (cause) {
     return { ok: false, error: failedSentence(`Couldn't change ${nameOf(slug)}`, cause) };

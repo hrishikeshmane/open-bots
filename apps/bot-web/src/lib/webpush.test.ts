@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { NotificationsInfo } from "@open-bots/bot-kit/notify";
 
-import { botPushRow, browserPermissionSource, deviceLabel, pushSupport } from "./webpush";
+import { botPushRow, browserPermissionSource, deviceLabel, pushSupport, subscribeRefusal } from "./webpush";
 
 const base = { hasPush: true, secure: true, ios: false, standalone: false, worker: "on", permission: "default" } as const;
 
@@ -108,5 +108,15 @@ describe("browserPermissionSource", () => {
     const { win } = fakeWindow({ permission: "default", query: false });
     (win as unknown as { Notification: undefined }).Notification = undefined;
     expect(browserPermissionSource(win).read()).toBe("unsupported");
+  });
+});
+
+describe("subscribeRefusal (qa-4 words)", () => {
+  it("never shows the push service's own words, and says what to try", () => {
+    const service = subscribeRefusal(new DOMException("Registration failed - push service error", "AbortError"));
+    expect(service).not.toMatch(/Registration|AbortError|push service error/);
+    expect(service).toMatch(/Try again in a moment/);
+    expect(subscribeRefusal(new DOMException("Permission denied", "NotAllowedError"))).toMatch(/^The browser blocked notifications for this site: allow them/);
+    expect(subscribeRefusal("odd")).toBe(service);
   });
 });
