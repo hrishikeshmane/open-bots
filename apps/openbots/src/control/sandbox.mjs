@@ -34,8 +34,8 @@ import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } fro
 import { extraEnvPairs, ownerProviderEnvironment, providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 
 // Two leaves of this file: the environment names (sandboxProviderEnv.mjs) and verify check (e) (sandboxProbe.mjs).
-export { MANAGED_BOTS_ENVIRONMENT, isProviderEnvName, ownerProviderEnvironment, withoutStaleProviderEnvironment, readOwnerProviderNames, writeOwnerProviderNames, extraEnvPairs, extraEnvironmentNames, providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
-export { SANDBOX_PROBE_COMMAND, psRows, evaluateSandboxProbe } from "./sandboxProbe.mjs";
+// Re-exported here for setup.mjs and t3Settings.mjs, which still import them from this file.
+export { extraEnvironmentNames, isProviderEnvName, MANAGED_BOTS_ENVIRONMENT, ownerProviderEnvironment } from "./sandboxProviderEnv.mjs";
 
 export const SANDBOX_BINARIES = Object.freeze(["bwrap", "socat"]);
 /** `{ bin: { <name>: { sha256 } } }` next to tools/bin: what the launcher's binaries must hash to. */

@@ -13,7 +13,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { nativeBinaryProblem, nativeResolveNote, resolveNativeBinary, wrappedNativeBinary } from "../paths.mjs";
-import { providerExtraEnvironment, SYSTEM_PATH_DIRS } from "./sandbox.mjs";
+import { SYSTEM_PATH_DIRS } from "./sandbox.mjs";
+import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 
 export const CODEX_VERIFY_FILE = "codex-verified.json";
 
