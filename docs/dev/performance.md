@@ -117,7 +117,7 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
 
 ## Where OpenBots is still behind, and why
 
-- **Idle page main-thread time (now 0.9x to 1.55x the reference).** The cost was the avatars. Every roster
+- **Idle page main-thread time (1.12x to 1.55x the reference where the painter runs, "at the line"; unchanged where it does not, which is most GPUs).** The cost is the avatars. Every roster
   row asks its avatar for the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`,
   `AVATAR_STATE`), so each row on screen has a live player that plays beats (blinks, glances).
   With 30 rows about 17 are on screen; together they change about 8 times a second.
@@ -149,6 +149,22 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
     one message a frame: about 1 ms/s) and the timer tasks that wake it, about 8 a second.
   - Preparing an avatar's sheets waits for idle time, so a cold load costs what it did (3 runs:
     main-thread tasks 1224 ms on `main`, 1122 now, ranges overlapping).
+  - Where the painter runs, and what is proven (2026-12-14, `avatar-paint-identity.mjs`,
+    `avatar-paint-real.mjs`): it runs only in Chromium (its client hints), at 1x or 2x, when
+    WebGL's renderer is software or absent, and while the avatar's box starts on a whole device
+    pixel. There, every drawing of every pixel character matches the svg (48,720 drawings, 0
+    pixels) and so does every canvas avatar in the running app (sidebar, a scroll, the Bot panel,
+    its picker opening, the command palette). On a GPU raster path the sheet does NOT match the
+    svg (every drawing differs, edges included), and a page cannot read back its own svg's pixels
+    to check, so on GPU machines (most desktops, the desktop app, Macs) the svg draws every frame
+    and the idle cost is as before (measured on the GPU path: about 15 ms/s with 30 Bots). Not
+    proven, so off: Safari, Firefox, 1.25x, 1.5x, 3x, a page served over plain http to another
+    machine (no client hints), avatars that inherit their colour. Known blind spot: Chrome forced
+    to rasterise on SwiftShader with developer flags reports a software WebGL and would paint.
+  - Memory where it runs (measured at 2x, Chrome's whole process tree, after a GC, 3 runs): 30
+    Bots +25 to +31 MB, 100 Bots +42 to +47 MB over `main`. The sheets themselves are 4.2 MB
+    (only avatars in view hold any: a row's at most 48 drawings of its stage size, about 37 kB
+    each at 2x); the rest is the worker and decoding the sheets.
   - The reference has no animated avatars.
 - **The launcher's CPU with a tab open (3.7x, about 10 ms a second).** The chat page's
   `/v1/stream` watches 13 topics. The launcher reads each topic again on its own interval

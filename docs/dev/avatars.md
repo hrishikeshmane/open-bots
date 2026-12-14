@@ -27,7 +27,7 @@ After changing it, run the tests: nothing else needs editing.
 | `generate.mjs` | Writes `generated/pixel.ts` (each pixel character's cells, body and form), `generated/<id>.json` and `generated/index.ts`. Nobody edits those by hand. |
 | `performer.ts` | Which frame to show at a given time: state changes, beats with seeded rests, loops. Pure. |
 | `player.ts`, `clock.ts` | Plays an avatar with the vendored player (`../vendor/lottie-light.js`): every avatar sleeps on one clock with one timer, and wakes only when its drawing changes or its next beat starts. |
-| `painter.ts` | How a pixel avatar's frame reaches the screen: a worker copies it into a canvas from a sheet the browser drew once from the svg, so a frame costs the page's main thread one message. The svg draws any frame not in a sheet yet, the flat family, and every frame on a screen other than 1x or 2x. |
+| `painter.ts` | How a pixel avatar's frame reaches the screen: a worker copies it into a canvas from a sheet the browser drew once from the svg, so a frame costs the page's main thread one message. It runs only where its pixels are proven (`provenHere`: Chromium, 1x or 2x, a software raster, a box on whole device pixels, a colour of the avatar's own); elsewhere, and for any frame not in a sheet yet, the svg draws. |
 | `machine.ts` | The state shown for the state asked (a finished run shows `done`, then `idle`). |
 | `BotAvatar.tsx` | The component. Its props and ref are the public API. |
 | `sheet.mjs` | The character sheet, as one HTML page. |
@@ -48,7 +48,9 @@ After changing it, run the tests: nothing else needs editing.
    the animation on and off in alternating runs.
 5. After a change to the player, `painter.ts` or the stage's markup in `BotAvatar.tsx`, prove the
    canvas still draws the svg's pixels: `node scripts/qa/avatar-paint-identity.mjs` (exit 0 means
-   every drawing matched; the worst pair's image is written when one does not).
+   every drawing matched; the worst pair's image is written when one does not), and in the running
+   app with `node scripts/qa/avatar-paint-real.mjs` (a build made with `OPEN_BOTS_AVATAR_PROBE=1`).
+   Both take `--gpu` for the GPU raster path, where the painter is off because the pixels differ.
 
 `npm run check` fails when either generated output is stale (`scripts/check-avatars.mjs`), and a
 bot-ui test compares the files on disk with what the generator writes.
@@ -82,7 +84,7 @@ bot-ui test compares the files on disk with what the generator writes.
 - **Rest costs nothing:** between beats an avatar has one timer and no frame callback. Off screen
   or in a hidden tab it holds its pose.
 - **A frame costs almost nothing:** an svg change makes the browser repaint and re-layer the page
-  (1 to 3 ms each). For the pixel family on a 1x or 2x screen, `painter.ts` copies each drawing
+  (1 to 3 ms each). For the pixel family, where it is proven (Chromium rasterising in software at 1x or 2x; not on a GPU raster path, where the pixels differ), `painter.ts` copies each drawing
   the avatar shows into a sheet once, when the page is idle (the svg's own markup, rasterised by the browser at the
   stage's exact size) and a worker draws frames from it into a canvas over the stage. The svg
   shows a frame until its drawing is in a sheet, and the canvas takes over only after the worker
