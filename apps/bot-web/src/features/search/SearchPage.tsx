@@ -1,6 +1,6 @@
 /**
  * `/bots/search?q=`: search on a page, the phone's way in (the roster's search field) and the
- * desktop's when there is more than ⌘K holds. Bots by name, then messages across every Bot's
+ * desktop's when there is more than ⌘K holds. Bots by name, group chats by name, then messages across every Bot's
  * chats (T3 returns each chat's best match; the chat's find shows the rest). A quoted query
  * searches messages only, like the palette.
  */
@@ -14,7 +14,11 @@ import { useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
+import { useBotDirectory } from "../../lib/bots";
 import { PHONE_INPUT } from "../connection/ui";
+import { RoomFaces } from "../rooms/RoomFaces";
+import { roomRowView } from "../rooms/roomRow";
+import { roomLook } from "../rooms/RoomsSection";
 import { openMessageResult, resultTime, resultTitle, ResultAvatar, Snippet, useResultTexts } from "./results";
 import { useSearchOverview } from "./useSearchOverview";
 
@@ -28,11 +32,13 @@ export function SearchPage() {
   const [query, setQuery] = useState(initial);
   const search = useSearchOverview(query, { messageLimit: Number.MAX_SAFE_INTEGER, botLimit: BOT_LIMIT });
   const textOf = useResultTexts(search.messages);
+  const directory = useBotDirectory();
   const update = (next: string) => {
     setQuery(next);
     void navigate({ to: "/bots/search", search: next === "" ? {} : { q: next }, replace: true });
   };
   const now = Date.now();
+  const look = roomLook(search.rooms, directory.records, now);
   const row = cn("flex w-full min-w-0 items-start gap-3 rounded-lg px-2.5 py-2 text-start transition-colors hover:bg-row-hover", phone && "min-h-11 py-2.5");
 
   return (
@@ -56,7 +62,7 @@ export function SearchPage() {
 
         {search.text === "" ? (
           <p className="mt-6 px-1 text-sm text-muted-foreground" data-testid="search-page-hint">
-            Find a Bot by name, or anything you or your Bots wrote. Put the words in quotes to search messages only.
+            Find a Bot or a group chat by name, or a message in a Bot's chat. Put the words in quotes to search messages only.
           </p>
         ) : null}
 
@@ -69,6 +75,21 @@ export function SearchPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-strong max-md:text-[15px]">{bot.name}</span>
                   {bot.record.spec?.description ? <span className="block truncate text-xs text-muted-foreground max-md:text-[13px]">{bot.record.spec.description}</span> : null}
+                </span>
+              </Link>
+            ))}
+          </section>
+        ) : null}
+
+        {search.rooms.length > 0 ? (
+          <section aria-label="Group chats" className="mt-5" data-testid="search-page-rooms">
+            <h2 className="px-2.5 pb-1 text-xs font-medium text-faint">Group chats</h2>
+            {search.rooms.map((room) => (
+              <Link className={row} key={room.slug} params={{ slug: room.slug }} to="/rooms/$slug">
+                <RoomFaces badge={null} faces={look.facesOf(room)} size={28} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-strong max-md:text-[15px]">{room.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground max-md:text-[13px]">{roomRowView(room, look.nameOf, null).line}</span>
                 </span>
               </Link>
             ))}

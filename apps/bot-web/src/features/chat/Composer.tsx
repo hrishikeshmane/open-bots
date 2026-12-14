@@ -425,8 +425,6 @@ export const Composer = memo(forwardRef<
     readonly draftKey?: string | undefined;
     /** A room's members: `@` offers their mention names (rooms phase 1, R8). */
     readonly mentions?: ReadonlyArray<{ readonly mention: string; readonly name: string; readonly face?: ReactNode }> | undefined;
-    /** A quiet line in the composer's bottom row (a room's cost line). */
-    readonly footer?: ReactNode | undefined;
     /** Left of Send, as T3 puts its context meter (the context ring). */
     readonly beforeSend?: ReactNode | undefined;
     /** Talk with the Bot (voice mode): the accent circle where Send sits while the field is empty. */
@@ -1306,12 +1304,6 @@ export const Composer = memo(forwardRef<
         {redirectDeniesLine(props.redirectTargets)}
       </div>
     ) : null;
-  // Under the composer, the room's "Goes to …" (props.footer): one quiet line, outside the surface.
-  const footerLine = props.footer ? (
-    <div className="px-3 text-center text-xs text-muted-foreground" data-testid="composer-footer">
-      {props.footer}
-    </div>
-  ) : null;
 
   // Nothing but writing (a Bot's chat, a room, every phone): T3's ComposerSurface with one row,
   // "+" at the start and send at the end (Grok's pill); it opens into T3's box when the text wraps
@@ -1372,7 +1364,6 @@ export const Composer = memo(forwardRef<
             "rounded-[26px]",
           )}
         </div>
-        {footerLine}
         {consentSheet}
         {lightboxDialog}
       </div>
@@ -1450,7 +1441,6 @@ export const Composer = memo(forwardRef<
       "rounded-2xl",
       )}
       </div>
-      {footerLine}
       {consentSheet}
       {lightboxDialog}
     </div>

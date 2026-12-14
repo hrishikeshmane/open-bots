@@ -153,8 +153,9 @@ Claude Bots only.
 - **Ctrl+F** (⌘F on a Mac) finds text in the open chat, older messages included.
   In a long chat, use it rather than the browser's own Find (from the browser's menu): the
   browser only sees the messages near where you are.
-- **Search** at the top of the sidebar finds Bots and messages as you type. On a phone, use the
-  search field on the home screen.
+- **Search** at the top of the sidebar finds Bots, group chats (by name) and messages in Bots' chats
+  as you type. A group chat's own messages aren't searched yet. On a phone, use the search field on
+  the home screen.
 - **?** lists every keyboard shortcut.
 
 ## Share a Bot

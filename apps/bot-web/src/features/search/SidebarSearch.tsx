@@ -2,7 +2,7 @@
  * The sidebar's top row and its search (shell design §2, T3's SidebarThreadHeader): at rest three
  * round controls on the right, This computer, Search and New Bot; Search opens the field in their
  * place, with the "+" (New Bot) on its right. While a query is typed, the roster gives way to a
- * listbox: Bots (their roster rows), Messages (up to 5 hits), See all results (/bots/search?q=). Rows never move as late hits arrive: they join below the ones on
+ * listbox: Bots (their roster rows), Group chats (their sidebar rows), Messages (up to 5 hits), See all results (/bots/search?q=). Rows never move as late hits arrive: they join below the ones on
  * screen (useSearchOverview), and "Searching…" sits in the list's footer (T3 #24343). ↑/↓ move the
  * highlight (aria-activedescendant), ↵ opens it, Esc clears, a second Esc leaves the field. ⌘K
  * stays the command palette.
@@ -17,11 +17,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
 import { useIsPhoneCredential } from "../../connection/control";
+import { useBotDirectory } from "../../lib/bots";
+import type { RoomView } from "../../lib/rooms";
 import { ComputerMenu } from "../connection/ComputerMenu";
 import { botPath } from "../roster/model";
 import { ROW_GAP, ROW_GRID, ROW_IDLE, ROW_LINE, ROW_NAME, RowBody } from "../roster/RowBody";
 import { useRowMotion } from "../roster/RosterSection";
 import { useRoster } from "../roster/useRoster";
+import { RoomFaces } from "../rooms/RoomFaces";
+import { roomRowView } from "../rooms/roomRow";
+import { roomLook } from "../rooms/RoomsSection";
 import { openMessageResult, ResultAvatar, resultTime, resultTitle, Snippet, useResultTexts } from "./results";
 import { activeIndexOf, SIDEBAR_RESULTS_ID, searchFieldKey, sidebarOptions, sidebarSearch, useSidebarQuery, useSidebarSearch, type SidebarOption } from "./sidebarSearchState";
 import { useSearchOverview } from "./useSearchOverview";
@@ -146,7 +151,7 @@ function RoundButton(props: {
   );
 }
 
-type Option = SidebarOption<RosterRow, ReturnType<typeof useSearchOverview>["messages"][number]>;
+type Option = SidebarOption<RosterRow, ReturnType<typeof useSearchOverview>["messages"][number], RoomView>;
 
 /** The listbox in the roster's place while a query is typed (desktop and tablet). */
 export function SidebarSearchResults() {
@@ -162,6 +167,7 @@ function Results() {
   // The roster's rows, so a Bot found reads as it does in the roster (hidden Bots stay out).
   const roster = useRoster({ previews: true });
   const search = useSearchOverview(query, { includeHidden: false });
+  const directory = useBotDirectory();
   const textOf = useResultTexts(search.messages);
   const rows = useMemo(() => new Map(roster.view.order.map((row) => [row.slug, row] as const)), [roster.view.order]);
   const options: ReadonlyArray<Option> = useMemo(() => sidebarOptions(search, (slug) => rows.get(slug)), [search, rows]);
@@ -176,6 +182,7 @@ function Results() {
       const messageQuery = search.messageQuery;
       sidebarSearch.clear();
       if (option.kind === "bot") void navigate({ to: botPath(option.row.slug) });
+      else if (option.kind === "room") void navigate({ to: "/rooms/$slug", params: { slug: option.room.slug } });
       else if (option.kind === "message") openMessageResult((to) => void navigate({ to }), search.environmentId, option.result, messageQuery);
       else void navigate({ to: option.target.to, search: option.target.search });
     },
@@ -188,9 +195,11 @@ function Results() {
 
   const now = Date.now();
   const bots = options.flatMap((option, index) => (option.kind === "bot" ? [{ option, index }] : []));
+  const rooms = options.flatMap((option, index) => (option.kind === "room" ? [{ option, index }] : []));
+  const look = roomLook(search.rooms, directory.records, now);
   const messages = options.flatMap((option, index) => (option.kind === "message" ? [{ option, index }] : []));
   const seeAll = options.findIndex((option) => option.kind === "see-all");
-  const nothing = bots.length === 0 && messages.length === 0 && search.status !== "loading";
+  const nothing = bots.length === 0 && rooms.length === 0 && messages.length === 0 && search.status !== "loading";
   const optionProps = (option: Option, index: number) => ({
     "aria-selected": index === active,
     "data-active": index === active || undefined,
@@ -220,6 +229,27 @@ function Results() {
                 ) : null,
               )}
             </div>
+          </Group>
+        ) : null}
+        {rooms.length > 0 ? (
+          <Group label="Group chats">
+            {rooms.map(({ option, index }) => {
+              if (option.kind !== "room") return null;
+              const view = roomRowView(option.room, look.nameOf, look.timeOf(option.room));
+              return (
+                <div key={option.key} {...optionProps(option, index)} aria-label={view.label} className={cn(ROW_GRID, optionClass(index))} data-slug={option.room.slug}>
+                  <RoomFaces badge={view.badge} faces={look.facesOf(option.room)} size={36} />
+                  <span className="min-w-0">
+                    <span className={cn("block min-w-0 truncate font-medium text-strong", ROW_NAME)} dir="auto">
+                      {option.room.name}
+                    </span>
+                    <span className={cn("block min-w-0 truncate text-muted-foreground", ROW_LINE)} dir="auto">
+                      {view.line}
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
           </Group>
         ) : null}
         {messages.length > 0 ? (
@@ -270,7 +300,7 @@ function Results() {
 }
 
 function Group(props: { readonly label: string; readonly children: ReactNode }) {
-  const id = `${SIDEBAR_RESULTS_ID}-${props.label.toLowerCase()}`;
+  const id = `${SIDEBAR_RESULTS_ID}-${props.label.toLowerCase().replace(/\s+/g, "-")}`;
   return (
     <div aria-labelledby={id} role="group">
       <div className="px-3 pt-2 pb-2 text-[12px] leading-4 font-medium text-faint" id={id} role="presentation">

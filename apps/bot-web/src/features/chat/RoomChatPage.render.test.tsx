@@ -3,7 +3,8 @@
  * A group chat's page as a Bot's chat behaves: while a member's card holds the turn the composer
  * shows no Stop (only while it is at work), the queue says what its messages wait for, and the
  * messages are reached by keyboard (one in the tab order, ↑ and ↓ between them, → into the tray,
- * Esc to the composer), and the "New" line marks where the lines since your last look begin.
+ * Esc to the composer), and the "New" line marks where the lines since your last look begin. A Bot
+ * that has left keeps its name and face on what it said.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -46,6 +47,7 @@ const LINES: ReadonlyArray<RoomLine> = [
   line("rm_3", "owner", "Shorter, please.", { kind: "owner" }),
 ];
 let page: RoomPage = { status: "ready", room: room(), lines: LINES, problem: null };
+let records: ReadonlyArray<{ readonly slug: string; readonly spec: unknown }> = [];
 
 vi.mock("../../lib/rooms", () => ({
   useRoom: () => page,
@@ -61,7 +63,7 @@ vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "deskt
 vi.mock("../../connection/client", () => ({ t3: { thread: {} } }));
 vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<object>()), useIsPhoneCredential: () => false }));
 vi.mock("../../connection/hooks", async (importOriginal) => ({ ...(await importOriginal<object>()), useActiveEnvironment: () => ({ environmentId: "env" }) }));
-vi.mock("../../lib/bots", async (importOriginal) => ({ ...(await importOriginal<object>()), useBotDirectory: () => ({ records: [] }) }));
+vi.mock("../../lib/bots", async (importOriginal) => ({ ...(await importOriginal<object>()), useBotDirectory: () => ({ records }) }));
 vi.mock("../../lib/commands", () => ({ runCommand: vi.fn() }));
 vi.mock("../rooms/RoomPanel", async (importOriginal) => ({ ...(await importOriginal<object>()), roomFaces: () => [], useMemberIdentities: () => new Map() }));
 vi.mock("../rooms/RoomHeader", async (importOriginal) => ({ ...(await importOriginal<object>()), RoomHeader: () => null }));
@@ -152,5 +154,15 @@ describe("a group chat's page", () => {
     await mount({}, lines);
     expect(keys()).toEqual(["rm_1", "rm_2", "rm_3", "rm_4"]);
     localStorage.removeItem("openbots:room-seen");
+  });
+
+  it("names a Bot that has left by its name and face on what it said, never by its folder", async () => {
+    records = [{ slug: "expense-manager", spec: { name: "Expense Manager", description: "", avatar: { shape: "hex", color: "#3366ff" } } }];
+    const lines = [line("rm_1", "owner", "Plan the launch.", { kind: "owner" }), line("rm_2", "reply", "Here's my take.", { kind: "bot", slug: "expense-manager" })];
+    await mount({}, lines);
+    const reply = q('[data-row-key="rm_2"] [data-testid=room-reply]');
+    expect(reply?.querySelector("[data-testid=bot-row-name]")?.textContent).toBe("Expense Manager");
+    expect(reply?.innerHTML).toContain("#3366ff");
+    records = [];
   });
 });
