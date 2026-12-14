@@ -13,11 +13,12 @@
 import { PROACTIVE_COPY } from "@open-bots/bot-kit/proactive";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { saveProactive, useProactive } from "../../lib/proactive";
-import { SECONDARY } from "../settings/rows";
+import { PILL, SECONDARY } from "../settings/rows";
 
 export interface BriefOfferProps {
   /** Called once when the brief and check-ins are on. */
@@ -69,7 +70,7 @@ export function BriefOffer(props: BriefOfferProps) {
           {step === "saving" ? <Spinner className="size-4" /> : null}
           {PROACTIVE_COPY.offerYes}
         </Button>
-        <Button className={SECONDARY} data-testid="brief-offer-not-now" disabled={step === "saving"} onClick={props.onDismiss} variant="ghost">
+        <Button className={cn(PILL, "text-muted-foreground")} data-testid="brief-offer-not-now" disabled={step === "saving"} onClick={props.onDismiss} variant="ghost">
           {PROACTIVE_COPY.offerNo}
         </Button>
       </div>
