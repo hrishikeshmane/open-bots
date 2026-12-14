@@ -30,6 +30,40 @@ describe("serverSentence (rows that may carry the Bot's words)", () => {
   });
 });
 
+/** orchestration-v2/UserFacingErrors.ts SQLITE_RECOVERY_MESSAGES, as the server writes them (v0.1.15). */
+const DATABASE_ERRORS = {
+  full: `The ${NAME} Code server could not save this change because its database or disk is full (SQLITE_FULL). Free space on the machine running the server, then retry. If space is available, check the server logs for a database size limit.`,
+  ioerr: `The ${NAME} Code server could not read or write its database (SQLITE_IOERR). On the machine running the server, check free disk space and disk health, then retry. If it still fails, check the server logs.`,
+  cantopen: `The ${NAME} Code server could not open a database file (SQLITE_CANTOPEN). On the machine running the server, check free disk space and that its data and temporary directories exist and are writable, then retry. If it still fails, check the server logs.`,
+  readonly: `The ${NAME} Code server database is read-only (SQLITE_READONLY). On the machine running the server, check that its data directory is writable and its disk is mounted read-write, then retry.`,
+  busy: `The ${NAME} Code server database is busy (SQLITE_BUSY). Wait a moment, then retry. If this keeps happening, check for another ${NAME} Code process using the same data directory on the server.`,
+  corrupt: `The ${NAME} Code server database appears damaged (SQLITE_CORRUPT). Preserve the server data directory and check the server logs before restoring a database backup.`,
+  generic: `The ${NAME} Code server could not complete this database request. Retry once; if it still fails, check the server logs for the database error.`,
+};
+
+describe("the server's database errors (a send on a full disk, qa-3 h-03)", () => {
+  it("says the disk is full and what to do, in OpenBots' words, with no error code or server logs", () => {
+    expect(serverCopy(DATABASE_ERRORS.full)).toBe("Your computer's disk is full, so this wasn't saved. Free up some space on it, then try again.");
+  });
+
+  it("maps every database error the server writes, and none keeps a code, the server's name or its logs", () => {
+    for (const text of Object.values(DATABASE_ERRORS)) {
+      const said = serverCopy(text);
+      expect(said).not.toBe(text);
+      expect(said).not.toMatch(/SQLITE|server|machine|retry/i);
+      expect(said).toMatch(/OpenBots|Your computer/);
+    }
+  });
+
+  it("is what a failed send says (describeError)", () => {
+    expect(describeError(new Error(DATABASE_ERRORS.full))).toBe(serverCopy(DATABASE_ERRORS.full));
+  });
+
+  it("leaves a Bot's own words about a database alone", () => {
+    for (const text of ["The import failed: SQLITE_FULL", "Disk is full (SQLITE_FULL)"]) expect(serverCopy(text)).toBe(text);
+  });
+});
+
 describe("serverNote (a restart row's detail)", () => {
   it("rewrites only T3's fixed first line; the work it lists stays as the Bot wrote it", () => {
     const lines = `- command: grep -rn thread src/\n- subagent: Count threads per inch\n- command: ls ${NAME}`;
