@@ -168,6 +168,9 @@ function LiveAvatar(props: BotAvatarProps) {
   useEffect(() => {
     player.current?.setState(shown, false);
   }, [shown]);
+  useEffect(() => {
+    player.current?.recolor();
+  }, [color]);
 
   const react = useCallback(
     (reaction: AvatarReaction) => {

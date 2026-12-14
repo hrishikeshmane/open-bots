@@ -38,6 +38,7 @@ vi.mock("./player", () => ({
     setVisible(visible: boolean) {
       this.record.visible.push(visible);
     }
+    recolor() {}
     destroy() {
       this.record.destroyed = true;
     }

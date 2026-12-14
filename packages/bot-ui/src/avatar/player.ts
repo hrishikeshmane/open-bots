@@ -20,8 +20,9 @@ import type { LottieAnimation } from "../vendor/lottie-light.js";
 import { ANIMATIONS } from "./generated/index.ts";
 import { CHARACTER } from "./characters.ts";
 import { AvatarClock, type Sleeper } from "./clock.ts";
-import { dressAnimation } from "./lottie.ts";
+import { dressAnimation, withoutGlints } from "./lottie.ts";
 import type { AvatarReaction, AvatarState, Tier } from "./motion.ts";
+import { framesOf, PAINTED_DPRS, Painter, paintHost } from "./painter.ts";
 import { Performer } from "./performer.ts";
 import { paintLayers, type Detail } from "./still.ts";
 
@@ -90,6 +91,8 @@ const clock = () =>
 export class AvatarPlayer implements Sleeper {
   private readonly performer: Performer;
   private animation: LottieAnimation | null = null;
+  /** Draws held frames off the main thread (./painter.ts); null where the svg draws every frame. */
+  private painter: Painter | null = null;
   private shown = -1;
   /** A snapped character's frames where anything changes (lottie.ts writes them): the rest repeat one of these. */
   private changes: ReadonlyArray<number> | null = null;
@@ -103,8 +106,8 @@ export class AvatarPlayer implements Sleeper {
   /** `stage` is the element the animation is drawn into; `detail` what its size keeps; `onReady` runs once it shows its first frame. */
   constructor(
     private readonly stage: HTMLElement,
-    shape: AvatarShapeId,
-    tier: Tier,
+    private readonly shape: AvatarShapeId,
+    private readonly tier: Tier,
     seed: string,
     detail: Detail,
     onReady: () => void,
@@ -134,6 +137,10 @@ export class AvatarPlayer implements Sleeper {
           dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain));
           this.animation = animation;
           this.changes = (animationData as { readonly changes?: ReadonlyArray<number> }).changes ?? null;
+          const svg = stage.querySelector("svg");
+          const host = this.changes === null || svg === null || !PAINTED_DPRS.has(window.devicePixelRatio) ? null : paintHost();
+          this.painter = host === null || svg === null ? null : new Painter(stage, svg, animation, host, window.devicePixelRatio);
+          this.prepare();
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
           this.waiting = null;
           this.draw(avatarNow());
@@ -145,14 +152,28 @@ export class AvatarPlayer implements Sleeper {
   }
 
   setState(state: AvatarState | null, first: boolean) {
+    this.state = state;
     this.performer.setState(state, avatarNow(), first);
+    this.prepare();
     this.rouse();
+  }
+
+  private state: AvatarState | null = null;
+
+  /** Puts the drawings the state plays into a sheet before its beats need them. */
+  private prepare() {
+    if (this.painter !== null && this.changes !== null) this.painter.prepare(framesOf(this.shape, this.tier, this.state, this.changes));
   }
 
   react(name: AvatarReaction) {
     if (this.animation === null) this.waiting = name;
     else this.performer.react(name, avatarNow());
     this.rouse();
+  }
+
+  /** The avatar's colour changed: drawings copied in the old one are dropped. */
+  recolor() {
+    this.painter?.forget();
   }
 
   /** Off screen or in a hidden tab the avatar holds its pose and runs nothing. */
@@ -168,6 +189,8 @@ export class AvatarPlayer implements Sleeper {
   destroy() {
     this.destroyed = true;
     clock().cancel(this);
+    this.painter?.destroy();
+    this.painter = null;
     this.animation?.destroy();
     this.animation = null;
     this.stage.replaceChildren();
@@ -196,7 +219,8 @@ export class AvatarPlayer implements Sleeper {
     const drawn = this.changes === null ? frame : heldFrom(this.changes, frame);
     if (drawn !== this.shown) {
       this.shown = drawn;
-      this.animation.goToAndStop(drawn, true);
+      if (this.painter === null) this.animation.goToAndStop(drawn, true);
+      else this.painter.show(drawn);
     }
     if (!this.visible || this.destroyed) return;
     const next = busy ? this.performer.nextChange(now, this.changes) : null;
@@ -209,21 +233,6 @@ export class AvatarPlayer implements Sleeper {
     this.resting = true;
     clock().at(this, Math.ceil((now + rest) / grid) * grid);
   }
-}
-
-/** An animation's data with its glint group taken out (lottie.ts names it "glint"). */
-export function withoutGlints<T>(data: T): T {
-  const strip = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      for (let index = node.length - 1; index >= 0; index -= 1) {
-        const item = node[index] as { readonly ty?: string; readonly nm?: string } | null;
-        if (item?.ty === "gr" && item.nm === "glint") node.splice(index, 1);
-        else strip(item);
-      }
-    } else if (node !== null && typeof node === "object") for (const value of Object.values(node)) strip(value);
-  };
-  strip(data);
-  return data;
 }
 
 /** The last frame in `changes` (sorted) at or before `frame`: the frame whose drawing `frame` holds. */
