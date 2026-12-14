@@ -20,6 +20,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/routines/away": "packages/bot-kit/src/routines/away.ts",
   "bot-kit/bots/refresh": "packages/bot-kit/src/bots/refresh.ts",
   "bot-kit/handoffs": "packages/bot-kit/src/handoffs/index.ts",
+  // The fallback switch (limits/fallbackWorker.mjs): the plan, candidates, going back, the note.
+  "bot-kit/fallback": "packages/bot-kit/src/fallback/index.ts",
   "bot-kit/rooms": "packages/bot-kit/src/rooms/index.ts",
   "bot-kit/domain/room": "packages/bot-kit/src/domain/room.ts",
   "bot-kit/bots/directory": "packages/bot-kit/src/bots/directory.ts",

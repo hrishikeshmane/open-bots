@@ -37,17 +37,29 @@ export const EMPTY_FALLBACK_LEDGER = Object.freeze({ version: 1, switches: Objec
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value, max = 200) => typeof value === "string" && value.length > 0 && value.length <= max;
 const model = (value) => isRecord(value) && text(value.instanceId, 128) && text(value.model, 200);
-const plainModel = (value) => ({ instanceId: value.instanceId, model: value.model });
+const OPTION_PART = /^[\w.:-]{1,64}$/;
+/** A model with its effort options (so going back restores the chat's own effort), or null when an option doesn't read. */
+const modelWithOptions = (value) => {
+  if (value.options === undefined) return { instanceId: value.instanceId, model: value.model };
+  if (!Array.isArray(value.options) || value.options.length > 8) return null;
+  const options = value.options.map((option) => (isRecord(option) && typeof option.id === "string" && OPTION_PART.test(option.id) && (typeof option.value === "boolean" || (typeof option.value === "string" && OPTION_PART.test(option.value))) ? { id: option.id, value: option.value } : null));
+  if (options.some((option) => option === null)) return null;
+  return options.length > 0 ? { instanceId: value.instanceId, model: value.model, options } : { instanceId: value.instanceId, model: value.model };
+};
 const time = (value) => Number.isSafeInteger(value) && value > 0;
 
 /** One switch record as stored, or null when it doesn't validate. */
 export function parseFallbackSwitch(raw) {
   if (!isRecord(raw)) return null;
-  const { botId, threadId, messageId, retryMessageId, from, to, reason, cause, at, until } = raw;
-  if (![botId, threadId, messageId, retryMessageId].every((id) => text(id) && ID.test(id))) return null;
+  const { botId, threadId, messageId, retryMessageId, retryCommandId, from, to, reason, cause, at, until, backAt } = raw;
+  if (![botId, threadId, messageId, retryMessageId, retryCommandId].every((id) => text(id) && ID.test(id))) return null;
   if (!model(from) || !model(to) || !REASONS.has(reason) || !CAUSES.has(cause) || !time(at)) return null;
   if (until !== null && until !== undefined && !time(until)) return null;
-  return { botId, threadId, messageId, retryMessageId, from: plainModel(from), to: plainModel(to), reason, cause, at, until: until ?? null };
+  if (backAt !== null && backAt !== undefined && !time(backAt)) return null;
+  const fromModel = modelWithOptions(from);
+  const toModel = modelWithOptions(to);
+  if (fromModel === null || toModel === null) return null;
+  return { botId, threadId, messageId, retryMessageId, retryCommandId, from: fromModel, to: toModel, reason, cause, at, until: until ?? null, backAt: backAt ?? null };
 }
 
 /** The ledger (none: empty). A file that exists must parse whole: a dropped record could let a message switch twice. */
@@ -96,6 +108,20 @@ export function recordFallbackSwitch(paths, entry, { now = Date.now() } = {}) {
     throw new Error(`message ${parsed.messageId} already switched once`);
   }
   const next = { version: 1, switches: pruneSwitches([...ledger.switches, parsed], now) };
+  writeManaged(paths.controlDir, [LIMITS_DIR, FALLBACK_LEDGER_FILE], `${JSON.stringify(next)}\n`);
+  return next;
+}
+
+/**
+ * Marks a switch over: the chat is back on its own model (or the owner moved it, or the retry never
+ * came). Returns the new ledger; a switch already over, or none, leaves it as it is.
+ */
+export function markFallbackBack(paths, threadId, messageId, { now = Date.now() } = {}) {
+  const ledger = readFallbackLedger(paths);
+  const index = ledger.switches.findIndex((entry) => entry.threadId === threadId && entry.messageId === messageId && entry.backAt === null);
+  if (index < 0) return ledger;
+  const switches = ledger.switches.map((entry, at) => (at === index ? { ...entry, backAt: now } : entry));
+  const next = { version: 1, switches: pruneSwitches(switches, now) };
   writeManaged(paths.controlDir, [LIMITS_DIR, FALLBACK_LEDGER_FILE], `${JSON.stringify(next)}\n`);
   return next;
 }

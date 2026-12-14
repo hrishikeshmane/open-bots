@@ -11,6 +11,7 @@ import {
   FallbackLedgerError,
   fallbackSwitchesOf,
   KEEP_SWITCHES_MS,
+  markFallbackBack,
   MAX_SWITCHES,
   parseFallbackSwitch,
   pruneSwitches,
@@ -33,12 +34,14 @@ const entry = (extra = {}) => ({
   threadId: "thread-1",
   messageId: "msg-1",
   retryMessageId: "fallback:msg-1",
+  retryCommandId: "fallback-command:msg-1",
   from: { instanceId: "claude-bots", model: "claude-sonnet-5-5" },
   to: { instanceId: "codex-bots", model: "gpt-5.5" },
   reason: "usage-limit",
   cause: "usage-limit",
   at: NOW,
   until: null,
+  backAt: null,
   ...extra,
 });
 
@@ -48,7 +51,7 @@ describe("fallback ledger", () => {
     try {
       assert.deepEqual(readFallbackLedger(paths), EMPTY_FALLBACK_LEDGER);
       recordFallbackSwitch(paths, entry(), { now: NOW });
-      recordFallbackSwitch(paths, entry({ botId: "other", messageId: "msg-2", retryMessageId: "fallback:msg-2", at: NOW + 1, until: NOW + 60_000 }), { now: NOW + 1 });
+      recordFallbackSwitch(paths, entry({ botId: "other", messageId: "msg-2", retryMessageId: "fallback:msg-2", retryCommandId: "fallback-command:msg-2", at: NOW + 1, until: NOW + 60_000 }), { now: NOW + 1 });
       const ledger = readFallbackLedger(paths);
       assert.equal(ledger.switches.length, 2);
       assert.deepEqual(fallbackSwitchesOf(ledger, "scout"), [entry()]);
@@ -80,7 +83,7 @@ describe("fallback ledger", () => {
       for (const body of ["{not json", JSON.stringify({ version: 2, switches: [] }), JSON.stringify({ version: 1, switches: [entry(), { botId: "x" }] })]) {
         fs.writeFileSync(file, body);
         assert.throws(() => readFallbackLedger(paths), FallbackLedgerError);
-        assert.throws(() => recordFallbackSwitch(paths, entry({ messageId: "msg-9", retryMessageId: "fallback:msg-9" }), { now: NOW }), FallbackLedgerError);
+        assert.throws(() => recordFallbackSwitch(paths, entry({ messageId: "msg-9", retryMessageId: "fallback:msg-9", retryCommandId: "fallback-command:msg-9" }), { now: NOW }), FallbackLedgerError);
         assert.equal(fs.readFileSync(file, "utf8"), body, "left as it was");
       }
     } finally {
@@ -115,12 +118,29 @@ describe("fallback ledger", () => {
       { at: -1 },
       { at: 1.5 },
       { until: "soon" },
+      { backAt: "later" },
+      { retryCommandId: "" },
+      { from: { instanceId: "c", model: "m", options: [{ id: "bad id", value: "x" }] } },
     ]) {
       assert.equal(parseFallbackSwitch(entry(bad)), null, JSON.stringify(bad));
     }
-    // Options and unknown keys are not kept.
-    assert.deepEqual(parseFallbackSwitch(entry({ to: { instanceId: "codex-bots", model: "gpt-5.5", options: [{ id: "x", value: "y" }] }, extra: 1 })), entry());
+    // Effort options are kept (going back restores them); unknown keys are not.
+    const withEffort = { instanceId: "claude-bots", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "medium" }] };
+    assert.deepEqual(parseFallbackSwitch(entry({ from: withEffort, extra: 1 })), entry({ from: withEffort }));
     assert.throws(() => recordFallbackSwitch({ controlDir: "/nonexistent" }, { botId: "x" }), TypeError);
+  });
+
+  it("marks a switch over once", () => {
+    const { paths, cleanup } = tempState();
+    try {
+      recordFallbackSwitch(paths, entry(), { now: NOW });
+      assert.equal(markFallbackBack(paths, "thread-1", "msg-1", { now: NOW + 10 }).switches[0].backAt, NOW + 10);
+      assert.equal(markFallbackBack(paths, "thread-1", "msg-1", { now: NOW + 20 }).switches[0].backAt, NOW + 10);
+      assert.equal(readFallbackLedger(paths).switches[0].backAt, NOW + 10);
+      assert.deepEqual(markFallbackBack(paths, "thread-9", "msg-1", { now: NOW + 30 }).switches.map((e) => e.backAt), [NOW + 10]);
+    } finally {
+      cleanup();
+    }
   });
 
   it("keeps a week, at most MAX_SWITCHES, newest kept", () => {
