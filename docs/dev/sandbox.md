@@ -45,7 +45,7 @@ denies every capability. bwrap then fails with "setting up uid map: Permission d
 | the same plus `pix /** -> &unprivileged_userns` | the same: an unconfined profile ignores the transition |
 | an allow-all profile for bwrap with `allow pix /** -> &unprivileged_userns` | passes; inside, the label is `openbots-bwrap//&unprivileged_userns` and a nested `unshare -Ur` is refused, BUT a Unix socket bound in from outside refuses `connect` ("Failed name lookup - disconnected path": `unprivileged_userns` has no `attach_disconnected`), which is how Claude Code's sandbox reaches its network proxy |
 | children moved (not stacked) into a child profile | bwrap's own exec is refused: "no new privs" (bwrap sets it; only a stack may follow it) |
-| children stacked with `openbots-sandboxed`, our copy of `unprivileged_userns`'s rules plus `attach_disconnected` | passes; the socket relay works; a nested `unshare -Ur` is refused and the capability denial is logged |
+| children stacked with `openbots-sandboxed`: Ubuntu's `unprivileged_userns` rules, line for line (the workflow diffs them), with `attach_disconnected,mediate_deleted` | passes; the socket relay works; inside, a nested `unshare -Ur`, a mount and a pivot_root are refused (`capable … sys_admin` denials logged for `openbots-sandboxed`), and a control on the same runner with the restriction off shows all three work there |
 | any copy of a profiled binary at another path | fails: profiles attach by path |
 
 The launcher's own trial does not connect to a socket from inside, so only the workflow's relay
