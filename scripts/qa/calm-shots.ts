@@ -334,6 +334,8 @@ function auditPage(minTarget) {
   const wrapped = [];
   for (const element of document.querySelectorAll("button,[role=button]")) {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(element.getBoundingClientRect())) continue;
+    // A pick tile (a face over its name, aria-pressed) wraps its name under the face by design.
+    if (element.matches("[aria-pressed]")) continue;
     const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
     if (text === "" || text.split(" ").length > 3) continue;
     // Its text's own line boxes (not an icon's or a face's), one line apart or more: a line break.
