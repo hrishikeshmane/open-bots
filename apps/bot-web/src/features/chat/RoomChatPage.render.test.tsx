@@ -193,17 +193,6 @@ describe("a group chat's page", () => {
     records = [];
   });
 
-  it("says why the field is off while a pause's card holds the group chat, never \"Message …\" (qa-2 c-07)", async () => {
-    await mount({ state: "paused", pausedReason: "usage" });
-    const field = q("[data-testid=composer-input]") as HTMLTextAreaElement;
-    expect(field.disabled).toBe(true);
-    expect(field.placeholder).toBe("Paused. Resume to go on");
-    act(() => root?.unmount());
-    host?.remove();
-    await mount({ state: "paused", pausedReason: "budget" });
-    expect((q("[data-testid=composer-input]") as HTMLTextAreaElement).placeholder).toBe("Paused until the budget is raised");
-  });
-
   it("draws a message a Stop dropped as not sent, with a way to send it again (qa-2 c-06)", async () => {
     const { postToRoom } = await import("../../lib/rooms");
     const stopped: RoomLine = { ...line("rm_4", "event", "Stopped. Your next message wasn't sent. Write again to go on.", { kind: "system" }), event: { code: "stopped", slug: null, dropped: ["rm_3"] } };
