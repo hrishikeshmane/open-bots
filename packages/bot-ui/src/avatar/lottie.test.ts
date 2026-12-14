@@ -11,9 +11,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { CHARACTER } from "./characters";
 import { generatedFiles } from "./files";
-import { BODY_CLASS, buildLottie, EDGE_CLASS, GLINT_CLASS, timelineOf, toBeziers } from "./lottie";
+import { BODY_CLASS, buildLottie, EDGE_CLASS, GLINT_CLASS, timelineOf, toBeziers, withoutGlints } from "./lottie";
 import { AVATAR_REACTIONS, AVATAR_STATES, MOTION } from "./motion";
-import { heldFrom, withoutGlints } from "./player";
+import { heldFrom } from "./player";
 import { segmentsOf } from "./segments";
 
 const generated = NodePath.join(import.meta.dirname, "generated");

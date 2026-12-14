@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const made: Array<{ shape: string; tier: string; states: Array<readonly [string | null, boolean]>; reactions: Array<string>; visible: Array<boolean>; destroyed: boolean; ready: () => void }> = [];
+const made: Array<{ shape: string; tier: string; fixedColor: boolean; recolors: number; states: Array<readonly [string | null, boolean]>; reactions: Array<string>; visible: Array<boolean>; destroyed: boolean; ready: () => void }> = [];
 let seen: Array<(visible: boolean) => void> = [];
 let inView = true;
 
@@ -25,8 +25,8 @@ vi.mock("./player", () => ({
   },
   AvatarPlayer: class {
     private readonly record;
-    constructor(_stage: HTMLElement, shape: string, tier: string, _seed: string, _detail: unknown, onReady: () => void) {
-      this.record = { shape, tier, states: [] as Array<readonly [string | null, boolean]>, reactions: [] as Array<string>, visible: [] as Array<boolean>, destroyed: false, ready: onReady };
+    constructor(_stage: HTMLElement, shape: string, tier: string, _seed: string, _detail: unknown, onReady: () => void, fixedColor = true) {
+      this.record = { shape, tier, fixedColor, recolors: 0, states: [] as Array<readonly [string | null, boolean]>, reactions: [] as Array<string>, visible: [] as Array<boolean>, destroyed: false, ready: onReady };
       made.push(this.record);
     }
     setState(state: string | null, first: boolean) {
@@ -37,6 +37,9 @@ vi.mock("./player", () => ({
     }
     setVisible(visible: boolean) {
       this.record.visible.push(visible);
+    }
+    recolor() {
+      this.record.recolors += 1;
     }
     destroy() {
       this.record.destroyed = true;
@@ -83,6 +86,20 @@ describe("BotAvatar in a page", () => {
     expect(stills()).toBe(1);
     act(() => made[0]!.ready());
     expect(stills()).toBe(0);
+  });
+
+  it("tells its player when the Bot's colour changes, so a copied drawing never keeps the old one", () => {
+    render({ seed: "ana", shape: "kit", size: 72, state: "idle", color: "#e5484d" });
+    const before = made[0]!.recolors;
+    render({ seed: "ana", shape: "kit", size: 72, state: "idle", color: "#3e63dd" });
+    expect(made).toHaveLength(1);
+    expect(made[0]!.recolors).toBe(before + 1);
+  });
+
+  it("says whether its colour is its own: a Bot's colour is, an inherited var(--bot) is not", () => {
+    render({ seed: "ana", shape: "kit", size: 72, state: "idle", color: "#e5484d" });
+    render({ shape: "kit", size: 72, state: "idle" });
+    expect(made.map((player) => player.fixedColor)).toEqual([true, false]);
   });
 
   it("makes no player for a resting row avatar, under 20px, or with reduced motion", () => {

@@ -45,6 +45,21 @@ export function dressAnimation(root: ParentNode, paint: ReadonlyArray<PaintLayer
   }
 }
 
+/** An animation's data with its glint group taken out (lottie.ts names it "glint"). */
+export function withoutGlints<T>(data: T): T {
+  const strip = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (let index = node.length - 1; index >= 0; index -= 1) {
+        const item = node[index] as { readonly ty?: string; readonly nm?: string } | null;
+        if (item?.ty === "gr" && item.nm === "glint") node.splice(index, 1);
+        else strip(item);
+      }
+    } else if (node !== null && typeof node === "object") for (const value of Object.values(node)) strip(value);
+  };
+  strip(data);
+  return data;
+}
+
 /** The colour written into the file for a viewer that does not tint: a quiet grey. */
 const UNTINTED = [0.54, 0.56, 0.62, 1];
 const WHITE = [1, 1, 1, 1];

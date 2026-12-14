@@ -20,8 +20,9 @@ import type { LottieAnimation } from "../vendor/lottie-light.js";
 import { ANIMATIONS } from "./generated/index.ts";
 import { CHARACTER } from "./characters.ts";
 import { AvatarClock, type Sleeper } from "./clock.ts";
-import { dressAnimation } from "./lottie.ts";
+import { dressAnimation, withoutGlints } from "./lottie.ts";
 import type { AvatarReaction, AvatarState, Tier } from "./motion.ts";
+import { framesOf, Painter, paintHost } from "./painter.ts";
 import { Performer } from "./performer.ts";
 import { paintLayers, type Detail } from "./still.ts";
 
@@ -87,9 +88,27 @@ const clock = () =>
     cancelFrame: (handle) => cancelAnimationFrame(handle as number),
   }));
 
+/**
+ * The real-app identity check's view of the players (scripts/qa/avatar-paint-real.mjs): built in
+ * only when bot-web is built with OPEN_BOTS_AVATAR_PROBE=1 (its vite.config defines the flag), so a
+ * shipped build has none of it.
+ */
+const probe: { frozen: boolean; readonly players: Set<AvatarPlayer> } | null =
+  (import.meta as unknown as { readonly env: { readonly OPEN_BOTS_AVATAR_PROBE?: boolean } }).env.OPEN_BOTS_AVATAR_PROBE === true ? { frozen: false, players: new Set() } : null;
+if (probe !== null && typeof window !== "undefined") {
+  (window as unknown as Record<string, unknown>).__openbotsAvatarProbe = {
+    freeze: (on: boolean) => void (probe.frozen = on),
+    list: () => [...probe.players].map((player, index) => ({ index, ...player.inspect() })),
+    svg: (index: number) => [...probe.players][index]?.showSvg(),
+    canvas: (index: number) => [...probe.players][index]?.redraw(),
+  };
+}
+
 export class AvatarPlayer implements Sleeper {
   private readonly performer: Performer;
   private animation: LottieAnimation | null = null;
+  /** Draws held frames off the main thread (./painter.ts); null where the svg draws every frame. */
+  private painter: Painter | null = null;
   private shown = -1;
   /** A snapped character's frames where anything changes (lottie.ts writes them): the rest repeat one of these. */
   private changes: ReadonlyArray<number> | null = null;
@@ -103,11 +122,13 @@ export class AvatarPlayer implements Sleeper {
   /** `stage` is the element the animation is drawn into; `detail` what its size keeps; `onReady` runs once it shows its first frame. */
   constructor(
     private readonly stage: HTMLElement,
-    shape: AvatarShapeId,
-    tier: Tier,
+    private readonly shape: AvatarShapeId,
+    private readonly tier: Tier,
     seed: string,
     detail: Detail,
     onReady: () => void,
+    /** The avatar's colour is its own (a Bot's hex), not one it inherits: only then may a canvas draw it. */
+    fixedColor = true,
   ) {
     this.performer = new Performer(familyOf(shape), tier, seed);
     // Without a frame clock (a test, a server) nothing plays. A load that fails (offline, a stale
@@ -134,6 +155,10 @@ export class AvatarPlayer implements Sleeper {
           dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain));
           this.animation = animation;
           this.changes = (animationData as { readonly changes?: ReadonlyArray<number> }).changes ?? null;
+          this.fixedColor = fixedColor;
+          this.makePainter();
+          probe?.players.add(this);
+          this.prepare();
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
           this.waiting = null;
           this.draw(avatarNow());
@@ -144,9 +169,28 @@ export class AvatarPlayer implements Sleeper {
     );
   }
 
+  private fixedColor = true;
+
+  /** A painter for an avatar in view (./painter.ts), where one is proven: else the svg draws every frame. */
+  private makePainter() {
+    const svg = this.stage.querySelector("svg");
+    // Only a fixed colour can be copied into a sheet: an inherited one (var(--bot)) changes under it.
+    const host = this.animation === null || this.changes === null || svg === null || !this.fixedColor ? null : paintHost(window.devicePixelRatio);
+    this.painter = host === null || svg === null || this.animation === null ? null : new Painter(this.stage, svg, this.animation, host, window.devicePixelRatio);
+  }
+
   setState(state: AvatarState | null, first: boolean) {
+    this.state = state;
     this.performer.setState(state, avatarNow(), first);
+    this.prepare();
     this.rouse();
+  }
+
+  private state: AvatarState | null = null;
+
+  /** Puts the drawings the state plays into a sheet before its beats need them. */
+  private prepare() {
+    if (this.painter !== null && this.changes !== null) this.painter.prepare(framesOf(this.shape, this.tier, this.state, this.changes));
   }
 
   react(name: AvatarReaction) {
@@ -155,19 +199,51 @@ export class AvatarPlayer implements Sleeper {
     this.rouse();
   }
 
+  /** The identity check's view (see `probe`). */
+  inspect() {
+    const box = this.stage.getBoundingClientRect();
+    return { shape: this.shape, frame: this.shown, painted: this.painter?.painting ?? false, sheetBytes: this.painter?.sheetBytes ?? 0, box: [box.left, box.top, box.width, box.height] };
+  }
+
+  /** The identity check's way to the svg, for the frame on screen. */
+  showSvg() {
+    this.painter?.showSvg();
+  }
+
+  /** The identity check's way back to the canvas, for the frame on screen. */
+  redraw() {
+    if (this.shown >= 0) this.painter?.show(this.shown);
+  }
+
+  /** The avatar's colour changed: drawings copied in the old one are dropped. */
+  recolor() {
+    this.painter?.forget();
+  }
+
   /** Off screen or in a hidden tab the avatar holds its pose and runs nothing. */
   setVisible(visible: boolean) {
     if (visible === this.visible) return;
     this.visible = visible;
-    if (visible) return this.rouse();
+    if (visible) {
+      if (this.painter === null) this.makePainter();
+      this.shown = -1;
+      this.prepare();
+      return this.rouse();
+    }
     clock().cancel(this);
     this.resting = false;
     this.performer.settle();
+    // Its canvas and sheets go too, so a long roster holds them only for the rows in view.
+    this.painter?.destroy();
+    this.painter = null;
   }
 
   destroy() {
+    probe?.players.delete(this);
     this.destroyed = true;
     clock().cancel(this);
+    this.painter?.destroy();
+    this.painter = null;
     this.animation?.destroy();
     this.animation = null;
     this.stage.replaceChildren();
@@ -182,7 +258,7 @@ export class AvatarPlayer implements Sleeper {
 
   /** The clock's call: a rest that ends starts the next beat; then the frame for `now`. */
   readonly wake = (now: number) => {
-    if (this.animation === null || this.destroyed) return;
+    if (this.animation === null || this.destroyed || probe?.frozen === true) return;
     if (this.resting) this.performer.beat(now);
     this.resting = false;
     this.draw(now);
@@ -196,7 +272,8 @@ export class AvatarPlayer implements Sleeper {
     const drawn = this.changes === null ? frame : heldFrom(this.changes, frame);
     if (drawn !== this.shown) {
       this.shown = drawn;
-      this.animation.goToAndStop(drawn, true);
+      if (this.painter === null) this.animation.goToAndStop(drawn, true);
+      else this.painter.show(drawn);
     }
     if (!this.visible || this.destroyed) return;
     const next = busy ? this.performer.nextChange(now, this.changes) : null;
@@ -209,21 +286,6 @@ export class AvatarPlayer implements Sleeper {
     this.resting = true;
     clock().at(this, Math.ceil((now + rest) / grid) * grid);
   }
-}
-
-/** An animation's data with its glint group taken out (lottie.ts names it "glint"). */
-export function withoutGlints<T>(data: T): T {
-  const strip = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      for (let index = node.length - 1; index >= 0; index -= 1) {
-        const item = node[index] as { readonly ty?: string; readonly nm?: string } | null;
-        if (item?.ty === "gr" && item.nm === "glint") node.splice(index, 1);
-        else strip(item);
-      }
-    } else if (node !== null && typeof node === "object") for (const value of Object.values(node)) strip(value);
-  };
-  strip(data);
-  return data;
 }
 
 /** The last frame in `changes` (sorted) at or before `frame`: the frame whose drawing `frame` holds. */
