@@ -26,7 +26,7 @@ desktop), and you should be fine with a rough edge or two: this is a beta.
   Claude Bot for a routine and it saves it itself. Claude Bots can also start helpers and show
   Pages (reports and dashboards) in their chat.
 - Handoffs between Bots, and group chats of 2 to 6 Bots in one conversation.
-- 12 templates, sharing a Bot as a file, search, voice dictation and read-aloud.
+- 14 templates, sharing a Bot as a file, search, voice dictation and read-aloud.
 - Connected apps (Gmail, Notion, Linear and many more), on from the start. Their tokens and keys
   stay in Executor's vault, and Bots never see them.
 - Your phone over [Tailscale](https://tailscale.com/), with pushes.
@@ -35,7 +35,9 @@ desktop), and you should be fine with a rough edge or two: this is a beta.
 
 Honest list. If one of these blocks you, say so: it helps us decide what comes next.
 
-- **Linux (x64 and arm64) and Apple-silicon Macs only.** No Intel Mac and no Windows install. On a Mac, Bots' commands run in
+- **Linux (x64 and arm64) and Apple-silicon Macs only.** No Intel Mac. Windows works only inside
+  WSL 2 ([On Windows](guide/windows.md)), tried on a Windows Server runner, not yet by a person on
+  Windows 11. On a Mac, Bots' commands run in
   macOS's own sandbox, checked at setup and every start, with a home of their own: they can't read
   your home folder or your keychain ([On a Mac](guide/install.md#on-a-mac)). The Bots' browser (the
   Computer) is Linux only.
@@ -43,10 +45,12 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   click **Done**, not the highlighted Move to Trash, then **Open Anyway** in System Settings ›
   Privacy & Security ([step by step](guide/install.md#open-it-on-a-mac)). Installing the app with
   `install.sh --app` skips that.
-- **Not on the npm registry.** You install from a GitHub release: the desktop app, or one line in
-  a terminal. `openbots update` moves to the next one.
-- **Claude replies arrive whole**, not word by word, until the chat server we build on streams them.
-- **Connected apps on an older Linux** (glibc older than 2.35, such as Amazon Linux 2) run with
+- **No release is published yet, and nothing is on the npm registry.** Releases will come from
+  GitHub: the desktop app, or one line in a terminal, and `openbots update` moves to the next one.
+  Until the first one, run it from a clone ([Run it from a clone](../README.md#run-it-from-a-clone)).
+- **Claude replies arrive a paragraph at a time** (the chat server we build on sends them that way);
+  the app shows each one at a reading pace.
+- **Connected apps on an older Linux** (glibc older than 2.35, such as Ubuntu 20.04 or Debian 11) run with
   OpenBots' own system libraries; musl systems (Alpine) can't run them. Google and Microsoft apps also
   need a sign-in key you make once (a card walks you through it).
 - **The phone needs Tailscale** on the computer and the phone. There's no public link.
@@ -67,7 +71,8 @@ You need Linux (x64 or arm64) or an Apple-silicon Mac, and a Claude plan that in
 already use Claude Code, OpenBots finds it and uses its sign-in. If you don't, the first screen
 installs it and signs you in (**Connect Claude**).
 
-Download the desktop app from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
+No release is published yet: until the first one, [run it from a clone](../README.md#run-it-from-a-clone).
+From then on, download the desktop app from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
 and open it ([which file, and what a Mac asks](guide/install.md#the-desktop-app)). Or, in a terminal:
 
 ```sh
@@ -87,14 +92,15 @@ the rest. [Troubleshooting](guide/troubleshooting.md) has the usual fixes.
 
 ### Update
 
-When a new release comes, you'll get its file and sha256 again:
-
 ```sh
-openbots update ./openbots-<new version>.tgz --sha256 <its sha256>
+openbots update
 ```
 
-It checks the file, installs it beside the running version, asks before it restarts, and goes back
-to the previous version by itself if the new one doesn't come up. Your Bots and chats carry over.
+It finds the newest release on GitHub, checks it against the release's `SHA256SUMS`, installs it
+beside the running version and switches to it, and goes back to the previous version by itself if
+the new one doesn't come up within 2 minutes. Your Bots and chats carry over. A release file you
+were given works too: `openbots update ./openbots-<version>.tgz --sha256 <its sha256>`. From a
+clone, `git pull` and the clone's steps again instead.
 
 ## Your data
 

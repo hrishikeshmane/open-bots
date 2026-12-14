@@ -74,6 +74,14 @@ const modifiersOf = (event: { readonly altKey: boolean; readonly ctrlKey: boolea
   (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.metaKey ? 4 : 0) | (event.shiftKey ? 8 : 0);
 const BUTTONS = ["left", "middle", "right"] as const;
 /** The keys the hidden textarea (a phone's keyboard) passes on as keys rather than text. */
+/**
+ * Why a start failed, as the Computer tab says it: the launcher's sentence as it is when it already
+ * names the browser ("The browser for Bots needs libraries…"), else after "The browser didn't start:".
+ */
+export function startFailedText(error: string): string {
+  return /^The browser\b/.test(error) ? error : `The browser didn't start: ${error}`;
+}
+
 export const TEXT_KEYS = ["Enter", "Backspace", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Escape", "Delete"];
 
 /**

@@ -71,7 +71,8 @@ function heldCards(threads: ReadonlyArray<{ readonly pendingRuntimeRequest: { re
   return { held, until };
 }
 
-export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Tasks & { readonly ready: boolean } {
+/** `unreachable`: the computer can't be reached, so the lists are what was saved (`useComputerUnreachable`). */
+export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Tasks & { readonly ready: boolean; readonly unreachable: boolean } {
   const directory = useBotDirectory();
   const environmentId = directory.environmentId;
   const shell = useShellState(environmentId);
@@ -139,7 +140,7 @@ export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Ta
     }
   }, [fetch, environmentId, tasks, shell?.threads, directory.records]);
 
-  return useMemo(() => ({ ...tasks, ready: shell !== null && directory.status !== "loading" }), [tasks, shell, directory.status]);
+  return useMemo(() => ({ ...tasks, ready: shell !== null && directory.status !== "loading", unreachable }), [tasks, shell, directory.status, unreachable]);
 }
 
 /** The chat a task is about: its own, else its Bot's home chat. */

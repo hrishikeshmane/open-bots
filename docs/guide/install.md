@@ -257,10 +257,11 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
   short way; the long way is the same steps yourself. Download `openbots-<version>.tgz` and
   `SHA256SUMS` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases),
   check the file with `sha256sum -c SHA256SUMS --ignore-missing`, then
-  `npx --yes --package=./openbots-<version>.tgz openbots` from its folder in a terminal (the `./`
-  matters: npm 11 runs a bare tarball path as a file; from a script, or with its output piped to a
-  file, add `setup` at the end). That needs Node 24.13.1 or newer. Stopped halfway (Ctrl-C), the same
-  command carries on. Or build the same
+  `npx --no-update-notifier --yes --package=./openbots-<version>.tgz openbots` from its folder in
+  a terminal (the `./` matters: npm 11 runs a bare tarball path as a file; `--no-update-notifier`
+  keeps npm's own "new version of npm" notice from coming after OpenBots' last line, for this one
+  run; from a script, or with its output piped to a file, add `setup` at the end). That needs Node
+  24.13.1 or newer. Stopped halfway (Ctrl-C), the same command carries on. Or build the same
   package from a checkout with `npm run setup && npm run build`, then `npm run pack`, which prints
   the tarball's path and sha256. Either way it installs OpenBots into `~/.openbots/app` and runs
   setup; from then on use `openbots`.

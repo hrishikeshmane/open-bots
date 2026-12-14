@@ -15,9 +15,17 @@ export interface T3Command<I, A> {
   readonly run: (registry: AtomRegistry.AtomRegistry, input: I) => Promise<CommandResult<A>>;
 }
 
+/**
+ * T3's refusal of an answer to a card it closed already (orchestration-v2 Orchestrator.ts: "Runtime
+ * request <id> is resolved."): another tab or device answered it first. Its id is an internal one.
+ */
+const ANSWERED_ALREADY = /^Runtime request \S+ is resolved\.?$/;
+const ANSWERED_ALREADY_WORDS = "This was answered already.";
+
 /** A readable message for any failure T3 or the adapter produces, in OpenBots' words (copy.ts). */
 export function describeError(error: unknown): string {
-  return serverCopy(rawError(error));
+  const raw = rawError(error);
+  return ANSWERED_ALREADY.test(raw.trim()) ? ANSWERED_ALREADY_WORDS : serverCopy(raw);
 }
 
 /**
@@ -130,6 +138,15 @@ export function sendFailure(result: CommandResult<unknown>): SendFailure | null 
   const tag = (result.cause as { readonly _tag?: unknown } | null | undefined)?._tag;
   if (tag === "OrchestrationV2DispatchCommandError") return "refused";
   return typeof tag === "string" && NOT_SENT_TAGS.has(tag) ? "not-sent" : "unknown";
+}
+
+/**
+ * A card's answer the server refused because the card was answered already (two tabs or devices
+ * at once: the server keeps the first, once). Read from T3's own refusal, which names the request's
+ * state; never from the status of the call.
+ */
+export function answeredAlready(result: CommandResult<unknown>): boolean {
+  return !result.ok && ANSWERED_ALREADY.test(rawError(result.cause).trim());
 }
 
 /** Runs any adapter command; a thrown error becomes a failed result. */

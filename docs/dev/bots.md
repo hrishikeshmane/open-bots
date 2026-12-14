@@ -177,7 +177,7 @@ routines and threads), the folder, the record.
 
 A reload in between used to leave the folder, its record and often a project with the template's
 routines, with the name taken ("travel-planner-2" next time) and no Bot to show. So the tab that
-presses Create notes `{ environmentId, slug, name, startedAt }` in its own sessionStorage
+presses Create notes `{ environmentId, slug, name, startedAt, projectId }` in its own sessionStorage
 (`openbots.createsInProgress.v1`, `lib/bots/cutCreates.ts` `beginCreate`) before the folder, holds
 a Web Lock for the create meanwhile, and ends both once the create finished or undid itself. A
 reload keeps sessionStorage, so on its next load that tab (the `bots.cut-create` overlay,
@@ -189,7 +189,16 @@ unless the launcher lists the folder in `creating` (`GET /v1/bots`: the record m
 inode and marker, and no state is stored), and nothing on a note older than 15 minutes (D131),
 dated ahead, or for another server: those are dropped untouched. Other tabs never see the note; a
 duplicated tab (which copies sessionStorage) finds the original's create lock held and leaves it.
-A phone's credential never acts. A failed step keeps the note and offers Retry. Tests:
+A phone's credential never acts. A failed step keeps the note and offers Retry.
+
+The server may take a project.create after that undo read its projects (a reload while the server
+was still making it): the project would then appear on a folder that is gone, and nothing on the
+folder can find it. So `createBot` chooses the project's id itself and notes it before anything is
+sent (`t3.bots.createWorkspace` takes `projectId`). When the undo didn't see that project, the note
+stays, marked `undone`, and the overlay removes the project by that id once the server lists it
+(`DirectoryCore.projectIds`), still only within the note's 15 minutes; only this create could have
+made a project with that id. The page does the same for its own create when project.create's
+answer never came (`end({ projectMayAppear: true })`). Tests:
 `lib/bots/cutCreates.test.ts`, `lifecycle.test.ts` ("createBot notes the create…"), and the
 launcher's `bots.test.mjs` ("lists a folder as a create in progress…").
 

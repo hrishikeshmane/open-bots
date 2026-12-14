@@ -63,7 +63,7 @@ import { stripBudgetLine } from "../limits/budgetLine.ts";
 import { isTidyUpMessage } from "./maintenance.ts";
 import { messageSender, senderAttribution, type MessageSender } from "./sender.ts";
 import { routineTitle } from "../routines/titles.ts";
-import { answerPreview } from "./questions.ts";
+import { ANSWERED_ELSEWHERE, answerPreview, sameAnswers } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
@@ -612,6 +612,12 @@ export interface FeedOptions {
    * answered (`ruleId` "level:<level>") reads "Allowed by its permissions".
    */
   readonly ruleAllowed?: Readonly<Record<string, { readonly summary: string | null; readonly ruleId?: string }>>;
+  /**
+   * Question cards this tab sent an answer to (request id -> what it sent). Answered with other
+   * words (two tabs answered at once and the server took the other's, qa-3 h-16), the line reads
+   * "Answered elsewhere first" with the answer that was used, and stays in view.
+   */
+  readonly answersSentHere?: ReadonlyMap<string, ChatAnswers>;
   /** Of those, the ones the user denied too late (the rule won the race and is suspended now). */
   readonly ruleDenyLost?: ReadonlySet<string>;
   /**
@@ -1737,11 +1743,13 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
             const app = mcp.link?.tool.kind === "tool" ? (connectorTool(mcp.link.tool.toolName, mcp.link.tool.toolSource?.key ?? null)?.app ?? null) : null;
             bot(item, item.runId, { kind: "outcome", key: `outcome:${item.id}`, icon: allowed ? "allowed" : "denied", text: allowed ? "Allowed once" : "Denied", detail: mcp.prompt, app });
           } else if (item.answers) {
+            // This tab sent other words than the ones used: another tab or device answered first.
+            const sent = options.answersSentHere?.get(item.requestId);
             bot(item, item.runId, {
               kind: "outcome",
               key: `outcome:${item.id}`,
               icon: "answered",
-              text: "You answered",
+              text: sent !== undefined && !sameAnswers(sent, item.answers) ? ANSWERED_ELSEWHERE : "You answered",
               detail: answerPreview(item.questions, item.answers),
               app: null,
             });
@@ -2926,7 +2934,7 @@ const capitalize = (text: string) => (text ? text[0]!.toUpperCase() + text.slice
  * against you, so they stay in the chat.
  */
 export function foldsWithTurn(row: Pick<BotFeedRow, "kind"> & { readonly icon?: unknown; readonly text?: unknown; readonly tag?: unknown }): boolean {
-  if (row.kind === "outcome") return (row.icon === "allowed" && (row.text === "Allowed once" || row.text === ALLOWED_BY_LEVEL)) || row.icon === "answered";
+  if (row.kind === "outcome") return (row.icon === "allowed" && (row.text === "Allowed once" || row.text === ALLOWED_BY_LEVEL)) || (row.icon === "answered" && row.text !== ANSWERED_ELSEWHERE);
   if (row.kind === "chip") return row.icon === "memory" || row.tag === "server-note";
   return false;
 }

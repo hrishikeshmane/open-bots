@@ -33,7 +33,7 @@ import { lightestModel } from "../../packages/bot-kit/src/prefs/index.ts";
 import { CODEX_BOTS_INSTANCE_ID } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
-import { findNativeCodex, freePort, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
+import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
 
@@ -85,6 +85,8 @@ const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", 
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
+// Set when the run failed because this host's Codex is too old to run codex-bots (oldCodexGap): exit 2.
+let hostGap: string | null = null;
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) failures += 1;
   const text = detail === undefined ? "" : typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail));
@@ -396,12 +398,18 @@ try {
   } catch {
     // already stopped
   }
+  hostGap = failures > 0 ? oldCodexGap(native, scratch) : null;
   await sleep(1000);
   const reaped = reapProcessesUnder(scratch) as Array<number>;
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   await stub.close();
   if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
   else say(`kept ${scratch}`);
+}
+if (hostGap !== null) {
+  // This host's Codex can't run codex-bots at all: the checks above say nothing about OpenBots.
+  say(`SKIP  ${hostGap}`);
+  process.exit(2);
 }
 say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);
 process.exit(failures === 0 ? 0 : 1);
