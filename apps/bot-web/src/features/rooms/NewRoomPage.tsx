@@ -8,6 +8,7 @@
  */
 import { budgetLabel, DEFAULT_ROOM_BUDGET, MAX_ROOM_BUDGET, MIN_ROOM_BOTS, MIN_ROOM_BUDGET } from "@open-bots/bot-kit/rooms";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
+import { focusToGiveBack } from "@open-bots/bot-ui/components/AppRouteModal";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
@@ -17,9 +18,10 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID } from "@open-bots/t3-adapter";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import { closeAppModal } from "../../app/shell/appModal";
+import { requestComposerFocus } from "../chat/composerDraft";
 import { useBotDirectory } from "../../lib/bots";
 import { createRoom, useRooms } from "../../lib/rooms";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
@@ -31,16 +33,35 @@ export const GROUP_CHAT_USAGE_LINE = "Each Bot in a group reads every message, s
 export function NewRoomPage() {
   const router = useRouter();
   const [open, setOpen] = useState(true);
+  // Closed (Esc, the X, the backdrop): the focus goes back to what opened it, else to the button of
+  // the modal it was opened from (New Bot's "New group chat" is gone by then), never to the page (qa-4 a11y A7).
+  // Read after the commit, as AppRouteModal reads it: by then New Bot's modal, which this one
+  // replaces, has gone and handed on the button that opened it.
+  const giveBack = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    giveBack.current = focusToGiveBack();
+  }, []);
+  // As it goes (closed, or a group chat made: its composer takes the focus instead), after the
+  // commit, so the page behind is no longer inert: Base UI's own return would land on an inert page.
+  const made = useRef(false);
+  useEffect(
+    () => () => {
+      const target = giveBack.current;
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (!made.current && lost && target?.isConnected && target.closest("[inert]") === null) target.focus({ preventScroll: true });
+    },
+    [],
+  );
   return (
     <Dialog onOpenChange={setOpen} onOpenChangeComplete={(next) => (next ? undefined : closeAppModal(router))} open={open}>
-      <DialogPopup className={cn(PHONE_DIALOG, "sm:max-w-md")} data-testid="new-room">
-        <NewGroupChat onDone={() => setOpen(false)} />
+      <DialogPopup className={cn(PHONE_DIALOG, "sm:max-w-md")} data-testid="new-room" finalFocus={false}>
+        <NewGroupChat onDone={() => setOpen(false)} onMade={() => void (made.current = true)} />
       </DialogPopup>
     </Dialog>
   );
 }
 
-function NewGroupChat(props: { readonly onDone: () => void }) {
+function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () => void }) {
   const directory = useBotDirectory();
   const { rooms, max, maxBots } = useRooms();
   const navigate = useNavigate();
@@ -74,6 +95,9 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
       setError(result.error);
       return;
     }
+    // The new group chat opens ready to type in, as a new chat does (qa-4 a11y A7).
+    requestComposerFocus(`room:${result.value.slug}`);
+    props.onMade();
     void navigate({ to: "/rooms/$slug", params: { slug: result.value.slug } });
   };
   const leadName = lead === null ? null : (bots.find((bot) => bot.slug === lead)?.name ?? lead);
