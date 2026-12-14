@@ -54,7 +54,7 @@ async function render(text: string, slug = "pip") {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(ChatFilesProvider, { slug, rows: [] }, createElement(Message, { text }))));
+  await act(async () => root!.render(createElement(ChatFilesProvider, { slug, rows: [], children: createElement(Message, { text }) })));
   for (let i = 0; i < 3; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   return host;
 }

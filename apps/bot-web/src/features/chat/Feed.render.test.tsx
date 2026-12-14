@@ -184,7 +184,7 @@ describe("the pending row while the computer can't be reached (qa-2 b-13)", () =
       loadEarlier: async () => "noop",
     };
     const render = (rows: ReadonlyArray<BotFeedRow>) =>
-      act(async () => root.render(createElement(Feed, { actions: {}, bot: { name: "Pip", shape: "squircle", color: null }, bottomInset: 100, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never })));
+      act(async () => root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Pip", shape: "squircle", color: null }, bottomInset: 100, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never })));
     await render(withUnreachablePending([assistant("a", "Half a sen", true), pending]));
     const row = () => element.querySelector("[data-testid=pending-row]")!;
     expect(row().textContent).toContain("Can't reach your computer");
