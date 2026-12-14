@@ -127,8 +127,15 @@ export function pruneRuntimes(paths, { inUse = runtimesInUse(paths.root) } = {})
 
 const escapeEntryString = (value) => value.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll("\r", "\\r").replaceAll("\t", "\\t");
 
-/** One Exec argument: quoted, with the characters a desktop entry reads specially escaped (its own unescaping runs first, then Exec's). */
+/**
+ * One Exec argument: bare when it has only plain characters (a path with no space or quote), else
+ * quoted, with the characters a desktop entry reads specially escaped (its own unescaping runs
+ * first, then Exec's). Bare where it can be: `xdg-open` without a desktop's own opener (no GNOME or
+ * KDE: a plain window manager, a CI runner) takes Exec's first word with its quotes and can't run
+ * it, so an `openbots://` link went nowhere (always-on.yml's launch check, --deep-link).
+ */
 export function execArgument(value) {
+  if (/^[A-Za-z0-9_@+=:,./-]+$/.test(value)) return value;
   const quoted = value
     .replaceAll("\\", () => "\\\\")
     .replaceAll("`", () => "\\`")

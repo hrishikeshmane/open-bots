@@ -388,6 +388,8 @@ function makeClient(options: ScriptOptions) {
           attachments: [],
           dispatchMode: SEND_MODES.start,
         }),
+      /** Releases the queued messages T3 held (after a Stop or a provider failure) and starts the first (T3 `queue.resume`): the app's Resume queue. */
+      resumeQueue: (threadId: string) => dispatch({ type: "queue.resume", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
       /** Cancels one queued run (T3 `queued-run.cancel`): a delivery T3 queued behind a run that intervened. */
       cancelQueuedRun: (threadId: string, runId: string) =>
         dispatch({ type: "queued-run.cancel", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId) }),

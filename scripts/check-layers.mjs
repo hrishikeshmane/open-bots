@@ -56,8 +56,8 @@ export const RULES = [
     id: "bot-kit-pure",
     from: under("packages/bot-kit/"),
     forbid: (t) => isReact(t) || isNodeBuiltin(t) || inPackage("@open-bots/bot-ui")(t) || inPackage("@open-bots/t3-adapter")(t),
-    allow: subpathOf("@open-bots/t3-adapter", ["types", "ids", "policy", "editGrant", "checks"]),
-    why: "bot-kit is pure TS that runs in the browser, the phone and the launcher: no React, no Node built-ins, no UI, and from the adapter only its plain types and pure checks, never its client runtime",
+    allow: subpathOf("@open-bots/t3-adapter", ["types", "ids", "policy", "editGrant", "checks", "copy"]),
+    why: "bot-kit is pure TS that runs in the browser, the phone and the launcher: no React, no Node built-ins, no UI, and from the adapter only its plain types, pure checks and the server's words (copy), never its client runtime",
   },
   {
     id: "bot-ui-no-server",
@@ -110,20 +110,7 @@ export const RULES = [
  * Known breaks, each with the reason it stands and what removes it. A new entry needs both; the
  * check fails when an entry no longer matches anything, so the list only shrinks.
  */
-export const KNOWN_BREAKS = [
-  {
-    rule: "web-lib-below-features",
-    file: "apps/bot-web/src/lib/owner.ts",
-    specifier: "../features/connection/health",
-    why: "shortHostLabel lives in the connection feature; move it to lib/ (docs/dev/architecture.md, brief W2-4)",
-  },
-  {
-    rule: "web-lib-below-features",
-    file: "apps/bot-web/src/lib/savedRules.ts",
-    specifier: "~/features/chat/approvalClaims",
-    why: "a type the chat feature owns; move the type to bot-kit approvals (docs/dev/architecture.md, brief W2-4)",
-  },
-];
+export const KNOWN_BREAKS = [];
 
 /** What a specifier reaches: `{ package, subpath, path }` (path is repo-relative, or null for a bare name). */
 export function targetOf(specifier, fromFile) {

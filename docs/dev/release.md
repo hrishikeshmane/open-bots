@@ -83,14 +83,18 @@ deliberate act instead of an accident.
 | `package` | `ubuntu-24.04` | On a tag, checks the tag. Lints `install.sh` (shellcheck, dash). `npm run setup`, `npm run pack -- --build`, then `package-e2e.mjs --only sums,installer,update` on the packed file (`sums` proves the package carries every launcher source file, every kit, every avatar animation and `NOTICES.md`; the server stage they need proves the launcher's browser driver pin is the version the pinned server ships). Uploads the package. |
 | `desktop` (three) | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | The desktop app for its own architecture, around the package the first job built: unit tests, `scripts/dist.mjs --tarball`, then `scripts/launchCheck.mjs` on the shipped files (the app from the `.dmg`; the AppImage, then the `.deb` installed with apt). |
 | `assemble` | `ubuntu-24.04` | Gathers everything, checks the set against `expectedAssets`, writes `SHA256SUMS` and the notes. The run's summary lists each file with its size and sha256. |
+| `package-more` | `ubuntu-24.04` | Dry runs only, never a tag. The package's stages the first job leaves out: the launcher's suite against the packed launcher, `lifecycle`, `setup`, `run`, `uninstall`, and `cron` for real on the runner's own crontab. |
 | `release` | `ubuntu-24.04` | A `v*` tag only. Attaches the checked files to a draft release. The only job with `contents: write`. |
 
 Triggers: a `v*` tag (the release), a pull request that touches the release path (a dry run: the
-same files, kept on the workflow run for 90 days, no release), and a manual run
-(`gh workflow run release.yml --ref <branch>`, also a dry run).
+same files, kept on the workflow run for 90 days, no release), a manual run
+(`gh workflow run release.yml --ref <branch>`, also a dry run), and a weekly run on `main`
+(Wednesdays, a dry run), so a change outside the release path that breaks a release shows within a
+week.
 
-Every action is pinned to a full commit. The workflow's token is read-only except in `release`.
-Signing secrets reach a tag or manual run only, never a pull request.
+Every action is pinned to a full commit, with its version in a comment, in every workflow
+(`scripts/test/ci-permissions.test.mjs`). The workflow's token is read-only except in `release`.
+Signing secrets reach a tag or manual run only, never a pull request or the weekly run.
 
 ## The installer
 
@@ -182,6 +186,28 @@ it runs on. Its header lists the options; a release build is
   the login item's ProgramArguments (`openbots service show`) are run by hand with launchd's
   environment and must start OpenBots, and `openbots stop` must stop them. Never the runner's own
   service manager. Linux needs a display: `xvfb-run -a node scripts/launchCheck.mjs …`.
+- **Beyond "it opened" (Linux).** `always-on.yml`'s desktop job builds the AppImage and the deb.
+  It runs the launch check on each with three more flags, under
+  `dbus-run-session -- xvfb-run -a`:
+  - `--second-instance`: a second launch exits 0 and leaves one app with one window.
+  - `--deep-link`: `openbots://settings` on a second launch opens Settings in the first window.
+    Then `xdg-open openbots://settings/general` reaches the same window, which proves the scheme's
+    handler is the app's desktop entry: the AppImage's own `openbots.desktop`, or the deb's
+    `openbots-desktop.desktop`.
+  - `--tray`: the tray icon registers with a StatusNotifier watcher, a stand-in for a panel's
+    (`scripts/sniWatcher.py`, PyGObject). Its menu, read over `com.canonical.dbusmenu`, has the
+    app's items, and clicking "Quit, Keep Bots Running" there quits the app.
+
+  The job lets Chromium's own sandbox run
+  (`kernel.apparmor_restrict_unprivileged_userns=0`), because a launch that `xdg-open` starts
+  has no `--no-sandbox`.
+
+  Not shown: a real panel drawing the icon, a window manager's focus (xvfb has none, so "focuses
+  the first" is seen only as the first window taking the link), and `xdg-open` with a path that
+  has a space (generic `xdg-open` can't run a quoted `Exec`; GNOME's and KDE's openers can). The
+  release workflow's desktop step is unchanged. To run the same checks on every build, its Linux
+  step's two launch checks take the three flags under `dbus-run-session --`, with `xdg-utils`,
+  `python3-gi` and `dbus` installed and the sysctl above.
 
 Building the Linux app needs glibc 2.28 or newer and, for the `.deb`, `ar` (binutils). On an older
 host build it in a container: Ubuntu 24.04 with Node, `xvfb`, `binutils`, `libatomic1` and the
@@ -210,7 +236,7 @@ the signature it made (`codesign -dv`). The notes `assets.mjs` writes and the gu
 - `node scripts/qa/package-e2e.mjs --only installer,update`: `install.sh` and `openbots update`
   against a local copy of the release site ([Testing and QA](qa.md)).
 - `node --test scripts/test/release.test.mjs`: the file list, the tag record, the workflow's
-  rules (pinned actions, one writing job, a draft, secrets kept from pull requests).
+  rules (pinned actions, one writing job, a draft, secrets kept from pull requests and the weekly run).
 - `cd apps/desktop && npm test`: the build config, the AppImage's runtime and menu entry, the
   bundled server.
 - The `release` workflow's dry run on your pull request: the only place the macOS and arm64

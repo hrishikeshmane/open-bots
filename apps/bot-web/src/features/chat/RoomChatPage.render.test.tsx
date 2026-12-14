@@ -4,7 +4,8 @@
  * shows no Stop (only while it is at work), the queue says what its messages wait for, and the
  * messages are reached by keyboard (one in the tab order, ↑ and ↓ between them, → into the tray,
  * Esc to the composer), and the "New" line marks where the lines since your last look begin. A Bot
- * that has left keeps its name and face on what it said. A search hit's link opens the room at its message.
+ * that has left keeps its name and face on what it said. One quiet line under the composer says who a
+ * message goes to and what today comes to with it. A search hit's link opens the room at its message.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -89,6 +90,32 @@ const q = (selector: string) => host!.querySelector<HTMLElement>(selector);
 const key = (target: Element, name: string) => act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
 
 describe("a group chat's page", () => {
+  it("says under the composer who a message goes to and about what today comes to, as you type", async () => {
+    records = [{ slug: "editor", spec: { name: "Editor Bot" } }];
+    await mount({ budget: { day: "2026-11-08", spent: 40_000, estimated: 0, limit: 200_000, perTurn: 20_000 } });
+    const sendLine = () => q("[data-testid=room-send-line]")?.textContent;
+    expect(sendLine()).toBe("Goes to Writer");
+    const field = q("[data-testid=composer-input]") as HTMLTextAreaElement;
+    const type = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type("@Editor check the date");
+    expect(sendLine()).toBe("Goes to Editor Bot · about 60k of 200k tokens today");
+    await type("");
+    records = [];
+  });
+
+  it("says a message waits while a member works, and shows no line while a pause card speaks", async () => {
+    await mount({ working: { slug: "writer", round: 1, since: null, needsYou: false } });
+    expect(q("[data-testid=room-send-line]")?.textContent).toBe("Sends after Writer finishes · 0k of 1000k tokens today");
+    act(() => root?.unmount());
+    host?.remove();
+    await mount({ state: "paused", pausedReason: "usage" });
+    expect(q("[data-testid=room-send-line]")).toBeNull();
+  });
+
   it("offers Stop while a member is at work", async () => {
     await mount({ working: { slug: "writer", round: 1, since: null, needsYou: false } });
     expect(q("[data-testid=composer-stop]")).not.toBeNull();
