@@ -25,7 +25,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   return { ...actual, Link: (props: { readonly children?: unknown }) => createElement("a", {}, props.children as never) };
 });
 
-const { RemoveAppDialog } = await import("./ConnectAppsPage");
+const { RemoveAppDialog } = await import("./RemoveAppDialog");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const WIKI = { id: "app_wiki", slug: "team-wiki", name: "Team Wiki", state: "connected", requirements: [], accounts: [], tools: [], filtered: [], classes: {} } as unknown as CatalogApp;
