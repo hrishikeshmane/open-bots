@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -19,7 +19,7 @@ import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../kit.mjs";
 import { checkListener, processGroup } from "../listener.mjs";
 import { redactLog, serverLogText } from "../logRedact.mjs";
 import { nativeSettingNotes } from "../nativeHints.mjs";
-import { APP_DIR, ensureDirs, hardenStateTree, homeShort, REPO_ROOT } from "../paths.mjs";
+import { APP_DIR, ensureDirs, hardenStateTree, homeShort } from "../paths.mjs";
 import { writeWhole } from "../pidFile.mjs";
 import { busyPorts, busyPortsMessage, listenersSettled, portConflicts, portHolder, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../ports.mjs";
 import { readRemote, remoteState, remoteUrls } from "../remote/config.mjs";
@@ -34,24 +34,8 @@ import { statusBlockers } from "../statusBlockers.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, neverStarted, ownEnvironmentId, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sharedText, sleep, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
+import { fakeAgentPath } from "./devFakeAgent.mjs";
 import { deliverPairing, printPairing } from "./pairing.mjs";
-
-/**
- * The dev server is shared by every git worktree of this repo, so point the
- * fake provider at the *main* checkout's copy (worktrees come and go).
- */
-export function fakeAgentPath() {
-  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  });
-  const mainRoot = common.status === 0 ? path.dirname(common.stdout.trim()) : REPO_ROOT;
-  for (const root of [mainRoot, REPO_ROOT]) {
-    const candidate = path.join(root, "packages", "fake-agent", "src", "main.ts");
-    if (fs.existsSync(candidate) && fs.existsSync(path.join(root, "packages", "fake-agent", "node_modules"))) return candidate;
-  }
-  return path.join(REPO_ROOT, "packages", "fake-agent", "src", "main.ts");
-}
 
 export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
