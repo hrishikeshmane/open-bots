@@ -15,7 +15,7 @@
  */
 import { agentFoldSummary, quoteOf, REACTIONS, reactionKey, senderAuthor, splitQuote, withoutEnvelopeTags, type BotFeedRow, type Reaction } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
-import { AssistantBody, BotReactionPill, ROW_FOCUS, ROW_RING, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
+import { AssistantBody, BotReactionPill, ROW_FOCUS, ROW_RING, SpeakerLabel, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import type { MarkdownMention } from "@open-bots/bot-ui/markdown/BotMarkdown";
 import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime } from "@open-bots/bot-ui/chat/MessageActions";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
@@ -285,6 +285,8 @@ export function UserMessage(props: {
         ) : undefined
       }
       attribution={row.channel === undefined ? row.attribution : null}
+      // Said, not shown: who wrote it, for a screen reader (a line above already names another sender).
+      speaker={row.attribution === null ? author : null}
       badge={
         row.reaction || reaction ? (
           <>
@@ -386,6 +388,7 @@ export function ReplyMessage(props: {
         data-message-target=""
         ref={bubble}
       >
+        <SpeakerLabel speaker={author} />
         <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={shown} />
         {/* The word fade's veils (pacedReply useWordFade) lie here, over the words, outside the text. */}
         {layered ? (

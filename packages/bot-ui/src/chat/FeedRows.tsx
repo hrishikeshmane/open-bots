@@ -215,6 +215,15 @@ export const ROW_FOCUS = { tabIndex: -1, "data-message-row": "" } as const;
 /** Its focus ring, only from the keyboard. */
 export const ROW_RING = "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas";
 
+/** Who wrote a message, heard before its words and never seen: the feed's side and colour show it. */
+export function SpeakerLabel(props: { readonly speaker?: string | null | undefined }) {
+  return props.speaker ? (
+    <span className="sr-only" data-find-skip="" data-testid="message-speaker">
+      {props.speaker}:{" "}
+    </span>
+  ) : null;
+}
+
 /**
  * The user's bubble (T3's `rounded-2xl` shape): Grok's accent fill (theme.css `bubble-accent`), the
  * primary inverted, or the Bot's own colour with the ink that reads on it when Settings asks.
@@ -224,6 +233,11 @@ export const UserBubble = memo(function UserBubble(props: {
   /** Draws the text (every character of it, in order), e.g. with a group chat's mention chips. */
   readonly renderText?: ((text: string) => ReactNode) | undefined;
   readonly attribution?: string | null | undefined;
+  /**
+   * Who wrote it, for a screen reader only ("You:"): the bubble's side and colour say it to the eye
+   * (qa-4 a11y). Not copied, quoted or found (`data-find-skip`).
+   */
+  readonly speaker?: string | null | undefined;
   readonly local?: "sending" | "failed" | null | undefined;
   readonly error?: string | null | undefined;
   readonly onRetry?: (() => void) | undefined;
@@ -299,6 +313,7 @@ export const UserBubble = memo(function UserBubble(props: {
         data-message-target=""
       >
         {props.badge}
+        <SpeakerLabel speaker={props.speaker} />
         <FoldedMessageHeader controls={foldId} expanded={open} holdProps={props.holdProps as HTMLAttributes<HTMLButtonElement> | undefined} icon={MessagesSquareIcon} label={props.folded.label} onToggle={() => setOpen((value) => !value)} prefix={props.folded.prefix} summary={props.folded.summary} />
         {/* Mounted while closed, so the chat's find reads it (and opens it on a match). */}
         <div
@@ -340,6 +355,7 @@ export const UserBubble = memo(function UserBubble(props: {
       >
         {body}
         {props.badge}
+        <SpeakerLabel speaker={props.speaker} />
       </div>
       </div>
       )}

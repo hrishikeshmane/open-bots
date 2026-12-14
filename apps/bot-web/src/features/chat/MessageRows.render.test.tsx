@@ -149,6 +149,19 @@ describe("message actions", () => {
     expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
   });
 
+  it("a screen reader hears who wrote each message, the Bot by name; copying and quoting take only the words (qa-4 a11y)", async () => {
+    await render([user("1", "First"), reply("2", "Answer one")]);
+    const said = (key: string) => within(key).querySelector("[data-message-target] [data-testid=message-speaker]");
+    expect(said("user:1")?.textContent).toBe("You: ");
+    expect(said("assistant:2")?.textContent).toBe("Chief of Staff: ");
+    // Heard, not seen, and never found or copied.
+    expect(said("user:1")?.className).toContain("sr-only");
+    expect(said("user:1")?.hasAttribute("data-find-skip")).toBe(true);
+    await ticks();
+    await click((await hover("assistant:2")).querySelector("[data-testid=message-quote]"));
+    expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
+  });
+
   it("moves between messages with ↑ and ↓ (one in the tab order), → into its tray and Esc back (FLOW-WALK A14)", async () => {
     await render([user("1", "First"), reply("2", "Answer one"), user("3", "Second")]);
     const rows = [...element.querySelectorAll<HTMLElement>("[data-message-row]")];
