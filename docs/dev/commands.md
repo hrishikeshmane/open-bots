@@ -68,7 +68,22 @@ bot-kit's `chat/feed.incremental.test.ts` checks the streamed-reply patch on eig
 
 ### `npm run check`
 
-The pre-handoff gate: vendor clean, every package mounted, lockstep, the T3 import boundary, bot-ui copies, the private-word scan, typecheck, tests (`-- --build --smoke` for more)
+The pre-handoff gate (`scripts/check.mjs`), in this order, stopping at the first failure: `vendor/t3code` clean and every package mounted; lockstep (`check-lockstep.mjs`); the T3 import boundary (`check-t3-imports.mjs`); the layer rules and import cycles (`check-layers.mjs`, [Architecture](architecture.md)); no "T3", "thread" or a Bot's "run" in what a person reads (`check-no-t3-copy.mjs`); every status word in the troubleshooting table (`check-status-words.mjs`); no `npx openbots` (`check-no-npx.mjs`); every environment variable read is in [environment.md](environment.md) and every one there is read (`check-env-docs.mjs`); bot-ui copies not hand-edited (`sync-ui.mjs check`); the avatars' generated files current (`check-avatars.mjs`); the private-word scan; typecheck and the unit tests of every `@open-bots/*` package (`ws.mjs`); the launcher's `node --test` suite; the desktop app's tests; every `scripts/test/*.test.mjs` (the folder is listed, so a new file runs without a list entry; `check-secret-patterns.mjs` runs through its test there). Last, a notice (never a failure) when the installed Codex is not the one `verify:codex-bots-offline` passed on. `-- --build` also builds every package, `-- --smoke` runs a fake turn against the dev server.
+
+Each `check-*.mjs` also runs alone (`node scripts/check-layers.mjs`) and exits 1 with a `file:line` list.
+
+### CI
+
+`.github/workflows/`, every action pinned to a full commit (`scripts/test/ci-permissions.test.mjs`):
+
+| Workflow | When | What |
+| --- | --- | --- |
+| `ci.yml` | every pull request; pushes to `main` and `build/**` | `npm run setup`, `npm run check -- --build` (with `OPEN_BOTS_FEED_SEEDS=all`, and `OPEN_BOTS_PRIVATE_SCAN=skip`: CI has no word list), two fake-agent smoke turns against the pinned server, and a sample of eight e2e scripts on two lanes ([QA](qa.md)) |
+| `release.yml` | a `v*` tag; a pull request touching packaging; weekly; by hand | every release file, a draft release only on a tag ([Releases](release.md)) |
+| `always-on.yml` | a pull request touching the service's files; weekly | the always-on service under a real systemd, and the desktop app's Linux builds |
+| `ubuntu-stock.yml` | a pull request touching the sandbox's files; weekly | `openbots setup` on a stock Ubuntu 24.04, its AppArmor step run as printed, and the undo ([Sandbox](sandbox.md)) |
+| `windows-wsl.yml` | a pull request touching the launcher or installer; pushes to `main` touching WSL's files | install and a fake turn inside WSL 2 on GitHub's Windows runner |
+| `t3-canary.yml` | daily; Mondays | daily, our typecheck and tests against T3's `main` (no pin change); Mondays, `npm run t3:bump` to the newest nightly tag end to end ([Bumping T3](t3-bump.md)) |
 
 ### `node scripts/scan-private.mjs [--release]`
 
@@ -84,7 +99,7 @@ Upstream changes to the copied T3 UI files (`-- update`, `-- add components/ui/t
 
 ### `npm run t3:bump`
 
-Move the T3 pin to the newest nightly and rerun everything (see [Bumping T3](t3-bump.md))
+Move the T3 pin to the newest nightly (`-- <tag>` for a named one: today's pin is a stable tag) and rerun everything (see [Bumping T3](t3-bump.md))
 
 ### `npm run executor:bump`
 
