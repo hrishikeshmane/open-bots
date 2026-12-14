@@ -6,7 +6,8 @@ import type { ChatItem, ChatPendingApproval, ChatPendingQuestion, ThreadChatView
 import { describe, expect, it } from "vite-plus/test";
 
 import { INTRO_MARKER, introIds, introMessage } from "../bots/intro.ts";
-import { createBotFeedDeriver, NO_DETAIL, NO_REPLY_TEXT, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver, foldsWithTurn, NO_DETAIL, NO_REPLY_TEXT, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { answeredInChat } from "./questions.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE } from "./shellWrites.ts";
 
 const T0 = "2026-10-14T10:00:00.000Z";
@@ -149,6 +150,33 @@ describe("real-provider shapes", () => {
     expect(only(derive(chat([answered])), "outcome")[0]).toMatchObject({ icon: "allowed", text: "Allowed once" });
     const denied = item("question", { requestId: "q3", nativeId: "sess-1:elicitation:2", questions: [boolean("approved", "Approved")], answers: { approved: "false" } });
     expect(only(derive(chat([denied])), "outcome")[0]).toMatchObject({ icon: "denied", text: "Denied" });
+  });
+
+  it("a question another tab or device answered first says so here, with the answer that was used (qa-3 h-16)", () => {
+    const choice = (id: string, header: string, labels: ReadonlyArray<string>) => ({ id, header, question: `${header}?`, options: labels.map((label) => ({ label, description: null, value: label })), multiSelect: false, allowCustomAnswer: false, required: true, initialAnswer: null });
+    const questions = [choice("venue", "Venue", ["Lisbon", "Porto"]), choice("days", "Days", ["Two", "Three"])];
+    const answered = item("question", { requestId: "q-race", questions, answers: { venue: "Porto", days: "Two" } });
+    const outcome = (answersSentHere?: ReadonlyMap<string, Readonly<Record<string, string | ReadonlyArray<string>>>>) => only(derive(chat([OWNER_MESSAGE, answered]), answersSentHere ? { answersSentHere } : {}), "outcome")[0];
+    // This tab sent Lisbon; the server took the other tab's Porto: the line says it, and the answer used.
+    const lost = outcome(new Map([["q-race", { venue: "Lisbon", days: "Two" }]]));
+    expect(lost).toMatchObject({ icon: "answered", text: "Answered elsewhere first", detail: "Venue: Porto · Days: Two" });
+    // It is news here: it stays in view, never folded away with the finished turn.
+    expect(foldsWithTurn(lost!)).toBe(false);
+    // The tab whose answer was used, and one that sent nothing, read the usual line (which folds).
+    const won = outcome(new Map([["q-race", { days: "Two", venue: "Porto" }]]));
+    expect(won).toMatchObject({ text: "You answered", detail: "Venue: Porto · Days: Two" });
+    expect(foldsWithTurn(won!)).toBe(true);
+    expect(outcome()).toMatchObject({ text: "You answered" });
+    // Several picks: the same ones in another order are the same answer.
+    const many = { ...questions[0]!, id: "places", header: "Places", multiSelect: true };
+    const picked = item("question", { requestId: "q-many", questions: [many], answers: { places: ["Lisbon", "Porto"] } });
+    const line = (sent: ReadonlyArray<string>) => only(derive(chat([OWNER_MESSAGE, picked]), { answersSentHere: new Map([["q-many", { places: sent }]]) }), "outcome")[0]!.text;
+    expect(line(["Porto", "Lisbon"])).toBe("You answered");
+    expect(line(["Porto"])).toBe("Answered elsewhere first");
+    // The losing tab's refused answer shows no refusal once the chat holds the answer used.
+    expect(answeredInChat(chat([OWNER_MESSAGE, answered]).items, "q-race")).toBe(true);
+    expect(answeredInChat(chat([OWNER_MESSAGE, item("question", { requestId: "q-open", questions, answers: null })]).items, "q-open")).toBe(false);
+    expect(answeredInChat(chat([OWNER_MESSAGE, answered]).items, "q-other")).toBe(false);
   });
 
   it("a recovered retry says nothing, a stopped one names the service, a failed one is a card, a live one the pending label", () => {
