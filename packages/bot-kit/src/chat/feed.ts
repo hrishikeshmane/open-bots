@@ -492,6 +492,8 @@ export type BotFeedRow =
       readonly expanded: boolean;
       readonly stepCount: number;
       readonly progress: string | null;
+      /** The page can't reach the computer (feedReach.ts): no timer, and nothing counts from `sentAt`. */
+      readonly unreachable?: boolean;
     };
 
 export type BotFeedRowKind = BotFeedRow["kind"];

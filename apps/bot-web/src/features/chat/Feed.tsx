@@ -627,7 +627,7 @@ export function Feed(props: {
     [props.actions, props.bot, handlers, props.environmentId],
     (row) =>
       row.kind === "pending"
-        ? sentAt
+        ? row.unreachable === true ? null : sentAt
         : row.kind === "draft"
           ? draftInputs
           : row.kind === "approval" || (row.kind === "outcome" && row.closedRequestId)
@@ -655,7 +655,7 @@ export function Feed(props: {
           newestReply={row.kind === "assistant" ? openReply(row.key) : undefined}
           settled={row.kind === "error" ? row.key !== retryErrorKey : undefined}
           ruleOffers={row.kind === "approval" || row.kind === "draft" || (row.kind === "outcome" && row.closedRequestId) ? ruleOffers : undefined}
-          sentAt={row.kind === "pending" ? sentAt : null}
+          sentAt={row.kind === "pending" && row.unreachable !== true ? sentAt : null}
         />
       </div>
     ),

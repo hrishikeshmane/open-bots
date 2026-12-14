@@ -6,7 +6,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
 import { plainSnippet } from "@open-bots/bot-kit/search";
-import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, heldArrivals, helperInDock, knownDestinationCheck, levelMayAnswer, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, heldArrivals, helperInDock, knownDestinationCheck, levelMayAnswer, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, withUnreachablePending, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import type { PermissionLevel } from "@open-bots/bot-kit/permissions";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
@@ -74,6 +74,7 @@ import { SafetyLineControl } from "./SafetyLine";
 import type { ChatIdentity } from "./useBot";
 import { useProvenModels } from "../account/usePlan";
 import { launcherInfo, useLauncher } from "../connection/launcher";
+import { useServerHealth } from "../connection/health";
 import { useRunContext } from "../onboarding/useReadiness";
 import { useChat, type ChatController } from "./useChat";
 import { ContextRing } from "./ContextRing";
@@ -270,6 +271,12 @@ export function ChatView(props: {
   const messageLinkOwn = useMemo(() => (props.isBot && slugOfBot !== null ? { slug: slugOfBot, threadId: onSideChat ? threadId : null } : null), [props.isBot, slugOfBot, onSideChat, threadId]);
   const messageLink = useMessageLink({ chat, rows, feed: feedHandle, own: messageLinkOwn });
   const connection = useConnectionStatus();
+  // T3 keeps retrying a server that went away, which the coarse status reads as "connecting": the
+  // health says it is down, as the reach banner does (qa-2 b-13). Then no clock counts, no Stop.
+  const health = useServerHealth(connection.environment);
+  const unreachable = connection.status === "offline" || connection.status === "error" || health.state === "server-down" || health.state === "offline";
+  // A Stop needs the computer: while it can't be reached the Bot isn't shown at work here.
+  const working = running && !unreachable;
   const info = useServerInfo(environmentId);
   const summary = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));
   const composer = useRef<ComposerHandle>(null);
@@ -328,14 +335,14 @@ export function ChatView(props: {
   useEffect(() => {
     if (background) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "." && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && running) {
+      if (event.key === "." && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && working) {
         event.preventDefault();
         void stop();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, stop, background]);
+  }, [working, stop, background]);
 
   // A handoff or an answer waiting on the owner's tap needs you too; its card is in the home chat.
   const handoffTaps = props.isBot && slugOfBot !== null && sideChat === null ? handoffTapsOwedIn(handoffLedger.records, slugOfBot) : 0;
@@ -344,7 +351,7 @@ export function ChatView(props: {
   const syncing = useDelayed(!offline && (chat === null || chat.sync.status === "cached" || chat.sync.status === "synchronizing") && connection.status !== "none", 400);
   // A fast load never flashes the spinner.
   const showLoading = useDelayed(chat === null, 300);
-  const status = chatStatus({ offline, pendingCards, running });
+  const status = chatStatus({ offline: unreachable, pendingCards, running });
 
 
   // Model chip: the thread's provider instance and its models (on the bots instance, only those that
@@ -739,6 +746,8 @@ export function ChatView(props: {
     lastVisitedAt: summary?.lastVisitedAt,
     earlier: chat?.history.hasMore === true,
   });
+  // The pending row says the computer can't be reached, with no timer (bot-kit feedReach.ts).
+  const shownRows = useMemo(() => (unreachable ? withUnreachablePending(unreadRows) : unreadRows), [unreachable, unreadRows]);
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
@@ -956,7 +965,7 @@ export function ChatView(props: {
         <Feed
           handle={feedHandle}
           keep={find.keep}
-          rows={unreadRows}
+          rows={shownRows}
           actions={feedActions}
           environmentId={environmentId}
           bot={bot}
@@ -1032,7 +1041,7 @@ export function ChatView(props: {
             redirecting={redirecting}
             redirectTargets={redirectTargets}
             ref={composer}
-            running={running}
+            running={working}
             runtimeLocked={props.isBot}
             runtimeMode={runtimeMode}
             userTexts={controller.userTexts}
