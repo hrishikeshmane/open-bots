@@ -181,6 +181,14 @@ describe("the owner's name routes", () => {
       assert.equal(typeof refused.body.word, "string", JSON.stringify(refused.body));
     }
     assert.deepEqual((await request(port, { url, token })).body, { answer: "brought" });
+    // A body that is no object at all is refused as that, in the route's own words (a `null` would
+    // otherwise crash the handler: a 500, not a refusal), and says what to send.
+    for (const body of [null, [], 7, true]) {
+      const refused = await request(port, { method: "PUT", url, token, body });
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.match(JSON.stringify(refused.body), /a JSON object: \{ answer \}/, JSON.stringify(body));
+    }
+    assert.deepEqual((await request(port, { url, token })).body, { answer: "brought" });
     // The name's route is unchanged beside it.
     assert.deepEqual((await request(port, { url: "/v1/owner", token })).body, { name: null });
   });
