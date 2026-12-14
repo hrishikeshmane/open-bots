@@ -18,6 +18,7 @@
  */
 import { chatIdOfSegment } from "@open-bots/bot-kit/bots";
 import { useEffect } from "react";
+import { botPath } from "../app/shell/selection";
 
 import { readLauncherControl } from "../connection/control";
 
@@ -112,7 +113,7 @@ function report(slug: string | null, threadId: string | null, options: { readonl
 /** `/bots/<slug>` (the home chat) or `/bots/<slug>/chats/<thread>` (a side chat), else null. */
 export function botChatOfPath(pathname: string, slug: string): { readonly slug: string; readonly threadId: string | null } | null {
   const path = pathname.replace(/\/+$/, "");
-  const home = `/bots/${slug}`;
+  const home = botPath(slug);
   if (path === home) return { slug, threadId: null };
   const side = /^\/chats\/([^/]+)$/.exec(path.slice(home.length));
   if (!path.startsWith(`${home}/`) || side === null) return null;

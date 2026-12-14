@@ -75,6 +75,14 @@ const VERSION = "2.1.332";
 const body = Buffer.concat([fs.readFileSync(path.join(repo, "scripts/qa/fixtures/claude-stand-in.cjs")), Buffer.from(`\n//${" ".repeat(24 * 1024 * 1024)}\n`)]);
 const goodSha = crypto.createHash("sha256").update(body).digest("hex");
 let badChecksum = true;
+// The download can stop halfway until the run has seen it from every tab (a reopened one too): at
+// ~6 MB/s it is over in about 4 s, sooner than a tab can be reopened and paired on a busy host.
+let gate: { readonly promise: Promise<void>; readonly open: () => void } | null = null;
+const holdHalfway = () => {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => (open = resolve));
+  gate = { promise, open: () => ((gate = null), open()) };
+};
 // Its manifest is signed, as Claude Code's is, by a key of this run's own (the launcher reads it from
 // OPEN_BOTS_DEV_CLAUDE_RELEASE_KEY, honoured only for a host on 127.0.0.1).
 const signing = testSigningKey();
@@ -92,6 +100,7 @@ const release = http.createServer((request, response) => {
     let at = 0;
     const tick = () => {
       if (at >= body.length) return void response.end();
+      if (gate !== null && at >= body.length / 2) return void gate.promise.then(tick);
       const next = Math.min(body.length, at + 600 * 1024);
       response.write(body.subarray(at, next));
       at = next;
@@ -180,6 +189,7 @@ try {
 
   // install, by keyboard
   badChecksum = false;
+  holdHalfway();
   let focused = "";
   for (let press = 0; press < 30 && focused !== "connect-claude-retry"; press += 1) {
     await driver.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
@@ -204,6 +214,7 @@ try {
   const progress = (await reopened.page.evaluate("document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') ?? null")) as string | null;
   check("reopen: a tab opened mid-download shows its progress", progress !== null && Number(progress) > 0 && Number(progress) < 100, progress);
   check("install: bytes so far and the total", /\d+ of 25 MB/.test(line), line);
+  gate?.open();
   await shootAll("04-sign-in", "browser", 90_000);
   check("install: Claude Code is in OpenBots' own folder", fs.existsSync(path.join(binDir, "claude")));
 
@@ -273,7 +284,9 @@ try {
   } catch {
     // already stopped
   }
+  gate?.open();
   release.close();
+  release.closeAllConnections();
   fs.rmSync(home, { recursive: true, force: true });
   fs.rmSync(keyDir, { recursive: true, force: true });
   if (scratchState) {

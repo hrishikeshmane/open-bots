@@ -3,7 +3,7 @@
 // (a self-hosted browser on loopback), containers, microVMs and hosted providers are listed under
 // computer-use.md "Later"; host.mjs only ever calls `open` and `close`.
 import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
-import { createBrowserInstaller } from "./browserInstall.mjs";
+import { createBrowserInstaller, librariesSentence, missingLibrariesLater } from "./browserInstall.mjs";
 import { ensureComputerDirs } from "./paths.mjs";
 
 /** How long a readiness answer is kept. */
@@ -44,7 +44,7 @@ export const VIEWPORT = Object.freeze({ width: 1280, height: 800 });
  * browser (cookies flush) and kills the box's process group by its PID. The proxy is the host's:
  * it must listen on `proxy.sock` before `open`.
  */
-export function createLocalProvider({ paths, playwright = null, trialWaitMs = 3000, now = () => Date.now(), makeInstaller = createBrowserInstaller, finders = undefined, log = () => {} } = {}) {
+export function createLocalProvider({ paths, playwright = null, trialWaitMs = 3000, now = () => Date.now(), makeInstaller = createBrowserInstaller, finders = undefined, libraries = missingLibrariesLater, log = () => {} } = {}) {
   let driver = playwright;
   let ready = { at: -Infinity, value: null };
   // "Install the browser" (browserInstall.mjs): once it is in place, readiness is read again at once.
@@ -75,8 +75,8 @@ export function createLocalProvider({ paths, playwright = null, trialWaitMs = 30
     },
     async open(botId, { launchTimeoutMs = 5000 } = {}) {
       const cp = ensureComputerDirs(paths, botId);
-      const tools = findSandboxTools(paths);
-      const chrome = findHeadlessShell(paths);
+      const tools = (finders?.findSandboxTools ?? findSandboxTools)(paths);
+      const chrome = (finders?.findHeadlessShell ?? findHeadlessShell)(paths);
       driver ??= loadPlaywright(paths);
       writeBox({ cp, tools, chromeDir: chrome.dir });
       writeManagedPrefs(cp.profile);
@@ -103,6 +103,9 @@ export function createLocalProvider({ paths, playwright = null, trialWaitMs = 30
       } catch (error) {
         // A launch that hung or failed leaves no box behind.
         killBox(findBoxPid(cp.profile));
+        // A fresh Ubuntu (WSL, a server image) lacks NSS or ALSA: say which libraries, and how to get them.
+        const lacking = await libraries(chrome.executable);
+        if (lacking.length > 0) throw new Error(`The browser for Bots ${librariesSentence(lacking).replace(/^it /, "")}.`, { cause: error });
         throw error;
       }
       const pid = findBoxPid(cp.profile);

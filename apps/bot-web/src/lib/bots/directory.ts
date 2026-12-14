@@ -415,6 +415,8 @@ interface DirectoryCore {
    * (`cutCreates.ts`). Null before.
    */
   readonly creating: string | null;
+  /** Once confirmed: the ids of every project the server has (one per line), for a create's late project (`cutCreates.ts`). "" before. */
+  readonly projectIds: string;
 }
 
 /** Per listing: the slugs that had a T3 project with it (bot-kit `dropVanished`). */
@@ -518,6 +520,7 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
         folderKey: null,
         finishDeletes: "",
         creating: null,
+        projectIds: "",
       };
     } else {
       // A Bot whose project the shell dropped since this listing was read is gone (deleted
@@ -558,9 +561,10 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
         folderKey: folderKey.value,
         finishDeletes: confirmed ? cut.finish.join("\n") : "",
         creating: confirmed ? JSON.stringify(createsInProgress(listing, shell.projects)) : null,
+        projectIds: confirmed ? shell.projects.map((project) => project.id).join("\n") : "",
       };
     }
-    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey && previous.finishDeletes === next.finishDeletes && previous.creating === next.creating) return previous;
+    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey && previous.finishDeletes === next.finishDeletes && previous.creating === next.creating && previous.projectIds === next.projectIds) return previous;
     previous = next;
     return next;
   });
@@ -573,6 +577,7 @@ const NO_SERVER: DirectoryCore = {
   folderKey: null,
   finishDeletes: "",
   creating: null,
+  projectIds: "",
 };
 const noServerAtom = Atom.make(NO_SERVER);
 
@@ -800,12 +805,13 @@ export function useBotDirectory(): BotDirectory {
 
 /**
  * The active server's creates in progress once its directory is confirmed (null before, or
- * without a server): `{ slug, projectIds }` each, as JSON (`DirectoryCore.creating`).
+ * without a server): `{ slug, projectIds }` each, as JSON (`DirectoryCore.creating`), and the ids
+ * of the server's projects, one per line (`DirectoryCore.projectIds`).
  */
-export function useCreatesInProgress(): { readonly environmentId: EnvironmentId | null; readonly creating: string | null } {
+export function useCreatesInProgress(): { readonly environmentId: EnvironmentId | null; readonly creating: string | null; readonly projectIds: string } {
   const environmentId = useActiveEnvironment()?.environmentId ?? null;
   const core = useAtomValue(environmentId === null ? noServerAtom : directoryFamily(environmentId));
-  return { environmentId, creating: core.creating };
+  return { environmentId, creating: core.creating, projectIds: core.projectIds };
 }
 
 /**

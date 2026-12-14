@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const tasks = vi.hoisted(() => ({ value: { ready: true, waiting: [] as Array<unknown>, working: [] as Array<unknown>, done: [] as Array<unknown>, waitingCount: 0, botsWaiting: 0, next: null } }));
+const tasks = vi.hoisted(() => ({ value: { ready: true, unreachable: false, waiting: [] as Array<unknown>, working: [] as Array<unknown>, done: [] as Array<unknown>, waitingCount: 0, botsWaiting: 0, next: null } }));
 vi.mock("./useTasks", () => ({ useTasks: () => tasks.value, useMinute: () => Math.floor(Date.parse("2026-12-13T10:30:00Z") / 60_000), chatIdOf: () => null }));
 vi.mock("./actions", () => ({ setTasksEnvironment: () => undefined, allowOnce: vi.fn(), answerOption: vi.fn(), stopWork: vi.fn(), taskPath: () => "/" }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
@@ -37,10 +37,33 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  tasks.value = { ...tasks.value, working: [], done: [] };
+  tasks.value = { ...tasks.value, working: [], done: [], unreachable: false };
 });
 const draw = () => act(() => root.render(createElement(TasksPage)));
 const check = () => host.querySelector("[data-testid=task-done-check]");
+
+describe("Tasks while the computer can't be reached (#143's question)", () => {
+  it("never says you're all caught up: it says it shows what was saved and can't check for new tasks", () => {
+    draw();
+    expect(host.querySelector("[data-testid=tasks-empty]")?.textContent).toBe("You're all caught up. Nothing needs you right now.");
+    tasks.value = { ...tasks.value, unreachable: true };
+    draw();
+    expect(host.textContent).not.toContain("caught up");
+    expect(host.textContent).not.toContain("Nothing needs you");
+    expect(host.querySelector("[data-testid=tasks-empty]")).toBeNull();
+    expect(host.querySelector("[data-testid=tasks-empty-offline]")?.textContent).toBe("Offline · showing what was saved" + "Can't check for new tasks until your computer is back.");
+  });
+
+  it("with saved rows, says the same in place of \"Nothing needs you right now\"", () => {
+    tasks.value = { ...tasks.value, done: [done("ok")] };
+    draw();
+    expect(host.querySelector("[data-testid=tasks-nothing-waits]")?.textContent).toBe("Nothing needs you right now.");
+    tasks.value = { ...tasks.value, unreachable: true };
+    draw();
+    expect(host.querySelector("[data-testid=tasks-nothing-waits]")?.textContent).toBe("Offline · showing what was saved");
+    expect(host.querySelector("[data-testid=task-row]")).not.toBeNull();
+  });
+});
 
 describe("Tasks: a task done", () => {
   it("checks a row that finishes while the page is open, and keeps the check", () => {

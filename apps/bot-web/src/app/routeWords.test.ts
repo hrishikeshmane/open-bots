@@ -9,7 +9,7 @@ import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildRouteTree } from "./router";
-import { roomPath, selectionFromPath } from "./shell/selection";
+import { botPath, roomPath, selectionFromPath } from "./shell/selection";
 
 const router = createRouter({ routeTree: buildRouteTree(), history: createMemoryHistory({ initialEntries: ["/"] }) });
 const fullPaths = Object.values(router.routesById).map((route) => (route as { fullPath: string }).fullPath);
@@ -44,5 +44,30 @@ describe("route words", () => {
     expect(roomPath("launch-crew")).toBe("/rooms/launch-crew");
     expect(router.matchRoutes("/rooms/launch-crew").at(-1)?.params).toMatchObject({ slug: "launch-crew" });
     expect(selectionFromPath("/rooms/launch-crew")).toEqual({ kind: "room", slug: "launch-crew" });
+  });
+
+  it("opens a Bot whose hand-made folder is named like a page (\"new\") at /bots/~new, on every page under it, and New Bot stays /bots/new", () => {
+    const botRoutes = fullPaths.filter((fullPath) => fullPath.startsWith("/bots/$slug"));
+    expect(botRoutes.length).toBeGreaterThanOrEqual(10);
+    for (const fullPath of botRoutes) {
+      const filled = fullPath.replace("$slug", "~new").replace("$threadId", "t1");
+      const matched = router.matchRoutes(filled).at(-1);
+      expect(matched?.fullPath, filled).toBe(fullPath);
+      expect(matched?.params, filled).toMatchObject({ slug: "new" });
+      expect(router.buildLocation({ to: fullPath, params: { slug: "new", threadId: "t1" } } as never).pathname, fullPath).toBe(filled);
+    }
+    expect(botPath("new")).toBe("/bots/~new");
+    expect(botPath("new", "chats/t1")).toBe("/bots/~new/chats/t1");
+    expect(selectionFromPath("/bots/~new")).toEqual({ kind: "bot", slug: "new" });
+    expect(selectionFromPath("/bots/~new/edit")).toEqual({ kind: "bot", slug: "new" });
+    expect(router.matchRoutes("/bots/new").at(-1)?.fullPath).toBe("/bots/new/");
+    expect(selectionFromPath("/bots/new")).toEqual({ kind: "none" });
+  });
+
+  it("leaves every other Bot's address as it was", () => {
+    expect(router.buildLocation({ to: "/bots/$slug", params: { slug: "chief-of-staff" } }).pathname).toBe("/bots/chief-of-staff");
+    expect(botPath("chief-of-staff", "edit")).toBe("/bots/chief-of-staff/edit");
+    expect(router.matchRoutes("/bots/chief-of-staff/edit").at(-1)?.params).toMatchObject({ slug: "chief-of-staff" });
+    expect(selectionFromPath("/bots/chief-of-staff")).toEqual({ kind: "bot", slug: "chief-of-staff" });
   });
 });

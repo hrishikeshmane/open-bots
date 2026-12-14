@@ -114,6 +114,33 @@ export function answerPreview(questions: ReadonlyArray<ChatQuestion>, answers: C
   return parts.join(" · ") || "No answer";
 }
 
+/**
+ * Whether two answers to one card are the same: each question's value, several picks in any order.
+ * A card answered in two places at once takes one (the server's); the other tab compares what it
+ * sent with what was used.
+ */
+export function sameAnswers(a: ChatAnswers, b: ChatAnswers): boolean {
+  const values = (answer: ChatAnswers[string] | undefined) => (typeof answer === "string" ? [answer.trim()] : Array.isArray(answer) ? answer.map((value) => value.trim()).sort() : []);
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const id of ids) {
+    const left = values(a[id]);
+    const right = values(b[id]);
+    if (left.length !== right.length || left.some((value, index) => value !== right[index])) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether the chat already holds an answer to the card (its item answered): a refused answer to it
+ * lost a race to another tab or device, which the card's line says; no refusal is shown for it.
+ */
+export function answeredInChat(items: ReadonlyArray<{ readonly kind: string; readonly requestId?: string; readonly answers?: ChatAnswers | null }>, requestId: string): boolean {
+  return items.some((item) => item.kind === "question" && item.requestId === requestId && item.answers != null);
+}
+
+/** The answered line on a tab whose answer was not the one used: another tab or device was first. */
+export const ANSWERED_ELSEWHERE = "Answered elsewhere first";
+
 /** The option label for an answer value, else the value. */
 export function optionLabelFor(question: ChatQuestion, value: string): string {
   return question.options.find((option) => option.value === value)?.label ?? value;

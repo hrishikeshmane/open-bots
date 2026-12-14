@@ -22,6 +22,7 @@ import { runDelegations } from "../src/cli/delegations.mjs";
 import { runInstall } from "../src/cli/install.mjs";
 import { runLifecycle } from "../src/cli/lifecycle.mjs";
 import { runPairing } from "../src/cli/pairing.mjs";
+import { runStatus } from "../src/cli/status.mjs";
 import { appPaths, linkRuntime, writeNodeShim } from "../src/install.mjs";
 import { PACKAGED } from "../src/kit.mjs";
 import { APP_DIR, assertIsolated, canonicalPath, resolveLayout } from "../src/paths.mjs";
@@ -56,8 +57,9 @@ Commands:
                         --tools-from: another copy of OpenBots' prebuilt sandbox
                         tools than the package's; --forget-env drops a variable the service kept;
                         --server-archive: the server's release archive from a file, not a download
-  start                 start the server, the web app and the launcher API, then print a pairing link
-                        (through the service when one is installed)
+  start [--print]       start the server, the web app and the launcher API (through the service when
+                        one is installed), then open OpenBots in this computer's browser, signed in
+                        (it prints the link where there is no browser: over SSH, no desktop, --print)
   stop                  stop them (and a managed Executor); with a service, it stays stopped
   restart               restart the server (a managed Executor keeps running)
   status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
@@ -115,12 +117,13 @@ Commands:
                         put the openbots skills (status, waiting, approve, routines, receipts) in an
                         agent's skills folder (~/.claude/skills, ~/.agents/skills); keeps files you
                         edited unless --force (backed up first)
-  executor setup [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
+  executor setup [--executor-port N] [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
                         Executor, the vault for connected apps
   tools status | install [--from <dir | file:// URL | https:// URL>] [--force] | record --bwrap <file> --socat <file>
                         the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
                         takes OpenBots' prebuilt ones (Linux x64, carried in this package, sha256-pinned;
-                        --from another copy) when the system has none; record takes your own builds
+                        --from another copy) when the system has none, then the browser a Bot's computer
+                        runs (a pinned, sha256-checked download); record takes your own builds
   connect [user@]host [--remote-home DIR] [--print]
                         from your laptop: reach OpenBots on another computer over SSH (the system
                         ssh, one tunnel on the same port numbers) and open a paired link in your
@@ -470,7 +473,8 @@ fs.mkdirSync(cli.layout.runDir, { recursive: true, mode: 0o700 });
 
 /** Which group runs each command (src/cli/<group>.mjs). */
 const RUN = {
-  start: runLifecycle, run: runLifecycle, stop: runLifecycle, restart: runLifecycle, status: runLifecycle, logs: runLifecycle,
+  start: runLifecycle, run: runLifecycle, stop: runLifecycle, restart: runLifecycle,
+  status: runStatus, logs: runStatus,
   pair: runPairing, open: runPairing, url: runPairing, sessions: runPairing, token: runPairing,
   setup: runInstall, update: runInstall, uninstall: runInstall, service: runInstall,
   remote: runDelegations, devices: runDelegations, executor: runDelegations, tools: runDelegations, sign: runDelegations,

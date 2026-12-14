@@ -175,7 +175,7 @@ fs.writeFileSync(
     "openbots update     # move to the newest release",
     "```",
     "",
-    `Linux (x64, arm64) or a Mac with Apple silicon. The installer brings its own Node when yours is older than ${minNode}. From this file by hand: \`npx --yes --package=./openbots-<version>.tgz openbots\`. The full guide is in the project's repository (docs/guide/install.md).`,
+    `Linux (x64, arm64) or a Mac with Apple silicon. The installer brings its own Node when yours is older than ${minNode}. From this file by hand: \`npx --no-update-notifier --yes --package=./openbots-<version>.tgz openbots\`. The full guide is in the project's repository (docs/guide/install.md).`,
     "",
   ].join("\n"),
 );
@@ -203,5 +203,5 @@ fs.chmodSync(connectCopy, 0o755);
 log(`packed ${tarball}: ${(fs.statSync(tarball).size / 1048576).toFixed(1)} MB, ${info.entryCount} files, sha256 ${sha256(tarball)}`);
 log(`server pinned at ${serverPin.tag} (release archives: ${Object.keys(serverPin.server.archives).join(", ")})${dirty ? "; built from a checkout with uncommitted changes" : ""}${values.publishable ? "" : "; private (pass --publishable to drop that)"}`);
 // npm 11 runs `npx <path>.tgz` as a file (Permission denied): name the package, then its command.
-log(`try it: npx --yes --package=${tarball} openbots --version   (setup: npx --yes --package=${tarball} openbots setup)`);
-log(`connect from a laptop: npx --yes --package=${tarball} openbots connect user@host, or the one file ${connectCopy} (sha256 ${sha256(connectCopy)}): node openbots-connect.mjs user@host`);
+log(`try it: npx --no-update-notifier --yes --package=${tarball} openbots --version   (setup: npx --no-update-notifier --yes --package=${tarball} openbots setup)`);
+log(`connect from a laptop: npx --no-update-notifier --yes --package=${tarball} openbots connect user@host, or the one file ${connectCopy} (sha256 ${sha256(connectCopy)}): node openbots-connect.mjs user@host`);
