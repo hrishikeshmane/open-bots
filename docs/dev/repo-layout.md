@@ -18,7 +18,7 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        context.mjs (the state they share), lifecycle, status, pairing, install, delegations,
                        devFakeAgent.mjs (the dev stack's provider path)
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
-                       ledger, handoffWorker.mjs, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
+                       ledger, handoffWorker.mjs, handoffBots.mjs who a handoff can name, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
                        BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs);
                        the T3 guard (t3Guard/: the hook's route and the routines, helpers, pages and secrets groups)
