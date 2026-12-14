@@ -12,6 +12,7 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { botPath } from "../../app/shell/selection";
 
 import { t3 } from "../../connection/client";
 import { useLauncherControl } from "../../connection/control";
@@ -71,7 +72,7 @@ export function SetupScreen() {
   // Shown once something blocked; from then on it stays until done, Not now, or a Bot is made.
   const [shown, setShown] = useState(false);
   const landing = useLandingBot();
-  const toBot = landing ? `/bots/${landing}` : null;
+  const toBot = landing ? botPath(landing) : null;
   // No Bots yet: OpenBot is made and opened (OpenBotStarter), so the screen waits for it.
   const openBot = useOpenBotStart().due;
   // Opened by a pairing on an install that already has Bots: straight to them, never through setup.

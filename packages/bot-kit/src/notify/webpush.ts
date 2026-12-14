@@ -11,6 +11,7 @@
  */
 import type { AttentionInput } from "@open-bots/t3-adapter/types";
 
+import { RESERVED_SEGMENTS } from "../domain/slug.ts";
 import { deriveAttention } from "../roster/attention.ts";
 import { rosterStatus } from "../roster/status.ts";
 import { botPath, composePush, plainLabel, PUSH_RANK, pushShownAs, type PushItem, type PushShown } from "./compose.ts";
@@ -57,7 +58,8 @@ const KIND: Readonly<Record<PushShown, WebPushPayload["kind"]>> = {
 
 /** A request id or slug as it may appear in a payload's path (what `isPushPath` accepts). */
 const PATH_PART = /^[A-Za-z0-9._~-]{1,200}$/;
-const BOT_PATH = /^\/bots\/([a-z0-9][a-z0-9-]{0,47})(?:\/chats\/(?![^?]*%2[eE])([A-Za-z0-9_~-][A-Za-z0-9._~%-]{0,299}))?(?:\?card=([A-Za-z0-9._~%-]{1,600}))?$/;
+// A Bot's segment: its slug, or "~" and a page's word for a hand-made folder named like one (`slugSegmentOf`).
+const BOT_PATH = new RegExp(String.raw`^\/bots\/([a-z0-9][a-z0-9-]{0,47}|~(?:${[...RESERVED_SEGMENTS].join("|")}))(?:\/chats\/(?![^?]*%2[eE])([A-Za-z0-9_~-][A-Za-z0-9._~%-]{0,299}))?(?:\?card=([A-Za-z0-9._~%-]{1,600}))?$`);
 
 /** The only places a push may open: home, Settings (a test), a Bot's chat (its home chat or a side chat), at one card. Anything else is refused (the SW opens "/"). */
 export function isPushPath(path: unknown): path is string {
@@ -94,7 +96,7 @@ export function composeWebPush(items: ReadonlyArray<PushItem>, options: { readon
   if (single && PATH_PART.test(first.slug)) {
     // The chat its headline is about (the most urgent item's), at that item's card.
     const candidate = botPath(first.slug, first.chat ?? null);
-    path = BOT_PATH.test(candidate) ? candidate : `/bots/${first.slug}`;
+    path = BOT_PATH.test(candidate) ? candidate : botPath(first.slug, null);
     if (first.event.kind === "needs-you" || first.event.kind === "reminder") {
       const card = encodeURIComponent(first.event.requestId);
       if (BOT_PATH.test(`${path}?card=${card}`)) path = `${path}?card=${card}`;
