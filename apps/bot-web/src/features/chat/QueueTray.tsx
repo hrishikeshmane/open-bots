@@ -21,6 +21,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { queueWindow } from "./queueWindow";
 
+/** What held the queue: the last run that ran failed (T3 holds the queue after a provider failure), else a Stop. */
+export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string }>): "stop" | "error" {
+  return runs.findLast((run) => run.status !== "queued")?.status === "failed" ? "error" : "stop";
+}
+
 export function QueueTray(props: {
   /** A card holds the turn (the decisions dock): no "Send now", which would close it with nobody's answer. */
   readonly steerBlocked?: boolean;
@@ -35,6 +40,8 @@ export function QueueTray(props: {
    * says what it waits for (docs/hld/handoffs-rooms.md "Phase 1 measurements").
    */
   readonly waitingFor?: { readonly name: string; readonly role: "handoff" | "answer" } | null;
+  /** Why the queue is held: a Stop, or a reply that failed (T3 holds the queue after a provider failure too). */
+  readonly heldAfter?: "stop" | "error";
   /** The dock already says why your messages wait ("Sent. It reads this after you answer."): no "Queued" chip beside them, one explainer at a time. */
   readonly explained?: boolean;
 }) {
@@ -71,7 +78,10 @@ export function QueueTray(props: {
       ) : null}
       {held ? (
         <div className="flex items-center gap-2 text-muted-foreground in-data-[chat-ready]:enter-rise">
-          <span>Paused after Stop{messages.length > 0 ? ` · ${messages.length} queued` : ""}</span>
+          <span>
+            {props.heldAfter === "error" ? "Paused after an error" : "Paused after Stop"}
+            {messages.length > 0 ? ` · ${messages.length} queued` : ""}
+          </span>
           <Button className="ms-auto max-md:h-11" onClick={props.onResume} size="xs" variant="outline">
             Resume queue
           </Button>

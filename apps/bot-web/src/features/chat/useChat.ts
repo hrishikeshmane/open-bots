@@ -4,7 +4,6 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import {
-  claudeSessionMayBeStale,
   computerToolOfItem,
   createBotFeedDeriver,
   draftEditMessageId,
@@ -60,7 +59,6 @@ import { chipsOnOwnClock } from "../../lib/routineChips";
 import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
 import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
-import { launcherControlClient } from "~/connection/control";
 import { claimLeftOpen, leftOpenKey } from "./leftOpen";
 import { launcherClaims, useAwayDeclined, useThreadRules } from "~/lib/savedRules";
 import { dropDraftEdit, handOverDraftEdit } from "~/lib/connectors";
@@ -433,12 +431,6 @@ export function useChat(
           return false;
         }
       }
-      // A Claude Bot's chat whose last Claude run failed (CP-05): one that failed before Claude saved
-      // its first prompt leaves T3 resuming a session Claude never made; the launcher makes T3 start
-      // a fresh one instead. Never blocks the send.
-      if (isBot && botSlug !== null && current?.model.instanceId === BOTS_PROVIDER_INSTANCE_ID && claudeSessionMayBeStale(current, BOTS_PROVIDER_INSTANCE_ID)) {
-        await launcherControlClient()?.repairClaudeSession(botSlug, threadId);
-      }
       // Start fresh: this message begins a new conversation (T3's freshContext). Read once and
       // cleared now, so an arm made while it is on its way belongs to the next message. Never a
       // Tidy up: compacting the old conversation is not the new one.
@@ -447,7 +439,14 @@ export function useChat(
       if (fresh) disarmFresh(threadId, freshArm);
       const running = current?.activity.working === true;
       // A fresh start never steers into the old conversation: it waits for the reply, as T3's composer does.
-      const dispatch = fresh && options.dispatch === undefined ? (running ? "queue" : "start") : (options.dispatch ?? resolveDispatch({ running, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true }));
+      let dispatch = fresh && options.dispatch === undefined ? (running ? "queue" : "start") : (options.dispatch ?? resolveDispatch({ running, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true }));
+      // Messages a Stop or a failed reply left held go first (H8): T3 starts a new message ahead of a
+      // held queue and runs the held ones after it, so the Bot would answer the person out of order.
+      // Resume the queue (its first message starts now), then this one queues behind it.
+      if (dispatch === "start" && current?.queue.held === true && current.queue.messages.length > 0) {
+        const resumed = await runCommand(t3.thread.resumeQueue, { environmentId, threadId });
+        if (resumed.ok) dispatch = "queue";
+      }
       const messageId = options.editOf ? draftEditMessageId(options.editOf, newId()) : newId();
       sentHere.current.add(messageId);
       const optimistic = dispatch === "start";
