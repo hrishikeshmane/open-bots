@@ -49,7 +49,7 @@ export interface FeedWindow {
 
 /** The attribute on a box of older rows (feedWindow `assignChunks`). */
 export const CHUNK_ATTR = "data-feed-chunk";
-/** The attribute on a box drawn as one spacer: every row in it empty, none with an element (feedWindow `spacerLayout`). */
+/** The attribute on a box drawn as one spacer: every row in it empty, none with an element (feedWindow `spacerLayout`); its rows' keys are in `data-row-keys`, space-separated, for a reader of the page (QA scripts). */
 export const SPACER_ATTR = "data-feed-spacer";
 const sameElements = (a: ReadonlyArray<ReactElement>, b: ReadonlyArray<ReactElement>) => a.length === b.length && a.every((element, index) => element === b[index]);
 
@@ -240,7 +240,7 @@ export function useFeedWindow(options: {
       const layout = spacerLayout(keys, empty, layouts.current.get(id));
       if (layout !== null) {
         const kept = spacerElements.current.get(id);
-        const element = kept !== undefined && kept.layout === layout ? kept.element : createElement("div", { "aria-hidden": true, className: "flex flex-col", [CHUNK_ATTR]: "", [SPACER_ATTR]: "", key: `chunk:${id}`, ref: boxRef(id), style: { height: layout.height } });
+        const element = kept !== undefined && kept.layout === layout ? kept.element : createElement("div", { "aria-hidden": true, className: "flex flex-col", [CHUNK_ATTR]: "", [SPACER_ATTR]: "", "data-row-keys": layout.keys.slice(1).join(" "), key: `chunk:${id}`, ref: boxRef(id), style: { height: layout.height } });
         madeSpacers.set(id, { layout, element });
         for (let at = index; at < end; at += 1) spacers.set(rows[at]!.key, { id, offset: layout.offsets[at - index]! });
         out.push(element);
