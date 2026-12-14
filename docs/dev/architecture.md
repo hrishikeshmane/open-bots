@@ -64,11 +64,10 @@ Measured on `main` 748919ed (2026-12-13) with an import graph of `apps/`, `packa
 `scripts/` (2,074 files). Cost: S under a day, M one to three days, L more. Risk is what can break
 while doing it.
 
-1. **Control API answers are cast, not decoded.** bot-kit `control/transport.ts` `call<A>()` returns
-   `response.json() as A`; 88 of its routes use it with a concrete type and no check (the rest go
-   through a `normalize*`). A launcher one version off (the phone, a second computer) hands the UI
-   a shape it does not expect, and the failure shows up far from the cause. Cost L (route by
-   route, mechanical); risk low per route.
+1. **Control API answers were cast, not decoded: fixed.** bot-kit `control/transport.ts` `call()`
+   answers `unknown`; every route decodes its answer (`decoded` with the guards in
+   `control/decode.ts`, or a `normalize*` through `mapped`), and a wrong shape is the plain 502
+   refusal at the boundary ([control-api.md](control-api.md)). New routes follow the same pattern.
 2. **`control/index.ts` did three jobs in 2,036 lines: split.** Each route area is one file under
    `packages/bot-kit/src/control/` with its types, normalizers and calls (`healthCalls`,
    `connectorsCalls`, …, each taking the one `Transport` from `transport.ts`); `index.ts` only
