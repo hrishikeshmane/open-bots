@@ -63,6 +63,20 @@ const marginKeyOf = (element: ReactElement | undefined, above: ReactElement | un
   const joined = props["data-joined"] !== undefined && props["data-joined"] !== false;
   return marginKey(props.className as string | undefined, joined, joined && Boolean((above?.props as Record<string, unknown> | undefined)?.["data-reacted"]));
 };
+/**
+ * A box's ref, made outside the hook: a function made in a render keeps that whole render's scope
+ * alive (its rows, every row object a full derive made then), so one box ref per box made in 50
+ * different renders held 50 old copies of the chat (about 13 MB at 2,000 rows, heap snapshot diff).
+ */
+function boxRefFor(boxes: Map<string, HTMLElement>, id: string) {
+  return (node: HTMLDivElement | null): (() => void) | undefined => {
+    if (node === null) return undefined;
+    boxes.set(id, node);
+    return () => {
+      if (boxes.get(id) === node) boxes.delete(id);
+    };
+  };
+}
 const sameElements = (a: ReadonlyArray<ReactElement>, b: ReadonlyArray<ReactElement>) => a.length === b.length && a.every((element, index) => element === b[index]);
 
 const keyOf = (target: EventTarget | null): string | null => (target instanceof Node ? ((target instanceof Element ? target : target.parentElement)?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null) : null);
@@ -217,13 +231,7 @@ export function useFeedWindow(options: {
   const boxRef = (id: string) => {
     let ref = boxRefs.current.get(id);
     if (ref === undefined) {
-      ref = (node: HTMLDivElement | null) => {
-        if (node === null) return undefined;
-        boxes.current.set(id, node);
-        return () => {
-          if (boxes.current.get(id) === node) boxes.current.delete(id);
-        };
-      };
+      ref = boxRefFor(boxes.current, id);
       boxRefs.current.set(id, ref);
     }
     return ref;
