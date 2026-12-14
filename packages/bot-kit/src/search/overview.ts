@@ -9,7 +9,7 @@
  *   searchOverview({ query, bots, fieldsOf, results, order, botLimit, messageLimit })
  *                                                     { text, messagesOnly, bots, messages, more, seeAll }
  */
-import { fuzzyScore } from "./index.ts";
+import { fuzzyScore } from "./fuzzy.ts";
 import { parsePaletteQuery } from "./messages.ts";
 import type { ShownOrder } from "./stable.ts";
 

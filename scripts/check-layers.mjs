@@ -13,6 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { findImportCycles } from "./lib/importCycles.mjs";
 import { SOURCE_EXTENSIONS, specifiersOf, walk } from "./lib/sourceImports.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -110,20 +111,7 @@ export const RULES = [
  * Known breaks, each with the reason it stands and what removes it. A new entry needs both; the
  * check fails when an entry no longer matches anything, so the list only shrinks.
  */
-export const KNOWN_BREAKS = [
-  {
-    rule: "web-lib-below-features",
-    file: "apps/bot-web/src/lib/owner.ts",
-    specifier: "../features/connection/health",
-    why: "shortHostLabel lives in the connection feature; move it to lib/ (docs/dev/architecture.md, brief W2-4)",
-  },
-  {
-    rule: "web-lib-below-features",
-    file: "apps/bot-web/src/lib/savedRules.ts",
-    specifier: "~/features/chat/approvalClaims",
-    why: "a type the chat feature owns; move the type to bot-kit approvals (docs/dev/architecture.md, brief W2-4)",
-  },
-];
+export const KNOWN_BREAKS = [];
 
 /** What a specifier reaches: `{ package, subpath, path }` (path is repo-relative, or null for a bare name). */
 export function targetOf(specifier, fromFile) {
@@ -171,16 +159,29 @@ export function findLayerViolations({ root = REPO_ROOT, rules = RULES, knownBrea
   return { violations, stale };
 }
 
+/**
+ * No runtime import cycle among our files (tests excluded): a cycle works only while nothing on
+ * either side reads the other while the modules load. Break one by moving what both need into a
+ * leaf file both import (lib/importCycles.mjs says what counts as a runtime import).
+ */
+export const NO_CYCLES_WHY = "a runtime import cycle works only until one side reads the other while loading: move what both need into a leaf file";
+
+export function findLayerCycles({ root = REPO_ROOT } = {}) {
+  return findImportCycles({ root, isTestFile });
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const { violations, stale } = findLayerViolations();
-  if (violations.length > 0 || stale.length > 0) {
+  const cycles = findLayerCycles();
+  if (violations.length > 0 || stale.length > 0 || cycles.length > 0) {
     const lines = [
       ...violations.map((v) => `  ${v.file}:${v.line}  ${v.specifier}  [${v.rule}: ${v.why}]`),
       ...stale.map((k) => `  KNOWN_BREAKS entry no longer needed (remove it): ${k.file}  ${k.specifier}  [${k.rule}]`),
+      ...cycles.map((c) => `  import cycle: ${c.loop.join(" -> ")}${c.files.length > c.loop.length - 1 ? ` (${c.files.length} files in it: ${c.files.join(", ")})` : ""}  [no-runtime-cycle: ${NO_CYCLES_WHY}]`),
     ];
     process.stderr.write(`[openbots] layer rules broken (docs/dev/architecture.md, "What may import what"):\n${lines.join("\n")}\n`);
     process.exit(1);
   }
-  process.stdout.write(`[openbots] layers ok: ${RULES.length} rules, ${KNOWN_BREAKS.length} known breaks\n`);
+  process.stdout.write(`[openbots] layers ok: ${RULES.length} rules, ${KNOWN_BREAKS.length} known breaks, no import cycle\n`);
 }
