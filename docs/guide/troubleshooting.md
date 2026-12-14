@@ -82,6 +82,12 @@ whole text and stack, for a bug report.
 
 ## Common problems
 
+**OpenBots says it moved a settings file to `….cut-<time>`.**
+The file had been cut off: the disk filled up, or the computer stopped, while it was being written.
+OpenBots kept the cut copy beside it and started on its defaults, which keep every safety setting.
+Bots stop answering until you set them up again in the app (Set up); copy anything else you need
+from the cut copy, then delete it.
+
 **`openbots status` says "the server keeps exiting".**
 OpenBots tries the server again every few seconds (at most every 30). When another program holds
 the server's port, status names it: stop that program, or move OpenBots with
