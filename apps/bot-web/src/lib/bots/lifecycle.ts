@@ -17,7 +17,9 @@ import { runtimeConfig } from "../../connection/runtimeConfig";
 import { launcherControlClient } from "../../connection/control";
 import { appAtomRegistry } from "../atomRegistry";
 import { runCommand } from "../commands";
+import { failedSentence } from "../errorSentence";
 import { invalidateBotJson, lastBotRecord, MISSING_FILE, primeBotJson, refreshBotDirectory } from "./directory";
+import { botName } from "./knownNames";
 import { botModelProblem, makeLifecycle, modelOf, type ActionResult } from "./lifecycleCore";
 import { beginCreate } from "./cutCreates";
 import { restartBotSessions } from "./sessions";
@@ -84,6 +86,8 @@ export interface BotPlacementPatch {
 }
 
 const PATCH_KEYS = new Set(["pinned", "hidden", "section", "tag"]);
+/** A Bot as a person names it (its spec's name; the slug only for one never seen). */
+const nameOf = (slug: string) => botName(lastBotRecord(slug)?.record ?? null, slug);
 const trimmedOrNull = (value: string | null) => (value === null || value.trim() === "" ? null : value.trim());
 
 /** The stored placement fields for a patch, or why the patch is not one (never throws). */
@@ -120,10 +124,10 @@ export async function updateBotState(slug: string, patch: BotPlacementPatch): Pr
     const result = await setPlacementBySlug(control, slug, placement.value);
     if (result.ok || result.error !== "missing") return result;
     const known = lastBotRecord(slug);
-    if (known === null) return { ok: false, error: `No Bot called “${slug}” on this server.` };
+    if (known === null) return { ok: false, error: `${nameOf(slug)} isn't in your Bots any more. Reload the page, then try again.` };
     return await placeBot({ environmentId: known.environmentId, control, record: known.record, placement: placement.value });
   } catch (cause) {
-    return { ok: false, error: `Couldn't change “${slug}”: ${cause instanceof Error ? cause.message : String(cause)}` };
+    return { ok: false, error: failedSentence(`Couldn't change ${nameOf(slug)}`, cause) };
   }
 }
 
@@ -141,7 +145,7 @@ export async function rememberSentDestinations(slug: string, keys: ReadonlyArray
     const result = await rememberDestinationsBySlug(control, slug, keys, salt);
     return result.ok || result.error !== "missing" ? result : { ok: false, error: `“${slug}” has no stored state to remember destinations in.` };
   } catch (cause) {
-    return { ok: false, error: `Couldn't remember where “${slug}” sent: ${cause instanceof Error ? cause.message : String(cause)}` };
+    return { ok: false, error: failedSentence(`Couldn't remember where ${nameOf(slug)} sent`, cause) };
   }
 }
 
@@ -156,6 +160,6 @@ export async function markBotRead(slug: string): Promise<ActionResult> {
     const result = await runCommand(t3.thread.markVisited, { environmentId: known.environmentId, threadId: thread.id, visitedAt });
     return result.ok ? { ok: true, value: undefined } : { ok: false, error: result.error };
   } catch (cause) {
-    return { ok: false, error: `Couldn't mark “${slug}” read: ${cause instanceof Error ? cause.message : String(cause)}` };
+    return { ok: false, error: failedSentence(`Couldn't mark ${nameOf(slug)} read`, cause) };
   }
 }

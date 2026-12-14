@@ -263,7 +263,7 @@ export function foldersCalls({ base, segment, call, decoded }: Transport) {
       viewUrl: async (botId: string, pageId: string): Promise<ControlResult<string>> => {
         const result = await decoded(call("POST", `/v1/bots/${segment(botId)}/pages/${segment(pageId)}/view`, { json: {} }), folders.pageView);
         if (!result.ok) return result;
-        return result.value.path.startsWith("/v1/page-view/") ? { ok: true, value: `${base}${result.value.path}` } : { ok: false, status: 502, error: "The launcher's page link didn't read." };
+        return result.value.path.startsWith("/v1/page-view/") ? { ok: true, value: `${base}${result.value.path}` } : { ok: false, status: 502, error: "couldn't make a link to open it. Try again." };
       },
     },
     /** DELETE /v1/bots/:botId/files/inbox/:name. */

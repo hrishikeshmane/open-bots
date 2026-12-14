@@ -56,7 +56,7 @@ export function healthCalls({ base, token, doFetch, call, failure, mapped }: Tra
       } catch {
         return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
       }
-      if (!response.ok) return failure(response, "GET", "/v1/stream");
+      if (!response.ok) return failure(response);
       return response.body === null ? { ok: false, status: 502, error: "Couldn't read what your computer sent." } : { ok: true, value: response.body };
     },
   };

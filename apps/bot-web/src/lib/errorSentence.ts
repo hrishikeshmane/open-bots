@@ -32,3 +32,11 @@ export function errorSentence(cause: unknown, fallback = "Something went wrong. 
   if (line.length > MAX || TECHNICAL.test(line)) return fallback;
   return sentence(line);
 }
+
+/**
+ * `what` failed, then one plain sentence for `cause` (or "Try again."): for a catch around work that
+ * should not throw, whose own words ("Cannot read properties of undefined") a person can't use.
+ */
+export function failedSentence(what: string, cause: unknown): string {
+  return `${what}. ${errorSentence(cause, "Try again.")}`;
+}

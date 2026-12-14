@@ -12,7 +12,9 @@ import { t3 } from "../../connection/client";
 import { launcherControlClient } from "../../connection/control";
 import { runCommand } from "../commands";
 import { refreshRoutineClock } from "../routineClock";
+import { failedSentence } from "../errorSentence";
 import { lastBotRecord } from "./directory";
+import { botName } from "./knownNames";
 import { markOfferBySlug, setPrimaryBySlug, type ActionResult } from "./lifecycle";
 import { lookAheadToggles } from "./primaryCore";
 
@@ -37,7 +39,7 @@ export async function setPrimary(slug: string, primary: boolean): Promise<Action
     void refreshRoutineClock();
     return problems.length === 0 ? { ok: true, value: undefined } : { ok: false, error: `The star moved, but its Look ahead routine didn't follow (${problems[0]}). Change it in Routines.` };
   } catch (cause) {
-    return { ok: false, error: `Couldn't change “${slug}”: ${cause instanceof Error ? cause.message : String(cause)}` };
+    return { ok: false, error: failedSentence(`Couldn't change ${botName(lastBotRecord(slug)?.record ?? null, slug)}`, cause) };
   }
 }
 

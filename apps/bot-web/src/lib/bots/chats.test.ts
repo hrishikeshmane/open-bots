@@ -163,4 +163,25 @@ describe("presence names the chat", () => {
     expect(presenceBody({ ...base, threadId: "t-side" }).view).toEqual({ kind: "bot", slug: "brief", threadId: "t-side" });
     expect(presenceBody({ ...base, threadId: null }).view).toEqual({ kind: "bot", slug: "brief" });
   });
+
+});
+
+describe("side chat failures, in words", () => {
+  it("words a throw and an unreadable saved state as plain sentences, never their own text (qa-4 words)", async () => {
+    const launcher = fakeLauncher(record());
+    const { deps } = fakeDeps();
+    const throwing: ChatDeps = {
+      ...deps,
+      renameChat: async () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'title')");
+      },
+    };
+    expect(await makeChatActions(throwing).renameChat({ environmentId: env, record: record(["t-a"]), threadId: "t-a", title: "Trips" })).toEqual({ ok: false, error: "Couldn't rename it. Try again." });
+    const garbled = { ...launcher.control, botState: async () => ({ ok: true, value: { schemaVersion: "nope" }, etag: '"rev-1"' }) } as unknown as ControlClient;
+    const made = await makeChatActions(deps).createChat({ environmentId: env, control: garbled, record: record(), title: "New chat" });
+    expect(made).toEqual({ ok: false, error: "This Bot's saved settings can't be read, so nothing changed." });
+    const orphan = { ...record(), project: null } as BotRecord;
+    const lost = await makeChatActions(deps).createChat({ environmentId: env, control: launcher.control, record: orphan, title: "New chat" });
+    expect(lost).toEqual({ ok: false, error: "This Bot can't be found on your computer right now. Reload the page, then try again." });
+  });
 });

@@ -69,6 +69,9 @@ import { errorSentence } from "../errorSentence";
 
 export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string };
 
+/** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server" (qa-4 words). */
+export const NOT_ON_COMPUTER = "This Bot can't be found on your computer right now. Reload the page, then try again.";
+
 /** A Bot's saved state that doesn't decode: said plainly (the decode error is no help to a person). */
 export const STATE_UNREADABLE = "This Bot's saved settings can't be read, so nothing changed.";
 
@@ -353,7 +356,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     const { environmentId, control, record, plan } = input;
     const refused = specGate(record, "save", { reviewed: input.reviewed === true });
     if (refused !== null) return failed(refused);
-    if (!record.project) return failed("This Bot no longer has a project on the server.");
+    if (!record.project) return failed(NOT_ON_COMPUTER);
     // What it plans over is still what is there (an edit saved meanwhile is never overwritten).
     const moved = await changedSince({ environmentId, control, record, workspaceRoot: record.project.workspaceRoot });
     if (moved !== null) return failed(moved);
@@ -406,7 +409,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
    */
   async function moveBotProvider(input: { readonly environmentId: EnvironmentId; readonly control: ControlClient; readonly record: BotRecord; readonly model: ModelRef }): Promise<ActionResult> {
     const { environmentId, control, record, model } = input;
-    if (!record.project) return failed("This Bot no longer has a project on the server.");
+    if (!record.project) return failed(NOT_ON_COMPUTER);
     const updated = await deps.updateBot({
       environmentId,
       projectId: record.project.id,
@@ -485,7 +488,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     readonly placement: Partial<BotState["placement"]>;
   }): Promise<ActionResult> {
     const state = stateOf(input.record, input.environmentId);
-    if (state === null) return failed("This Bot has no project on the server, so it can't be placed.");
+    if (state === null) return failed(NOT_ON_COMPUTER);
     const next = placed(state, input.placement);
     if (!next.ok) return next;
     const stored = await storeState(input.control, input.record, next.value);

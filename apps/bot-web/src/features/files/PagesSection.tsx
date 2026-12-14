@@ -15,6 +15,16 @@ import { browserZone, useMinuteNow } from "../details/ui";
 
 export type PagesList = { readonly status: "loading" } | { readonly status: "ready"; readonly pages: ReadonlyArray<PageEntry> } | { readonly status: "error"; readonly error: string };
 
+/**
+ * Why the Pages can't be listed, in a person's words (no "launcher", qa-4 words): `null` when this
+ * browser holds no key for the computer; a launcher's router "not found" is one older than Pages.
+ */
+export function pagesListError(result: { readonly status: number; readonly error: string } | null): string {
+  if (result === null) return "Connect this browser again to see Pages.";
+  if (result.status === 404 && result.error === "not found") return "OpenBots on your computer can't show Pages yet: update it, then reload this page.";
+  return result.error;
+}
+
 /** The Bot's Pages from the launcher; `refresh` reads them again. */
 export function useBotPages(slug: string, options: { readonly enabled?: boolean } = {}): { readonly list: PagesList; readonly refresh: () => void } {
   const enabled = options.enabled !== false;
@@ -25,13 +35,13 @@ export function useBotPages(slug: string, options: { readonly enabled?: boolean 
     let live = true;
     const control = launcherControlClient();
     if (control === null) {
-      setList({ status: "error", error: "Pair with this server's launcher to see Pages." });
+      setList({ status: "error", error: pagesListError(null) });
       return;
     }
     void control.pages.list(slug).then((result) => {
       if (!live) return;
       if (result.ok) setList({ status: "ready", pages: result.value.pages });
-      else setList({ status: "error", error: result.status === 0 ? "The launcher isn't reachable." : result.status === 404 && result.error === "not found" ? "This launcher can't show Pages yet: update OpenBots." : result.error });
+      else setList({ status: "error", error: pagesListError(result) });
     });
     return () => {
       live = false;
@@ -53,7 +63,7 @@ async function openPage(slug: string, page: PageEntry): Promise<void> {
     return;
   }
   tab?.close();
-  toast({ type: "error", title: `${page.title}: ${result === null ? "pair with this server's launcher to open Pages." : result.status === 404 ? "this Page isn't there anymore." : result.error}` });
+  toast({ type: "error", title: `${page.title}: ${result === null ? "connect this browser again to open Pages." : result.status === 404 ? "this Page isn't there anymore." : result.error}` });
 }
 
 function PageRow(props: { readonly slug: string; readonly page: PageEntry; readonly now: number }) {

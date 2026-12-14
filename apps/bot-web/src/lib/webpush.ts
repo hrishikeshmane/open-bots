@@ -235,6 +235,17 @@ const sameKey = (key: ArrayBuffer | null | undefined, b64url: string) => {
 export type DeviceResult = { readonly ok: true } | { readonly ok: false; readonly error: string; readonly code?: string };
 
 /** Turns pushes on for this browser. Call it from a tap: the permission prompt needs one (iOS above all). */
+/**
+ * The browser's push service refused the sign-up. Its own words ("Registration failed - push service
+ * error", a DOMException's name) say nothing a person can act on: what happened, and what to try.
+ */
+export function subscribeRefusal(error: unknown): string {
+  const blocked = error instanceof Error && error.name === "NotAllowedError";
+  return blocked
+    ? "The browser blocked notifications for this site: allow them in its site settings, then try again."
+    : "This browser's push service didn't take the sign-up. Try again in a moment; if it keeps failing, check that the browser allows push messaging.";
+}
+
 export async function enableDevicePush(): Promise<DeviceResult> {
   const control = readLauncherControl();
   const client = launcherControlClient(control);
@@ -256,7 +267,7 @@ export async function enableDevicePush(): Promise<DeviceResult> {
   try {
     subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key.value.vapidPublicKey) });
   } catch (error) {
-    return { ok: false, error: `The browser couldn't subscribe: ${(error as Error)?.message ?? "push service error"}` };
+    return { ok: false, error: subscribeRefusal(error) };
   }
   const json = subscription.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string }; expirationTime?: number | null };
   const saved = await client.subscribeWebPush({ endpoint: json.endpoint ?? "", keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" }, label: deviceLabel(navigator.userAgent) });
