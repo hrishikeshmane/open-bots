@@ -6,6 +6,10 @@
 //                                           write-denied in the bots settings)
 //   <state>/bots-state/<botId>/folder.json  { ino, dev, nonce } of a Bot folder this API created
 //                                           and whose Bot is not saved yet (a create in progress)
+//   <state>/bots-state/<botId>/deleting.json  { startedAt }: the Bot's delete has started (its
+//                                           chats capture or its folder delete); a Bot whose
+//                                           delete started and whose folder is gone is never
+//                                           listed again, and the listing finishes its delete
 //   <state>/projects/<botId>/               the Bot folder (bot.json marks it); T3 project
 //   <state>/projects/<botId>/.openbots-creation
 //                                           that nonce, while the create is in progress: a folder
@@ -38,6 +42,8 @@ const CREATION_FILE = "folder.json";
 const THREADS_FILE = "threads.json";
 /** A capture this old is not the delete's any more (a delete that stopped, tried again much later, captures again). */
 const THREADS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+/** The Bot's delete has started (markBotDeleting). */
+const DELETING_FILE = "deleting.json";
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_CAPTURED = 10_000;
 /** In a new Bot folder while its create is in progress (removed once its state is saved). */
@@ -212,6 +218,76 @@ function idsIn(dir) {
   return fs.readdirSync(dir).filter((name) => BOT_SLUG.test(name));
 }
 
+/**
+ * Whether the Bot's delete has started: its marker, or (from before the marker) the chats capture
+ * that only a delete writes. Both live in the launcher's own dir, never in the Bot folder.
+ */
+function deleteStarted(paths, botId) {
+  const dir = lstatOrNull(path.join(paths.botsStateDir, botId));
+  if (dir === null || dir.isSymbolicLink() || !dir.isDirectory()) return false;
+  return [DELETING_FILE, THREADS_FILE].some((name) => lstatOrNull(path.join(paths.botsStateDir, botId, name))?.isFile() === true);
+}
+
+/**
+ * How long a delete that started may still be finished by itself while the Bot's folder is there.
+ * A delete is one confirmed press and takes seconds; a page finishes one cut off by a reload within
+ * a minute or two. Past this the confirmation is stale: the Bot is listed whole again (no
+ * `deleting`), so nothing deletes its folder until the owner asks again. Without it a delete that
+ * failed on the server (or a capture taken while the server was down) left a mark for good, and a
+ * project that went missing weeks later, for any reason, would have deleted the folder unasked.
+ */
+export const DELETE_FINISH_WINDOW_MS = 15 * 60_000;
+
+/** When the Bot's delete started (epoch ms): its marker's `startedAt`, else its capture's `capturedAt`; null when neither says. */
+function deleteStartedAt(paths, botId) {
+  for (const [name, field] of [[DELETING_FILE, "startedAt"], [THREADS_FILE, "capturedAt"]]) {
+    try {
+      const raw = readManaged(paths.botsStateDir, [botId, name], { maxBytes: 2 * 1024 * 1024 });
+      const at = raw === null ? Number.NaN : Date.parse(JSON.parse(raw.toString("utf8"))?.[field]);
+      if (Number.isFinite(at)) return at;
+    } catch {
+      // Unreadable: no time from this one.
+    }
+  }
+  return null;
+}
+
+/** The delete started within the window: its confirmation still stands for the folder (a time in the future never does). */
+function deleteStillFresh(paths, botId, now) {
+  const at = deleteStartedAt(paths, botId);
+  return at !== null && at <= now && now - at <= DELETE_FINISH_WINDOW_MS;
+}
+
+/** Nothing of a Bot folder at `<root>/<botId>`: no entry, or only the empty file a sandbox leaves at a deny target. */
+const folderGone = (root, botId) => lstatOrNull(path.join(root, botId)) === null || isPlaceholder(path.join(root, botId));
+
+/**
+ * Records that the Bot's delete has started (a stored state's Bot only): from here on the delete
+ * only moves forward. Once its folder is gone, the listing never shows it again and the control
+ * API finishes what the delete left of it (`unfinishedDeletes`), so a delete cut off midway (the
+ * page reloaded or closed between its steps) never leaves a Bot with no folder behind.
+ */
+export function markBotDeleting(paths, botId, { now = Date.now() } = {}) {
+  assertBotId(botId);
+  if (readManaged(paths.botsStateDir, [botId, STATE_FILE], { maxBytes: MAX_STORED_BYTES }) === null) return false;
+  writeManaged(paths.botsStateDir, [botId, DELETING_FILE], `${JSON.stringify({ startedAt: new Date(now).toISOString() })}\n`);
+  return true;
+}
+
+/**
+ * The Bots whose delete started and whose folder is gone from the Bots folder: what is left of
+ * each is the launcher's own (stored state, connector settings, caps), for the control API to
+ * remove. None while the projects dir is missing or refused (a folder is never assumed gone).
+ */
+export function unfinishedDeletes(paths) {
+  try {
+    const root = projectsRoot(paths);
+    return root === null ? [] : idsIn(paths.botsStateDir).filter((botId) => deleteStarted(paths, botId) && folderGone(root, botId));
+  } catch {
+    return [];
+  }
+}
+
 const isBotFolder = (root, botId) => {
   const folder = lstatOrNull(path.join(root, botId));
   if (folder === null || folder.isSymbolicLink() || !folder.isDirectory()) return false;
@@ -305,11 +381,14 @@ export function starOpenBotOnce(paths, { now = () => new Date().toISOString() } 
 // ---- handlers -----------------------------------------------------------------------------
 
 /**
- * GET /v1/bots: `{ root, roots, taken, bots: [{ botId, folder, state, problem, revision }], destinationSalt }`.
+ * GET /v1/bots: `{ root, roots, taken, bots: [{ botId, folder, state, problem, revision, deleting? }], destinationSalt }`.
+ * `deleting`: the Bot's delete started within DELETE_FINISH_WINDOW_MS and its folder is still there
+ * (bot-web finishes it once the server has no project for it; an older mark is a stale confirmation
+ * and the Bot is listed whole). A Bot whose delete got past its folder is not listed.
  * `taken` is every name a new Bot must not use: folders in the projects dir, stored states and
  * connector state (a new Bot must never inherit an old allowlist).
  */
-export function listBots(paths) {
+export function listBots(paths, { now = Date.now() } = {}) {
   const rootPath = path.resolve(paths.projectsDir);
   const root = projectsRoot(paths);
   const entries = root === null ? [] : fs.readdirSync(root);
@@ -323,14 +402,20 @@ export function listBots(paths) {
     if (bots.length >= MAX_BOTS) break;
     let folder = false;
     let result;
+    let deleting = false;
     try {
+      const started = stored.has(botId) && deleteStarted(paths, botId);
+      // A delete that got past the folder: no Bot is left to show (the control API finishes it).
+      if (started && root !== null && folderGone(root, botId)) continue;
+      // The folder is there: only a fresh confirmation lets the page finish the delete by itself.
+      deleting = started && deleteStillFresh(paths, botId, now);
       folder = root !== null && isBotFolder(root, botId);
       result = loadState(paths, root, botId, { strict: false });
     } catch (error) {
       result = { state: null, problem: reason(error), revision: null };
     }
     if (!folder && result.state === null && (result.problem === null || !stored.has(botId))) continue;
-    bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision });
+    bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision, ...(deleting ? { deleting: true } : {}) });
   }
   const salt = destinationSalt(paths);
   return { root: rootPath, roots: rootSpellings(paths), taken, bots, ...(salt === null ? {} : { destinationSalt: salt }) };
@@ -858,6 +943,8 @@ export function removeBotFolder(paths, botId, { knownSessions = null, computerHo
   if (checkouts.length > 0) throw new GuardError(409, `refusing to delete a folder with a git checkout in it: ${checkouts.slice(0, 5).join(", ")}`);
   if (unreadable.length > 0) throw new GuardError(409, `refusing to delete a folder it can't fully read (no permission): ${unreadable.slice(0, 5).join(", ")}`);
   if (truncated) throw new GuardError(409, `refusing to delete a folder with more than ${MAX_WALK_ENTRIES} entries`);
+  // From here the Bot is going: should this request be cut off, the listing finishes the rest.
+  markBotDeleting(paths, botId);
   // removeManaged re-checks with realpath that the folder is exactly <projects>/<botId> before rm -r.
   const deleted = removeManaged(root, [botId], { recursive: true });
   removeManaged(paths.botsStateDir, [botId, CREATION_FILE]);

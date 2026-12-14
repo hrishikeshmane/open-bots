@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { aliasedEnv } from "./env.mjs";
+import { StatusError } from "./statusWords.mjs";
 
 export { cleanEnv } from "./env.mjs";
 
@@ -109,12 +110,17 @@ export function ownShortBotTmp(layout) {
  * home, the server's data, in both; the two set to different paths throw. `serverHome` is the
  * `$HOME` T3 runs with: `<root>/home` (`dedicatedHome`), or the user's own when that is off
  * (`dedicatedHomeEnabled`). `uid` (the process's by default) shapes the macOS temp root (botTmpRoot).
+ * Reads nothing on disk (assertUsableRoot does); a relative root variable throws BAD_SETTING.
  */
 export function resolveLayout({ dev, env = process.env, home = os.homedir(), platform = process.platform, uid = process.getuid?.() ?? 0 }) {
-  const root = path.resolve(
-    // An empty variable is unset (path.resolve("") would be the working directory).
-    dev ? (env.OPEN_BOTS_DEV_DIR || path.join(home, "opne-bots-dev")) : (env.OPEN_BOTS_HOME || path.join(home, ".openbots")),
-  );
+  const variable = dev ? "OPEN_BOTS_DEV_DIR" : "OPEN_BOTS_HOME";
+  // An empty variable is unset (path.resolve("") would be the working directory).
+  const chosen = env[variable] || null;
+  // A relative one would be a different install in every folder it's run from, made by `status` too (qa-2 g-08).
+  if (chosen !== null && !path.isAbsolute(chosen)) {
+    throw new StatusError("BAD_SETTING", `${variable} is ${JSON.stringify(chosen)}, a relative path: set it to a full path (one that starts with ${path.sep}).`);
+  }
+  const root = path.resolve(chosen ?? path.join(home, dev ? "opne-bots-dev" : ".openbots"));
   const dedicatedHome = dedicatedHomeEnabled(env);
   const serverData = aliasedEnv(env, "OPEN_BOTS_SERVER_HOME", { same: (a, b) => path.resolve(a) === path.resolve(b) });
   return {
@@ -140,6 +146,43 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
     /** The codex-bots instance's `TMPDIR` (Codex Bots' temp files, never `/tmp`), FOUNDATION §11j. */
     codexTmpDir: path.join(root, "codex-bots-tmp"),
   };
+}
+
+/**
+ * Why `root` can't be this install's state folder, or null: it, or the nearest folder above it
+ * that exists, is a file; or the launcher can't make its folders there (not the user's to write).
+ * Reads only: nothing is created (the launcher makes `run/` itself, on every command).
+ */
+export function stateRootProblem(root) {
+  const writable = (dir) => {
+    try {
+      fs.accessSync(dir, fs.constants.W_OK | fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let current = path.resolve(root);
+  for (;;) {
+    const st = fs.statSync(current, { throwIfNoEntry: false });
+    if (st !== undefined) {
+      if (!st.isDirectory()) return current === path.resolve(root) ? "it is a file, not a folder" : `${current} is a file, not a folder`;
+      if (current === path.resolve(root)) return fs.existsSync(path.join(current, "run")) || writable(current) ? null : "you can't write in it";
+      return writable(current) ? null : `you can't make a folder in ${current}`;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+}
+
+/**
+ * Throws BAD_SETTING, in a sentence that says what to do, when the layout's root can't be its
+ * state folder (stateRootProblem; qa-2 g-07: it was a raw `EACCES … mkdir` said as a bug).
+ */
+export function assertUsableRoot(layout) {
+  const problem = stateRootProblem(layout.root);
+  if (problem !== null) throw new StatusError("BAD_SETTING", `can't use ${layout.root} as OpenBots' folder: ${problem}. Pick a folder you own with ${layout.dev ? "OPEN_BOTS_DEV_DIR" : "OPEN_BOTS_HOME"}.`);
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   reuseRecords,
   sectionsInUse,
   specDrift,
+  splitUnfinishedDeletes,
   specGate,
   toRosterEntry,
   type BotRecord,
@@ -192,6 +193,34 @@ describe("botsNamed", () => {
     expect(botsNamed("qa1-Chief of Staff", records, "qa1-chief-of-staff")).toEqual([]);
     expect(botsNamed("qa1-Chief", records)).toEqual([]);
     expect(botsNamed("   ", records)).toEqual([]);
+  });
+});
+
+describe("a delete cut off after the server's part (QA a-01)", () => {
+  const listing = {
+    root: "/r",
+    bots: [
+      // Its project went, then the page reloaded before the folder delete was sent.
+      { botId: "halfway", folder: true, state: null, problem: null, deleting: true },
+      // Its delete failed on the server: still a whole Bot.
+      { botId: "refused", folder: true, state: null, problem: null, deleting: true },
+      { botId: "kept", folder: true, state: null, problem: null },
+      // No delete started: a folder with no project stays (it can be deleted from here).
+      { botId: "stray", folder: true, state: null, problem: null },
+    ],
+  };
+  const records = joinBotRecords({ listing, projects: [project("p-refused", "/r/refused"), project("p-kept", "/r/kept")], threads: [], specs: new Map() });
+
+  it("drops a Bot whose delete started and whose project is gone, and names it to finish", () => {
+    const { shown, finish } = splitUnfinishedDeletes(listing, records);
+    expect(shown.map((record) => record.slug)).toEqual(["kept", "refused", "stray"]);
+    expect(finish).toEqual(["halfway"]);
+  });
+
+  it("keeps the records as they are when nothing is being deleted", () => {
+    const plain = { root: "/r", bots: listing.bots.map(({ deleting: _deleting, ...entry }) => entry) };
+    const joined = joinBotRecords({ listing: plain, projects: [], threads: [], specs: new Map() });
+    expect(splitUnfinishedDeletes(plain, joined)).toEqual({ shown: joined, finish: [] });
   });
 });
 

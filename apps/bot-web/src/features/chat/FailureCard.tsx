@@ -3,7 +3,8 @@
  * item 3): Sign in (Settings › Usage & providers, where each provider's sign-in is), the model
  * switch (`ModelUnavailableCard`), See usage (the plan's usage, which says when it resets), or Try
  * again (also after a connection that dropped). After signing in, Try again stays one quiet tap
- * away: the sentence says "then try again". Nothing to press when no action helps.
+ * away: the sentence says "then try again". Nothing to press when no action helps. Only the newest
+ * failure since your last message offers Try again (it resends that message); older ones are settled.
  */
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { ErrorCard } from "@open-bots/bot-ui/chat/Cards";
@@ -15,8 +16,14 @@ import { ModelUnavailableCard, type ModelSwitchAction } from "./ModelSwitch";
 
 type ErrorRow = Extract<BotFeedRow, { kind: "error" }>;
 
-export function FailureCard(props: { readonly row: ErrorRow; readonly modelSwitch: ModelSwitchAction | null | undefined; readonly onRetry: () => void }) {
-  const { row } = props;
+export function FailureCard(props: {
+  readonly row: ErrorRow;
+  readonly modelSwitch: ModelSwitchAction | null | undefined;
+  readonly onRetry: () => void;
+  /** Tried again or moved on since (a later failure or message): no Try again, it would resend the newest message. */
+  readonly settled?: boolean | undefined;
+}) {
+  const row = props.settled && props.row.canRetry ? { ...props.row, canRetry: false } : props.row;
   if (row.action === "switch-model") return <ModelUnavailableCard action={props.modelSwitch} onRetry={props.onRetry} row={row} />;
   const retry = (tone: "primary" | "ghost") =>
     row.canRetry ? (

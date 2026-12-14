@@ -38,6 +38,9 @@ describe("a Bot's own routine save (schedule_task, B-DESIGN §3 B1)", () => {
     const step = stepFor(call({ title: "Inbox check", prompt: "x", schedule: { type: "interval", everyMs: 3_600_000 } }), { declined: "declined" })!;
     expect(step.label).toBe("Declined: save routine “Inbox check”");
     expect(step.status).toBe("neutral");
+    // The work summary reads it, so it never counts the save as done.
+    expect(step.declined).toBe("declined");
+    expect(stepFor(call({ title: "Inbox check", prompt: "x", schedule: { type: "interval", everyMs: 3_600_000 } }))!.declined).toBeUndefined();
   });
 
   it("leaves T3's own label on its other tools", () => {
@@ -78,5 +81,24 @@ describe("a retry's line in plain words (polish-2)", () => {
       expect(text).not.toMatch(/provider/i);
       expect(text).not.toMatch(/\d\/\d/);
     }
+  });
+});
+
+describe("a web step: a page the Bot opened is never a search for its URL", () => {
+  const web = (patterns: string[], title: string | null, status = "completed") =>
+    ({ id: `i-web-${patterns.length}-${title ?? ""}`, kind: "web_search", type: "web_search", status, title, patterns, results: [] }) as never;
+
+  it("says the page it opened, without its scheme", () => {
+    // `/script tools`: an ACP `fetch` (title "Fetch <url>") right after a real search.
+    expect(stepFor(web(["https://example.com/lisbon-venues"], "Fetch https://example.com/lisbon-venues"))!.label).toBe("Opened example.com/lisbon-venues");
+    expect(stepFor(web([], "Fetch https://example.com/lisbon-venues"))!.label).toBe("Opened example.com/lisbon-venues");
+    expect(stepFor(web(["https://example.com/"], null, "running"))!.label).toBe("Opening example.com");
+    expect(stepFor(web([], "WebFetch"))!.label).toBe("Opened a web page");
+    expect(stepFor(web(["https://example.com/lisbon-venues"], null))!.detail).toBe("https://example.com/lisbon-venues");
+  });
+
+  it("keeps a search a search", () => {
+    expect(stepFor(web(["Lisbon offsite venues November"], "Web search"))!.label).toBe("Searched the web for “Lisbon offsite venues November”");
+    expect(stepFor(web(["is https://example.com down"], null))!.label).toBe("Searched the web for “is https://example.com down”");
   });
 });

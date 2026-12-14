@@ -11,10 +11,12 @@ import { lookAheadCapBlock } from "@open-bots/bot-kit/bots";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import {
   botRoutines,
+  capWarning,
   checkDraft,
   nextRuns,
   parseProposal,
   proposalDraft,
+  routineRunsPerDay,
   runsPerDay,
   whenText,
   type RoutineClockEntry,
@@ -22,7 +24,7 @@ import {
   type RoutineWhen,
 } from "@open-bots/bot-kit/routines";
 import { RoutineProposalCard, type RoutineProposalState, type RoutineProposalView } from "@open-bots/bot-ui/chat/ProposalCard";
-import type { EnvironmentId, RoutineView } from "@open-bots/t3-adapter";
+import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useMemo, useState } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
@@ -50,13 +52,6 @@ export interface ProposalContext {
 /** The cap's default when the launcher's limits can't be read (bot-kit limits DEFAULT). */
 const DEFAULT_CAP = 48;
 
-/** A routine's runs a day for the cap: on its own clock when the launcher keeps one (a once reminder is a T3 interval, but runs once). */
-function runsOf(routine: RoutineView, entry: RoutineClockEntry | null): number {
-  if (!routine.enabled) return 0;
-  if (entry !== null) return entry.when.kind === "once" ? (entry.state === "pending" ? 1 : 0) : runsPerDay(entry.when);
-  if (routine.schedule.type === "interval") return Math.max(1, Math.floor((24 * 60) / Math.max(1, routine.schedule.everyMs / 60_000)));
-  return routine.schedule.type === "daily" ? 1 : 0;
-}
 
 /**
  * `summary`: an offer of OpenBots' own says what it does in plain words, its prompt folded, and no runs line (the cap speaks only past it, in the warning).
@@ -131,7 +126,7 @@ export function ProposalRow(props: {
   };
 
   const others = useMemo(
-    () => (context === null ? 0 : botRoutines(routines, context.projectId).reduce((sum, routine) => sum + (routine.id === createdId ? 0 : runsOf(routine, info?.routines[routine.id] ?? null)), 0)),
+    () => (context === null ? 0 : botRoutines(routines, context.projectId).reduce((sum, routine) => sum + (routine.id === createdId ? 0 : routineRunsPerDay(routine, info?.routines[routine.id] ?? null)), 0)),
     [routines, context, createdId, info],
   );
 
@@ -157,8 +152,7 @@ export function ProposalRow(props: {
     else if (capBlock !== null) state = { kind: "blocked", reason: capBlock };
     else if (busy) state = { kind: "creating" };
     else {
-      const total = others + (when === null ? 1 : runsPerDay(when));
-      state = { kind: "ready", warning: total > cap ? `With its other routines that's ${total} runs a day: the cap pauses them at ${cap}.` : null };
+      state = { kind: "ready", warning: capWarning(when === null ? 1 : runsPerDay(when), others, cap) };
     }
   } else if (created !== null) {
     const when = entry?.when ?? (parsed.ok ? parsed.proposal.when : null);
@@ -189,8 +183,7 @@ export function ProposalRow(props: {
     } else if (busy) {
       state = { kind: "creating" };
     } else {
-      const total = others + (proposal.when.kind === "once" ? 1 : perDay);
-      state = { kind: "ready", warning: total > cap ? `With its other routines that's ${total} runs a day: the cap pauses them at ${cap}.` : null };
+      state = { kind: "ready", warning: capWarning(proposal.when.kind === "once" ? 1 : perDay, others, cap) };
     }
   }
 

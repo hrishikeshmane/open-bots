@@ -740,7 +740,9 @@ openbots start --port 4873 --web-port 5274 --control-port 4879
 (or `OPEN_BOTS_SERVER_PORT`, `OPEN_BOTS_WEB_PORT`, `OPEN_BOTS_CONTROL_PORT`).
 
 - `start` records the ports. `status`, `pair`, `token` and a later plain `start` use them.
-- While it runs, a flag that disagrees is refused. `openbots restart` with new ports moves it.
+- While it runs, a flag that disagrees is refused. A port variable that disagrees (one left in
+  your shell) is not used: `status` says so, and `restart` keeps the recorded ports. `openbots
+  restart` with new port flags moves it, and says it is moving.
 - If another program already holds a port, `start` starts nothing and says
   `Port <n> (the server; pid …) is in use by another program. Pick free ports with --port, …`.
   If one takes a port while OpenBots starts, `start` stops everything it started and names the

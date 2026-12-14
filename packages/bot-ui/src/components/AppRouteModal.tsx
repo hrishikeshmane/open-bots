@@ -2,7 +2,7 @@
 // sync-manifest.json): `onClose` is a prop instead of `useCloseAppModal()`, the phone's full-screen
 // layout uses env() safe areas (we have no `pt-safe` utility) and switches at `md` (our phone layout,
 // < 768px) instead of `sm`, the popup's scale is skipped under reduced motion, Esc is ignored
-// while another layer (a palette, a dialog) is open above it, it mounts closed and opens before
+// while another layer (a palette, a dialog; never a toast) is open above it, it mounts closed and opens before
 // paint so a pointer open animates in (the phone's rises 16px; keyboard: instant, theme.css), a
 // page may size the popup, closing gives the focus back to where it was when it opened, and one
 // Esc on the focused X closes its tooltip and the modal together, and an Esc a text field inside
@@ -26,12 +26,19 @@ function isTextField(target: EventTarget | null): boolean {
 /**
  * Another layer open above this modal: a sibling dialog (the command palette, a confirm) portaled
  * outside it. Esc belongs to that layer, even while it is still entering and focus is still here
- * (otherwise ⌘K then Esc at once closes Settings and leaves the palette over the chat).
+ * (otherwise ⌘K then Esc at once closes Settings and leaves the palette over the chat). A toast is
+ * a `dialog` too but never a layer: it takes Esc only while focused (and stops it there), so one
+ * up ("Budget saved") must not keep the modal open.
  */
 function layerAbove(popup: HTMLElement | null): HTMLElement | null {
   if (popup === null) return null;
   const layers = [...document.querySelectorAll<HTMLElement>("[role=dialog], [role=alertdialog]")].filter(
-    (layer) => layer !== popup && !popup.contains(layer) && !layer.contains(popup) && !layer.hasAttribute("data-ending-style"),
+    (layer) =>
+      layer !== popup &&
+      !popup.contains(layer) &&
+      !layer.contains(popup) &&
+      !layer.hasAttribute("data-ending-style") &&
+      layer.closest("[data-slot=toast-viewport], [data-slot=toast-positioner]") === null,
   );
   return layers.at(-1) ?? null;
 }

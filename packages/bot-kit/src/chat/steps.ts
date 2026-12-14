@@ -50,6 +50,8 @@ export interface StepRow {
   readonly files?: ReadonlyArray<string>;
   /** The first step of a big finished group the server sent alone (#26240): "N more steps" loads the rest. */
   readonly deferred?: { readonly more: number; readonly anchorId: string };
+  /** It never ran: the person declined it, or a Stop cancelled it while it asked (the work summary says so). */
+  readonly declined?: "declined" | "stopped";
 }
 
 export interface StepOptions {
@@ -188,6 +190,30 @@ function routineSaveLabel(item: ChatItemOf<"tool">, live: boolean, declined: Ste
   return `${live ? doing : done} ${name}`;
 }
 
+/** An http(s) URL, or null. */
+function httpUrl(text: string | null | undefined): URL | null {
+  if (typeof text !== "string" || /\s/.test(text.trim())) return null;
+  try {
+    const url = new URL(text.trim());
+    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname !== "" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A web item that opened a page rather than searched: its title says fetch ("Fetch <url>", "WebFetch")
+ * or what it looked up is a URL alone. `shown` is the page without its scheme or query
+ * ("example.com/lisbon-venues"); null when there is no URL to show.
+ */
+function webPageOf(item: ChatItemOf<"web_search">): { readonly shown: string | null; readonly href: string | null } | null {
+  const titled = /^(?:web\s*)?fetch\b/i.test(item.title?.trim() ?? "");
+  const url = httpUrl(item.patterns.find((value) => value.trim() !== "")) ?? (titled ? httpUrl(item.title!.trim().replace(/^(?:web\s*)?fetch:?\s*/i, "")) : null);
+  if (url === null) return titled ? { shown: null, href: null } : null;
+  const path = url.pathname === "/" ? "" : url.pathname.replace(/\/$/, "");
+  return { shown: `${url.host}${path}`, href: url.href };
+}
+
 /** completedAt − startedAt of a settled item. */
 function durationOf(item: ChatItem): number | null {
   const start = epochOf(item.startedAt);
@@ -207,7 +233,7 @@ export function stepFor(item: ChatItem, options: StepOptions = {}): StepRow | nu
   if (options.waiting && body.status === "running") return { key, itemId: item.id, icon: "approval", label: "Waiting for you", mono: null, detail: body.detail, markdown: body.markdown, status: "neutral", app: null, durationMs: null };
   // A no (or a Stop while it asked) is the user's choice, never a failure: never red.
   const status = options.declined ? "neutral" : body.status;
-  return { key, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}) };
+  return { key, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}), ...(options.declined ? { declined: options.declined } : {}) };
 }
 
 function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
@@ -262,13 +288,20 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
         ? { ...base, icon: "search", label: live ? "Searching for" : "Searched for", mono: item.pattern, detail: null, markdown: false, status: stepStatus(item), app: null }
         : { ...base, icon: "search", label: item.title ?? "Searched files", mono: null, detail: null, markdown: false, status: stepStatus(item), app: null };
     case "web_search": {
+      const results = item.results.map((result) => [result.title, result.url].filter(Boolean).join(" — ")).join("\n") || null;
+      // T3 files a page the Bot opened (Claude's WebFetch, an ACP `fetch`) as a web search too; the
+      // card already tells them apart (`webCallTitle`), so the line does: it read that page.
+      const page = webPageOf(item);
+      if (page !== null) {
+        return { ...base, icon: "web", label: `${live ? "Opening" : "Opened"} ${page.shown ?? "a web page"}`, mono: null, detail: results ?? page.href, markdown: false, status: stepStatus(item), app: null };
+      }
       const query = item.patterns[0] ?? (item.title && item.title !== "Tool" ? item.title.replace(/^web search:\s*/i, "") : null);
       return {
         ...base,
         icon: "web",
         label: query ? `${live ? "Searching" : "Searched"} the web for “${query}”` : live ? "Searching the web" : "Searched the web",
         mono: null,
-        detail: item.results.map((result) => [result.title, result.url].filter(Boolean).join(" — ")).join("\n") || null,
+        detail: results,
         markdown: false,
         status: stepStatus(item),
         app: null,
