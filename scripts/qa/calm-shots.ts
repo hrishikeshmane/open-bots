@@ -336,10 +336,18 @@ function auditPage(minTarget) {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(element.getBoundingClientRect())) continue;
     const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
     if (text === "" || text.split(" ").length > 3) continue;
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    const lines = new Set([...range.getClientRects()].filter((rect) => rect.width > 1).map((rect) => Math.round(rect.top)));
-    if (lines.size > 1) wrapped.push(text);
+    // Its text's own line boxes (not an icon's or a face's), one line apart or more: a line break.
+    const rects = [];
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      if (!node.nodeValue.trim() || node.parentElement?.closest(".sr-only,[aria-hidden=true]") || !node.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) if (rect.width > 1) rects.push(rect);
+    }
+    const tops = rects.map((rect) => rect.top).sort((a, b) => a - b);
+    const line = Math.min(...rects.map((rect) => rect.height));
+    if (tops.length > 1 && tops[tops.length - 1] - tops[0] >= line * 0.9) wrapped.push(text);
   }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
