@@ -24,7 +24,7 @@ import { ComputerAddress } from "./ComputerAddress";
 import { ComputerDownloads } from "./ComputerDownloads";
 import { ComputerSites, SignOutConfirm } from "./ComputerSites";
 import { ComputerTabs } from "./ComputerTabs";
-import { TEXT_KEYS, useComputerLive, type StreamState } from "./computerLive";
+import { startFailedText, TEXT_KEYS, useComputerLive, type StreamState } from "./computerLive";
 import { useJumpToCard } from "./RoutinesSection";
 import { unshownBotLine, useDetailsBot, type DetailsBot } from "./useDetailsBot";
 import { RetryBotRead } from "./useSelectedBot";
@@ -155,7 +155,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
                         : info.unready !== null
                           ? <CodeText text={info.unready.message} />
                           : live.startError !== null
-                            ? `The browser didn't start: ${live.startError}`
+                            ? startFailedText(live.startError)
                         : `Nothing on screen. When ${bot.name} needs a website, it opens it here. To open one yourself, take over.`}
             </p>
           </div>
