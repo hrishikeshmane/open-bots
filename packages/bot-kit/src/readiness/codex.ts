@@ -7,7 +7,7 @@
 import type { BotsProviderStatus } from "@open-bots/t3-adapter/types";
 
 import { codexApprovalLookupProblem, type CodexBotsInfo } from "../control/codexBots.ts";
-import type { CheckStatus, ReadinessCheck, ReadinessWarning } from "./index.ts";
+import type { CheckStatus, ReadinessCheck, ReadinessWarning } from "./reportTypes.ts";
 import type { RunBlocker } from "./runFailure.ts";
 
 /** What bot-web knows about codex-bots: T3's status for the instance and the launcher's answer. */
