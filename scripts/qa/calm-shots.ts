@@ -26,8 +26,8 @@
 //                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size)
 //     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
 //     [--strict]  exit 1 when a shot breaks a taste rule (DIR/rules.json, always written): more than one
-//                 primary button in view, a settings group whose rows disagree about the icon tile, or a
-//                 page that scrolls sideways
+//                 primary button in view, a settings group whose rows disagree about the icon tile, a
+//                 line of words between a card's stacked buttons, or a page that scrolls sideways
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
 import { execFileSync } from "node:child_process";
@@ -317,9 +317,18 @@ function auditPage(minTarget) {
     const withIcon = rows.filter((row) => row.querySelector("[data-slot=settings-row-icon]"));
     if (withIcon.length > 0 && withIcon.length < rows.length) mixedIcons.push(rows.filter((row) => !withIcon.includes(row)).map((row) => (row.querySelector("h3")?.textContent ?? "?").trim().slice(0, 40)).join(", "));
   }
+  // A card's stacked actions keep together: no line of words sits between two of its buttons.
+  const splitActions = [];
+  for (const footer of document.querySelectorAll("[data-stack]")) {
+    if (!inView(footer.getBoundingClientRect())) continue;
+    const parts = [...footer.children].filter((child) => child.checkVisibility()).map((child) => ({ button: child.matches("button,[role=button]") || child.querySelector(":scope > button") !== null, top: child.getBoundingClientRect().top, text: (child.textContent ?? "").trim().slice(0, 40) })).sort((a, b) => a.top - b.top);
+    for (let index = 1; index < parts.length - 1; index += 1) {
+      if (!parts[index].button && parts.slice(0, index).some((part) => part.button) && parts.slice(index + 1).some((part) => part.button)) splitActions.push(parts[index].text);
+    }
+  }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, lowContrast: low, primaries, mixedIcons, sideways };
+  return { smallTargets: small, lowContrast: low, primaries, mixedIcons, splitActions, sideways };
 }
 
 // ---- the run -----------------------------------------------------------------------------------
@@ -811,10 +820,11 @@ try {
   // The taste rules (taste-3), from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; mixedIcons?: Array<string>; sideways?: number } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; mixedIcons?: Array<string>; splitActions?: Array<string>; sideways?: number } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
     for (const rows of found.mixedIcons ?? []) broken.push({ shot, rule: "settings icons", what: `no icon tile: ${rows}` });
+    for (const text of found.splitActions ?? []) broken.push({ shot, rule: "actions together", what: `words between a card's buttons: ${text}` });
     if ((found.sideways ?? 0) > 0) broken.push({ shot, rule: "no sideways scroll", what: `${found.sideways} px wider than the window` });
   }
   fs.writeFileSync(path.join(out, "rules.json"), `${JSON.stringify(broken, null, 2)}\n`);
