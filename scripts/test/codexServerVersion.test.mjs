@@ -38,3 +38,11 @@ test("a host gap only for an older Codex that refused the config", () => {
   assert.equal(oldCodexGap(old, state), null);
   assert.equal(oldCodexGap(null, state), null);
 });
+
+test("the refusal may come from what the server said elsewhere (a provider's probe message), with no server log", () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "codex-gap-"));
+  const message = "Codex app-server provider probe failed: Codex App Server process exited with code 1: Error: /x/config.toml:385:27: unknown configuration field `shell_environment_policy.filters`.";
+  assert.match(oldCodexGap({ bin: "/opt/codex-old/codex", version: "0.144.3" }, state, message) ?? "", /unknown field `shell_environment_policy\.filters`/u);
+  assert.equal(oldCodexGap({ bin: "/opt/codex/codex", version: "0.175.0" }, state, message), null);
+  assert.equal(oldCodexGap({ bin: "/opt/codex-old/codex", version: "0.144.3" }, state, null), null);
+});
