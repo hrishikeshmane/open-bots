@@ -73,6 +73,7 @@ import { originView, ownerAttended, runOrigin, type OriginChat, type RunOrigin }
 import type { BotHandoffs } from "../../lib/handoffs";
 import { useFrameAtomValue } from "./useFrameValue";
 import { armFresh, disarmFresh, readFreshArm, useFreshArmed } from "./freshArms";
+import { dropUnsent, holdUnsent, readUnsent, unsentKey } from "./composerDraft";
 
 export interface SendOptions {
   /** ⌘↵: the other dispatch (queue instead of steer, or the reverse). */
@@ -164,6 +165,12 @@ export function useChat(
     readonly channel?: FeedOptions["channel"];
     /** The Bot's fallback (BotState.fallback): while its switch is due, the failure card waits (docs/design/fallback.md). */
     readonly fallback?: BotFallback | null;
+    /**
+     * The chat's composer: the words of a failed new message an earlier page held (a reload, a
+     * switch of Bots: `composerDraft` `holdUnsent`) come back to its field, never to a send.
+     * Without it (a docked helper's feed) they wait for the chat's own page.
+     */
+    readonly giveBack?: (text: string) => void;
   } = {},
 ) {
   const connectorCatalog = options.connectorCatalog ?? null;
@@ -241,6 +248,8 @@ export function useChat(
   // New messages that failed, by message id: what Retry sends again, the same message (`retryLocal`).
   // Until it goes through or T3's copy arrives.
   const failedSends = useRef(new Map<string, FailedSend>());
+  // Their words, kept for a page that no longer shows the bubble (a reload): `holdUnsent`.
+  const unsent = unsentKey(environmentId, threadId);
   // Retries in flight (a second click on Retry is ignored).
   const retrying = useRef(new Set<string>());
   // Counts Stops sent here: a steer T3 refused isn't queued after a Stop.
@@ -375,9 +384,10 @@ export function useChat(
     ]);
     if (localMessages.some((message) => echoed.has(message.messageId))) {
       for (const message of localMessages) if (echoed.has(message.messageId)) failedSends.current.delete(message.messageId);
+      dropUnsent(unsent, localMessages.flatMap((message) => (echoed.has(message.messageId) ? [message.messageId] : [])));
       setLocalMessages((current) => current.filter((message) => !echoed.has(message.messageId)));
     }
-  }, [chat, localMessages]);
+  }, [chat, localMessages, unsent]);
 
   // Drafts and approvals over 16 KB arrive as a preview: fetch the full input once (research 14
   // §1.4), so nothing is sent or allowed unseen. Only the input is kept; the live item's status
@@ -422,6 +432,28 @@ export function useChat(
   const latestChat = useCallback(() => appAtomRegistry.get(t3.thread.chatAtom(environmentId, threadId)), [environmentId, threadId]);
   const localRef = useRef(localMessages);
   localRef.current = localMessages;
+
+  // Words an earlier page held for a failed message it showed (a reload, a switch of Bots) come
+  // back to the composer's field: never a second copy of a message the chat has (it was sent: they
+  // are dropped), and never sent by themselves. One the server may have taken ("Couldn't tell", a
+  // Retry on its way) comes back only once the live chat shows it isn't there.
+  const giveBackRef = useRef(options.giveBack);
+  giveBackRef.current = options.giveBack;
+  const syncStatus = chat?.sync.status ?? null;
+  useEffect(() => {
+    const giveBack = giveBackRef.current;
+    if (giveBack === undefined) return;
+    // This page's own failed bubbles keep their words (no second copy beside them).
+    const shown = new Set(localRef.current.map((message) => message.messageId));
+    const earlier = readUnsent(unsent).filter((message) => !shown.has(message.messageId) && !failedSends.current.has(message.messageId));
+    if (earlier.length === 0) return;
+    const current = latestChat();
+    const inChat = new Set(current === null ? [] : [...current.items.flatMap((item) => (item.kind === "user" ? [item.messageId] : [])), ...current.queue.messages.map((message) => message.messageId)]);
+    const live = current?.sync.status === "live";
+    const back = earlier.filter((message) => !inChat.has(message.messageId) && (message.sure || live));
+    if (back.length > 0) giveBack(back.map((message) => message.text).join("\n"));
+    dropUnsent(unsent, [...earlier.filter((message) => inChat.has(message.messageId)), ...back].map((message) => message.messageId));
+  }, [unsent, syncStatus, latestChat]);
 
   const send = useCallback(
     async (text: string, options: SendOptions = {}): Promise<boolean> => {
@@ -500,7 +532,9 @@ export function useChat(
       const result = await dispatchAs(dispatch, messageId, commandId);
       if (result.ok) return true;
       if (optimistic) {
-        failedSends.current.set(messageId, { text: sent, images: options.images ?? [], files: options.files ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown", freshContext: fresh });
+        const failure = sendFailure(result) ?? "unknown";
+        failedSends.current.set(messageId, { text: sent, images: options.images ?? [], files: options.files ?? [], commandId, dispatch, failure, freshContext: fresh });
+        holdUnsent(unsent, { messageId, text: trimmed, sure: failure !== "unknown" });
         setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "failed", error: result.error } : message)));
         return false;
       }
@@ -535,7 +569,7 @@ export function useChat(
       toast({ type: "error", title: `Couldn't ${dispatch === "queue" ? "queue" : "send"} it: ${reason}` });
       return false;
     },
-    [environmentId, threadId, latestChat, isBot, botSlug],
+    [environmentId, threadId, latestChat, isBot, botSlug, unsent],
   );
 
   /**
@@ -552,6 +586,9 @@ export function useChat(
       if (failed === undefined || retrying.current.has(messageId) || !localRef.current.some((candidate) => candidate.messageId === messageId)) return;
       retrying.current.add(messageId);
       const commandId = failed.failure === "refused" ? newId() : failed.commandId;
+      // While it is on its way the server may take it: a reload now never gives its words back unasked.
+      const words = readUnsent(unsent).find((message) => message.messageId === messageId);
+      if (words !== undefined) holdUnsent(unsent, { ...words, sure: false });
       const at = Date.now();
       startTransition(() => {
         setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "sending", error: null } : message)));
@@ -571,14 +608,19 @@ export function useChat(
         .then((result) => {
           if (result.ok) {
             failedSends.current.delete(messageId);
+            dropUnsent(unsent, [messageId]);
             return;
           }
-          failedSends.current.set(messageId, { ...failed, commandId, failure: sendFailure(result) ?? "unknown" });
+          const failure = sendFailure(result) ?? "unknown";
+          failedSends.current.set(messageId, { ...failed, commandId, failure });
+          // Sure again only if no try may have reached it (an earlier lost answer still may have),
+          // and only while its bubble shows (the server's copy may have replaced it meanwhile).
+          if (words !== undefined && localRef.current.some((message) => message.messageId === messageId)) holdUnsent(unsent, { ...words, sure: words.sure && failure !== "unknown" });
           setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "failed", error: result.error } : message)));
         })
         .finally(() => retrying.current.delete(messageId));
     },
-    [environmentId, threadId],
+    [environmentId, threadId, unsent],
   );
 
   const stop = useCallback(async () => {
@@ -846,8 +888,9 @@ export function useChat(
   const discardLocal = useCallback((messageId: string) => {
     if (!failedSends.current.has(messageId) || retrying.current.has(messageId)) return;
     failedSends.current.delete(messageId);
+    dropUnsent(unsent, [messageId]);
     setLocalMessages((current) => current.filter((message) => message.messageId !== messageId));
-  }, []);
+  }, [unsent]);
 
   const userTextsRef = useRef<ReadonlyArray<string>>([]);
   const userTexts = useMemo(() => {

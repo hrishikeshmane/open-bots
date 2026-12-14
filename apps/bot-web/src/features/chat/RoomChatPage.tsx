@@ -424,7 +424,8 @@ export function RoomChatPage(props: { readonly slug: string }) {
       if (!result.ok) {
         setOutgoing((current) => current.filter((entry) => entry.line.id !== id));
         toast({ type: "error", title: result.error });
-        requestAnimationFrame(() => composer.current?.setText(text));
+        // The words come back to the field, before anything typed since (never over it).
+        requestAnimationFrame(() => composer.current?.giveBack(text));
         return false;
       }
       for (const entry of result.value.unknown) toast({ title: entry.reason });

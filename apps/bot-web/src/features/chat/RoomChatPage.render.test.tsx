@@ -243,6 +243,32 @@ describe("a group chat's page", () => {
     expect(postToRoom).toHaveBeenLastCalledWith("crew", "rm_new", "Shorter, please.", null);
   });
 
+  it("a post that failed gives its words back before what you typed meanwhile, saved for a reload (qa-3 h-04)", async () => {
+    const { postToRoom } = await import("../../lib/rooms");
+    let answer: (value: unknown) => void = () => undefined;
+    vi.mocked(postToRoom).mockImplementationOnce(() => new Promise((done) => (answer = done)) as never);
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => (callback(0), 0));
+    try {
+      sessionStorage.clear();
+      await mount();
+      const field = q("[data-testid=composer-input]") as HTMLTextAreaElement;
+      const type = (value: string) =>
+        act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      await type("Plan the offsite");
+      await key(field, "Enter");
+      expect(postToRoom).toHaveBeenLastCalledWith("crew", "rm_new", "Plan the offsite", null);
+      await type("and a half-written one");
+      await act(async () => answer({ ok: false, error: "Couldn't reach your computer." }));
+      expect(field.value).toBe("Plan the offsite\nand a half-written one");
+      expect(sessionStorage.getItem("room:crew")).toBe("Plan the offsite\nand a half-written one");
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it("draws the members your message woke as chips, the words as written (qa-2 c-09)", async () => {
     const mentioned: RoomLine = { ...line("rm_5", "owner", "@Editor and @Writer, check this", { kind: "owner" }), mentions: ["editor"] };
     await mount({}, [mentioned]);

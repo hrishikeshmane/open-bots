@@ -45,7 +45,7 @@ import { connectCard } from "../connectors/AppCard";
 import { useAppCards } from "../connectors/appsModel";
 import { openConnectApps } from "../connectors/dialogStore";
 import { BringInOffer } from "../bring-in/BringInOffer";
-import { dismissFirstRunBringIn, firstRunBringInAnswered, firstRunImportSummary, keepFirstRunImport } from "./firstRunImport";
+import { dismissFirstRunBringIn, firstRunBringIn, keepFirstRunImport } from "./firstRunImport";
 import { CHUNK_ATTR, SPACER_ATTR } from "./useFeedWindow";
 
 /** A card that counts as connected: signed in, or added and needing no sign-in. */
@@ -132,27 +132,28 @@ export function useFirstRun(input: {
   const phase = firstRunPhase(current);
 
   const { facts, openApps } = useFirstRunFacts(slug);
-  // SEAM(unit import): what was brought in from another tool, asked once per Bot.
-  const [imported, setImported] = useState<{ readonly slug: string; readonly summary: FirstRunImported | null } | null>(null);
+  // The offer shows on the computer (a phone can't read the computer's other tools), until answered:
+  // on the launcher (one answer for the install), else in this browser.
+  const phone = useIsPhoneCredential();
+  // SEAM(unit import): what was brought in from another tool, and whether the offer was answered, asked once per Bot.
+  const [imported, setImported] = useState<{ readonly slug: string; readonly summary: FirstRunImported | null; readonly answered: boolean } | null>(null);
   useEffect(() => {
     if (slug === null || phase === null || imported?.slug === slug) return;
     let live = true;
-    void firstRunImportSummary({ botSlug: slug }).then(
-      (summary) => live && setImported({ slug, summary }),
-      () => live && setImported({ slug, summary: null }),
+    void firstRunBringIn({ botSlug: slug, record: !phone }).then(
+      (read) => live && setImported({ slug, ...read }),
+      () => live && setImported({ slug, summary: null, answered: false }),
     );
     return () => {
       live = false;
     };
-  }, [slug, phase, imported?.slug]);
+  }, [slug, phase, imported?.slug, phone]);
   const summary = imported?.slug === slug ? imported.summary : null;
-  // The offer shows on the computer (a phone can't read the computer's other tools), until answered here.
-  const phone = useIsPhoneCredential();
   const [answered, setAnswered] = useState<string | null>(null);
-  const bringIn = slug !== null && !phone && imported?.slug === slug && answered !== slug && !firstRunBringInAnswered(slug);
+  const bringIn = slug !== null && !phone && imported?.slug === slug && !imported.answered && answered !== slug;
   const cameOver = useCallback(
     (markdown: string) => {
-      if (slug !== null) setImported({ slug, summary: keepFirstRunImport(slug, markdown) });
+      if (slug !== null) setImported({ slug, summary: keepFirstRunImport(slug, markdown), answered: true });
     },
     [slug],
   );

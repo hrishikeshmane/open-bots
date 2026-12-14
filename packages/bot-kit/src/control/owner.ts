@@ -1,5 +1,6 @@
-/** The owner's name and the per-Bot permission levels. */
+/** The owner's name, the answer to the bring-in offer and the per-Bot permission levels. */
 import { type PermissionLevel, type PermissionsView, parsePermissions } from "../permissions/index.ts";
+import { decodeWith, literal, nullable, shape } from "./decode.ts";
 import { record } from "./shape.ts";
 import type { ControlResult, Transport } from "./transport.ts";
 
@@ -10,8 +11,16 @@ function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly n
   return { ok: true, value: { name: typeof name === "string" && name.trim() !== "" ? name : null, openBotMade: openBotMade === true } };
 }
 
+/** The first run's offer to bring in from Claude Code and Codex: "Not now", or something came over. */
+export type BringInAnswer = "not_now" | "brought";
+export interface BringInRecord {
+  /** null: not answered on this install (a browser may still have an answer of its own from before). */
+  readonly answer: BringInAnswer | null;
+}
+const bringInRecord = decodeWith(shape<BringInRecord>()({ answer: nullable(literal("not_now", "brought")) }));
+
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function ownerCalls({ call }: Transport) {
+export function ownerCalls({ call, decoded }: Transport) {
   return {
     /**
      * The owner's name (Settings › General › Your name): one for the install, kept by the launcher
@@ -22,6 +31,15 @@ export function ownerCalls({ call }: Transport) {
     owner: {
       get: async (): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call("GET", "/v1/owner")),
       set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call("PUT", "/v1/owner", { json: { name } })),
+      /**
+       * `GET`/`PUT /v1/owner/bring-in`: the answer to the bring-in offer, one for the install, so
+       * another browser isn't asked again. A phone may read it; only the computer records one.
+       * "brought" stays once given (a later "not_now" answers "brought").
+       */
+      bringIn: {
+        get: (): Promise<ControlResult<BringInRecord>> => decoded(call("GET", "/v1/owner/bring-in"), bringInRecord),
+        set: (answer: BringInAnswer): Promise<ControlResult<BringInRecord>> => decoded(call("PUT", "/v1/owner/bring-in", { json: { answer } }), bringInRecord),
+      },
     },
     /** Per-Bot permission levels (Settings › Permissions): the default and each Bot's own level. */
     permissions: {

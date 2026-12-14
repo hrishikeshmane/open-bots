@@ -17,14 +17,14 @@ const imports = vi.hoisted(() => ({
   phone: false,
   kept: [] as Array<string>,
   dismissed: 0,
+  reads: [] as Array<{ botSlug: string; record?: boolean }>,
   // The other Bots on this install, and what the first run stored (with a launcher to store it on).
   others: [] as Array<{ slug: string }>,
   control: false,
   stored: [] as Array<(saved: never) => unknown>,
 }));
 vi.mock("./firstRunImport", () => ({
-  firstRunImportSummary: async () => imports.summary,
-  firstRunBringInAnswered: () => imports.answered,
+  firstRunBringIn: async (input: { botSlug: string; record?: boolean }) => (imports.reads.push(input), { summary: imports.summary, answered: imports.answered }),
   dismissFirstRunBringIn: () => void (imports.dismissed += 1),
   keepFirstRunImport: (_slug: string, markdown: string) => (imports.kept.push(markdown), { title: "Here's what came over from Claude Code:", bullets: ["1 new Bot: Reviewer"] }),
 }));
@@ -63,6 +63,7 @@ afterEach(() => {
   imports.phone = false;
   imports.kept = [];
   imports.dismissed = 0;
+  imports.reads = [];
   imports.others = [];
   imports.control = false;
   imports.stored = [];
@@ -289,6 +290,8 @@ describe("the import seam", () => {
     imports.answered = false;
     await mount();
     expect(shownRows()).toEqual(["hello", "noticed", "jobs", "bring-in"]);
+    // The computer may record an answer only this browser has.
+    expect(imports.reads).toEqual([{ botSlug: "openbot", record: true }]);
     await tap("offer-not-now");
     expect(shownRows()).toEqual(["hello", "noticed", "jobs"]);
     expect(imports.dismissed).toBe(1);
@@ -337,5 +340,7 @@ describe("the import seam", () => {
     imports.phone = true;
     await mount();
     expect(shownRows()).toEqual(["hello", "noticed", "jobs"]);
+    // Nor records an answer from one (the launcher keeps that for the computer).
+    expect(imports.reads.every((read) => read.record === false)).toBe(true);
   });
 });

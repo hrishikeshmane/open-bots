@@ -41,7 +41,7 @@ import { chatStatus } from "./chatStatus";
 import { ChatHeader } from "./ChatHeader";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
 import { ChatKeyGuard } from "./ChatKeyGuard";
-import { draftKey, requestComposerFocus } from "./composerDraft";
+import { draftKey, giveBackToDraft, requestComposerFocus } from "./composerDraft";
 import { startFreshChat } from "./startFresh";
 import { CardLinkNotice, useCardLink } from "./CardLink";
 import { useMessageLink } from "./MessageLink";
@@ -256,7 +256,10 @@ export function ChatView(props: {
   const { record: botRecord } = useBotRecord(props.isBot ? (props.botSlug ?? "") : "");
   // The fallback the owner picked (docs/design/fallback.md): its failure card waits while the switch is due.
   const botFallback = useMemo(() => (botRecord?.state?.fallback === undefined ? null : decodeBotFallback(botRecord.state.fallback)), [botRecord?.state?.fallback]);
-  const controller = useChat(environmentId, threadId, { connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption, channel, fallback: botFallback });
+  // A failed message's words an earlier page held (a reload) come back to this chat's field.
+  const composer = useRef<ComposerHandle>(null);
+  const giveBack = useCallback((text: string) => (composer.current ? composer.current.giveBack(text) : giveBackToDraft(draftKey(environmentId, threadId), text)), [environmentId, threadId]);
+  const controller = useChat(environmentId, threadId, { giveBack, connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption, channel, fallback: botFallback });
   const { chat, rows: chatRows, running } = controller;
   const level = useBotPermissionLevel(props.isBot ? slugOfBot : null);
   // A card the Bot's level answers by itself waits out of sight a moment (bot-kit selfAnswer.ts):
@@ -282,7 +285,6 @@ export function ChatView(props: {
   const working = running && !unreachable;
   const info = useServerInfo(environmentId);
   const summary = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));
-  const composer = useRef<ComposerHandle>(null);
   const [editing, setEditing] = useState<{ readonly requestId: string; readonly toolName: string | null; readonly label: string } | null>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const [composerHeight, setComposerHeight] = useState(120);
