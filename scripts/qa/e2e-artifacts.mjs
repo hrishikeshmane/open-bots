@@ -28,7 +28,8 @@ export function scrub(text) {
 export function leftovers(text) {
   const found = [...findSecretKinds(text)];
   for (const pattern of PAIRING) for (const match of text.matchAll(new RegExp(pattern.source, "gu"))) if (!match[0].endsWith("…")) found.push("pairing link");
-  if (/\bBearer\s+(?!\[redacted\])[A-Za-z0-9._~+/=-]{8,}/u.test(text)) found.push("bearer");
+  // bot-kit's own mask changes the text only where a bearer is still in it.
+  if (redactBearer(text) !== text) found.push("bearer");
   return found;
 }
 
