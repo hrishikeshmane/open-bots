@@ -109,7 +109,12 @@ request, or a CLI run that is not one of those probes, fails it; `t3-builtins-e2
 checks the probes on stand-in CLIs too. The browser a Bot's
 computer runs (`computer/browserInstall.mjs`) is one https GET of a pinned archive, made only on the
 owner's tap (`POST /v1/computer/browser/install`) or command (`openbots tools install`, or `openbots
-setup` while a Bot's computer is on); the launcher never fetches it by itself.
+setup` while a Bot's computer is on); the launcher never fetches it by itself. Every download of the
+launcher's own (the server archive, glibc and patchelf, the sandbox tools, Executor, the browser,
+Claude Code, `openbots update`) goes through `downloadFetch.mjs`: `HTTPS_PROXY`/`NO_PROXY` honoured
+by itself (Node's `https.Agent` `proxyEnv`, no `NODE_USE_ENV_PROXY`), loopback never proxied, the
+proxy's password never printed; a size, hash or signature failure that came through a proxy says a
+proxy may be in the way. A new download uses it (its tests: `test/downloadFetch.test.mjs`).
 
 ## A restart starts no turn by itself
 
@@ -357,8 +362,13 @@ where the code holds it today.
 - **Work on the launcher's event loop gives it back.** No synchronous pass over a few milliseconds;
   measure the longest block, not the total. Why: every Bot's permission check waits on that loop
   (`control/roomStore.mjs` `ROOM_SEARCH.sliceMs`: 893 ms blocked before, 18 ms after).
-- **A file another process reads is replaced whole, by rename.** Why: a file rewritten in place can be
-  read empty (`pidFile.mjs`).
+- **A file another process reads is replaced whole, by rename** (`pidFile.mjs` `writeWhole`, or
+  `fsguard.mjs` `writeManaged` inside a managed root), and so is one the next start reads. Why: a file
+  rewritten in place can be read empty, and a full disk mid-write left a cut server `settings.json`
+  that stopped every later start. `apps/openbots/test/cutFiles.test.mjs` lists each write that isn't
+  whole with why a cut copy is harmless; a new one fails it. A reader that finds a file cut anyway
+  moves it aside as `<name>.cut-<time>` (`setAsideCut`, never deleted), starts on defaults only where
+  defaults are the safe side, and says so once (`SETTINGS_SET_ASIDE`).
 - **A guard's exception names the smallest file that needs it.** A move that would widen an exception
   to a whole module moves the excepted code out instead. Why: an exception hides everything beside
   it (`apps/openbots/test/kit.test.mjs` names `cli/devFakeAgent.mjs`, not all of `cli/`).

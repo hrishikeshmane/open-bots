@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { CODEX_BOTS_MIN_VERSION } from "../../apps/openbots/src/control/codexFloor.mjs";
 import { codexOlderThan, oldCodexGap, SERVER_CODEX_VERSION } from "../lib/codexOffline.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -15,6 +16,23 @@ const installation = path.join(repo, "vendor/t3code/apps/server/src/provider/Cod
 test("SERVER_CODEX_VERSION is the Codex the pinned server installs", { skip: fs.existsSync(installation) ? false : "no vendor/t3code checkout (npm run setup)" }, () => {
   const versions = new Set([...fs.readFileSync(installation, "utf8").matchAll(/version:\s*"(\d+\.\d+\.\d+)"/gu)].map((match) => match[1]));
   assert.deepEqual([...versions], [SERVER_CODEX_VERSION]);
+});
+
+test("the floor has one copy: the launcher's, which scripts re-export and nothing else spells out", () => {
+  assert.equal(SERVER_CODEX_VERSION, CODEX_BOTS_MIN_VERSION);
+  const own = path.join(repo, "apps/openbots/src/control/codexFloor.mjs");
+  const literal = new RegExp(`["'\`]${CODEX_BOTS_MIN_VERSION.replaceAll(".", "\\.")}["'\`]`, "u");
+  const copies = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) continue;
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (/\.(m?js|tsx?)$/u.test(entry.name) && !/\.test\.|\/test\//u.test(file) && file !== own && literal.test(fs.readFileSync(file, "utf8"))) copies.push(path.relative(repo, file));
+    }
+  };
+  for (const dir of ["apps/openbots/src", "apps/openbots/bin", "packages/bot-kit/src", "apps/bot-web/src", "scripts/lib", "scripts/qa"]) if (fs.existsSync(path.join(repo, dir))) walk(path.join(repo, dir));
+  assert.deepEqual(copies, []);
 });
 
 test("compares by the first three numbers", () => {

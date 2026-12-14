@@ -7,7 +7,10 @@ app refuse any other provider.
 
 ## Set it up
 
-1. Install the Codex CLI. OpenBots doesn't install it, and needs no restart: within a minute it
+1. Install the Codex CLI, version 0.166.0 or newer (an older Codex refuses the settings Codex Bots
+   run with, so setup, `openbots status` and the **Codex** row in **Settings › Models and usage**
+   say "too old for Bots" and how to update it instead of showing it as ready). OpenBots doesn't
+   install it, and needs no restart: within a minute it
    finds `codex` (on your `PATH` or in the usual install folders, such as `~/.local/bin` or
    Homebrew's), writes the instance's config, runs `codex sandbox` once (no model call) and
    registers **Bots (Codex)**. If it doesn't show up, **Set up** on the **Codex** row in

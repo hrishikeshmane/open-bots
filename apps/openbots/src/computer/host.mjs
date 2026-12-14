@@ -7,6 +7,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { writeWhole } from "../pidFile.mjs";
 import { appendAudit, readAudit } from "./audit.mjs";
 import { BOX_DOWNLOADS, CANT_ISOLATE } from "./box.mjs";
 import { createDownloadStore, formatSize, MAX_DOWNLOAD_BYTES, MAX_QUARANTINE_BYTES, saveDownloadTo, SaveRefused } from "./downloads.mjs";
@@ -241,7 +242,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
         const message = String(lastError?.message ?? lastError).split("\n")[0];
         throw new HostError("browser_failed", message.startsWith(CANT_ISOLATE) || message.startsWith("The browser") ? message : `The browser could not start: ${message}`);
       }
-      fs.writeFileSync(cp.runJson, `${JSON.stringify({ pid: process.pid, boxPid: opened.pid, startedAt: new Date().toISOString() })}\n`, { mode: 0o600 });
+      writeWhole(cp.runJson, `${JSON.stringify({ pid: process.pid, boxPid: opened.pid, startedAt: new Date().toISOString() })}\n`);
       const browser = await wireBrowser(entry, opened, proxy);
       entry.browser = browser;
       entry.controller = entry.controller === "you" ? "you" : "agent";
@@ -549,7 +550,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       if (!cookies) return;
       const sites = [...new Set(cookies.map((cookie) => siteOf(`https://${String(cookie.domain).replace(/^\./, "")}/`)).filter(Boolean))].sort();
       entry.signedIn = sites;
-      fs.writeFileSync(entry.cp.signedIn, `${JSON.stringify(sites)}\n`, { mode: 0o600 });
+      writeWhole(entry.cp.signedIn, `${JSON.stringify(sites)}\n`);
     } catch {
       // keep the last list
     }

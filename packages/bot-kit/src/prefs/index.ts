@@ -18,8 +18,12 @@
  * Older documents may carry `notifications` and `bots`: the in-browser notification switches,
  * which never showed anything and were removed for the phone loop's Web Push ("This device",
  * docs/hld/phone-loop.md §5.5; research 18 bug 1). They stay in storage, untouched and unread.
- * The same goes for `chat.tintedBubbles`, the "Colored bubbles" switch that `accent` replaced: every
- * write stored it, so a `false` there was the old default as often as a choice, and it is not read.
+ * `chat.tintedBubbles` is the "Colored bubbles" switch that `accent` replaced (2026-11-09). Its
+ * default was ON in every release (v0.2.0, v0.4.0, v0.5.0) and OFF only in unreleased builds from
+ * 2026-10-20 to 11-09, which also stored `welcome.openBotAt` (added the same day). So in a document
+ * with no `accent` whose `welcome` has no `openBotAt`, a stored `false` is the person's "off" and
+ * reads as the neutral accent (`legacyAccent`); the next write stores `accent`, which wins from
+ * then on (the old field stays in storage, unread, as `notifications` does). Anywhere else it is not read: a `false` there was a default as often as a choice.
  */
 import type { KeyValueStorage, ModelEffortView, ModelOptionView, ModelRef, ProviderView } from "@open-bots/t3-adapter/types";
 import { SIDEBAR_ORDERS, type SidebarOrder } from "../roster/view.ts";
@@ -153,6 +157,15 @@ function decodeRoster(value: unknown): RosterPrefs {
 }
 
 /**
+ * The accent a document from a release before `accent` existed (v0.5.0 and older) chose with its
+ * "Colored bubbles" switch: off is "neutral". Null for anything else (see the note at the top).
+ */
+function legacyAccent(value: Record<string, unknown>): Accent | null {
+  if (value.accent !== undefined || !isRecord(value.chat) || value.chat.tintedBubbles !== false) return null;
+  return isRecord(value.welcome) && !("openBotAt" in value.welcome) ? "neutral" : null;
+}
+
+/**
  * Any stored value → valid Prefs. Unknown keys are dropped; a document from a newer
  * version is read for the fields this version knows (and rewritten as v1 on the next write).
  */
@@ -165,7 +178,7 @@ export function decodePrefs(value: unknown): Prefs {
     newBotIntro: typeof value.newBotIntro === "boolean" ? value.newBotIntro : DEFAULT_PREFS.newBotIntro,
     welcome: { seenAt: nonEmpty(welcome.seenAt) ? welcome.seenAt : null, openBotAt: nonEmpty(welcome.openBotAt) ? welcome.openBotAt : null },
     roster: decodeRoster(value.roster),
-    accent: ACCENTS.find((accent) => accent === value.accent) ?? DEFAULT_PREFS.accent,
+    accent: ACCENTS.find((accent) => accent === value.accent) ?? legacyAccent(value) ?? DEFAULT_PREFS.accent,
     spellcheck: typeof value.spellcheck === "boolean" ? value.spellcheck : DEFAULT_PREFS.spellcheck,
     chatWidth: CHAT_WIDTHS.find((width) => width === value.chatWidth) ?? DEFAULT_PREFS.chatWidth,
     motion: MOTIONS.find((motion) => motion === value.motion) ?? DEFAULT_PREFS.motion,
