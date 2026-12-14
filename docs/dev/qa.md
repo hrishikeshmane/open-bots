@@ -2,6 +2,163 @@
 
 Unit tests, the fake provider, driving the app in a browser and every end-to-end script.
 
+## Every script in `scripts/qa`
+
+One row per script. Suite rows run as `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P`
+plus the flag shown, on six ports from P; by hand, give every script ports of your own (never
+3773/3774, never the dev stack's 4773/4779/5174). "Time here" is one run on a 48-core Linux host at
+the 1-minute load shown; "suite" marks a time from a whole-suite run on 4 lanes. A script for "the
+owner only" needs a real model, a person, real tokens or the real home: never run it from an agent.
+`node scripts/qa/e2e-all.mjs --list` prints each suite script's flags. Build the web app first
+(`node scripts/ws.mjs build @open-bots/bot-web`). "Stack up" means this checkout's dev stack is
+running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`; stop it with
+`npm run openbots -- stop`). `stubs/` (Slack, Telegram) and `fixtures/` (a
+`claude` stand-in, a clip) are what the scripts run against.
+
+| Script | Command | What it proves | Runs in | Time here |
+| --- | --- | --- | --- | --- |
+| `appearance-e2e.ts` | `--only appearance` | Settings › Appearance: theme, accent, chat width, motion | the suite | 4 min (load 3-4, suite) |
+| `apps-v2-e2e.ts` | `--only apps-v2` | Connect apps against the fake Executor: catalog, sign-in, keys | the suite | 4 min (load 3-5, suite) |
+| `bot-load-e2e.ts` | `--only bot-load` | A Bot's chat opens on every load; an unreadable bot.json says so | the suite | 48 s (load 4), 15 checks |
+| `bot-panel-e2e.ts` | `--only bot-panel` | The Bot panel on the built app | the suite | 2 min (load 3-7, suite) |
+| `bots-intro-e2e.ts` | `--only bots-intro` | A new Bot's first words | the suite | 69 s (load 6-5, suite) |
+| `bring-in-e2e.ts` | `--only bring-in` | Bring in from Claude Code and Codex | the suite | 72 s (load 5-5, suite) |
+| `channels-e2e.ts` | `--only channels` | A Bot in a Slack DM against the stub Slack | the suite | 4 min (load 7-6, suite) |
+| `channels-telegram-e2e.ts` | `--only channels-telegram` | A Bot in Telegram and the router, stub Telegram | the suite | 2 min (load 5-5, suite) |
+| `chat-claude-fixes-e2e.ts` | `--only chat-claude-fixes` | Cards, Stop and Deny from real-Claude QA round 1, fake agent | the suite | 2 min (load 4-6, suite) |
+| `chat-feel-e2e.ts` | `--only chat-feel` | Paced replies, arrivals, the typing hold | the suite | 2 min (load 5-6, suite) |
+| `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll | the suite | 2 min (load 5-7, suite) |
+| `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
+| `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex | the suite | 2 min (load 6-11, suite) |
+| `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model) | the suite | 27 s (load 6-6, suite) |
+| `codex-honesty-e2e.ts` | `--only codex-honesty` | A Codex Bot says what it did (stub model) | the suite | 69 s (load 6-8, suite) |
+| `cold-cache-e2e.ts` | `--only cold-cache` | The cold-start cache | the suite | 2 min (load 6-10, suite) |
+| `computer-e2e.ts` | `--only computer` | Computer use phases 1 and 2 (stub model) | the suite | 2 min (load 8-9, suite) |
+| `connect-claude-e2e.ts` | `--only connect-claude` | Connect Claude offline: no CLI to Connected | the suite | 76 s (load 7-9, suite) |
+| `connect-e2e.mjs` | `--only connect` | `openbots connect` to a namespaced "remote" computer | CI (every PR) and the suite | 36 s (load 10-12, suite) |
+| `connect-from-chat-e2e.ts` | `--only connect-from-chat` | Connect an app from the chat | the suite | 2 min (load 11-9, suite) |
+| `connectors-e2e.ts` | `--only connectors` | Connectors with the fake backend and mock API | the suite | 17 s (load 12-10, suite) |
+| `connectors-editor-e2e.ts` | `--only connectors-editor` | The grant editor | the suite | 51 s (load 10-10, suite) |
+| `describe-e2e.ts` | `--only describe` | New Bot's catalog and Describe a Bot | the suite | 48 s (load 9-10, suite) |
+| `destinations-e2e.ts` | `--only destinations` | Visible scoping of where things go | the suite | 2 min (load 9-7, suite) |
+| `dock-e2e.ts` | `--only dock` | The decisions dock and folded turns | the suite | 4 min (load 4), 103 checks |
+| `edited-draft-e2e.ts` | `--only edited-draft` | Drafts edited in place | the suite | 88 s (load 10-8, suite) |
+| `env-pointers-e2e.ts` | `--only env-pointers` | Set up registers the instances a launcher start writes | the suite | 29 s (load 11-11, suite) |
+| `failure-cards-e2e.ts` | `--only failure-cards` | A failed reply names the one thing to tap | CI (every PR) and the suite | 54 s (load 11-8, suite) |
+| `feed-reach-e2e.ts` | `--only feed-reach` | Search, find, keys and selection reach every row of a long chat | the suite | 3 min (load 8-6, suite) |
+| `feed-window-e2e.ts` | `--only feed-window` | The windowed feed scrolls, pages and streams without jumps | the suite | 6 min (load 8-5, suite) |
+| `files-e2e.ts` | `--only files` | Files in and out | the suite | 2 min (load 4), 74 checks |
+| `fresh-install-app-e2e.ts` | `--only fresh-install-app` | Fresh-install app items (dev Vite) | the suite | 2 min (load 5-8, suite) |
+| `fresh-start-e2e.ts` | `--only fresh-start` | Fresh start and the context ring | CI (every PR) and the suite | 50 s (load 5-7, suite) |
+| `ftux-e2e.ts` | `--only ftux` | OpenBot's first run | the suite | 62 s (load 6) |
+| `handoffs-e2e.ts` | `--only handoffs` | Handoffs phase 1 | the suite | 6 min (load 7-4, suite) |
+| `hold-tap-e2e.ts` | `--only hold-tap` | Taps and long presses on a phone, production build | CI (every PR) and the suite | 48 s (load 7-8, suite) |
+| `honest-routines-e2e.ts` | `--only honest-routines` | Honest routines and the cap on automatic work | the suite | 4 min (load 8-4, suite) |
+| `lifecycle-cleanup-e2e.ts` | `--only lifecycle-cleanup` | Create, rename, delete a Bot and what deleting removes | the suite | 75 s (load 8-5, suite) |
+| `long-chat-e2e.ts` | `--only long-chat` | A long chat's collapsed work | CI (every PR) and the suite | 51 s (load 5-4, suite) |
+| `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
+| `missed-run-e2e.ts` | `--only missed-run` | A missed routine run | the suite | 14 min (load 4-1, suite) |
+| `model-picker-e2e.ts` | `--only model-picker` | The model picker | the suite | 63 s (load 4-4, suite) |
+| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live | the suite | 29 s (load 4-5, suite) |
+| `no-terminal-e2e.ts` | `--only no-terminal` | The no-terminal paths | the suite | 57 s (load 4-5, suite) |
+| `persona-refresh-e2e.ts` | `--only persona-refresh` | A persona or memory edit reaches the next turn | the suite | 2 min (load 5-6, suite) |
+| `phone-loop-e2e.ts` | `--only phone-loop` | The installable app and Web Push | the suite | 5 min (load 5-5, suite) |
+| `primary-e2e.ts` | `--only primary` | The primary Bot | the suite | 51 s (load 4-5, suite) |
+| `proactive-e2e.ts` | `--only proactive` | The proactive loop and morning brief | the suite | 74 s (load 6-3, suite) |
+| `push-e2e.ts` | `--only push` | Push notifications | the suite | 73 s (load 5-4, suite) |
+| `quiet-e2e.ts` | `--only quiet` | Quiet at rest | the suite | 22 min (load 3-3, suite) |
+| `quiet-hours-e2e.ts` | `--only quiet-hours` | Settings › Notifications and quiet hours | the suite | 69 s (load 4-4, suite) |
+| `redirect-e2e.ts` | `--only redirect` | Deny and send | the suite | 48 s (load 4-4, suite) |
+| `rooms-e2e.ts` | `--only rooms` | Group chats phase 1 | the suite | 11 min (load 4-2, suite) |
+| `roster-e2e.mjs` | `--only roster` | The roster | the suite | 50 s (load 5-5, suite) |
+| `routine-calendar-e2e.ts` | `--only routine-calendar` | The routine calendar and Catch up on start | the suite | 16 min (load 5-3, suite) |
+| `routine-events-e2e.ts` | `--only routine-events` | Event routines | the suite | 2 min (load 1-5, suite) |
+| `routine-proposals-e2e.ts` | `--only routine-proposals` | Routines you can ask for | the suite | 5 min (load 5-4, suite) |
+| `rules-e2e.ts` | `--only rules` | Saved approval rules (stub model) | the suite | 64 s (load 2-2, suite) |
+| `rules-scope-e2e.ts` | `--only rules-scope` | Where saved rules apply | the suite | 17 s (load 2-3, suite) |
+| `runtime-fixes-e2e.ts` | `--only runtime-fixes` | Runtime fixes through the native Claude binary (stub model) | the suite | 2 min (load 3-4, suite) |
+| `search-e2e.ts` | `--only search` | Search | the suite | 2 min (load 8), 35 checks |
+| `server-offline-e2e.ts` | `--only server-offline` | The server makes no outside call (network namespace) | the suite | 9 min (load 4-5, suite) |
+| `settings-modal-e2e.ts` | `--only settings-modal` | Settings as a modal over the chat | the suite | 6 min (load 4-4, suite) |
+| `settled-chats-e2e.ts` | `--only settled-chats` | Settled side chats | the suite | 80 s (load 3-2, suite) |
+| `sharing-e2e.ts` | `--only sharing` | Bot sharing | the suite | 41 s (load 2-3, suite) |
+| `sheet-close-e2e.ts` | `--only sheet-close` | A phone sheet keeps its words while closing | the suite | 67 s (load 3-4, suite) |
+| `shell-truth-e2e.ts` | `--only shell-truth` | The shell says what is true | CI (every PR) and the suite | 67 s (load 3-4, suite) |
+| `sidebar-rail-e2e.ts` | `--only sidebar-rail` | The sidebar and rail | the suite | 2 min (load 4-3, suite) |
+| `side-chats-e2e.ts` | `--only side-chats` | Side chats | the suite | 2 min (load 4-4, suite) |
+| `sign-in-state-e2e.ts` | `--only sign-in-state` | A browser knows whether it is signed in | the suite | 5 min (load 4-4, suite) |
+| `t3-builtins-e2e.ts` | `--only t3-builtins` | The server never runs its built-in instances on the user's homes | the suite | 34 s (load 4-3, suite) |
+| `tasks-e2e.ts` | `--only tasks` | The Tasks page | the suite | 69 s (load 8), 44 checks |
+| `tiles-signed-out-e2e.ts` | `--only tiles-signed-out` | New Bot's tiles while signed out | CI (every PR) and the suite | 27 s (load 3-4, suite) |
+| `ui-catchup-e2e.ts` | `--only ui-catchup` | Small UI packages on the production build | the suite | 2 min (load 4-4, suite) |
+| `usage-backfill-e2e.ts` | `--only usage-backfill` | Usage counts every run of the week | the suite | 37 s (load 4-5, suite) |
+| `voice-e2e.ts` | `--only voice` | Dictate, Read aloud, a Bot's voice | the suite | 2 min (load 5-4, suite) |
+| `work-behind-card-e2e.ts` | `--only work-behind-card` | Automatic work behind an unanswered card | CI (every PR) and the suite | 41 s (load 5-5, suite) |
+| `template-update-e2e.ts` | `--only template-update` | A Bot from an older template takes the newer one on the owner's tap | the suite | 38 s (load 5), 21 checks |
+| `unread-line-e2e.ts` | `--only unread-line` | The "New" line in a chat and a group chat | the suite | 2 min (load 4), 23 checks |
+| `package-e2e.mjs` | `node scripts/qa/package-e2e.mjs --tarball T --ports S,W,C --release-port R` | The release package: sums, the launcher suite on the packed files, install, start, update, uninstall, install.sh against a local release site. `cron` only when named (writes the real crontab) | release workflow (`sums,installer,update`); the rest by hand | 4 min (load 15), 92/93 at umask 077: two launcher tests expect mode 0755; sums,suite at umask 022: 15/15 in 43 s |
+| `first-run-journey.mjs` | `node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port E --stub-port N --installer --release-port R` | A newcomer's README install in a throwaway HOME to the first reply, counted | by hand | 44 s (load 9), setup 25 s, first reply 7 s |
+| `remote-e2e.ts` | `node scripts/qa/remote-e2e.ts --t3-port … --control-port … --web-port … --gate-port … --router-port … --serve-port … --user-serve-port … --shots DIR` | Remote access through a fake Tailscale Serve, offline | by hand | 2 min (load 64→45), all checks pass |
+| `restart-mid-reply-e2e.ts` | `node scripts/qa/restart-mid-reply-e2e.ts --root DIR --port P --control-port C` (stack up) | A restart mid-reply keeps the cut reply and starts no turn | by hand | 71 s (load 42), 4/4 checks |
+| `server-primitives-e2e.ts` | `node scripts/qa/server-primitives-e2e.ts --bot SLUG --t3-port P` (stack up) | Once routines, fresh sessions and handoff deliveries on the server | by hand | 88 s (load 30), 9/9 |
+| `worst-case-e2e.ts` | `node scripts/qa/worst-case-e2e.ts --web-port W --out DIR --cleanup` (stack up; starts its dev Vite) | Worst-case data on every surface: audits and shots (a measurement, no pass/fail) | by hand | 10 min (load 61→36), its own dev Vite, a fresh stack |
+| `t3-dedicated-home-e2e.ts` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P --only t3-dedicated-home --with-real-home` | The server and every claude-bots process use the dedicated home; reads the real home and makes one cloud identity call | the owner only | not run by agents |
+| `hide-t3-screens.ts` | `node scripts/qa/hide-t3-screens.ts --t3-port … --control-port … --web-port … --out DIR` | No screen a person reaches says "T3" | by hand | 76 s (load 45), 27/27 |
+| `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port …` | Before/after shots of every surface for a redesign | by hand | 4 min (load 8), 56/56 shots ok after the repairs |
+| `providers-shots.ts` | `node scripts/qa/providers-shots.ts --out DIR --t3-port … --control-port … --web-port …` | Settings › Models, the account menu, Connect apps: shots and checks | by hand | 6 min (load 3), all checks, after the repairs |
+| `connectors-screens.ts` | `node scripts/qa/connectors-screens.ts --out DIR --t3-port … --control-port … --web-port …` | The connectors screens at three widths | by hand | 2 min (load 19), 42 shots, all checks, after the repair |
+| `readme-shots.ts` | `node scripts/qa/readme-shots.ts --out DIR --t3-port … --control-port … --web-port …` | The README's and guides' pictures, with no host or user name | by hand | 6 min (load 8), three stacks, --stack-step 5 |
+| `bots-screens.ts` | `node scripts/qa/bots-screens.ts --out DIR --port P --control-port C --web-port W` (stack up) | The Bot lifecycle screens at three widths | by hand | 78 s (load 20), 42 shots, after the repair (first run failed on a stale selector) |
+| `bots-lifecycle.ts` | `node scripts/qa/bots-lifecycle.ts --private --port … --control-port … --web-port … --shots DIR` | Create, edit, export, import, delete a Bot through the UI, checked on disk | by hand | 3 min (load 25), 91/91, --private |
+| `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
+| `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
+| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
+| `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
+| `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
+| `bots-scale.ts` | `node scripts/qa/bots-scale.ts --count 40 --out M.json`; `--cleanup M.json` (stack up) | Seeds many real Bots for the perf scripts | by hand | 62 s (load 34), 40 Bots; --cleanup 102 s |
+| `bots-perf.mjs` | `node scripts/qa/bots-perf.mjs --slug scale-01 --web-port W` (after bots-scale) | How long pages take with many Bots | by hand | 52 s (load 24), --runs 3 |
+| `avatar-perf.mjs` | `node scripts/qa/avatar-perf.mjs --slug scale-01 --web-port W --out F` (after bots-scale) | What the avatar animation costs | by hand | 4 min (load 70→17), --runs 3 |
+| `roster-bots.ts` | `node scripts/qa/roster-bots.ts --out M.json`; `--cleanup M.json` (stack up) | The mockup's eight roster Bots in their states (also roster-e2e's seed) | by hand | 11 s (load 32), 8 Bots; --cleanup 13 s |
+| `roster-screens.mjs` | `node scripts/qa/roster-screens.mjs --manifest M.json --out DIR --web-port W` (dev Vite) | Roster shots beside the mockup's | by hand | 2 min (load 33→57), with roster-measure and its dev Vite, desktop-light |
+| `roster-measure.mjs` | `node scripts/qa/roster-measure.mjs --manifest M.json --web-port W` (dev Vite) | What the roster costs on the wire | by hand | in the row above, --seconds 10 |
+| `chat-bot.ts` | `node scripts/qa/chat-bot.ts --slug S --root DIR --port P`; `--cleanup ID` (stack up) | A Bot to chat with, without the lifecycle UI | by hand | 4 s (load 42), make and --cleanup |
+| `walk.mjs` | `node scripts/qa/walk.mjs steps.json` (stack the environment names) | Exploratory: a browser.mjs steps file after pairing | by hand | 5 s (load 40), pair, Settings, a shot |
+| `control-sidecar.mjs` | `node scripts/qa/control-sidecar.mjs --port N --web-port W` | Dev: this checkout's launcher API beside a running stack | by hand | 1 s (load 15), up, health 200 with the token, SIGTERM closes |
+| `browser-dbus-check.mjs` | `node scripts/qa/browser-dbus-check.mjs` | QA browsers leave no dbus-daemon behind | by hand | 2 s (load 25), ok |
+| `prompt-eval.ts` | `node scripts/qa/prompt-eval.ts --base REV --t3-port … --control-port … --out DIR` | Two prompt versions side by side on 15 scenarios: on the fake agent a wiring check; `--real claude --turns N` (the owner's: real model turns) compares answers | by hand | 2 min (load 10), fake agent: 15 scenarios, 61 wiring checks, 0 real turns |
+| `channels-real.ts` | `node scripts/qa/channels-real.ts [--surface telegram]` | Slack or Telegram for real: a person, a sandbox workspace and tokens (exit 2 without) | the owner only | without tokens: exit 2, says what to set |
+| `changelog-wave1-real.ts` | `node scripts/qa/changelog-wave1-real.ts` | Tidy up and @everyone on real Claude | the owner only | not run by agents |
+| `codex-bots-live-cards.ts` | `node scripts/qa/codex-bots-live-cards.ts --t3-port … --control-port …` | Live approval cards on real Codex turns | the owner only | not run by agents |
+| `codex-bots-real.ts` | `node scripts/qa/codex-bots-real.ts --t3-port … --control-port …` | The hardened Codex instance on real Codex turns | the owner only | not run by agents |
+| `codex-parity-real.ts` | `node scripts/qa/codex-parity-real.ts` | Codex parity sweep on real Codex | the owner only | not run by agents |
+| `connectors-real-turn.ts` | `node scripts/qa/connectors-real-turn.ts` | One real Claude turn with connector tools | the owner only | not run by agents |
+| `describe-real.ts` | `node scripts/qa/describe-real.ts` | Describe a Bot on one real Claude turn | the owner only | not run by agents |
+| `handoff-real.ts` | `npm run verify:handoff-real` | A handoff into a real Claude Bot | the owner only | not run by agents |
+| `handoff-session-allow-real.ts` | `node scripts/qa/handoff-session-allow-real.ts` | "Allow this session" across a restarted session, real Claude and Codex | the owner only | not run by agents |
+| `proactive-real.ts` | `node scripts/qa/proactive-real.ts` | One real morning brief | the owner only | not run by agents |
+| `rooms-isolation-real.ts` | `npm run verify:rooms-isolation` | A group chat seat can't read another Bot's files, real Claude | the owner only | not run by agents |
+| `wave3-real.ts` | `node scripts/qa/wave3-real.ts` | Batch approvals and the usage question on real Claude | the owner only | not run by agents |
+| `wave4-real.ts` | `node scripts/qa/wave4-real.ts` | Edited drafts and event routines on real Claude | the owner only | not run by agents |
+| `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags) | The runner: every `*-e2e` script on private lanes, results.md | CI (every PR) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
+| `browser.mjs` | `node scripts/qa/browser.mjs --steps FILE` | Headless Chrome steps runner (used by most scripts) | used by other scripts | runs inside the scripts that use it |
+| `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
+| `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
+| `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon | used by other scripts | runs inside the scripts that use it |
+| `pairing.mjs` | imported | One-time pairing links | used by other scripts | runs inside the scripts that use it |
+| `roster-lib.mjs` | imported | Shared roster and pairing helpers | used by other scripts | runs inside the scripts that use it |
+| `perf-page.mjs` | imported | perf.ts's in-page probe | used by other scripts | runs inside the scripts that use it |
+| `fake-executor-http.mjs` | imported | A fake Executor over HTTP (also the launcher's tests) | used by other scripts | runs inside the scripts that use it |
+| `fake-serve.mjs` | run by remote-e2e | A fake Tailscale Serve | used by other scripts | runs inside the scripts that use it |
+| `fake-tailscale.mjs` | run by remote-e2e | A fake `tailscale` CLI | used by other scripts | runs inside the scripts that use it |
+| `fake-ssh.mjs` | run by connect-e2e | A fake `ssh` into a network namespace | used by other scripts | runs inside the scripts that use it |
+| `fake-systemctl.mjs` | run by first-run-journey `--service-default` and the desktop launch check (release workflow) | A fake `systemctl --user` | used by other scripts | runs inside the scripts that use it |
+| `release-server.mjs` | `node scripts/qa/release-server.mjs --dir DIR --port N` | A local copy of the release site (package-e2e, first-run-journey) | used by other scripts | inside package-e2e and first-run-journey |
+| `fallback-probe.ts` | `node scripts/qa/fallback-probe.ts --t3-port … --control-port … --web-port …` | What a failed run records and whether the fallback would switch, per cause (no model call, nothing switches) | by hand | 27 s (load 6), 10/10 |
+| `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,…]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
+| `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
+| `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
+| `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
+
 ## Channels (Slack DM, M1)
 
 Launcher tests `channels-transport` (the WebSocket codec, the Slack
@@ -157,8 +314,9 @@ shell's exported `OPEN_BOTS_SERVER_PORT` (another stack's) never reaches it.
 (`node scripts/ws.mjs build @open-bots/bot-web`); a script on a private stack has its launcher
 serve `apps/bot-web/dist` (`--web-port`), one beside a sidecar or a private T3 serves it with
 `OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh, template-update and usage-backfill
-spawn that themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
-only dev builds have, so it stays on `npm run dev:web`. **Read a duration token from JS with
+spawn that themselves). The exceptions need a route only dev builds have, so they stay on `npm run dev:web`:
+`fresh-install-app-e2e.ts` (`/dev/chat-cases`) and `worst-case-e2e.ts` (`/dev/worst-case`, which starts its
+own dev server when `--web-port` is free). **Read a duration token from JS with
 `readCssDuration` / `parseCssTime` (`~/lib/cssTime`), never `parseFloat`.**
 `node scripts/qa/hold-tap-e2e.ts [--web-port 5271 --t3-port 4871 --control-port 4872]` (about a
 minute, private stack, real CDP touches at 390×844) checks taps against the built bundle: a tap
@@ -486,6 +644,11 @@ The scripts' Chrome (`scripts/qa/findChrome.mjs`, used by `browser.mjs` and `cdp
 Chromium. With none, a script stops with "no Chrome found" and says how to give one: set
 `OPEN_BOTS_CHROME`, or `npx playwright install chromium-headless-shell`.
 
+`browser.mjs` gives Chrome 60 seconds to print its DevTools address
+(`OPEN_BOTS_QA_CHROME_START_MS` changes it). A Chrome that is missing, exits at once or never
+answers ends the run with a report whose `error` says which, never with empty output: an e2e that
+shows "unreadable browser report" with nothing after it is reading something other than that.
+
 **Driving the app in a browser** (QA agents):
 1. `npm run openbots -- status` (start it with `npm run dev` if needed) and make sure
    http://127.0.0.1:5174 answers.
@@ -535,6 +698,22 @@ and `push-field-error` (have `data-code` and `data-reason`: the launcher's refus
 Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-link-closed`,
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
+
+## Messages answered in the order sent, around a failed reply (H8)
+
+`node scripts/qa/queue-order-e2e.ts [--t3-port 4891 --control-port 4892] [--keep]` (about 1 min, no
+browser) runs a private stack with the fake agent. A reply fails at its end while B waits in the
+queue: the server holds B (the tray says "Paused after an error · 1 queued"). C sent the app's way
+(useChat resumes a held queue, then queues behind it) is answered after B. A control sends C plainly
+and prints the pinned server's own order (it starts C ahead of the held B, which is why the app
+resumes first). The app's half is `useChat.test.tsx` "resumes a held queue before a new message".
+
+## A Claude chat after a failed first run
+
+`node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882]` (native Claude, a
+local stub model, no credentials): a first turn that fails before Claude saved anything, then the
+next send just replies with the earlier message handed over, by the pinned server's own recovery
+(T3 #37610). It is the canary for a server bump: the launcher no longer repairs the session itself.
 
 ## An answer lost with the page
 

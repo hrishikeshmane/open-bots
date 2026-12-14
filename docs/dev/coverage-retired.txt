@@ -307,3 +307,17 @@ sentence: with mise: `mise install node@26.12.1`, then `mise exec node@26.12.1 -
 code: node scripts/qa/package-e2e.mjs [--only sums,suite,server,lifecycle,setup,run,cron,update,uninstall] [--server-archive f]
 sentence: `node scripts/qa/package-e2e.mjs [--only sums,suite,server,lifecycle,setup,run,cron,update,uninstall] [--server-archive f]` checks the tarball end to end on a throwaway home, its own download cache and private ports 4961/5361/4962 (the server stage installs the pinned chat server from a local archive, by default the one `npm run setup` cached, with downloads blocked) (a stand-in `claude`;
 sentence: `openbots update` takes only a file, folder or https url with `--sha256` until the npm name is published.
+
+# The Claude session repair is gone (H9, hardening): the pinned server recovers a chat whose first run failed
+# before Claude saved anything by itself (T3 #37610). Now: docs/dev/qa.md, A Claude chat after a failed first run.
+code: <claude-bots>/projects/*/
+code: claudesessionmaybestale
+code: hasemptyclaudetranscript
+code: <id>.jsonl
+code: post /v1/bots/:bot/chats/:thread/claude-session
+code: { repaired, restarted }
+sentence: a run that failed before claude saved its first prompt (no sandbox tools, the cli stopping at start) leaves t3 resuming a native session claude never made (no conversation found with session id …, a move to codex and back included).
+sentence: both halves are needed (the failed query keeps t3 from checking): `{ repaired, restarted }`, `state` scope.
+sentence: cp-05: bot-web calls it before a send to a claude bot's chat whose newest claude run failed (bot-kit `claudesessionmaybestale`).
+sentence: for each claude-bots session of the quiet chat with no `<id>.jsonl` in any `<claude-bots>/projects/*/`, the launcher writes an empty one (0600, the bot folder's project dir) and restarts the chat's session: t3's own recovery (claudeadapterv2 `hasemptyclaudetranscript`: the resume is refused, a fresh session starts with a context handoff) then runs.
+sentence: `node scripts/qa/claude-stale-session-e2e.ts` proves it on a private t3, native claude and a stub model
