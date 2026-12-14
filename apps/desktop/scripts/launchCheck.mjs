@@ -7,6 +7,7 @@
 //
 //   node scripts/launchCheck.mjs --executable <OpenBots.AppImage | /opt/OpenBots/openbots | OpenBots.app/Contents/MacOS/OpenBots>
 //        [--artifacts-dir DIR] [--ports 4983,5383,4989] [--timeout-s 600] [--keep]
+//        [--starts N] [--browser] [--second-instance] [--deep-link] [--tray]
 //
 // Linux needs a display (`xvfb-run -a node scripts/launchCheck.mjs …`). An AppImage runs with
 // APPIMAGE_EXTRACT_AND_RUN=1, so the check needs no FUSE. Exit 0 = the app opened and connected.
@@ -15,6 +16,18 @@
 // switch would write for this install runs with the app closed. Never on the runner's own service
 // manager: a throwaway HOME, and on Linux scripts/qa/fake-systemctl.mjs first on PATH (it runs the
 // unit's ExecStart as systemd would); on macOS the agent's ProgramArguments are run by hand.
+//
+// Beyond "it opened" (Linux, under xvfb):
+//   --second-instance  a second launch hands over to the first and exits 0: one app, one window
+//   --deep-link        `openbots://settings` given to a second launch opens Settings in the first
+//                      window; then the desktop's own handler for the scheme (`xdg-open`, which
+//                      reads the app's desktop entry) brings a link to the same window
+//   --tray             the tray icon registers with a StatusNotifier watcher (sniWatcher.py, run
+//                      by this script on the session bus: wrap the run in `dbus-run-session --`),
+//                      its menu reads as tray.mjs builds it, and the menu's "Quit, Keep Bots
+//                      Running" quits the app (the quit step below then uses it)
+// A window manager's focus is not shown: xvfb has none, so "focuses the first" is seen only as
+// the first window navigating to the link a second launch passed.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -34,6 +47,9 @@ const { values } = NodeUtil.parseArgs({
     starts: { type: "string", default: "0" },
     // … and fetch the browser a Bot's computer runs, with the launcher the app installed.
     browser: { type: "boolean", default: false },
+    "second-instance": { type: "boolean", default: false },
+    "deep-link": { type: "boolean", default: false },
+    tray: { type: "boolean", default: false },
   },
 });
 if (!values.executable) throw new Error("Usage: launchCheck.mjs --executable <the app> [--artifacts-dir DIR] [--ports S,W,C] [--timeout-s N] [--starts N] [--browser] [--keep]");
@@ -113,6 +129,38 @@ const realOrSelf = (file) => {
     return file;
   }
 };
+
+// The tray's host, before the app starts (the app looks for it once, when it makes its tray).
+let watcher = null;
+let watcherOutput = "";
+let busMonitor = null;
+if (values.tray) {
+  if (!process.env.DBUS_SESSION_BUS_ADDRESS) throw new Error("--tray needs a session bus: run under `dbus-run-session --`");
+  watcher = NodeChildProcess.spawn("python3", [NodePath.join(import.meta.dirname, "sniWatcher.py")], { stdio: ["ignore", "pipe", "pipe"] });
+  watcher.stdout.on("data", (chunk) => (watcherOutput += chunk));
+  watcher.stderr.on("data", (chunk) => (watcherOutput += chunk));
+  for (const by = Date.now() + 15_000; Date.now() < by && !watcherOutput.includes('"ready"') && watcher.exitCode === null; ) await NodeTimers.setTimeout(100);
+  if (!watcherOutput.includes('"ready"')) throw new Error(`the StatusNotifier watcher didn't start: ${watcherOutput.trim().slice(0, 300)}`);
+  // Everything on the session bus, for the run's artifacts: what the app asked the watcher, and when.
+  NodeFS.mkdirSync(artifacts, { recursive: true });
+  const busLog = NodeFS.openSync(NodePath.join(artifacts, "dbus-monitor.log"), "w");
+  busMonitor = NodeChildProcess.spawn("dbus-monitor", ["--session"], { stdio: ["ignore", busLog, busLog] });
+  busMonitor.on("error", () => {});
+}
+/** The items that registered with the watcher. */
+const trayItems = () =>
+  watcherOutput
+    .split("\n")
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    })
+    .filter((event) => event?.event === "item");
+/** One session-bus call, through gdbus. Each argument is GVariant text: a number with its type (`int32 -1`), as gdbus reads a bare `-1` as an option. */
+const gdbus = (args) => NodeChildProcess.spawnSync("gdbus", ["call", "--session", ...args], { encoding: "utf8", timeout: 30_000 });
 
 let output = "";
 // Linux CI runners and containers don't allow the Chromium sandbox's user namespaces.
@@ -274,13 +322,104 @@ try {
     check("the launcher runs from a copy that outlives the app", versions.length === 1 && NodeFS.existsSync(NodePath.join(runtime, versions[0], ".openbots-runtime-complete")), versions.join(", "));
   }
 
+  /** Launches the app again as a person would (the same user data), and waits for that launch to end. */
+  const launchAgain = async (extra) => {
+    const again = NodeChildProcess.spawn(executable, [...args, ...extra], { env, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    let said = "";
+    for (const stream of [again.stdout, again.stderr]) stream.on("data", (chunk) => (said += chunk));
+    const ended = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 60_000);
+      again.once("exit", (code, signal) => {
+        clearTimeout(timer);
+        resolve({ code, signal });
+      });
+    });
+    if (ended === null) {
+      try {
+        process.kill(-again.pid, "SIGKILL");
+      } catch {
+        // gone already
+      }
+    }
+    return { ended, said };
+  };
+  const pathOf = async () => JSON.parse((await cdp(page, "Runtime.evaluate", { expression: "JSON.stringify({ path: location.pathname, hash: location.hash })", returnByValue: true })).result.value);
+  const appPages = async () => (await pages()).filter((target) => target.url.startsWith(origin)).length;
+  if (values["second-instance"]) {
+    step = "launching the app a second time";
+    const mains = mainProcesses().join(",");
+    const again = await launchAgain([]);
+    check("a second launch hands over to the first and exits", again.ended?.code === 0 && exited === null, again.ended === null ? "still running after 60 s" : `exit ${JSON.stringify(again.ended)}; first app ${exited === null ? "still running" : `exited ${JSON.stringify(exited)}`}`);
+    check("… leaving one app with one window", mainProcesses().join(",") === mains && (await appPages()) === 1, `main process ${mains} -> ${mainProcesses().join(",")}, ${await appPages()} window(s)`);
+  }
+  if (values["deep-link"]) {
+    step = "opening a link with a second launch";
+    const mark = output.length;
+    const again = await launchAgain(["openbots://settings"]);
+    const landed = await until(async () => /\[desktop\] link: openbots:\/\/settings → \/settings\b/.test(output.slice(mark)) && (await pathOf()).path === "/settings", "waiting for the link to reach the open window").catch((error) => error.message);
+    check("openbots://settings given to a second launch opens Settings in the first window", again.ended?.code === 0 && landed === true && (await appPages()) === 1, `second launch ${JSON.stringify(again.ended)}; ${landed === true ? `at ${JSON.stringify(await pathOf())}` : landed}`);
+    if (process.platform === "linux") {
+      // The desktop's own way in: xdg-open finds the scheme's handler in the app's desktop entry
+      // (an AppImage's is the one it writes in the applications menu; a deb's is installed with it).
+      step = "opening a link through xdg-open";
+      const query = NodeChildProcess.spawnSync("xdg-mime", ["query", "default", "x-scheme-handler/openbots"], { env, encoding: "utf8" });
+      const handler = `${query.stdout}${query.stderr}`.trim();
+      say(`xdg-mime query default x-scheme-handler/openbots: ${handler || "(none)"}`);
+      const before = output.length;
+      // BROWSER=false: with no handler xdg-open would hand the link to a web browser instead.
+      const opener = NodeChildProcess.spawn("xdg-open", ["openbots://settings/general"], { env: { ...env, BROWSER: "/bin/false" }, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      let said = "";
+      for (const stream of [opener.stdout, opener.stderr]) stream.on("data", (chunk) => (said += chunk));
+      const ended = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), 90_000);
+        opener.once("exit", (code) => {
+          clearTimeout(timer);
+          resolve(code);
+        });
+      });
+      if (ended === null) {
+        try {
+          process.kill(-opener.pid, "SIGKILL");
+        } catch {
+          // gone already
+        }
+      }
+      const reached = await until(async () => output.slice(before).includes("[desktop] link: openbots://settings/general → /settings#general") && (await pathOf()).hash === "#general", "waiting for xdg-open's link to reach the open window").catch((error) => error.message);
+      check("xdg-open openbots://settings/general reaches the open window (the scheme's handler is this app)", ended === 0 && reached === true && exited === null && (await appPages()) === 1, `handler ${handler || "none"}; xdg-open exit ${ended}${said.trim() ? ` (${said.trim().split("\n").at(-1).slice(0, 160)})` : ""}; ${reached === true ? `at ${JSON.stringify(await pathOf())}` : reached}`);
+    }
+  }
+  // The tray, as a panel reads it: the registered item's properties and its menu (dbusmenu).
+  let quitByTray = false;
+  if (values.tray) {
+    step = "reading the tray";
+    const item = await until(() => trayItems()[0], "waiting for the tray icon to register with the StatusNotifier watcher").catch(() => null);
+    check("the tray icon registers with a StatusNotifier host", item !== null, item ? `${item.bus}${item.path}` : `nothing registered; the watcher saw: ${watcherOutput.trim().split("\n").join(" ").slice(0, 400)}`);
+    if (item) {
+      const props = gdbus(["--dest", item.bus, "--object-path", item.path, "--method", "org.freedesktop.DBus.Properties.GetAll", "org.kde.StatusNotifierItem"]);
+      const menuPath = /'Menu': <objectpath '([^']+)'>/.exec(props.stdout)?.[1] ?? null;
+      say(`tray item: ${props.stdout.replace(/<\[\(\d+, \d+, \[byte [^\]]*\]\)\]>/g, "<pixmap>").trim().slice(0, 500) || props.stderr.trim()}`);
+      const layout = menuPath ? gdbus(["--dest", item.bus, "--object-path", menuPath, "--method", "com.canonical.dbusmenu.GetLayout", "int32 0", "int32 -1", "@as []"]) : { stdout: "", stderr: "no Menu property" };
+      const labels = [...layout.stdout.matchAll(/'label': <'([^']*)'>/g)].map((match) => match[1].replaceAll("_", ""));
+      const want = ["Open OpenBots", "Quick Ask…", "Quit, Keep Bots Running", "Quit and Stop Bots"];
+      check("its menu has the app's items", want.every((label) => labels.includes(label)), labels.join(" | ") || layout.stderr.trim().slice(0, 200));
+      // Each item is "(id, {props…}, [children])": the id of the quit item, clicked as a panel does.
+      const quitId = /\((\d+), \{[^}]*'label': <'Quit, Keep Bots Running'>/.exec(layout.stdout)?.[1] ?? null;
+      if (quitId !== null) {
+        const clicked = gdbus(["--dest", item.bus, "--object-path", menuPath, "--method", "com.canonical.dbusmenu.Event", `int32 ${quitId}`, "'clicked'", "<int32 0>", "uint32 0"]);
+        quitByTray = clicked.status === 0;
+        if (!quitByTray) say(`the tray's quit item didn't take the click: ${clicked.stderr.trim().slice(0, 200)}`);
+      } else say("no id for the tray's quit item in its menu layout");
+    }
+  }
+
   // "Quit, Keep Bots Running": the app goes, the launcher stays up and still answers.
   step = "quitting the app";
-  quitApp();
+  if (!quitByTray) quitApp();
   const quitBy = Date.now() + 30_000;
   while (exited === null && Date.now() < quitBy) await NodeTimers.setTimeout(250);
   // Ended by its own exit, never by a crash (Chromium's fatal errors end in SIGTRAP or SIGABRT).
   const crashed = exited !== null && ["SIGTRAP", "SIGABRT", "SIGSEGV", "SIGBUS", "SIGILL"].includes(exited.signal);
+  if (values.tray) check("the tray's Quit, Keep Bots Running quits the app", quitByTray && exited !== null, exited === null ? "still running after 30 s" : JSON.stringify(exited));
   check("the app quit by itself when asked, without crashing", exited !== null && !crashed && !/FATAL:/.test(output), exited === null ? "still running after 30 s" : `${JSON.stringify(exited)}${/FATAL:/.exec(output) ? `: ${/.*FATAL:.*/.exec(output)[0].slice(-120)}` : ""}`);
   endApp();
   const status = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["status", "--json"], { env, encoding: "utf8", timeout: 60_000 });
@@ -444,6 +583,9 @@ try {
   check("the app opened and connected", false, failure);
 } finally {
   endApp();
+  if (watcher !== null && watcher.exitCode === null) watcher.kill("SIGTERM");
+  if (busMonitor !== null && busMonitor.exitCode === null) busMonitor.kill("SIGTERM");
+  if (values.tray) NodeFS.writeFileSync(NodePath.join(artifacts, "sni-watcher.log"), watcherOutput);
   // The by-hand login item's command, if it is still up: only the process this script started.
   if (byHand !== null && byHand.exitCode === null && byHand.signalCode === null) {
     try {
