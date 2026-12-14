@@ -152,8 +152,8 @@ export function makeLifecycle(deps: LifecycleDeps) {
           ? `Can't make a Bot named “${plan.slug}”: ${folder.error}`
           : folder.status === 409
             ? // Another window or tab made a Bot on this name a moment ago (two devices pressing Create
-              // together, qa-3 h-07). The refresh above lists it, so pressing Create again plans the next name.
-              `“${plan.spec.name}” was just made in another window or tab. Press Create again to make one more.`
+              // together, qa-3 h-07). The refresh above lists it; a second press would make a twin of the same name.
+              `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.`
             : `Couldn't create the Bot's folder: ${folder.error}`,
       );
     }
