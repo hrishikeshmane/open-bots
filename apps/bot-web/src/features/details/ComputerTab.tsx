@@ -36,7 +36,7 @@ import { readCssDuration } from "../../lib/cssTime";
 import { CodeText } from "../connection/ui";
 import { AddressMark, ComputerAddress, shownAddress } from "./ComputerAddress";
 import { ComputerDownloads } from "./ComputerDownloads";
-import { TEXT_KEYS, useComputerLive, type ComputerLive } from "./computerLive";
+import { startFailedText, TEXT_KEYS, useComputerLive, type ComputerLive } from "./computerLive";
 import { PANEL_PILL } from "./computerPill";
 import { ComputerSites, SignOutConfirm } from "./ComputerSites";
 import { computerTabState, type ComputerTabState } from "./computerStatus";
@@ -136,7 +136,7 @@ function Head(props: { readonly bot: DetailsBot; readonly live: ComputerLive; re
           : !live.canOperate
             ? "This phone can watch but not take over. Pair it again from your computer to take over."
             : live.startError !== null
-              ? `The browser didn't start: ${live.startError}`
+              ? startFailedText(live.startError)
               : `Watch what ${bot.name} does on the web, and take over when it asks.`;
       return (
         <div className="grid justify-items-start gap-3" data-testid="computer-idle">

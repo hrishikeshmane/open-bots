@@ -1,3 +1,4 @@
+import { RESERVED_SEGMENTS } from "@open-bots/bot-kit/domain";
 import { isPushPath } from "@open-bots/bot-kit/notify";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -41,6 +42,19 @@ describe("pushPath (the SW's copy of bot-kit isPushPath)", () => {
     // A clean chat segment (bot-kit chatPathSegment; review of fix/qa-2-ui) is a push path in both.
     expect(pushPath("/bots/a/chats/~project~p1~t1?card=r1")).toBe("/bots/a/chats/~project~p1~t1?card=r1");
     expect(isPushPath("/bots/a/chats/~project~p1~t1?card=r1")).toBe(true);
+  });
+
+  it("opens a Bot whose hand-made folder is named like a page at its ~ address, in both, and nothing else with a ~", () => {
+    for (const word of RESERVED_SEGMENTS) {
+      for (const path of [`/bots/~${word}`, `/bots/~${word}/chats/t1?card=r1`]) {
+        expect(pushPath(path), path).toBe(path);
+        expect(isPushPath(path), path).toBe(true);
+      }
+    }
+    for (const path of ["/bots/~a", "/bots/~newx", "/bots/~new-2", "/bots/~", "/bots/~~new", "/bots/~NEW", "/bots/~new/edit", "/bots/%7Enew"]) {
+      expect(pushPath(path), path).toBe("/");
+      expect(isPushPath(path), path).toBe(false);
+    }
   });
 });
 

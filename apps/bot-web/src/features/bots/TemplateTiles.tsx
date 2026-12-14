@@ -19,6 +19,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { BOTS_PROVIDER_INSTANCE_ID, type ModelRef } from "@open-bots/t3-adapter";
 import { ChevronDownIcon, MessageCircleIcon, PlugIcon, Repeat2Icon, ShieldCheckIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { botPath } from "../../app/shell/selection";
 
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
@@ -95,7 +96,7 @@ export function useOneTapCreate() {
       const environmentId = directory.environmentId;
       options.onCreated?.(slug);
       // Straight into its chat: a Bot that needs an app asks there (the connect-app card), no Apps detour.
-      void navigate({ to: `/bots/${slug}`, replace: options.replace === true });
+      void navigate({ to: botPath(slug), replace: options.replace === true });
       toast({ title: `Created ${name}`, actionProps: { children: "Undo", onClick: () => void undoCreate(slug, name, environmentId) } });
     } catch (cause) {
       setError(errorSentence(cause));
