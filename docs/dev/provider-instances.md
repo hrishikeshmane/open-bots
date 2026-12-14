@@ -7,7 +7,10 @@ The two T3 provider instances Bots run on, `claude-bots` and `codex-bots`, and h
 **The bots provider instance** Bots run on T3 instance `claude-bots` (driver `claudeAgent`)
 whose `CLAUDE_CONFIG_DIR` is `<state>/claude-bots/`, never `~/.claude`. T3's own built-in `claudeAgent`
 and `codex` stay off in OpenBots' T3 ([Rules](rules.md); FOUNDATION.md §11g). The control API owns the
-directory and its settings (see FOUNDATION.md §11); the adapter registers the instance with T3
+directory and its settings (see FOUNDATION.md §11; the code is `apps/openbots/src/control/botsSettings.mjs`,
+the writer, with its parts: `botsPolicy.mjs` the fixed lists, `botsRules.mjs` the rules, `botsSettingsMerge.mjs`
+the merge into the file found, `botsSettingsState.mjs` its own files, `botsProviderInfo.mjs` what the API
+shows); the adapter registers the instance with T3
 (`server.updateSettings`, needs `providers:manage` and `orchestration:operate`). Whether it is
 logged in is T3's call (`t3.bots.providerStatusAtom(env).authenticated`): the owner's own Claude
 Code login, an API key, inherited Bedrock, or, for an owner with none of these, a sign-in made from
