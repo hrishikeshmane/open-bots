@@ -109,8 +109,6 @@ steps.push(
   { sleep: 1000 },
   { type: ["[data-testid=bot-name]", tempName] },
   { type: ["[data-testid=bot-description]", "Plans trips end to end and keeps the itinerary current."] },
-  { click: "[data-testid=avatar-shape-kit]" },
-  { click: "[data-testid=avatar-color-marigold]" },
   { click: "[data-testid=create-bot]" },
   leave("/bots/new/blank"),
   // Hidden, so the Hidden Bots page has a row (Hide is a row of the panel's Advanced › Actions, where /edit lands).
@@ -149,7 +147,8 @@ for (const dark of [false, true]) {
       { sleep: 900 },
       { screenshot: name("delete-confirm") },
       { goto: `${web}/bots/${tempSlug}/edit` },
-      { waitFor: "[data-testid=bot-lifecycle]" },
+      // /edit lands on the Bot panel's Advanced page (its Actions hold Hide).
+      { waitFor: "[data-testid=toggle-hidden]" },
       { sleep: 900 },
       { screenshot: name("edit") },
       { goto: `${web}/bots/${tempSlug}/export` },
