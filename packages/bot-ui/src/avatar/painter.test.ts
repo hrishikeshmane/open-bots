@@ -9,12 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { CHARACTER } from "./characters";
 import { buildLottie } from "./lottie";
 import { segmentTable } from "./segments";
-import { framesOf, Painter, type PaintHost, type PaintMessage } from "./painter";
+import { framesOf, isChromium, Painter, paintHost, provenHere, softwareRenderer, type PaintHost, type PaintMessage } from "./painter";
 
 let resized: Array<(entries: Array<{ contentRect: { width: number; height: number } }>) => void> = [];
+/** What a screen change (another monitor, a zoom) tells the painter. */
+let screenChanged: Array<() => void> = [];
 beforeEach(() => {
   vi.useFakeTimers();
   resized = [];
+  screenChanged = [];
+  globalThis.matchMedia = (() => ({ addEventListener: (_type: string, run: () => void) => screenChanged.push(run), removeEventListener: () => undefined })) as unknown as typeof matchMedia;
   globalThis.ResizeObserver = class {
     constructor(run: (entries: Array<{ contentRect: { width: number; height: number } }>) => void) {
       resized.push(run);
@@ -29,7 +33,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 /** A stage whose svg shows the drawing of the last frame drawn; frames 1 and 3 share one drawing. */
-function setup() {
+function setup(options: { readonly software?: boolean; readonly limit?: number; readonly hold?: boolean } = {}) {
   const stage = document.createElement("span");
   document.body.append(stage);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -43,6 +47,9 @@ function setup() {
   };
   const posted: Array<PaintMessage> = [];
   const sheets: Array<string> = [];
+  const closed: Array<number> = [];
+  /** With `hold`, a sheet rasterises only when the test lets it. */
+  const held: Array<() => void> = [];
   let ack: (token: number) => void = () => undefined;
   const host: PaintHost = {
     post: (message) => void posted.push(message),
@@ -52,10 +59,12 @@ function setup() {
     },
     rasterize: (markup) => {
       sheets.push(markup);
-      return Promise.resolve({ close: () => undefined } as ImageBitmap);
+      const bitmap = { close: () => void closed.push(sheets.length) } as ImageBitmap;
+      return options.hold ? new Promise((resolve) => held.push(() => resolve(bitmap))) : Promise.resolve(bitmap);
     },
+    software: Promise.resolve(options.software ?? true),
   };
-  const painter = new Painter(stage, svg, source, host, 2);
+  const painter = new Painter(stage, svg, source, host, 2, options.limit);
   for (const run of resized) run([{ contentRect: { width: 48, height: 48 } }]);
   const canvas = stage.querySelector("canvas")!;
   const shows = () => posted.filter((message) => message.type === "show") as Array<Extract<PaintMessage, { type: "show" }>>;
@@ -63,7 +72,7 @@ function setup() {
     const [svgShown, canvasShown] = [svg.style.display !== "none", canvas.style.display === "block"];
     return svgShown === canvasShown ? "both or neither" : svgShown ? "svg" : "canvas";
   };
-  return { painter, drawn, posted, sheets, shows, onScreen, ack: (token: number) => ack(token) };
+  return { painter, svg, drawn, posted, sheets, closed, held, shows, onScreen, ack: (token: number) => ack(token) };
 }
 
 describe("the avatar painter", () => {
@@ -152,5 +161,96 @@ describe("the avatar painter", () => {
     const inside = (name: string) => frames.some((frame) => frame >= table.get(name)!.from && frame <= table.get(name)!.from + table.get(name)!.frames);
     expect(["idle/enter", "idle/blink-small", "idle/look-left"].every(inside)).toBe(true);
     expect(["idle/!hop", "idle/bob", "working/think"].some(inside)).toBe(false);
+  });
+});
+
+describe("where the painter may not use what it copied", () => {
+  it("never uses a sheet rasterised before the colour or the size changed", async () => {
+    const { painter, held, shows, onScreen, closed } = setup({ hold: true });
+    painter.show(1);
+    await vi.advanceTimersByTimeAsync(400);
+    // The sheet is on its way when the colour changes, then it arrives.
+    painter.forget();
+    held.shift()!();
+    await vi.advanceTimersByTimeAsync(0);
+    painter.show(1);
+    expect(onScreen()).toBe("svg");
+    expect(shows()).toEqual([]);
+    expect(closed).toEqual([1]);
+  });
+
+  it("goes back to the svg for good when the screen changes (another monitor, a zoom), and copies nothing more", async () => {
+    const { painter, shows, onScreen, ack, sheets } = setup();
+    painter.prepare([1]);
+    await vi.advanceTimersByTimeAsync(400);
+    painter.show(1);
+    ack(shows().at(-1)!.ack);
+    expect(onScreen()).toBe("canvas");
+    for (const run of screenChanged) run();
+    expect(onScreen()).toBe("svg");
+    painter.show(2);
+    painter.show(1);
+    await vi.advanceTimersByTimeAsync(400);
+    expect([onScreen(), sheets.length]).toEqual(["svg", 1]);
+  });
+
+  it("copies no drawing on a page rasterised on a GPU, where a sheet does not match the svg", async () => {
+    const { painter, shows, onScreen, posted } = setup({ software: false });
+    painter.show(1);
+    await vi.advanceTimersByTimeAsync(400);
+    painter.show(1);
+    expect([onScreen(), shows().length, posted.some((message) => message.type === "sheet")]).toEqual(["svg", 0, false]);
+  });
+
+  it("keeps at most its limit of drawings; the svg draws the rest", async () => {
+    const { painter, sheets } = setup({ limit: 2 });
+    for (const frame of [1, 2, 4, 5]) painter.show(frame);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(sheets[0]!.match(/data-drawing/g)).toHaveLength(2);
+  });
+
+  it("lets the worker free its sheets and gives the svg back when the avatar goes", () => {
+    const { painter, posted, svg } = setup();
+    svg.style.display = "none";
+    painter.destroy();
+    expect(posted.at(-1)).toMatchObject({ type: "drop" });
+    expect(svg.style.display).toBe("");
+  });
+});
+
+describe("where the painter runs at all", () => {
+  const chromium = { userAgentData: { brands: [{ brand: "Not_A Brand" }, { brand: "Chromium" }] } };
+  it("is proven only in Chromium, rasterising in software, at 1x and 2x", () => {
+    expect(provenHere({ dpr: 1, chromium: true, software: true })).toBe(true);
+    expect(provenHere({ dpr: 2, chromium: true, software: true })).toBe(true);
+    for (const dpr of [1.1, 1.25, 1.5, 3]) expect(provenHere({ dpr, chromium: true, software: true })).toBe(false);
+    expect(provenHere({ dpr: 1, chromium: false, software: true })).toBe(false);
+    expect(provenHere({ dpr: 1, chromium: true, software: false })).toBe(false);
+  });
+
+  it("tells a software raster by WebGL's renderer, and Chromium by its client hints, never by a user-agent name", () => {
+    expect([null, "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))", "llvmpipe (LLVM 15.0.7, 256 bits)"].every(softwareRenderer)).toBe(true);
+    expect(["ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)", "Mali-G78", "unknown"].some(softwareRenderer)).toBe(false);
+    expect(isChromium(chromium)).toBe(true);
+    // Safari and Firefox have no userAgentData; an engine that says "Chrome" in its user agent proves nothing.
+    expect(isChromium({})).toBe(false);
+    expect(isChromium({ userAgentData: { brands: [{ brand: "Google Chrome" }] } })).toBe(false);
+  });
+
+  it("has no host on a screen it is not proven at, or outside Chromium, even with every capability present", () => {
+    Object.defineProperty(navigator, "userAgentData", { configurable: true, value: chromium.userAgentData });
+    globalThis.Worker = class {
+      postMessage() {}
+    } as unknown as typeof Worker;
+    globalThis.OffscreenCanvas = class {} as unknown as typeof OffscreenCanvas;
+    globalThis.createImageBitmap = (() => Promise.reject(new Error("unused"))) as typeof createImageBitmap;
+    URL.createObjectURL = () => "blob:worker";
+    expect(paintHost(1.25)).toBeNull();
+    expect(paintHost(1.5)).toBeNull();
+    expect(paintHost(3)).toBeNull();
+    Object.defineProperty(navigator, "userAgentData", { configurable: true, value: undefined });
+    expect(paintHost(1)).toBeNull();
+    Object.defineProperty(navigator, "userAgentData", { configurable: true, value: chromium.userAgentData });
+    expect(paintHost(1)).not.toBeNull();
   });
 });

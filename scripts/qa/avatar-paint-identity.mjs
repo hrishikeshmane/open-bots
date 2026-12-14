@@ -6,7 +6,11 @@
 // through the painter. One screenshot per case; every pixel of each pair is compared.
 //
 //   node scripts/qa/avatar-paint-identity.mjs [--sizes 20,28,36,44,52,72,96] [--dprs 1,2]
-//     [--shapes kit,bubble] [--themes light,dark] [--out DIR] [--port 6616]
+//     [--shapes kit,bubble] [--themes light,dark] [--out DIR] [--port 6616] [--gpu] [--baseline]
+//
+// --gpu rasterises on the GPU path (SwiftShader here) and prints which raster path Chrome says is
+// on. There every drawing differs (measured 2026-12-14), which is why painter.ts paints only where
+// the raster is software. --baseline draws both sides with the svg: the harness's own noise (0).
 //
 // The modules run as they are in the app (served with their types stripped); only the bot-kit
 // import the avatar files take values from is stood in for. It needs Chrome (scripts/qa/findChrome.mjs).
@@ -32,6 +36,10 @@ const { values } = parseArgs({
     themes: { type: "string", default: "light,dark" },
     out: { type: "string", default: path.join(os.tmpdir(), "openbots-avatar-identity") },
     port: { type: "string", default: "6616" },
+    // Rasterise on the GPU path (SwiftShader where there is no GPU), as most people's browsers do.
+    gpu: { type: "boolean", default: false },
+    // Both sides drawn by the svg: what the harness itself differs by (0 on every path measured).
+    baseline: { type: "boolean", default: false },
   },
 });
 if (["3773", "3774"].includes(values.port)) throw new Error("ports 3773 and 3774 are not this script's");
@@ -73,6 +81,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8">
   import { MOTION } from "/ui/avatar/motion.ts";
   import { artFit, detailOf, paintLayers } from "/ui/avatar/still.ts";
   const grid = document.getElementById("grid");
+  const baseline = new URLSearchParams(location.search).has("baseline");
   const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
   // BotAvatar's live markup (LiveAvatar), with its classes written out.
   function avatar(x, y, shape, size, color) {
@@ -111,8 +120,8 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8">
     grid.replaceChildren();
     const pitch = Math.ceil(size * 1.6) + 16;
     const across = Math.max(1, Math.floor(2200 / (2 * pitch)));
-    const host = paintHost();
-    if (host === null) throw new Error("this browser cannot paint off the main thread");
+    const host = paintHost(devicePixelRatio);
+    if (host === null) throw new Error("this browser cannot paint off the main thread here (paintHost: not Chromium, not 1x or 2x, or no OffscreenCanvas)");
     const pairs = [];
     let index = 0;
     for (const at of drawings.values()) {
@@ -122,6 +131,12 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8">
       before.animation.goToAndStop(at, true);
       const stage = avatar(x + pitch, y, shape, size, color);
       const after = await animate(stage, shape, size);
+      // --baseline: both sides are the svg (what two inline drawings of one frame differ by on their own).
+      if (baseline) {
+        after.animation.goToAndStop(at, true);
+        pairs.push({ at, x, y, pitch, painter: { show() {} }, svg: { style: { display: "none" } } });
+        continue;
+      }
       const painter = new Painter(stage, after.svg, after.animation, host, devicePixelRatio, 1);
       await frame();
       painter.prepare([at]);
@@ -206,11 +221,21 @@ function writePng(file, width, height, pixels) {
 // ---- the cases -----------------------------------------------------------------------------------
 const COLORS = ["#e5484d", "#3e63dd", "#30a46c", "#f5d90a", "#8e4ec6", "#12a594"];
 const THEMES = { light: "#ffffff", dark: "#0e0e0e" };
-const chrome = await launchChrome({ timeoutMs: 120_000 });
+export const GPU_FLAGS = ["--use-angle=swiftshader", "--enable-gpu-rasterization", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"];
+const chrome = await launchChrome({ timeoutMs: 120_000, ...(values.gpu ? { gpu: true, args: GPU_FLAGS } : {}) });
+{
+  // Which raster path is on, as the browser itself says (chrome://gpu's feature status).
+  const { gpu } = await chrome.send("SystemInfo.getInfo");
+  const status = gpu.featureStatus ?? {};
+  console.log(`raster: gpu_compositing=${status.gpu_compositing} rasterization=${status.rasterization} canvas_2d=${status["2d_canvas"]} device=${gpu.devices?.[0]?.deviceString ?? "?"} driver=${gpu.devices?.[0]?.driverVendor ?? ""} ${gpu.devices?.[0]?.driverVersion ?? ""}`);
+}
 const page = await chrome.newPage({ width: 2200, height: 1200 });
 let compared = 0;
 let failures = 0;
 let worst = { pixels: 0 };
+let maxDelta = 0;
+/** Pixels off by more than a rounding step (2 of 255 in any channel): a shape, not a blend. */
+let beyondRounding = 0;
 fs.mkdirSync(values.out, { recursive: true });
 try {
   for (const dpr of values.dprs.split(",").map(Number)) {
@@ -218,7 +243,7 @@ try {
       for (const size of values.sizes.split(",").map(Number)) {
         for (const [index, shape] of shapes.entries()) {
           await page.send("Emulation.setDeviceMetricsOverride", { width: 2200, height: 1200, deviceScaleFactor: dpr, mobile: false });
-          await page.goto(`http://127.0.0.1:${values.port}/`);
+          await page.goto(`http://127.0.0.1:${values.port}/${values.baseline ? "?baseline" : ""}`);
           await page.waitFor(() => window.ready === true, { timeout: 30_000 });
           await page.evaluate(`document.documentElement.style.setProperty("--page", ${JSON.stringify(THEMES[theme])})`);
           const color = COLORS[index % COLORS.length];
@@ -229,26 +254,39 @@ try {
           const shot = readPng(Buffer.from(data, "base64"));
           if (process.env.AVATAR_IDENTITY_SHOT) fs.writeFileSync(process.env.AVATAR_IDENTITY_SHOT, Buffer.from(data, "base64"));
           let caseBad = 0;
+          const [deltaBefore, beyondBefore] = [maxDelta, beyondRounding];
+          maxDelta = 0;
           for (const pair of laid.pairs) {
             // The stage and a little more: it reaches past the box (a sixth of it each side) for motion.
             const reach = Math.ceil(size / 6) + 3;
             const [x0, y0, side] = [Math.round((pair.x - reach) * dpr), Math.round((pair.y - reach) * dpr), Math.round((size + 2 * reach) * dpr)];
             const shift = Math.round(pair.pitch * dpr);
             let differ = 0;
+            let delta = 0;
             for (let y = y0; y < y0 + side; y += 1) {
               for (let x = x0; x < x0 + side; x += 1) {
                 const a = (y * shot.width + x) * 4, b = (y * shot.width + x + shift) * 4;
-                if (shot.pixels[a] !== shot.pixels[b] || shot.pixels[a + 1] !== shot.pixels[b + 1] || shot.pixels[a + 2] !== shot.pixels[b + 2]) differ += 1;
+                if (shot.pixels[a] !== shot.pixels[b] || shot.pixels[a + 1] !== shot.pixels[b + 1] || shot.pixels[a + 2] !== shot.pixels[b + 2]) {
+                  differ += 1;
+                  let most = 0;
+                  for (let k = 0; k < 3; k += 1) most = Math.max(most, Math.abs(shot.pixels[a + k] - shot.pixels[b + k]));
+                  delta = Math.max(delta, most);
+                  if (most > 2) beyondRounding += 1;
+                }
               }
             }
             compared += 1;
+            maxDelta = Math.max(maxDelta, delta);
             if (differ > 0) {
               caseBad += 1;
               if (differ > worst.pixels) worst = { pixels: differ, shape, size, dpr, theme, at: pair.at, shot, x0, y0, side, shift };
             }
           }
           failures += caseBad + laid.stuck.length;
-          console.log(`${shape} ${size}px @${dpr}x ${theme}: ${laid.pairs.length} drawings, ${caseBad} differ${laid.stuck.length ? `, ${laid.stuck.length} never reached the canvas (${laid.stuck.join(" ")})` : ""}`);
+          const caseDelta = maxDelta;
+          const caseBeyond = beyondRounding - beyondBefore;
+          maxDelta = Math.max(deltaBefore, caseDelta);
+          console.log(`${shape} ${size}px @${dpr}x ${theme}: ${laid.pairs.length} drawings, ${caseBad} differ${caseBad ? ` (largest channel difference ${caseDelta}, ${caseBeyond} pixels off by more than 2)` : ""}${laid.stuck.length ? `, ${laid.stuck.length} never reached the canvas (${laid.stuck.join(" ")})` : ""}`);
         }
       }
     }
@@ -272,5 +310,5 @@ if (worst.pixels > 0) {
   writePng(file, side * 3, side, out);
   console.log(`worst: ${worst.pixels} pixels (${worst.shape} ${worst.size}px @${worst.dpr}x ${worst.theme}, frame ${worst.at}): ${file}`);
 }
-console.log(`${compared} drawings compared, ${failures} differ or never reached the canvas`);
+console.log(`${compared} drawings compared, ${failures} differ or never reached the canvas; largest channel difference ${maxDelta}, ${beyondRounding} pixels off by more than 2`);
 process.exit(failures > 0 ? 1 : 0);

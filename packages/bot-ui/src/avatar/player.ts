@@ -22,7 +22,7 @@ import { CHARACTER } from "./characters.ts";
 import { AvatarClock, type Sleeper } from "./clock.ts";
 import { dressAnimation, withoutGlints } from "./lottie.ts";
 import type { AvatarReaction, AvatarState, Tier } from "./motion.ts";
-import { framesOf, PAINTED_DPRS, Painter, paintHost } from "./painter.ts";
+import { framesOf, Painter, paintHost } from "./painter.ts";
 import { Performer } from "./performer.ts";
 import { paintLayers, type Detail } from "./still.ts";
 
@@ -88,6 +88,21 @@ const clock = () =>
     cancelFrame: (handle) => cancelAnimationFrame(handle as number),
   }));
 
+/**
+ * The real-app identity check's view of the players (scripts/qa/avatar-paint-real.mjs): built in
+ * only when the app is built with VITE_OPENBOTS_AVATAR_PROBE=1, never in a shipped build.
+ */
+const probe: { frozen: boolean; readonly players: Set<AvatarPlayer> } | null =
+  (import.meta as { readonly env?: Record<string, string | undefined> }).env?.VITE_OPENBOTS_AVATAR_PROBE === "1" ? { frozen: false, players: new Set() } : null;
+if (probe !== null && typeof window !== "undefined") {
+  (window as unknown as Record<string, unknown>).__openbotsAvatarProbe = {
+    freeze: (on: boolean) => void (probe.frozen = on),
+    list: () => [...probe.players].map((player, index) => ({ index, ...player.inspect() })),
+    svg: (index: number) => [...probe.players][index]?.showSvg(),
+    canvas: (index: number) => [...probe.players][index]?.redraw(),
+  };
+}
+
 export class AvatarPlayer implements Sleeper {
   private readonly performer: Performer;
   private animation: LottieAnimation | null = null;
@@ -111,6 +126,8 @@ export class AvatarPlayer implements Sleeper {
     seed: string,
     detail: Detail,
     onReady: () => void,
+    /** The avatar's colour is its own (a Bot's hex), not one it inherits: only then may a canvas draw it. */
+    fixedColor = true,
   ) {
     this.performer = new Performer(familyOf(shape), tier, seed);
     // Without a frame clock (a test, a server) nothing plays. A load that fails (offline, a stale
@@ -138,8 +155,10 @@ export class AvatarPlayer implements Sleeper {
           this.animation = animation;
           this.changes = (animationData as { readonly changes?: ReadonlyArray<number> }).changes ?? null;
           const svg = stage.querySelector("svg");
-          const host = this.changes === null || svg === null || !PAINTED_DPRS.has(window.devicePixelRatio) ? null : paintHost();
+          // Only a fixed colour can be copied into a sheet: an inherited one (var(--bot)) changes under it.
+          const host = this.changes === null || svg === null || !fixedColor ? null : paintHost(window.devicePixelRatio);
           this.painter = host === null || svg === null ? null : new Painter(stage, svg, animation, host, window.devicePixelRatio);
+          probe?.players.add(this);
           this.prepare();
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
           this.waiting = null;
@@ -171,6 +190,22 @@ export class AvatarPlayer implements Sleeper {
     this.rouse();
   }
 
+  /** The identity check's view (see `probe`). */
+  inspect() {
+    const box = this.stage.getBoundingClientRect();
+    return { shape: this.shape, frame: this.shown, painted: this.painter?.painting ?? false, box: [box.left, box.top, box.width, box.height] };
+  }
+
+  /** The identity check's way to the svg, for the frame on screen. */
+  showSvg() {
+    this.painter?.showSvg();
+  }
+
+  /** The identity check's way back to the canvas, for the frame on screen. */
+  redraw() {
+    if (this.shown >= 0) this.painter?.show(this.shown);
+  }
+
   /** The avatar's colour changed: drawings copied in the old one are dropped. */
   recolor() {
     this.painter?.forget();
@@ -180,13 +215,19 @@ export class AvatarPlayer implements Sleeper {
   setVisible(visible: boolean) {
     if (visible === this.visible) return;
     this.visible = visible;
-    if (visible) return this.rouse();
+    if (visible) {
+      this.prepare();
+      return this.rouse();
+    }
     clock().cancel(this);
     this.resting = false;
     this.performer.settle();
+    // Its sheets go too, so a long roster holds sheets only for the rows on screen.
+    this.painter?.forget();
   }
 
   destroy() {
+    probe?.players.delete(this);
     this.destroyed = true;
     clock().cancel(this);
     this.painter?.destroy();
@@ -205,7 +246,7 @@ export class AvatarPlayer implements Sleeper {
 
   /** The clock's call: a rest that ends starts the next beat; then the frame for `now`. */
   readonly wake = (now: number) => {
-    if (this.animation === null || this.destroyed) return;
+    if (this.animation === null || this.destroyed || probe?.frozen === true) return;
     if (this.resting) this.performer.beat(now);
     this.resting = false;
     this.draw(now);

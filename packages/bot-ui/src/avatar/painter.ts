@@ -11,9 +11,11 @@
  *
  * The picture is the same pixel for pixel (scripts/qa/avatar-paint-identity.mjs compares every
  * drawing of every character): the canvas sits at the stage's own origin inside its layer, and its
- * sheet is drawn at the stage's exact size. That is proven at 1 and 2 device pixels per CSS pixel,
- * so on any other screen (and for the flat family, which moves on a curve and has no held
- * drawings) the svg draws every frame as before.
+ * sheet is drawn at the stage's exact size. That is proven only where `provenHere` says: Chromium,
+ * the page rasterised in software, 1 or 2 device pixels per CSS pixel. On a GPU raster path the
+ * sheet and the inline svg differ (measured: every drawing, edges included), and a page cannot
+ * read back its own svg's pixels to check, so everywhere else (and for the flat family, which
+ * moves on a curve and has no held drawings) the svg draws every frame as before.
  *
  * Until a frame's drawing is in a sheet the svg shows it, so nothing is ever late or missing: the
  * canvas takes over only after the worker says it has drawn the frame the svg shows.
@@ -44,10 +46,31 @@ export interface PaintHost {
   readonly listen: (id: number, onAck: (token: number) => void) => () => void;
   /** An svg document as a bitmap at its own pixel size. */
   readonly rasterize: (markup: string) => Promise<ImageBitmap>;
+  /** Whether this page rasterises in software (the worker asks the GPU once): only then may a canvas show. */
+  readonly software: Promise<boolean>;
 }
 
 /** Device pixels per CSS pixel the canvas is proven to draw identically at (see the header). */
 export const PAINTED_DPRS: ReadonlySet<number> = new Set([1, 2]);
+
+/** What decides whether a page may paint avatars on a canvas. */
+export interface Place {
+  readonly dpr: number;
+  /** The engine is Chromium's (Blink): `navigator.userAgentData` lists it, which no other engine implements. */
+  readonly chromium: boolean;
+  /** The page is rasterised in software: no GPU behind WebGL, or a software one. */
+  readonly software: boolean;
+}
+
+/** Only where the canvas is proven to draw the svg's own pixels (scripts/qa/avatar-paint-identity.mjs). */
+export const provenHere = (place: Place): boolean => PAINTED_DPRS.has(place.dpr) && place.chromium && place.software;
+
+/** A WebGL renderer that is not a GPU (or no WebGL at all): the page's raster is then software too. */
+export const softwareRenderer = (renderer: string | null): boolean => renderer === null || /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
+
+/** Chromium, by the client hints only it implements (not a user-agent string, which other engines copy). */
+export const isChromium = (navigatorLike: { readonly userAgentData?: { readonly brands?: ReadonlyArray<{ readonly brand: string }> } } | undefined): boolean =>
+  navigatorLike?.userAgentData?.brands?.some((entry) => entry.brand === "Chromium") === true;
 
 /** At most this many drawings per avatar go into sheets; past it the svg draws the rest. */
 export const MAX_DRAWINGS = 48;
@@ -116,7 +139,7 @@ export class Painter {
   private readonly unlisten: () => void;
   private readonly resize: ResizeObserver;
   /** The canvas shows the frame (else the svg does). */
-  private painting = false;
+  private drawnByCanvas = false;
   /** The frame on screen, whichever draws it, and the token of the `show` that may hand it to the canvas. */
   private frame = -1;
   private token = 0;
@@ -170,15 +193,15 @@ export class Painter {
   show(frame: number) {
     this.frame = frame;
     let sprite = this.sprites.get(frame);
-    if (sprite !== undefined && this.painting) return this.host.post({ type: "show", id: this.id, ...sprite, ack: 0 });
+    if (sprite !== undefined && this.drawnByCanvas) return this.host.post({ type: "show", id: this.id, ...sprite, ack: 0 });
     this.source.goToAndStop(frame, true);
     if (sprite === undefined) {
       this.keep(frame);
       sprite = this.sprites.get(frame);
       // A frame first met that holds a drawing already copied: the hidden svg told which, the canvas shows it.
-      if (sprite !== undefined && this.painting) return this.host.post({ type: "show", id: this.id, ...sprite, ack: 0 });
+      if (sprite !== undefined && this.drawnByCanvas) return this.host.post({ type: "show", id: this.id, ...sprite, ack: 0 });
     }
-    if (this.painting) this.toSvg();
+    if (this.drawnByCanvas) this.toSvg();
     if (sprite === undefined) return;
     // The svg shows it now; the canvas takes over once the worker has drawn the same.
     this.token += 1;
@@ -214,16 +237,28 @@ export class Painter {
     this.svg.style.display = "";
   }
 
+  /** Whether the canvas shows the frame (else the svg does). */
+  get painting(): boolean {
+    return this.drawnByCanvas;
+  }
+
+  /** The identity check: the svg shows the frame on screen again, the canvas is hidden. */
+  showSvg() {
+    if (!this.drawnByCanvas) return;
+    this.toSvg();
+    if (this.frame >= 0) this.source.goToAndStop(this.frame, true);
+  }
+
   /** The worker drew the `show` with `token`: if the svg still shows that frame, the canvas takes over. */
   private handOver(token: number) {
-    if (this.destroyed || token !== this.token || this.painting) return;
-    this.painting = true;
+    if (this.destroyed || token !== this.token || this.drawnByCanvas) return;
+    this.drawnByCanvas = true;
     this.canvas.style.display = "block";
     this.svg.style.display = "none";
   }
 
   private toSvg() {
-    this.painting = false;
+    this.drawnByCanvas = false;
     this.token += 1;
     this.svg.style.display = "";
     this.canvas.style.display = "none";
@@ -241,7 +276,7 @@ export class Painter {
 
   /** Drops every sheet (a new colour, a new size): the svg draws until they are made again. */
   forget() {
-    if (this.painting) {
+    if (this.drawnByCanvas) {
       this.toSvg();
       if (this.frame >= 0) this.source.goToAndStop(this.frame, true);
     }
@@ -281,19 +316,22 @@ export class Painter {
     // The stage's exact size, not its whole pixels: the drawing lands where the inline svg's does.
     const rows = drawings.map(([drawing], row) => `<svg x="0" y="${row * height}" width="${cssWidth * this.dpr}" height="${cssHeight * this.dpr}" overflow="visible" ${view}>${drawing}</svg>`);
     const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height * drawings.length}" shape-rendering="crispEdges" style="color:${color}">${rows.join("")}</svg>`;
+    void this.copy(markup, drawings, sheet);
+  }
+
+  private async copy(markup: string, drawings: ReadonlyArray<readonly [string, ReadonlyArray<number>]>, sheet: number) {
     const made = this.sheetsMade;
-    this.host.rasterize(markup).then(
-      (bitmap) => {
-        if (this.destroyed || made !== this.sheetsMade) return bitmap.close();
-        this.host.post({ type: "sheet", id: this.id, sheet, bitmap }, [bitmap]);
-        drawings.forEach(([drawing, frames], row) => {
-          const sprite = { sheet, row };
-          this.byDrawing.set(drawing, sprite);
-          for (const frame of frames) this.sprites.set(frame, sprite);
-        });
-      },
-      () => undefined,
-    );
+    // Not a software raster: a sheet would not match the svg, so the svg draws from now on.
+    if (!(await this.host.software)) return this.retire();
+    const bitmap = await this.host.rasterize(markup).catch(() => null);
+    if (bitmap === null) return;
+    if (this.destroyed || this.retired || made !== this.sheetsMade) return bitmap.close();
+    this.host.post({ type: "sheet", id: this.id, sheet, bitmap }, [bitmap]);
+    drawings.forEach(([drawing, frames], row) => {
+      const sprite = { sheet, row };
+      this.byDrawing.set(drawing, sprite);
+      for (const frame of frames) this.sprites.set(frame, sprite);
+    });
   }
 }
 
@@ -310,10 +348,27 @@ function paintWorker() {
     for (const bitmap of entry.sheets.values()) bitmap.close();
     entry.sheets.clear();
   };
+  // Once: what renders WebGL here. A GPU means the page is rasterised on it too, where the sheet is
+  // not proven to match the svg. The context is let go of at once.
+  let renderer: string | null = null;
+  try {
+    const gl = new OffscreenCanvas(1, 1).getContext("webgl");
+    if (gl !== null) {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      renderer = info === null ? "unknown" : String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {
+    renderer = null;
+  }
+  scope.postMessage({ renderer });
   scope.onmessage = (event) => {
     const message = event.data;
     if (message.type === "canvas") {
-      canvases.set(message.id, { canvas: message.canvas, context: message.canvas.getContext("2d")!, sheets: new Map() });
+      const context = message.canvas.getContext("2d")!;
+      // The copy is pixel for pixel: never filtered.
+      context.imageSmoothingEnabled = false;
+      canvases.set(message.id, { canvas: message.canvas, context, sheets: new Map() });
       return;
     }
     const entry = canvases.get(message.id);
@@ -322,6 +377,8 @@ function paintWorker() {
       drop(entry);
       entry.canvas.width = message.width;
       entry.canvas.height = message.height;
+      // A new size resets the context's state.
+      entry.context.imageSmoothingEnabled = false;
     } else if (message.type === "sheet") entry.sheets.set(message.sheet, message.bitmap);
     else if (message.type === "drop") {
       drop(entry);
@@ -340,8 +397,13 @@ function paintWorker() {
 
 let pageHost: PaintHost | null | undefined;
 
-/** The page's paint host, or null where it cannot paint off the main thread (no OffscreenCanvas, no workers). */
-export function paintHost(): PaintHost | null {
+/**
+ * The page's paint host, or null where the painter is not proven or cannot run: another engine,
+ * a density other than 1x or 2x, no OffscreenCanvas or workers. Whether the raster is software
+ * is known a moment later (`software`); until then, and if it is not, the svg draws.
+ */
+export function paintHost(dpr: number): PaintHost | null {
+  if (!PAINTED_DPRS.has(dpr) || !isChromium(typeof navigator === "undefined" ? undefined : (navigator as never))) return null;
   if (pageHost !== undefined) return pageHost;
   pageHost = null;
   if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof createImageBitmap !== "function" || typeof ResizeObserver === "undefined" || typeof HTMLCanvasElement === "undefined" || !("transferControlToOffscreen" in HTMLCanvasElement.prototype)) return null;
@@ -352,7 +414,14 @@ export function paintHost(): PaintHost | null {
     return null;
   }
   const listeners = new Map<number, (token: number) => void>();
-  worker.onmessage = (event: MessageEvent<{ readonly id: number; readonly ack: number }>) => listeners.get(event.data.id)?.(event.data.ack);
+  let answered: (software: boolean) => void = () => undefined;
+  const software = new Promise<boolean>((resolve) => (answered = resolve));
+  worker.onmessage = (event: MessageEvent<{ readonly id: number; readonly ack: number } | { readonly renderer: string | null }>) => {
+    const data = event.data;
+    if ("renderer" in data) return answered(softwareRenderer(data.renderer));
+    listeners.get(data.id)?.(data.ack);
+  };
+  worker.onerror = () => answered(false);
   pageHost = {
     post: (message, transfer = []) => worker.postMessage(message, [...transfer]),
     listen: (id, onAck) => {
@@ -370,6 +439,7 @@ export function paintHost(): PaintHost | null {
         URL.revokeObjectURL(url);
       }
     },
+    software,
   };
   return pageHost;
 }

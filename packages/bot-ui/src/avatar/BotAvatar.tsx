@@ -121,6 +121,8 @@ function LiveAvatar(props: BotAvatarProps) {
   const reduced = useReducedMotion();
   const detail = detailOf(size, screenDpr());
   const [grain, glint] = [detail.grain, detail.glint];
+  // A colour of its own (a Bot's hex), not one it inherits (var(--bot) changes with what it sits in).
+  const fixedColor = !color.startsWith("var(");
 
   const asked = props.state === undefined ? (tier === "full" ? "idle" : null) : props.state;
   const [machine, setMachine] = useState(() => startMachine(asked));
@@ -152,7 +154,7 @@ function LiveAvatar(props: BotAvatarProps) {
     const unwatch = watchVisibility(frame, (visible) => {
       if (made !== null) return made.setVisible(visible);
       if (!visible) return;
-      made = new AvatarPlayer(canvas, name, tier, seed, { grain, glint }, () => setReady(true));
+      made = new AvatarPlayer(canvas, name, tier, seed, { grain, glint }, () => setReady(true), fixedColor);
       made.setState(latest.current, true);
       if (waiting.current !== null) made.react(waiting.current);
       waiting.current = null;
@@ -164,7 +166,7 @@ function LiveAvatar(props: BotAvatarProps) {
       player.current = null;
       setReady(false);
     };
-  }, [plays, name, tier, seed, grain, glint]);
+  }, [plays, name, tier, seed, grain, glint, fixedColor]);
   useEffect(() => {
     player.current?.setState(shown, false);
   }, [shown]);

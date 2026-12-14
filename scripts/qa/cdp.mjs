@@ -26,8 +26,11 @@ export { findChrome };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux. */
-export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true } = {}) {
+/**
+ * `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux.
+ * `gpu: true`: leaves the GPU on (pass the flags that pick its backend in `args`); the default is software only.
+ */
+export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true, gpu = false } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
   const marker = randomUUID();
   const launchedAt = Date.now();
@@ -39,7 +42,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       `--user-data-dir=${profile}`,
       "--no-first-run",
       "--no-default-browser-check",
-      "--disable-gpu",
+      ...(gpu ? [] : ["--disable-gpu"]),
       ...(hideScrollbars ? ["--hide-scrollbars"] : []),
       "--password-store=basic",
       ...args,
