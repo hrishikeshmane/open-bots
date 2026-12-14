@@ -41,6 +41,7 @@ fails again once that entry no longer matches anything, so the list only shrinks
 | Web and phone share only packages; the phone never imports bot-ui | `apps/bot-web/src`, `apps/bot-mobile/src` | bot-ui is DOM components |
 | A feature never imports `app/router` | `apps/bot-web/src/features` | the router imports every `register.ts`: a cycle |
 | `lib/` and `connection/` never import a feature | `apps/bot-web/src` | they sit under the features |
+| No runtime import cycle (type-only and dynamic `import()` left out) | `apps/*`, `packages/*`, tests excluded | a cycle works only until one side reads the other while the modules load; break one with a leaf file both import |
 
 ## Where a new feature's parts go
 
@@ -73,13 +74,12 @@ while doing it.
    `connectorsCalls`, …, each taking the one `Transport` from `transport.ts`); `index.ts` only
    re-exports the same names as before and composes `makeControlClient` from the areas. A new
    route goes in its area's file.
-3. **Import cycles.** Runtime cycles (type-only imports excluded): the launcher's
-   `bots.mjs` → `botFolderSettings.mjs` → `roomSeats.mjs` → `bots.mjs`; bot-web's
-   `connection/client.ts` → `control.ts` → `hooks.ts` → `client.ts`; connectors'
-   `ConnectAppsPage.tsx` ↔ `AppDetail.tsx`; and five bot-kit areas whose `index.ts` both defines
-   things and re-exports a file that imports back from it (`search`, `files`, `readiness`,
-   `connectors`, `usage`). Each works today only because nothing reads the other side at load
-   time. Cost S each; risk low.
+3. **Import cycles: fixed.** The seven runtime cycles (the launcher's `bots.mjs` → `botFolderSettings.mjs`
+   → `roomSeats.mjs` → `bots.mjs`, connectors' `ConnectAppsPage.tsx` ↔ `AppDetail.tsx`, and five
+   bot-kit areas whose `index.ts` re-exported a file that imported back from it) are each broken
+   by a leaf file (`control/botTempDirs.mjs`, `RemoveAppDialog.tsx`, bot-kit `files/outLinks.ts`,
+   `readiness/safetyChecks.ts`, `search/fuzzy.ts`, `usage/tokens.ts`, `connectors/attention.ts`),
+   and `check-layers.mjs` now fails on any new one (`scripts/lib/importCycles.mjs`).
 4. **Files over 600 lines doing several jobs**: 64 outside tests and QA scripts. The ones that
    matter most: bot-kit `chat/feed.ts` (2,708), the launcher's `bin/openbots.mjs` (1,993: every
    command's parsing and output), `control/botsSettings.mjs` (1,785), `control/server.mjs` (1,607:
@@ -98,6 +98,9 @@ while doing it.
    its 5 s limit on a loaded machine (3 of its tests, run alone at load 32). Cost S; risk none.
 8. **Dead code.** Code nothing reaches: four files and about fifty exported names that nothing
    in the repo mentions. Removing it is mechanical: delete, then typecheck and the tests.
+
+Since then: the two known breaks are gone (`shortHostLabel` moved to bot-web `lib/hostLabel.ts`, the
+`SharedClaim` type to bot-kit `chat/approvals.ts`), so `KNOWN_BREAKS` is empty.
 
 Fixed with this guide: the layer rules above are enforced; `npm run check` now runs every
 `scripts/test/*.test.mjs` (one sat outside the old hand-kept list) and the desktop app's own

@@ -24,7 +24,7 @@ import type { PlanWindowView, UsageSummaryView } from "@open-bots/t3-adapter/typ
 import type { RoutineCost } from "../limits/costs.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
 import { upcomingRuns, type UpcomingRoutine } from "../routines/week.ts";
-import { pathWithin, weightedTokens } from "./index.ts";
+import { pathWithin, weightedTokens } from "./tokens.ts";
 
 /** Every run of a routine that fires every minute for a week (T3's floor), so no run is dropped. */
 const MAX_RUNS = 7 * 24 * 60;
