@@ -43,7 +43,7 @@ import { useAppCards } from "../connectors/appsModel";
 import { openConnectApps } from "../connectors/dialogStore";
 import { BringInOffer } from "../bring-in/BringInOffer";
 import { dismissFirstRunBringIn, firstRunBringInAnswered, firstRunImportSummary, keepFirstRunImport } from "./firstRunImport";
-import { CHUNK_ATTR } from "./useFeedWindow";
+import { CHUNK_ATTR, SPACER_ATTR } from "./useFeedWindow";
 
 /** A card that counts as connected: signed in, or added and needing no sign-in. */
 const isConnected = (card: AppCard, catalogConnected: ReadonlySet<string>) =>
@@ -311,13 +311,14 @@ function typingSomewhere(): boolean {
  * sit in boxes under the feed's root (useFeedWindow `group`): the rows are read from the root, in
  * order, so a card in a box still sees the rows that came after it.
  */
-function lastInFeed(card: HTMLElement): boolean {
+export function lastInFeed(card: HTMLElement): boolean {
   const row = card.closest<HTMLElement>("[data-row-key]");
   const parent = row?.parentElement;
   if (!row || !parent) return false;
   const feed = parent.hasAttribute(CHUNK_ATTR) ? parent.parentElement : parent;
   if (!feed) return false;
-  const after = [...feed.querySelectorAll<HTMLElement>(`:scope > [data-row-key], :scope > [${CHUNK_ATTR}] > [data-row-key]`)];
+  // A box drawn as one spacer (SPACER_ATTR) holds rows with no element: it counts as rows that are not the script's.
+  const after = [...feed.querySelectorAll<HTMLElement>(`:scope > [data-row-key], :scope > [${CHUNK_ATTR}] > [data-row-key], :scope > [${SPACER_ATTR}]`)];
   return after.slice(after.indexOf(row) + 1).every((next) => next.dataset.rowKey?.startsWith("first-run:") === true);
 }
 

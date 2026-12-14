@@ -3,7 +3,7 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, reactionKey, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, reactionKey, UNREAD_KEY, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -527,6 +527,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
 export interface FeedHandle {
   readonly scroller: HTMLDivElement | null;
   readonly loadEarlier: () => Promise<string>;
+  /** The rows as drawn, in order, and whether each has its content in the DOM (a far row may sit in a spacer, with no element). */
+  readonly rows: () => ReadonlyArray<{ readonly key: string; readonly filled: boolean }>;
 }
 
 export function Feed(props: {
@@ -609,7 +611,9 @@ export function Feed(props: {
   const content = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   // Only the rows near the view render their content; the rest keep their wrapper at its height (feedWindow.ts).
-  const view = useFeedWindow({ rows, scroller, content, keep: props.keep, anchored: () => atBottom.current, joinedAbove: (index) => joinsAbove(rows[index]!, index === 0 ? null : rows[index - 1]!) });
+  // The "New" line keeps its content: the chat opens at it (useOpenAtLine), however far up it is.
+  const keep = useMemo(() => [...(props.keep ?? []), UNREAD_KEY], [props.keep]);
+  const view = useFeedWindow({ rows, scroller, content, keep, anchored: () => atBottom.current, joinedAbove: (index) => joinsAbove(rows[index]!, index === 0 ? null : rows[index - 1]!) });
   // A row's wrapper: the same with its content or without it, so a row emptying or filling again is the same element.
   const wrapperOf = (row: BotFeedRow, above: BotFeedRow | null) => ({
     className: cn("flex flex-col", rowSpacing(row, above)),
@@ -970,8 +974,8 @@ export function Feed(props: {
     const saved = prepend.current;
     if (!element || !saved || saved.firstKey === firstKey) return;
     const anchor = prependFrom.current?.firstKey === firstKey ? prependFrom.current.anchor : null;
-    const find = (key: string) => element.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`);
-    if (anchor === null || !holdAt(anchor, element, find)) element.scrollTop = saved.top + (element.scrollHeight - saved.height);
+    // By the window's model: a held row may sit in a spacer, with no element of its own.
+    if (anchor === null || !holdAt(anchor, element, view.topOf)) element.scrollTop = saved.top + (element.scrollHeight - saved.height);
     prepend.current = null;
     prependFrom.current = null;
   }, [firstKey]);
@@ -1090,6 +1094,7 @@ export function Feed(props: {
       get scroller() {
         return scroller.current;
       },
+      rows: view.shown,
       loadEarlier: async () => {
         const root = scroller.current;
         if (root === null || loadingEarlier.current) return "busy";
@@ -1102,7 +1107,7 @@ export function Feed(props: {
         }
       },
     }),
-    [controller, firstKey],
+    [controller, firstKey, view.shown],
   );
 
   // History paging from the top sentinel.

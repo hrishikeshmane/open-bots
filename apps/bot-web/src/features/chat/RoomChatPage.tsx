@@ -53,6 +53,9 @@ import { useOpenAtLine } from "./useUnreadLine";
 import { useFeedWindow } from "./useFeedWindow";
 import { identityOf, type ChatIdentity } from "./useBot";
 
+/** The "New" line keeps its content: the group chat opens at it (useOpenAtLine), however far up it is (useFeedWindow draws far rows as spacers). */
+const UNREAD_KEEP: ReadonlyArray<string> = [UNREAD_KEY];
+
 const FALLBACK: ChatIdentity = { name: "", shape: null, color: null, description: null };
 
 /**
@@ -328,7 +331,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const pinned = useRef(true);
   // A long group chat renders only the lines near the view, as a Bot's chat does (Feed.tsx, feedWindow.ts).
   const content = useRef<HTMLDivElement>(null);
-  const view = useFeedWindow({ rows, scroller: feed, content, anchored: () => pinned.current });
+  const view = useFeedWindow({ rows, scroller: feed, content, keep: UNREAD_KEEP, anchored: () => pinned.current });
   // A card of the member at work waits on you: the dock shows it instead of its "Working" row, and
   // the turn is held there (the composer's Stop stands down, as a Bot's chat does: ChatView `held`).
   const waitingOnYou = room?.working ? room.working.needsYou || (seatCards.get(room.working.slug) ?? []).length > 0 : false;

@@ -12,7 +12,8 @@
 import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 
-import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spanAt, toMeasure, type Span } from "./feedWindow";
+import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, REVEAL_MS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spacerLayout, spanAt, toMeasure, type BoxLayout, type Span } from "./feedWindow";
+import { registerFeedRows } from "../../lib/feedRows";
 
 interface KeyedRow {
   readonly key: string;
@@ -38,12 +39,18 @@ export interface FeedWindow {
   readonly afterCommit: () => void;
   /** Changes whenever which rows have content may have changed (for work that reads the rendered rows). */
   readonly version: string;
-  /** The rows' elements (one per row, in order) as the content root's children: older rows in boxes (feedWindow `assignChunks`). */
+  /** The rows' elements (one per row, in order) as the content root's children: older rows in boxes (feedWindow `assignChunks`), a box of empty rows as one spacer. */
   readonly group: (elements: ReadonlyArray<ReactElement>) => ReadonlyArray<ReactElement>;
+  /** A row's top in the scroller's content (px), with an element or inside a spacer; null when it isn't drawn. */
+  readonly topOf: (key: string) => number | null;
+  /** The rows as last committed, in order, and whether each has its content in the DOM (a row in a spacer has no element). */
+  readonly shown: () => ReadonlyArray<{ readonly key: string; readonly filled: boolean }>;
 }
 
 /** The attribute on a box of older rows (feedWindow `assignChunks`). */
 export const CHUNK_ATTR = "data-feed-chunk";
+/** The attribute on a box drawn as one spacer: every row in it empty, none with an element (feedWindow `spacerLayout`). */
+export const SPACER_ATTR = "data-feed-spacer";
 const sameElements = (a: ReadonlyArray<ReactElement>, b: ReadonlyArray<ReactElement>) => a.length === b.length && a.every((element, index) => element === b[index]);
 
 const keyOf = (target: EventTarget | null): string | null => (target instanceof Node ? ((target instanceof Element ? target : target.parentElement)?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null) : null);
@@ -59,12 +66,12 @@ export interface HeldRow {
   readonly offset: number;
 }
 
-/** Puts the first of `rows` still in the chat back where it sat (scrollTop takes its shift); false when none is. */
-export function holdAt(rows: ReadonlyArray<HeldRow>, scroller: HTMLElement, find: (key: string) => HTMLElement | null): boolean {
+/** Puts the first of `rows` still in the chat back where it sat (scrollTop takes its shift); false when none is. `topOf`: a row's top in the content, null when it is not drawn. */
+export function holdAt(rows: ReadonlyArray<HeldRow>, scroller: HTMLElement, topOf: (key: string) => number | null): boolean {
   for (const held of rows) {
-    const row = find(held.key);
-    if (row === null || !row.isConnected) continue;
-    const shift = topIn(row, scroller) - scroller.scrollTop - held.offset;
+    const top = topOf(held.key);
+    if (top === null) continue;
+    const shift = top - scroller.scrollTop - held.offset;
     if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
     return true;
   }
@@ -165,6 +172,13 @@ export function useFeedWindow(options: {
   for (const key of selectedRows(rows, indexOf)) pinnedKeys.add(key);
   // A row a link opened (`data-linked`) or that rings (`data-kept`, lib/cards.ts): its content stays.
   for (const row of content.current?.querySelectorAll<HTMLElement>(`:scope > [data-linked], :scope > [data-kept], :scope > [${CHUNK_ATTR}] > [data-linked], :scope > [${CHUNK_ATTR}] > [data-kept]`) ?? []) if (row.dataset.rowKey) pinnedKeys.add(row.dataset.rowKey);
+  // Rows drawn for code outside the feed (feedRows.ts), for a moment.
+  const revealed = useRef(new Map<string, number>());
+  const now = typeof performance === "undefined" ? 0 : performance.now();
+  for (const [key, until] of revealed.current) {
+    if (until < now) revealed.current.delete(key);
+    else pinnedKeys.add(key);
+  }
   const arrived: Array<string> = [];
   for (const row of rows) if (!seen.current.has(row.key)) arrived.push(row.key);
   for (const key of arrived) seen.current.add(key);
@@ -180,9 +194,37 @@ export function useFeedWindow(options: {
   const joinedAbove = options.joinedAbove;
   const chunks = assignChunks({ count: rows.length, keyAt: (index) => rows[index]!.key, empty: (index) => mounted[index] === 0, joinedAbove: joinedAbove ?? (() => false), assigned: chunkOf.current });
   const chunkElements = useRef(new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>());
+  // A box of empty rows, once measured, is drawn as one spacer (feedWindow `spacerLayout`): its layout by box id.
+  const layouts = useRef(new Map<string, BoxLayout>());
+  const spacerElements = useRef(new Map<string, { readonly layout: BoxLayout; readonly element: ReactElement }>());
+  // Each box's element (a box of rows or a spacer: the same element), by box id.
+  const boxes = useRef(new Map<string, HTMLElement>());
+  const boxRefs = useRef(new Map<string, (node: HTMLDivElement | null) => (() => void) | undefined>());
+  const boxRef = (id: string) => {
+    let ref = boxRefs.current.get(id);
+    if (ref === undefined) {
+      ref = (node: HTMLDivElement | null) => {
+        if (node === null) return undefined;
+        boxes.current.set(id, node);
+        return () => {
+          if (boxes.current.get(id) === node) boxes.current.delete(id);
+        };
+      };
+      boxRefs.current.set(id, ref);
+    }
+    return ref;
+  };
+  // The rows inside spacers (row key: its box and its top in it): as this render draws them, and as committed.
+  const drawnSpacers = useRef(new Map<string, { readonly id: string; readonly offset: number }>());
+  const shownSpacers = useRef(drawnSpacers.current);
+  // Boxes this render draws with every row empty: measured once committed, then drawn as spacers.
+  const unmeasured = useRef<ReadonlyArray<{ readonly id: string; readonly keys: ReadonlyArray<string> }>>([]);
   const group = (elements: ReadonlyArray<ReactElement>): ReadonlyArray<ReactElement> => {
     const out: Array<ReactElement> = [];
     const made = new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>();
+    const madeSpacers = new Map<string, { readonly layout: BoxLayout; readonly element: ReactElement }>();
+    const spacers = new Map<string, { readonly id: string; readonly offset: number }>();
+    const measure: Array<{ readonly id: string; readonly keys: ReadonlyArray<string> }> = [];
     for (let index = 0; index < elements.length; ) {
       const id = chunks[index] ?? null;
       if (id === null) {
@@ -192,22 +234,39 @@ export function useFeedWindow(options: {
       }
       let end = index + 1;
       while (end < elements.length && chunks[end] === id) end += 1;
+      let empty = true;
+      for (let at = index; at < end && empty; at += 1) if (mounted[at] === 1) empty = false;
+      const keys = [index === 0 ? "" : rows[index - 1]!.key, ...rows.slice(index, end).map((row) => row.key)];
+      const layout = spacerLayout(keys, empty, layouts.current.get(id));
+      if (layout !== null) {
+        const kept = spacerElements.current.get(id);
+        const element = kept !== undefined && kept.layout === layout ? kept.element : createElement("div", { "aria-hidden": true, className: "flex flex-col", [CHUNK_ATTR]: "", [SPACER_ATTR]: "", key: `chunk:${id}`, ref: boxRef(id), style: { height: layout.height } });
+        madeSpacers.set(id, { layout, element });
+        for (let at = index; at < end; at += 1) spacers.set(rows[at]!.key, { id, offset: layout.offsets[at - index]! });
+        out.push(element);
+        index = end;
+        continue;
+      }
+      // Drawn as rows: a layout from before is stale once any row in it had content (heights change).
+      layouts.current.delete(id);
+      if (empty) measure.push({ id, keys });
       const children = elements.slice(index, end);
       const kept = chunkElements.current.get(id);
       // The same rows' elements: the same box element, which React skips whole.
-      const element = kept !== undefined && sameElements(kept.children, children) ? kept.element : createElement("div", { className: "flex flex-col", [CHUNK_ATTR]: "", key: `chunk:${id}` }, children);
+      const element = kept !== undefined && sameElements(kept.children, children) ? kept.element : createElement("div", { className: "flex flex-col", [CHUNK_ATTR]: "", key: `chunk:${id}`, ref: boxRef(id) }, children);
       made.set(id, { children, element });
       out.push(element);
       index = end;
     }
     chunkElements.current = made;
+    spacerElements.current = madeSpacers;
+    drawnSpacers.current = spacers;
+    unmeasured.current = measure;
     return out;
   };
-  // Where the reader is, read before this render's commit changes any row: held after it (afterCommit).
-  // Not while the feed follows the bottom: it keeps the view there itself.
-  const element = scroller.current;
-  held.current = element !== null && !anchored.current() && committed.current.length > 0 ? hold(element, committed.current) : null;
-
+  useLayoutEffect(() => {
+    shownSpacers.current = drawnSpacers.current;
+  });
   const heightOf = useCallback((key: string) => {
     const measured = heights.current.get(key);
     if (measured !== undefined) return measured;
@@ -219,23 +278,38 @@ export function useFeedWindow(options: {
     return guess;
   }, []);
 
+  // Where the reader is, read before this render's commit changes any row: held after it (afterCommit).
+  // Not while the feed follows the bottom: it keeps the view there itself.
+  const element = scroller.current;
+  held.current = element !== null && !anchored.current() && committed.current.length > 0 ? hold(element, committed.current) : null;
+
+  /** Where a committed row is in the content: its element's box, or its place in a spacer (no element, no content). */
+  function placeOf(key: string, scrollerElement: HTMLElement): { readonly top: number; readonly height: number; readonly empty: boolean } | null {
+    const row = elements.current.get(key);
+    if (row !== undefined) return { top: topIn(row, scrollerElement), height: row.offsetHeight, empty: row.hasAttribute(EMPTY_ATTR) };
+    const at = shownSpacers.current.get(key);
+    const box = at === undefined ? undefined : boxes.current.get(at.id);
+    if (at === undefined || box === undefined) return null;
+    return { top: topIn(box, scrollerElement) + at.offset, height: heightOf(key), empty: true };
+  }
+
   /** The first row in view and how far its top sits from the view's top, to hold it there. */
   function hold(scrollerElement: HTMLElement, list: ReadonlyArray<KeyedRow>) {
     const top = scrollerElement.scrollTop;
-    const at = (index: number) => elements.current.get(list[index]!.key) ?? null;
+    const at = (index: number) => placeOf(list[index]!.key, scrollerElement);
     let low = 0;
     let high = list.length - 1;
-    let found: HTMLElement | null = null;
+    let found = false;
     while (low <= high) {
       const mid = (low + high) >> 1;
-      const element = at(mid);
-      if (element === null) return null;
-      if (topIn(element, scrollerElement) + element.offsetHeight > top) {
-        found = element;
+      const place = at(mid);
+      if (place === null) return null;
+      if (place.top + place.height > top) {
+        found = true;
         high = mid - 1;
       } else low = mid + 1;
     }
-    if (found === null) return null;
+    if (!found) return null;
     // The row held is the first whose top is in view and that has its content: a row that starts
     // above the view can change its own height (a long reply folds as it mounts), and holding its
     // top would move everything under it; a blank wrapper (a view that landed in rows not yet
@@ -245,13 +319,13 @@ export function useFeedWindow(options: {
     const bottom = top + scrollerElement.clientHeight;
     let topInView = -1;
     for (let index = start; index < list.length; index += 1) {
-      const element = at(index);
-      if (element === null) break;
-      const rowTop = topIn(element, scrollerElement);
+      const place = at(index);
+      if (place === null) break;
+      const rowTop = place.top;
       if (rowTop >= bottom) break;
       if (rowTop < top) continue;
       if (topInView === -1) topInView = index;
-      if (!element.hasAttribute(EMPTY_ATTR)) {
+      if (!place.empty) {
         topInView = index;
         break;
       }
@@ -261,8 +335,8 @@ export function useFeedWindow(options: {
     // rows arrive, so the first of these still in the chat after the commit is held.
     const rows: Array<HeldRow> = [];
     for (let index = start; index < list.length && rows.length < 4; index += 1) {
-      const element = at(index);
-      if (element !== null) rows.push({ key: list[index]!.key, offset: topIn(element, scrollerElement) - top });
+      const place = at(index);
+      if (place !== null) rows.push({ key: list[index]!.key, offset: place.top - top });
     }
     return rows;
   }
@@ -274,19 +348,17 @@ export function useFeedWindow(options: {
     if (element === null || list.length === 0) return;
     const view = element.clientHeight;
     if (view <= 0) return;
-    const at = (index: number) => elements.current.get(list[index]!.key) ?? null;
-    for (const index of [0, list.length - 1]) if (at(index) === null) return;
-    const tops = new Map<number, number>();
-    const topOf = (index: number) => {
-      let value = tops.get(index);
-      if (value === undefined) {
-        const row = at(index);
-        value = row === null ? 0 : topIn(row, element);
-        tops.set(index, value);
-      }
-      return value;
+    const places = new Map<number, ReturnType<typeof placeOf>>();
+    const at = (index: number) => {
+      if (!places.has(index)) places.set(index, placeNow.current(list[index]!.key, element));
+      return places.get(index)!;
     };
-    const bottomOf = (index: number) => topOf(index) + (at(index)?.offsetHeight ?? 0);
+    for (const index of [0, list.length - 1]) if (at(index) === null) return;
+    const topOf = (index: number) => at(index)?.top ?? 0;
+    const bottomOf = (index: number) => {
+      const place = at(index);
+      return place === null ? 0 : place.top + place.height;
+    };
     const top = element.scrollTop;
     const around = (screens: number) => spanAt(list.length, topOf, bottomOf, top - screens * view, top + view + screens * view)!;
     // Selecting with the pointer down (it may drag past the window's end): only widen.
@@ -314,6 +386,13 @@ export function useFeedWindow(options: {
   const committedTop = useRef<number | null>(null);
   const holdNow = useRef(hold);
   holdNow.current = hold;
+  const placeNow = useRef(placeOf);
+  placeNow.current = placeOf;
+  /** A committed row's top in the scroller's content, with an element or in a spacer. */
+  const topOfKey = useCallback((key: string): number | null => {
+    const element = scroller.current;
+    return element === null ? null : (placeNow.current(key, element)?.top ?? null);
+  }, [scroller]);
   const capture = useCallback(() => {
     const element = scroller.current;
     scrolled.current = false;
@@ -345,7 +424,7 @@ export function useFeedWindow(options: {
       // Rows changed size after the layout the reader last saw: the row in view stays where it was.
       const element = scroller.current;
       const anchor = reading.current;
-      if (anchor !== null && element !== null && !scrolled.current && !anchored.current() && holdAt(anchor, element, (key) => elements.current.get(key) ?? null)) capture();
+      if (anchor !== null && element !== null && !scrolled.current && !anchored.current() && holdAt(anchor, element, topOfKey)) capture();
       let fresh = false;
       for (const entry of entries) {
         const row = entry.target as HTMLElement;
@@ -366,7 +445,7 @@ export function useFeedWindow(options: {
       schedule();
     });
     return observer.current;
-  }, [schedule, scroller, capture]);
+  }, [schedule, scroller, capture, topOfKey]);
   useEffect(() => () => observer.current?.disconnect(), []);
 
   // Only rows with content are watched: an empty wrapper's height is the one it was given, and the
@@ -421,7 +500,21 @@ export function useFeedWindow(options: {
     const anchor = held.current;
     held.current = null;
     committed.current = rowsNow.current;
-    const find = (key: string) => elements.current.get(key) ?? null;
+    // Boxes drawn with every row empty: measured (one layout read), then drawn as spacers in a render
+    // before this frame paints. A spacer has the box's height, so nothing moves.
+    let measuredBox = false;
+    for (const { id, keys } of unmeasured.current) {
+      const box = boxes.current.get(id);
+      if (box === undefined || box.hasAttribute(SPACER_ATTR)) continue;
+      const inBox = keys.slice(1).map((key) => elements.current.get(key));
+      if (inBox.some((row) => row === undefined || row.parentElement !== box || !row.hasAttribute(EMPTY_ATTR))) continue;
+      const frame = box.getBoundingClientRect();
+      layouts.current.set(id, { keys, height: frame.height, offsets: inBox.map((row) => row!.getBoundingClientRect().top - frame.top) });
+      measuredBox = true;
+    }
+    unmeasured.current = [];
+    if (measuredBox) setVersion((value) => value + 1);
+    const find = topOfKey;
     if (anchor !== null && element !== null && !anchored.current()) {
       holdAt(anchor, element, find);
       // Rows this commit mounted may change height in a render of their own right after it (a long
@@ -437,7 +530,22 @@ export function useFeedWindow(options: {
     update();
     capture();
     committedTop.current = element?.scrollTop ?? null;
-  }, [scroller, update, capture]);
+  }, [scroller, update, capture, topOfKey]);
+
+  // Code outside the feed finds a row by its key through the window (feedRows.ts): a row in a spacer has no element until drawn.
+  useEffect(
+    () =>
+      registerFeedRows({
+        root: () => scroller.current,
+        has: (key) => rowsNow.current.some((row) => row.key === key),
+        reveal: (key) => {
+          revealed.current.set(key, performance.now() + REVEAL_MS);
+          setVersion((value) => value + 1);
+        },
+      }),
+    [scroller],
+  );
+  const shown = useCallback(() => committed.current.map((row) => ({ key: row.key, filled: wasMounted.current.get(row.key) === 1 })), []);
 
   // Rows that left the chat (a deleted message, another chat's rows) are forgotten.
   const count = rows.length;
@@ -449,6 +557,8 @@ export function useFeedWindow(options: {
     for (const key of seen.current) if (!keys.has(key)) seen.current.delete(key);
     for (const key of measuring.current) if (!keys.has(key)) measuring.current.delete(key);
     for (const key of chunkOf.current.keys()) if (!keys.has(key)) chunkOf.current.delete(key);
+    for (const id of layouts.current.keys()) if (!keys.has(id)) layouts.current.delete(id);
+    for (const id of boxRefs.current.keys()) if (!keys.has(id)) boxRefs.current.delete(id);
     for (const [key, height] of heights.current) {
       if (keys.has(key)) continue;
       heights.current.delete(key);
@@ -513,5 +623,5 @@ export function useFeedWindow(options: {
     schedule();
   }, [schedule, scroller]);
 
-  return { mounted, heightOf, rowRef, anchorIn, onScroll, onPress, onPointerDown, onFocus, onBlur, afterCommit, group, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
+  return { mounted, heightOf, rowRef, anchorIn, onScroll, onPress, onPointerDown, onFocus, onBlur, afterCommit, group, topOf: topOfKey, shown, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
 }

@@ -76,6 +76,7 @@ function mount(shown: number) {
         setLoaded((count) => Math.min(THREAD.length, count + 1));
         return "loaded";
       },
+      rows: () => THREAD.slice(THREAD.length - loaded).map((message) => ({ key: rowOf(message).key, filled: true })),
     }));
     const rows = THREAD.slice(THREAD.length - loaded).map(rowOf);
     latest.current = useChatFind({ threadId: "thread-1", rows, history: { hasMore: loaded < THREAD.length, loading: false, error: null }, feed });
