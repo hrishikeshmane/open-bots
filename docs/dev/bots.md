@@ -229,9 +229,13 @@ in the old name script's step spellings because the launcher's check accepts onl
 fresh, plays from the top; `bot-name` = the card has shown, a reload shows it at once with no
 motion, the row's `entrance: false`; `done`), so an install stopped half-way through the old
 script loads into the new one. A done script keeps the hello and what it saw; the card goes.
-The bring-in offer (`features/bring-in/BringInOffer.tsx`, the import's own card) shows as one more
-row (`bring-in`) under the card: on the computer only, while the script isn't done, until it is
-answered in this browser. `features/chat/firstRunImport.ts` keeps that answer per Bot
+What it saw keeps the words it first showed: they are stored with the card's `bot-name` step
+(`firstRun.noticed`, bot-kit `keepFirstRunNoticed`; a script stored before that keeps the words of
+its next view), so a sent line never changes as Bots and apps come and go. While the feed is only
+these rows it reads from its top (`features/chat/firstRunTop.ts`): on a short phone the hello stays
+in view and the rest waits a scroll away. The bring-in offer (`features/bring-in/BringInOffer.tsx`,
+the import's own card) shows as one more row (`bring-in`) under the card: on the computer only,
+until it is answered in this browser; the owner's first message ends the script, not the offer. `features/chat/firstRunImport.ts` keeps that answer per Bot
 (localStorage, a convenience: the launcher's ledger is the record): "Not now", or what came over,
 which shows as the Bot's next bubble (`imported`) and again after a reload. Zero model
 turns: the owner's first message is the first turn. Every other new Bot opens on its hello (above),

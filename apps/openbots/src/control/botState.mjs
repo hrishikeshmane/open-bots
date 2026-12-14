@@ -358,8 +358,8 @@ const FIELDS = {
   },
   intro: struct({ status: oneOf(INTRO_STATUSES), at: isoDateTime, messageId: t3Id, attempt: introAttempt }, { optional: ["at", "messageId", "attempt"], strict: true }),
   firstRun: struct(
-    { script: oneOf(["openbot"]), step: oneOf(FIRST_RUN_STEPS), ownerName: string(80, { line: true }), botName: string(80, { line: true }), skipped: boolean, at: isoDateTime },
-    { optional: ["ownerName", "botName", "skipped", "at"], strict: true },
+    { script: oneOf(["openbot"]), step: oneOf(FIRST_RUN_STEPS), ownerName: string(80, { line: true }), botName: string(80, { line: true }), skipped: boolean, noticed: string(400, { line: true }), at: isoDateTime },
+    { optional: ["ownerName", "botName", "skipped", "noticed", "at"], strict: true },
   ),
   /**
    * The Bot's own browser (docs/hld/computer-use.md): on or off. Launcher-owned: only

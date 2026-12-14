@@ -112,6 +112,9 @@ describe("validateBotState", () => {
     assert.equal(validateBotState(attempted), attempted);    // OpenBot's scripted first run.
     const firstRun = botState("openbot", { firstRun: { script: "openbot", step: "done", ownerName: "Ada", botName: "Penny", at: T } });
     assert.equal(validateBotState(firstRun), firstRun);
+    // What the Bot said it saw, kept word for word so it never rewrites itself (bot-kit keepFirstRunNoticed).
+    const noticed = botState("openbot", { firstRun: { script: "openbot", step: "done", noticed: "I'm your only Bot so far, and no apps are connected yet.", at: T } });
+    assert.equal(validateBotState(noticed), noticed);
     // The primary Bot's star and the offers the owner turned down (bots/primary.ts).
     const primary = botState("openbot", { primary: true, offers: [{ offer: "look-ahead", outcome: "not-now", at: T }] });
     assert.equal(validateBotState(primary), primary);
@@ -170,6 +173,8 @@ describe("validateBotState", () => {
     ["an unknown first-run step", () => botState("a", { firstRun: { script: "openbot", step: "intro" } }), /firstRun\.step: must be one of name, bot-name, done/],
     ["a multi-line owner name", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", ownerName: "A\nB" } }), /firstRun\.ownerName: must be a single line/],
     ["an unknown first-run key", () => botState("a", { firstRun: { script: "openbot", step: "name", text: "hi" } }), /firstRun\.text: unknown key/],
+    ["a multi-line noticed line", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", noticed: "A\nB" } }), /firstRun\.noticed: must be a single line/],
+    ["a noticed line past 400", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", noticed: "x".repeat(401) } }), /firstRun\.noticed/],
     ["an unknown offer outcome", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "later", at: T }] }), /offers\[0\]\.outcome: must be one of not-now, dismissed/],
     ["an offer id that isn't kebab-case", () => botState("a", { offers: [{ offer: "Look ahead", outcome: "not-now", at: T }] }), /offers\[0\]\.offer: must be a kebab-case id/],
     ["a repeated offer", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "not-now", at: T }, { offer: "look-ahead", outcome: "dismissed", at: T }] }), /offers: must not repeat an offer/],
