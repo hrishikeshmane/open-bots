@@ -31,6 +31,11 @@ type Created = Pick<RoutineView, "id" | "title" | "prompt" | "schedule" | "threa
   Partial<Pick<RoutineView, "creationSource">> & {
     /** A snapshot's own zone (see `RoutineSnapshot.zone`); live routines have none. */
     readonly zone?: string | null | undefined;
+    /**
+     * When it runs in words, over its schedule's: the morning brief's and check-ins' (bot-kit
+     * proactive `proactiveWhenOf`), webhook routines the launcher fires on its own clock.
+     */
+    readonly when?: string | null | undefined;
   };
 
 /** A routine as first seen: what its "Created" chip shows from then on. */
@@ -211,6 +216,10 @@ export function routinesInChat<R extends { readonly threadId: string | null; rea
 /** A snapshot's recorded zone wins over the live clock's (QA-017: it outlives the routine). */
 const zoneOf = (routine: Created, live: string | null | undefined): string | null | undefined => (routine.zone !== undefined ? routine.zone : live);
 
+/** A chip's When: its own words when it has them, else its schedule's (with the server's zone). */
+const whenOf = (routine: Created, locale: string | undefined, zone: string | null | undefined): string | null =>
+  routine.when ?? withScheduleZone(describeSchedule(routine.schedule, locale), routine.schedule, zoneOf(routine, zone));
+
 const sameSource = (a: Created, b: Created) => a.createdBy === b.createdBy && (a.creationSource ?? "") === (b.creationSource ?? "");
 
 /** The Bot's hello in this chat: its creation intro's first reply (bots/intro.ts), at the time the feed places it by; else null. */
@@ -259,7 +268,7 @@ export function routineFeedEvents(
         icon: "routine-created",
         text: "Created routine",
         strong: routineTitle(first.title),
-        detail: withScheduleZone(describeSchedule(first.schedule, locale), first.schedule, zoneOf(first, zone)),
+        detail: whenOf(first, locale, zone),
         more: first.prompt,
       };
     }
@@ -270,7 +279,7 @@ export function routineFeedEvents(
       text: `Created ${batch.length} routines`,
       strong: batch.map((routine) => routineTitle(routine.title)).join(", "),
       detail: null,
-      more: batch.map((routine) => `${routineTitle(routine.title)}: ${withScheduleZone(describeSchedule(routine.schedule, locale), routine.schedule, zoneOf(routine, zone)) ?? "custom schedule"}`).join("\n"),
+      more: batch.map((routine) => `${routineTitle(routine.title)}: ${whenOf(routine, locale, zone) ?? "custom schedule"}`).join("\n"),
     };
   });
 }

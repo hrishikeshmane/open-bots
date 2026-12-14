@@ -557,7 +557,7 @@ try {
   }
   const off = seen.get("switch-off") as { checked: string | null; hint: string | null } | undefined;
   const on = seen.get("switch-on") as { checked: string | null; hint: string | null } | undefined;
-  check("Evening wrap's dialog shows Catch up on start off, and says a slot while off is skipped", off?.checked === "false" && off.hint === "If the computer is off at its time, that run is skipped.", off);
+  check("Evening wrap's dialog shows Catch up on start off, and says a slot while off is skipped", off?.checked === "false" && off.hint === "If the computer is off at its time, that run is skipped, unless OpenBots is back within 10 minutes: then it runs late.", off);
   check("turned on, it says it runs once at start and counts toward the day's automatic runs", on?.checked === "true" && (on.hint ?? "").includes("runs once when OpenBots starts") && (on.hint ?? "").includes("automatic runs"), on);
   const clockAfter = await control.routineClock();
   check("Save keeps the switch with the launcher (on), its time unchanged", clockAfter.ok && clockAfter.value.routines[wrapId]?.catchUp === true && clockAfter.value.routines[wrapId]?.when.kind === "daily", clockAfter.ok ? clockAfter.value.routines[wrapId] : clockAfter.error);
