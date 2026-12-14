@@ -543,6 +543,12 @@ too; Deny never in "⋯"; Enter never Always allow; scoped Always-allow labels; 
 folded or auto-dismissed), the composer usable while a card waits, and change 6's folds. Shots in
 `DIR/dock`, both themes; ~5 min.
 
+`node scripts/qa/card-race.ts --web-port P --t3-port P --control-port P [--rounds 3] --out DIR`: two
+headless Chromes (1440 and 390) answer one question card at the same instant, each with another pick.
+Checks the server takes one answer, once; the tab whose pick wasn't used reads "Answered elsewhere
+first · <the answer used>" in view, the other doesn't; neither card shows a refusal. Not in the
+suite; ~1 min a round.
+
 ## Files and the Library (wave 4)
 
 Open in chat finds the newest reply that linked a made file across the
