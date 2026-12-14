@@ -27,7 +27,7 @@ const COMMANDS = ["start", "stop", "restart", "status", "pair", "open", "logs", 
 /**
  * Each case: a file name, the arguments, the layout (`prod`: OPEN_BOTS_HOME, `dev`: OPEN_BOTS_DEV_DIR
  * and --dev), and when it can't be compared here: `linux` (the sandbox and the service manager it
- * names are this platform's), `checkout` (a packed launcher answers it another way, or over the network).
+ * names are this platform's), `checkout` (a packed launcher answers it another way, or over the network); a list for both.
  * `optionalSandbox`: the owner made the sandbox optional (bots-options.json), so `status` doesn't
  * report this host's own sandbox tools; `tools status` is left out for the same reason.
  */
@@ -64,7 +64,8 @@ const CASES = [
   // Each command on an install that never started.
   { name: "status", args: ["status"], only: "linux", optionalSandbox: true },
   { name: "status-json-fields", args: ["status", "--json"], only: "linux", json: true, optionalSandbox: true },
-  { name: "bare", args: [], only: "linux", optionalSandbox: true },
+  // A packed launcher with nothing set up and no terminal says how to set it up instead (bareCommand; firstRunRoads.test.mjs).
+  { name: "bare", args: [], only: ["linux", "checkout"], optionalSandbox: true },
   { name: "status-bots", args: ["status", "--bots"] },
   { name: "stop", args: ["stop"] },
   { name: "restart", args: ["restart"] },
@@ -156,7 +157,8 @@ describe("what `openbots` prints, byte for byte (help, typos, refusals before a 
   if (UPDATE) fs.mkdirSync(FIXTURES, { recursive: true });
 
   for (const testCase of CASES) {
-    const skip = testCase.only === "linux" && process.platform !== "linux" ? "names this platform's sandbox and service manager: Linux only" : testCase.only === "checkout" && PACKAGED ? "a packed launcher answers it another way" : false;
+    const only = [testCase.only].flat();
+    const skip = only.includes("linux") && process.platform !== "linux" ? "names this platform's sandbox and service manager: Linux only" : only.includes("checkout") && PACKAGED ? "a packed launcher answers it another way" : false;
     it(`openbots ${testCase.layout === "dev" ? "--dev " : ""}${testCase.args.join(" ")}`, { skip }, () => {
       const file = path.join(FIXTURES, `${testCase.name}.txt`);
       const actual = runCase(testCase);
