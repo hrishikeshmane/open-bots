@@ -185,7 +185,7 @@ export class WebSpeechBinding {
         binding.prepare(uri);
       },
       record(options) {
-        if (uri !== null) binding.listen(uri, options.forDuration);
+        if (uri !== null) binding.listen(uri, options?.forDuration ?? null);
       },
       stop: () => binding.stop(),
     };
@@ -253,7 +253,8 @@ export class WebSpeechBinding {
     this.heard.set(token, []);
   }
 
-  private listen(token: string, forDuration: number): void {
+  /** `forDuration`: stop by itself after this many seconds (T3's cap), or null: run until stopped. */
+  private listen(token: string, forDuration: number | null): void {
     const recognition = this.recognition;
     if (recognition === null) return;
     this.stopping = false;
@@ -287,11 +288,12 @@ export class WebSpeechBinding {
           : { isFinished: true, hasError: false, error: null, url: token },
       );
     };
-    this.limit = setTimeout(() => {
-      try {
-        recognition.stop();
-      } catch {}
-    }, forDuration * 1000);
+    if (forDuration !== null)
+      this.limit = setTimeout(() => {
+        try {
+          recognition.stop();
+        } catch {}
+      }, forDuration * 1000);
     const track = this.microphone?.getAudioTracks()[0];
     if (track) recognition.start(track);
     else recognition.start();

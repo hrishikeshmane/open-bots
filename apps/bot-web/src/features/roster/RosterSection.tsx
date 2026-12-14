@@ -44,11 +44,9 @@ import { LAUNCHER_UNREACHABLE } from "../../lib/bots";
 import { useBotAccess } from "../../lib/connectors";
 import { useLongPress } from "../../lib/hold";
 import { useActiveServer } from "../connection/health";
-import { StatusGlyph } from "../connection/ui";
-import { setupNextLine } from "../onboarding/readinessText";
-import { useReadiness } from "../onboarding/useReadiness";
 import { moveSectionBy, setPinned } from "./actions";
 import { HandoffsPausedNote } from "./HandoffsPausedNote";
+import { RosterReadiness } from "./RosterReadiness";
 import { rowPath, rowKey, STATUS_TEXT, WAITING_ON_YOU } from "./model";
 import { BADGE, RosterAvatar, useDotMotion } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
@@ -177,6 +175,7 @@ export function DesktopRoster({ roster, ready }: { readonly roster: Roster; read
   return (
     <div data-roster-ready={ready || undefined} data-testid="roster" onPointerEnter={hold} onPointerLeave={() => setHeld(null)}>
       <HandoffsPausedNote />
+      <RosterReadiness />
       {view.sections.map((section, index) => (
         // Sections are data (the user's, an import's, the default): one group each, T3's SidebarGroup.
         <SidebarGroup className="p-0" data-section={section.title} data-testid="roster-section" key={section.id}>
@@ -376,7 +375,7 @@ export function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly
       <HandoffsPausedNote phone />
       <div className="px-3 pt-3 empty:hidden">
         <ServerLinksBanner phone />
-        <PhoneReadiness />
+        <RosterReadiness phone />
       </div>
       {/* The pins grid from two pins on: a lone pin is the list's first row (a single 112px tile
           above the list read as a bug: design review 12). */}
@@ -414,30 +413,6 @@ function PhoneSectionRows(props: { readonly rows: ReadonlyArray<RosterRow>; read
 }
 
 /**
- * Whether Bots can run here yet, on the phone home (phones show the roster at "/", not the desktop
- * Home's banner): the setup wizard's next step, to /welcome; with Bots too (QA v0.4 B9: a red sandbox
- * showed nothing there). Nothing while all is well.
- */
-function PhoneReadiness() {
-  const { environment, health, report } = useReadiness();
-  if (environment === null || health.state !== "connected" || report.ready) return null;
-  return (
-    // A quiet row, not a card (design review 13).
-    <Link
-      className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl px-2 text-sm text-muted-foreground active:bg-row-hover"
-      data-testid="roster-readiness"
-      to="/welcome"
-    >
-      <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
-      <span className="min-w-0 flex-1 truncate">
-        <span className="font-medium text-foreground">Finish setting up</span> · {setupNextLine(report)}
-      </span>
-      <ChevronRightIcon className="size-4 shrink-0 text-faint" />
-    </Link>
-  );
-}
-
-/**
  * The phone home with no Bots (QA-013): phones show the roster at "/", not the desktop Home, so
  * this is Home's page: whether Bots can run here yet (the wizard's next step), then Home's one
  * empty page (bots NoBotsPage), or OpenBot being made.
@@ -447,7 +422,7 @@ function PhoneEmpty() {
   return (
     <div className="grid gap-4 px-1 pt-4" data-testid="roster-empty">
       <ServerLinksBanner phone />
-      <PhoneReadiness />
+      <RosterReadiness phone />
       {openBot.due ? (
         <EmptyState data-empty="openbot" line={<span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner className="size-4" /> Setting up OpenBot…</span>} />
       ) : (

@@ -550,7 +550,7 @@ try {
   const SETTINGS_PAGES = ["general", "notifications", "voice", "usage", "permissions", "channels", "computer", "updates", "advanced"];
   const CHAT_READY = ["[data-testid=composer-input]", "[data-testid=composer]", "[data-testid=main-pane]"];
   const SURFACES: ReadonlyArray<Surface> = [
-    { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=home-empty]", "[data-testid=home]", "[data-testid=main-pane]"]) },
+    { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=composer-input]", "[data-testid=home-empty]", "[data-testid=main-pane]"]) },
     { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
     { name: "chat-approval", path: homes[RESEARCH] ? `/bots/${RESEARCH}` : null, ready: () => ["[data-testid=approval-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     { name: "chat-question", path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null, ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
@@ -576,7 +576,7 @@ try {
       path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
       ready: () => CHAT_READY,
       prepare: async (page, width, notes) => {
-        const target = width < 768 ? ["[data-testid=details-drawer]"] : ["[data-testid=details-pane]"];
+        const target = width < 768 ? ["[data-testid=details-drawer]", "[data-testid=details-pane]"] : ["[data-testid=details-pane]"];
         // The desktop header's toggle, else the phone's and tablet's header pill (ChatHeader `chat-pill-toggle`),
         // else the pill's own button, link or name.
         const clicked = await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]", "[data-testid=chat-header-pill] button", "[data-testid=chat-header-pill] a", "[data-testid=chat-header-name]"]);
