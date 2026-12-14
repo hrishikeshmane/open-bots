@@ -543,6 +543,20 @@ describe("a failed message's words after a reload", () => {
     expect(givenBack).toHaveLength(1);
   });
 
+  it("while this page still shows the failed bubble, the computer coming back gives nothing to the field (Retry and the field would send it twice)", async () => {
+    const row = await failNew(offline);
+    // The connection drops and returns under the open page: the same look runs again each time.
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, { ...idle, sync: { status: "reconnecting", error: null } }));
+    await flush();
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, idle));
+    await flush();
+    expect(givenBack).toEqual([]);
+    expect(controller!.rows.some((candidate) => candidate.kind === "user" && candidate.local === "failed" && candidate.messageId === row.messageId)).toBe(true);
+    // The words are still held for a page that no longer shows the bubble: a reload brings them back, once.
+    await open();
+    expect(givenBack).toEqual(["Plan the offsite"]);
+  });
+
   it("not after a Retry that worked, nor after Delete, nor once the server's copy arrived", async () => {
     const retried = await failNew(offline);
     await act(async () => controller!.retryLocal(retried.messageId));
