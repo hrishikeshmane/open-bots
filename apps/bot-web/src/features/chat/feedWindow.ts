@@ -83,17 +83,19 @@ export const HEAD_ROWS = 3;
 
 /**
  * Which rows have their content: the window (or, before the first measure, the newest FIRST_ROWS),
- * the newest TAIL_ROWS and the oldest HEAD_ROWS, and every pinned row (focused, used, the find
- * bar's match, rows arriving to be measured once).
+ * the newest TAIL_ROWS and the oldest HEAD_ROWS, and every pinned row by index (focused, used, the
+ * find bar's match, rows arriving to be measured once).
  */
-export function mountedRows(input: { readonly count: number; readonly span: Span | null; readonly keyAt: (index: number) => string; readonly pinned: (key: string) => boolean }): Uint8Array {
+export function mountedRows(input: { readonly count: number; readonly span: Span | null; readonly pinned: Iterable<number> }): Uint8Array {
   const { count, span } = input;
   const flags = new Uint8Array(count);
   const from = span === null ? count - FIRST_ROWS : span.from;
   const to = span === null ? count - 1 : span.to;
-  for (let index = 0; index < count; index += 1) {
-    if ((index >= from && index <= to) || index >= count - TAIL_ROWS || index < HEAD_ROWS || input.pinned(input.keyAt(index))) flags[index] = 1;
-  }
+  // Ranges, then the pinned rows by index: no row's key is read (a streamed chunk in a long chat).
+  flags.fill(1, Math.max(0, from), Math.max(0, Math.min(count, to + 1)));
+  flags.fill(1, Math.max(0, count - TAIL_ROWS));
+  flags.fill(1, 0, Math.min(count, HEAD_ROWS));
+  for (const index of input.pinned) if (index >= 0 && index < count) flags[index] = 1;
   return flags;
 }
 

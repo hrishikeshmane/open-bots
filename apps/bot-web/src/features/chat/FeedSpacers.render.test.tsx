@@ -156,6 +156,10 @@ const controller = {
   loadEarlier: async () => "noop",
 };
 
+/** Stable across renders, as ChatView's are: a new one would make every row's element again. */
+const FEED_ACTIONS = { onEditDraft: () => {}, onRetryRun: () => {} };
+const FEED_BOT = { name: "Chief", shape: "squircle", color: null };
+
 const frames = () => act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
 async function settle() {
   for (let round = 0; round < 4; round += 1) {
@@ -396,5 +400,52 @@ describe("a streamed chunk in a long chat", () => {
     // adds one or two reads a row.
     const perRow = (long - short) / 800;
     expect(perRow).toBeLessThan(5.5);
+  });
+});
+
+describe("a streamed chunk in a long chat, through the whole feed", () => {
+  /** Rows whose every field read is counted: what the feed's passes read of the rows for one streamed chunk. */
+  const counting = (row: BotFeedRow, reads: { n: number }): BotFeedRow =>
+    new Proxy(row, {
+      get(target, name, receiver) {
+        reads.n += 1;
+        return Reflect.get(target, name, receiver);
+      },
+    });
+  const readsPerChunk = async (pairs: number) => {
+    scrolled = 0;
+    const reads = { n: 0 };
+    let rows = Array.from({ length: pairs }, (_, index) => [caption(index), user(index)]).flat().map((row) => counting(row, reads));
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = () =>
+      act(async () => root.render(createElement(Feed, { actions: FEED_ACTIONS, bot: FEED_BOT, bottomInset: 0, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never })));
+    await render();
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = rows.length * ROW_PX - VIEW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    // A streamed chunk: a new list, every row the same object but the last (bot-kit keeps the others).
+    const last = rows.length - 1;
+    rows = [...rows.slice(0, last), counting({ ...user(pairs - 1), text: "Message number, a few words longer" } as BotFeedRow, reads)];
+    reads.n = 0;
+    await render();
+    const n = reads.n;
+    expect(element.querySelectorAll(`[${SPACER_ATTR}]`).length).toBeGreaterThanOrEqual(2);
+    await act(async () => root.unmount());
+    element.remove();
+    return n;
+  };
+
+  it("reads only the rows it draws: a far row in a spacer costs the chunk nothing", async () => {
+    const short = await readsPerChunk(100);
+    const long = await readsPerChunk(500);
+    // Field reads per extra row loaded (800 more rows): 20.5 when every pass of the feed went over
+    // every row (its elements, placeholders, joins, the typing hold, the last-of-a-kind scans, the
+    // entrance snapshot, the window's arrivals, flags and boxes, the file links); about 0 now.
+    const perRow = (long - short) / 800;
+    expect(perRow).toBeLessThan(0.25);
   });
 });

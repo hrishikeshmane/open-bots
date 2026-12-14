@@ -7,9 +7,10 @@
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { fileKindLabel, formatFileSize, MAX_FILE_LOOKUPS, outFileRefs, previewKind, splitFileTrailers, type FileEntry, type InboxFileRef } from "@open-bots/bot-kit/files";
 import { FileCard, FileCardList, fileCardIcon } from "@open-bots/bot-ui/chat/FileCard";
-import { createContext, use, useMemo, type ReactNode } from "react";
+import { createContext, use, useMemo, useState, type ReactNode } from "react";
 
 import { useBotFiles } from "../../lib/files";
+import { createMatches } from "./feedTail";
 import { downloadFile, previewBotFile } from "../files/viewer";
 import { useIsPhoneCredential } from "../../connection/control";
 
@@ -38,10 +39,12 @@ function rowLinks(row: Extract<BotFeedRow, { kind: "assistant" }>): string {
 /** Files for the chat's rows: `slug` null outside a Bot (a raw thread has no Bot folder). */
 export function ChatFilesProvider(props: { readonly slug: string | null; readonly rows: ReadonlyArray<BotFeedRow>; readonly children: ReactNode }) {
   // The newest MAX_FILE_LOOKUPS linked paths, looked up again whenever a finished reply links something new.
+  // The replies that link something, found again only among the rows a streamed chunk changed (feedTail.ts).
+  const linking = useState(() => createMatches<BotFeedRow>((row) => row.kind === "assistant" && rowLinks(row) !== ""))[0];
   const links = useMemo(() => {
-    const paths = [...new Set(props.rows.flatMap((row) => (row.kind === "assistant" ? rowLinks(row).split("\n") : [])).filter((value) => value !== ""))];
+    const paths = [...new Set(linking(props.rows).flatMap((index) => rowLinks(props.rows[index] as Extract<BotFeedRow, { kind: "assistant" }>).split("\n")))];
     return paths.slice(-MAX_FILE_LOOKUPS);
-  }, [props.rows]);
+  }, [props.rows, linking]);
   const linksKey = links.join("\n");
   const slug = props.slug ?? "";
   const { list } = useBotFiles(slug, "out", { enabled: slug !== "" && links.length > 0, paths: links });

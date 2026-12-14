@@ -12,8 +12,9 @@
 import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 
-import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, REVEAL_MS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spacerLayout, spanAt, stackLayout, toMeasure, type BoxLayout, type RowBox, type Span } from "./feedWindow";
+import { EMPTY_ATTR, ESTIMATE_PX, FLAT_TAIL, MARGIN_SCREENS, OVERSCAN_SCREENS, REVEAL_MS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spacerLayout, spanAt, stackLayout, toMeasure, type BoxLayout, type RowBox, type Span } from "./feedWindow";
 import { registerFeedRows } from "../../lib/feedRows";
+import { createIndexByKey, firstChange } from "./feedTail";
 
 interface KeyedRow {
   readonly key: string;
@@ -39,8 +40,12 @@ export interface FeedWindow {
   readonly afterCommit: () => void;
   /** Changes whenever which rows have content may have changed (for work that reads the rendered rows). */
   readonly version: string;
-  /** The rows' elements (one per row, in order) as the content root's children: older rows in boxes (feedWindow `assignChunks`), a box of empty rows as one spacer. */
-  readonly group: (elements: ReadonlyArray<ReactElement>) => ReadonlyArray<ReactElement>;
+  /**
+   * The rows' elements (one per row, in order) as the content root's children: older rows in boxes
+   * (feedWindow `assignChunks`), a box of empty rows as one spacer. Given a function, it is asked
+   * only for the rows drawn: never for a row inside a spacer.
+   */
+  readonly group: (elements: ReadonlyArray<ReactElement> | ((index: number) => ReactElement)) => ReadonlyArray<ReactElement>;
   /** A row's top in the scroller's content (px), with an element or inside a spacer; null when it isn't drawn. */
   readonly topOf: (key: string) => number | null;
   /** The rows as last committed, in order, and whether each has its content in the DOM (a row in a spacer has no element). */
@@ -178,8 +183,9 @@ export function useFeedWindow(options: {
   const spanNow = useRef(span);
   const [version, setVersion] = useState(0);
   const held = useRef<ReadonlyArray<HeldRow> | null>(null);
-  // Every key seen, and the rows still to be measured once (they arrived together: a page of history).
+  // Every key seen (and the rows that were read for it), and the rows still to be measured once (they arrived together: a page of history).
   const seen = useRef(new Set<string>());
+  const seenRows = useRef<ReadonlyArray<KeyedRow> | null>(null);
   const measuring = useRef(new Set<string>());
   // The rows as last committed (their wrappers are in the DOM), to read where the reader is before a commit.
   const committed = useRef<ReadonlyArray<KeyedRow>>([]);
@@ -188,10 +194,11 @@ export function useFeedWindow(options: {
   spanNow.current = span;
   const keep = options.keep;
   const keepSet = keep === undefined || keep.length === 0 ? null : new Set(keep);
-  const indexOf = (key: string) => {
-    for (let index = rows.length - 1; index >= 0; index -= 1) if (rows[index]!.key === key) return index;
-    return -1;
-  };
+  // Each row's index by key, kept from where the rows changed (a streamed chunk: the last rows).
+  const indexByKey = useRef<((rows: ReadonlyArray<KeyedRow>) => ReadonlyMap<string, number>) | null>(null);
+  indexByKey.current ??= createIndexByKey<KeyedRow>();
+  const indexes = indexByKey.current(rows);
+  const indexOf = (key: string) => indexes.get(key) ?? -1;
   const spanIndexes = resolveSpan(span, rows);
   // The focused row and its neighbours (the arrow keys' next stop).
   const pinnedKeys = new Set<string>(keep ?? []);
@@ -209,24 +216,44 @@ export function useFeedWindow(options: {
     if (until < now) revealed.current.delete(key);
     else pinnedKeys.add(key);
   }
+  // New rows: only where the rows changed (every row before that was seen when it was read).
   const arrived: Array<string> = [];
-  for (const row of rows) if (!seen.current.has(row.key)) arrived.push(row.key);
+  for (let index = firstChange(seenRows.current, rows); index < rows.length; index += 1) {
+    const key = rows[index]!.key;
+    if (!seen.current.has(key)) arrived.push(key);
+  }
+  seenRows.current = rows;
   for (const key of arrived) seen.current.add(key);
   for (const key of toMeasure(arrived, (key) => heights.current.has(key))) measuring.current.add(key);
-  const mounted = mountedRows({
-    count: rows.length,
-    span: spanIndexes,
-    keyAt: (index) => rows[index]!.key,
-    pinned: (key) => pinnedKeys.has(key) || pressed.current.has(key) || measuring.current.has(key),
-  });
+  const pinnedIndexes: Array<number> = [];
+  for (const set of [pinnedKeys, pressed.current, measuring.current]) for (const key of set) pinnedIndexes.push(indexOf(key));
+  const mounted = mountedRows({ count: rows.length, span: spanIndexes, pinned: pinnedIndexes });
   // Older rows in boxes: kept between renders by row key.
   const chunkOf = useRef(new Map<string, string>());
   const joinedAbove = options.joinedAbove;
-  const chunks = assignChunks({ count: rows.length, keyAt: (index) => rows[index]!.key, empty: (index) => mounted[index] === 0, joinedAbove: joinedAbove ?? (() => false), assigned: chunkOf.current });
+  // A streamed chunk changes only rows in the flat tail, never boxed: the boxes stand as they were
+  // while the rows before it and their flags are the same (assignChunks reads nothing else of them).
+  const chunkCache = useRef<{ readonly rows: ReadonlyArray<KeyedRow>; readonly mounted: Uint8Array; readonly ids: ReadonlyArray<string | null> } | null>(null);
+  const keptChunks = (() => {
+    const before = chunkCache.current;
+    const count = rows.length;
+    if (before === null || before.rows.length !== count) return null;
+    const from = firstChange(before.rows, rows);
+    const limit = count - FLAT_TAIL;
+    if (from <= limit) return null;
+    for (let index = 0; index < Math.min(count, limit + 1); index += 1) if (before.mounted[index] !== mounted[index]) return null;
+    for (let index = from; index < count; index += 1) if (before.ids[index] !== null || chunkOf.current.has(rows[index]!.key)) return null;
+    return before.ids;
+  })();
+  const chunks = keptChunks ?? assignChunks({ count: rows.length, keyAt: (index) => rows[index]!.key, empty: (index) => mounted[index] === 0, joinedAbove: joinedAbove ?? (() => false), assigned: chunkOf.current });
+  chunkCache.current = { rows, mounted, ids: chunks };
   const chunkElements = useRef(new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>());
   // A box of empty rows, once measured, is drawn as one spacer (feedWindow `spacerLayout`): its layout by box id.
   const layouts = useRef(new Map<string, BoxLayout>());
   const spacerElements = useRef(new Map<string, { readonly layout: BoxLayout; readonly element: ReactElement }>());
+  // The row objects (the row above, then the box's) a box's layout was last checked against: the
+  // same objects have the same keys, so the check is not read again key by key on every chunk.
+  const checked = useRef(new Map<string, { readonly layout: BoxLayout; readonly rows: ReadonlyArray<KeyedRow | null> }>());
   // Each box's element (a box of rows or a spacer: the same element), by box id.
   const boxes = useRef(new Map<string, HTMLElement>());
   const boxRefs = useRef(new Map<string, (node: HTMLDivElement | null) => (() => void) | undefined>());
@@ -245,26 +272,35 @@ export function useFeedWindow(options: {
   const shownSpacers = useRef(drawnSpacers.current);
   // Boxes this render draws with every row empty: measured once committed, then drawn as spacers.
   const unmeasured = useRef<ReadonlyArray<{ readonly id: string; readonly keys: ReadonlyArray<string> }>>([]);
-  const group = (elements: ReadonlyArray<ReactElement>): ReadonlyArray<ReactElement> => {
+  const group = (elements: ReadonlyArray<ReactElement> | ((index: number) => ReactElement)): ReadonlyArray<ReactElement> => {
+    const elementAt = typeof elements === "function" ? elements : (index: number) => elements[index]!;
+    const count = typeof elements === "function" ? rows.length : elements.length;
     const out: Array<ReactElement> = [];
     const made = new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>();
     const madeSpacers = new Map<string, { readonly layout: BoxLayout; readonly element: ReactElement }>();
     const spacers = new Map<string, BoxLayout>();
     const measure: Array<{ readonly id: string; readonly keys: ReadonlyArray<string> }> = [];
-    for (let index = 0; index < elements.length; ) {
+    for (let index = 0; index < count; ) {
       const id = chunks[index] ?? null;
       if (id === null) {
-        out.push(elements[index]!);
+        out.push(elementAt(index));
         index += 1;
         continue;
       }
       let end = index + 1;
-      while (end < elements.length && chunks[end] === id) end += 1;
+      while (end < count && chunks[end] === id) end += 1;
       let empty = true;
       for (let at = index; at < end && empty; at += 1) if (mounted[at] === 1) empty = false;
       const from = index;
+      const size = end - index + 1;
       const keyAt = (at: number) => (at === 0 ? (from === 0 ? "" : rows[from - 1]!.key) : rows[from + at - 1]!.key);
-      let layout = spacerLayout(layouts.current.get(id), empty, end - index + 1, keyAt);
+      const rowAt = (at: number) => (at === 0 ? (from === 0 ? null : rows[from - 1]!) : rows[from + at - 1]!);
+      const stored = layouts.current.get(id);
+      const known = checked.current.get(id);
+      let same = empty && stored !== undefined && known !== undefined && known.layout === stored && known.rows.length === size;
+      for (let at = 0; same && at < size; at += 1) if (known!.rows[at] !== rowAt(at)) same = false;
+      let layout = same ? stored! : spacerLayout(stored, empty, size, keyAt);
+      if (layout !== null && !same) checked.current.set(id, { layout, rows: Array.from({ length: size }, (_, at) => rowAt(at)) });
       // Every row measured with its content (a page of history just measured, rows the view left):
       // the box's layout from those measurements, so it is a spacer at once, with no layout read
       // and no render of its empty rows first.
@@ -273,10 +309,10 @@ export function useFeedWindow(options: {
         for (let at = index; at < end; at += 1) {
           const key = rows[at]!.key;
           const known = margins.current.get(key);
-          boxes.push(known !== undefined && known.key === marginKeyOf(elements[at], elements[at - 1]) ? { height: heightOf(key), marginTop: known.top, marginBottom: known.bottom } : null);
+          boxes.push(known !== undefined && known.key === marginKeyOf(elementAt(at), at === 0 ? undefined : elementAt(at - 1)) ? { height: heightOf(key), marginTop: known.top, marginBottom: known.bottom } : null);
           if (boxes[boxes.length - 1] === null) break;
         }
-        layout = boxes.length === end - index ? stackLayout(Array.from({ length: end - index + 1 }, (_, at) => keyAt(at)), boxes) : null;
+        layout = boxes.length === end - index ? stackLayout(Array.from({ length: size }, (_, at) => keyAt(at)), boxes) : null;
         if (layout !== null) layouts.current.set(id, layout);
       }
       if (layout !== null) {
@@ -291,7 +327,8 @@ export function useFeedWindow(options: {
       // Drawn as rows: a layout from before is stale once any row in it had content (heights change).
       layouts.current.delete(id);
       if (empty) measure.push({ id, keys: Array.from({ length: end - index + 1 }, (_, at) => keyAt(at)) });
-      const children = elements.slice(index, end);
+      const children: Array<ReactElement> = [];
+      for (let at = index; at < end; at += 1) children.push(elementAt(at));
       const kept = chunkElements.current.get(id);
       // The same rows' elements: the same box element, which React skips whole.
       const element = kept !== undefined && sameElements(kept.children, children) ? kept.element : createElement("div", { className: "flex flex-col", [CHUNK_ATTR]: "", key: `chunk:${id}`, ref: boxRef(id) }, children);
@@ -613,6 +650,7 @@ export function useFeedWindow(options: {
     for (const key of measuring.current) if (!keys.has(key)) measuring.current.delete(key);
     for (const key of chunkOf.current.keys()) if (!keys.has(key)) chunkOf.current.delete(key);
     for (const id of layouts.current.keys()) if (!keys.has(id)) layouts.current.delete(id);
+    for (const id of checked.current.keys()) if (!keys.has(id)) checked.current.delete(id);
     for (const key of margins.current.keys()) if (!keys.has(key)) margins.current.delete(key);
     for (const id of boxRefs.current.keys()) if (!keys.has(id)) boxRefs.current.delete(id);
     for (const [key, height] of heights.current) {
