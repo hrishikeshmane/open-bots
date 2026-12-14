@@ -92,12 +92,16 @@ export function wallParts(epochMs: number, zone: string): WallParts {
  */
 export function wallInstant(year: number, month: number, day: number, hour: number, minute: number, zone: string): number {
   const wall = Date.UTC(year, month - 1, day, hour, minute);
-  // Two passes settle the offset at the instant (the first guess may sit across a change).
-  let instant = wall - zoneOffsetMinutes(wall, zone) * 60_000;
-  instant = wall - zoneOffsetMinutes(instant, zone) * 60_000;
-  const earlier = wall - zoneOffsetMinutes(instant - 3 * 3_600_000, zone) * 60_000;
-  if (earlier < instant && wallMatches(earlier, zone, hour, minute)) return earlier;
-  return instant;
+  // The instant is the wall time less the zone's offset then: one of the offsets in force a day
+  // either side (no zone changes its offset twice within two days).
+  const offsets = new Set([zoneOffsetMinutes(wall - DAY_MS, zone), zoneOffsetMinutes(wall, zone), zoneOffsetMinutes(wall + DAY_MS, zone)]);
+  const candidates = [...offsets].map((offset) => wall - offset * 60_000).sort((a, b) => a - b);
+  // An overlap: the earlier of the instants that read this wall time.
+  const reads = candidates.find((instant) => wallMatches(instant, zone, hour, minute));
+  if (reads !== undefined) return reads;
+  // A gap: the wall time at the offset before the change, which is the later instant, just past
+  // the gap (west of Greenwich and east alike; T3's own fixed-time rule does the same).
+  return candidates[candidates.length - 1]!;
 }
 
 function wallMatches(instant: number, zone: string, hour: number, minute: number): boolean {
