@@ -11,7 +11,7 @@ import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CheckIcon, ChevronLeftIcon, CircleCheckIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, CircleCheckIcon, CloudOffIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
@@ -32,6 +32,12 @@ import { chatIdOf, useMinute, useTasks } from "./useTasks";
 
 export const TASKS_EMPTY = "You're all caught up. Nothing needs you right now.";
 export const NOTHING_WAITS = "Nothing needs you right now.";
+/**
+ * While the computer can't be reached the page shows what was saved and can't check for anything
+ * new, so it never says you're caught up (the chat's own words for the same state: ChatView).
+ */
+export const TASKS_OFFLINE = "Offline · showing what was saved";
+export const TASKS_OFFLINE_EMPTY = "Can't check for new tasks until your computer is back.";
 
 type AnyTask = (WaitingTask & { readonly group: "waiting" }) | (WorkingTask & { readonly group: "working" }) | (DoneTask & { readonly group: "done" });
 
@@ -69,16 +75,23 @@ export function TasksPage() {
         )}
         {!tasks.ready ? null : empty ? (
           <div className="grid flex-1 place-content-center justify-items-center gap-3 px-6 text-center">
-            {/* The one picture on an empty page: still, quiet, the same check a finished row gets. */}
+            {/* The one picture on an empty page: still, quiet, the same check a finished row gets (offline: the cloud the reach notice uses). */}
             <span aria-hidden="true" className="grid size-11 place-items-center rounded-full bg-pill text-muted-foreground">
-              <CircleCheckIcon className="size-5" strokeWidth={1.75} />
+              {tasks.unreachable ? <CloudOffIcon className="size-5" strokeWidth={1.75} /> : <CircleCheckIcon className="size-5" strokeWidth={1.75} />}
             </span>
-            <p className="text-sm text-muted-foreground" data-testid="tasks-empty">
-              {TASKS_EMPTY}
-            </p>
+            {tasks.unreachable ? (
+              <div className="grid gap-1" data-testid="tasks-empty-offline">
+                <p className="text-sm text-strong">{TASKS_OFFLINE}</p>
+                <p className="text-sm text-muted-foreground">{TASKS_OFFLINE_EMPTY}</p>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground" data-testid="tasks-empty">
+                {TASKS_EMPTY}
+              </p>
+            )}
           </div>
         ) : (
-          <TaskList now={now} records={records} rows={rows} waitingCount={tasks.waitingCount} next={tasks.next} />
+          <TaskList now={now} records={records} rows={rows} unreachable={tasks.unreachable} waitingCount={tasks.waitingCount} next={tasks.next} />
         )}
       </div>
     </div>
@@ -87,7 +100,7 @@ export function TasksPage() {
 
 const LABEL = "flex gap-1.5 px-3 pt-[22px] pb-2 text-xs font-medium text-muted-foreground";
 
-function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly records: ReadonlyMap<string, BotRecord>; readonly now: number; readonly waitingCount: number; readonly next: NextTask | null }) {
+function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly records: ReadonlyMap<string, BotRecord>; readonly now: number; readonly unreachable: boolean; readonly waitingCount: number; readonly next: NextTask | null }) {
   const { rows, records } = props;
   const navigate = useNavigate();
   const [focused, setFocused] = useState<string | null>(null);
@@ -202,7 +215,7 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
         if (mine.length === 0) {
           return group.id === "waiting" ? (
             <p className="px-3 pt-1 text-[13px] text-muted-foreground" data-testid="tasks-nothing-waits" key={group.id}>
-              {NOTHING_WAITS}
+              {props.unreachable ? TASKS_OFFLINE : NOTHING_WAITS}
             </p>
           ) : null;
         }

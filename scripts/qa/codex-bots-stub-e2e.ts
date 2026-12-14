@@ -32,7 +32,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
-import { execCall, findNativeCodex, patchCall, reapProcessesUnder, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
+import { execCall, findNativeCodex, oldCodexGap, patchCall, reapProcessesUnder, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
 // @ts-ignore: plain JS helpers
@@ -88,6 +88,8 @@ const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", 
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
+// Set when the run failed because this host's Codex is too old to run codex-bots (oldCodexGap): exit 2.
+let hostGap: string | null = null;
 let stampMissing: string | null = null;
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) failures += 1;
@@ -467,6 +469,7 @@ try {
   } catch {
     // already stopped
   }
+  hostGap = failures > 0 ? oldCodexGap(native, scratch) : null;
   await sleep(1000);
   const reaped = reapProcessesUnder(scratch) as Array<number>;
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
@@ -475,6 +478,11 @@ try {
     fs.rmSync(scratch, { recursive: true, force: true });
     if (fakeHome !== null) fs.rmSync(fakeHome, { recursive: true, force: true });
   } else say(`kept ${scratch}${fakeHome ? ` and ${fakeHome}` : ""}`);
+}
+if (hostGap !== null) {
+  // This host's Codex can't run codex-bots at all: the checks above say nothing about OpenBots.
+  say(`SKIP  ${hostGap}`);
+  process.exit(2);
 }
 say(failures === 0 ? (stampMissing === null ? "all checks passed" : `all checks that could run passed; cannot run here: ${stampMissing}`) : `${failures} check(s) failed`);
 process.exit(failures > 0 ? 1 : stampMissing === null ? 0 : 2);

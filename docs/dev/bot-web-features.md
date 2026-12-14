@@ -70,11 +70,15 @@ chats. System pages under them use reserved segments (`RESERVED_SEGMENTS` in
 `settings`, `search`, `pinned`; the list itself is bot-kit `domain/slug.ts`), e.g. `/bots/new` for the
 Bot lifecycle feature. Bot and room slugs never use them: bot-kit `uniqueSlug` for Bots, the
 launcher's `roomSlugOf` for rooms (a group chat named "New" is `new-2`). A new fixed word right under
-`/bots/` or `/rooms/` fails `app/routeWords.test.ts` until it is on the list. A room saved with a
-reserved slug before that rule opens at `/rooms/~<slug>` (`roomPath`, the room routes' `params`):
-build room links with `roomPath` or TanStack's `params`, never by hand. To add a page "under" a route you do not own, register a
-flat shell route with the full path (`/bots/$slug/memory`); never nest into another feature's
-route object.
+`/bots/` or `/rooms/` fails `app/routeWords.test.ts` until it is on the list. A Bot folder made by
+hand with a reserved name (`new`) is still a Bot, and a room saved with a reserved slug before that
+rule still opens: their addresses carry a `~` first (`/bots/~new`, `/rooms/~new`; bot-kit
+`slugSegmentOf`), which no slug has, so they never open the system page. Build links with
+`botPath(slug, rest?)` / `roomPath` or TanStack's `params`, never by hand; every `/bots/$slug…` and
+`/rooms/$slug…` route takes `params: BOT_PARAMS` / `ROOM_PARAMS` (`routeWords.test.ts` walks every
+Bot route with `~new`). Pushes and chat-app links use bot-kit notify `botPath` / `botSegment`. To
+add a page "under" a route you do not own, register a flat shell route with the full path
+(`/bots/$slug/memory`, with `params: BOT_PARAMS`); never nest into another feature's route object.
 
 ## URL conventions
 

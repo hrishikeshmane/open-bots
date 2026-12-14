@@ -1,7 +1,8 @@
 /**
  * Finishes this tab's create that a reload cut off (QA h-09; `~/lib/bots` cutCreates.ts): once the
  * directory is confirmed, the undo the create would have run, for its own slug only, and one calm
- * notice with New Bot. An overlay that renders nothing.
+ * notice with New Bot; then, while the note is fresh, the create's project if the server makes it
+ * late. An overlay that renders nothing.
  */
 import { makeControlClient } from "@open-bots/bot-kit/control";
 import { useNavigate } from "@tanstack/react-router";
@@ -14,7 +15,7 @@ import { runCommand } from "../../lib/commands";
 import { toast } from "../../lib/toast";
 
 export function CutCreateFinisher() {
-  const { environmentId, creating } = useCreatesInProgress();
+  const { environmentId, creating, projectIds } = useCreatesInProgress();
   const control = useLauncherControl();
   const navigate = useNavigate();
   // Retry after a failure: settle again even when the listing says the same.
@@ -23,7 +24,7 @@ export function CutCreateFinisher() {
     if (environmentId === null || control === null || creating === null) return;
     const client = makeControlClient(control);
     void settleCutCreates(
-      { environmentId, device: control.device, creating: JSON.parse(creating) },
+      { environmentId, device: control.device, creating: JSON.parse(creating), projects: projectIds === "" ? [] : projectIds.split("\n") },
       {
         control: client,
         removeBot: (input) => runCommand(t3.bots.remove, input),
@@ -34,6 +35,6 @@ export function CutCreateFinisher() {
             : toast({ type: "error", title: cutCreateFailedTitle(outcome.name), description: outcome.error, actionProps: { children: "Retry", onClick: () => setAttempt((n) => n + 1) } }),
       },
     );
-  }, [attempt, control, creating, environmentId, navigate]);
+  }, [attempt, control, creating, environmentId, navigate, projectIds]);
   return null;
 }

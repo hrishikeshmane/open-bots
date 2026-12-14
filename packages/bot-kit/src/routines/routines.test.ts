@@ -220,6 +220,18 @@ describe("markers (mockup: ✓ Today, New)", () => {
     expect(lastRunLine(routine({ runCount: 4, lastRunAt: "2026-10-14T14:30:00.000Z", lastRunStatus: "succeeded" }), LA)).toBe("Ran 4 times · last today at 7:30 AM");
     expect(relativeAt("2026-10-30T16:00:00.000Z", LA)).toBe("Oct 30 at 9:00 AM");
   });
+
+  it("names yesterday and tomorrow by the calendar across a DST change, never 24 hours away (qa-4)", () => {
+    // Saturday Mar 7, 11:30 PM in New York; Sunday is 23 hours long (2 AM → 3 AM).
+    const sat = { nowMs: Date.parse("2026-03-08T04:30:00.000Z"), timeZone: "America/New_York", locale: "en-US" } as const;
+    expect(relativeAt("2026-03-08T11:30:00.000Z", sat)).toBe("tomorrow at 7:30 AM");
+    // Monday 12:15 AM is two days on, though under 24 hours away.
+    expect(relativeAt("2026-03-09T04:15:00.000Z", sat)).toBe("Mon at 12:15 AM");
+    // Monday Nov 2, 12:30 AM, after a 25-hour Sunday: Saturday 10 PM is two days back, Sunday 1 AM yesterday.
+    const mon = { nowMs: Date.parse("2026-11-02T05:30:00.000Z"), timeZone: "America/New_York", locale: "en-US" } as const;
+    expect(relativeAt("2026-11-01T05:00:00.000Z", mon)).toBe("yesterday at 1:00 AM");
+    expect(relativeAt("2026-11-01T02:00:00.000Z", mon)).toBe("Sat at 10:00 PM");
+  });
 });
 
 const chat = (overrides: Partial<ThreadChatView>): Pick<ThreadChatView, "runs" | "pending" | "queue" | "items"> => ({

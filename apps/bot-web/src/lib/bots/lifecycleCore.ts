@@ -8,6 +8,8 @@
  *              attempt made is removed, and only that: the folder it created, the project, the state.
  *              The tab notes the create before the folder and ends the note after (`beginCreate`):
  *              a reload in between is undone by that tab on its next load (`./cutCreates`, QA h-09).
+ *              The project's id is chosen here and noted first, so a project the server makes after
+ *              an undo (its answer never came) is still found and removed.
  *   duplicate  create, from a Bot whose bot.json open-bots wrote (specGate "duplicate")
  *   edit       t3.bots.update (persona files via projects.writeFile, titles, model incl. routines
  *              and side chats)
@@ -68,7 +70,7 @@ import { errorSentence } from "../errorSentence";
 export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string };
 
 /** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server" (qa-4 words). */
-/** A create whose folder call got no answer: what happened, and that nothing is left to clean up by hand. */
+/** A create whose folder call got no answer: what happened, and what to do. */
 export const CUT_OFF_CREATE = (name: string) => `Your computer stopped answering while “${name}” was being made. Try again once it's back.`;
 
 export const NOT_ON_COMPUTER = "This Bot can't be found on your computer right now. Reload the page, then try again.";
@@ -109,7 +111,9 @@ export interface LifecycleDeps {
    * ends the note, once the create finished or undid itself (`./cutCreates` beginCreate: a reload
    * in between leaves the note, and the tab finishes the undo on its next load, QA h-09).
    */
-  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string }) => (options?: { readonly keep?: boolean }) => void;
+  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string; readonly projectId: string }) => (outcome?: { readonly projectMayAppear?: boolean; readonly leftBehind?: boolean }) => void;
+  /** A fresh id (the new Bot's server project). */
+  readonly newId: () => string;
   readonly now: () => string;
 }
 
@@ -158,23 +162,23 @@ export function makeLifecycle(deps: LifecycleDeps) {
     readonly firstRun?: boolean;
   }): Promise<ActionResult<{ readonly slug: string }>> {
     // Noted before anything is made, ended however it ends: a reload in between is undone later.
-    const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name });
-    const cut = { left: false };
+    const projectId = deps.newId();
+    const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name, projectId });
+    const outcome = { projectMayAppear: false, leftBehind: false };
     try {
-      return await createBotSteps(input, cut);
+      return await createBotSteps(input, projectId, outcome);
     } finally {
-      // Something may be left that the create couldn't undo (the launcher stopped answering): the
-      // note stays, so this tab finishes the undo once the launcher lists it again (CutCreateFinisher).
-      end(cut.left ? { keep: true } : undefined);
+      end(outcome);
     }
   }
 
-  async function createBotSteps(input: Parameters<typeof createBot>[0], cut: { left: boolean }): Promise<ActionResult<{ readonly slug: string }>> {
+  async function createBotSteps(input: Parameters<typeof createBot>[0], projectId: string, outcome: { projectMayAppear: boolean; leftBehind: boolean }): Promise<ActionResult<{ readonly slug: string }>> {
     const { environmentId, control, plan } = input;
     const folder = await control.createBotFolder(plan.slug);
     if (!folder.ok) {
-      // No answer at all (status 0): the launcher may have made the folder before it stopped.
-      cut.left = folder.status === 0;
+      // No answer at all (status 0): the launcher may have made the folder before it stopped, so the
+      // note stays for the cut-create cleanup to finish once the computer answers (qa-4 upg K-2).
+      outcome.leftBehind = folder.status === 0;
       await deps.refresh(control);
       return failed(
         folder.status === 409 && folder.code === "transcripts_kept"
@@ -188,8 +192,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
                 // Bot by it is in the sidebar, so say what the launcher said, never that one was made.
                 `Can't make a Bot named “${plan.slug}”: ${folder.error}`
             : folder.status === 0
-              ? // It may have made the folder before it stopped: the kept note finishes the undo (cutCreates).
-                CUT_OFF_CREATE(plan.spec.name)
+              ? CUT_OFF_CREATE(plan.spec.name)
               : `Couldn't create the Bot's folder: ${folder.error}`,
       );
     }
@@ -198,11 +201,14 @@ export function makeLifecycle(deps: LifecycleDeps) {
       const removed = projectId === null ? true : (await deps.removeBot({ environmentId, projectId })).ok;
       const folderGone = (await control.removeBotFolder(plan.slug)).ok;
       const recordGone = (await control.removeBotState(plan.slug)).ok;
-      cut.left = !(removed && folderGone && recordGone);
+      // An undo the launcher stopped answering in the middle of: the note stays, and the cleanup
+      // finishes it once the computer is back (qa-4 upg K-2).
+      outcome.leftBehind = !(removed && folderGone && recordGone);
       await deps.refresh(control);
     };
     const made = await deps.createWorkspace({
       environmentId,
+      projectId,
       workspaceRoot: plan.workspaceRoot,
       title: plan.spec.name,
       files: plan.files,
@@ -210,7 +216,9 @@ export function makeLifecycle(deps: LifecycleDeps) {
       routines: plan.routines,
     });
     if (!made.ok) {
-      // The adapter already removed its project and routines.
+      // The adapter already removed its project and routines, unless project.create's answer never
+      // came (the connection dropped): the server may still make it, so the note watches for it.
+      outcome.projectMayAppear = true;
       await undo(null);
       return failed(`Couldn't create the Bot: ${made.error}`);
     }

@@ -98,6 +98,16 @@ describe("routine chips for routines made outside the agent", () => {
     expect(events[0]!.more).toBe("Morning brief: Fridays at 5:00 PM\nWeekly review: Fridays at 4:00 PM");
   });
 
+  it("names at most three routines on a batch's chip, then how many more; its details list every one (qa-4)", () => {
+    const many = Array.from({ length: 20 }, (_, index) => routine({ id: `r${index}`, title: `Routine ${index + 1}`, createdAt: `2026-10-14T10:05:00.${String(index * 10).padStart(3, "0")}Z` }));
+    const [chip] = routineFeedEvents(many, "t1", "en-US");
+    expect([chip!.text, chip!.strong]).toEqual(["Created 20 routines", "Routine 1, Routine 2, Routine 3 and 17 more"]);
+    expect(chip!.more!.split("\n")).toHaveLength(20);
+    // Four still fit: "and 1 more" would save nothing.
+    const [four] = routineFeedEvents(many.slice(0, 4), "t1", "en-US");
+    expect(four!.strong).toBe("Routine 1, Routine 2, Routine 3, Routine 4");
+  });
+
   it("doesn't chain: a routine a few seconds after a batch, or from another source, gets its own chip", () => {
     const events = routineFeedEvents(
       [

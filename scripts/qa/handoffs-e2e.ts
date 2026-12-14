@@ -397,10 +397,14 @@ try {
        const name = peer?.querySelector('[data-testid=peer-name]');
        return { text: caption?.textContent ?? null, role: caption?.getAttribute('role') ?? null, faces: caption?.querySelectorAll('[data-sender] svg').length ?? 0, before: caption && peer ? Boolean(caption.compareDocumentPosition(peer) & Node.DOCUMENT_POSITION_FOLLOWING) : false, between,
          nameColor: name ? getComputedStyle(name).color : null,
+         // What the page's own token makes of Inbox Concierge's colour as text (theme.css --color-bot-text,
+         // PR #72), and of the plain strong text: a probe beside the name, so the check follows the rule
+         // without being a second copy of it.
+         want: (() => { const at = name?.parentElement ?? document.body; const probe = (className, bot) => { const span = document.createElement('span'); span.className = className; if (bot) span.style.setProperty('--bot', bot); at.append(span); const color = getComputedStyle(span).color; span.remove(); return color; }; return { bot: probe('text-bot-text', '#2f9e8f'), strong: probe('text-strong', null) }; })(),
          kept: { label: peer?.querySelector('[data-testid=peer-label]')?.textContent ?? null, open: peer?.querySelector('[data-testid=peer-open]')?.textContent ?? null, task: (peer?.querySelector('[data-testid=peer-text]')?.textContent ?? '').length > 0 },
          mentions: [...document.querySelectorAll('[data-testid=assistant-message] [data-mention]')].map((node) => ({ text: node.textContent, color: getComputedStyle(node).color, face: node.querySelector('svg')?.style.getPropertyValue('--avatar-size') || null, faceShown: node.querySelector('[data-mention-face]')?.hidden === false })) };`,
     );
-  type Caption = { text: string | null; role: string | null; faces: number; before: boolean; between: number; nameColor: string | null; kept: { label: string | null; open: string | null; task: boolean }; mentions: Array<{ text: string; color: string; face: string | null; faceShown: boolean }> };
+  type Caption = { text: string | null; role: string | null; faces: number; before: boolean; between: number; nameColor: string | null; want: { bot: string; strong: string }; kept: { label: string | null; open: string | null; task: boolean }; mentions: Array<{ text: string; color: string; face: string | null; faceShown: boolean }> };
   // G3 (DESIGN §6): the Bot's lone 👍 is a pill on the owner's message, never a bubble of its own.
   const ackJson = (label: string) =>
     json(
@@ -709,8 +713,10 @@ try {
   for (const width of ["1440", "390"]) {
     const seen = backChat.get(`caption-${width}`) as Caption | undefined;
     check(`G3 §7 (${width}): "Messages from Inbox Concierge" (a separator, with its face) sits right above the answer's peer bubble`, seen?.text === "Messages from Inbox Concierge" && seen.role === "separator" && seen.faces === 1 && seen.before && seen.between === 0, seen);
-    check(`G3 §7 (${width}): the peer's name takes its colour (#2f9e8f), and its label, task and "Open Inbox Concierge's chat" stay`, seen?.nameColor === "rgb(47, 158, 143)" && seen.kept.label === "answered your handoff" && seen.kept.open === "Open Inbox Concierge's chat" && seen.kept.task, seen);
-    check(`G3 §7 (${width}): A's reply after it names Inbox Concierge in that colour, a 14px face on the first mention only, and nothing else`, seen !== undefined && seen.mentions.length >= 1 && seen.mentions.every((mention) => mention.text === "Inbox Concierge" && mention.color === "rgb(47, 158, 143)" && mention.face === "14px") && seen.mentions.filter((mention) => mention.faceShown).length === 1 && seen.mentions[0]!.faceShown, seen?.mentions);
+    // Its colour as text: #2f9e8f through the page's text-bot-text token (PR #72), never the plain strong text.
+    const botText = seen !== undefined && seen.want.bot !== "" && seen.want.bot !== seen.want.strong ? seen.want.bot : null;
+    check(`G3 §7 (${width}): the peer's name takes its colour (#2f9e8f as text), and its label, task and "Open Inbox Concierge's chat" stay`, botText !== null && seen?.nameColor === botText && seen.kept.label === "answered your handoff" && seen.kept.open === "Open Inbox Concierge's chat" && seen.kept.task, seen);
+    check(`G3 §7 (${width}): A's reply after it names Inbox Concierge in that colour, a 14px face on the first mention only, and nothing else`, seen !== undefined && seen.mentions.length >= 1 && seen.mentions.every((mention) => mention.text === "Inbox Concierge" && botText !== null && mention.color === botText && mention.face === "14px") && seen.mentions.filter((mention) => mention.faceShown).length === 1 && seen.mentions[0]!.faceShown, { want: seen?.want, mentions: seen?.mentions });
   }
   const aPeers = (backChat.get("peers") as Array<Peer> | undefined) ?? [];
   check("2: A's chat shows it as Inbox Concierge's peer bubble, labelled as the answer", aPeers.some((peer) => peer.role === "answer" && peer.label === "answered your handoff"), aPeers);

@@ -15,6 +15,7 @@ import { ActivityIcon, BlocksIcon, PlugIcon, ShieldCheckIcon } from "lucide-reac
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { defineFeature, type CommandContext } from "../../app/registry/types";
+import { BOT_PARAMS, botPath } from "../../app/shell/selection";
 import { isPhoneCredential } from "../../connection/control";
 import { computerOnlyPage } from "../connection/LocalOnly";
 import { AppsDetails } from "./AppsDetails";
@@ -45,7 +46,7 @@ export default defineFeature({
   routes: ({ root, shell }) => {
     const page = (path: string, load: () => Promise<Record<string, unknown>>, name: string, computer?: string) => {
       const component = lazyRouteComponent(load as never, name as never);
-      return createRoute({ getParentRoute: () => shell, path, component: computer === undefined ? component : computerOnlyPage(computer, component as never) });
+      return createRoute({ getParentRoute: () => shell, path, ...(path.startsWith("/bots/$slug") ? { params: BOT_PARAMS } : {}), component: computer === undefined ? component : computerOnlyPage(computer, component as never) });
     };
     return [
       page("/apps", () => import("./ConnectAppsPage"), "ConnectAppsPage", "Connect apps"),
@@ -75,7 +76,7 @@ export default defineFeature({
       group: "Apps",
       keywords: ["grants", "permissions", "connectors", "gmail", "slack"],
       when: (context) => isBot(context) && onComputer(),
-      run: (context) => context.navigate(`/bots/${slugOf(context)}/apps`),
+      run: (context) => context.navigate(botPath(slugOf(context), "apps")),
     },
     {
       id: "connectors.bot-activity",
@@ -84,7 +85,7 @@ export default defineFeature({
       group: "Apps",
       keywords: ["audit", "log", "connector calls"],
       when: isBot,
-      run: (context) => context.navigate(`/bots/${slugOf(context)}/apps/activity`),
+      run: (context) => context.navigate(botPath(slugOf(context), "apps/activity")),
     },
   ],
 });
