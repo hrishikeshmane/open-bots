@@ -123,7 +123,7 @@ Scripts and tests:
 - `OPEN_BOTS_SMOKE_TOKEN`, `OPEN_BOTS_SMOKE_MANAGE_TOKEN`: the bearers `npm run smoke:fake` mints for `packages/fake-agent/src/smoke.ts`.
 - `OPEN_BOTS_SYNC_UI_T3_ROOT`, `OPEN_BOTS_SYNC_UI_PACKAGE_DIR`: the T3 checkout and the bot-ui folder `scripts/sync-ui.mjs` works on (its tests point them at scratch copies).
 - `OPEN_BOTS_FAKE_FIXTURES`: the fake agent's recorded fixtures bot-kit's feed tests replay (default `packages/fake-agent/fixtures`).
-- `OPEN_BOTS_FEED_SEEDS=all`: bot-kit's `chat/feed.incremental.test.ts` checks all 60 generated chats, not its eight (about 20 s more; run it after a change to `chat/feed.ts`).
+- `OPEN_BOTS_FEED_SEEDS=all`: bot-kit's `chat/feed.incremental.test.ts` checks all 60 generated chats, not its eight (about 20 s more; CI sets it, so every push checks all 60; run it yourself after a change to `chat/feed.ts`).
 - `OPEN_BOTS_E2E=1`: the launcher's `test/cli.test.mjs` also runs its end-to-end cases (the server-port squatter).
 - `OPEN_BOTS_TEST_TOOLS_BIN`: a real bwrap and socat for `test/sandbox.test.mjs`.
 - Internal: `OPEN_BOTS_TEST_STAND_INS` (`test/standInPath.mjs`'s folder of stand-in `claude` and `codex`), `OPEN_BOTS_OFFLINE_E2E_INSIDE` (server-offline-e2e inside its network namespace), `OPEN_BOTS_CODEX_VERIFY_RETRY` (verify:codex-bots-offline's one retry run).
