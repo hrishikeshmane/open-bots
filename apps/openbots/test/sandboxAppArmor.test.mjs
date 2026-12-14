@@ -246,4 +246,31 @@ describe("what setup, status and the tools command say", () => {
     assert.equal(appArmorScriptPath(paths, { script: real, home }), "~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh");
     assert.equal(appArmorScriptPath({ toolsDir: path.join(os.tmpdir(), "elsewhere", "tools") }, { script: real, home: "/nonexistent-home" }), real, "a checkout: its own path");
   });
+
+  it("names a state folder in another account's home through the variable, so `status` prints a command that still types", async () => {
+    const { redactShared } = await import("../src/logRedact.mjs");
+    // Made-up paths: nothing is read from them (no install there, so the script is its own path).
+    const state = "/home/openbots-svc-test/openbots";
+    const script = `${state}/app/current/src/control/apparmor/apparmor-setup.sh`;
+    const paths = { toolsDir: `${state}/tools` };
+    const home = "/home/ana-test";
+    const shown = appArmorScriptPath(paths, { script, home, env: { OPEN_BOTS_HOME: state } });
+    assert.equal(shown, "$OPEN_BOTS_HOME/app/current/src/control/apparmor/apparmor-setup.sh");
+    const fix = fixFor(blocked(["bwrap", "socat"]), { script: shown });
+    assert.equal(fix.command, 'sudo sh "$OPEN_BOTS_HOME"/app/current/src/control/apparmor/apparmor-setup.sh');
+    assert.equal(fix.undo, 'sudo sh "$OPEN_BOTS_HOME"/app/current/src/control/apparmor/apparmor-setup.sh --remove');
+    const shared = { homes: [home], hostnames: [] };
+    assert.equal(redactShared(fix.command, shared), fix.command, "what status prints is what to type, and names no account");
+    // Spelled as the path, the cleaner (never loosened) would hide the account and leave a command nobody can type.
+    assert.equal(redactShared(`sudo sh ${script}`, shared), "sudo sh /home/<user>/openbots/app/current/src/control/apparmor/apparmor-setup.sh");
+    assert.equal(appArmorScriptPath(paths, { script, home, env: { OPEN_BOTS_DEV_DIR: `${state}/` } }), "$OPEN_BOTS_DEV_DIR/app/current/src/control/apparmor/apparmor-setup.sh", "the dev folder's variable too");
+    // Only then: no variable naming that folder, a folder in no home, or the person's own home: as before.
+    assert.equal(appArmorScriptPath(paths, { script, home, env: {} }), script);
+    assert.equal(appArmorScriptPath(paths, { script, home, env: { OPEN_BOTS_HOME: "/home/openbots-svc-test/other" } }), script);
+    assert.equal(appArmorScriptPath({ toolsDir: "/srv/state/home/tools" }, { script: "/srv/state/home/app/current/x.sh", home, env: { OPEN_BOTS_HOME: "/srv/state/home" } }), "/srv/state/home/app/current/x.sh", "a folder named home is not a home");
+    assert.equal(appArmorScriptPath({ toolsDir: `${home}/.openbots/tools` }, { script: `${home}/.openbots/app/current/x.sh`, home, env: { OPEN_BOTS_HOME: `${home}/.openbots` } }), "~/.openbots/app/current/x.sh");
+    // The rest of a variable spelling is quoted when a shell would read it differently; the variable still expands.
+    assert.equal(fixFor(blocked(["bwrap"]), { script: "$OPEN_BOTS_HOME/a b's.sh" }).command, `sudo sh "$OPEN_BOTS_HOME"'/a b'\\''s.sh'`);
+    assert.equal(fixFor(blocked(["bwrap"]), { script: "/opt/a b.sh" }).command, "sudo sh '/opt/a b.sh'", "a plain path: quoted whole, as before");
+  });
 });

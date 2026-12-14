@@ -3,6 +3,7 @@
 // T3CODE_NO_BROWSER says (fresh-install QA FI-14). The files stay as T3 wrote them (0600); what
 // `logs` shows is redacted.
 
+import { OTHER_HOME } from "./homeRoots.mjs";
 import { importKit } from "./kit.mjs";
 
 // Every credential pattern (bot-kit `secrets`, the one list).
@@ -231,8 +232,6 @@ export function serverLogText(text) {
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A tailnet address (`box.tail1234.ts.net`, a MagicDNS name). */
 const TAILNET_NAME = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.ts\.net\b/giu;
-/** Another account's home (`/home/ana`, `/Users/ana`, `/local/home/ana`). */
-const OTHER_HOME = /(\/(?:home|Users))\/(?!<user>)[^/\s'"`:;,)]+/gu;
 
 /**
  * Text safe to share: `homes` (both spellings of the home dir, e.g. a symlinked one) become `~`,
