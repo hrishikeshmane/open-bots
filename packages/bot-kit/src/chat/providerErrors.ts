@@ -19,6 +19,9 @@
  *   failureAction       the one thing a failed reply's card asks for (sign in, switch model, see
  *                       usage, check the connection, try again), from one ordered table
  *   failureWords        the card's title and its one sentence for that action
+ *   fallbackCause       why another model may answer a failed turn: named classes only (a usage
+ *                       or rate limit, a sign-out, an overload, the network), never an unnamed
+ *                       failure (docs/design/fallback.md, D128)
  *   RESTART_CUT_WORDS   the same card's words for a reply a server restart cut (no provider
  *                       failed: the feed reads T3's recovery note; its action is Try again)
  *
@@ -191,6 +194,47 @@ const FAILURE_ACTIONS: ReadonlyArray<{ readonly action: FailureAction | null; re
 /** The one action a failed turn's card offers, or null when none helps. Pure. */
 export function failureAction(failure: ProviderFailure): FailureAction | null {
   return FAILURE_ACTIONS.find((entry) => entry.when(failure))?.action ?? null;
+}
+
+/**
+ * Why a failed turn may be answered by another model (docs/design/fallback.md):
+ *   usage-limit  a usage, plan or rate limit (a 429): this sign-in's limit, not the message's
+ *   signed-out   the provider's sign-in ended or was refused (a 401, ACP's auth_required)
+ *   overloaded   the provider said it is overloaded or unavailable (a 529, 503, 502, 504)
+ *   network      the provider couldn't be reached (T3's transport_error, a dropped connection)
+ */
+export type FallbackCause = "usage-limit" | "signed-out" | "overloaded" | "network";
+
+/** The provider's own words for an overload (Anthropic's `overloaded_error`, "Overloaded"; OpenAI's "overloaded"). */
+const OVERLOADED = /\boverloaded(?:_error)?\b|\bservice unavailable\b|\bservice_unavailable\b|\btemporarily unavailable\b/i;
+/** HTTP statuses that mean the provider is overloaded or its gateway lost it, not that the request was wrong. */
+const OVERLOADED_STATUSES = new Set([502, 503, 504, 529]);
+/** An overload's status in the provider's own words: Claude's "API Error: 529 {…}" or "API Error (model): 503 …", or an HTTP status line. */
+const OVERLOADED_STATUS_WORDS = /\bAPI Error\b:?\s*(?:\([^)\n]*\):?\s*)?(?:502|503|504|529)\b|\b(?:502 Bad Gateway|503 Service Unavailable|504 Gateway Time-?out)\b/i;
+
+/**
+ * The fallback's classes, first match wins. Unlike the card's table, nothing here falls through to
+ * a "retry": an ACP agent reports every error it doesn't otherwise name as -32603 (fallback-probe),
+ * so an unnamed failure can be one the same message meets on every model, and switching on it
+ * would walk every candidate and bill each. A refused model, T3's own refusals and an API refusal
+ * the same message meets again come first and never switch.
+ */
+const FALLBACK_CAUSES: ReadonlyArray<{ readonly cause: FallbackCause | null; readonly when: (failure: ProviderFailure) => boolean }> = [
+  { cause: null, when: (failure) => modelUnavailable(failure.words, failure.message) || statusOf(failure) === 404 },
+  { cause: null, when: (failure) => OWN_WORDS.has(failure.failureClass) || (failure.code !== null && SAME_AGAIN.has(failure.code)) },
+  { cause: "usage-limit", when: (failure) => failure.failureClass === "usage_limit" || statusOf(failure) === 429 || said(failure, USAGE_LIMIT) },
+  { cause: "signed-out", when: (failure) => signInProblem(failure.code) || failure.code === ACP_AUTH_REQUIRED || signedOutMessage(failure.message) || said(failure, SIGNED_OUT) },
+  { cause: "overloaded", when: (failure) => OVERLOADED_STATUSES.has(statusOf(failure) ?? 0) || said(failure, OVERLOADED) || said(failure, OVERLOADED_STATUS_WORDS) },
+  { cause: "network", when: (failure) => failure.failureClass === "transport_error" || said(failure, UNREACHABLE) },
+];
+
+/**
+ * Why another model may answer this failed turn, or null: only a named class, never an unnamed or
+ * deterministic failure (T3's `retryable` alone is not a name). Whether the turn did anything
+ * first is the caller's (bot-kit fallback `turnDidWork`). Pure.
+ */
+export function fallbackCause(failure: ProviderFailure): FallbackCause | null {
+  return FALLBACK_CAUSES.find((entry) => entry.when(failure))?.cause ?? null;
 }
 
 /** What a failure card says for its action: a title and one plain sentence. */

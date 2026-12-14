@@ -77,49 +77,48 @@ Model changes still go through T3's thread metadata (`thread.model-selection.set
 client's `setThreadModel`, the same command the adapter's `setModel` sends). Across providers,
 T3's context handoff ("Recovered context") carries the conversation to the new provider.
 
-## Failure classification: chat-feel's, reused
+## Failure classification: named causes only
 
-The input is chat-feel's `failureAction(ProviderFailure)`
-(`packages/bot-kit/src/chat/providerErrors.ts` on `takeover/chat-feel-errors`), the same action the
-failure card shows. Until that lands, this module declares the same union (`FallbackFailureAction`)
-and takes the action already classified. Once it lands, the union becomes an
-`import type { FailureAction }`.
+The input is `fallbackCause(ProviderFailure)` (`packages/bot-kit/src/chat/providerErrors.ts`). It
+reads the same failure the card reads (`failureAction`) and shares its patterns, but it has no
+fall-through: the card's "Try again" is offered for any failure a retry might get past, and the
+fallback switches only for a class it can name (D128).
 
-| Action | Switch? | Reason |
-|---|---|---|
-| `see-usage` (usage limit, a 429) | yes | `usage-limit` |
-| `sign-in` (signed out, a 401/403) | yes | `signed-out` |
-| `check-connection` (provider unreachable) | yes | `provider-down` |
-| `retry` (5xx, overload, timeout, a transient failure) | yes | `provider-down` |
-| `switch-model` (the model isn't offered here) | **no** | |
-| `null` (a refusal the same message meets again) | no | |
+| `fallbackCause` | When | Switch? | Reason |
+|---|---|---|---|
+| `usage-limit` | T3's `usage_limit` class, a 429, or the provider's words for a usage, plan or rate limit | yes | `usage-limit` |
+| `signed-out` | a 401 or 403, ACP's auth_required (-32000), the provider's words for a sign-in that ended | yes | `signed-out` |
+| `overloaded` | a 502, 503, 504 or 529, or the provider's words ("Overloaded", `overloaded_error`, "Service Unavailable") | yes | `provider-down` |
+| `network` | T3's `transport_error`, or the words of a connection that dropped or was refused | yes | `provider-down` |
+| null | anything else: a refused model (it and a 404 are checked first), T3's own refusals, a prompt too long, an image error, a spent budget, another 4xx, a plain 500, and every failure whose words name nothing | **no** | |
+
+**An unnamed failure never switches.** An ACP agent reports any error it doesn't otherwise name as
+-32603, so T3 records it as `provider_error` with no status, and the card reads it as `retry`. That
+can be a failure the same message meets on every model (a content refusal sent as an error, a bug
+in the agent). Switching on it would walk every candidate and bill each. T3's `retryable: true`
+alone is not a name either. A plain 500 is the API's catch-all and does not switch.
 
 **A refused model does not switch.** It is a provider failure before the turn did anything, but it
 is a setup fault that will meet every later turn too. A silent switch would hide that the Bot's
 saved model is wrong, which breaks §5's "never a silent switch". The model card already offers a
 one-click switch, so the card wins.
 
-**Measured on the fake agent** (`scripts/qa/fallback-probe.ts`, 10/10, 2026-12-13). Each `/fail
+**Measured on the fake agent** (`scripts/qa/fallback-probe.ts`, 12/12, 2026-12-14). Each `/fail
 <cause>` fails at once with nothing done, and T3 records the same thing for each:
 the run is `failed`, the items are `[user, error]` (so `turnDidWork` is false), the failure class is
-`provider_error` and `resetAt` is null. Code and message per cause, and what the design's decision does
+`provider_error` and `resetAt` is null. Code and message per cause, and what the decision does
 with them:
 
-| `/fail` | code, message | `failureAction` | `shouldFallBack` |
-|---|---|---|---|
-| `usage` | -32603 "Claude AI usage limit reached." | `see-usage` | switch, `usage-limit` |
-| `network` | -32603 "API Error: Connection error." | `check-connection` | switch, `provider-down` |
-| `auth` | -32000 "Authentication required" | `sign-in` | switch, `signed-out` |
-| `model` | -32603 "API Error (…): 400 The provided model identifier is invalid." | `switch-model` | no |
-| (none) | -32603 "Fake agent: scripted failure" | `retry` | switch, `provider-down` |
+| `/fail` | code, message | `failureAction` (card) | `fallbackCause` | `shouldFallBack` |
+|---|---|---|---|---|
+| `usage` | -32603 "Claude AI usage limit reached." | `see-usage` | `usage-limit` | switch, `usage-limit` |
+| `network` | -32603 "API Error: Connection error." | `check-connection` | `network` | switch, `provider-down` |
+| `auth` | -32000 "Authentication required" | `sign-in` | `signed-out` | switch, `signed-out` |
+| `overloaded` | -32603 "API Error: 529 {…overloaded_error…}" | `retry` | `overloaded` | switch, `provider-down` |
+| `model` | -32603 "API Error (…): 400 The provided model identifier is invalid." | `switch-model` | null | no |
+| (none) | -32603 "Fake agent: scripted failure" | `retry` | null | no |
 
-What the switch's unit must decide from this: an ACP agent reports any error it doesn't otherwise
-name as -32603. A failure nobody named therefore reads as `retry`, and the table switches for it.
-That is right for a transient failure, but also true of a deterministic one whose words match no
-pattern, such as a content refusal sent as an error. Narrow `retry` to T3's retryable classes
-(`retryable: true`, a 5xx or overload code) before the switch is on, or a fixed failure will walk
-the candidates. A usage limit from an ACP agent carries no reset time, so going back waits
-`USAGE_PROBE_MS`.
+A usage limit from an ACP agent carries no reset time, so going back waits `USAGE_PROBE_MS`.
 
 **Retries first.** By the time T3 marks a run failed, the provider's own retries are done: Claude
 retries an API error about ten times, Codex five. The launcher adds no retry on the same model.
@@ -128,7 +127,7 @@ retries an API error about ten times, Codex five. The launcher adds no retry on 
 
 It switches only when all of these hold:
 
-1. the failed run's action maps to a reason in the table above;
+1. `fallbackCause` names the failure (the table above);
 2. the run did nothing (`turnDidWork` is false): no tool, command, file change, search, subagent,
    approval, question, plan or todo item, no assistant text. An item kind it doesn't know counts as
    work: when unsure, it never switches. Reasoning alone is not work, since it has no effect;
@@ -139,9 +138,10 @@ It switches only when all of these hold:
    the provider's retries, so a longer walk could keep a chat busy for many minutes.
 
 It never switches: mid-turn after any work (repeating work could send an email twice); on Stop; on
-a safety block or a chat too long for the model (`prompt_too_long`): chat-feel gives those no
-action, or the provider's words arrive as assistant text, which counts as work; on a tool's own
-failure (the turn has a tool item, and a tool failure never fails the run); on a refused model.
+a safety block or a chat too long for the model (`prompt_too_long`): `fallbackCause` names
+neither, or the provider's words arrive as assistant text, which counts as work; on a tool's own
+failure (the turn has a tool item, and a tool failure never fails the run); on a refused model; on
+a failure nothing names.
 
 Candidates (`fallbackCandidates`), in order:
 
@@ -217,14 +217,14 @@ one only found on this computer (§5).
    `TOP_LEVEL_KEYS`, `FIELDS`, `OPTIONAL`, each list entry's `instanceId` through `providerAllowed`
    (stored values kept, as for `providerInstanceId`). Tests in both.
 2. **S · Kit entry.** `apps/openbots/src/kit.mjs` `KIT_ENTRIES["bot-kit/fallback"]` and
-   `["bot-kit/chat/providerErrors"]`, plus the release kit bundle list. chat-feel has merged
-   (`failureAction` is on main): swap `FallbackFailureAction` for its `FailureAction` type.
+   `["bot-kit/chat/providerErrors"]`, plus the release kit bundle list. Done in part: the decision
+   takes `fallbackCause`'s `FallbackCause` (D128's narrowing).
 3. **S · Fallback ledger.** New `apps/openbots/src/fallback/store.mjs`: per-thread episode
    (`from`, `to`, `reason`, `at`, `until`), failed models with times (pruned after 10 min), hops per
    run. Written atomically like `limits/store.mjs`.
 4. **L · The switch worker.** New `apps/openbots/src/fallback/service.mjs`, started beside the limits
    worker in `control/server.mjs`. `watchShell` on Bot projects. When a run turns failed, it reads
-   the projection: run items → `turnDidWork`, error item → `ProviderFailure` → `failureAction` →
+   the projection: run items → `turnDidWork`, error item → `ProviderFailure` → `fallbackCause` →
    `shouldFallBack`. Ready instances come from the server's providers, with `signInKeyOf`. Then
    `fallbackCandidates` → `setThreadModel` → `deliver` the failed message (text and attachments)
    with id `fallback:<id>:<hop>`, and the episode is recorded. A timer runs `shouldGoBack` and
@@ -247,6 +247,6 @@ one only found on this computer (§5).
    `runOfMessage` and `apps/openbots/src/channels/service.mjs`: a delivery waiting on a failed run
    follows its `fallback:` retry and relays that answer.
 10. **M · QA.** The fake already fails before any output in every way the table names (`/fail usage`,
-    `network`, `auth`, `model`; `scripts/qa/fallback-probe.ts` reads them through the decision), and
+    `network`, `auth`, `overloaded`, `model`; `scripts/qa/fallback-probe.ts` reads them through the decision), and
     `scripts/qa/model-picker-e2e.ts` shows how to add a second fake instance (`scripts/qa`). An e2e test checks the switch
     line, the retry's answer, the back line after the reset, and the cap counted once.

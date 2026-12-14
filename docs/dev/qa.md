@@ -276,10 +276,11 @@ a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Acti
 ## The fallback's input
 
 `node scripts/qa/fallback-probe.ts [--state-root DIR] [--t3-port 5175 --control-port 5176 --web-port 5177] [--keep]`
-on a private stack with the fake agent (no browser, no build): one chat per `/fail usage|network|auth|model` and a
-plain `/fail`. For each it prints what T3 records for the failed run (status, item kinds, the error's class, code,
-message and reset time) and checks the fallback design's decision on it (bot-kit chat `failureAction`, fallback
-`turnDidWork` and `shouldFallBack`; docs/design/fallback.md). Nothing switches. About 1 min.
+on a private stack with the fake agent (no browser, no build): one chat per `/fail usage|network|auth|overloaded|model`
+and a plain `/fail`. For each it prints what T3 records for the failed run (status, item kinds, the error's class, code,
+message and reset time) and checks the fallback design's decision on it (bot-kit chat `fallbackCause`, fallback
+`turnDidWork` and `shouldFallBack`; docs/design/fallback.md): the plain failure, which names nothing, never switches.
+Nothing switches. About 1 min.
 
 ## The model picker
 
@@ -461,8 +462,8 @@ OpenBots' own hello and send none), a message whose first line is `[open-bots in
 or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/script` lists them). Plain text
 echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
 `/think …` emits reasoning first, `/fail` fails the turn (`/fail auth`, `/fail model`, `/fail usage`,
-`/fail network` fail it the way a real provider words that cause, for each failure card's one action:
-Sign in, Switch to, See usage, Try again after a dropped connection; plain `/fail` is Try again;
+`/fail network`, `/fail overloaded` fail it the way a real provider words that cause, for each failure card's one action:
+Sign in, Switch to, See usage, Try again after a dropped connection or an overload; plain `/fail` is Try again;
 `node scripts/qa/failure-cards-e2e.ts --web-port N --t3-port N --control-port N --out DIR` checks
 each card on a private stack and shoots it), `/persona` replies with the instruction
 files the session read when it started (CLAUDE.md and its imports, or AGENTS.md: like Claude, a

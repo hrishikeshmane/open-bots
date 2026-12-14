@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { apiFailure, claudeSessionMayBeStale, failureAction, failureWords, modelUnavailable, providerErrorReply, retryCanHelp, signInName, signInProblem } from "./providerErrors.ts";
+import { apiFailure, claudeSessionMayBeStale, failureAction, failureWords, fallbackCause, modelUnavailable, providerErrorReply, retryCanHelp, signInName, signInProblem } from "./providerErrors.ts";
 
 describe("provider errors as text", () => {
   it("knows a model this account can't use, from each provider's wording", () => {
@@ -128,5 +128,62 @@ describe("failureWords: one plain sentence per action", () => {
 describe("failureAction: T3's own refusals", () => {
   it("a failed sign-in command or an empty compaction keeps its own words, nothing to press", () => {
     for (const failureClass of ["permission_error", "validation_error"]) expect(failureAction({ failureClass, code: null, message: "Start a conversation before compacting this thread.", retryable: null }), failureClass).toBeNull();
+  });
+});
+
+describe("fallbackCause: named classes only (fallback-probe, D128)", () => {
+  const acp = (message: string, code = "-32603") => ({ failureClass: "provider_error", code, message, retryable: null });
+
+  it("reads the probe's causes as T3 recorded them on the fake agent", () => {
+    // docs/design/fallback.md "Measured on the fake agent": the code and message of each /fail cause.
+    expect(fallbackCause(acp("Claude AI usage limit reached."))).toBe("usage-limit");
+    expect(fallbackCause(acp("API Error: Connection error."))).toBe("network");
+    expect(fallbackCause(acp("Authentication required", "-32000"))).toBe("signed-out");
+    expect(fallbackCause(acp("API Error (claude-haiku-4-5): 400 The provided model identifier is invalid."))).toBeNull();
+    // The failure nobody named: the card still offers Try again, the fallback never switches.
+    expect(failureAction(acp("Fake agent: scripted failure"))).toBe("retry");
+    expect(fallbackCause(acp("Fake agent: scripted failure"))).toBeNull();
+  });
+
+  it("never switches on an unnamed failure, even one T3 marks retryable", () => {
+    expect(fallbackCause({ failureClass: "provider_error", code: null, message: "Provider turn failed.", retryable: true })).toBeNull();
+    expect(fallbackCause({ failureClass: "unknown", code: null, message: "Something broke", retryable: null })).toBeNull();
+    // A plain 500 is the catch-all: the same message may meet it on every model.
+    expect(fallbackCause({ failureClass: "provider_error", code: "api_error_500", message: "Internal server error", retryable: true })).toBeNull();
+    expect(fallbackCause({ failureClass: "provider_error", code: "api_error", message: "Provider turn failed.", retryable: null, words: "API Error: 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}" })).toBeNull();
+  });
+
+  it("never switches on a refusal the same message meets again", () => {
+    for (const code of ["prompt_too_long", "image_error", "budget_exhausted"]) expect(fallbackCause({ failureClass: "provider_error", code, message: "Provider turn failed.", retryable: null }), code).toBeNull();
+    expect(fallbackCause({ failureClass: "provider_error", code: "api_error_400", message: "invalid_request_error", retryable: false })).toBeNull();
+    expect(fallbackCause({ failureClass: "provider_error", code: "api_error_404", message: "Provider turn failed.", retryable: null })).toBeNull();
+    for (const failureClass of ["permission_error", "validation_error"]) expect(fallbackCause({ failureClass, code: null, message: "Connection refused while compacting", retryable: null }), failureClass).toBeNull();
+    // A model this account can't use, even on a 403 or with "overloaded" nearby.
+    expect(fallbackCause({ failureClass: "provider_error", code: "api_error_403", message: "You don't have access to the model with the specified model ID.", retryable: null })).toBeNull();
+  });
+
+  it("names a usage or rate limit, from its class, a 429 or its words", () => {
+    expect(fallbackCause({ failureClass: "usage_limit", code: null, message: "Limit reached", retryable: false })).toBe("usage-limit");
+    expect(fallbackCause({ failureClass: "provider_error", code: "api_error_429", message: "Provider turn failed.", retryable: true })).toBe("usage-limit");
+    expect(fallbackCause(acp("You've hit your limit · resets 3:40pm"))).toBe("usage-limit");
+  });
+
+  it("names a sign-out", () => {
+    expect(fallbackCause({ failureClass: "provider_error", code: "api_error_401", message: "Provider turn failed.", retryable: null })).toBe("signed-out");
+    expect(fallbackCause(acp("Claude could not authenticate. For subscription login, run `claude auth login`."))).toBe("signed-out");
+  });
+
+  it("names an overload from its status or the provider's words", () => {
+    for (const status of [502, 503, 504, 529]) expect(fallbackCause({ failureClass: "provider_error", code: `api_error_${status}`, message: "Provider turn failed.", retryable: true }), String(status)).toBe("overloaded");
+    expect(fallbackCause(acp('API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'))).toBe("overloaded");
+    expect(fallbackCause(acp("API Error (claude-sonnet-5-5): 503 upstream unavailable"))).toBe("overloaded");
+    expect(fallbackCause(acp("503 Service Unavailable"))).toBe("overloaded");
+    // A number in other words is not a status.
+    expect(fallbackCause(acp("Failed to parse line 503 of the tool output"))).toBeNull();
+  });
+
+  it("names the network", () => {
+    expect(fallbackCause({ failureClass: "transport_error", code: null, message: "Provider turn failed.", retryable: null })).toBe("network");
+    expect(fallbackCause(acp("fetch failed: getaddrinfo ENOTFOUND api.anthropic.com"))).toBe("network");
   });
 });

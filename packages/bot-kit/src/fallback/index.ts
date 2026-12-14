@@ -5,7 +5,7 @@
  *   shape       BotFallback (Automatic / None / an ordered list of up to five) and a chat's
  *               override (ChatFallback: "Same as the Bot" or its own), lenient decode, encode
  *   label       the settings rows' value ("Automatic", "Claude Haiku 5.5, then 2 more")
- *   decision    shouldFallBack: a classified failure (chat-feel's failureAction) and whether the
+ *   decision    shouldFallBack: a named cause (bot-kit chat `fallbackCause`) and whether the
  *               turn did anything (turnDidWork) -> switch or not, and why
  *   candidates  fallbackCandidates: which models to try, in order, never the same sign-in after a
  *               usage limit or a sign-out, never a model that failed in the last ten minutes
@@ -16,6 +16,8 @@
  * like bot-kit/limits.
  */
 import type { ModelOptionView, ModelRef } from "@open-bots/t3-adapter/types";
+
+import type { FallbackCause } from "../chat/providerErrors.ts";
 
 /** The longest fallback list a Bot or chat keeps. */
 export const MAX_FALLBACK_MODELS = 5;
@@ -162,39 +164,32 @@ export function fallbackLabel(fallback: ChatFallback, nameOf: (model: ModelRef) 
 
 // ---------------------------------------------------------------- decision
 
-/**
- * The one thing a failed turn's card asks for: chat-feel's `FailureAction`
- * (bot-kit chat/providerErrors.ts `failureAction`, branch takeover/chat-feel-errors), declared
- * here until it lands. The fallback reads that classification; it never makes its own.
- */
-export type FallbackFailureAction = "sign-in" | "switch-model" | "see-usage" | "check-connection" | "retry";
-
 /** Why a chat moved to a fallback. */
 export type FallbackReason = "usage-limit" | "signed-out" | "provider-down";
 
 /**
- * Which actions switch. A refused model (`switch-model`) does not: it is a setup fault every turn
- * meets again, and its card offers a one-click switch, so the card wins over a silent move.
+ * Which named causes switch (bot-kit chat `fallbackCause`, D128). Anything it does not name (an
+ * unnamed failure, a refused model, a refusal the same message meets again) is null and never
+ * switches: a failure that happens every time would otherwise walk every candidate and bill each.
  */
-const REASON_OF: Readonly<Record<FallbackFailureAction, FallbackReason | null>> = {
-  "see-usage": "usage-limit",
-  "sign-in": "signed-out",
-  "check-connection": "provider-down",
-  retry: "provider-down",
-  "switch-model": null,
+const REASON_OF: Readonly<Record<FallbackCause, FallbackReason>> = {
+  "usage-limit": "usage-limit",
+  "signed-out": "signed-out",
+  overloaded: "provider-down",
+  network: "provider-down",
 };
 
 /**
- * Whether a failed turn moves to a fallback: only on a usage limit, a sign-out or a provider
- * failure, and only when it was not stopped and did nothing yet (no tool, no streamed text).
- * `action` null (chat-feel: nothing helps, e.g. a refusal the same message meets again): no.
+ * Whether a failed turn moves to a fallback: only for a named cause (a usage or rate limit, a
+ * sign-out, an overload, the network), and only when it was not stopped and did nothing yet (no
+ * tool, no streamed text). `cause` null (`fallbackCause` named nothing): no.
  */
-export function shouldFallBack(input: { readonly action: FallbackFailureAction | null; readonly didWork: boolean; readonly cancelled: boolean }): {
+export function shouldFallBack(input: { readonly cause: FallbackCause | null; readonly didWork: boolean; readonly cancelled: boolean }): {
   readonly switch: boolean;
   readonly reason: FallbackReason | null;
 } {
-  // The launcher passes what it read: an action this table doesn't own never switches.
-  const reason = input.action !== null && Object.hasOwn(REASON_OF, input.action) ? REASON_OF[input.action] : null;
+  // The launcher passes what it read: a cause this table doesn't own never switches.
+  const reason = input.cause !== null && Object.hasOwn(REASON_OF, input.cause) ? REASON_OF[input.cause] : null;
   if (input.cancelled || input.didWork || reason === null) return { switch: false, reason: null };
   return { switch: true, reason };
 }

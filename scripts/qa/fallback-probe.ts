@@ -3,10 +3,10 @@
 // throwaway stack with the fake agent, one chat per `/fail <cause>` (usage, network, model, auth,
 // plain). For each it reads what T3 records for the failed run (its status, its items, the error
 // item's class, code, message and reset time) and runs the design's decision on exactly that:
-// bot-kit chat `failureAction` (the failure card's action), fallback `turnDidWork` and
-// `shouldFallBack`. Prints one line per cause and checks the design's table: usage, network and
-// auth switch; a refused model never does; a failure nothing names reads as `retry`, which the
-// table switches for (provider-down). No model is called; nothing switches.
+// bot-kit chat `fallbackCause` (named classes only), fallback `turnDidWork` and `shouldFallBack`.
+// Prints one line per cause and checks the design's table: usage, network, auth and an overload
+// switch; a refused model never does; a failure nothing names never does either (D128), though its
+// card still offers Try again (`failureAction` reads it as `retry`). No model is called; nothing switches.
 //
 //   node scripts/qa/fallback-probe.ts [--state-root DIR] [--t3-port 5175 --control-port 5176 --web-port 5177] [--keep]
 import { execFileSync } from "node:child_process";
@@ -16,8 +16,8 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { failureAction } from "../../packages/bot-kit/src/chat/providerErrors.ts";
-import { shouldFallBack, turnDidWork, type FallbackFailureAction } from "../../packages/bot-kit/src/fallback/index.ts";
+import { failureAction, fallbackCause } from "../../packages/bot-kit/src/chat/providerErrors.ts";
+import { shouldFallBack, turnDidWork } from "../../packages/bot-kit/src/fallback/index.ts";
 import { withRoutinesSession, withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -62,10 +62,11 @@ const EXPECTED: ReadonlyArray<readonly [cause: string, reason: string | null]> =
   ["usage", "usage-limit"],
   ["network", "provider-down"],
   ["auth", "signed-out"],
+  ["overloaded", "provider-down"],
   ["model", null],
-  // Nothing in its words names a cause: T3 records an ACP error as provider_error -32603, chat-feel
-  // reads that as `retry`, and the table switches for `retry` (a transient failure).
-  ["plain", "provider-down"],
+  // Nothing in its words names a cause: T3 records an ACP error as provider_error -32603. The card
+  // reads that as `retry` (Try again), but a failure nobody named may meet every model, so it never switches.
+  ["plain", null],
 ];
 
 type Item = { readonly kind?: string; readonly type?: string; readonly text?: string | null; readonly failureClass?: string; readonly code?: string | null; readonly message?: string | null; readonly retryable?: boolean | null; readonly resetAt?: string | null };
@@ -75,7 +76,7 @@ let up = false;
 let exitCode = 0;
 try {
   say(`private stack: server :${ports.t3}, launcher :${ports.control}; state ${state}`);
-  openbots("start", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web);
+  openbots("start", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web, "--no-web");
   up = true;
   const fakeArgs = [path.join(repo, "packages/fake-agent/src/main.ts"), "--resume"];
   await withT3Script(t3(), (client) => client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: fakeArgs }));
@@ -96,12 +97,14 @@ try {
     const run = (view.runs ?? []).at(-1);
     const items = (view.items ?? []).map((item) => ({ ...item, kind: item.kind ?? item.type ?? "unknown" }));
     const error = items.find((item) => item.kind === "error");
-    const action = error ? failureAction({ failureClass: error.failureClass ?? "unknown", code: error.code ?? null, message: error.message ?? null, retryable: error.retryable ?? null }) : null;
+    const failure = error ? { failureClass: error.failureClass ?? "unknown", code: error.code ?? null, message: error.message ?? null, retryable: error.retryable ?? null } : null;
+    const action = failure ? failureAction(failure) : null;
+    const named = failure ? fallbackCause(failure) : null;
     const didWork = turnDidWork(items as ReadonlyArray<{ readonly kind: string }>);
-    const decision = shouldFallBack({ action: action as FallbackFailureAction | null, didWork, cancelled: run?.status === "interrupted" || run?.status === "cancelled" });
-    say(`  /fail ${cause}: run ${run?.status ?? "none"}; items [${items.map((item) => item.kind).join(", ")}]; error ${JSON.stringify(error ? { failureClass: error.failureClass, code: error.code, message: error.message, retryable: error.retryable, resetAt: error.resetAt } : null)}; action ${action}; didWork ${didWork}; switch ${decision.switch} (${decision.reason})`);
+    const decision = shouldFallBack({ cause: named, didWork, cancelled: run?.status === "interrupted" || run?.status === "cancelled" });
+    say(`  /fail ${cause}: run ${run?.status ?? "none"}; items [${items.map((item) => item.kind).join(", ")}]; error ${JSON.stringify(error ? { failureClass: error.failureClass, code: error.code, message: error.message, retryable: error.retryable, resetAt: error.resetAt } : null)}; action ${action}; cause ${named}; didWork ${didWork}; switch ${decision.switch} (${decision.reason})`);
     check(`/fail ${cause}: the run failed with an error item and no work`, run?.status === "failed" && error !== undefined && !didWork, { run, kinds: items.map((item) => item.kind) });
-    check(`/fail ${cause}: the design's decision is ${reason === null ? "no switch" : `switch (${reason})`}`, decision.switch === (reason !== null) && decision.reason === reason, { action, decision });
+    check(`/fail ${cause}: the design's decision is ${reason === null ? "no switch" : `switch (${reason})`}`, decision.switch === (reason !== null) && decision.reason === reason, { action, cause: named, decision });
   }
 } catch (cause) {
   exitCode = 1;

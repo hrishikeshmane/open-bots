@@ -127,23 +127,22 @@ describe("fallbackLabel", () => {
 describe("shouldFallBack", () => {
   const quiet = { didWork: false, cancelled: false };
 
-  it("switches on a usage limit, a sign-out or a provider failure before any work", () => {
-    expect(shouldFallBack({ action: "see-usage", ...quiet })).toEqual({ switch: true, reason: "usage-limit" });
-    expect(shouldFallBack({ action: "sign-in", ...quiet })).toEqual({ switch: true, reason: "signed-out" });
-    expect(shouldFallBack({ action: "check-connection", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
-    expect(shouldFallBack({ action: "retry", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
+  it("switches on a usage limit, a sign-out, an overload or the network before any work", () => {
+    expect(shouldFallBack({ cause: "usage-limit", ...quiet })).toEqual({ switch: true, reason: "usage-limit" });
+    expect(shouldFallBack({ cause: "signed-out", ...quiet })).toEqual({ switch: true, reason: "signed-out" });
+    expect(shouldFallBack({ cause: "overloaded", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
+    expect(shouldFallBack({ cause: "network", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
   });
 
-  it("leaves a refused model to its card, and a failure nothing helps alone", () => {
-    expect(shouldFallBack({ action: "switch-model", ...quiet })).toEqual({ switch: false, reason: null });
-    expect(shouldFallBack({ action: null, ...quiet })).toEqual({ switch: false, reason: null });
-    // An action a newer chat-feel adds (or a typo from the launcher's JS) never switches.
-    expect(shouldFallBack({ action: "toString" as never, ...quiet })).toEqual({ switch: false, reason: null });
+  it("never switches for a failure nothing names (D128)", () => {
+    expect(shouldFallBack({ cause: null, ...quiet })).toEqual({ switch: false, reason: null });
+    // A cause a newer classifier adds, an old card action, or a typo from the launcher's JS never switches.
+    for (const cause of ["toString", "retry", "switch-model", "see-usage"]) expect(shouldFallBack({ cause: cause as never, ...quiet })).toEqual({ switch: false, reason: null });
   });
 
   it("never switches after work or a Stop", () => {
-    expect(shouldFallBack({ action: "see-usage", didWork: true, cancelled: false })).toEqual({ switch: false, reason: null });
-    expect(shouldFallBack({ action: "retry", didWork: false, cancelled: true })).toEqual({ switch: false, reason: null });
+    expect(shouldFallBack({ cause: "usage-limit", didWork: true, cancelled: false })).toEqual({ switch: false, reason: null });
+    expect(shouldFallBack({ cause: "network", didWork: false, cancelled: true })).toEqual({ switch: false, reason: null });
   });
 });
 
