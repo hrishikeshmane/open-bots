@@ -133,6 +133,8 @@ export default defineConfig({
   define: {
     "import.meta.env.APP_VERSION": JSON.stringify(appVersion),
     "import.meta.env.EXPECTED_T3_VERSION": JSON.stringify(expectedT3Version),
+    // The avatar painter's probe (packages/bot-ui/src/avatar/player.ts), for scripts/qa/avatar-paint-real.mjs only.
+    "import.meta.env.OPEN_BOTS_AVATAR_PROBE": JSON.stringify(process.env.OPEN_BOTS_AVATAR_PROBE === "1"),
   },
   server: {
     host: "127.0.0.1",

@@ -90,10 +90,11 @@ const clock = () =>
 
 /**
  * The real-app identity check's view of the players (scripts/qa/avatar-paint-real.mjs): built in
- * only when the app is built with VITE_OPENBOTS_AVATAR_PROBE=1, never in a shipped build.
+ * only when bot-web is built with OPEN_BOTS_AVATAR_PROBE=1 (its vite.config defines the flag), so a
+ * shipped build has none of it.
  */
 const probe: { frozen: boolean; readonly players: Set<AvatarPlayer> } | null =
-  (import.meta as { readonly env?: Record<string, string | undefined> }).env?.VITE_OPENBOTS_AVATAR_PROBE === "1" ? { frozen: false, players: new Set() } : null;
+  (import.meta as unknown as { readonly env: { readonly OPEN_BOTS_AVATAR_PROBE?: boolean } }).env.OPEN_BOTS_AVATAR_PROBE === true ? { frozen: false, players: new Set() } : null;
 if (probe !== null && typeof window !== "undefined") {
   (window as unknown as Record<string, unknown>).__openbotsAvatarProbe = {
     freeze: (on: boolean) => void (probe.frozen = on),

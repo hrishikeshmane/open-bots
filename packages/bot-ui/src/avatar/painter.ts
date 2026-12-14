@@ -181,9 +181,12 @@ export class Painter {
     // The layout size, which a transform on the way in (a dialog that scales up) does not change.
     // A new size (a zoom) redraws every sheet: until then the svg draws.
     this.resize = new ResizeObserver(([entry]) => {
-      if (entry !== undefined) this.measure(entry.contentRect.width, entry.contentRect.height);
+      if (entry === undefined) return;
+      // Watching device pixels, it also hears a zoom: the density then is not the one proven for this canvas.
+      if (typeof devicePixelRatio === "number" && devicePixelRatio !== this.dpr) return this.retire();
+      this.measure(entry.contentRect.width, entry.contentRect.height);
     });
-    this.resize.observe(stage);
+    this.resize.observe(stage, { box: "device-pixel-content-box" });
     // Another screen or a zoom: the canvas is proven only at the ratio it was made for, so the svg takes over for good.
     this.screen = typeof matchMedia === "function" ? matchMedia(`(resolution: ${dpr}dppx)`) : null;
     this.screen?.addEventListener("change", this.retire);
@@ -192,7 +195,11 @@ export class Painter {
   /** Shows `frame`: from a sheet when its drawing is in one, else in the svg (and copied for next time). */
   show(frame: number) {
     this.frame = frame;
+    // A zoom or another screen, even where no media query says so (a reading per frame is free).
+    if (!this.retired && typeof devicePixelRatio === "number" && devicePixelRatio !== this.dpr) this.retire();
     let sprite = this.sprites.get(frame);
+    // Off whole device pixels (a box at 65.7 px) the svg's edges snap where a canvas cannot follow.
+    if (this.drawnByCanvas && !this.aligned()) this.toSvg();
     if (sprite !== undefined && this.drawnByCanvas) return this.host.post({ type: "show", id: this.id, ...sprite, ack: 0 });
     this.source.goToAndStop(frame, true);
     if (sprite === undefined) {
@@ -251,10 +258,21 @@ export class Painter {
 
   /** The worker drew the `show` with `token`: if the svg still shows that frame, the canvas takes over. */
   private handOver(token: number) {
-    if (this.destroyed || token !== this.token || this.drawnByCanvas) return;
+    if (this.destroyed || token !== this.token || this.drawnByCanvas || !this.aligned()) return;
     this.drawnByCanvas = true;
     this.canvas.style.display = "block";
     this.svg.style.display = "none";
+  }
+
+  /**
+   * The avatar's box starts on a whole device pixel. Where it does not (a row under text whose line
+   * height is fractional), the inline svg's edges snap to the screen in a way a canvas, a picture
+   * placed in the same spot, cannot match (measured in the app: the avatar picker at y 65.73 px).
+   */
+  private aligned(): boolean {
+    const box = (this.stage.parentElement ?? this.stage).getBoundingClientRect();
+    const whole = (value: number) => Math.abs(value * this.dpr - Math.round(value * this.dpr)) < 1e-3;
+    return whole(box.left) && whole(box.top);
   }
 
   private toSvg() {

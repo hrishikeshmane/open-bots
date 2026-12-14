@@ -18,6 +18,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   resized = [];
   screenChanged = [];
+  Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
   globalThis.matchMedia = (() => ({ addEventListener: (_type: string, run: () => void) => screenChanged.push(run), removeEventListener: () => undefined })) as unknown as typeof matchMedia;
   globalThis.ResizeObserver = class {
     constructor(run: (entries: Array<{ contentRect: { width: number; height: number } }>) => void) {
@@ -34,8 +35,10 @@ afterEach(() => vi.useRealTimers());
 
 /** A stage whose svg shows the drawing of the last frame drawn; frames 1 and 3 share one drawing. */
 function setup(options: { readonly software?: boolean; readonly limit?: number; readonly hold?: boolean } = {}) {
+  const box = document.createElement("span");
   const stage = document.createElement("span");
-  document.body.append(stage);
+  box.append(stage);
+  document.body.append(box);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   stage.append(svg);
   const drawn: Array<number> = [];
@@ -72,7 +75,11 @@ function setup(options: { readonly software?: boolean; readonly limit?: number; 
     const [svgShown, canvasShown] = [svg.style.display !== "none", canvas.style.display === "block"];
     return svgShown === canvasShown ? "both or neither" : svgShown ? "svg" : "canvas";
   };
-  return { painter, svg, drawn, posted, sheets, closed, held, shows, onScreen, ack: (token: number) => ack(token) };
+  /** Where the avatar's box starts, in CSS px. */
+  const place = (left: number, top: number) => {
+    box.getBoundingClientRect = () => ({ left, top, width: 36, height: 36, right: left + 36, bottom: top + 36, x: left, y: top, toJSON: () => undefined });
+  };
+  return { painter, svg, place, drawn, posted, sheets, closed, held, shows, onScreen, ack: (token: number) => ack(token) };
 }
 
 describe("the avatar painter", () => {
@@ -192,6 +199,37 @@ describe("where the painter may not use what it copied", () => {
     painter.show(1);
     await vi.advanceTimersByTimeAsync(400);
     expect([onScreen(), sheets.length]).toEqual(["svg", 1]);
+  });
+
+  it("goes back to the svg when the density changes with no media query saying so (an emulated zoom)", async () => {
+    const { painter, shows, onScreen, ack, sheets } = setup();
+    painter.prepare([1]);
+    await vi.advanceTimersByTimeAsync(400);
+    painter.show(1);
+    ack(shows().at(-1)!.ack);
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1.25 });
+    painter.show(2);
+    painter.show(1);
+    await vi.advanceTimersByTimeAsync(400);
+    expect([onScreen(), sheets.length]).toEqual(["svg", 1]);
+  });
+
+  it("leaves an avatar whose box is off whole device pixels to the svg, and takes it back once it is on them", async () => {
+    const { painter, shows, onScreen, ack, place } = setup();
+    painter.prepare([1]);
+    await vi.advanceTimersByTimeAsync(400);
+    place(10, 65.73);
+    painter.show(1);
+    ack(shows().at(-1)!.ack);
+    expect(onScreen()).toBe("svg");
+    // At 2x a half pixel is a whole device pixel.
+    place(10, 65.5);
+    painter.show(1);
+    ack(shows().at(-1)!.ack);
+    expect(onScreen()).toBe("canvas");
+    place(10.25, 65.5);
+    painter.show(1);
+    expect(onScreen()).toBe("svg");
   });
 
   it("copies no drawing on a page rasterised on a GPU, where a sheet does not match the svg", async () => {
