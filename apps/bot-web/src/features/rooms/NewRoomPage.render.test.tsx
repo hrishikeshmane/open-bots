@@ -7,11 +7,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { status: "ready" as string, records: [] as Array<unknown>, unread: new Map<string, unknown>() };
+const state = { status: "ready" as string, records: [] as Array<unknown>, unread: new Map<string, unknown>(), rooms: [] as Array<unknown> };
 const bot = (slug: string, name: string) => ({ slug, spec: { name, avatar: { shape: null, color: null } }, homeThread: { id: `home-${slug}` }, state: { providerInstanceId: "claude-bots", placement: { hidden: false } } });
 
 vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: state.status, error: null, records: state.records, unread: state.unread }) }));
-vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ rooms: [], max: 8, maxBots: 6 }), createRoom: async () => ({ ok: false, error: "no" }) }));
+vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ rooms: state.rooms, max: 8, maxBots: 6 }), createRoom: async () => ({ ok: false, error: "no" }) }));
 vi.mock("../../app/shell/appModal", () => ({ closeAppModal: () => undefined }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -29,6 +29,7 @@ const { NewRoomPage } = await import("./NewRoomPage");
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(async () => {
+  state.rooms = [];
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
@@ -74,6 +75,17 @@ describe("New group chat", () => {
     await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-bot][data-slug=writer]")!.click());
     expect(body.querySelector("[data-testid=new-room-why]")).toBeNull();
     expect(body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.disabled).toBe(false);
+  });
+
+  it("at the cap of group chats says so first, with no form to fill in (qa-4 e-07)", async () => {
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map(), rooms: Array.from({ length: 8 }, (_, index) => ({ slug: `room-${index}` })) });
+    const body = await render();
+    const why = body.querySelector("[data-testid=new-room-why]");
+    expect(why?.textContent).toBe("You have 8 group chats, the most for now. Delete one to make another.");
+    expect(body.querySelector("[data-testid=new-room-name]")).toBeNull();
+    expect(body.querySelector("[data-testid=new-room-bot]")).toBeNull();
+    expect(body.querySelector("[data-testid=new-room-create]")).toBeNull();
+    expect(body.querySelector("[data-testid=new-room-full-close]")?.textContent).toBe("Close");
   });
 
   it("gives the Usage toggle a finger's 44px on a phone (qa-2 c-14)", async () => {
