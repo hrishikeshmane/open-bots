@@ -24,7 +24,7 @@ import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mj
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsSettings.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
-import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus } from "./codexVerify.mjs";
+import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
@@ -700,7 +700,7 @@ export function codexProviderEnvironment(paths, { env = process.env, installDirs
  * before the instance is registered or enabled (Fable round 1 item 7): a wrapper may seed
  * `approvals_reviewer = "auto_review"` and its own MCP servers into a virgin home.
  */
-export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, freshTrial = false, trialRun } = {}) {
+export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, freshTrial = false, trialRun, versionRun } = {}) {
   ensureRoot(paths.codexBotsDir);
   ensureRoot(paths.codexZdotdir);
   // The saved rules' store and the handoff ledger's dir exist before their read denies name them.
@@ -727,6 +727,9 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
   problems.push(...built.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
   const codex = resolveCodex(built.value, { env, ...(typeof paths.serverHome === "string" ? { home: paths.serverHome } : {}) });
   const codexDir = codex === null ? null : path.dirname(codex.realpath);
+  // Its version, for "too old for Bots" (codexFloor.mjs): read here, where the ensure already runs
+  // Codex, so a status read never runs it (codexBotsInfo checks the binary is still the same one).
+  const codexVersion = installedCodexVersion(codex, { env, ...(versionRun ? { run: versionRun } : {}) });
 
   const executorPaths = executorDenyPaths(paths, { dev: paths.dev === true });
   const denies = codexReadDenies(paths, { executorPaths, keep: [codexDir, paths.codexZdotdir].filter(Boolean) });
@@ -799,6 +802,7 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
         botFolders,
         plants,
         codex,
+        codexVersion,
         // Without a trial (the periodic ensure, the last one fine) the last trial's answer stands.
         sandbox: runTrial ? { available: sandboxProblem === null, problem: sandboxProblem, at: now } : isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
         lastEnsure: { problems, at: now },
@@ -830,6 +834,12 @@ function codexNativeReport(codex, env) {
   const resolution = codexNativeResolution(env, { pathFile: typeof codex.path === "string" ? codex.path : null, ...(typeof codex.home === "string" ? { home: codex.home } : {}) });
   const note = codexNativeNote(resolution);
   return note === null ? null : { setting: "OPEN_BOTS_CODEX_NATIVE", found: resolution.path !== null, version: resolution.version, configured: resolution.hintVersion ?? resolution.hint, note };
+}
+
+/** codexBotsInfo's `tooOld` alone, for `openbots status` (reads the launcher's state, runs nothing). */
+export function codexBotsTooOld(paths) {
+  const state = readState(paths.controlDir);
+  return isRecord(state.codex) ? recordedCodexTooOld(state.codexVersion) : null;
 }
 
 export function codexBotsInfo(paths, { env = process.env } = {}) {
@@ -870,6 +880,12 @@ export function codexBotsInfo(paths, { env = process.env } = {}) {
      * else the setting to fix. Looked up now, as the verify gate does.
      */
     native: codexNativeReport(isRecord(state.codex) ? state.codex : null, env),
+    /**
+     * `{ version, floor }` when the Codex the last ensure found is older than Codex Bots need (it
+     * refuses their config.toml, so every turn would fail): readiness says "too old" instead of
+     * ready. Null when it is new enough, unknown, or changed since that ensure.
+     */
+    tooOld: state.codex ? recordedCodexTooOld(state.codexVersion) : null,
     /** The offline suite's last pass vs the installed binary (only `verified` allows "Allow this session" on commands). */
     verified: codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env }),
     sandbox: isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },

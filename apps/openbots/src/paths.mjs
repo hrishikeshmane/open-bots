@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { aliasedEnv } from "./env.mjs";
+import { writeWhole } from "./pidFile.mjs";
 import { StatusError } from "./statusWords.mjs";
 
 export { cleanEnv } from "./env.mjs";
@@ -667,7 +668,8 @@ export function ensureBotTmp(layout) {
     fs.chmodSync(each, 0o700);
   }
   if (path.dirname(dir) === shortTmpParent()) {
-    fs.writeFileSync(path.join(dir, TMP_OWNER_MARKER), `${path.resolve(layout.root)}\n`, { mode: 0o600 });
+    // Whole: another install's sweep reads it, and a cut path that names no folder would remove this one's.
+    writeWhole(path.join(dir, TMP_OWNER_MARKER), `${path.resolve(layout.root)}\n`);
     sweepShortBotTmps();
   }
   return dir;

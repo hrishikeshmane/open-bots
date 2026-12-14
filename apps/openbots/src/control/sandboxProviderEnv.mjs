@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { envPairs } from "../paths.mjs";
+import { writeWhole } from "../pidFile.mjs";
 
 /**
  * The names of the bots instances' T3 `environment` the launcher manages (the adapter's
@@ -101,7 +102,7 @@ export function writeOwnerProviderNames(controlDir, names) {
   if (JSON.stringify(next) === JSON.stringify([...readOwnerProviderNames(controlDir)].toSorted())) return;
   try {
     fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), `${JSON.stringify(next)}\n`, { mode: 0o600 });
+    writeWhole(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), `${JSON.stringify(next)}\n`);
   } catch {
     // Kept as it was.
   }

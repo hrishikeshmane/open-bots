@@ -14,7 +14,7 @@ import { keepAwakeWorks } from "../keepAwake.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
 import { checkListener, processGroup } from "../listener.mjs";
 import { APP_DIR, ensureDirs, hardenStateTree, homeShort } from "../paths.mjs";
-import { writeWhole } from "../pidFile.mjs";
+import { setAsideCut, writeWhole } from "../pidFile.mjs";
 import { busyPorts, busyPortsMessage, listenersSettled, portHolder, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../ports.mjs";
 import { tailscaleBin } from "../remote/tailscale.mjs";
 import { clearRestartIntent, markRestartIntent } from "../restartIntent.mjs";
@@ -22,6 +22,7 @@ import { pruneRuntimes } from "../runtime.mjs";
 import { createServerGuard } from "../serverGuard.mjs";
 import { markStopped, stopMarked } from "../service.mjs";
 import { createServiceCli } from "../serviceCli.mjs";
+import { nextStep } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
@@ -104,16 +105,27 @@ export function migrateServerLog(cli) {
  * generation (thread titles, git texts) on the bots instance; in dev also the fake agent as the
  * default provider, with claude-bots off unless asked for (`--with-claude`; codex-bots: `--with-codex`).
  */
-export function writeT3Settings(cli) {
+export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Date() } = {}) {
   fs.mkdirSync(path.dirname(cli.settingsFile), { recursive: true });
   let settings = {};
   try {
     settings = JSON.parse(fs.readFileSync(cli.settingsFile, "utf8"));
+    if (settings === null || typeof settings !== "object" || Array.isArray(settings)) throw new SyntaxError("not a JSON object");
   } catch (error) {
-    // A file T3 cannot parse either: dev starts over. Prod keeps the user's file, and T3 must not
-    // start on it: T3 would use its defaults, which run codex and claudeAgent on ~/.codex and ~/.claude.
-    if (error.code !== "ENOENT" && !cli.layout.dev) {
-      cli.die(`${cli.settingsFile} is not valid JSON, and the server would start on its defaults (its built-in Codex and Claude on your own ~/.codex and ~/.claude). Fix or remove the file, then start again.`, "BAD_SETTING");
+    if (error instanceof SyntaxError) {
+      // Cut off (a full disk or a crash while something wrote it) or never settings: kept beside
+      // it, and this start goes on from nothing. Safe: what follows writes every setting OpenBots
+      // keeps (the built-ins off on their empty homes, the pinned ones off), and the Bots'
+      // providers are gone from it, so no Bot replies until Set up adds them again.
+      const aside = setAsideCut(cli.settingsFile, { now });
+      const short = (file) => homeShort(file, cli.layout.userHome);
+      const notice = { word: "SETTINGS_SET_ASIDE", text: `the server's settings (${short(cli.settingsFile)}) couldn't be read: it was cut off or isn't JSON. OpenBots moved it to ${short(aside)} and started the server on its defaults, so set your Bots up again in the app.` };
+      // Said even while setup keeps the start quiet, and on stderr (a `--json` stdout stays clean).
+      process.stderr.write(cli.cliWords(`[openbots] ${notice.text}\n[openbots] ${notice.word}: ${nextStep(notice.word)}\n`));
+    } else if (error.code !== "ENOENT" && !cli.layout.dev) {
+      // A file there that can't be read at all (its permissions, a folder): T3 must not start on
+      // its defaults, which run codex and claudeAgent on ~/.codex and ~/.claude.
+      cli.die(`${cli.settingsFile} can't be read (${error.code ?? error.message}), and the server would start on its defaults (its built-in Codex and Claude on your own ~/.codex and ~/.claude). Fix its permissions or move it away, then start again.`, "BAD_SETTING");
     }
     settings = {};
   }
@@ -131,8 +143,9 @@ export function writeT3Settings(cli) {
   // codex-bots' too (its PATH, the same home pointers and the host's extra environment).
   const codexEnvironment = codexProviderEnvironment(paths, { env: process.env });
   // Keep-awake only where the server's sleep inhibitor works here: else it warns on every turn (qa-2).
-  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment, keepAwake: keepAwakeWorks() });
-  fs.writeFileSync(cli.settingsFile, `${JSON.stringify(next, null, 2)}\n`);
+  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment, keepAwake: keepAwake() });
+  // Whole, never in place: the server and the next start read it (a cut file stopped the next start).
+  writeWhole(cli.settingsFile, `${JSON.stringify(next, null, 2)}\n`);
   if (botsPlan.owner !== null) writeOwnerProviderNames(paths.controlDir, botsPlan.owner);
   if (models.restricted) cli.say(`chat titles run on ${next.textGenerationModelSelection.instanceId} / ${next.textGenerationModelSelection.model}`);
 }
@@ -250,7 +263,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     remote: { tailscale: tailscaleBin(process.env) },
     control: prepareControl(cli.layout, { port: cli.ctlPort, webPort: cli.webPort, t3Version: t3.version, t3Url: cli.t3Url, withClaude: cli.values["with-claude"] === true, withCodex: cli.values["with-codex"] === true }),
   };
-  fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  writeWhole(configPath, `${JSON.stringify(config, null, 2)}\n`);
   const out = fs.openSync(cli.supervisorLog, "a", 0o600);
   fs.fchmodSync(out, 0o600);
   // Only what the server logs from here on counts (an earlier run's errors are in the file too).

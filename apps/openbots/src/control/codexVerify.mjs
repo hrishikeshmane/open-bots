@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { codexTooOld, codexVersionNumber } from "./codexFloor.mjs";
 import { nativeBinaryProblem, nativeResolveNote, resolveNativeBinary, wrappedNativeBinary } from "../paths.mjs";
 import { SYSTEM_PATH_DIRS } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
@@ -216,6 +217,35 @@ function cachedVersionLine(file, options, now) {
   if (versions.size >= 16) versions.clear();
   versions.set(key, { line, at: now });
   return line;
+}
+
+/**
+ * The version of the Codex codex-bots runs (nativeCodexBinary: the native binary, else the wrapper
+ * itself) and the binary it was read from: `{ version, binary }`, `version` null when it could not
+ * be read; null when there is no Codex. `run` (tests) skips the 30 s cache.
+ */
+export function installedCodexVersion(codex, { env = process.env, run, now = Date.now() } = {}) {
+  if (codex === null || codex === undefined) return null;
+  const native = nativeCodexBinary(codex, { env });
+  const file = native ?? (codex.wrapper === true && typeof codex.path === "string" ? codex.path : null);
+  if (file === null) return null;
+  const options = { wrapper: native === null, env, ...(typeof codex.home === "string" ? { home: codex.home } : {}), ...(run ? { run } : {}) };
+  const line = run ? codexVersionLine(file, options) : cachedVersionLine(file, options, now);
+  return { version: codexVersionNumber(line), binary: binaryIdentity(file) };
+}
+
+/**
+ * `{ version, floor }` (codexFloor.mjs codexTooOld) when the version a codex-bots ensure recorded is
+ * older than Codex Bots need and its binary is still the one installed (same path, inode, size and
+ * mtime: an update since makes it unknown until the next ensure, never a stale "too old"); else null.
+ */
+export function recordedCodexTooOld(recorded) {
+  if (recorded === null || typeof recorded !== "object" || typeof recorded.version !== "string") return null;
+  const then = recorded.binary;
+  if (then === null || typeof then !== "object" || typeof then.path !== "string") return null;
+  const now = binaryIdentity(then.path);
+  if (now === null || now.ino !== then.ino || now.size !== then.size || now.mtimeMs !== then.mtimeMs) return null;
+  return codexTooOld(recorded.version);
 }
 
 /**
