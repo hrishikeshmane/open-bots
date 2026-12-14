@@ -71,13 +71,17 @@ apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 serve
   src/proactive/         the morning brief and check-ins (webhook routines on the primary Bot)
   src/channels/          a Bot in a Slack DM or a Telegram chat
   src/notify/            push notifications through ntfy and Web Push
+  src/computer/          a Bot's own browser in a box: its proxy and the computer MCP server
+  src/remote/            remote access over Tailscale Serve, phones' device sessions
+  src/skills/            the `openbots` skill pack `openbots skills install` copies
 apps/desktop/            the desktop app for macOS and Linux (Electron): a window on the launcher, installed with npm in its folder
 packages/t3-adapter/     THE ONLY importer of @t3tools/*: runtime wiring + our plain view types
 packages/bot-kit/        pure TS domain logic (no React or DOM), one folder per area
 packages/bot-ui/         UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md
 packages/connectors-mcp/ per-Bot MCP adapter in front of Executor
 packages/fake-agent/     scripted ACP agent: the dev and test provider (no model calls)
-scripts/                 setup, overlay, dev, check, scan-private, t3-bump, sync-ui, qa/
+scripts/                 setup, overlay, dev, check and its check-*.mjs, scan-private, t3-bump, sync-ui,
+                         qa/ (browser QA and e2e), test/ (the scripts' own tests)
 vendor/t3code/           T3 Code submodule, pinned (t3-pin.json). NEVER EDIT.
 docs/                    user guides, HLD, build plans, FOUNDATION.md; docs/dev/ for contributors
 ```
@@ -93,7 +97,7 @@ depend on T3's workspace packages with `workspace:*`. Their `node_modules` live 
 
 Run them from the repo root. A checkout needs Node 26.14.0, T3's development Node (`.nvmrc` and
 `.node-version` name it), and corepack for pnpm 12.26.0. Node 26 ships without corepack, so run
-`npm install -g corepack` once. The README's "Develop" section has the first-run steps for macOS.
+`npm install -g corepack` once. CONTRIBUTING.md's "Set up a checkout" has the first-run steps.
 
 | Command | What it does |
 | --- | --- |
@@ -103,12 +107,12 @@ Run them from the repo root. A checkout needs Node 26.14.0, T3's development Nod
 | `npm run preview:web` | bot-web's production build (`apps/bot-web/dist`; build it first). E2E runs use it. |
 | `npm run openbots -- start \| stop \| restart \| status \| logs \| pair \| token` | The dev server (:4773) and its control API (:4779). `pair [--web-port N]` prints a one-time pairing link. |
 | `npm run typecheck` / `npm test` / `npm run build` | Every `@open-bots/*` package (`node scripts/ws.mjs test @open-bots/bot-kit` for one). `npm test` also runs the launcher's suite. |
-| `npm run check` | The gate before handoff: vendor clean, mounts, lockstep, the T3 import boundary, bot-ui copies, the private-word scan, typecheck, tests (`-- --build --smoke` for more). |
+| `npm run check` | The gate before handoff: vendor clean, mounts, lockstep, the T3 import boundary, the layer rules, the copy and status-word checks, the environment page, bot-ui copies, the avatars, the private-word scan, typecheck, every test (`-- --build --smoke` for more; the list: [commands.md](docs/dev/commands.md#npm-run-check)). |
 | `node scripts/scan-private.mjs [--release]` | The private-word scan. Without a list it prints SKIPPED and passes; `--release` refuses to skip. |
 | `npm run smoke:fake` | One fake-agent turn end to end against :4773. |
 | `npm run verify:*` | Sandbox and permission checks against the real Claude and Codex binaries, most offline. |
 | `npm run sync-ui` | Upstream changes to the copied T3 UI files. |
-| `npm run t3:bump` | Move the T3 pin to the newest nightly and rerun everything. |
+| `npm run t3:bump` | Move the T3 pin (today the stable tag in `t3-pin.json`) to the newest nightly, or `-- <tag>`, and rerun everything. |
 | `npm run overlay -- status` | Show mounts and whether `vendor/t3code` is clean. |
 | `npm run pack` / `npm run install-cli` | The installable npm package; the `openbots` shim in `~/.local/bin`. |
 | `node scripts/release/tag.mjs` | Cuts a release's tag after the private-word scan; the `release` workflow builds every file from it into a draft release. [docs/dev/release.md](docs/dev/release.md) |
@@ -122,6 +126,10 @@ mounted. Every option of every command: [docs/dev/commands.md](docs/dev/commands
 The Direction note above wins where a rule here says approval-first. The full text of each rule,
 with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
 
+- **Rules from the December 2026 work** (safety only tightens, one guard one test, no data deleted
+  on a mark older than 15 minutes, approvals shown whole, tests independent of the host, and more):
+  [docs/dev/rules.md](docs/dev/rules.md#rules-from-the-december-2026-work). The decisions behind
+  them are in [docs/build/decisions-2026-12.md](docs/build/decisions-2026-12.md).
 - **Reuse T3 first.** Before building anything, find what T3 Code already has in `vendor/t3code`
   and use it unmodified. A custom parallel needs a written reason in the design note.
 - **Never edit, commit or `pnpm install` inside `vendor/`.** Our scripts restore T3's
@@ -134,7 +142,7 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
 - **Never import T3's `apps/web`.** Copy a component into `packages/bot-ui` with
   `npm run sync-ui -- add <path under apps/web/src>`, and wrap the copy instead of editing it.
 - **Dependencies must already exist in T3's lockfile or catalog**, at the version range T3 uses
-  (`catalog:` where T3 does). A new dependency needs the orchestrator's OK and a note in FOUNDATION.md.
+  (`catalog:` where T3 does). A new dependency needs a maintainer's OK and a note in FOUNDATION.md.
 - **Tests and QA use the fake provider.** Real Claude or Codex turns only when asked: tiny, on a
   cheap model (`npm run openbots -- restart --with-claude`, then restart without it).
 - **OpenBots never modifies `~/.claude`, `~/.codex` or `~/.mcp.json`.** Start every T3 through
@@ -157,8 +165,10 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
   docs/guide/troubleshooting.md "Status words" is the one table; `scripts/check-status-words.mjs` checks it.
 - **Credential patterns live in one place, bot-kit `secrets`.** `scripts/check-secret-patterns.mjs`
   fails on a credential regex anywhere else.
-- **Environment variables** all use the `OPEN_BOTS_` prefix. Every one is in
-  [docs/dev/environment.md](docs/dev/environment.md).
+- **Environment variables** all use the `OPEN_BOTS_` prefix (the phone app's one Expo variable is
+  `EXPO_PUBLIC_OPENBOTS_*`: Expo needs its own). Every one is in
+  [docs/dev/environment.md](docs/dev/environment.md); `scripts/check-env-docs.mjs` fails a read it
+  doesn't list.
 - Effect language-service rules from T3's tsconfig apply (for example, no `new Date()` in Effect code).
 
 ## Testing and QA
@@ -167,6 +177,9 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
   the code. Test logic, not markup. Run one package with `node scripts/ws.mjs test @open-bots/bot-web`.
 - **The launcher's tests** are `node --test`:
   `cd apps/openbots && node --import ./test/standInPath.mjs --test test/<file>.test.mjs`.
+- **The repo scripts' tests** are `scripts/test/*.test.mjs` (`npm run check` runs every file in
+  that folder: add a file, not a list entry):
+  `node --import ./apps/openbots/test/standInPath.mjs --test scripts/test/<file>.test.mjs`.
 - **The fake provider** (`packages/fake-agent`, instance `fake`) plays scripts: `/script demo`
   walks the mockup, `/approve <action>` asks for a tool permission, and plain text echoes.
   Launch threads in `runtimeMode: "approval-required"`, or no cards appear.
@@ -218,6 +231,8 @@ to a section of AGENTS.md by name point here.
 | Connectors (apps through Executor) | [docs/dev/connectors.md](docs/dev/connectors.md) |
 | The Bots' sandbox on Linux (which bwrap, the floor, Ubuntu's AppArmor step) | [docs/dev/sandbox.md](docs/dev/sandbox.md) |
 | Testing and QA | [docs/dev/qa.md](docs/dev/qa.md) |
+| Performance against T3 Code's own web app | [docs/dev/performance.md](docs/dev/performance.md) |
+| The weekly usage forecast in Settings | [docs/dev/usage-forecast.md](docs/dev/usage-forecast.md) |
 | Worktrees | [docs/dev/worktrees.md](docs/dev/worktrees.md) |
 | Bumping T3 | [docs/dev/t3-bump.md](docs/dev/t3-bump.md) |
 | Releases: the workflow, the installer, the desktop builds, signing | [docs/dev/release.md](docs/dev/release.md) |

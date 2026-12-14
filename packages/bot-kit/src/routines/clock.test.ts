@@ -71,6 +71,24 @@ describe("a routine's time in its zone, on the server's clock", () => {
     // 02:30 happens twice on Oct 25: the first one.
     expect(isoOf(nextOccurrence({ kind: "daily", time: "02:30", weekdays: null }, "Europe/Berlin", at("2026-10-24T22:00:00Z"))!)).toBe("2026-10-25T00:30:00.000Z");
   });
+
+  it("puts a wall time in a gap just after it west of Greenwich too, never an hour before (qa-4)", () => {
+    const daily = (time: string) => ({ kind: "daily" as const, time, weekdays: null });
+    // New York, Mar 8 2026: 02:00 EST → 03:00 EDT. 02:30 runs at 03:30 EDT (07:30 UTC), as T3's own
+    // fixed-time rule fires it; before, it read 01:30 EST, an hour before the gap.
+    expect(isoOf(nextOccurrence(daily("02:30"), "America/New_York", at("2026-03-08T00:00:00Z"))!)).toBe("2026-03-08T07:30:00.000Z");
+    expect(localAt(nextOccurrence(daily("02:30"), "America/New_York", at("2026-03-08T00:00:00Z"))!, "America/New_York")).toBe("2026-03-08T03:30");
+    expect(isoOf(onceInstant("2026-03-08T02:30", "America/New_York")!)).toBe("2026-03-08T07:30:00.000Z");
+    // Los Angeles and São Paulo-style negative offsets alike; Lord Howe's half-hour change (02:00 → 02:30).
+    expect(localAt(onceInstant("2026-03-08T02:15", "America/Los_Angeles")!, "America/Los_Angeles")).toBe("2026-03-08T03:15");
+    expect(localAt(onceInstant("2026-10-04T02:15", "Australia/Lord_Howe")!, "Australia/Lord_Howe")).toBe("2026-10-04T02:45");
+    // Overlaps keep the earlier reading: New York 01:30 on Nov 1 is EDT (05:30 UTC).
+    expect(isoOf(onceInstant("2026-11-01T01:30", "America/New_York")!)).toBe("2026-11-01T05:30:00.000Z");
+    // Every other wall time is exact, either side of both changes.
+    for (const iso of ["2026-03-08T01:59", "2026-03-08T03:00", "2026-11-01T00:59", "2026-11-01T02:00", "2026-07-01T12:00"]) {
+      expect(localAt(onceInstant(iso, "America/New_York")!, "America/New_York")).toBe(iso);
+    }
+  });
 });
 
 describe("once", () => {

@@ -46,7 +46,8 @@ when OpenBots starts. See [Routines](routines.md#catch-up-on-start).
 
 **Does it run on a Mac or Windows?**
 On a Mac with Apple silicon, yes ([On a Mac](install.md#on-a-mac)); the Bots' own browser is Linux
-only. There's no Windows install. From any laptop you can also run OpenBots on another computer and
+only. On Windows it runs inside WSL 2 and opens in your Windows browser ([On Windows](windows.md));
+there's no Windows app. From any laptop you can also run OpenBots on another computer and
 [connect](install.md#from-your-laptop) to it over SSH.
 
 **Can my team share one install?**
