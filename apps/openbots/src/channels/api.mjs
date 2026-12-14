@@ -24,7 +24,7 @@
 import { GuardError } from "../control/fsguard.mjs";
 import { appendManagedLine } from "./audit.mjs";
 import { fingerprint, hasTokens, orgWideEnterprise, readChannelsConfig, saveSlackTokens, saveTelegramToken, SURFACE_NAMES, SURFACES, writeChannelsConfig } from "./config.mjs";
-import { channelBots, reachableHolds } from "./host.mjs";
+import { channelBots, channelBotsInTurns, reachableHolds } from "./host.mjs";
 import { loadChannelsKit } from "./kit.mjs";
 import { cancelPairing, confirmPairing, pairingFor, startPairing } from "./pairing.mjs";
 import { ownerOf } from "./principals.mjs";
@@ -73,11 +73,10 @@ function serviceFor(service, surface) {
 }
 
 /** What Settings shows for a surface (never a token). Telegram's adds `startLink` and `files`. */
-export async function surfaceView(paths, service, surface, { nowMs = Date.now() } = {}) {
+export async function surfaceView(paths, service, surface, { nowMs = Date.now(), bots = channelBots(paths) } = {}) {
   const config = (await readChannelsConfig(paths)).surfaces[surface];
   const name = SURFACE_NAMES[surface];
   const owner = ownerOf(paths, surface);
-  const bots = channelBots(paths);
   const bot = config.botId === null ? null : (bots.find((candidate) => candidate.botId === config.botId) ?? null);
   const session = await sessionFor(paths, surface, owner, config.session, nowMs);
   const hostStatus = service?.host?.status?.() ?? { held: 0, counts: { dropped: 0, delivered: 0, repliedToday: 0 } };
@@ -152,7 +151,16 @@ export function channelsRoutes({ paths, service, readJson, log = () => {}, onCha
   const audit = (event, extra = {}) => appendManagedLine(paths, { at: new Date().toISOString(), event, ...extra });
   const noTokens = (surface) => (surface === "telegram" ? "Paste the bot token from BotFather first." : "Paste the two tokens first.");
   return [
-    ["GET", ["v1", "channels"], async () => ({ surfaces: await Promise.all(SURFACES.map((surface) => view(surface))), whatsapp: WHATSAPP })],
+    ["GET", ["v1", "channels"], async () => {
+      // One Bot list for every surface, read in turns: the launcher's thread is never held for all of it (D135).
+      const bots = await channelBotsInTurns(paths);
+      const surfaces = [];
+      for (const surface of SURFACES) {
+        await new Promise((resolve) => setImmediate(resolve));
+        surfaces.push(await surfaceView(paths, serviceFor(service, surface), surface, { bots }));
+      }
+      return { surfaces, whatsapp: WHATSAPP };
+    }],
     ["GET", ["v1", "channels", ":surface", "manifest"], async (request, params) => {
       assertSurface(params.surface);
       if (params.surface !== "slack") throw new GuardError(404, "Only Slack has an app manifest.", "no_manifest");

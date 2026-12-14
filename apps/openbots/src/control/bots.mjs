@@ -379,6 +379,29 @@ export function starOpenBotOnce(paths, { now = () => new Date().toISOString() } 
  * page whose create was cut off (a reload) may undo, and nothing else.
  */
 export function listBots(paths, { now = Date.now() } = {}) {
+  const steps = listingSteps(paths, now);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * `listBots`, giving the launcher's one thread back after every few Bots (each is a few guarded
+ * reads): for a read that only shows the list (channels' Settings), never for a decision, since
+ * a Bot may change between two turns.
+ */
+export async function listBotsInTurns(paths, { now = Date.now(), perTurn = 6 } = {}) {
+  const steps = listingSteps(paths, now);
+  let step = steps.next();
+  for (let count = 1; !step.done; count += 1) {
+    if (count % perTurn === 0) await new Promise((resolve) => setImmediate(resolve));
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/** listBots' one pass: it pauses (yields) before each Bot. */
+function* listingSteps(paths, now) {
   const rootPath = path.resolve(paths.projectsDir);
   const root = projectsRoot(paths);
   const entries = root === null ? [] : fs.readdirSync(root);
@@ -391,6 +414,7 @@ export function listBots(paths, { now = Date.now() } = {}) {
   // The Bots whose stored state this listing read: none of them is a create in progress.
   const saved = new Set();
   for (const botId of candidates) {
+    yield;
     if (bots.length >= MAX_BOTS) break;
     let folder = false;
     let result;

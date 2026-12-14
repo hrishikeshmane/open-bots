@@ -16,6 +16,7 @@ import { describe, it } from "node:test";
 
 import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
+import { channelsRoutes } from "../src/channels/api.mjs";
 import { readChannelsConfig, writeChannelsConfig } from "../src/channels/config.mjs";
 import { createChannelsHost } from "../src/channels/host.mjs";
 import { closerOf, recordTerminalAnswer } from "../src/control/closers.mjs";
@@ -1106,5 +1107,49 @@ describe("channels host: a pinged card that stops waiting", () => {
     assert.equal(await s.host.cardClosed({ ...event("req-10"), kind: "stale-request", answeredFrom: null, how: "run-ended" }), false, "a card closes once, whatever is said after");
     assert.deepEqual(s.posts(), ["Ana: answered in the app."]);
     s.host.stop();
+  });
+});
+
+describe("GET /v1/channels on the launcher's one thread", () => {
+  it("reads the Bot list once for both surfaces, and gives the thread back while it reads it (D135)", async () => {
+    const s = machine();
+    try {
+      const ana = Bots.storedBotState(s.paths, "ana");
+      const slugs = Array.from({ length: 12 }, (_, index) => `bot-${index}`);
+      for (const slug of slugs) {
+        const folder = path.join(s.layout.projectsDir, slug);
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, "bot.json"), JSON.stringify({ name: slug }));
+        Bots.putBotState(s.paths, slug, { ...ana, slug, projectId: `project-${slug}`, workspaceRoot: folder, homeThreadId: `home-${slug}`, placement: { ...ana.placement, label: slug } });
+      }
+      const get = channelsRoutes({ paths: s.paths, service: null, readJson: async () => ({}) }).find(([method, segments]) => method === "GET" && segments.join("/") === "v1/channels")[2];
+      await get();
+      const opened = [];
+      const open = fsDefault.openSync;
+      fsDefault.openSync = (file, ...rest) => {
+        opened.push(String(file));
+        return open(file, ...rest);
+      };
+      syncBuiltinESMExports();
+      let turns = 0;
+      let counting = true;
+      const count = () => {
+        turns += 1;
+        if (counting) setImmediate(count);
+      };
+      try {
+        setImmediate(count);
+        const answer = await get();
+        counting = false;
+        assert.equal(answer.surfaces.length, 2);
+      } finally {
+        fsDefault.openSync = open;
+        syncBuiltinESMExports();
+      }
+      assert.equal(opened.filter((file) => file.endsWith(path.join("bot-3", "bot.json"))).length, 1, "a Bot's name is read once per answer, not once per surface");
+      assert.ok(turns >= 3, `the answer let other work run between its parts (${turns} turns)`);
+    } finally {
+      fs.rmSync(s.root, { recursive: true, force: true });
+    }
   });
 });
