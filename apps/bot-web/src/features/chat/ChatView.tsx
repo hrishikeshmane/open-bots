@@ -68,7 +68,7 @@ import { useChatFind } from "./find/useChatFind";
 import { IntroRestart, type IntroFailure } from "./IntroRestart";
 import { ModelBlockedCard, type ModelSwitchAction } from "./ModelSwitch";
 import { ProviderNotAllowed } from "./ProviderNotAllowed";
-import { QueueTray } from "./QueueTray";
+import { QueueTray, queueHeldAfter } from "./QueueTray";
 import { STATUS_BANNER, STATUS_ICON, StatusSlot, type StatusEntry } from "./StatusSlot";
 import { SafetyLineControl } from "./SafetyLine";
 import type { ChatIdentity } from "./useBot";
@@ -826,7 +826,7 @@ export function ChatView(props: {
         </div>,
       );
     if (queue && (queue.held || queue.messages.length > 0))
-      add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />, { ownEntrance: true });
+      add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} heldAfter={queueHeldAfter(chat?.runs ?? [])} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />, { ownEntrance: true });
     if (helpers.chip !== null) add("helpers", <HelpersChip botName={bot.name} environmentId={environmentId} rows={helpers.rows} text={helpers.chip} threadId={threadId} />);
     if (introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null))
       add("intro", <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />);

@@ -100,8 +100,11 @@ describe("openbots CLI on a fresh state directory", () => {
   });
 
   it("refuses the live T3 before touching the filesystem", () => {
-    const home = path.join(os.homedir(), ".t3", `openbots-cli-test-${process.pid}`);
-    const result = cli(["status", "--dev"], { OPEN_BOTS_DEV_DIR: home });
+    // A scratch $HOME with its own ~/.t3: the refusal is by path, and nothing reads the real one.
+    const user = scratchDir("openbots-cli-home-");
+    fs.mkdirSync(path.join(user, ".t3"));
+    const home = path.join(user, ".t3", `openbots-cli-test-${process.pid}`);
+    const result = cli(["status", "--dev"], { HOME: user, OPEN_BOTS_DEV_DIR: home });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /another app's live server directory/);
     assert.equal(fs.existsSync(home), false);
@@ -1195,9 +1198,9 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
 //   OPEN_BOTS_E2E=1 node --test test/cli.test.mjs
 describe("openbots start race (e2e)", { skip: process.env.OPEN_BOTS_E2E !== "1" }, () => {
   it("6 concurrent starts make one supervisor", async () => {
-    const state = fs.mkdtempSync(path.join(os.homedir(), "opne-bots-dev", "race-"));
+    const state = path.join(scratchDir("ob-race-"), "state");
     const env = { ...process.env, OPEN_BOTS_DEV_DIR: state };
-    const args = ["start", "--dev", "--no-web", "--port", "4795"];
+    const args = ["start", "--dev", "--no-web", "--port", String(await freePort())];
     const { spawn } = await import("node:child_process");
     try {
       const runs = Array.from({ length: 6 }, () => spawn(process.execPath, [BIN, ...args], { env, stdio: "ignore" }));

@@ -277,7 +277,11 @@ try {
     { sleep: 300 },
     json("copy-link", `const link = window.__copied.at(-1) ?? null; if (link) localStorage.setItem('e2e-message-link', link); return { link, id: ${rowOf("assistant", "0")}?.getAttribute('data-message-id') ?? null, toast: document.body.innerText.includes('Link copied') };`),
     ...openCopiedLink(true),
-    json("linked", `const row = document.querySelector('[data-linked]'); const feed = document.querySelector('[data-testid=chat-feed]'); const box = row?.getBoundingClientRect(); const view = feed?.getBoundingClientRect(); return { id: row?.getAttribute('data-message-id') ?? null, first: ${rowOf("assistant", "0")}?.getAttribute('data-message-id') ?? null, ring: !!row?.querySelector('[data-attention]'), inView: !!box && !!view && box.top < view.bottom && box.bottom > view.top, hash: location.hash, path: location.pathname };`),
+    // From the read above on, where the linked reply sits every 50 ms for 2.5 s (the chat settling,
+    // the feed's window measuring rows): H10 saw it marked but out of view once in six runs.
+    json("linked", `window.__linkSamples = []; const startedAt = performance.now(); const sampler = setInterval(() => { const r = document.querySelector('[data-linked]'); const f = document.querySelector('[data-testid=chat-feed]'); if (!r || !f) return void window.__linkSamples.push([Math.round(performance.now() - startedAt), 0, null]); const b = r.getBoundingClientRect(); const v = f.getBoundingClientRect(); window.__linkSamples.push([Math.round(performance.now() - startedAt), b.top < v.bottom && b.bottom > v.top ? 1 : 0, Math.round(f.scrollTop)]); if (performance.now() - startedAt > 2500) clearInterval(sampler); }, 50); const row = document.querySelector('[data-linked]'); const feed = document.querySelector('[data-testid=chat-feed]'); const box = row?.getBoundingClientRect(); const view = feed?.getBoundingClientRect(); return { id: row?.getAttribute('data-message-id') ?? null, first: ${rowOf("assistant", "0")}?.getAttribute('data-message-id') ?? null, ring: !!row?.querySelector('[data-attention]'), inView: !!box && !!view && box.top < view.bottom && box.bottom > view.top, hash: location.hash, path: location.pathname };`),
+    { sleep: 2_700 },
+    json("linked-stays", "return window.__linkSamples ?? [];"),
     ...shot("d-message-link-1440-dark.png"),
     { sleep: 1_200 },
     json("linked-later", `const row = document.querySelector('[data-linked]'); const feed = document.querySelector('[data-testid=chat-feed]'); const box = row?.getBoundingClientRect(); const view = feed?.getBoundingClientRect(); return { inView: !!box && !!view && box.top >= view.top && box.top < view.bottom - 48, hash: location.hash };`),
@@ -466,6 +470,8 @@ try {
   const copyLink = seen.get("copy-link") as { link: string | null; id: string | null; toast: boolean } | undefined;
   check("Copy link copies this app's address of the reply, with a quiet toast", copyLink?.link === `${web}/bots/${slug}#message=${encodeURIComponent(copyLink?.id ?? "")}` && (copyLink?.id ?? "") !== "" && copyLink.toast === true, copyLink);
   const linked = seen.get("linked") as { id: string | null; first: string | null; ring: boolean; inView: boolean; hash: string; path: string } | undefined;
+  const stays = (seen.get("linked-stays") as Array<[number, number, number | null]> | undefined) ?? [];
+  check("…and it stays in view while the chat settles (2.5 s)", stays.length >= 20 && stays.every(([, inView]) => inView === 1), { samples: stays.length, out: stays.filter(([, inView]) => inView !== 1).slice(0, 8) });
   check("the link opens the chat at that reply, rung and marked data-linked", linked?.id === copyLink?.id && linked?.first === copyLink?.id && linked.ring === true && linked.inView === true && linked.path === `/bots/${slug}`, linked);
   const later = seen.get("linked-later") as { inView: boolean; hash: string } | undefined;
   check("…the #message= hash is gone (a reload doesn't jump again), and the reply (its top) stays in view", linked?.hash === "" && later?.hash === "" && later.inView === true, { linked: linked?.hash, later });

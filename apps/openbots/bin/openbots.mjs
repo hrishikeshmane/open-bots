@@ -1356,7 +1356,11 @@ function orphanedT3() {
   }
 }
 
-async function stopUnlocked() {
+/** The supervisor pid the last stop here said "stopped" for (so `stop` says it once, never "not running" after). */
+let saidStopped = null;
+
+/** `quietIfStopped`: say nothing when nothing runs (`stop` through a service manager says it itself). */
+async function stopUnlocked({ quietIfStopped = false } = {}) {
   const pid = readPid();
   if (!supervisorAlive(pid)) {
     const orphan = orphanedT3();
@@ -1374,7 +1378,7 @@ async function stopUnlocked() {
         if (!orphanedT3()) break;
       }
       say(`stopped an orphaned server (pid ${orphan.pid})`);
-    } else {
+    } else if (!quietIfStopped) {
       say("not running");
     }
     clearRunFiles();
@@ -1410,6 +1414,7 @@ async function stopUnlocked() {
   }
   clearRunFiles();
   say(`stopped (supervisor pid ${pid})`);
+  saidStopped = pid;
 }
 
 const locked = (fn) =>
@@ -1952,9 +1957,17 @@ switch (command) {
     await remoteCli().releaseForStop();
     // Through the service manager when there is one, so the stop sticks (systemd and launchd would
     // restart a supervisor that just exited); with cron, a marker the watchdog obeys until a start.
-    if (managedService()) await serviceCli().through("stop");
-    else if (serviceRecord()?.kind === "cron") markStopped(layout.runDir, true);
-    await locked(stopUnlocked);
+    if (managedService()) {
+      const before = supervisorAlive(readPid()) ? readPid() : null;
+      await serviceCli().through("stop");
+      // systemd or launchd stopped it: said once, as a stop of our own says it (it used to read "not running").
+      const stopped = before !== null && !supervisorAlive(before);
+      if (stopped && saidStopped !== before) say(`stopped (supervisor pid ${before})`);
+      await locked(() => stopUnlocked({ quietIfStopped: stopped }));
+    } else {
+      if (serviceRecord()?.kind === "cron") markStopped(layout.runDir, true);
+      await locked(stopUnlocked);
+    }
     await stopManagedExecutor(layout, say);
     break;
   case "restart":

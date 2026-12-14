@@ -14,8 +14,10 @@
 # job per desktop target builds and opens the app on a runner of its own architecture, and the
 # release job only attaches. No Intel Mac: the pinned chat server has no build for it.
 #
-# A pull request that touches the release path, or a manual run, is a dry run: the same files are
-# built, opened and checked, and stay on the workflow run. Only a `v*` tag creates a release, and
+# A pull request that touches the release path, a manual run, or the weekly run on `main` is a dry
+# run: the same files are built, opened and checked, and stay on the workflow run. The weekly run
+# catches a change outside the paths below that breaks a release (D120). A dry run also runs the
+# package's stages a tag does not (`package-more`). Only a `v*` tag creates a release, and
 # it is always a draft: a person reads it and publishes it (`gh release edit <tag> --draft=false`).
 # Nothing here publishes to npm.
 #
@@ -55,6 +57,9 @@ on:
       - apps/openbots/package.json
       - package.json
   workflow_dispatch:
+  # Weekly, on the default branch: a dry run (it cannot draft: the draft job needs a pushed tag).
+  schedule:
+    - cron: "29 5 * * 3"
 
 # Least privilege: every job reads the repo; only `release` asks for more, on the job.
 permissions:
@@ -143,18 +148,18 @@ jobs:
         working-directory: apps/desktop
         run: npm test
       # Signing is optional and needs no change here: add the secrets and the next run signs and
-      # notarizes; without them the app is signed ad hoc (docs/dev/release.md lists them). A pull
-      # request never sees them.
+      # notarizes; without them the app is signed ad hoc (docs/dev/release.md lists them). Only a tag or
+      # a manual run sees them: never a pull request or the weekly run.
       - name: Build the app
         working-directory: apps/desktop
         env:
           VERSION: ${{ needs.package.outputs.version }}
           ARCH: ${{ matrix.arch }}
-          CSC_LINK: ${{ github.event_name != 'pull_request' && secrets.CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.CSC_KEY_PASSWORD || '' }}
-          APPLE_API_KEY_P8: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_KEY || '' }}
-          APPLE_API_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_ISSUER || '' }}
+          CSC_LINK: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_API_KEY_P8: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.APPLE_API_ISSUER || '' }}
         run: |
           # electron-builder takes the App Store Connect key as a file.
           if [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY_ID" ]; then
@@ -206,6 +211,51 @@ jobs:
             apps/desktop/release/dist/*.deb
           if-no-files-found: error
           compression-level: 0
+
+  # Dry runs only (never a tag push, so the tag's path is unchanged): the package's stages the job
+  # above leaves out, run nowhere else. `suite` runs the launcher's tests against the packed
+  # launcher; `lifecycle`, `setup`, `run` and `uninstall` the installed command; `cron` the cron
+  # fallback for real, which writes the runner's own crontab (a throwaway machine; never a dev host).
+  package-more:
+    name: Package, the stages a tag skips
+    if: github.event_name != 'push'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (the suite's fixtures and the pinned server archive)
+        run: npm run setup
+      # The stages test the package's own prebuilt tools, which work where unprivileged user
+      # namespaces do (Debian, Fedora, Ubuntu before 23.10), so this runner is set up like one of
+      # those: Ubuntu 24.04's AppArmor refuses them to an unprofiled bwrap ("loopback: Failed
+      # RTM_NEWADDR: Operation not permitted"). Stock Ubuntu 24.04 is a known gap, written up apart.
+      - name: suite, lifecycle, setup, run, cron, uninstall
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          stages=suite,lifecycle,setup,run,uninstall
+          if command -v crontab >/dev/null; then stages="$stages,cron"; else echo "::warning::no crontab on this runner: the cron stage is skipped"; fi
+          node scripts/qa/package-e2e.mjs --tarball "$RUNNER_TEMP/package/openbots-${{ needs.package.outputs.version }}.tgz" --only "$stages"
+      - name: Keep package-e2e's logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-more-logs
+          path: /tmp/openbots-pkg-*/*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Every run: the whole set is there, under its release names, with one SHA256SUMS. The run's
   # summary lists each file with its size.
