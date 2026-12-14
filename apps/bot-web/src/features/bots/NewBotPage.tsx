@@ -230,7 +230,7 @@ function OwnRow(props: { readonly title: string; readonly description: string; r
       <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-control text-muted-foreground [&_svg]:size-4">{props.icon}</span>
       <span className="min-w-0 flex-1 space-y-1">
         <span className="block text-sm font-medium text-foreground">{props.title}</span>
-        <span className="block text-xs leading-normal text-muted-foreground/80">{props.description}</span>
+        <span className="block text-xs leading-normal text-faint">{props.description}</span>
       </span>
       <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </Link>

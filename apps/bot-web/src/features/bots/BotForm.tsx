@@ -76,7 +76,7 @@ export function Field(props: {
           {props.error}
         </p>
       ) : props.hint ? (
-        <p className="text-xs text-muted-foreground/80">{props.hint}</p>
+        <p className="text-xs text-faint">{props.hint}</p>
       ) : null}
     </div>
   );
@@ -249,16 +249,16 @@ export function BotForm(props: {
   const modelNotes = (
     <>
       {props.modelNote ? (
-        <p className="flex items-start gap-2 text-xs text-muted-foreground/80" data-testid="bot-model-note">
+        <p className="flex items-start gap-2 text-xs text-faint" data-testid="bot-model-note">
           <InfoIcon className="mt-px size-3.5 shrink-0" />
           <span>{props.modelNote}</span>
         </p>
       ) : null}
-      <p className="text-xs text-muted-foreground/80" data-testid="bot-routines-model">
+      <p className="text-xs text-faint" data-testid="bot-routines-model">
         Its routines run on this model too.
       </p>
       {/* What it does without asking: its permission level's words (Settings › Permissions), else the old promise. */}
-      <p className="flex items-start gap-2 text-xs text-muted-foreground/80" data-level={level ?? undefined} data-testid="bot-runtime-mode">
+      <p className="flex items-start gap-2 text-xs text-faint" data-level={level ?? undefined} data-testid="bot-runtime-mode">
         <LockIcon className="mt-px size-3.5 shrink-0" />
         <span>{level === null ? "What it may do without asking is set in Settings › Permissions." : PERMISSION_LEVEL_COPY[level].summary}</span>
       </p>

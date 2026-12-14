@@ -76,7 +76,7 @@ export function Field(props: { readonly label: string; readonly hint: ReactNode;
         {props.label}
       </label>
       {props.children(id)}
-      <p className="text-xs text-muted-foreground/80">{props.hint}</p>
+      <p className="text-xs text-faint">{props.hint}</p>
     </div>
   );
 }
@@ -100,7 +100,7 @@ export function BotPicker(props: { readonly botId: string | null; readonly onCha
           ))}
         </SelectPopup>
       </Select>
-      <p className="text-xs text-muted-foreground/80">{props.hint}</p>
+      <p className="text-xs text-faint">{props.hint}</p>
       {/* Save waits for a Bot: say so rather than leave it disabled without a word (design note M2). */}
       {props.botId === null && bots.length > 0 ? (
         <p className="text-xs text-warning-foreground" data-testid={`${props.testId}-needed`}>

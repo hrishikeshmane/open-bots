@@ -135,7 +135,7 @@ function CreateStep(props: { readonly profile: SlackProfile; readonly onProfile:
           Create the app in Slack
           <ExternalLinkIcon />
         </Button>
-        <p className="text-xs text-muted-foreground/80">Or on api.slack.com/apps: Create New App › From a manifest, pick your workspace, paste it. Change nothing but the name.</p>
+        <p className="text-xs text-faint">Or on api.slack.com/apps: Create New App › From a manifest, pick your workspace, paste it. Change nothing but the name.</p>
       </div>
       <Collapsible>
         <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="channels-scopes-toggle">
@@ -150,7 +150,7 @@ function CreateStep(props: { readonly profile: SlackProfile; readonly onProfile:
                 <dd className="text-muted-foreground">{why}</dd>
               </div>
             ))}
-            <p className="pt-1 text-muted-foreground/80">{SCOPES_LEFT_OUT}</p>
+            <p className="pt-1 text-faint">{SCOPES_LEFT_OUT}</p>
           </dl>
         </CollapsiblePanel>
       </Collapsible>
@@ -314,7 +314,7 @@ function StepBody(props: { readonly flow: Flow; readonly view: SlackView | null 
         onNewCode={() => void flow.newCode()}
         onNotMe={() => void flow.notMe()}
         pairing={props.view?.pairing ?? null}
-        waiting={<p className="max-w-xs text-xs text-muted-foreground/80">In Slack, find the app under Apps and send the six digits. Waiting for it…</p>}
+        waiting={<p className="max-w-xs text-xs text-faint">In Slack, find the app under Apps and send the six digits. Waiting for it…</p>}
         words={PAIR_WORDS}
       />
     );
