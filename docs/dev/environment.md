@@ -38,9 +38,9 @@ never posts one),
 `OPEN_BOTS_DEV_AWAY_DECLINE_MS` (a DEV launcher only: 1 s to 1 h, the wait before a routine's or a
 channel chat's card is declined while nobody is there, [Honest routines](routines.md)),
 `OPEN_BOTS_VITE_WATCH=0` (bot-web's Vite dev server without a file watcher: an e2e that serves the
-sources once, on a host whose inotify instances are all taken),
-`OPEN_BOTS_AVATAR_PROBE=1` (at bot-web build time only: builds in the avatar painter's probe that
-`scripts/qa/avatar-paint-real.mjs` drives; never set for a build people get). Host-specific settings
+sources once, on a host whose inotify instances are all taken). `OPEN_BOTS_AVATAR_PROBE=1` is read
+at bot-web build time only: it builds in the avatar painter's probe that
+`scripts/qa/avatar-paint-real.mjs` drives, and is never set for a build people get. Host-specific settings
 (FOUNDATION.md §11l; path lists `:`-separated, relative to `$HOME` or absolute):
 `OPEN_BOTS_HOME_POINTERS` (`NAME=path,…`: extra env pointers on Bot sessions under the dedicated
 `$HOME`, set only when the target exists and the server's env lacks `NAME`),
