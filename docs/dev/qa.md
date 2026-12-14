@@ -486,6 +486,11 @@ The scripts' Chrome (`scripts/qa/findChrome.mjs`, used by `browser.mjs` and `cdp
 Chromium. With none, a script stops with "no Chrome found" and says how to give one: set
 `OPEN_BOTS_CHROME`, or `npx playwright install chromium-headless-shell`.
 
+`browser.mjs` gives Chrome 60 seconds to print its DevTools address
+(`OPEN_BOTS_QA_CHROME_START_MS` changes it). A Chrome that is missing, exits at once or never
+answers ends the run with a report whose `error` says which, never with empty output: an e2e that
+shows "unreadable browser report" with nothing after it is reading something other than that.
+
 **Driving the app in a browser** (QA agents):
 1. `npm run openbots -- status` (start it with `npm run dev` if needed) and make sure
    http://127.0.0.1:5174 answers.
@@ -535,6 +540,22 @@ and `push-field-error` (have `data-code` and `data-reason`: the launcher's refus
 Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-link-closed`,
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
+
+## Messages answered in the order sent, around a failed reply (H8)
+
+`node scripts/qa/queue-order-e2e.ts [--t3-port 4891 --control-port 4892] [--keep]` (about 1 min, no
+browser) runs a private stack with the fake agent. A reply fails at its end while B waits in the
+queue: the server holds B (the tray says "Paused after an error · 1 queued"). C sent the app's way
+(useChat resumes a held queue, then queues behind it) is answered after B. A control sends C plainly
+and prints the pinned server's own order (it starts C ahead of the held B, which is why the app
+resumes first). The app's half is `useChat.test.tsx` "resumes a held queue before a new message".
+
+## A Claude chat after a failed first run
+
+`node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882]` (native Claude, a
+local stub model, no credentials): a first turn that fails before Claude saved anything, then the
+next send just replies with the earlier message handed over, by the pinned server's own recovery
+(T3 #37610). It is the canary for a server bump: the launcher no longer repairs the session itself.
 
 ## An answer lost with the page
 

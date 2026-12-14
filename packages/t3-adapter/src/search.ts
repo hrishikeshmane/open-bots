@@ -18,6 +18,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { describeError, wrapCommand } from "./commands.ts";
+import { withoutSenderNote } from "./copy.ts";
 import type { T3Runtime } from "./runtime.ts";
 import { isoOrNull } from "./time.ts";
 import type { ChatFindState, ChatTranscript, MessageSearchMatch, MessageSearchState, ProjectId, ThreadId } from "./types.ts";
@@ -68,13 +69,13 @@ export function toChatFindState(query: string, result: { readonly totalMatches: 
   return { status: "ready", query, total: result.totalMatches, activeIndex: result.activeIndex, match: result.match === null ? null : { entryId: result.match.entryId, runId: result.match.runId === null ? null : String(result.match.runId), occurrence: result.match.occurrence }, error: null };
 }
 
-/** T3's transcript as ours: the user and assistant messages in order (tool calls, reasoning and the rest left out). */
+/** T3's transcript as ours: the user and assistant messages in order (tool calls, reasoning and the rest left out; a reply without the server's sender line, as the feed shows it). */
 export function toChatTranscript(transcript: Pick<OrchestrationV2ThreadTranscript, "threadId" | "title" | "updatedAt" | "items">): ChatTranscript {
   const messages: Array<ChatTranscript["messages"][number]> = [];
   for (const { item } of transcript.items) {
     if (item.type !== "user_message" && item.type !== "assistant_message") continue;
     if (item.type === "assistant_message" && item.streaming) continue;
-    messages.push({ role: item.type === "user_message" ? "user" : "assistant", text: item.text, at: isoOrNull(item.completedAt ?? item.startedAt ?? item.updatedAt) });
+    messages.push({ role: item.type === "user_message" ? "user" : "assistant", text: item.type === "assistant_message" ? withoutSenderNote(item.text) : item.text, at: isoOrNull(item.completedAt ?? item.startedAt ?? item.updatedAt) });
   }
   return { threadId: String(transcript.threadId), title: transcript.title, updatedAt: isoOrNull(transcript.updatedAt), messages };
 }
