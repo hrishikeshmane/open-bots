@@ -150,6 +150,28 @@ describe("the one setup screen", { timeout: 20_000 }, () => {
     expect(guide?.href).toMatch(/^https:\/\/github\.com\/.+\/docs\/guide\/sandbox-without-root\.md$/);
   });
 
+  it("AppArmor blocks the sandbox (stock Ubuntu 23.10+): the one sudo step, why in plain words, and how to undo it one tap away", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    onTestFinished(() => void (status.current = before));
+    const step = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
+    info = normalizeBotsProviderInfo({
+      instanceId: "claude-bots",
+      loginCommand: "claude",
+      settingsPresent: true,
+      sandbox: { available: false, missing: ["bwrap", "socat"], required: true, reported: true, fix: { id: "apparmor", command: step, undo: `${step} --remove`, why: "AppArmor" } },
+    });
+    const screen = await openSetup();
+    expect(screen.getAttribute("data-step")).toBe("fix");
+    const fix = screen.querySelector("[data-testid=setup-fix]")?.textContent ?? "";
+    expect(fix).toContain(step);
+    expect(fix).toContain("This computer's AppArmor blocks the sandbox they run in.");
+    expect(fix).not.toMatch(/tools install|apt/);
+    const guide = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]");
+    expect(guide?.href).toMatch(/\/docs\/guide\/troubleshooting\.md#ubuntu-apparmor-blocks-the-sandbox$/);
+    expect(guide?.textContent).toBe("What this changes, and how to undo it");
+  });
+
   it("shows the download's real progress", async () => {
     status.current = { ...status.current, installed: false };
     launcher.current = normalizeClaudeSetup({ installed: false, install: { phase: "downloading", receivedBytes: 41_000_000, totalBytes: 402_000_000 } });
