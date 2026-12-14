@@ -44,6 +44,8 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       // Chrome like a CI runner's makes them, the headless shell doesn't): none, so what a run sees is the page's.
       "--disable-background-networking",
       "--disable-component-update",
+      // The network-time fetch (clients2.google.com/time) is not background networking: a feature of its own.
+      "--disable-features=NetworkTimeServiceQuerying",
       // No window of this run is put in the background for being covered by another (Playwright's defaults too).
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
