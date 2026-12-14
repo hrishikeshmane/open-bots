@@ -665,11 +665,16 @@ try {
     await page.goto(`${web}/bots/chief-of-staff`);
     await page.waitFor("[data-testid=approval-card]", { timeout: 30_000 });
     await sleep(4000);
+    // Opened once, then again: the first open marks the chat read, so the hero has no "New" line
+    // (the chat would open at it, mid-way, on the failed brief: useUnreadLine.ts).
+    await page.goto(`${web}/bots/chief-of-staff`);
+    await page.waitFor("[data-testid=approval-card]", { timeout: 30_000 });
+    await sleep(4000);
     await asDefaultInstall(page, devSwaps);
     await sleep(300);
     // The hero opens on work, not on a failure: its first row in view must not be the failed brief.
     const firstRow = (await page.evaluate(`(() => { const top = document.querySelector('[data-testid=chat-pill-toggle]')?.getBoundingClientRect().bottom ?? 56; const row = [...document.querySelectorAll('[data-testid=main-pane] [data-row]')].find((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > top + 8; }); return row ? { kind: row.getAttribute('data-row'), text: row.innerText.slice(0, 200) } : null; })()`)) as { kind: string | null; text: string } | null;
-    if (firstRow === null || firstRow.kind === "error" || /failed|couldn't/i.test(firstRow.text)) throw new Error(`the hero's first visible row is a failure or missing: ${JSON.stringify(firstRow)}`);
+    if (firstRow === null || firstRow.kind === "error" || firstRow.kind === "unread" || /failed|couldn't/i.test(firstRow.text)) throw new Error(`the hero's first visible row is a failure or missing: ${JSON.stringify(firstRow)}`);
     say(`hero's first row: ${firstRow.kind}: ${firstRow.text.split("\n")[0]}`);
     const hero = path.join(out, "web-chat-approval-1440-dark.png");
     await page.screenshot(hero);
