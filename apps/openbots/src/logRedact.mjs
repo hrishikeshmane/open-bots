@@ -72,9 +72,10 @@ const lineStart = (before) => /^(?:\W*|\[[^\]]*\]\s*(?:\w+(?: \(#\d+\))?:\s*)?)$
 /**
  * The server's own binary in a stack frame or a message: the runtime copy's path
  * (`file:///…/runtime/t3-<version>-linux-x64-glibc-compat/t3.bin`, `…/t3`, `…\\t3.exe`), said as
- * "the server" (QA v0.5 bug 11); the line and column after it stay.
+ * "the server" (QA v0.5 bug 11), and a script inside that copy (`…/server-<hash>.mjs`, qa-2 g-05);
+ * the line and column after it stay.
  */
-const SERVER_BINARY = /(?:file:\/\/)?[^\s'"`()]*[\\/]runtime[\\/]t3-[^\s'"`()\\/]+[\\/]t3(?:\.bin|\.exe)?(?![\w.-])/g;
+const SERVER_BINARY = /(?:file:\/\/)?[^\s'"`()]*[\\/]runtime[\\/]t3-[^\s'"`()\\/]+(?:[\\/][^\s'"`()\\/:]+)*?[\\/](?:t3(?:\.bin|\.exe)?|[^\s'"`()\\/:]+\.[cm]?js)(?![\w.-])/g;
 
 /** One line of the server's log in OpenBots' words ("T3 Code server is ready." → "The server is ready."). */
 export function serverLogLine(line) {
@@ -119,11 +120,102 @@ export function threadFreeLine(line) {
   return text.replace(THREAD_ID, id).replace(THREAD_WORD, (_match, t, plural) => `${t === "T" ? "C" : "c"}hat${plural}`);
 }
 
-/** The server's log as `openbots logs` shows it: redacted, then in OpenBots' words. */
+// What a person never needs from the server's start (qa-2 g-05): its database migrations one name
+// per line (~100 on a fresh install), the desktop app's pairing link (an app no OpenBots user has),
+// its telemetry switch by the server's own variable name, the launcher's `serve --base-dir …`
+// header and the blank rows around the QR code. `logs` says each in one line; `--raw` keeps them.
+const MIGRATIONS_STARTED = /^(.*?)Running database migrations\s*$/;
+const MIGRATION_STEP = /^(.*?)Upgrading database \(\d+ of \d+\)/;
+const MIGRATIONS_DONE = /^(.*?)Migrations ran successfully\s*$/;
+/** A logged object's detail line under the message above it (indented). */
+const DETAIL = /^\s+\S/;
+/** A migration list's own line without its message (`logs N` cut the message off). */
+const MIGRATION_LIST_LINE = /^\s+(?:migrations: \[(?:\s*['"]\d+_\w+['"],?)*\s*\]?|['"]\d+_\w+['"],?|\.\.\. \d+ more items?|\])\s*$/;
+const MIGRATION_NAME = /['"]\d+_\w+['"]/g;
+const MORE_ITEMS = /\.\.\. (\d+) more items?/;
+/** The desktop app's deep link (`App link: <scheme>://pair?…`): nothing an OpenBots user can open. */
+const APP_LINK = /^\s*App link:|\bt3code:\/\//i;
+const TELEMETRY_OFF = /^(.*?)\b\w*OTEL_SDK_DISABLED is set, so no telemetry is exported\b.*$/;
+/** The launcher's header for each start (supervisor.mjs): `=== <time> starting <the server> serve --host … --port … --base-dir …`. */
+const START_HEADER = /^(=== \S+ starting )(?:.*\s)?serve(?:\s.*)?$/;
+const QR_LINE = /^\s*\[QR code redacted\]$/;
+
+/** Steps a migration list's lines name: one per name, plus the `... N more items` it cut. */
+const migrationSteps = (lines) => lines.reduce((sum, line) => sum + (line.match(MIGRATION_NAME)?.length ?? 0) + Number(MORE_ITEMS.exec(line)?.[1] ?? 0), 0);
+const stepsText = (count) => `the database (${count} ${count === 1 ? "step" : "steps"})`;
+
+/** The server's lines with its start's noise folded (above); every other line as it was. */
+function foldServerNoise(lines) {
+  const out = [];
+  /** A migration run not finished yet: shown as written when nothing says it finished. */
+  let pending = null;
+  const detailsEnd = (from) => {
+    let end = from;
+    while (end < lines.length && DETAIL.test(lines[end])) end += 1;
+    return end;
+  };
+  const blank = (line) => line.trim() === "";
+  for (let at = 0; at < lines.length; ) {
+    const line = lines[at];
+    if (MIGRATIONS_STARTED.test(line) || MIGRATION_STEP.test(line)) {
+      const end = detailsEnd(at + 1);
+      pending = [...(pending ?? []), ...lines.slice(at, end)];
+      at = end;
+      continue;
+    }
+    const done = MIGRATIONS_DONE.exec(line);
+    if (done !== null) {
+      const end = detailsEnd(at + 1);
+      out.push(`${done[1]}Prepared ${stepsText(migrationSteps(lines.slice(at + 1, end)))}`);
+      pending = null;
+      at = end;
+      continue;
+    }
+    if (pending !== null) {
+      out.push(...pending);
+      pending = null;
+    }
+    // Only where the tail starts inside the list: anywhere else the list's message came first.
+    if (MIGRATION_LIST_LINE.test(line) && out.every(blank)) {
+      let end = at;
+      while (end < lines.length && MIGRATION_LIST_LINE.test(lines[end])) end += 1;
+      const count = migrationSteps(lines.slice(at, end));
+      if (count > 0) out.push(`  … prepared ${stepsText(count)}`);
+      at = end;
+      continue;
+    }
+    at += 1;
+    if (APP_LINK.test(line)) continue;
+    if (QR_LINE.test(line)) {
+      while (out.length > 0 && blank(out.at(-1))) out.pop();
+      out.push(line);
+      while (at < lines.length && blank(lines[at])) at += 1;
+      continue;
+    }
+    const telemetry = TELEMETRY_OFF.exec(line);
+    if (telemetry !== null) {
+      out.push(`${telemetry[1]}Telemetry is off, so none is sent`);
+      continue;
+    }
+    const header = START_HEADER.exec(line);
+    if (header !== null) {
+      const host = /\s--host\s+(\S+)/.exec(line)?.[1];
+      const port = /\s--port\s+(\d+)/.exec(line)?.[1];
+      const where = host !== undefined && port !== undefined ? ` on http://${host.includes(":") ? `[${host}]` : host}:${port}` : "";
+      out.push(`${header[1]}the server${where}`);
+      continue;
+    }
+    out.push(line);
+  }
+  if (pending !== null) out.push(...pending);
+  return out;
+}
+
+/** The server's log as `openbots logs` shows it: redacted, then in OpenBots' words, its start's noise folded. */
 export function serverLogText(text) {
   let hidden = 0;
   const lines = [];
-  for (const line of redactLog(text).split("\n").map(serverLogLine)) {
+  for (const line of foldServerNoise(redactLog(text).split("\n").map(serverLogLine))) {
     const shown = threadFreeLine(line);
     if (shown === null) hidden += 1;
     else lines.push(shown);
