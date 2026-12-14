@@ -132,6 +132,12 @@ describe("the Look ahead routine", () => {
     expect(splitProposals(`\`\`\`openbots-routine\n${lookAheadProposalJson(team)}\n\`\`\``, { streaming: false }).blocks).toHaveLength(1);
   });
 
+  it("claims nothing changed: the offer also shows on a Bot that has had the star since install (QA d-04)", () => {
+    expect(PRIMARY_OFFER_COPY.bubble).not.toMatch(/\bnow\b/i);
+    expect(PRIMARY_OFFER_COPY.bubble).not.toMatch(/primary/i);
+    expect(PRIMARY_OFFER_COPY.bubble).toMatch(/^Want me to look ahead each weekday morning/);
+  });
+
   it("says on its card what it does in one plain line, with no file names, ids or markers", () => {
     expect(PRIMARY_OFFER_COPY.summary).not.toMatch(/\.md\b|NO_REPLY|\(|prompt/);
     expect(PRIMARY_OFFER_COPY.summary.split(/(?<=\.)\s/)).toHaveLength(2);

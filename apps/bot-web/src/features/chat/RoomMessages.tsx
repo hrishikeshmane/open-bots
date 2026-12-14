@@ -11,8 +11,9 @@ import { quoteOf, REACTIONS, reactionKey, splitQuote, type Reaction } from "@ope
 import { BotRow, ROW_FOCUS, ROW_RING, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import { MessageToolbar, QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { PeerMarkdown, type PeerMention } from "@open-bots/bot-ui/markdown/PeerMarkdown";
+import { MentionedText, PeerMarkdown, type PeerMention } from "@open-bots/bot-ui/markdown/PeerMarkdown";
 import { toast } from "~/lib/toast";
+import { useCallback, useMemo } from "react";
 
 import type { RoomLine } from "../../lib/rooms";
 import { copyMessageText, REPLY_TRAY, selectionIn, useHold, useMessageActions, WIDE_TABLE_BUBBLE, YourReaction } from "./MessageRows";
@@ -79,13 +80,16 @@ export function RoomBotMessage(props: {
  * Your message: a Reply's quote (a jump to what it quotes), the text, your reaction and its actions.
  * `sending`: shown the moment you send, dimmed until the room's log has it (UserBubble's `local`).
  */
-export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phone: boolean; readonly sending?: boolean }) {
+export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phone: boolean; readonly sending?: boolean; readonly notSent?: { readonly onSendAgain: () => void } | null | undefined; readonly mentions?: ReadonlyArray<PeerMention> | undefined }) {
   const { line } = props;
   const actions = useMessageActions();
   const split = splitQuote(line.text);
   const key = reactionKey(actions?.environmentId ?? "", actions?.threadId ?? "", line.id);
   const reaction = useReaction(key);
   const at = messageTime(line.createdAt);
+  // The members it woke (the log's own record of who it named), as chips.
+  const woke = useMemo(() => (props.mentions ?? []).filter((mention) => line.mentions.includes(mention.slug)), [props.mentions, line.mentions]);
+  const renderText = useCallback((text: string) => <MentionedText mentions={woke} text={text} />, [woke]);
   const hold = useHold(line.id, () => (actions && !props.sending ? { rowKey: line.id, author: "You", time: at, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain: null, edit: null } : null));
   return (
     <div data-line={line.id} data-testid="room-owner">
@@ -107,7 +111,10 @@ export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phon
         badge={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
         focusable={actions !== null && !props.phone && !props.sending}
         holdProps={hold}
-        local={props.sending ? "sending" : null}
+        // A Stop dropped it before any Bot read it (its stop line names it): it says so, with a way to send it again (qa-2 c-06).
+        error={props.notSent ? "Not sent: you stopped the group chat" : null}
+        local={props.sending ? "sending" : props.notSent ? "failed" : null}
+        onRetry={props.notSent?.onSendAgain}
         quote={
           split.quote !== null ? (
             <QuoteCard
@@ -123,6 +130,7 @@ export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phon
             />
           ) : undefined
         }
+        renderText={woke.length > 0 ? renderText : undefined}
         text={split.text}
       />
     </div>

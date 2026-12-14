@@ -20,6 +20,7 @@ import { cleanEnv } from "./env.mjs";
 import { writeWhole } from "./pidFile.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
+import { createFallbackWorker } from "./limits/fallbackWorker.mjs";
 import { createLimitsService, devCatchUpAfterMs } from "./limits/service.mjs";
 import { createEventsService, devEventsIntervalMs, EVENTS_INTERVAL_MS } from "./events/service.mjs";
 import { createProactiveService, createReads, devProactiveIntervalMs, PROACTIVE_INTERVAL_MS } from "./proactive/service.mjs";
@@ -70,6 +71,7 @@ let lastExit = null;
 let webServer = null;
 let controlServer = null;
 let limits = null;
+let fallbackWorker = null;
 let events = null;
 let proactive = null;
 let limitsSession = null;
@@ -181,6 +183,7 @@ function closeAll(exitCode) {
   webServer?.close();
   controlServer?.close();
   limits?.stop();
+  fallbackWorker?.stop();
   events?.stop();
   proactive?.stop();
   sessionRestarter?.close();
@@ -309,6 +312,9 @@ if (config.control) {
     handoffRuns: async (bot) => [...(await handoffWorker.automaticRuns(bot.botId)), ...(await roomHost.automaticRuns(bot.botId)), ...((await channels?.host.automaticRuns(bot.botId)) ?? [])],
     catchUpAfterMs: devCatchUpAfterMs({ dev: config.control.paths.dev === true }),
   });
+  // The fallback switch (limits/fallbackWorker.mjs): a picked fallback model answers a message its own model
+  // couldn't, for a named reason; same guarded session. No server call while no Bot has one picked.
+  fallbackWorker = createFallbackWorker({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note });
   // Event triggers (events/service.mjs): polls connected apps with read tools, posts a match, signed, to the
   // routine's own webhook on loopback (no ingress). Same guarded session; nothing is posted unless the guard passes.
   events = createEventsService({
@@ -526,6 +532,8 @@ if (config.control) {
   try {
     limits.start();
     note("limits worker started (automatic runs per Bot per day)");
+    // One per state root, like the limits worker whose lock it shares.
+    fallbackWorker.start();
   } catch (error) {
     note(`limits worker not started: ${error.message}`);
   }

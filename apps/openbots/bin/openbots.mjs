@@ -48,6 +48,7 @@ import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.m
 import { offlineArchive } from "../src/serverFetch.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
 import { diskFullText, diskProblem } from "../src/diskSpace.mjs";
+import { keepAwakeWorks } from "../src/keepAwake.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../src/t3Settings.mjs";
 import { clearRestartIntent, markRestartIntent } from "../src/restartIntent.mjs";
 import { createControlCall } from "../src/controlCall.mjs";
@@ -822,7 +823,8 @@ function writeT3Settings() {
   const ownerProviderNames = botsPlan.owner === null ? null : readOwnerProviderNames(paths.controlDir);
   // codex-bots' too (its PATH, the same home pointers and the host's extra environment).
   const codexEnvironment = codexProviderEnvironment(paths, { env: process.env });
-  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment });
+  // Keep-awake only where the server's sleep inhibitor works here: else it warns on every turn (qa-2).
+  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment, keepAwake: keepAwakeWorks() });
   fs.writeFileSync(settingsFile, `${JSON.stringify(next, null, 2)}\n`);
   if (botsPlan.owner !== null) writeOwnerProviderNames(paths.controlDir, botsPlan.owner);
   if (models.restricted) say(`chat titles run on ${next.textGenerationModelSelection.instanceId} / ${next.textGenerationModelSelection.model}`);

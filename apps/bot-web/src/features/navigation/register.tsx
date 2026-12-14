@@ -2,6 +2,7 @@ import { RefreshCwIcon } from "lucide-react";
 
 import { defineFeature } from "../../app/registry/types";
 import { composerField } from "../../app/shell/composerFocus";
+import { hasBotPanel } from "../../app/shell/panel";
 import { readyRegistration } from "../../lib/pwa";
 import { toast } from "../../lib/toast";
 
@@ -45,8 +46,8 @@ export default defineFeature({
       group: "Navigation",
       shortcut: "mod+\\",
       keywords: ["panel", "details", "sidebar", "right"],
-      // Only a Bot's routes have the panel (simplify-v04 change 1).
-      when: ({ selection }) => selection.kind === "bot",
+      // Only a Bot's routes and a group chat have the panel (simplify-v04 change 1; qa-2 c-12).
+      when: ({ selection }) => hasBotPanel(selection),
       run: ({ shell }) => shell.toggleDetails(),
     },
     // Grok's key for the Bot panel ("press Cmd+Shift+I"), beside ⌘\\: one row in the sheet.
@@ -56,7 +57,7 @@ export default defineFeature({
       group: "Navigation",
       shortcut: "mod+shift+i",
       palette: false,
-      when: ({ selection }) => selection.kind === "bot",
+      when: ({ selection }) => hasBotPanel(selection),
       run: ({ shell }) => shell.toggleDetails(),
     },
     // Out of a text field only: leaving the chat from its composer would drop the draft's place.

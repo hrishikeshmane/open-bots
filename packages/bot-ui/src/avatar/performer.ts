@@ -67,6 +67,16 @@ export class Performer {
     this.frame = this.poseFrame(null);
   }
 
+  /** One frame of the family's animation, in ms. */
+  get frameMs(): number {
+    return 1000 / this.motion.fps;
+  }
+
+  /** Drawn on a curve (the flat family): while it moves, every display frame differs. */
+  get smooth(): boolean {
+    return this.motion.snap === null;
+  }
+
   private segment(name: string): Segment {
     const segment = this.table.get(name);
     if (segment === undefined) throw new Error(`no avatar segment called ${name}`);
@@ -139,7 +149,7 @@ export class Performer {
         this.frame = from + (this.motion.snap !== null ? Math.floor(at) : at);
         return { frame: this.frame, busy: true };
       }
-      const at = (now - this.startedAt) / perFrame;
+      const at = Math.max(0, (now - this.startedAt) / perFrame);
       if (at < frames) {
         const shown = this.motion.snap !== null ? Math.floor(at + 1e-6) : at;
         this.frame = play.reverse ? from + frames - shown : from + shown;
@@ -149,6 +159,31 @@ export class Performer {
       this.plays.shift();
       this.startedAt += frames * perFrame;
     }
+  }
+
+  /**
+   * When the frame shown at `now` (the time `step` was last asked) next changes: the next frame of
+   * the play where a snapped character's drawing differs (`changes`, from lottie.ts; without them,
+   * the next whole frame), else the play's end. Null when nothing plays (rest until `nextBeat()`).
+   * A family drawn on a curve changes every frame: the next frame's time.
+   */
+  nextChange(now: number, changes: ReadonlyArray<number> | null): number | null {
+    const play = this.plays[0];
+    if (play === undefined) return null;
+    const perFrame = 1000 / this.motion.fps;
+    if (this.motion.snap === null) return now + perFrame;
+    const { from, frames } = play.segment;
+    // A hair past the frame's own time, so the step taken then lands on it.
+    const settle = 0.01;
+    if (play.loop) {
+      const position = now / perFrame + this.tempo.phase * frames;
+      const at = position % frames;
+      const next = nextIn(changes, this.frame, from + frames) ?? from + frames;
+      return (position - at + (next - from) - this.tempo.phase * frames) * perFrame + settle;
+    }
+    if (play.reverse) return this.startedAt + (Math.floor((now - this.startedAt) / perFrame + 1e-6) + 1) * perFrame + settle;
+    const next = nextIn(changes, this.frame, from + frames) ?? from + frames;
+    return this.startedAt + (next - from) * perFrame + settle;
   }
 
   /** How long to rest before the next beat, in ms, or null when the state has none. */
@@ -168,4 +203,20 @@ export class Performer {
     const [, name] = picks.find(([weight]) => (roll -= weight) < 0) ?? picks.at(-1)!;
     this.start([{ segment: this.segment(`${this.state}/${name}`) }], now);
   }
+}
+
+/** The first frame after `frame` and before `end` where the drawing changes; without `changes`, the next whole frame. */
+function nextIn(changes: ReadonlyArray<number> | null, frame: number, end: number): number | null {
+  if (changes === null) {
+    const next = Math.floor(frame) + 1;
+    return next < end ? next : null;
+  }
+  let [low, high] = [0, changes.length];
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (changes[mid]! > frame) high = mid;
+    else low = mid + 1;
+  }
+  const next = changes[low];
+  return next !== undefined && next < end ? next : null;
 }

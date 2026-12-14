@@ -19,6 +19,9 @@
  *   failureAction       the one thing a failed reply's card asks for (sign in, switch model, see
  *                       usage, check the connection, try again), from one ordered table
  *   failureWords        the card's title and its one sentence for that action
+ *   fallbackCause       why another model may answer a failed turn: named classes only (a usage
+ *                       or rate limit, a sign-out, an overload, the network), never an unnamed
+ *                       failure (docs/design/fallback.md, D128)
  *   RESTART_CUT_WORDS   the same card's words for a reply a server restart cut (no provider
  *                       failed: the feed reads T3's recovery note; its action is Try again)
  *
@@ -180,6 +183,83 @@ const FAILURE_ACTIONS: ReadonlyArray<{ readonly action: FailureAction | null; re
 /** The one action a failed turn's card offers, or null when none helps. Pure. */
 export function failureAction(failure: ProviderFailure): FailureAction | null {
   return FAILURE_ACTIONS.find((entry) => entry.when(failure))?.action ?? null;
+}
+
+/**
+ * Why a failed turn may be answered by another model (docs/design/fallback.md):
+ *   usage-limit  a usage, plan or rate limit (a 429): this sign-in's limit, not the message's
+ *   signed-out   the provider's sign-in ended or was refused (a 401, ACP's auth_required)
+ *   overloaded   the provider said it is overloaded or unavailable (a 529, 503, 502, 504)
+ *   network      the provider couldn't be reached (T3's transport_error, a dropped connection)
+ */
+export type FallbackCause = "usage-limit" | "signed-out" | "overloaded" | "network";
+
+/** The provider's own words for an overload, when no status came (never a file name like "overloaded.txt"). */
+const OVERLOADED = /\boverloaded(?:_error)?\b(?!\.\w|[\\/-])|\bservice[ _]unavailable\b|\btemporarily unavailable\b/i;
+/** The server's own signed-out sentence, exactly (a database's "could not authenticate" is not it). */
+const CLAUDE_SIGNED_OUT = /\bClaude could not authenticate\b|`claude auth login`/i;
+/** The Anthropic API's one 400 that is a plan limit, not the request: an empty prepaid balance. */
+const CREDIT_TOO_LOW = /\bcredit balance is too low\b/i;
+/** A status Claude Code wrote at the start of its error ("API Error: 529 {…}", "API Error (model): 400 …"). */
+const STATUS_IN_WORDS = /^\s*API Error\b[^:\n]*:\s*(\d{3})\b/;
+/** An HTTP status line for a gateway or an overload ("503 Service Unavailable"). */
+const STATUS_LINE = /\b(502) Bad Gateway\b|\b(503) Service Unavailable\b|\b(504) Gateway Time-?out\b/i;
+
+/** The HTTP status the API answered with: T3's `api_error_<status>`, else the provider's own words for it. Null when none came. */
+function answeredStatus(failure: ProviderFailure): number | null {
+  const fromCode = statusOf(failure);
+  if (fromCode !== null) return fromCode;
+  for (const text of [failure.words, failure.message]) {
+    if (typeof text !== "string") continue;
+    const match = STATUS_IN_WORDS.exec(text) ?? STATUS_LINE.exec(text);
+    const status = match?.slice(1).find((group) => group !== undefined);
+    if (status !== undefined) return Number(status);
+  }
+  return null;
+}
+
+/**
+ * The cause a status names (coordinator review of D128): the status decides, never words beside it.
+ * A 4xx other than these is the request itself, which the same message meets on every model.
+ */
+function causeOfStatus(status: number, failure: ProviderFailure): FallbackCause | null {
+  if (status === 429) return "usage-limit";
+  if (status === 401 || status === 403) return "signed-out";
+  if (status === 502 || status === 503 || status === 504 || status === 529) return "overloaded";
+  if (status === 400 && said(failure, CREDIT_TOO_LOW)) return "usage-limit";
+  return null;
+}
+
+/**
+ * The fallback's classes. Unlike the card's table, nothing here falls through to a "retry": an ACP
+ * agent reports every error it doesn't otherwise name as -32603 (fallback-probe), so an unnamed
+ * failure can be one the same message meets on every model, and switching on it would walk every
+ * candidate and bill each. In order: a refused model, T3's own refusals and the refusals the same
+ * message meets again never switch; T3's own usage-limit and transport classes name themselves;
+ * when the API answered with a status, the status alone decides (`causeOfStatus`); only with no
+ * status (an ACP agent's -32603) do the provider's words decide.
+ */
+function causeOf(failure: ProviderFailure): FallbackCause | null {
+  if (modelUnavailable(failure.words, failure.message)) return null;
+  if (OWN_WORDS.has(failure.failureClass) || (failure.code !== null && SAME_AGAIN.has(failure.code))) return null;
+  if (failure.failureClass === "usage_limit") return "usage-limit";
+  if (failure.failureClass === "transport_error") return "network";
+  const status = answeredStatus(failure);
+  if (status !== null) return causeOfStatus(status, failure);
+  if (said(failure, USAGE_LIMIT)) return "usage-limit";
+  if (failure.code === ACP_AUTH_REQUIRED || said(failure, CLAUDE_SIGNED_OUT) || said(failure, SIGNED_OUT)) return "signed-out";
+  if (said(failure, OVERLOADED)) return "overloaded";
+  if (said(failure, UNREACHABLE)) return "network";
+  return null;
+}
+
+/**
+ * Why another model may answer this failed turn, or null: only a named class, never an unnamed or
+ * deterministic failure (T3's `retryable` alone is not a name). Whether the turn did anything
+ * first is the caller's (bot-kit fallback `turnDidWork`). Pure.
+ */
+export function fallbackCause(failure: ProviderFailure): FallbackCause | null {
+  return causeOf(failure);
 }
 
 /** What a failure card says for its action: a title and one plain sentence. */

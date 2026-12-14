@@ -376,8 +376,8 @@ export const RoomMessage = Schema.Struct({
   attachments: defaultArray(RelativePath, 32),
   /** A Bot-to-Bot handoff line: who asked whom, and the task exactly. */
   handoff: Schema.optional(Schema.Struct({ from: BotSlug, to: BotSlug, task: Text(500) })),
-  /** An event line: what happened, and the member it is about. */
-  event: Schema.optional(Schema.Struct({ code: RoomEventCode, slug: Schema.optional(BotSlug) })),
+  /** An event line: what happened, the member it is about, and (a Stop) the owner's messages it dropped unsent. */
+  event: Schema.optional(Schema.Struct({ code: RoomEventCode, slug: Schema.optional(BotSlug), dropped: Schema.optional(Schema.Array(RoomMessageId).check(Schema.isMaxLength(20))) })),
 });
 export type RoomMessage = typeof RoomMessage.Type;
 

@@ -72,6 +72,16 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal("claude-bots" in launcherT3Settings({}, { builtInHomes: homes }).providerInstances, false);
   });
 
+  it("keeps the computer awake while Bots work only where that works here: off where the sleep inhibitor is refused, back on where it works, left alone when not asked", () => {
+    for (const dev of [null, { fakeAgent: { commandPath: "/node", commandArgs: ["/fake.ts"] } }]) {
+      for (const before of [{}, { keepAwakeWhileAgentsWork: true }, { keepAwakeWhileAgentsWork: false }]) {
+        assert.equal(launcherT3Settings(before, { dev, builtInHomes: homes, keepAwake: false }).keepAwakeWhileAgentsWork, false, JSON.stringify({ dev, before }));
+        assert.equal(launcherT3Settings(before, { dev, builtInHomes: homes, keepAwake: true }).keepAwakeWhileAgentsWork, true, JSON.stringify({ dev, before }));
+        assert.equal(launcherT3Settings(before, { dev, builtInHomes: homes }).keepAwakeWhileAgentsWork, before.keepAwakeWhileAgentsWork, JSON.stringify({ dev, before }));
+      }
+    }
+  });
+
   it("never lets the server start a turn by itself after a restart, in dev and prod, whatever the file or a project said (qa-fresh Q-05)", () => {
     for (const dev of [null, { fakeAgent: { commandPath: "/node", commandArgs: ["/fake.ts"] } }]) {
       for (const before of [{}, { continueThreadsAfterServerUpdate: true }]) assert.equal(launcherT3Settings(before, { dev, builtInHomes: homes }).continueThreadsAfterServerUpdate, false, JSON.stringify({ dev, before }));
