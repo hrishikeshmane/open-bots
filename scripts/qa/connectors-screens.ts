@@ -189,7 +189,7 @@ try {
     { eval: "document.querySelector('[data-testid=remote-result]')?.textContent ?? ''" },
   ]);
   const seen = JSON.parse(String(zero.evals[0] ?? "{}")) as { line?: string; presets?: Array<string>; text?: string };
-  check("elsewhere: the grid shows (Notion, Linear, Atlassian) with one plain line: apps need another computer", JSON.stringify(seen.presets) === '["notion","linear","atlassian"]' && /Apps need another computer/.test(seen.line ?? ""), seen);
+  check("elsewhere: the grid shows (Notion, Linear, Atlassian) with one plain line: apps need another computer", JSON.stringify([...(seen.presets ?? [])].sort()) === '["atlassian","linear","notion"]' && /Apps need another computer/.test(seen.line ?? ""), seen);
   check("elsewhere: no command and no Executor or T3 in the page's words", !/openbots |executor setup|--external|Executor|\bT3\b/.test(seen.text ?? ""), seen.text);
   check("elsewhere: Use another computer's Connect answers coming soon", /coming soon/.test(String(zero.evals.at(-1) ?? "")), zero.evals.at(-1));
   report = { screenshots: [...zero.screenshots], pageErrors: [...zero.pageErrors], evals: [...zero.evals] };
@@ -295,10 +295,14 @@ try {
     { sleep: 2500 },
     ...everywhere("editor", () => [{ goto: `${web}/bots/${slug}/apps` }, { waitFor: "[data-testid=grant-card]" }]),
     ...everywhere("apps", () => [{ goto: `${web}/apps` }, { waitFor: "[data-testid=app-card]" }]),
-    // Connect apps shows the grid, the search and one trust line, never diagnostics (they are Settings › Advanced › Apps runtime).
+    // Connect apps shows the grid, the search and one trust line (behind the "?" beside its title), never
+    // diagnostics (they are Settings › Advanced › Apps runtime).
     { goto: `${web}/apps` },
     { waitFor: "[data-testid=app-card]" },
+    { click: "[data-testid=apps-about]" },
+    { waitFor: "[data-testid=apps-trust-line]" },
     { eval: `JSON.stringify({ calm: true, problems: !!document.querySelector('[data-testid=connect-apps-page] [data-testid=executor-problems]'), search: !!document.querySelector('[data-testid=apps-search]'), trust: document.querySelectorAll('[data-testid=apps-trust-line]').length })` },
+    { press: "Escape" },
     { goto: `${web}/settings#apps` },
     { waitFor: "[data-testid=settings-apps]" },
     { eval: `JSON.stringify({ advanced: true, line: document.querySelector('[data-testid=fold-apps-runtime]')?.textContent ?? null })` },
