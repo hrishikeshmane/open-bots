@@ -33,7 +33,7 @@ import {
 } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
+import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
@@ -42,7 +42,6 @@ import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { toast } from "~/lib/toast";
 import { ArrowUpRightIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleHelpIcon, LinkIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -50,7 +49,7 @@ import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { SearchField } from "../../app/shell/SearchField";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useActiveEnvironment, useServerInfo } from "../../connection/hooks";
-import { removeApp, turnOnApps, useAppsLive, useConnectorsOverview, useExecutor } from "../../lib/connectors";
+import { turnOnApps, useAppsLive, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { AddFromUrlView } from "./AddFromUrl";
 import { AppCardView } from "./AppCard";
 import { AppDetailView } from "./AppDetail";
@@ -60,7 +59,6 @@ import { catalogSections, groupsWithApps, INSTALLED_CAP, ONE_LIST_MAX, installed
 import { clearFocus, closeConnectApps, currentView, mountAppsPage, openConnectApps, popView, pushView, setAppsDialogOpen, useAppsDialog, type AppsView } from "./dialogStore";
 import { AppMark, ExecutorGate } from "./parts";
 import { KeyFormView, SignInKeyView } from "./SignInViews";
-import { resetConnectFlow } from "./useConnectFlow";
 
 /** The page: the same body under the shell's header (Back on a phone). `?app=<id>`: back from a same-tab sign-in. */
 export function ConnectAppsPage() {
@@ -613,66 +611,5 @@ function Manage(props: { readonly cards: ReadonlyArray<AppCard>; readonly skills
         </section>
       )}
     </div>
-  );
-}
-
-/** "Chief of Staff and Scout" (Bot names for ids). */
-const botList = (ids: ReadonlyArray<string>, names: ReadonlyMap<string, string>) => {
-  const list = ids.map((id) => names.get(id) ?? id);
-  return list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
-};
-
-export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots: ReadonlyArray<string>; readonly botNames: ReadonlyMap<string, string>; readonly twins: ReadonlyArray<string>; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    const result = await removeApp(props.app);
-    setBusy(false);
-    if (!result.ok) {
-      // The runtime's delete failed after the Bots lost it (the launcher fails closed): say who.
-      const lost = "lost" in result ? result.lost : undefined;
-      const took = lost && lost.bots.length > 0 ? ` ${botList(lost.bots, props.botNames)} lost it already.` : "";
-      const none = lost && lost.failed.length > 0 ? ` ${botList(lost.failed, props.botNames)} ${lost.failed.length === 1 ? "has" : "have"} no apps until you give them again.` : "";
-      // `accounts_left`: the app is gone but its saved key isn't; the launcher's own plain line says so.
-      return setError(`${result.code === "delete_failed" ? `${props.app.name} wasn't removed. Try again.` : result.code === "accounts_left" ? result.error : "Something went wrong."}${took}${none}`);
-    }
-    resetConnectFlow(props.app);
-    props.onOpenChange(false);
-    popView();
-    // A Bot whose grant couldn't be applied without the app keeps no apps at all until it is (the launcher's fail-closed).
-    if (result.value.failed.length > 0) {
-      const ids = result.value.failed.map((entry) => entry.botId);
-      toast({ type: "error", title: `${props.app.name} is removed. ${botList(ids, props.botNames)} ${ids.length === 1 ? "has" : "have"} no apps until you give them again on ${ids.length === 1 ? "its" : "their"} Apps page.` });
-    }
-  };
-  return (
-    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
-      <DialogPopup data-testid="remove-app-dialog">
-        <DialogHeader>
-          <DialogTitle className="text-lg">Remove {props.app.name}?</DialogTitle>
-          <DialogDescription>
-            {props.bots.length > 0
-              ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} it now. Adding it back gives it to no Bot.`
-              : "No Bot has it. Adding it back later is one tap."}
-            {props.twins.length > 0 ? <span data-testid="remove-app-twins">{` ${props.twins.join(", ")} ${props.twins.length === 1 ? "has" : "have"} the same name (${props.app.slug}), so ${props.twins.length === 1 ? "its" : "their"} Bots lose it too.`}</span> : null}
-          </DialogDescription>
-        </DialogHeader>
-        {error ? (
-          <p className="px-6 text-xs text-destructive-foreground" data-testid="remove-app-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <DialogFooter>
-          <Button onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
-            Cancel
-          </Button>
-          <Button className={cn(busy && "opacity-80")} data-testid="confirm-remove-app" disabled={busy} onClick={() => void run()} variant="destructive">
-            {busy ? <Spinner className="size-4" /> : null} Remove
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }
