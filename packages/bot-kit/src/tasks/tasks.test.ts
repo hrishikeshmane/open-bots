@@ -414,3 +414,33 @@ describe("botsWaiting: the badge's Bots, by needsYou's rule", () => {
     expect(tasks.botsWaiting).toBe(2);
   });
 });
+
+describe("buildTasks while this page can't reach the computer", () => {
+  const input = (unreachable: boolean) => ({
+    now: NOW,
+    bots,
+    chats: [
+      chat("home-ana", "p-ana", { status: "running", activeRunId: "run-a", pendingRuntimeRequest: { id: "req-1", kind: "user_input", createdAt: iso(10) } }),
+      chat("home-ben", "p-ben", { status: "running", activeRunId: "run-b", latestRunStartedAt: iso(2) }),
+      chat("home-cy", "p-cy", { status: "failed", lastError: "boom", latestRunCompletedAt: iso(1) }),
+    ],
+    routines: [routine({ id: "r-ben", title: "Market scan", projectId: "p-ben", lastRunStatus: "succeeded", lastRunAt: iso(2) })],
+    unreachable,
+  });
+
+  it("lists nothing under Working, and a chat that was at work is not called done either", () => {
+    const away = buildTasks(input(true));
+    expect(away.working).toEqual([]);
+    expect(away.done.map((task) => task.key)).toEqual([]);
+    // What waits on you stands.
+    expect(away.waiting.map((task) => [task.kind, task.slug])).toEqual([
+      ["question", "ana"],
+      ["failed", "cy"],
+    ]);
+    expect(away.waitingCount).toBe(2);
+  });
+
+  it("lists it under Working again when the computer is back", () => {
+    expect(buildTasks(input(false)).working.map((task) => [task.slug, task.line])).toEqual([["ben", "Market scan"]]);
+  });
+});

@@ -104,6 +104,12 @@ export interface RosterRow {
   readonly canMarkUnread: boolean;
   /** A run Stop all would interrupt. */
   readonly stoppable: boolean;
+  /**
+   * The last shell heard says the Bot is at work, but this page can't reach the computer, so the
+   * row says what it says at rest (attention `unreachable`). Its avatar stays still: a run seen to
+   * end (working, then idle) would play its finish, and nobody knows that it did.
+   */
+  readonly workUnknown?: boolean;
   /** The run to interrupt (so a Stop never hits a newer run), or null. */
   readonly activeRunId: string | null;
   /** The request it waits on (the shell's), or null: its status line reads better once fetched. */
@@ -169,6 +175,8 @@ export interface RosterViewOptions {
   readonly codexRunBlocker?: { readonly blocker: RunBlocker | null; readonly botsInstanceId: string } | null;
   /** Who each provider instance signs in with (chat `signInName`), by instance id: a signed-out Bot's line names it. */
   readonly signInNames?: Readonly<Record<string, string>>;
+  /** This page can't reach the computer (chat `computerUnreachable`): no row says its Bot is at work (attention `unreachable`). */
+  readonly unreachable?: boolean;
   /** The user's section order (names); others follow alphabetically. */
   readonly sectionOrder?: ReadonlyArray<string>;
   /** The user's pin order (slugs); other pinned Bots follow by name. */
@@ -219,10 +227,12 @@ export function displayName(name: string): string {
   return name.replace(UNSHOWN, "").replace(/\s+/g, " ").trim();
 }
 
-export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions, "runBlocker" | "codexRunBlocker" | "signInNames"> = {}): RosterRow {
+export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions, "runBlocker" | "codexRunBlocker" | "signInNames" | "unreachable"> = {}): RosterRow {
   const codex = options.codexRunBlocker ?? null;
   const blocked = codex !== null && bot.thread?.model?.instanceId === codex.botsInstanceId ? codex : (options.runBlocker ?? null);
-  const attention = deriveAttention(bot.thread);
+  const attention = deriveAttention(bot.thread, { unreachable: options.unreachable === true });
+  const live = options.unreachable === true ? deriveAttention(bot.thread) : attention;
+  const workUnknown = live.state !== attention.state;
   // A tap the owner owes on a handoff needs them like a pending request does; a request, when there
   // is one, keeps the line (it is the newest thing in the chat).
   const handoffs = bot.handoffs ?? null;
@@ -246,7 +256,9 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     section: normalizeSectionName(bot.placement.section),
     status,
     statusWord: waiting !== null ? "Handoff" : statusWord(status, homeCard?.kind ?? side?.request.kind),
-    statusLine: waiting ?? sideLine ?? awaiting ?? statusLine(bot.thread, attention, blocked, options.signInNames?.[bot.thread?.model?.instanceId ?? ""] ?? null),
+    // A chat at work has messages, so a preview read before it began that found none is not known
+    // now (statusLine's empty line), never "No messages yet" (measured: away-roster-e2e).
+    statusLine: waiting ?? sideLine ?? awaiting ?? statusLine(workUnknown && bot.thread?.lastMessage === null ? { ...bot.thread, lastMessage: undefined } : bot.thread, attention, blocked, options.signInNames?.[bot.thread?.model?.instanceId ?? ""] ?? null),
     unread: attention.unread || waiting !== null || side !== null,
     // The newest of its home chat, a card in another chat and a handoff that waits on you (qa-2 c-10: never the row's creation time while an answer waits).
     activityAt: newest([homeAt, sideAt, waiting !== null ? (handoffs?.waitingAt ?? null) : null]),
@@ -254,6 +266,7 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     latestRunCompletedAt: Number.isFinite(completed) ? completed : null,
     canMarkUnread: Number.isFinite(completed) && !attention.unread,
     stoppable: isStoppable(bot.thread, attention),
+    ...(workUnknown ? { workUnknown: true } : {}),
     activeRunId: bot.thread?.activeRunId ?? null,
     // The card's: a new one waits out its hold in the sidebar (grace `holdRows`) wherever it is.
     pendingRequestId: homeCard?.id ?? side?.request.id ?? null,

@@ -8,6 +8,20 @@
  */
 import type { BotFeedRow } from "./feed.ts";
 
+/**
+ * Whether this page can't reach the computer: the connection's coarse status is offline or error,
+ * or the server's health says it is down or this device is offline. T3 keeps retrying a server
+ * that went away, which the coarse status reads as "connecting"; the health says it is down, as
+ * the reach banner does (qa-2 b-13). Between two retries each attempt reads as "connecting" too,
+ * so once it was unreachable (`before`) an attempt is not the computer back: only an answer is
+ * (measured: without this the sidebar said Working… again on every attempt). The one test the
+ * chat, the sidebar and Tasks all use.
+ */
+export function computerUnreachable(status: string, health: string, before = false): boolean {
+  if (status === "offline" || status === "error" || health === "server-down" || health === "offline") return true;
+  return before && health === "connecting";
+}
+
 /** What the pending row says while the computer can't be reached. */
 export const UNREACHABLE_PENDING = "Can't reach your computer";
 

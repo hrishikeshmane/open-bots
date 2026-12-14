@@ -171,3 +171,15 @@ describe("nextChatAnnouncement", () => {
     expect(nextChatAnnouncement(chat("needs-you", "Run a command"), chat("idle")).announcement).toBeNull();
   });
 });
+
+describe("holdRows while the computer can't be reached", () => {
+  it("holds no Working for a row that stops working because the page can't reach the computer", () => {
+    const first = holdRows(null, [row("ana", "working")], 1_000);
+    const away = holdRows(first.memory, [row("ana", "idle", { workUnknown: true })], 1_200);
+    expect(away.rows[0]!.status).toBe("idle");
+    expect(away.nextDeadline).toBeNull();
+    // A run that really ended still keeps Working for its grace.
+    const ended = holdRows(first.memory, [row("ana", "idle")], 1_200);
+    expect(ended.rows[0]!.status).toBe("working");
+  });
+});

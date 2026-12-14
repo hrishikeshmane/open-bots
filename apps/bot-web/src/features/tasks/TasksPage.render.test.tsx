@@ -20,6 +20,7 @@ vi.mock("../../connection/client", () => ({ t3: {} }));
 vi.mock("@tanstack/react-router", () => ({ Link: (props: { children?: unknown }) => createElement("a", null, props.children as never), useNavigate: () => () => undefined }));
 
 const { TasksPage } = await import("./TasksPage");
+const { buildTasks } = await import("@open-bots/bot-kit/tasks");
 
 const at = Date.parse("2026-12-13T10:20:00Z");
 const base = { slug: "travel-planner", threadId: null, room: null, line: "Comparing the venues", at, routineId: null };
@@ -78,5 +79,39 @@ describe("Tasks: Stop under a finger (QA d-08)", () => {
     expect(stop.className).toMatch(/\bh-7\b/);
     expect(stop.className).toMatch(/pointer-coarse:after:min-h-11/);
     expect(stop.className).toMatch(/\brelative\b/);
+  });
+});
+
+describe("Tasks while this page can't reach the computer", () => {
+  // The page over the real derive (bot-kit buildTasks): a Bot at work, one with a question.
+  const NOW = Date.parse("2026-12-13T10:30:00Z");
+  const shell = (id: string, projectId: string, patch: Record<string, unknown>) => ({ id, projectId, status: "idle", pendingRuntimeRequest: null, lastError: null, latestRunCompletedAt: null, lastVisitedAt: null, activityRunStatus: null, activeRunId: null, latestRunStartedAt: null, ...patch });
+  const from = (unreachable: boolean) => ({
+    ready: true,
+    ...buildTasks({
+      now: NOW,
+      bots: [
+        { slug: "travel-planner", name: "Travel Planner", projectId: "p-1", homeThreadId: "home-1" },
+        { slug: "inbox", name: "Inbox", projectId: "p-2", homeThreadId: "home-2" },
+      ],
+      chats: [shell("home-1", "p-1", { status: "running", activeRunId: "run-1", latestRunStartedAt: "2026-12-13T10:20:00Z" }), shell("home-2", "p-2", { status: "running", activeRunId: "run-2", pendingRuntimeRequest: { id: "q1", kind: "user_input", createdAt: "2026-12-13T10:25:00Z" } })],
+      unreachable,
+    }),
+  });
+
+  it("lists nobody under Working and offers no Stop; what waits on you stays", () => {
+    tasks.value = from(true) as never;
+    draw();
+    expect(host.querySelector("[data-testid=tasks-working]")).toBeNull();
+    expect(host.querySelector("[data-testid=task-stop]")).toBeNull();
+    expect(host.textContent).not.toContain("Working");
+    expect(host.querySelector("[data-testid=tasks-waiting] [data-testid=task-row]")).not.toBeNull();
+  });
+
+  it("lists it under Working again when the computer is back", () => {
+    tasks.value = from(false) as never;
+    draw();
+    expect(host.querySelectorAll("[data-testid=tasks-working] [data-testid=task-row]")).toHaveLength(1);
+    expect(host.querySelector("[data-testid=task-stop]")).not.toBeNull();
   });
 });

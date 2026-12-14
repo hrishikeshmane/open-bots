@@ -673,3 +673,61 @@ describe("railRows", () => {
     expect(railRows(view).map((row) => row.slug)).toEqual(["delta", "bravo", "alpha", "charlie"]);
   });
 });
+
+describe("a row while this page can't reach the computer", () => {
+  const away = { unreachable: true } as const;
+  it("says no Bot is at work: no Working, no Thinking, no Waiting on results, no Stop", () => {
+    for (const shell of [{ status: "running" as const, activeRunId: "run-1" }, { status: "queued" as const }, { status: "idle" as const, activityRunStatus: "running" as const, activeRunId: "run-1" }, { status: "waiting" as const, backgroundTasks: 1 }]) {
+      const live = toRosterRow(bot("ana", { thread: thread({ ...shell, lastMessage: { role: "assistant", text: "Here is the plan", fromUser: false } }) }));
+      expect(live.status).toBe("working");
+      const row = toRosterRow(bot("ana", { thread: thread({ ...shell, lastMessage: { role: "assistant", text: "Here is the plan", fromUser: false } }) }), away);
+      expect(row.status, JSON.stringify(shell)).toBe("idle");
+      expect(row.statusLine).toBe("Here is the plan");
+      expect(row.stoppable).toBe(false);
+    }
+  });
+
+  it("keeps what is still true: a card that needs you, a failure, news since you last looked", () => {
+    const card = toRosterRow(bot("ana", { thread: thread({ status: "running", activeRunId: "r", pendingRuntimeRequest: { id: "q", kind: "user_input" } }) }), away);
+    expect([card.status, card.statusLine, card.unread]).toEqual(["needs-you", "Has a question", true]);
+    const failed = toRosterRow(bot("ana", { thread: thread({ status: "failed", lastError: "boom", latestRunCompletedAt: at("09:00") }) }), away);
+    expect(failed.status).toBe("error");
+    // At work, with an earlier reply you have not seen: the row says what it says at rest, Done and unread.
+    const news = toRosterRow(bot("ana", { thread: thread({ status: "running", activeRunId: "r", latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00") }) }), away);
+    expect([news.status, news.unread]).toEqual([rosterStatus(deriveAttention(thread({ latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00") }))), true]);
+  });
+
+  it("never says No messages yet for a chat that was at work (its preview predates the run)", () => {
+    const row = toRosterRow(bot("ana", { thread: thread({ status: "running", activeRunId: "r", lastMessage: null }) }), away);
+    expect(row.statusLine).toBe("");
+    expect(toRosterRow(bot("ana", { thread: thread({ lastMessage: null }) }), away).statusLine).toBe("No messages yet");
+  });
+
+  it("says Working again when the computer is back", () => {
+    const shell = thread({ status: "running", activeRunId: "r" });
+    expect(toRosterRow(bot("ana", { thread: shell }), away).statusLine).not.toBe("Working…");
+    expect(toRosterRow(bot("ana", { thread: shell }), { unreachable: false }).statusLine).toBe("Working…");
+    expect(buildRosterView([bot("ana", { thread: shell })], { unreachable: true }).sections.flatMap((section) => section.rows).map((row) => row.status)).toEqual(["idle"]);
+  });
+});
+
+describe("deriveAttention while unreachable", () => {
+  it("turns only work into rest; everything else is as it was", () => {
+    const cases: Array<Partial<RosterThread>> = [
+      { status: "running" },
+      { status: "starting" },
+      { status: "waiting", backgroundTasks: 2 },
+      { status: "failed", lastError: "x" },
+      { pendingRuntimeRequest: { id: "r", kind: "command" } },
+      { latestRunCompletedAt: at("09:00") },
+      {},
+    ];
+    for (const overrides of cases) {
+      const live = deriveAttention(thread(overrides));
+      const away = deriveAttention(thread(overrides), { unreachable: true });
+      if (live.state === "working" || live.state === "thinking") expect(away, JSON.stringify(overrides)).toEqual({ state: "idle", unread: false, label: "" });
+      else expect(away, JSON.stringify(overrides)).toEqual(live);
+    }
+    expect(deriveAttention(thread({ status: "running", latestRunCompletedAt: at("09:00") }), { unreachable: true })).toEqual({ state: "done", unread: true, label: "Done" });
+  });
+});

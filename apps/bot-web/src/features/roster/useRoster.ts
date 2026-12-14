@@ -30,6 +30,7 @@ import { useRooms } from "../../lib/rooms";
 import { usePrefs } from "../../lib/prefs";
 import { useFirstRunFacts } from "../chat/FirstRun";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
+import { useComputerUnreachable } from "../connection/health";
 import { primarySlugOf, useBotDirectory, type BotDirectory } from "./botData";
 import { botName, knownName } from "../../lib/bots/knownNames";
 import { toRosterInput } from "./model";
@@ -55,6 +56,8 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   // A failed Bot's line names what stops sessions now (the sandbox missing…), QA-045.
   const runBlocker = useRunBlocker();
   const codexRunBlocker = useCodexRunBlocker();
+  // While the computer can't be reached no row says its Bot is at work (the chat's own test).
+  const unreachable = useComputerUnreachable();
   // Every Bot's open handoffs, one read for the whole roster.
   const open = useOpenHandoffs();
   // The chats with a live card waiting on the owner (T3's live shell; not one an ended run left): a handoff's own chat counts for its Bot.
@@ -106,10 +109,11 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
       codexRunBlocker: { blocker: codexRunBlocker, botsInstanceId: CODEX_BOTS_INSTANCE_ID },
       signInNames,
       sidebarOrder: roster.sidebarOrder,
+      unreachable,
     });
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, directory.unread, open, cardChats, sides, environmentId, roster.sectionOrder, roster.pinOrder, roster.sidebarOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunFacts]);
+  }, [directory.records, directory.unread, open, cardChats, sides, environmentId, roster.sectionOrder, roster.pinOrder, roster.sidebarOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunFacts, unreachable]);
   const graceTick = useSyncExternalStore(subscribeGrace, graceVersion, graceVersion);
   const shown = useMemo(() => {
     void graceTick;
