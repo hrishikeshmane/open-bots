@@ -8,8 +8,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const drawn: Array<number> = [];
+const drawnAt: Array<number> = [];
 vi.mock("../vendor/lottie-light.js", () => ({
-  default: { loadAnimation: () => ({ goToAndStop: (frame: number) => void drawn.push(frame), destroy: () => undefined }) },
+  default: {
+    loadAnimation: () => ({
+      goToAndStop: (frame: number) => {
+        drawn.push(frame);
+        drawnAt.push(performance.now());
+      },
+      destroy: () => undefined,
+    }),
+  },
 }));
 
 const { AvatarPlayer } = await import("./player");
@@ -23,6 +32,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
   frames = 0;
   drawn.length = 0;
+  drawnAt.length = 0;
   globalThis.requestAnimationFrame = ((run: FrameRequestCallback) => {
     frames += 1;
     return setTimeout(() => run(performance.now()), 16) as unknown as number;
@@ -51,6 +61,21 @@ describe("the avatar player at rest", () => {
     expect(frames - framesAfterLoad).toBe(0);
     // Each avatar moved several times in the minute.
     expect(drawn.length - drawnAfterLoad).toBeGreaterThan(16 * 4);
+    for (const player of players) player.destroy();
+  });
+
+  it("starts every beat on the page's 24 fps grid, so avatars that move in the same frame share its paint", async () => {
+    const players = await roster(16);
+    const from = drawnAt.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    const frame = 1000 / 24;
+    // Woken at most a few ms early to share a timer (COALESCE_MS), and a timer's whole ms late.
+    const offGrid = drawnAt.slice(from).filter((at) => {
+      const off = at % frame;
+      return Math.min(off, frame - off) > 9;
+    });
+    expect(drawnAt.length - from).toBeGreaterThan(16 * 4);
+    expect(offGrid).toEqual([]);
     for (const player of players) player.destroy();
   });
 
