@@ -168,6 +168,35 @@ describe("Feed rendering", () => {
   });
 });
 
+describe("the pending row while the computer can't be reached (qa-2 b-13)", () => {
+  it("says so with no clock, even counting from your send; reached again, the clock comes back", async () => {
+    const { withUnreachablePending } = await import("@open-bots/bot-kit/chat");
+    const pending: BotFeedRow = { kind: "pending", key: "pending", runId: "r1", label: "Writing", startedAt: null, waitedMs: 0, expanded: false, stepCount: 0, progress: null };
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const controller = {
+      chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
+      toggleRun: () => {},
+      sentAt: Date.now() - 24_000,
+      sentHere: new Set<string>(),
+      fullFetch: new Map(),
+      loadEarlier: async () => "noop",
+    };
+    const render = (rows: ReadonlyArray<BotFeedRow>) =>
+      act(async () => root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Pip", shape: "squircle", color: null }, bottomInset: 100, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never })));
+    await render(withUnreachablePending([assistant("a", "Half a sen", true), pending]));
+    const row = () => element.querySelector("[data-testid=pending-row]")!;
+    expect(row().textContent).toContain("Can't reach your computer");
+    expect(row().textContent).not.toContain("Writing");
+    expect(row().querySelector("time")).toBeNull();
+    await render([assistant("a", "Half a sen", true), pending]);
+    expect(row().querySelector("time")?.textContent).toMatch(/^2\ds$/);
+    await act(async () => root.unmount());
+    element.remove();
+  });
+});
+
 describe("the owner's own sends (QA pass 2, B7: the chat follows them down)", () => {
   const user = (key: string, extra: Partial<Extract<BotFeedRow, { kind: "user" }>> = {}): BotFeedRow => ({ kind: "user", key, messageId: key, text: "hi", attachments: [], at: "2026-10-16T20:59:50.000Z", steered: false, attribution: null, sender: null, local: null, error: null, ...extra });
   it("is a message still sending from here, or a steer this tab sent; never one typed elsewhere, a failed send or another agent's", () => {
