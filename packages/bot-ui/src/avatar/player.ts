@@ -4,11 +4,12 @@
  * then, and whenever motion is off, the avatar is its still drawing.
  *
  * What it costs:
- * - One `requestAnimationFrame` loop serves every avatar, and runs only while one of them is in the
- *   middle of a clip. A resting avatar has a timer for its next beat and nothing else.
- * - A frame is drawn only when it differs from the one shown, so a snapped character updates 24
- *   times a second at most, and the player touches only the attributes that changed. The body's
- *   form (shade, light, grain) is static art laid in once (lottie.ts `dressAnimation`).
+ * - Every avatar sleeps on one clock (./clock.ts) with one timer, set for the earliest time any of
+ *   them next draws something. A snapped character (the pixel family) wakes only on a frame whose
+ *   drawing differs from the one shown (`Performer.nextChange`), never on the frames between, and a
+ *   resting one only for its next beat; a family drawn on a curve asks for display frames while it moves.
+ * - The player touches only the attributes that changed. The body's form (shade, light, grain) is
+ *   static art laid in once (lottie.ts `dressAnimation`).
  * - An avatar that is off screen or in a hidden tab holds its pose: no frames, no timers. One that
  *   has never been in view has no player at all (BotAvatar makes it when it first comes into view).
  */
@@ -17,6 +18,7 @@ import { AVATAR_FAMILIES, type AvatarFamily, type AvatarShapeId } from "@open-bo
 import type { LottieAnimation } from "../vendor/lottie-light.js";
 import { ANIMATIONS } from "./generated/index.ts";
 import { CHARACTER } from "./characters.ts";
+import { AvatarClock, type Sleeper } from "./clock.ts";
 import { dressAnimation } from "./lottie.ts";
 import type { AvatarReaction, AvatarState, Tier } from "./motion.ts";
 import { Performer } from "./performer.ts";
@@ -73,25 +75,25 @@ function enqueueMount(mount: () => void) {
   if (mounting === 0) mounting = requestAnimationFrame(runMounts);
 }
 
-const active = new Set<AvatarPlayer>();
-let scheduled = 0;
-function tick() {
-  scheduled = 0;
-  const now = avatarNow();
-  for (const player of active) player.draw(now);
-  schedule();
-}
-function schedule() {
-  if (scheduled === 0 && active.size > 0) scheduled = requestAnimationFrame(tick);
-}
+/** The page's avatar clock: its delays are avatar time, so the gallery's slow motion stretches them too. */
+let pageClock: AvatarClock | null = null;
+const clock = () =>
+  (pageClock ??= new AvatarClock({
+    now: avatarNow,
+    setTimer: (run, ms) => setTimeout(run, avatarTime(ms)),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    frame: (run) => requestAnimationFrame(run),
+    cancelFrame: (handle) => cancelAnimationFrame(handle as number),
+  }));
 
-export class AvatarPlayer {
+export class AvatarPlayer implements Sleeper {
   private readonly performer: Performer;
   private animation: LottieAnimation | null = null;
   private shown = -1;
   /** A snapped character's frames where anything changes (lottie.ts writes them): the rest repeat one of these. */
   private changes: ReadonlyArray<number> | null = null;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Asleep until its next beat (else until its next frame, or not on the clock at all). */
+  private resting = false;
   private visible = true;
   private destroyed = false;
   /** A reaction asked for before the animation had loaded: it plays once it has. */
@@ -135,7 +137,7 @@ export class AvatarPlayer {
           this.waiting = null;
           this.draw(avatarNow());
           onReady();
-          this.wake();
+          this.rouse();
         }),
       () => undefined,
     );
@@ -143,44 +145,49 @@ export class AvatarPlayer {
 
   setState(state: AvatarState | null, first: boolean) {
     this.performer.setState(state, avatarNow(), first);
-    this.wake();
+    this.rouse();
   }
 
   react(name: AvatarReaction) {
     if (this.animation === null) this.waiting = name;
     else this.performer.react(name, avatarNow());
-    this.wake();
+    this.rouse();
   }
 
   /** Off screen or in a hidden tab the avatar holds its pose and runs nothing. */
   setVisible(visible: boolean) {
     if (visible === this.visible) return;
     this.visible = visible;
-    if (visible) return this.wake();
-    active.delete(this);
-    clearTimeout(this.timer);
-    this.timer = undefined;
+    if (visible) return this.rouse();
+    clock().cancel(this);
+    this.resting = false;
     this.performer.settle();
   }
 
   destroy() {
     this.destroyed = true;
-    active.delete(this);
-    clearTimeout(this.timer);
+    clock().cancel(this);
     this.animation?.destroy();
     this.animation = null;
     this.stage.replaceChildren();
   }
 
-  private wake() {
+  /** Something changed (a state, a reaction, back in view): draw on the next display frame. */
+  private rouse() {
     if (this.animation === null || !this.visible || this.destroyed) return;
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    active.add(this);
-    schedule();
+    this.resting = false;
+    clock().nextFrame(this);
   }
 
-  /** Draws the frame for `now`; once nothing is left to play, rests until the next beat. */
+  /** The clock's call: a rest that ends starts the next beat; then the frame for `now`. */
+  readonly wake = (now: number) => {
+    if (this.animation === null || this.destroyed) return;
+    if (this.resting) this.performer.beat(now);
+    this.resting = false;
+    this.draw(now);
+  };
+
+  /** Draws the frame for `now`, then sleeps until the drawing next changes, or rests until the next beat. */
   draw(now: number) {
     if (this.animation === null) return;
     const { frame, busy } = this.performer.step(now);
@@ -190,15 +197,13 @@ export class AvatarPlayer {
       this.shown = drawn;
       this.animation.goToAndStop(drawn, true);
     }
-    if (busy) return;
-    active.delete(this);
-    const rest = this.performer.nextBeat();
-    if (rest === null) return;
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      this.performer.beat(avatarNow());
-      this.wake();
-    }, avatarTime(rest));
+    if (!this.visible || this.destroyed) return;
+    const next = busy ? this.performer.nextChange(now, this.changes) : null;
+    if (next !== null) return this.performer.smooth ? clock().nextFrame(this) : clock().at(this, next);
+    const rest = busy ? null : this.performer.nextBeat();
+    if (rest === null) return clock().cancel(this);
+    this.resting = true;
+    clock().at(this, now + rest);
   }
 }
 
