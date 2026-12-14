@@ -528,7 +528,8 @@ now** hides the offer; the same thing stays in **Settings › General**.
 2. Tap a template (12 of them, like Chief of Staff, Inbox Triage or Travel Planner; search or pick
    a category): that creates it. **Customize**, in a template's **⋯**, opens a short form first
    (name, what it does, avatar, model; the rest under **More options**). **Start blank** starts
-   from nothing. **Describe the Bot you want** drafts one from a sentence (one model call); you
+   from nothing. Either form keeps what you typed if the page reloads, until the Bot is made or
+   you close the tab. **Describe the Bot you want** drafts one from a sentence (one model call); you
    check the draft before it's made, and it arrives paused, with no apps.
 3. The Bot's chat opens with a short hello: what it does and one way to start. It asks you
    nothing and makes no model call, so just write to it when you're ready. **Skip intro** (in
