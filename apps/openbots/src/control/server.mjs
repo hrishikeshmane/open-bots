@@ -82,10 +82,7 @@
 //   GET|DELETE /v1/devices, DELETE /v1/devices/:id      the phones (admin): list, Revoke all phones, Revoke
 //   GET|DELETE /v1/devices/self                        this credential's scopes and device / Sign out this phone
 //   POST   /v1/devices/self/renew, …/renewed           a fresh narrowed pairing and a rotated token; then the old sessions go
-//   GET    /v1/remote, POST /v1/remote/check|off       remote access status, a check now, turn it off (admin)
-//   GET    /v1/remote/setup                            what Tailscale still needs before remote access can be on (admin; read-only)
-//   POST   /v1/remote/on {}                            turn it on: the CLI's own flow in the background, `turnOn` in GET /v1/remote
-//                                                     (master token, local only: ../remote/turnOn.mjs)
+//   GET|POST /v1/remote…                             remote access: status, setup, check, on, off (remoteApi.mjs)
 //
 // Security: bound to 127.0.0.1 only; loopback peers only; Host must be this
 // loopback address (DNS rebinding); every request but a CORS preflight, the
@@ -132,7 +129,8 @@ import * as Grants from "./grants.mjs";
 import { connectorsRoutes } from "./connectorsApi.mjs";
 import { notifyRoutes } from "./notifyApi.mjs";
 import { botsRoutes } from "./botsApi.mjs";
-import { assertComputer, pairingRoutes } from "./pairingApi.mjs";
+import { pairingRoutes } from "./pairingApi.mjs";
+import { remoteRoutes } from "./remoteApi.mjs";
 import { fdChecksAvailable, fdWritesAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
 import { createPages, PAGE_VIEW_PREFIX } from "./pages.mjs";
@@ -163,7 +161,7 @@ import { createLimitsService } from "../limits/service.mjs";
 import { notificationsRoutes } from "../notify/control.mjs";
 import { createPresence } from "../notify/presence.mjs";
 import { removeDeviceSubscriptions } from "../notify/subscriptions.mjs";
-import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
+import { activeRemote, remoteUrls } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
 import { browserMayCall, browserView, createBrowsers } from "./browsers.mjs";
@@ -754,6 +752,8 @@ export async function startControlServer({
       throw new GuardError(503, "the server didn't make a pairing for the phone; try again", "pairing_failed");
     }
   };
+  /** The web app's switch turning remote access on (../remote/turnOn.mjs); every step re-reads the remote topic. */
+  const remoteTurnOn = remoteEnable === null ? null : createTurnOnJob({ enable: remoteEnable, onChange: () => launcherStream.invalidate(["v1", "remote"]) });
   const routes = [
     // One stream of watched GET paths (launcherEvents.mjs): a snapshot, then each change.
     ["GET", ["v1", "stream"], (request, _params, context) => {
@@ -812,37 +812,8 @@ export async function startControlServer({
     ...channelsRoutes({ paths, service: channels, readJson, log: (message) => onError(new Error(message)), onChange: () => notifier?.reload() }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     ...pairingRoutes({ paths, readJson, tickets, browserRequests, registry, browserRegistry, forgetDevice, mintDevicePairing, deviceSessions }),
-    // Remote access (../remote/): the status, what Tailscale still needs, a check now, off, and on:
-    // the CLI's own flow, started by the computer's master token only (never a phone).
-    ["GET", ["v1", "remote"], () => remoteStatus()],
-    ["GET", ["v1", "remote", "setup"], async () => {
-      if (remoteSetup === null) throw new GuardError(503, "this launcher can't read Tailscale", "unavailable");
-      return remoteSetup();
-    }],
-    ["POST", ["v1", "remote", "on"], async (request, _params, context) => {
-      await readJson(request);
-      assertComputer(context);
-      if (activeRemote(paths.controlDir).state === "on") return remoteStatus();
-      if (remoteTurnOn === null) throw new GuardError(503, "This OpenBots can't turn remote access on from the app.", "unavailable");
-      if (!remoteTurnOn.start()) throw new GuardError(409, "Remote access is being turned on already.", "turning_on");
-      return remoteStatus();
-    }],
-    ["POST", ["v1", "remote", "check"], async (request) => {
-      await readJson(request);
-      if (remoteVerifier === null) throw new GuardError(503, "this launcher doesn't verify remote access");
-      await remoteVerifier();
-      return remoteStatus();
-    }],
-    ["POST", ["v1", "remote", "off"], async (request) => {
-      await readJson(request);
-      turnRemoteOff(paths.controlDir, "Turned off on this computer.");
-      registry.voidCodes();
-      onRemoteOff();
-      return remoteStatus();
-    }],
+    ...remoteRoutes({ paths, readJson, registry, remoteTurnOn, remoteSetup, remoteVerifier, onRemoteOff, gateStatus, routerStatus }),
   ];
-  /** The web app's switch turning remote access on (../remote/turnOn.mjs); every step re-reads the remote topic. */
-  const remoteTurnOn = remoteEnable === null ? null : createTurnOnJob({ enable: remoteEnable, onChange: () => launcherStream.invalidate(["v1", "remote"]) });
   /**
    * An approved browser's link, made only when it collects: its own origin's /pair with a 2-minute
    * server pairing and a 60-second launcher ticket (redeemed as a printed link's is).
@@ -858,24 +829,6 @@ export async function startControlServer({
       throw new GuardError(503, "OpenBots' server didn't make a pairing for this browser; try again", "pairing_failed");
     }
     return `/pair?host=${encodeURIComponent(browserPairing.serverUrl)}&control=${encodeURIComponent(`http://127.0.0.1:${boundPort}`)}#token=${encodeURIComponent(pairingCode)}&controlTicket=${ticket}`;
-  };
-  const remoteStatus = () => {
-    const { record, state, stored } = activeRemote(paths.controlDir);
-    return {
-      state,
-      host: stored?.host ?? null,
-      ports: stored?.ports ?? null,
-      owner: stored?.owner?.login ?? null,
-      urls: record === null ? null : remoteUrls(record),
-      verifiedAt: stored?.verifiedAt ?? null,
-      off: stored?.state === "off" ? stored.off : state === "off" && stored?.state === "on" ? { at: null, reason: "Not verified for over 25 minutes: Tailscale may be logged out or stopped." } : null,
-      problem: stored?.problem ?? null,
-      devices: registry.list().length,
-      gate: gateStatus(),
-      router: routerStatus(),
-      layout: stored?.layout ?? null,
-      turnOn: remoteTurnOn?.status() ?? null,
-    };
   };
 
   function match(method, segments) {
