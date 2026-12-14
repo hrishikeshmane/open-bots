@@ -1417,7 +1417,10 @@ async function status() {
   } else if (foreign) {
     show(`not this install: ${foreignHolder ?? `another server (environment ${env.environmentId}) answers at ${t3Url}`}; ${alive ? `this install's supervisor (pid ${pid}) is up` : "this install is not running"}`);
   } else if (alive) {
-    show(`starting: supervisor pid ${pid} is up, the server not healthy yet (${t3Url})`);
+    // The supervisor is up and the server isn't answering: still starting, or exiting over and over (qa-2 g-09).
+    const down = serverKeepsExiting(state);
+    if (down === null) show(`starting: the server isn't answering yet (${t3Url}); run \`openbots status\` again in a moment`);
+    else show(`not working: the server ${down.restarts === 1 ? "exited" : "keeps exiting"} (${down.restarts} restart${down.restarts === 1 ? "" : "s"}${down.exit})${down.why}`);
     show(`ports: ${portsLine}`);
   } else {
     show(`not running (${portsLine}; state ${layout.root})`);
@@ -1440,6 +1443,25 @@ async function status() {
     for (const problem of service.problems) show(`  ! ${serviceProblemText(problem, { name: service.name })}`);
   }
   if (!running) process.exitCode = 1;
+}
+
+/**
+ * A server the supervisor restarted (state.json's `restarts`) that isn't answering now: how often,
+ * its last exit, and what holds its port when another program does (the start's PORT_BUSY check
+ * says the same). Null while it has never exited (a first start still coming up).
+ */
+function serverKeepsExiting(state) {
+  const restarts = Number(state?.restarts) || 0;
+  if (restarts === 0) return null;
+  const last = state?.lastExit;
+  const exit = last?.signal ? `; last stopped by ${last.signal}` : Number.isInteger(last?.code) ? `; last exit code ${last.code}` : "";
+  // Who holds the port right now (Linux: its socket's owner); elsewhere the server log's listen error says it.
+  const listener = t3Listener();
+  const held = listener.supported ? listener.listening && !listener.ok : new RegExp(`EADDRINUSE[^\\n]*:${t3Port}\\b`).test(readFrom(currentServerLog(), fileSize(currentServerLog()) - 64 * 1024));
+  const why = held
+    ? `: its port ${t3Port} is held by ${portHolder(t3Port) ?? "another program"}. Stop that program, or move this install: \`openbots restart --port N\``
+    : ". `openbots logs` shows why; `openbots stop` stops it";
+  return { restarts, exit, why };
 }
 
 /** `status` and `logs` text a tester can paste publicly: the home as ~, no computer or tailnet name, no secret (logRedact.mjs redactShared). */

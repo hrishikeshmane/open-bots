@@ -65,6 +65,8 @@ let child = null;
 let stopping = false;
 let backoffMs = MIN_BACKOFF_MS;
 let restarts = 0;
+/** How the server last exited (`{ code, signal, at }`), kept across its relaunches: `status` says it while it keeps exiting. */
+let lastExit = null;
 let webServer = null;
 let controlServer = null;
 let limits = null;
@@ -103,6 +105,7 @@ function writeState(extra = {}) {
     // Which copy of the launcher this is (an update checks the new version came up, on every platform).
     appDir: SUPERVISOR_APP_DIR,
     restarts,
+    lastExit,
     listeners,
     updatedAt: new Date().toISOString(),
     ...extra,
@@ -145,7 +148,8 @@ function launch() {
     if (stopping) return;
     if (Date.now() - startedAt > HEALTHY_AFTER_MS) backoffMs = MIN_BACKOFF_MS;
     restarts += 1;
-    writeState({ lastExit: { code, signal, at: new Date().toISOString() } });
+    lastExit = { code, signal, at: new Date().toISOString() };
+    writeState();
     note(`restarting in ${backoffMs}ms`);
     setTimeout(launch, backoffMs);
     backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);

@@ -382,7 +382,37 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("a T3 port held by another process (it replays this install's environment id): pair refuses before asking anything, status says so, token keeps its bearer", { skip: !linux && process.platform !== "darwin" }, async () => {
+  it("status says a server that keeps exiting does, how often, and what holds its port, never 'not healthy yet' forever (qa-2 g-09)", { skip: !linux }, async () => {
+    const machine = await install(["control"]);
+    // Another program on the server's port that answers no HTTP: the supervisor's server can't bind it and exits.
+    const net = await import("node:net");
+    const holder = net.createServer((socket) => socket.destroy());
+    await new Promise((resolve) => holder.listen(0, "127.0.0.1", resolve));
+    const port = holder.address().port;
+    try {
+      machine.record({ t3: port, web: await freePort(), control: machine.ports.control });
+      const state = path.join(machine.runDir, "state.json");
+      fs.writeFileSync(state, JSON.stringify({ restarts: 0 }));
+      const starting = await cliAsync(["status"], machine.env);
+      assert.equal(starting.status, 1);
+      assert.match(starting.stdout, /starting: the server isn't answering yet/, "never exited: still starting");
+      fs.writeFileSync(state, JSON.stringify({ restarts: 6, lastExit: { code: 1, signal: null, at: new Date().toISOString() } }));
+      const looping = await cliAsync(["status"], machine.env);
+      assert.equal(looping.status, 1);
+      assert.match(looping.stdout, new RegExp(`not working: the server keeps exiting \\(6 restarts; last exit code 1\\): its port ${port} is held by pid ${process.pid}, node`));
+      assert.match(looping.stdout, /`openbots restart --port N`/);
+      assert.doesNotMatch(looping.stdout, /not healthy yet/);
+      // Nothing on the port: the exit itself is the problem, and the logs say why.
+      holder.close();
+      const exiting = await cliAsync(["status"], machine.env);
+      assert.match(exiting.stdout, /not working: the server keeps exiting \(6 restarts; last exit code 1\)\. `openbots logs` shows why; `openbots stop` stops it/);
+    } finally {
+      holder.close();
+      machine.done();
+    }
+  });
+
+  it("a T3 port held by another process (it replays this install's environment id): pair refuses before asking anything, status says so, token keeps its bearer",{ skip: !linux && process.platform !== "darwin" }, async () => {
     const machine = await install(["control"]);
     const t3 = await ownListener((request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
