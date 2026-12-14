@@ -29,6 +29,7 @@ import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, providerExtraEnvironment, sandboxToolsBin } from "./sandbox.mjs";
 import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
+import { codexDesktopServer, DESKTOP_SERVER, desktopRoot, ensureDesktopRoot } from "../desktop/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
 
 export const CODEX_BOTS_INSTANCE_ID = "codex-bots";
@@ -355,6 +356,8 @@ export function codexReadDenies(paths, { executorPaths = { dirs: [], files: [] }
     ...(paths.hostPrivatePaths ?? []),
     // The Bots' browsers (profiles with sign-ins, sockets, shots): never readable to a command.
     typeof paths.root === "string" && paths.root !== "" ? computerRoot(paths) : null,
+    // Apps on this computer: the grants, the driver's manifests and homes.
+    typeof paths.root === "string" && paths.root !== "" ? desktopRoot(paths) : null,
     paths.claudeBotsDir,
     paths.codexBotsDir,
     paths.connectorsDir,
@@ -456,7 +459,7 @@ export function scanCodexFolders(folders) {
 }
 
 /** The managed part of config.toml, as an object for renderToml. Pure. */
-export function managedCodexConfig({ denies, botFolders = [], hostSkills = [], zdotdir, injectedMcpServers = [], computer = null }) {
+export function managedCodexConfig({ denies, botFolders = [], hostSkills = [], zdotdir, injectedMcpServers = [], computer = null, desktop = null }) {
   const filesystem = Object.fromEntries(denies.map((entry) => [entry, "deny"]));
   filesystem[":workspace_roots"] = Object.fromEntries(CODEX_WORKSPACE_READ_ONLY.map((name) => [name, "read"]));
   const tools = Object.fromEntries(T3_CODEX_APPROVED_TOOLS.map((name) => [name, { approval_mode: "approve" }]));
@@ -507,10 +510,12 @@ export function managedCodexConfig({ denies, botFolders = [], hostSkills = [], z
       },
       // `$OPEN_BOTS_DENY_MCP`: a wrapper that seeds a server into a virgin home finds it
       // "already configured" and leaves it off. Never ours (`computer` included).
-      ...Object.fromEntries(injectedMcpServers.filter((name) => name !== "t3-code" && name !== COMPUTER_SERVER).map((name) => [name, { command: "/bin/false", enabled: false }])),
+      ...Object.fromEntries(injectedMcpServers.filter((name) => name !== "t3-code" && name !== COMPUTER_SERVER && name !== DESKTOP_SERVER).map((name) => [name, { command: "/bin/false", enabled: false }])),
       // The Bots' browser (computer/enable.mjs codexComputerServer), while a Codex Bot has its
       // Computer on: one table for the instance; the server answers "off" for the other Bots.
       ...(computer === null ? {} : { [COMPUTER_SERVER]: computer }),
+      // Apps on this computer (desktop/enable.mjs codexDesktopServer), while a Codex Bot has a grant.
+      ...(desktop === null ? {} : { [DESKTOP_SERVER]: desktop }),
     },
     projects: Object.fromEntries(botFolders.map((folder) => [folder, { trust_level: "trusted" }])),
   };
@@ -710,6 +715,8 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
   // `<state>/computer` exists before its read deny names it (Codex denies only existing paths).
   const computerProblem = typeof paths.root === "string" ? ensureComputerRoot(paths) : null;
   if (computerProblem !== null) problems.push(`computer state dir: ${computerProblem}`);
+  const desktopProblem = typeof paths.root === "string" ? ensureDesktopRoot(paths) : null;
+  if (desktopProblem !== null) problems.push(`desktop state dir: ${desktopProblem}`);
   const now = new Date().toISOString();
   const state = readState(paths.controlDir);
   if (state.problem) problems.push(`launcher state reset (${state.problem})`);
@@ -766,7 +773,7 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
     }
   }
 
-  const managed = managedCodexConfig({ denies: denies.entries, botFolders, hostSkills, zdotdir: canonicalPath(paths.codexZdotdir), injectedMcpServers: paths.injectedMcpServers ?? [], computer: codexComputerServer(paths) });
+  const managed = managedCodexConfig({ denies: denies.entries, botFolders, hostSkills, zdotdir: canonicalPath(paths.codexZdotdir), injectedMcpServers: paths.injectedMcpServers ?? [], computer: codexComputerServer(paths), desktop: codexDesktopServer(paths) });
   const existing = readText(paths.codexBotsDir, [CODEX_CONFIG_FILE]) ?? "";
   const rendered = renderCodexBotsConfig(managed, existing);
   problems.push(...rendered.problems);
