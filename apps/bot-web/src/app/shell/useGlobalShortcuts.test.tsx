@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
  * Keys typed on the page: with a chat open a character is the start of a message (the message box
- * takes it), never the start of "g h"; off a chat "g h" still goes Home, and "?" still opens the sheet.
+ * takes it), except "g h", which goes Home as the shortcut sheet says (QA e-01): a "g" no shortcut
+ * follows goes to the box with the next key. A letter a card on the page took (it listens on
+ * document) never reaches the box (QA a-02, b-06). "?" still opens the sheet.
  * In the message box with a draft, ⌥↓ and ⌘1 belong to the field (`whileTyping: false`); from an empty
  * one (a chat focuses it when it opens) they still move between Bots.
  */
@@ -52,22 +54,75 @@ async function mount(chat: boolean) {
   });
 }
 
-const CODES: Readonly<Record<string, string>> = { g: "KeyG", h: "KeyH", o: "KeyO", "?": "Slash" };
+const CODES: Readonly<Record<string, string>> = { g: "KeyG", G: "KeyG", h: "KeyH", o: "KeyO", O: "KeyO", b: "KeyB", "?": "Slash", Shift: "ShiftLeft" };
 /** A key pressed where the focus is (the page when nothing has it), as the browser sends it. */
 const type = (key: string) =>
   act(() => {
     const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
-    target.dispatchEvent(new KeyboardEvent("keydown", { key, code: CODES[key] ?? "", shiftKey: key === "?", bubbles: true, cancelable: true }));
+    const shiftKey = key === "?" || key === "Shift" || (key.length === 1 && key !== key.toLowerCase());
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, code: CODES[key] ?? "", shiftKey, bubbles: true, cancelable: true }));
   });
+const composer = () => document.querySelector<HTMLTextAreaElement>("[data-testid=composer-input]")!;
 
 describe("keys typed on the page", () => {
-  it("with a chat open, the first character goes to the message box, and g then h never goes Home", async () => {
+  it("with a chat open and no card, a plain letter starts a message: the message box takes the focus (and the key)", async () => {
     await mount(true);
     expect(document.activeElement).toBe(document.body);
+    await type("o");
+    expect(document.activeElement).toBe(composer());
+    expect(composer().value).toBe("");
+  });
+
+  it("with a chat open, g then h goes Home, as the shortcut sheet says (QA e-01)", async () => {
+    await mount(true);
     await type("g");
-    expect(document.activeElement).toBe(document.querySelector("[data-testid=composer-input]"));
+    // The g waits for its next key: nothing is typed yet.
+    expect(document.activeElement).toBe(document.body);
     await type("h");
+    expect(home).toHaveBeenCalledTimes(1);
+    expect(composer().value).toBe("");
+  });
+
+  it("with a chat open, a g that no shortcut follows goes to the message box with the next key", async () => {
+    await mount(true);
+    await type("g");
+    await type("o");
+    // The box holds the g, and has the focus, so the browser types the o after it.
+    expect(document.activeElement).toBe(composer());
+    expect(composer().value).toBe("g");
     expect(home).not.toHaveBeenCalled();
+  });
+
+  it("Shift on the way to a capital never drops a waiting g", async () => {
+    await mount(true);
+    await type("g");
+    await type("Shift");
+    await type("O");
+    expect(composer().value).toBe("g");
+  });
+
+  it("a letter a card on the page took never reaches the message box (QA a-02, b-06)", async () => {
+    await mount(true);
+    // As a card with letter keys listens (FirstRun's jobs, a question's A, B, C): on document.
+    const picked: Array<string> = [];
+    const card = (event: KeyboardEvent) => {
+      if (event.key !== "b") return;
+      event.preventDefault();
+      picked.push(event.key);
+    };
+    document.addEventListener("keydown", card);
+    try {
+      await type("b");
+      expect(picked).toEqual(["b"]);
+      expect(document.activeElement).toBe(document.body);
+      // A g the card's key broke is dropped, not left armed for a later h.
+      await type("g");
+      await type("b");
+      await type("h");
+      expect(home).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", card);
+    }
   });
 
   it("off a chat, g then h goes Home", async () => {
