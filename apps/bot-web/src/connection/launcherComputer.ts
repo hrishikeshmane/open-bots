@@ -82,6 +82,9 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
   let viewport: { width: number; height: number } | null = null;
   const queue: Array<ComputerStreamInput> = [];
   let sending = false;
+  // Input answers counted: a frame poll that left before the latest one says who held control then,
+  // not now (a Give back answered "agent" while a poll that left earlier still carried "you", H16).
+  let answers = 0;
 
   const setConnected = (next: boolean) => {
     if (next === connected) return;
@@ -120,6 +123,7 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
         continue;
       }
       inFlight = new AbortController();
+      const answersBefore = answers;
       const result = await client.computer.frame(botId, after, { signal: inFlight.signal });
       inFlight = null;
       if (stopped) break;
@@ -129,7 +133,7 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
         const frame = result.value;
         if (frame === null) continue;
         after = frame.seq;
-        setController(frame.controller);
+        if (answers === answersBefore) setController(frame.controller);
         if (viewport?.width !== frame.width || viewport.height !== frame.height) {
           viewport = { width: frame.width, height: frame.height };
           handlers.onViewport(viewport);
@@ -161,7 +165,10 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
       while (!stopped && queue.length > 0) {
         const input = queue.shift()!;
         const result = await client.computer.input(botId, input);
-        if (result.ok) setController(result.value.controller);
+        if (result.ok) {
+          answers += 1;
+          setController(result.value.controller);
+        }
         // Not in control any more (the Bot took it back, the browser closed): what waits is dropped.
         else if (result.status === 409) queue.length = 0;
       }

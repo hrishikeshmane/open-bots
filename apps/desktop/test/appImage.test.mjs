@@ -29,12 +29,14 @@ test("the launcher's runtime is a per-version copy under the data home, laid out
   assert.equal(runtimeReady(paths, (file) => file === paths.execPath), false, "a copy that was cut off has no marker");
 });
 
-test("the menu entry opens the AppImage wherever it is, with odd characters in its path quoted", () => {
+test("the menu entry opens the AppImage wherever it is: a plain path bare, odd characters in its path quoted", () => {
+  // Bare, so xdg-open's own reader (Exec's first word, quotes and all, run as a command) finds it.
+  assert.equal(execArgument("/home/ana/Apps/OpenBots-0.6.0-alpha.13-x86_64.AppImage"), "/home/ana/Apps/OpenBots-0.6.0-alpha.13-x86_64.AppImage");
   assert.equal(execArgument("/home/ana/My Apps/OpenBots.AppImage"), '"/home/ana/My Apps/OpenBots.AppImage"');
   assert.equal(execArgument('/x/a"b$c`d%e\\f'), '"/x/a\\\\"b\\\\$c\\\\`d%%e\\\\\\\\f"');
   const entry = menuEntry({ appImage: "/home/ana/OpenBots.AppImage", icon: "/home/ana/.local/share/openbots/icon.png" });
   assert.match(entry, /^\[Desktop Entry\]\nType=Application\nName=OpenBots\n/);
-  assert.match(entry, /^Exec="\/home\/ana\/OpenBots\.AppImage" %U$/m);
+  assert.match(entry, /^Exec=\/home\/ana\/OpenBots\.AppImage %U$/m);
   assert.match(entry, /^MimeType=x-scheme-handler\/openbots;$/m);
   assert.match(entry, /^StartupWMClass=OpenBots$/m);
   assert.ok(entry.includes(MENU_MARKER));
@@ -52,7 +54,7 @@ test("the app writes its menu entry once, again when it moved, and never over an
     assert.equal(fs.readFileSync(path.join(home, ".local", "share", "openbots", "icon.png"), "utf8"), "png");
     assert.equal(write("/home/ana/OpenBots.AppImage").changed, false, "the same file: nothing to write");
     assert.equal(write("/home/ana/Apps/OpenBots.AppImage").changed, true, "it moved");
-    assert.match(fs.readFileSync(first.file, "utf8"), /Exec="\/home\/ana\/Apps\/OpenBots\.AppImage" %U/);
+    assert.match(fs.readFileSync(first.file, "utf8"), /Exec=\/home\/ana\/Apps\/OpenBots\.AppImage %U/);
     fs.writeFileSync(first.file, "[Desktop Entry]\nName=Something else\n");
     const kept = write("/home/ana/OpenBots.AppImage");
     assert.equal(kept.changed, false);
