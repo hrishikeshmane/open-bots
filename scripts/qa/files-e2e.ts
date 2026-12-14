@@ -265,7 +265,8 @@ try {
     const open = window.open;
     window.open = function (...args) {
       const tab = open.apply(window, args);
-      const record = { opened: args[0] ?? null, assigned: null };
+      // returned: whether the browser gave a tab (a popup blocker gives null).
+      const record = { opened: args[0] ?? null, assigned: null, returned: tab !== null };
       window.__tabs.push(record);
       if (!tab) return tab;
       return {

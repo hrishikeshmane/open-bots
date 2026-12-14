@@ -97,6 +97,15 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
   let nextId = 0;
   const pending = new Map();
   const listeners = new Set();
+  // Every page's requests still open (a stream, or one that never answers), for a wait that times
+  // out: Chrome holds six connections to one host and port across all its pages, and a page whose
+  // fetch waits behind the others draws nothing.
+  const inflight = new Map();
+  let pageCount = 0;
+  const openRequests = () => {
+    const now = Date.now();
+    return [...inflight.values()].map((entry) => `page ${entry.page} ${entry.type} ${entry.url} ${Math.round((now - entry.at) / 1000)}s`);
+  };
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data));
     if (message.id !== undefined && pending.has(message.id)) {
@@ -128,6 +137,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: true });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const pageSend = (method, params) => send(method, params, sessionId);
+    const pageNumber = ++pageCount;
     const events = [];
     const consoleErrors = [];
     const on = (fn) => {
@@ -138,6 +148,13 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       return () => listeners.delete(listener);
     };
     on((message) => {
+      if (message.method === "Network.requestWillBeSent") {
+        const { requestId, request, type } = message.params;
+        // The origin and path only: a query or a fragment can carry a token.
+        if (/^https?:/.test(request.url)) inflight.set(`${sessionId} ${requestId}`, { page: pageNumber, type: type ?? "Other", url: `${request.method} ${request.url.split(/[?#]/)[0]}`, at: Date.now() });
+      } else if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") {
+        inflight.delete(`${sessionId} ${message.params.requestId}`);
+      }
       events.push(message);
       if (events.length > 2000) events.shift();
       if (message.method === "Runtime.exceptionThrown") consoleErrors.push(message.params.exceptionDetails.exception?.description?.slice(0, 300) ?? "exception");
@@ -180,7 +197,8 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
         }
         await sleep(150);
       }
-      throw new Error(`timed out waiting for ${typeof selectorOrFn === "function" ? "a condition" : selectorOrFn}${lastError ? ` (${lastError.message})` : ""}`);
+      const open = openRequests();
+      throw new Error(`timed out waiting for ${typeof selectorOrFn === "function" ? "a condition" : selectorOrFn}${lastError ? ` (${lastError.message})` : ""}; this is page ${pageNumber}, requests open: ${open.length === 0 ? "none" : open.join("; ")}`);
     }
     async function goto(target, { wait = true } = {}) {
       const loaded = new Promise((resolve) => {
@@ -208,7 +226,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       fs.writeFileSync(file, Buffer.from(data, "base64"));
       return file;
     }
-    return { targetId, sessionId, send: pageSend, on, events, consoleErrors, evaluate, waitFor, goto, click, screenshot, close: () => send("Target.closeTarget", { targetId }).catch(() => {}) };
+    return { targetId, sessionId, send: pageSend, on, events, consoleErrors, evaluate, waitFor, goto, click, screenshot, openRequests, close: () => send("Target.closeTarget", { targetId }).catch(() => {}) };
   }
 
   /**

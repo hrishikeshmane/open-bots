@@ -119,6 +119,7 @@ type Page = {
   send: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
   screenshot: (file: string) => Promise<string>;
   consoleErrors: Array<string>;
+  openRequests: () => Array<string>;
   close: () => Promise<void>;
 };
 
@@ -588,6 +589,8 @@ try {
     // connected (channels-e2e.ts), and `launcher` is the stand-in while the computer's controls are missing.
     const ELSEWHERE = new Set(["slack-messages", "slack-pairing", "telegram-messages", "telegram-pairing", "launcher"]);
     const missing: Array<string> = [];
+    // What the first missing row's page showed, and the requests still open then.
+    let firstMissing: { row: string; shown: unknown; open: Array<string> } | null = null;
     for (const entry of SETTINGS_ROWS) {
       if (ELSEWHERE.has(entry.id)) continue;
       await page.goto(`${web}/settings?row=${entry.id}#${entry.section}`);
@@ -599,10 +602,14 @@ try {
         6_000,
       ).catch(() => false);
       if (!found) missing.push(`${entry.section}#${entry.id}`);
+      if (!found && firstMissing === null) {
+        const shown = await page.evaluate(`(() => { const el = document.querySelector("[data-testid=settings]"); return { section: el?.getAttribute("data-section") ?? null, text: (el?.innerText ?? "").slice(0, 300) }; })()`).catch(() => null);
+        firstMissing = { row: `${entry.section}#${entry.id}`, shown, open: page.openRequests() };
+      }
       // Limits with no plan windows here (the fake provider): the link lands on the Usage card, which says why.
       if (entry.id === "plan-limits") await shots(page, "plan-limits-1440");
     }
-    check(`1440: every row in sections.ts is on its page (${SETTINGS_ROWS.length - ELSEWHERE.size} rows; ${ELSEWHERE.size} covered elsewhere)`, missing.length === 0, missing);
+    check(`1440: every row in sections.ts is on its page (${SETTINGS_ROWS.length - ELSEWHERE.size} rows; ${ELSEWHERE.size} covered elsewhere)`, missing.length === 0, { missing, firstMissing });
 
     // The search: each titled row by its title, Return opens it; Escape clears, then closes.
     await page.goto(`${web}/bots/${SLUG}`);
