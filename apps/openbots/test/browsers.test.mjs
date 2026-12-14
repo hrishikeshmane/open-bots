@@ -200,6 +200,23 @@ describe("each browser's own launcher token", () => {
     await ended;
   });
 
+  it("a browser whose dates can't be read opens nothing, the same as one unseen for 60 days (fails closed)", async () => {
+    const odd = await pairBrowser({ agent: FIREFOX });
+    assert.equal((await as(odd, { url: "/v1/health" })).status, 200);
+    const file = path.join(box.paths.controlDir, BROWSERS_FILE);
+    const edit = (change) => {
+      const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+      assert.ok(stored.browsers.some((entry) => entry.id === odd.browser.id), "its record is in the file");
+      fs.writeFileSync(file, JSON.stringify({ ...stored, browsers: stored.browsers.map((entry) => (entry.id === odd.browser.id ? change(entry) : entry)) }), { mode: 0o600 });
+    };
+    edit((entry) => ({ ...entry, lastSeenAt: "garbage", createdAt: "also garbage" }));
+    assert.equal((await as(odd, { url: "/v1/health" })).status, 401, "an unreadable last-seen date is never seen");
+    edit(({ lastSeenAt: _gone, ...entry }) => ({ ...entry, createdAt: "garbage" }));
+    assert.equal((await as(odd, { url: "/v1/health" })).status, 401, "an unreadable creation date with no last-seen");
+    const listed = await as(await pairBrowser(), { url: "/v1/browsers" });
+    assert.ok(!listed.json.browsers.some((entry) => entry.id === odd.browser.id), "and it is not listed");
+  });
+
   // Last in this block: it moves the shared clock two months on.
   it("a key lasts while its browser is used; one unseen for 60 days opens nothing, though no write has dropped it yet", async () => {
     const DAY = 24 * 3_600_000;
