@@ -1,14 +1,15 @@
 /**
  * `/bots/search?q=`: search on a page, the phone's way in (the roster's search field) and the
  * desktop's when there is more than ⌘K holds. Bots by name, group chats by name, then messages across every Bot's
- * chats (T3 returns each chat's best match; the chat's find shows the rest). A quoted query
+ * chats (T3 returns each chat's best match; the chat's find shows the rest), then every message in the
+ * group chats that holds the words (the launcher's room log, newest first). A quoted query
  * searches messages only, like the palette.
  */
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -20,6 +21,8 @@ import { RoomFaces } from "../rooms/RoomFaces";
 import { roomRowView } from "../rooms/roomRow";
 import { roomLook } from "../rooms/RoomsSection";
 import { openMessageResult, resultTime, resultTitle, ResultAvatar, Snippet, useResultTexts } from "./results";
+import { openRoomHit, roomHitTime, useRoomHitLook } from "./roomResults";
+import { roomHitKey } from "./useRoomSearch";
 import { useSearchOverview } from "./useSearchOverview";
 
 const BOT_LIMIT = 8;
@@ -30,8 +33,11 @@ export function SearchPage() {
   const navigate = useNavigate();
   const initial = (useSearch({ strict: false }) as { q?: string }).q ?? "";
   const [query, setQuery] = useState(initial);
-  const search = useSearchOverview(query, { messageLimit: Number.MAX_SAFE_INTEGER, botLimit: BOT_LIMIT });
+  const search = useSearchOverview(query, { messageLimit: Number.MAX_SAFE_INTEGER, botLimit: BOT_LIMIT, roomMessageLimit: Number.MAX_SAFE_INTEGER });
   const textOf = useResultTexts(search.messages);
+  const hitLook = useRoomHitLook();
+  const router = useRouter();
+  const anyMessages = search.messages.length > 0 || search.roomMessages.length > 0;
   const directory = useBotDirectory();
   const update = (next: string) => {
     setQuery(next);
@@ -62,7 +68,7 @@ export function SearchPage() {
 
         {search.text === "" ? (
           <p className="mt-6 px-1 text-sm text-muted-foreground" data-testid="search-page-hint">
-            Find a Bot or a group chat by name, or a message in a Bot's chat. Put the words in quotes to search messages only.
+            Find a Bot or a group chat by name, or a message in any chat. Put the words in quotes to search messages only.
           </p>
         ) : null}
 
@@ -107,7 +113,7 @@ export function SearchPage() {
                 </span>
               ) : null}
             </h2>
-            {search.messages.length > 0 || search.status === "loading" ? null : search.status === "error" ? (
+            {anyMessages || search.status === "loading" ? null : search.status === "error" ? (
               <p className="px-2.5 py-2 text-sm text-error-foreground">Couldn't search messages: {search.error}</p>
             ) : search.status === "idle" ? (
               <p className="px-2.5 py-2 text-sm text-muted-foreground">Type a word of 3 or more letters to search messages.</p>
@@ -135,9 +141,28 @@ export function SearchPage() {
                     </span>
                   </button>
                 ))}
-                <p className="mt-3 px-2.5 text-xs text-faint">Each chat shows its best match. Open it to find the others there.</p>
               </>
             ) : null}
+            {search.roomMessages.map((hit) => (
+              <button className={row} data-room={hit.room} data-testid="search-room-result" key={roomHitKey(hit)} onClick={() => openRoomHit((path) => router.history.push(path), hit)} type="button">
+                <span className="mt-0.5">
+                  <RoomFaces faces={hitLook.facesOf(hit)} size={28} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong max-md:text-[15px]" dir="auto">
+                      {hit.roomName}
+                    </span>
+                    <span className="shrink-0 text-xs text-faint tabular-nums">{roomHitTime(hit, now)}</span>
+                  </span>
+                  <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-muted-foreground max-md:text-sm" dir="auto">
+                    {hitLook.speakerOf(hit)}
+                    <Snippet query={search.roomMessageQuery} text={hit.snippet} />
+                  </span>
+                </span>
+              </button>
+            ))}
+            {search.messages.length > 0 ? <p className="mt-3 px-2.5 text-xs text-faint">Each Bot chat shows its best match. Open it to find the others there.</p> : null}
           </section>
         ) : null}
       </PageBody>

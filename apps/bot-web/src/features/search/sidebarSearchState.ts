@@ -6,17 +6,24 @@
  *
  *   useSidebarQuery()                    the query as typed ("" when none: the roster shows)
  *   sidebarSearch.setQuery(text)         a new query starts the highlight at the top
- *   sidebarOptions(overview, rowOf)      Bots, then Group chats, then Messages, then See all results, in order
+ *   sidebarOptions(overview, rowOf)      Bots, then Group chats, then Messages (Bot chats', then group chats'), then See all results
  *   searchFieldKey(key, state)           what ↑/↓, ↵ and Esc do in the field
  */
 import type { MessageResult, SeeAllTarget } from "@open-bots/bot-kit/search";
 import { useSyncExternalStore } from "react";
 
+/** A group chat message hit, as far as the listbox needs it (useRoomSearch `RoomSearchHit`). */
+export interface RoomHitRef {
+  readonly room: string;
+  readonly id: string;
+}
+
 /** One option of the results listbox; `key` is stable across renders (the highlight follows it). */
-export type SidebarOption<Row, Result, Room extends { readonly slug: string } = { readonly slug: string }> =
+export type SidebarOption<Row, Result, Room extends { readonly slug: string } = { readonly slug: string }, Hit extends RoomHitRef = RoomHitRef> =
   | { readonly kind: "bot"; readonly key: string; readonly row: Row }
   | { readonly kind: "room"; readonly key: string; readonly room: Room }
   | { readonly kind: "message"; readonly key: string; readonly result: Result }
+  | { readonly kind: "room-message"; readonly key: string; readonly hit: Hit }
   | { readonly kind: "see-all"; readonly key: "see-all"; readonly target: SeeAllTarget };
 
 export interface SidebarSearchState {
@@ -76,20 +83,27 @@ export const SIDEBAR_RESULTS_ID = "sidebar-search-results";
 /**
  * The options in the listbox's order: the roster Bots the query names (as their roster rows; a Bot
  * with no row is left out), then the group chats it names, then the message hits in their held
- * order, then See all results.
+ * order, then the group chats' message hits (newest first), then See all results.
  */
-export function sidebarOptions<Row, Result extends Pick<MessageResult, "key">, Room extends { readonly slug: string } = { readonly slug: string }>(
-  overview: { readonly bots: ReadonlyArray<{ readonly slug: string }>; readonly rooms?: ReadonlyArray<Room> | undefined; readonly messages: ReadonlyArray<Result>; readonly seeAll: SeeAllTarget | null },
+export function sidebarOptions<Row, Result extends Pick<MessageResult, "key">, Room extends { readonly slug: string } = { readonly slug: string }, Hit extends RoomHitRef = RoomHitRef>(
+  overview: {
+    readonly bots: ReadonlyArray<{ readonly slug: string }>;
+    readonly rooms?: ReadonlyArray<Room> | undefined;
+    readonly messages: ReadonlyArray<Result>;
+    readonly roomMessages?: ReadonlyArray<Hit> | undefined;
+    readonly seeAll: SeeAllTarget | null;
+  },
   rowOf: (slug: string) => Row | undefined,
-): ReadonlyArray<SidebarOption<Row, Result, Room>> {
+): ReadonlyArray<SidebarOption<Row, Result, Room, Hit>> {
   const bots = overview.bots.flatMap((bot) => {
     const row = rowOf(bot.slug);
     return row === undefined ? [] : [{ kind: "bot" as const, key: `bot:${bot.slug}`, row }];
   });
   const rooms = (overview.rooms ?? []).map((room) => ({ kind: "room" as const, key: `room:${room.slug}`, room }));
   const messages = overview.messages.map((result) => ({ kind: "message" as const, key: `message:${result.key}`, result }));
+  const roomMessages = (overview.roomMessages ?? []).map((hit) => ({ kind: "room-message" as const, key: `room-message:${hit.room}:${hit.id}`, hit }));
   const seeAll = overview.seeAll === null ? [] : [{ kind: "see-all" as const, key: "see-all" as const, target: overview.seeAll }];
-  return [...bots, ...rooms, ...messages, ...seeAll];
+  return [...bots, ...rooms, ...messages, ...roomMessages, ...seeAll];
 }
 
 /** The highlighted option's index: the highlight's own, else the first (it follows its option as late hits arrive). */

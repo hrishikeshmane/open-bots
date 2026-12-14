@@ -130,6 +130,41 @@ export function normalizeRoomLines(raw: unknown): ReadonlyArray<RoomLine> {
   return out;
 }
 
+/** One message `GET /v1/search/rooms` found in a room's log: who wrote it comes from the log's author only (I6). */
+export interface RoomSearchHit {
+  readonly room: string;
+  readonly roomName: string;
+  readonly id: string;
+  readonly kind: "owner" | "reply" | "handoff";
+  readonly author: { readonly kind: "owner" } | { readonly kind: "bot"; readonly slug: string } | { readonly kind: "person"; readonly name: string } | { readonly kind: "system" };
+  readonly at: string;
+  /** About 160 characters around the match, "…" where cut. */
+  readonly snippet: string;
+}
+
+export interface RoomSearchValue {
+  readonly results: ReadonlyArray<RoomSearchHit>;
+  /** The launcher stopped at its byte budget: older lines weren't read. */
+  readonly truncated: boolean;
+}
+
+/** The search's answer, each hit checked; a malformed one (or an owner line not the owner's) is dropped. */
+export function normalizeRoomSearch(raw: unknown): RoomSearchValue {
+  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
+  const out: Array<RoomSearchHit> = [];
+  for (const hit of results) {
+    if (!isRecord(hit) || typeof hit.room !== "string" || typeof hit.id !== "string" || typeof hit.at !== "string" || typeof hit.snippet !== "string") continue;
+    const kind = hit.kind === "owner" || hit.kind === "reply" || hit.kind === "handoff" ? hit.kind : null;
+    if (kind === null) continue;
+    const author = isRecord(hit.author) ? hit.author : {};
+    const who: RoomSearchHit["author"] =
+      author.kind === "owner" ? { kind: "owner" } : author.kind === "bot" && typeof author.slug === "string" ? { kind: "bot", slug: author.slug } : author.kind === "person" && typeof author.name === "string" ? { kind: "person", name: author.name } : { kind: "system" };
+    if ((kind === "owner") !== (who.kind === "owner") || (kind === "reply" && who.kind !== "bot" && who.kind !== "person")) continue;
+    out.push({ room: hit.room, roomName: str(hit.roomName) ?? hit.room, id: hit.id, kind, author: who, at: hit.at, snippet: hit.snippet });
+  }
+  return { results: out, truncated: isRecord(raw) && raw.truncated === true };
+}
+
 /** A room message id: `rm_` + a ULID (time first). Minted by the browser, so a resend is the same message. */
 export function newRoomMessageId(nowMs: number, random: (count: number) => Uint8Array): string {
   const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";

@@ -4,7 +4,7 @@
  * shows no Stop (only while it is at work), the queue says what its messages wait for, and the
  * messages are reached by keyboard (one in the tab order, ↑ and ↓ between them, → into the tray,
  * Esc to the composer), and the "New" line marks where the lines since your last look begin. A Bot
- * that has left keeps its name and face on what it said.
+ * that has left keeps its name and face on what it said. A search hit's link opens the room at its message.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -67,7 +67,7 @@ vi.mock("../../lib/bots", async (importOriginal) => ({ ...(await importOriginal<
 vi.mock("../../lib/commands", () => ({ runCommand: vi.fn() }));
 vi.mock("../rooms/RoomPanel", async (importOriginal) => ({ ...(await importOriginal<object>()), roomFaces: () => [], useMemberIdentities: () => new Map() }));
 vi.mock("../rooms/RoomHeader", async (importOriginal) => ({ ...(await importOriginal<object>()), RoomHeader: () => null }));
-vi.mock("@tanstack/react-router", () => ({ Link: () => null, useNavigate: () => vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({ Link: () => null, useNavigate: () => vi.fn(), useRouterState: () => "" }));
 
 const { RoomChatPage } = await import("./RoomChatPage");
 
@@ -164,5 +164,33 @@ describe("a group chat's page", () => {
     expect(reply?.querySelector("[data-testid=bot-row-name]")?.textContent).toBe("Expense Manager");
     expect(reply?.innerHTML).toContain("#3366ff");
     records = [];
+  });
+
+  it("opens at the message a search hit links to (#message=), rings it, and drops the hash; one it hasn't loaded leaves the room at its bottom", async () => {
+    const scrolled: Array<string | undefined> = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.rowKey);
+    };
+    try {
+      window.history.replaceState(null, "", "/rooms/crew#message=rm_2");
+      await mount();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(q("[data-row-key=rm_2]")?.hasAttribute("data-linked")).toBe(true);
+      expect(scrolled).toContain("rm_2");
+      expect(window.location.hash).toBe("");
+      act(() => root?.unmount());
+      host?.remove();
+      scrolled.length = 0;
+      window.history.replaceState(null, "", "/rooms/crew#message=rm_older");
+      await mount();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(scrolled).toEqual([]);
+      expect(host!.querySelector("[data-linked]")).toBeNull();
+      expect(window.location.hash).toBe("");
+    } finally {
+      Element.prototype.scrollIntoView = scrollIntoView;
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

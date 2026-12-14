@@ -52,6 +52,7 @@ import { UnreadLine } from "./UnreadLine";
 import { useOpenAtLine } from "./useUnreadLine";
 import { useFeedWindow } from "./useFeedWindow";
 import { identityOf, type ChatIdentity } from "./useBot";
+import { useRoomMessageLink } from "./roomMessageLink";
 
 const FALLBACK: ChatIdentity = { name: "", shape: null, color: null, description: null };
 
@@ -326,6 +327,10 @@ export function RoomChatPage(props: { readonly slug: string }) {
 
   // Stays at the newest line while it was there (a new reply, a member starting).
   const pinned = useRef(true);
+  // A search hit's link (`#message=<id>`) opens the room at that message once its log is read again (roomMessageLink.ts).
+  const shownIds = useMemo(() => new Set(shown.map((line) => line.id)), [shown]);
+  const letGo = useCallback(() => void (pinned.current = false), []);
+  useRoomMessageLink({ slug, ready: fresh, ids: shownIds, onJump: letGo });
   // A long group chat renders only the lines near the view, as a Bot's chat does (Feed.tsx, feedWindow.ts).
   const content = useRef<HTMLDivElement>(null);
   const view = useFeedWindow({ rows, scroller: feed, content, anchored: () => pinned.current });

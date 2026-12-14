@@ -19,7 +19,7 @@ import type { FileArea, FileEntry } from "../files/index.ts";
 import type { ImportLedger, ImportRun, ImportScan } from "../importer/types.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
-import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
+import { normalizeRoomLines, normalizeRoomSearch, normalizeRoomView, type RoomLine, type RoomSearchValue, type RoomView } from "./rooms.ts";
 import { normalizeChannelHeld, normalizeChannelMessages, normalizeChannelPairing, normalizeChannelPairingCode, normalizeChannelSessionResult, normalizeChannelsList, normalizeChannelView, type ChannelDisconnected, type ChannelHeldChoice, type ChannelPatch, type ChannelSurface, type ChannelTokens, type SlackManifest, type SlackProfile } from "./channels.ts";
 import { normalizeClaudeSetup, type ClaudeSetupState } from "./claudeSetup.ts";
 import { frameFromHeaders, normalizeBrowserInstall, normalizeComputerInfo, type ComputerBrowserInstall, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
@@ -1492,6 +1492,11 @@ export function makeControlClient(options: ControlClientOptions) {
       log: async (slug: string, since: string | null = null): Promise<ControlResult<ReadonlyArray<RoomLine>>> => {
         const result = await call<unknown>("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
         return result.ok ? { ok: true, value: normalizeRoomLines(result.value) } : result;
+      },
+      /** Every room's messages holding `query` (plain text, any case), newest first (`GET /v1/search/rooms`). */
+      search: async (query: string, limit?: number): Promise<ControlResult<RoomSearchValue>> => {
+        const result = await call<unknown>("GET", `/v1/search/rooms?q=${encodeURIComponent(query)}${limit === undefined ? "" : `&limit=${limit}`}`);
+        return result.ok ? { ok: true, value: normalizeRoomSearch(result.value) } : result;
       },
       /** `replyTo`: the member's reply this answers (Reply): with no mention, only its Bot wakes. */
       post: async (slug: string, message: { readonly id: string; readonly text: string; readonly replyTo?: string | undefined }): Promise<ControlResult<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> => {

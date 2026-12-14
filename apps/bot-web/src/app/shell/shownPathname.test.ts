@@ -19,6 +19,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "features/home/HomePage.tsx": "the one-Bot redirect runs only on / itself, never behind a route modal (it would close Settings)",
   "features/chat/ChatKeyGuard.tsx": "the address itself is the signal: it moves on to the next chat before the shown chat swaps, and keys typed then must not land here",
   "features/chat/MessageLink.tsx": "rewrites the address bar's own hash; skipped behind a modal (useInBackground)",
+  "features/chat/roomMessageLink.ts": "a group chat's message link: only on the room's own address (never its settings modal's), and rewrites the address bar's own hash",
   "features/connection/PairPhoneRoute.tsx": "rewrites the address bar",
   "features/settings/rows.tsx": "the modal's own hash (a targeted fold)",
   "features/pwa/PwaOverlay.tsx": "the tab title names the page in front, a route modal included (\"Settings · OpenBots\" over a chat)",
