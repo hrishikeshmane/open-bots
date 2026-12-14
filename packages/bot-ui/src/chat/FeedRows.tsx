@@ -220,6 +220,8 @@ export const ROW_RING = "outline-none focus-visible:ring-2 focus-visible:ring-ri
  */
 export const UserBubble = memo(function UserBubble(props: {
   readonly text: string;
+  /** Draws the text (every character of it, in order), e.g. with a group chat's mention chips. */
+  readonly renderText?: ((text: string) => ReactNode) | undefined;
   readonly attribution?: string | null | undefined;
   readonly local?: "sending" | "failed" | null | undefined;
   readonly error?: string | null | undefined;
@@ -266,7 +268,7 @@ export const UserBubble = memo(function UserBubble(props: {
   const body = (
     <>
       {props.quote ? <div className="-mx-1.5 mb-1.5 whitespace-normal" data-find-skip="">{props.quote}</div> : null}
-      {preview === null || expanded ? props.text : `${preview}…`}
+      {props.renderText ? props.renderText(preview === null || expanded ? props.text : `${preview}…`) : preview === null || expanded ? props.text : `${preview}…`}
       {preview !== null ? (
         <button
           aria-controls={bodyId}
