@@ -30,9 +30,9 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `chat-feel-e2e.ts` | `--only chat-feel` | Paced replies, arrivals, the typing hold | the suite | 2 min (load 5-6, suite) |
 | `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll | the suite | 2 min (load 5-7, suite) |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
-| `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex | the suite | 2 min (load 6-11, suite) |
-| `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model) | the suite | 27 s (load 6-6, suite) |
-| `codex-honesty-e2e.ts` | `--only codex-honesty` | A Codex Bot says what it did (stub model) | the suite | 69 s (load 6-8, suite) |
+| `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex, or (as the two below) when the Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
+| `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
+| `codex-honesty-e2e.ts` | `--only codex-honesty` | A Codex Bot says what it did (stub model); the same skip | the suite | 69 s (load 6-8, suite) |
 | `cold-cache-e2e.ts` | `--only cold-cache` | The cold-start cache | the suite | 2 min (load 6-10, suite) |
 | `computer-e2e.ts` | `--only computer` | Computer use phases 1 and 2 (stub model) | the suite | 2 min (load 8-9, suite) |
 | `connect-claude-e2e.ts` | `--only connect-claude` | Connect Claude offline: no CLI to Connected | the suite | 76 s (load 7-9, suite) |
@@ -783,6 +783,7 @@ Build the web app first (`node scripts/ws.mjs build @open-bots/bot-web`), then:
 node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base 5660     # the whole suite on 4 lanes
 node scripts/qa/e2e-all.mjs --out DIR2 --lanes 4 --port-base 5660 --rerun DIR   # only what failed in DIR
 node scripts/qa/e2e-all.mjs --out DIR --lanes 2 --port-base 5660 --only dock,files
+node scripts/qa/e2e-all.mjs --out DIR --lanes 2 --port-base 5660 --shard 1/4   # the first of four parts (each script in one part)
 node scripts/qa/e2e-all.mjs --list                                   # each script's flags, or why it is not run
 ```
 
