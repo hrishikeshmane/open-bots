@@ -492,6 +492,8 @@ const taskMs = async (page: Page) => {
   const get = (name: string) => (metrics.find((metric) => metric.name === name)?.value ?? 0) * 1000;
   return { task: get("TaskDuration"), script: get("ScriptDuration"), layout: get("LayoutDuration"), style: get("RecalcStyleDuration") };
 };
+/** Feed rows loaded: their elements, and the rows a box drawn as one spacer holds (no element each: its `data-row-keys`). */
+const LOADED_ROWS = `(${FEED}.querySelectorAll('[data-row-key]').length + [...${FEED}.querySelectorAll('[data-feed-spacer]')].reduce((sum, spacer) => sum + (spacer.dataset.rowKeys ? spacer.dataset.rowKeys.split(' ').length : 0), 0))`;
 /** Feed rows with their content in the DOM: a windowed feed empties far rows and marks them `data-row-empty`. */
 const MOUNTED_ROWS = `${FEED}.querySelectorAll('[data-row-key]:not([data-row-empty])').length`;
 /** Live DOM nodes and JS heap after a full GC (detached nodes and garbage awaiting collection do not count). */
@@ -588,7 +590,7 @@ async function scrollScenario(page: Page, seeded: Seed): Promise<Flat> {
       let rows = -1, changedAt = t0;
       for (;;) {
         feed.scrollTop = 0;
-        const count = feed.querySelectorAll('[data-row-key]').length;
+        const count = ${LOADED_ROWS};
         if (count !== rows) { rows = count; changedAt = performance.now(); }
         const more = feed.getAttribute('aria-busy') === 'true' || [...feed.querySelectorAll('button')].some((button) => /earlier/i.test(button.textContent));
         if ((!more && performance.now() - changedAt > 700) || performance.now() - changedAt > 10000 || performance.now() - t0 > 180000) break;
@@ -603,7 +605,8 @@ async function scrollScenario(page: Page, seeded: Seed): Promise<Flat> {
   out["page to the top of 2000 messages: time (ms)"] = paged.ms;
   out["page to the top of 2000 messages: longest task (ms)"] = paged.longest;
   out["page to the top of 2000 messages: long task time (ms)"] = paged.longTaskMs;
-  out["2000-message chat fully loaded: rows in the DOM (count)"] = paged.rows;
+  out["2000-message chat fully loaded: rows loaded (count)"] = paged.rows;
+  out["2000-message chat fully loaded: rows in the DOM (count)"] = await page.evaluate(`${FEED}.querySelectorAll('[data-row-key]').length`);
   out["2000-message chat fully loaded: mounted rows (count)"] = await page.evaluate(MOUNTED_ROWS);
   out["2000-message chat fully loaded: DOM nodes (count)"] = (await afterGc(page)).nodes;
   did("rows paged in", paged.rows);
@@ -705,8 +708,9 @@ async function streamIntoLoaded(page: Page, seeded: Seed, pagedRows: number): Pr
   if (!atBottom) fail("the fully loaded chat never held at the bottom");
   await sleep(500);
   // The stream must run in the chat as paged in, not one the feed has trimmed back to a first window.
-  const rows = (await page.evaluate(`${FEED}.querySelectorAll('[data-row-key]').length`)) as number;
-  out[`stream, ${label}: rows in the DOM when it starts (count)`] = rows;
+  const rows = (await page.evaluate(LOADED_ROWS)) as number;
+  out[`stream, ${label}: rows loaded when it starts (count)`] = rows;
+  out[`stream, ${label}: rows in the DOM when it starts (count)`] = await page.evaluate(`${FEED}.querySelectorAll('[data-row-key]').length`);
   if (rows < pagedRows) fail(`the fully loaded chat holds ${rows} rows before its stream, ${pagedRows} after paging`);
   Object.assign(out, await streamOnce(page, label, seeded.bots.long));
   Object.assign(out, await streamOnce(page, label, seeded.bots.long, { typing: true }));
