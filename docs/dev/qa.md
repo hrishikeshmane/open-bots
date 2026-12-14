@@ -60,7 +60,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
 | `missed-run-e2e.ts` | `--only missed-run` | A missed routine run | the suite | 14 min (load 4-1, suite) |
 | `model-picker-e2e.ts` | `--only model-picker` | The model picker | the suite | 63 s (load 4-4, suite) |
-| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live | the suite | 29 s (load 4-5, suite) |
+| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live (`--codex`: on real Codex; skips, exit 2, when the Codex found is older than Codex Bots need, `SERVER_CODEX_VERSION`) | the suite | 29 s (load 4-5, suite) |
 | `no-terminal-e2e.ts` | `--only no-terminal` | The no-terminal paths | the suite | 57 s (load 4-5, suite) |
 | `persona-refresh-e2e.ts` | `--only persona-refresh` | A persona or memory edit reaches the next turn | the suite | 2 min (load 5-6, suite) |
 | `phone-loop-e2e.ts` | `--only phone-loop` | The installable app and Web Push | the suite | 5 min (load 5-5, suite) |

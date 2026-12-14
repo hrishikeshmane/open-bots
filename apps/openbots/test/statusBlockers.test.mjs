@@ -121,6 +121,12 @@ describe("status blockers", () => {
     const old = statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => ({ version: "0.144.3", floor: "0.166.0" }) });
     assert.deepEqual(old, [{ id: "codex", text: "Codex 0.144.3 is too old for Bots: they need Codex 0.166.0 or newer, so Codex Bots can't reply: update Codex (`npm install -g @openai/codex`, or the way you installed it), then `openbots setup`" }]);
     assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => null }), []);
+    // codex-bots turned off on the server (a dev launcher without --with-codex): no Codex Bot runs, nothing to say.
+    const devSettings = path.join(dev.t3Home, "userdata", "settings.json");
+    fs.mkdirSync(path.dirname(devSettings), { recursive: true });
+    fs.writeFileSync(devSettings, JSON.stringify({ providerInstances: { "codex-bots": { driver: "codex", enabled: false } } }));
+    assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => ({ version: "0.144.3", floor: "0.166.0" }) }), []);
+    fs.rmSync(devSettings);
     // A state it can't read says nothing rather than stopping status.
     assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => { throw new Error("x"); } }), []);
   });

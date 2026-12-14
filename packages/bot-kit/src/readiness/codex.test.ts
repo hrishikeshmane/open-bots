@@ -64,6 +64,9 @@ describe("codexReadinessChecks", () => {
     // An odd or empty answer from the launcher is "not known", never "too old".
     for (const tooOld of [null, {}, { version: "", floor: "0.166.0" }, { version: "0.144.3" }, "0.144.3"]) expect(info({ tooOld }).tooOld).toBeNull();
     expect(byId(codexReadinessChecks(input()))["codex-bots-instance"]!.status).toBe("ok");
+    // Set up first, and a dev launcher that keeps Codex off on purpose stays "off": too old matters only where Codex Bots would run.
+    expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ tooOld: { version: "0.144.3", floor: "0.166.0" }, configPresent: false }) } })))["codex-bots-instance"]!.status).toBe("todo");
+    expect(byId(codexReadinessChecks(input({ status: status({ enabled: false }), probe: { state: "ok", info: info({ tooOld: { version: "0.144.3", floor: "0.166.0" }, devWithCodex: false }) } })))["codex-bots-instance"]!.status).toBe("off");
   });
   it("gives the login command (never ~/.codex) and a re-check when not logged in", () => {
     const check = byId(codexReadinessChecks(input({ status: status({ authenticated: false, authStatus: "unauthenticated" }) })))["codex-bots-login"]!;

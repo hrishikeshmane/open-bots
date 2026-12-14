@@ -61,9 +61,9 @@ export function serverBotsAuth(layout) {
   return status === "authenticated" || status === "unauthenticated" ? status : null;
 }
 
-/** The server's settings have the Bots' instance (`claude-bots`) and it is turned off. */
-export function botsTurnedOff(layout) {
-  const instance = readT3Settings(path.join(layout.t3Home, "userdata", "settings.json"))?.providerInstances?.["claude-bots"];
+/** The server's settings have the Bots' instance (`claude-bots`, or `id`) and it is turned off. */
+export function botsTurnedOff(layout, id = "claude-bots") {
+  const instance = readT3Settings(path.join(layout.t3Home, "userdata", "settings.json"))?.providerInstances?.[id];
   return instance !== null && typeof instance === "object" && instance.enabled === false;
 }
 
@@ -116,6 +116,7 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
       return null;
     }
   })();
-  if (oldCodex) blockers.push({ id: "codex", text: `${codexTooOldWords(oldCodex)}, so Codex Bots can't reply: ${CODEX_UPDATE_HINT}, then \`openbots setup\`` });
+  // Not where codex-bots is turned off (a dev launcher without --with-codex): no Codex Bot runs there.
+  if (oldCodex && !botsTurnedOff(layout, "codex-bots")) blockers.push({ id: "codex", text: `${codexTooOldWords(oldCodex)}, so Codex Bots can't reply: ${CODEX_UPDATE_HINT}, then \`openbots setup\`` });
   return blockers;
 }
