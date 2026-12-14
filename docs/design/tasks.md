@@ -74,7 +74,9 @@ clutter, but "is anything coming" is part of "what are they doing".
 
 **Empty**: one line, centred: "You're all caught up. Nothing needs you right now." With work going but
 nothing waiting, the page says "Nothing needs you right now." where Waiting would be, so the first
-thing read is always the answer.
+thing read is always the answer. While the computer can't be reached it never claims either: the empty page says "Offline ·
+showing what was saved" and "Can't check for new tasks until your computer is back.", and the
+Waiting line says "Offline · showing what was saved".
 
 ## What it deliberately leaves out
 
