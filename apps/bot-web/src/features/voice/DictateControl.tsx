@@ -194,7 +194,9 @@ function RecordingClock() {
   useEffect(() => {
     const tick = () => {
       const startedAt = liveRecording.current()?.startedAt ?? null;
-      setSeconds(startedAt === null ? 0 : Math.min(VOICE_RECORDING_LIMIT_SECONDS, Math.max(0, Math.floor((performance.now() - startedAt) / 1000))));
+      const elapsed = startedAt === null ? 0 : Math.max(0, Math.floor((performance.now() - startedAt) / 1000));
+      // The clock stops at T3's cap, where the recording ends; T3 main has none.
+      setSeconds(VOICE_RECORDING_LIMIT_SECONDS === null ? elapsed : Math.min(VOICE_RECORDING_LIMIT_SECONDS, elapsed));
     };
     tick();
     const id = setInterval(tick, 250);

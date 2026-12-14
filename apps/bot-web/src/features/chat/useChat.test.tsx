@@ -16,6 +16,7 @@ const { chatAtom, commands, runCommand, toast } = vi.hoisted(() => {
     send: { label: "send" },
     interrupt: { label: "interrupt" },
     steerQueued: { label: "steer-queued" },
+    resumeQueue: { label: "resume-queue" },
     respondToApproval: { label: "respond" },
     closeLeftOpen: { label: "close-left-open" },
   };
@@ -291,6 +292,27 @@ describe("useChat commands", () => {
     await act(async () => appAtomRegistry.set(atom as never, leftOpen(["left-2", "left-1"])));
     await act(async () => frames.splice(0).forEach((frame) => frame(0)));
     expect(closes()).toEqual(["left-1", "left-2"]);
+  });
+
+  // H8: a failed reply (or a Stop) left a message held; T3 would start the new one first and the held one after it.
+  it("resumes a held queue before a new message, which queues behind it, so the Bot answers in the order sent", async () => {
+    const held: ThreadChatView = { ...idle, queue: { messages: [{ runId: "queued-1", messageId: "m-held", text: "Then do B", scheduledTaskId: null, createdBy: "user", creationSource: "web", senderThreadId: null }], held: true, canPromoteToSteer: false } };
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, held));
+    await act(async () => void (await controller!.send("And C")));
+    expect(runCommand.mock.calls.map(([command, input]) => [(command as { label: string }).label, (input as { dispatchMode?: string }).dispatchMode ?? null])).toEqual([
+      ["resume-queue", null],
+      ["send", "queue"],
+    ]);
+    // Resume refused (nothing held any more): the message just starts.
+    runCommand.mockClear();
+    runCommand.mockResolvedValueOnce({ ok: false, error: "Nothing to resume" } as never);
+    await act(async () => void (await controller!.send("And D")));
+    expect(runCommand).toHaveBeenLastCalledWith(commands.send, expect.objectContaining({ dispatchMode: "start", text: "And D" }));
+    // Not held: no resume.
+    runCommand.mockClear();
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, idle));
+    await act(async () => void (await controller!.send("And E")));
+    expect(runCommand.mock.calls.map(([command]) => (command as { label: string }).label)).toEqual(["send"]);
   });
 
   it("steers a queued message into the run the registry has, and says so when T3 refuses", async () => {
