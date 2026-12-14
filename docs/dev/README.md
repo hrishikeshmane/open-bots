@@ -14,12 +14,14 @@ beside a live T3. Each guide below holds the detail for one area. The user guide
 | [rules.md](rules.md) | The full text of each rule in AGENTS.md |
 | [environment.md](environment.md) | Every `OPEN_BOTS_*` variable and `config/host.env` |
 | [t3-adapter.md](t3-adapter.md) | `packages/t3-adapter` and how to add a slice to it |
-| [control-api.md](control-api.md) | The launcher control API: auth, scopes, every endpoint |
+| [control-api.md](control-api.md) | The launcher control API: auth, scopes, the endpoints and where the full route list lives |
 | [provider-instances.md](provider-instances.md) | The `claude-bots` and `codex-bots` instances |
 | [bot-web-features.md](bot-web-features.md) | How a bot-web feature plugs in, and what each feature owns |
 | [bots.md](bots.md) | Bot folders, BotState and the Bot lifecycle |
+| [avatars.md](avatars.md) | The Bot avatars: the characters, their Lottie animations, the family switch |
 | [routines.md](routines.md) | Routines, outcomes, event triggers and the cap on automatic work |
 | [connectors.md](connectors.md) | Connected apps through Executor |
+| [usage-forecast.md](usage-forecast.md) | The weekly usage forecast in Settings: each number and where it comes from |
 | [sandbox.md](sandbox.md) | The Bots' sandbox on Linux: which bwrap, the version floor, Ubuntu's AppArmor step |
 | [qa.md](qa.md) | Unit tests, the fake provider, browser QA and the e2e scripts |
 | [performance.md](performance.md) | OpenBots against T3 Code's own web app: the measured table, the gaps and how to re-run it |

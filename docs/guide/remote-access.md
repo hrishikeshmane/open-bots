@@ -8,7 +8,7 @@ computer. To use it from your phone you need three things, each covered below:
 2. [The installable app](#the-installable-app), so OpenBots opens like an app.
 3. [Push](#push), so the phone hears when a Bot needs you.
 
-There is no native phone app.
+There is no phone app to download yet: the web app installs on your phone instead.
 
 <p>
   <img src="../showcase/phone-home-390-dark.png" width="260" alt="OpenBots on a phone: your initials, Search and + along the top, Tasks with 3 waiting, three pinned Bots as large faces with a dot that needs you, then Expense Manager working, Travel Planner and Project Tracker with their last messages">
@@ -41,7 +41,7 @@ Only this computer can turn remote access on: a phone's sign-in can't, and neith
 that comes through remote access itself.
 
 Port 443 is the default. If another app on this computer already uses 443 for its own Tailscale
-HTTPS, `openbots url` uses 8443 and says so: it never changes a mapping it didn't make.
+HTTPS, `openbots url` uses 8443 (else 10443) and says so: it never changes a mapping it didn't make.
 `--https-port N` picks a port. `openbots url` again later prints a fresh pairing code for another
 phone (so does **Settings › Computer › Add a phone**, or `openbots pair --phone`). If `tailscale`
 isn't on your `PATH`, set `OPEN_BOTS_TAILSCALE` to its path.
@@ -70,18 +70,20 @@ These stay on the computer (the phone says "Change this on your computer."):
 - Devices;
 - answering handoffs between Bots.
 
-On a Mac, a phone can't send or open a Bot's files, and it sees and edits only `MEMORY.md` and
-`USER.md` of a Bot's memory: macOS gives OpenBots no safe way to check a file inside a folder a Bot
-could be changing at the same moment. On Linux a phone has all of it.
+On a Mac, a phone can open a Bot's files and read all of its memory, but it can't send files, and
+it edits only `MEMORY.md` and `USER.md`: macOS gives OpenBots no safe way to write inside a folder a
+Bot could be changing at the same moment. On Linux a phone has all of it.
 
 ### Keeping it safe
 
-- **A lost phone:** **Settings › Computer › Revoke** (or **Revoke all phones**), or
-  `openbots devices --revoke <id>`. It's signed out of OpenBots and its server at once, and gets no
+- **A lost phone:** **Settings › Computer › Manage devices**, then **Sign out** beside it (**Sign
+  out others** signs out every other phone and browser), or `openbots devices --revoke <id>`
+  (`--revoke-all` for every phone). It's signed out of OpenBots and its server at once, and gets no
   more pushes. A phone holds its own credential, never this computer's. It can't change what a Bot
   may do, but it can chat and answer cards until you revoke it, so revoke it.
 - **Someone else on your tailnet:** every request must come from a device logged in as you (the
-  owner check), and `openbots url` prints an access rule that keeps everyone else off the port.
+  owner check), and when other people's devices are on your tailnet, `openbots url` prints an
+  access rule that keeps them off the port.
 - **Watched:** every 10 minutes the launcher reads `tailscale serve status`. Funnel, a changed
   mapping or another login turns remote access off, with a push that says so. Tailscale logged
   out or stopped for 25 minutes reads as off until it's back. Another app's Tailscale HTTPS on a
@@ -104,7 +106,7 @@ could be changing at the same moment. On Linux a phone has all of it.
 
 Cloudflare Tunnel or a public reverse proxy aren't supported: they end TLS outside your machines.
 On a work laptop where Tailscale isn't allowed, use an SSH tunnel to `127.0.0.1` instead:
-`node openbots-connect.mjs you@your-server` (the one file that came with the release) sets it up and pairs your laptop's browser
+`node openbots-connect.mjs you@your-server` (one file, inside the release's package) sets it up and pairs your laptop's browser
 ([From your laptop](install.md#from-your-laptop)). A phone has no such path yet: its SSH app drops
 the tunnel whenever it sleeps.
 
@@ -129,9 +131,9 @@ Reload**.
 The launcher sends pushes, not the Bot. You get one when:
 
 - a Bot needs you (a card waits, including a handoff or its answer);
-- a routine finished;
+- a routine finished, or a rule you saved let it send or fetch something;
 - a Bot ran into an error;
-- a Bot hit a plan limit or was paused;
+- a Bot hit a plan limit or was paused (a routine pauses too when its model isn't available here);
 - and, if you turn it on, a Bot replied to something you started and haven't seen.
 
 A push carries a summary or only a title: never message text, email contents, tool arguments, file
@@ -140,8 +142,8 @@ Notifications**. Nothing is pushed about a Bot while you're using its chat.
 
 Quiet hours are drawn as a line of your day: drag either end of the dark band, or the band itself,
 in steps of 15 minutes (at least 30 minutes long), or type the two times under it. With a handle
-focused, the arrow keys move it 15 minutes and Page Up and Page Down an hour. A paired phone shows
-the hours but changes them only from your computer.
+focused, the arrow keys move it 15 minutes and Page Up and Page Down an hour. A paired phone can
+turn quiet hours on; moving them or turning them off is done on your computer.
 
 If this browser hasn't been allowed to show notifications, the page says so first, with **Allow**.
 If the browser blocks them, it says where to allow them in the browser's settings, and the note goes
