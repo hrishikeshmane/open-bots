@@ -131,6 +131,7 @@ const paneSteps = (slug: string, label: string, backfill: string): ReadonlyArray
   { waitFor: usageRow },
   { sleep: 400 },
   until(`${label}.backfill`, `${q(usageRow)}?.dataset.backfill === ${JSON.stringify(backfill)} && ${q(usageRow)}?.dataset.runs !== undefined ? ${q(usageRow)}.dataset.backfill : false`),
+  probe(`${label}.backfillSeen`, `${q(usageRow)}?.dataset.backfill ?? null`),
   probe(`${label}.runs`, `${q(usageRow)}?.dataset.runs ?? null`),
   probe(`${label}.text`, `${q(usageRow)}?.textContent ?? null`),
   { click: usageRow },
@@ -188,7 +189,7 @@ try {
 
   // ---- 3. the pane reads it ------------------------------------------------------------------------
   const big = browse("full-record", paneSteps(plan.slug, "big", "ready"));
-  check("3 Bot settings › Usage reads T3's full record (data-backfill=ready)", big.get("big.backfill") === "ready", big.get("big.backfill"));
+  check("3 Bot settings › Usage reads T3's full record (data-backfill=ready)", big.get("big.backfill") === "ready", { waited: big.get("big.backfill"), seen: big.get("big.backfillSeen"), runs: big.get("big.runs") });
   check(`3 …and counts all ${TOTAL} runs, complete`, big.get("big.runs") === String(TOTAL), big.get("big.runs"));
   check("3 …the row says so without \"at least\"", String(big.get("big.text")).includes(`${TOTAL} replies`) && !String(big.get("big.text")).includes("at least"), big.get("big.text"));
   check("3 …and so does the breakdown", String(big.get("big.breakdown")).includes(String(TOTAL)) && !String(big.get("big.breakdown")).includes("≥"), big.get("big.breakdown"));
