@@ -16,11 +16,12 @@ jobs:
     steps:
       # Submodules come from `npm run setup` (shallow, not recursive): T3 Code's repo has nested
       # submodule paths with no URL, which make checkout's recursive pass fail.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           submodules: false
           fetch-depth: 1
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The pinned T3's development Node (engines.node; scripts/test/toolchain.test.mjs keeps this in
           # step). Node 25+ ships without corepack, which brings T3's pnpm (from its packageManager).
@@ -49,7 +50,7 @@ jobs:
         run: node scripts/qa/e2e-all.mjs --out "$RUNNER_TEMP/e2e" --lanes 2 --port-base 5100 --only connect,fresh-start,hold-tap,long-chat,tiles-signed-out,work-behind-card,shell-truth,failure-cards
       - name: End-to-end logs and screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-sample
           path: ${{ runner.temp }}/e2e
