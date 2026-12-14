@@ -12,7 +12,7 @@
  * BotState never comes from the Bot folder: the agent can neither read nor write it.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { botFolderProjectKey, dropVanished, joinBotRecords, reuseRecords, type BotRecord } from "@open-bots/bot-kit/bots";
+import { botFolderProjectKey, dropVanished, joinBotRecords, reuseRecords, splitUnfinishedDeletes, type BotRecord } from "@open-bots/bot-kit/bots";
 import { makeControlClient, type BotsListing, type ControlClient } from "@open-bots/bot-kit/control";
 import type { BotState } from "@open-bots/bot-kit/domain";
 import type { EnvironmentId, ProjectSummary, ShellView } from "@open-bots/t3-adapter";
@@ -27,7 +27,8 @@ import { launcherCli } from "../../connection/launcherCli";
 import { appAtomRegistry } from "../atomRegistry";
 import { botJsonOutcome, botJsonReadable, readBotJson } from "./botJson";
 import { dropDirectorySnapshot, readDirectorySnapshot, writeDirectorySnapshot } from "./directorySnapshot";
-import { forgetKnownNames } from "./knownNames";
+import { toast } from "../toast";
+import { botName, forgetKnownNames } from "./knownNames";
 import { makeSpecCache, type SpecRead } from "./specCache";
 
 type ListingState =
@@ -405,6 +406,8 @@ interface DirectoryCore {
   readonly pendingRoots: ReadonlyArray<SpecRead>;
   /** The shell's projects on Bot folders (bot-kit `botFolderProjectKey`), null before both load. */
   readonly folderKey: string | null;
+  /** Bots (slugs, one per line; "" none) whose delete was cut off after the server's part: to finish (`finishCutDeletes`). */
+  readonly finishDeletes: string;
 }
 
 /** Per listing: the slugs that had a T3 project with it (bot-kit `dropVanished`). */
@@ -506,6 +509,7 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
         },
         pendingRoots: NO_READS,
         folderKey: null,
+        finishDeletes: "",
       };
     } else {
       // A Bot whose project the shell dropped since this listing was read is gone (deleted
@@ -515,7 +519,10 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
       toRead = [];
       unreadNow = new Map();
       const joined = joinBotRecords({ listing, projects: shell.projects, threads: shell.threads, specFor });
-      records = reuseRecords(records, dropVanished(joined, withProjectFor(listing)));
+      // A delete cut off after the server's part (QA a-01): no row, and finished once the server
+      // has confirmed it has no project for it.
+      const cut = splitUnfinishedDeletes(listing, joined);
+      records = reuseRecords(records, dropVanished(cut.shown, withProjectFor(listing)));
       if (folderKey.listing !== listing || folderKey.projects !== shell.projects) {
         folderKey = { listing, projects: shell.projects, value: botFolderProjectKey(shell.projects, roots.value) };
       }
@@ -525,6 +532,7 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
       latest = { environmentId, records };
       // The kept listing: the launcher has not answered in this page load (yet, or it is out of reach).
       const restored = restoredListings.has(listing);
+      const confirmed = shell.status === "live" && !restored;
       next = {
         directory: {
           status: pending.length > 0 || restored ? "loading" : "ready",
@@ -535,14 +543,15 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
           taken: taken.value,
           records,
           unread,
-          confirmed: shell.status === "live" && !restored,
+          confirmed,
           destinationSalt: typeof listing.destinationSalt === "string" ? listing.destinationSalt : null,
         },
         pendingRoots: pending,
         folderKey: folderKey.value,
+        finishDeletes: confirmed ? cut.finish.join("\n") : "",
       };
     }
-    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey) return previous;
+    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey && previous.finishDeletes === next.finishDeletes) return previous;
     previous = next;
     return next;
   });
@@ -553,6 +562,7 @@ const NO_SERVER: DirectoryCore = {
   directory: { status: "no-server", error: null, environmentId: null, root: null, roots: NO_ROOTS, taken: NOTHING_TAKEN, records: EMPTY, unread: NONE_UNREAD, confirmed: false, destinationSalt: null },
   pendingRoots: NO_READS,
   folderKey: null,
+  finishDeletes: "",
 };
 const noServerAtom = Atom.make(NO_SERVER);
 
@@ -640,6 +650,35 @@ function noteFolderKey(environmentId: EnvironmentId, key: string, control: Launc
   const changed = lastFolderKey !== null && lastFolderKey.environmentId === environmentId && lastFolderKey.key !== key;
   lastFolderKey = { environmentId, key };
   if (changed) void refreshBotDirectory(launcherControlClient(control), environmentId);
+}
+
+/** The cut-off deletes this page is finishing (`<environmentId>\0<slug>`): each once at a time. */
+const finishing = new Set<string>();
+
+/**
+ * Finishes the deletes cut off after the server's part (the person confirmed them; the page
+ * reloaded or closed before the folder delete was sent): the folder delete, which takes the rest
+ * of the Bot's records at the launcher with it, then a fresh listing. Says how it ended, as the
+ * delete itself does. Not from a phone (a device token can't delete a Bot).
+ */
+export function finishCutDeletes(environmentId: string, client: ControlClient, slugs: ReadonlyArray<string>): void {
+  for (const slug of slugs) {
+    const key = `${environmentId}\u0000${slug}`;
+    if (finishing.has(key)) continue;
+    finishing.add(key);
+    const name = botName(null, slug);
+    void client
+      .removeBotFolder(slug)
+      .then(async (result) => {
+        await refreshBotDirectory(client, environmentId);
+        if (result.ok) {
+          toast({ title: `Deleted ${name}` });
+          return;
+        }
+        toast({ type: "error", title: `Couldn't finish deleting ${name}`, description: result.error, actionProps: { children: "Retry", onClick: () => finishCutDeletes(environmentId, client, [slug]) } });
+      })
+      .finally(() => finishing.delete(key));
+  }
 }
 
 /** When each slug that didn't resolve last asked for a fresh listing (epoch ms). */
@@ -740,6 +779,9 @@ export function useBotDirectory(): BotDirectory {
   useEffect(() => {
     if (environmentId !== null && core.directory.root !== null) rememberRoots(environmentId, core.directory.roots);
   }, [environmentId, core.directory.root, core.directory.roots]);
+  useEffect(() => {
+    if (environmentId !== null && control !== null && !control.device && core.finishDeletes !== "") finishCutDeletes(environmentId, makeControlClient(control), core.finishDeletes.split("\n"));
+  }, [core.finishDeletes, control, environmentId]);
 
   if (environmentId === null) return NO_SERVER.directory;
   if (control === null) return noControlFor(core);
