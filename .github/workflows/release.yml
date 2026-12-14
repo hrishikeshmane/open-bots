@@ -248,6 +248,14 @@ jobs:
           stages=suite,lifecycle,setup,run,uninstall
           if command -v crontab >/dev/null; then stages="$stages,cron"; else echo "::warning::no crontab on this runner: the cron stage is skipped"; fi
           node scripts/qa/package-e2e.mjs --tarball "$RUNNER_TEMP/package/openbots-${{ needs.package.outputs.version }}.tgz" --only "$stages"
+      - name: Keep package-e2e's logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-more-logs
+          path: /tmp/openbots-pkg-*/*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Every run: the whole set is there, under its release names, with one SHA256SUMS. The run's
   # summary lists each file with its size.
