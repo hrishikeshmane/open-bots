@@ -23,8 +23,8 @@
 //  10. a room is one feed and one composer; its header's toggle opens the panel (Members, the safety
 //      foot), whose gear opens the room's settings, a route modal closing to the room;
 //  11. a team of six (research 25 §6.5): New room takes 2 to 6 Bots; @everyone (Everyone first in the
-//      @ list) wakes all six, the lead last, its digest holding the other five; nothing sits under the
-//      composer before the send (the cost line is gone); six Bots and two handoffs fit one
+//      @ list) wakes all six, the lead last, its digest holding the other five; the line under the
+//      composer says who a send goes to and what today comes to (D132); six Bots and two handoffs fit one
 //      message; a member woken later reads what was said since its last turn (the fake agent's /since);
 //      Reply (the chat's toolbar on room rows) quotes a message and wakes only its Bot; Pause handoffs
 //      refuses a member's block in a room, saying so;
@@ -272,7 +272,7 @@ try {
         composer: document.querySelectorAll('[data-testid=composer]').length,
         input: document.querySelector('[data-testid=composer-input]')?.getAttribute('placeholder') ?? null,
         disabled: document.querySelector('[data-testid=composer-input]')?.disabled ?? null,
-        footer: document.querySelector('[data-testid=composer-footer]')?.textContent ?? null,
+        footer: document.querySelector('[data-testid=room-send-line]')?.textContent ?? null,
         detailsToggle: document.querySelector('[data-testid=room-pill-toggle]') !== null,
         modelChip: document.querySelector('[data-testid=model-chip]') !== null,
         feeds: document.querySelectorAll('[data-testid=room-feed]').length,
@@ -664,7 +664,7 @@ try {
     ...both("08c-stopped-1440"),
   ]);
   const working = stopView.get("working") as Feed | undefined;
-  check("8: while a member works the feed shows its pending row, with no line under the composer", working?.pending === "chief" && working.footer === null && working.input === "Message Launch crew", working);
+  check("8: while a member works the feed shows its pending row, and the line under the composer says a message sends after it", working?.pending === "chief" && /^Sends after Chief of Staff finishes · \S+ of \S+ tokens today$/.test(working.footer ?? "") && working.input === "Message Launch crew", working);
   room = await view(slug);
   const leadRuns = (await projection(await seatNow("chief"))).runs;
   check("8: the composer's Stop pauses the group chat and interrupts the member's run; the rest is dropped", room.state === "paused" && room.pausedReason === "stopped" && leadRuns.at(-1)?.status === "interrupted" && !(await exchange(slug, m8.id)).some((line) => line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "editor"), { room, last: leadRuns.at(-1), ex: await exchange(slug, m8.id) });
@@ -760,7 +760,7 @@ try {
     ...shot("11a-mentions-everyone-1440-dark"),
     { type: ["[data-testid=composer-input]", "everyone what's blocking launch?"] },
     { sleep: 500 },
-    json("everyone-footer", "return document.querySelector('[data-testid=composer-footer]')?.textContent ?? null;"),
+    json("everyone-footer", "return document.querySelector('[data-testid=room-send-line]')?.textContent ?? null;"),
     ...both("11b-everyone-footer-1440"),
     { viewport: [390, 844] },
     { sleep: 600 },
@@ -774,7 +774,7 @@ try {
   check("11: New room takes 2 to 6 Bots: six picked, a seventh can't be", picker?.legend === "Bots (2 to 6)" && picker.picked === 6 && picker.critic === true, picker);
   const teamMentions = (teamView.get("team-mentions") as Array<string> | undefined) ?? [];
   check("11: the @ list offers Everyone first, then the six members (none cut)", teamMentions.length === 7 && /Everyone/.test(teamMentions[0] ?? ""), teamMentions);
-  check("11: before the send nothing sits under the composer (the cost line is gone)", teamView.get("everyone-footer") === null, teamView.get("everyone-footer"));
+  check("11: before the send the line under the composer says all six wake and about what today comes to", /^Goes to all 6 · about \S+ of \S+ tokens today$/.test(String(teamView.get("everyone-footer"))), teamView.get("everyone-footer"));
   const teamList = await settled(() => control.rooms.list());
   const team = teamList.ok ? teamList.value.rooms.find((candidate) => candidate.name === "Full team") ?? null : null;
   check("11: the room has six Bots, the lead the first picked", team !== null && team.members.length === 6 && team.members.find((member) => member.role === "lead")?.slug === "chief" && teamList.ok && teamList.value.maxBots === 6, team);
@@ -830,18 +830,18 @@ try {
     { eval: "(() => { [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-quote]')].at(-1)?.click(); return 'noop'; })()" },
     { waitFor: "[data-testid=composer-quote]" },
     { sleep: 300 },
-    json("reply-quote", "return { quote: document.querySelector('[data-testid=composer-quote]')?.textContent ?? null, footer: document.querySelector('[data-testid=composer-footer]')?.textContent ?? null };"),
+    json("reply-quote", "return { quote: document.querySelector('[data-testid=composer-quote]')?.textContent ?? null, footer: document.querySelector('[data-testid=room-send-line]')?.textContent ?? null };"),
     { type: ["[data-testid=composer-input]", "Shorter, please."] },
     { sleep: 400 },
-    json("reply-footer", "return document.querySelector('[data-testid=composer-footer]')?.textContent ?? null;"),
+    json("reply-footer", "return document.querySelector('[data-testid=room-send-line]')?.textContent ?? null;"),
     ...both("11d-reply-composer-1440"),
     { press: "Enter" },
     { sleep: 1500 },
   ]);
   check("11: room rows have the chat's tray: React, Reply and More actions, whose menu has Copy", JSON.stringify(replyView.get("toolbar")) === JSON.stringify(["React", "Reply", "More actions"]) && ((replyView.get("toolbar-menu") as Array<string> | null) ?? []).includes("Copy"), { tray: replyView.get("toolbar"), menu: replyView.get("toolbar-menu") });
   const replyQuote = replyView.get("reply-quote") as { quote: string | null; footer: string | null } | undefined;
-  check("11: Reply quotes Writer's message above the composer, with no line under it", /Quoting Writer/.test(replyQuote?.quote ?? "") && replyQuote?.footer === null, replyQuote);
-  check("11: with text, still no line under the composer", replyView.get("reply-footer") === null, replyView.get("reply-footer"));
+  check("11: Reply quotes Writer's message above the composer, and the line under it says it goes to Writer", /Quoting Writer/.test(replyQuote?.quote ?? "") && replyQuote?.footer === "Goes to Writer", replyQuote);
+  check("11: with text, the line adds about what today comes to", /^Goes to Writer · about \S+ of \S+ tokens today$/.test(String(replyView.get("reply-footer"))), replyView.get("reply-footer"));
   const replied = (await lines(teamSlug)).findLast((line) => line.kind === "owner");
   const replyAnswers = replied ? await waitFor("the quoted Bot's answer", async () => (await exchange(teamSlug, replied.id)).find((line) => line.kind === "reply")) : null;
   await idleRoom(teamSlug);
