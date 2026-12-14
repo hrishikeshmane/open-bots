@@ -81,6 +81,8 @@ export interface ProposalOffer {
   /** What the routine does, shown in place of its prompt (bot-kit PRIMARY_OFFER_COPY.summary). */
   readonly summary: string;
   readonly onNotNow: () => void;
+  /** Its quieter way out, in the card's "⋯": the label and what it does. */
+  readonly dontOffer?: { readonly label: string; readonly onSelect: () => void } | undefined;
 }
 
 export function ProposalRow(props: {
@@ -233,6 +235,7 @@ export function ProposalRow(props: {
             }
           : undefined
       }
+      dontOffer={offer !== null && (created === null || reviving) ? offer.dontOffer : undefined}
       onNotNow={offer !== null && (created === null || reviving) ? offer.onNotNow : undefined}
       onOpen={createdId === null || ran !== null ? undefined : () => open(createdId)}
       state={state}
