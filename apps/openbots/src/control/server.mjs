@@ -47,15 +47,7 @@
 //                                                     GET …/computer/shots/:name (a chat screenshot); POST …/computer/downloads/:id/save,
 //                                                     DELETE …/computer/downloads/:id (the downloads quarantine); DELETE …/computer/profile
 //                                                     (Sign out of every site): computerApi.mjs
-//   GET|PUT /v1/notifications                          push via ntfy: config (never the token), worker state;
-//                                                      PUT patches (SSRF-checked server), the notifier reloads
-//   POST   /v1/notifications/test                      one test push with the saved config (5 a minute)
-//   POST   /v1/notifications/webpush/key               the Web Push (VAPID) public key, minted on first use
-//   PUT    /v1/notifications/webpush/subscriptions     a browser's push subscription (allowlisted push services only)
-//   DELETE /v1/notifications/webpush/subscriptions/:id revoke one device's pushes
-//   POST   /v1/notifications/webpush/subscriptions/:id/test  one test push to that device (5 a minute)
-//   PUT    /v1/presence {clientId,view,visible,focused,idleMs}  a tab's view (bearer, an allowed Origin, 45 s TTL):
-//                                                     no push about a Bot while it is watched, no reminder once seen
+//   GET|PUT|POST|DELETE /v1/notifications…, PUT /v1/presence   push notifications (ntfy, Web Push) and which chat a tab shows: notifyApi.mjs
 //   GET|PUT /v1/limits, GET|PUT|DELETE /v1/bots/:botId/limits  the cap on automatic work (../limits/api.mjs)
 //   GET|PUT /v1/routines/clock, POST /v1/routines/clock/claims[/release], PUT|DELETE /v1/routines/clock/:taskId
 //                                                     routines' zones and once reminders (../limits/clock.mjs)
@@ -145,6 +137,7 @@ import { createEventHub, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from
 import { appsStartPlan, turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { connectorsRoutes } from "./connectorsApi.mjs";
+import { notifyRoutes } from "./notifyApi.mjs";
 import { fdChecksAvailable, fdWritesAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
 import { createPages, PAGE_VIEW_PREFIX } from "./pages.mjs";
@@ -172,9 +165,8 @@ import { createClaudeSignIn } from "./claudeSignIn.mjs";
 import { claudePlatform, createClaudeInstaller, releaseBase } from "../providerInstall.mjs";
 import { importRoutes } from "./importApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
-import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
-import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
-import { createPresence, MAX_PRESENCE_BODY } from "../notify/presence.mjs";
+import { notificationsRoutes } from "../notify/control.mjs";
+import { createPresence } from "../notify/presence.mjs";
 import { removeDeviceSubscriptions } from "../notify/subscriptions.mjs";
 import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
@@ -219,31 +211,6 @@ function phoneNeedsFdChecks(context, { write = false } = {}) {
   return undefined;
 }
 const CLAIMS_PER_MINUTE = 10;
-
-/**
- * A phone's notifications patch (`push:self`): quieter or saying less only, against `current`:
- * events turned off, more Bots muted, quiet hours switched on while off, `privacy: "title-only"`,
- * `enabled: false`; never the server, topic, token, click origin or the hourly cap, and nothing
- * that would send more (403 `local_only` otherwise).
- */
-export function assertQuieterOnly(body, current) {
-  if (body === null || typeof body !== "object" || Array.isArray(body)) return;
-  const refuse = (what) => {
-    throw new GuardError(403, `${LOCAL_ONLY_MESSAGE} (${what})`, "local_only");
-  };
-  for (const key of Object.keys(body)) {
-    const value = body[key];
-    if (key === "privacy" && value === "title-only") continue;
-    if (key === "enabled" && value === false) continue;
-    // Events only turned off (security review: turning one on sends more).
-    if (key === "events" && value !== null && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((on) => on === false)) continue;
-    // Muting more Bots, never fewer.
-    if (key === "mutedBots" && Array.isArray(value) && (current?.mutedBots ?? []).every((slug) => value.includes(slug))) continue;
-    // Quiet hours only switched on (with any window) while they are off: a window moved or switched off could send more.
-    if (key === "quietHours" && value !== null && typeof value === "object" && current?.quietHours?.enabled !== true && value.enabled === true) continue;
-    refuse(key);
-  }
-}
 
 /** Sign out's "Also forget the sites this Bot may use": the Bot's browser-site rules revoked (rules.mjs), how many. */
 export function forgetBrowserSites(paths, botId) {
@@ -814,44 +781,7 @@ export async function startControlServer({
     ...botsProviderRoutes({ paths, readJson, ensure, refreshPersonas }),
     ...executorRoutes({ paths, readJson, query, executorConfig, executorLive, allowedOrigin, devHostProblem, startTurnOn, turnOnState: () => turnOn }),
     ...connectorsRoutes({ paths, readJson, query }),
-    // Push notifications (ntfy; notify/): config, worker state, a test push. A phone (no admin) sees
-    // neither the ntfy server nor its topic (Fable r1: a revoked phone must not keep listening), and
-    // only its own Web Push subscription.
-    ["GET", ["v1", "notifications"], (_request, _params, context) => phoneView(notifications.info(), context)],
-    ["PUT", ["v1", "notifications"], async (request, _params, context) => {
-      const body = await readJson(request, MAX_NOTIFICATIONS_BODY);
-      if (!context.can("admin")) assertQuieterOnly(body, readNotificationsConfig(paths).config);
-      return phoneView(await notifications.update(body), context);
-    }],
-    ["POST", ["v1", "notifications", "test"], async (request) => {
-      await readJson(request);
-      return notifications.test();
-    }],
-    // Web Push (notify/webpush.mjs): the VAPID key, each browser's subscription, revoke, a test. A
-    // phone's subscription carries its device id: it may remove or test only its own.
-    ["POST", ["v1", "notifications", "webpush", "key"], async (request) => {
-      await readJson(request);
-      return notifications.webPushKey();
-    }],
-    ["PUT", ["v1", "notifications", "webpush", "subscriptions"], async (request, _params, context) => notifications.subscribe(await readJson(request, MAX_SUBSCRIBE_BODY), { deviceId: context.deviceId })],
-    ["DELETE", ["v1", "notifications", "webpush", "subscriptions", ":id"], (_request, params, context) => {
-      notifications.assertOwnSubscription(params.id, context.deviceId);
-      return notifications.unsubscribe(params.id);
-    }],
-    ["POST", ["v1", "notifications", "webpush", "subscriptions", ":id", "test"], async (request, params, context) => {
-      await readJson(request);
-      notifications.assertOwnSubscription(params.id, context.deviceId);
-      return notifications.testWebPush(params.id);
-    }],
-    // Presence (notify/presence.mjs): an OpenBots tab says which Bot's chat it shows. The bearer is
-    // the control; the route also wants an allowed Origin, which keeps our own scripts out (anyone
-    // with the token could send one). A phone's report holds back the push of the moment but never
-    // marks a card seen (Fable r1: a device could otherwise silence reminders for everyone).
-    ["PUT", ["v1", "presence"], async (request, _params, context) => {
-      // The OpenBots app (a native client, devices.mjs) reports too: no Origin, by its own header.
-      if (request.headers.origin === undefined && !isNativeClient(request.headers)) throw new GuardError(403, "presence comes only from the OpenBots web app or the OpenBots app", "browser_only");
-      return presence.update(await readJson(request, MAX_PRESENCE_BODY), { source: context.deviceId ?? "computer", remote: context.deviceId !== null });
-    }],
+    ...notifyRoutes({ paths, readJson, notifications, presence }),
     ["GET", ["v1", "bots"], async () => {
       // A delete cut off after its folder went (the page reloaded or closed between its steps):
       // finished here, so the Bot never lingers as a row nothing can open or delete.
@@ -1128,17 +1058,6 @@ export async function startControlServer({
       router: routerStatus(),
       layout: stored?.layout ?? null,
       turnOn: remoteTurnOn?.status() ?? null,
-    };
-  };
-  /** A non-admin's view of the notifications info: no ntfy server or topic, only its own subscription. */
-  const phoneView = (info, context) => {
-    if (context.can("admin")) return info;
-    return {
-      ...info,
-      config: { ...info.config, server: null, topic: null, clickOrigin: null },
-      server: null,
-      defaultClickOrigin: null,
-      webPush: { ...info.webPush, subscriptions: info.webPush.subscriptions.filter((entry) => notifications.subscriptionOwner(entry.id) === context.deviceId) },
     };
   };
 
