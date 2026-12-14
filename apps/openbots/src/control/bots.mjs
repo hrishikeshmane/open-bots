@@ -305,7 +305,10 @@ export function destinationSalt(paths) {
   const file = path.join(paths.controlDir, DESTINATION_SALT_FILE);
   // Something there that isn't a salt (one cut off mid-write): kept beside it as `.cut-<time>`, and
   // a new salt made. Every destination then counts as new, so a first send is flagged again: the safe side.
-  if (lstatOrNull(file) !== null) setAsideCut(file);
+  if (lstatOrNull(file) !== null) {
+    const aside = setAsideCut(file);
+    process.stderr.write(`[openbots] ${file} wasn't a salt (cut off mid-write?): kept as ${aside}, and a new one made, so each Bot's next send to a place it sent before is flagged as a first send again\n`);
+  }
   // Written whole under a temp name, then linked in: a link refuses any existing name (a symlink
   // included) the way O_EXCL does, so two first requests agree on one salt, and no half-written
   // salt is ever under the name.
