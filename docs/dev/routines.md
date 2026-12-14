@@ -84,7 +84,18 @@ bot-kit `routines/clock.ts` gives T3 the server's `fixed_time` for the next occu
 (`t3ScheduleFor`), and the limits worker re-times the row when DST (either zone's) moves it
 (`clockActions`, only enabled rows: re-timing a paused one would change the `updatedAt` the
 midnight resume reads), and only once T3's own next run for the new time is the routine's next
-occurrence (T3 recomputes from now: on the day DST ends it would run twice). A once routine is
+occurrence (T3 recomputes from now: on the day DST ends it would run twice). One occurrence a year
+can have no server time at all: a routine on another zone's clock whose time lands on the second
+reading of the computer's repeated autumn hour (Berlin 07:30 on a New York computer, Nov 1: 01:30
+EST; T3 fires a wall time's first reading only). Then the worker gives the row the occurrence after
+it (that weekday only until it may widen), so T3 fires nothing that day, and runs that occurrence
+itself at its instant with T3's Run now (`clockActions` "run", `clockRunAt`; the worker wakes for
+it, `nextLookDelay`): once (marked before the call; the fresh row read again and the rule asked
+again right before it), never more than T3's 10-minute grace late, never on a model this host lacks
+or a Codex Bot's planted folder, counted as automatic work (ledger trigger `clock`). Never T3's
+once: the server deletes a once task after its run, and the row is the person's routine. The
+week's first run is that occurrence (`upcomingRuns`). `clock.test.ts` sweeps every zone pair it
+uses across 2026's DST changes against T3's next-run rule. A once routine is
 T3's own one-time task; the server removes it once its turn completed (server 0.1.15), and the
 worker then records it done (a once row gone at or after its time ran; gone before it, it was
 deleted), so its card still says it was created and ran. It marks one paused past its time

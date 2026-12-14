@@ -54,6 +54,20 @@ describe("codexReadinessChecks", () => {
     expect(codexRunBlocker(checks)).toMatchObject({ checkId: "codex-bots-instance" });
     expect(byId(codexReadinessChecks(input({ instanceProblem: null })))["codex-bots-instance"]!.status).toBe("ok");
   });
+  it("a Codex older than Codex Bots need is not ready: it says too old and how to update, and stops their sessions", () => {
+    const old = info({ tooOld: { version: "0.144.3", floor: "0.166.0" } });
+    expect(old.tooOld).toEqual({ version: "0.144.3", floor: "0.166.0" });
+    const checks = codexReadinessChecks(input({ probe: { state: "ok", info: old } }));
+    expect(byId(checks)["codex-bots-instance"]).toMatchObject({ status: "error", summary: "Codex 0.144.3 is too old for Bots: they need Codex 0.166.0 or newer.", action: "ensure-codex-bots" });
+    expect(byId(checks)["codex-bots-instance"]!.hint).toMatch(/Update Codex .*then Re-check/u);
+    expect(codexRunBlocker(checks)).toMatchObject({ checkId: "codex-bots-instance", message: expect.stringMatching(/too old for Bots/u) });
+    // An odd or empty answer from the launcher is "not known", never "too old".
+    for (const tooOld of [null, {}, { version: "", floor: "0.166.0" }, { version: "0.144.3" }, "0.144.3"]) expect(info({ tooOld }).tooOld).toBeNull();
+    expect(byId(codexReadinessChecks(input()))["codex-bots-instance"]!.status).toBe("ok");
+    // Set up first, and a dev launcher that keeps Codex off on purpose stays "off": too old matters only where Codex Bots would run.
+    expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ tooOld: { version: "0.144.3", floor: "0.166.0" }, configPresent: false }) } })))["codex-bots-instance"]!.status).toBe("todo");
+    expect(byId(codexReadinessChecks(input({ status: status({ enabled: false }), probe: { state: "ok", info: info({ tooOld: { version: "0.144.3", floor: "0.166.0" }, devWithCodex: false }) } })))["codex-bots-instance"]!.status).toBe("off");
+  });
   it("gives the login command (never ~/.codex) and a re-check when not logged in", () => {
     const check = byId(codexReadinessChecks(input({ status: status({ authenticated: false, authStatus: "unauthenticated" }) })))["codex-bots-login"]!;
     expect(check).toMatchObject({ status: "error", action: "refresh-codex-bots", commands: ["CODEX_HOME=/s/codex-bots codex login"] });

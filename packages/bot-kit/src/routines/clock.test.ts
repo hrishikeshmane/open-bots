@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { describeSchedule, withScheduleZone } from "../chat/schedule.ts";
 
+import * as clock from "./clock.ts";
 import {
   canonicalTimeZone,
   clockActions,
@@ -25,6 +26,7 @@ import {
 } from "./clock.ts";
 
 const at = (iso: string) => Date.parse(iso);
+const DAY = 86_400_000;
 // @effect-diagnostics-next-line globalDate:off
 const isoOf = (ms: number): string => new Date(ms).toISOString();
 const weekdays = { kind: "daily" as const, time: "07:30", weekdays: [1, 2, 3, 4, 5] };
@@ -251,22 +253,34 @@ describe("across DST, against T3's own next-run rule (review: never twice on the
     let schedule = safeServerSchedule(when, zone, serverZone, now)!.schedule;
     let nextRunAt = t3NextRun(schedule, serverZone, now);
     let runCount = 0;
-    let entry: RoutineClockEntry = { botId: "chief", timeZone: zone, when, source: null, baseRunCount: 0, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, state: null, catchUp: false, savedAt: fromIso };
+    let lastRunAt: number | null = null;
+    let entry: RoutineClockEntry = { botId: "chief", timeZone: zone, when, source: null, baseRunCount: 0, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, state: null, catchUp: false, savedAt: isoOf(now - 60_000) };
     const fires: Array<number> = [];
     const end = at(toIso);
     while (now < end) {
-      now += stepMs;
+      // The worker looks every `stepMs`, and wakes at an occurrence it runs itself (service.mjs).
+      // `clock.clockRunAt` is read off the module so this harness also runs on a build without it.
+      const wake = (clock as { clockRunAt?: typeof clock.clockRunAt }).clockRunAt?.(entry, serverZone, now) ?? null;
+      now = Math.min(now + stepMs, wake ?? Number.POSITIVE_INFINITY);
       while (nextRunAt !== null && nextRunAt <= now) {
         fires.push(nextRunAt);
         runCount += 1;
+        lastRunAt = nextRunAt;
         nextRunAt = t3NextRun(schedule, serverZone, nextRunAt);
       }
-      const row: ClockRow = { id: "r1", enabled: true, schedule: { type: "daily", timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, runCount, lastRunAt: null, nextRunAt: nextRunAt === null ? null : isoOf(nextRunAt) };
+      const row: ClockRow = { id: "r1", enabled: true, schedule: { type: "daily", timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, runCount, lastRunAt: lastRunAt === null ? null : isoOf(lastRunAt), nextRunAt: nextRunAt === null ? null : isoOf(nextRunAt) };
       for (const action of clockActions({ r1: entry }, [row], { serverZone, nowMs: now })) {
-        if (action.type !== "retime") throw new Error(`unexpected ${action.type}`);
-        schedule = action.schedule;
-        nextRunAt = t3NextRun(schedule, serverZone, now);
-        entry = { ...entry, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null } };
+        if (action.type === "retime") {
+          schedule = action.schedule;
+          nextRunAt = t3NextRun(schedule, serverZone, now);
+          entry = { ...entry, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null } };
+        } else if (action.type === "run") {
+          // T3's Run now: it runs now, and counts the fixed time's next run from it.
+          fires.push(now);
+          runCount += 1;
+          lastRunAt = now;
+          nextRunAt = t3NextRun(schedule, serverZone, now);
+        } else throw new Error(`unexpected ${action.type}`);
       }
     }
     return fires;
@@ -302,6 +316,156 @@ describe("across DST, against T3's own next-run rule (review: never twice on the
     expect(saved).toEqual({ schedule: { type: "daily", timeOfDay: "06:30", weekdays: [0] }, exact: false });
     const fires = simulate(everyDay, "Europe/Berlin", "UTC", "2026-10-24T06:00:00Z", "2026-10-27T12:00:00Z");
     expect(fires.map(isoOf)).toEqual(["2026-10-25T06:30:00.000Z", "2026-10-26T06:30:00.000Z", "2026-10-27T06:30:00.000Z"]);
+  });
+});
+
+describe("an occurrence no server time can name (qa-4 t-03): the launcher runs it, exactly once", () => {
+  const daily = (time: string, days: ReadonlyArray<number> | null = null) => ({ kind: "daily" as const, time, weekdays: days });
+  /** T3 as it fires, the worker as it looks (and wakes), from the same harness as the DST cases above. */
+  function simulate(when: ReturnType<typeof daily>, zone: string, serverZone: string, fromMs: number, toMs: number, stepMs: number) {
+    let now = fromMs;
+    let schedule = safeServerSchedule(when, zone, serverZone, now)!.schedule;
+    let nextRunAt = t3NextRun(schedule, serverZone, now);
+    let runCount = 0;
+    let lastRunAt: number | null = null;
+    let entry: RoutineClockEntry = { botId: "chief", timeZone: zone, when, source: null, baseRunCount: 0, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, state: null, catchUp: false, savedAt: isoOf(now - 60_000) };
+    const fires: Array<{ readonly at: number; readonly by: "server" | "launcher" }> = [];
+    while (now < toMs) {
+      const wake = (clock as { clockRunAt?: typeof clock.clockRunAt }).clockRunAt?.(entry, serverZone, now) ?? null;
+      now = Math.min(now + stepMs, wake ?? Number.POSITIVE_INFINITY, toMs);
+      while (nextRunAt !== null && nextRunAt <= now) {
+        fires.push({ at: nextRunAt, by: "server" });
+        runCount += 1;
+        lastRunAt = nextRunAt;
+        nextRunAt = t3NextRun(schedule, serverZone, nextRunAt);
+      }
+      const row: ClockRow = { id: "r1", enabled: true, schedule: { type: "daily", timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, runCount, lastRunAt: lastRunAt === null ? null : isoOf(lastRunAt), nextRunAt: nextRunAt === null ? null : isoOf(nextRunAt) };
+      for (const action of clockActions({ r1: entry }, [row], { serverZone, nowMs: now })) {
+        if (action.type === "retime") {
+          schedule = action.schedule;
+          nextRunAt = t3NextRun(schedule, serverZone, now);
+          entry = { ...entry, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null } };
+        } else if (action.type === "run") {
+          fires.push({ at: now, by: "launcher" });
+          runCount += 1;
+          lastRunAt = now;
+          nextRunAt = t3NextRun(schedule, serverZone, now);
+        } else throw new Error(`unexpected ${action.type}`);
+      }
+    }
+    return fires;
+  }
+  const occurrences = (when: ReturnType<typeof daily>, zone: string, fromMs: number, toMs: number) => nextRuns(when, zone, fromMs, Math.ceil((toMs - fromMs) / DAY) + 2).filter((ms) => ms <= toMs);
+
+  it("Berlin 07:30 on a New York computer runs on Nov 1 at 07:30 Berlin (01:30 EST, the second 01:30), once", { timeout: 60_000 }, () => {
+    const when = daily("07:30");
+    // Three weeks round both changes (Berlin Oct 25, New York Nov 1) with a 30-minute look, and
+    // the worker's real 30-second look from the day before New York's change.
+    for (const [from, to, step] of [
+      [at("2026-10-18T12:00:00Z"), at("2026-11-08T12:00:00Z"), 30 * 60_000],
+      [at("2026-10-31T00:00:00Z"), at("2026-11-02T12:00:00Z"), 30_000],
+    ] as const) {
+      const fires = simulate(when, "Europe/Berlin", "America/New_York", from, to, step);
+      expect(fires.map((fire) => isoOf(fire.at))).toEqual(occurrences(when, "Europe/Berlin", from, to).map(isoOf));
+      expect(fires.filter((fire) => localAt(fire.at, "Europe/Berlin").startsWith("2026-11-01"))).toEqual([{ at: at("2026-11-01T06:30:00Z"), by: "launcher" }]);
+      // Every other day is the server's own fixed time.
+      expect(fires.filter((fire) => fire.by === "launcher")).toHaveLength(1);
+    }
+    expect(clock.clockRunAt({ when, timeZone: "Europe/Berlin" }, "America/New_York", at("2026-10-31T07:00:00Z"))).toBe(at("2026-11-01T06:30:00Z"));
+    expect(clock.clockRunAt({ when, timeZone: "Europe/Berlin" }, "America/New_York", at("2026-10-30T07:00:00Z"))).toBeNull();
+  });
+
+  it("gives the row the day after while it waits, and never runs a slot past T3's grace or saved after it", () => {
+    const when = daily("07:30");
+    // Saturday Oct 31, after its run: Sunday's 07:30 Berlin has no New York time, so the row skips to Monday's 01:30.
+    expect(safeServerSchedule(when, "Europe/Berlin", "America/New_York", at("2026-10-31T07:00:00Z"))).toEqual({ schedule: { type: "daily", timeOfDay: "01:30", weekdays: [1] }, exact: false });
+    const entry: RoutineClockEntry = { botId: "chief", timeZone: "Europe/Berlin", when, source: null, baseRunCount: 0, wrote: { timeOfDay: "01:30", weekdays: [1] }, state: null, catchUp: false, savedAt: "2026-10-20T00:00:00.000Z" };
+    const row = (patch: Partial<ClockRow> = {}): ClockRow => ({ id: "r1", enabled: true, schedule: { type: "daily", timeOfDay: "01:30", weekdays: [1] }, runCount: 9, lastRunAt: "2026-10-31T06:30:00.000Z", nextRunAt: "2026-11-02T06:30:00.000Z", ...patch });
+    const look = (nowIso: string, r = row(), e = entry) => clockActions({ r1: e }, [r], { serverZone: "America/New_York", nowMs: at(nowIso) });
+    // Waiting: nothing to run yet. Once past the first 01:30, every day's 01:30 lands on Monday too: widened.
+    expect(look("2026-11-01T05:00:00Z")).toEqual([]);
+    expect(look("2026-11-01T06:00:00Z")).toEqual([{ type: "retime", id: "r1", schedule: { type: "daily", timeOfDay: "01:30" } }]);
+    // At the instant: run once (and widened in the same look when it wasn't yet).
+    expect(look("2026-11-01T06:30:00Z")).toEqual([{ type: "retime", id: "r1", schedule: { type: "daily", timeOfDay: "01:30" } }, { type: "run", id: "r1", dueAt: "2026-11-01T06:30:00.000Z" }]);
+    expect(look("2026-11-01T06:30:00Z", row({ schedule: { type: "daily", timeOfDay: "01:30", weekdays: null } }), { ...entry, wrote: { timeOfDay: "01:30", weekdays: null } })).toEqual([{ type: "run", id: "r1", dueAt: "2026-11-01T06:30:00.000Z" }]);
+    expect(look("2026-11-01T06:39:00Z")).toContainEqual({ type: "run", id: "r1", dueAt: "2026-11-01T06:30:00.000Z" });
+    // More than 10 minutes late (the computer was asleep): skipped, as T3 skips a fixed time.
+    expect(look("2026-11-01T06:41:00Z").filter((action) => action.type === "run")).toEqual([]);
+    // It ran (the look after the run, or T3 fired the row early at the first 01:30): never again.
+    expect(look("2026-11-01T06:31:00Z", row({ lastRunAt: "2026-11-01T06:30:02.000Z" })).filter((action) => action.type === "run")).toEqual([]);
+    expect(look("2026-11-01T06:31:00Z", row({ lastRunAt: "2026-11-01T05:30:00.000Z" })).filter((action) => action.type === "run")).toEqual([]);
+    // An occurrence the server's own time names is the server's to run, even before its fire shows.
+    const named: RoutineClockEntry = { ...entry, wrote: { timeOfDay: "01:30", weekdays: null } };
+    expect(clockActions({ r1: named }, [row({ schedule: { type: "daily", timeOfDay: "01:30", weekdays: null }, lastRunAt: "2026-11-01T06:30:00.000Z" })], { serverZone: "America/New_York", nowMs: at("2026-11-02T06:30:00Z") })).toEqual([]);
+    // Paused, saved after the instant, or a row that would still fire that day: not run.
+    expect(look("2026-11-01T06:31:00Z", row({ enabled: false })).filter((action) => action.type === "run")).toEqual([]);
+    expect(look("2026-11-01T06:31:00Z", row(), { ...entry, savedAt: "2026-11-01T06:30:30.000Z" }).filter((action) => action.type === "run")).toEqual([]);
+    const late = { ...entry, wrote: { timeOfDay: "02:30", weekdays: null } };
+    expect(clockActions({ r1: late }, [row({ schedule: { type: "daily", timeOfDay: "02:30", weekdays: null } })], { serverZone: "America/New_York", nowMs: at("2026-11-01T06:31:00Z") })).toEqual([
+      { type: "retime", id: "r1", schedule: { type: "daily", timeOfDay: "01:30" } },
+      { type: "run", id: "r1", dueAt: "2026-11-01T06:30:00.000Z" },
+    ]);
+  });
+
+  /**
+   * Every zone pair this file uses (routine zone, computer zone), with Berlin/New York, UTC and
+   * Havana (whose change comes just before New York's) on a New York computer: every half hour of
+   * the day, across each DST change of either zone in 2026 (from the day before to two days after),
+   * each occurrence exactly once at its instant. The worker looks every four hours here (it wakes
+   * for the instants it runs); by hand the same sweep ran with hourly and 5-minute looks.
+   */
+  const PAIRS: ReadonlyArray<readonly [string, string]> = [
+    ["Europe/Berlin", "UTC"],
+    ["Europe/Berlin", "Europe/Berlin"],
+    ["America/New_York", "Europe/Berlin"],
+    ["Europe/Berlin", "America/New_York"],
+    ["Australia/Sydney", "UTC"],
+    ["America/Los_Angeles", "UTC"],
+    ["America/New_York", "America/New_York"],
+    ["Australia/Lord_Howe", "UTC"],
+    ["UTC", "America/New_York"],
+    ["America/Havana", "America/New_York"],
+  ];
+  const offset = (ms: number, zone: string) => {
+    const wall = wallParts(ms, zone);
+    return Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute) - Math.floor(ms / 60_000) * 60_000;
+  };
+  /** The instants a zone's offset changes in 2026 (to the hour). */
+  const changes = (zone: string): ReadonlyArray<number> => {
+    const out: Array<number> = [];
+    for (let day = at("2026-01-01T00:00:00Z"); day < at("2027-01-01T00:00:00Z"); day += DAY) {
+      if (offset(day, zone) === offset(day + DAY, zone)) continue;
+      for (let ms = day; ms < day + DAY; ms += 3_600_000) if (offset(ms, zone) !== offset(ms + 3_600_000, zone)) out.push(ms);
+    }
+    return out;
+  };
+  const TIMES = Array.from({ length: 48 }, (_, index) => `${String(Math.floor(index / 2)).padStart(2, "0")}:${index % 2 === 0 ? "00" : "30"}`);
+
+  for (const [zone, serverZone] of PAIRS) {
+    it(`${zone} on a ${serverZone} computer: every occurrence once, at its instant, across 2026's DST changes`, () => {
+      const windows = [...new Set([...changes(zone), ...changes(serverZone)])].toSorted((a, b) => a - b);
+      // Both changes of each zone that has DST.
+      expect(windows.length, "DST changes of either zone in 2026").toBe((changes(zone).length > 0 ? 2 : 0) + (serverZone === zone ? 0 : changes(serverZone).length > 0 ? 2 : 0));
+      for (const change of windows) {
+        for (const time of TIMES) {
+          const when = daily(time);
+          const from = change - 30 * 3_600_000;
+          const to = change + 54 * 3_600_000;
+          const fires = simulate(when, zone, serverZone, from, to, 4 * 3_600_000).map((fire) => fire.at);
+          expect(fires.map(isoOf), `${time} ${zone} on ${serverZone}, change ${isoOf(change)}`).toEqual(occurrences(when, zone, from, to).map(isoOf));
+        }
+      }
+    }, 60_000);
+  }
+
+  it("a routine on some days only runs that day once, and keeps its days", { timeout: 60_000 }, () => {
+    // Sundays only: Sunday Nov 1 is the day with no New York time for 07:30 Berlin.
+    const when = daily("07:30", [0]);
+    const from = at("2026-10-20T00:00:00Z");
+    const to = at("2026-11-20T00:00:00Z");
+    const fires = simulate(when, "Europe/Berlin", "America/New_York", from, to, 30 * 60_000);
+    expect(fires.map((fire) => isoOf(fire.at))).toEqual(occurrences(when, "Europe/Berlin", from, to).map(isoOf));
+    expect(fires.filter((fire) => fire.by === "launcher").map((fire) => isoOf(fire.at))).toEqual(["2026-11-01T06:30:00.000Z"]);
   });
 });
 

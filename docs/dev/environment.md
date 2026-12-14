@@ -122,6 +122,7 @@ bot-web, the phone app and the desktop app:
 
 Scripts and tests:
 
+- `OPEN_BOTS_CALLER_PROXY_RERUN` (internal): set on the second run of an offline safety suite (`verify:bots-offline`, `verify:codex-bots-offline`, `verify:computer-offline`, `verify:rooms-offline`) that was started with a proxy variable or Node's proxy switch: the first run says in its header which it removed and runs the suite again without them; the second never runs again (`scripts/lib/callerProxy.mjs`).
 - `OPEN_BOTS_PRIVATE_SCAN=skip`: the private-word scan says SKIPPED and passes; `--release` refuses it ([Commands](commands.md)).
 - `OPEN_BOTS_CHROME`: the Chrome `scripts/qa/browser.mjs` runs. `OPEN_BOTS_QA_USERNS=1`: browser.mjs as root inside a user namespace (server-offline-e2e sets it). `OPEN_BOTS_QA_BROWSER` (internal): the marker browser.mjs puts on each Chrome it starts, for `scripts/qa/dbus-reaper.mjs`.
 - `OPEN_BOTS_QA_CHROME_START_MS`: how long browser.mjs waits for Chrome to print its DevTools address (default 60000; a busy runner has taken more than 15 s).

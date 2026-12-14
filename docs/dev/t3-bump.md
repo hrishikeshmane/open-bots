@@ -39,3 +39,9 @@ size and checks it against the pin it wrote. `apps/openbots` has no npm dependen
 against the same pin); `resolveT3` never downloads: it installs a missing runtime from the cached
 archive (a private QA stack's scratch state dir does this, offline) or names `npm run setup`.
 `package-e2e`'s `server` stage installs from a local `--server-archive` with downloads blocked.
+
+**The oldest Codex Codex Bots run on is the Codex the server installs by itself**
+(`CodexInstallation.ts`), kept once in `apps/openbots/src/control/codexFloor.mjs`
+(`CODEX_BOTS_MIN_VERSION`; `scripts/lib/codexOffline.mjs` re-exports it for the e2e skips). A bump
+that moves the server's Codex fails `scripts/test/codexServerVersion.test.mjs` until the constant
+moves with it; then update the number in `docs/guide/codex-bots.md` and `docs/guide/troubleshooting.md`.

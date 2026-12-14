@@ -17,6 +17,7 @@ import {
   CODEX_FEATURES_OFF,
   CODEX_LAUNCH_ARGS,
   codexBotsInfo,
+  codexBotsTooOld,
   codexReadDenies,
   CODEX_FOLDER_CONFIG_HEADER,
   ensureCodexBotsConfig,
@@ -462,6 +463,29 @@ describe("the temp dirs (real-Claude QA RC2-06, FOUNDATION §11j)", () => {
     assert.match(none.note, /OPEN_BOTS_CODEX_NATIVE names .*0\.165\.0\/codex, which is gone/);
     // Unset, or a setting that runs: nothing to say.
     assert.equal(codexBotsInfo(m.paths, { env: { PATH: env.PATH } }).native, null);
+  });
+
+  it("reads the Codex's version at the ensure and says when it is too old for Codex Bots, until that binary changes", () => {
+    const m = fakeMachine();
+    const bin = path.join(m.root, "codex-bin");
+    fs.mkdirSync(bin, { recursive: true });
+    const codex = path.join(bin, "codex");
+    fs.writeFileSync(codex, "\x7fELF stand-in", { mode: 0o755 });
+    const env = { PATH: `${bin}:/usr/bin:/bin` };
+    const asked = [];
+    const version = (line) => (file, args) => (asked.push([file, ...args]), { status: 0, stdout: `${line}\n` });
+    ensureCodexBotsConfig(m.paths, { env, trial: false, versionRun: version("codex-cli 0.144.3") });
+    assert.deepEqual(asked, [[fs.realpathSync(codex), "--version"]], "the native binary, once, at the ensure");
+    assert.deepEqual(codexBotsInfo(m.paths, { env }).tooOld, { version: "0.144.3", floor: "0.166.0" });
+    assert.deepEqual(codexBotsTooOld(m.paths), { version: "0.144.3", floor: "0.166.0" });
+    assert.equal(asked.length, 1, "reading the report runs nothing");
+    // Updated in place since that ensure: not known (never a stale "too old") until the next one.
+    fs.writeFileSync(codex, "\x7fELF stand-in, a newer one", { mode: 0o755 });
+    assert.equal(codexBotsInfo(m.paths, { env }).tooOld, null);
+    ensureCodexBotsConfig(m.paths, { env, trial: false, versionRun: version("codex-cli 0.175.0") });
+    assert.equal(codexBotsInfo(m.paths, { env }).tooOld, null);
+    ensureCodexBotsConfig(m.paths, { env, trial: false, versionRun: () => ({ status: 1, stdout: "" }) });
+    assert.equal(codexBotsInfo(m.paths, { env }).tooOld, null, "a version it can't read is not known");
   });
 
   it("says whether a dev launcher runs with --with-codex (Set up registers codex-bots off when not)", () => {

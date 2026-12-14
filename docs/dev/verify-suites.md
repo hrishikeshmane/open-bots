@@ -2,6 +2,8 @@
 
 The `verify:*` checks that prove a Bot session's sandbox and permissions hold against the real Claude and Codex binaries. Most run offline, with no model call. Rerun the matching one after a Claude, Codex or T3 update.
 
+The offline suites (`verify:bots-offline`, `verify:codex-bots-offline`, `verify:computer-offline`, `verify:rooms-offline`) reach listeners on this machine only, so they never use the caller's proxy: started with `HTTP(S)_PROXY`, `ALL_PROXY`, `NO_PROXY` (either case) or Node's proxy switch (`NODE_USE_ENV_PROXY=1`, `--use-env-proxy`) set, the first header line names what was removed and the suite runs again without them. (Under Node's switch with no loopback in `NO_PROXY`, the bots suite's own (n) probe of the sandbox proxy was refused by Node before it was sent, and the check reported nothing; a probe that cannot be sent now answers with why.)
+
 ## Suites
 
 ### `npm run verify:bots-permissions`

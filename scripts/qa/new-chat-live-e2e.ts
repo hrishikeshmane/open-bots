@@ -24,7 +24,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
-import { findNativeCodex, freePort, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
+import { codexOlderThan, findNativeCodex, freePort, reapProcessesUnder, SERVER_CODEX_VERSION, startResponsesStub } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
 
@@ -50,6 +50,11 @@ const codex = values.codex === true;
 const native = codex ? (findNativeCodex({}) as { bin: string; version: string } | null) : null;
 if (codex && native === null) {
   console.log("no native Codex here: nothing to check");
+  process.exit(2);
+}
+if (native !== null && codexOlderThan(native.version)) {
+  // The app says this Codex is too old for Bots (control/codexFloor.mjs) and never sets it up as ready.
+  console.log(`this host's Codex ${native.version} (${native.bin}) is older than Codex Bots need (${SERVER_CODEX_VERSION}): run with a current Codex (OPEN_BOTS_CODEX_NATIVE=<path>)`);
   process.exit(2);
 }
 const env = { ...process.env, ...(native ? { PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}` } : {}), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };

@@ -59,8 +59,15 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SELF = fileURLToPath(import.meta.url);
+// The caller's proxy settings are not this suite's (it reaches listeners on this machine only): when
+// any is set it says so first, in its header, and runs again without them (scripts/lib/callerProxy.mjs).
+{
+  const rerun = rerunWithoutCallerProxy({ say: (line) => (process.argv.includes("--json") ? process.stderr.write(`[openbots] ${line}\n`) : console.log(`[openbots] ${line}`)) });
+  if (rerun !== null) process.exit(rerun);
+}
 const { values } = parseArgs({
   options: {
     claude: { type: "string", default: process.env.CLAUDE_BIN },

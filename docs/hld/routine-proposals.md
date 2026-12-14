@@ -50,6 +50,8 @@ Cron, ScheduleWakeup and T3's schedule tools stay denied.
   schedule's next run from now, so a re-time waits until T3's next run for the new time IS the
   routine's next occurrence (on the day DST ends it would otherwise run twice); a save on that day
   writes the new time on its one weekday until the worker can widen it (`safeServerSchedule`).
+  An occurrence on the second reading of the server's repeated autumn hour has no server time:
+  the row skips that day and the worker runs it itself at its instant, once (docs/dev/routines.md).
 - The details pane shows each routine in its own zone ("7:30 AM", plus the zone when it isn't
   this browser's), never the server's "UTC". Routines without a record (older ones) are converted
   from the server's zone exactly.

@@ -11,6 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 
+import { CODEX_BOTS_MIN_VERSION, codexOlderThan } from "../../apps/openbots/src/control/codexFloor.mjs";
 import { codexNativeNote, codexNativeResolution } from "../../apps/openbots/src/control/codexVerify.mjs";
 import { isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
 import { hostSetting } from "./hostSettings.mjs";
@@ -110,18 +111,12 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = proce
 }
 
 /**
- * The Codex the pinned server installs by itself (vendor/t3code/apps/server/src/provider/
- * CodexInstallation.ts; scripts/test/codexServerVersion.test.mjs keeps the two in step).
+ * The Codex the pinned server installs by itself, and the oldest Codex Bots run on: the launcher's
+ * one copy (apps/openbots/src/control/codexFloor.mjs; scripts/test/codexServerVersion.test.mjs keeps
+ * it in step with vendor/t3code/apps/server/src/provider/CodexInstallation.ts).
  */
-export const SERVER_CODEX_VERSION = "0.166.0";
-
-/** Whether `version` ("0.144.3") is older than `floor`, by its first three numbers. */
-export function codexOlderThan(version, floor = SERVER_CODEX_VERSION) {
-  const parts = (text) => String(text).split(/[.+-]/).slice(0, 3).map((part) => Number.parseInt(part, 10) || 0);
-  const [a, b] = [parts(version), parts(floor)];
-  for (let index = 0; index < 3; index += 1) if (a[index] !== b[index]) return a[index] < b[index];
-  return false;
-}
+export const SERVER_CODEX_VERSION = CODEX_BOTS_MIN_VERSION;
+export { codexOlderThan };
 
 /**
  * Why a failed run through real Codex is this host's and not OpenBots' (an e2e script then exits
