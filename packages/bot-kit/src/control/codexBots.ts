@@ -3,6 +3,7 @@
  * apps/openbots/src/control/codexBotsConfig.mjs codexBotsInfo) and its approval check
  * (`POST /v1/codex-bots/approval-check`). docs/hld/codex-bots.md.
  */
+import { arrayOf, decodeWith, shape, str as isString } from "./decode.ts";
 import type { ControlResult, Transport } from "./transport.ts";
 
 
@@ -222,7 +223,9 @@ export function normalizeCodexCallResults(raw: unknown): Readonly<Record<string,
 }
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function codexBotsCalls({ segment, call, cast }: Transport) {
+const folderCheck = decodeWith(shape<{ readonly botId: string; readonly names: ReadonlyArray<string> }>()({ botId: isString, names: arrayOf(isString) }));
+
+export function codexBotsCalls({ segment, call, decoded }: Transport) {
   const codexInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<CodexBotsInfo>> => {
     const result = await pending;
     return result.ok ? { ok: true, value: normalizeCodexBotsInfo(result.value) } : result;
@@ -235,7 +238,7 @@ export function codexBotsCalls({ segment, call, cast }: Transport) {
     /** `retrySandbox`: run Codex's sandbox trial again even if one just failed (Re-check, RC3-04). */
     ensureCodexBots: (options: { readonly retrySandbox?: boolean } = {}) => codexInfo(call("POST", "/v1/codex-bots/ensure", { json: options.retrySandbox === true ? { retrySandbox: true } : {} })),
     /** What Codex would load by itself from a Bot's folder (`.codex/`, `.agents/`, AGENTS.override.md, `.git`): checked before a send. */
-    codexFolderCheck: (botId: string) => cast<{ readonly botId: string; readonly names: ReadonlyArray<string> }>("GET", `/v1/codex-bots/folder/${segment(botId)}`),
+    codexFolderCheck: (botId: string) => decoded(call("GET", `/v1/codex-bots/folder/${segment(botId)}`), folderCheck),
     /** What accepting a codex-bots approval would do: the model's own call, read from the session's rollout. */
     /** `folder`: the asking thread's Bot folder; the launcher answers only for a call its own session made. */
     codexApprovalCheck: async (input: { readonly callId: string; readonly kind: "command" | "file-change"; readonly folder: string; readonly prepare?: boolean }): Promise<ControlResult<CodexApprovalCheckResult>> => {

@@ -5,6 +5,7 @@
  * fingerprints (`xapp-…3f9a`). GET is `read`, the session re-arm `approve`, every other route
  * `admin` (a phone may only read and continue a session).
  */
+import { arrayOf, bool, decodeWith, literal, object, shape, str as isString } from "./decode.ts";
 import { text } from "./shape.ts";
 import type { Transport } from "./transport.ts";
 
@@ -377,7 +378,15 @@ export function normalizeChannelSessionResult(raw: unknown): ChannelSessionResul
 }
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function channelsCalls({ segment, call, cast, mapped }: Transport) {
+// ---------------------------------------------------------------- decoders (Transport.decoded; the rest go through the normalize* above)
+
+const channelDecoders = {
+  manifest: decodeWith(shape<SlackManifest>()({ profile: literal("locked-down", "full"), manifest: object, json: isString, createUrl: isString })),
+  queued: decodeWith(shape<{ readonly queued: boolean }>()({ queued: bool })),
+  disconnected: decodeWith(shape<ChannelDisconnected>()({ revoked: literal("ok", "failed", "skipped"), wiped: arrayOf(isString), steps: arrayOf(isString) })),
+};
+
+export function channelsCalls({ segment, call, decoded, mapped }: Transport) {
   return {
     /**
      * Channels (./channels.ts; docs/hld/channels.md §5.1): the owner's DM with a Bot in Slack, or
@@ -391,7 +400,7 @@ export function channelsCalls({ segment, call, cast, mapped }: Transport) {
       list: () => mapped(call("GET", "/v1/channels"), normalizeChannelsList),
       /** The app manifest for a profile, named after the Bot (`name`), with Slack's create link. */
       manifest: (profile: SlackProfile, name?: string | null) =>
-        cast<SlackManifest>("GET", `/v1/channels/slack/manifest?${new URLSearchParams({ profile, ...(name ? { name } : {}) }).toString()}`),
+        decoded(call("GET", `/v1/channels/slack/manifest?${new URLSearchParams({ profile, ...(name ? { name } : {}) }).toString()}`), channelDecoders.manifest),
       /** Checked with the platform before they are kept (422 `bad_app_token` / `bad_bot_token`, 502 `network`). */
       saveTokens: <S extends ChannelSurface>(surface: S, tokens: ChannelTokens<S>) =>
         mapped(call("PUT", `/v1/channels/${segment(surface)}/tokens`, { json: tokens }), (raw) => normalizeChannelView(surface, raw)),
@@ -416,11 +425,11 @@ export function channelsCalls({ segment, call, cast, mapped }: Transport) {
           call("POST", `/v1/channels/${segment(surface)}/session`, { json: { ...(link === undefined ? {} : { link }), ...(held === undefined ? {} : { held }), ...(keys === undefined ? {} : { keys }) } }),
           normalizeChannelSessionResult,
         ),
-      test: (surface: ChannelSurface) => cast<{ readonly queued: boolean }>("POST", `/v1/channels/${segment(surface)}/test`, { json: {} }),
+      test: (surface: ChannelSurface) => decoded(call("POST", `/v1/channels/${segment(surface)}/test`, { json: {} }), channelDecoders.queued),
       /** "Use this computer": this OpenBots connects and the other one steps aside. */
       takeover: <S extends ChannelSurface>(surface: S) => mapped(call("POST", `/v1/channels/${segment(surface)}/takeover`, { json: {} }), (raw) => normalizeChannelView(surface, raw)),
       /** Revokes and wipes here; `steps` are what is left to do at the platform. */
-      disconnect: (surface: ChannelSurface) => cast<ChannelDisconnected>("DELETE", `/v1/channels/${segment(surface)}`),
+      disconnect: (surface: ChannelSurface) => decoded(call("DELETE", `/v1/channels/${segment(surface)}`), channelDecoders.disconnected),
       /** The Bot's channel chat: its delivered message ids and the owner's own words ("via Slack", "via Telegram"). */
       messages: (surface: ChannelSurface, bot: string) => mapped(call("GET", `/v1/channels/${segment(surface)}/messages?bot=${segment(bot)}`), normalizeChannelMessages),
     },
