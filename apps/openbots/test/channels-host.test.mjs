@@ -18,7 +18,7 @@ import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { channelsRoutes } from "../src/channels/api.mjs";
 import { readChannelsConfig, writeChannelsConfig } from "../src/channels/config.mjs";
-import { createChannelsHost } from "../src/channels/host.mjs";
+import { channelBotsInTurns, createChannelsHost } from "../src/channels/host.mjs";
 import { closerOf, recordTerminalAnswer } from "../src/control/closers.mjs";
 import { appendRuleAudit } from "../src/control/rules.mjs";
 import { codeHash, readPairing, startPairing } from "../src/channels/pairing.mjs";
@@ -1148,6 +1148,92 @@ describe("GET /v1/channels on the launcher's one thread", () => {
       }
       assert.equal(opened.filter((file) => file.endsWith(path.join("bot-3", "bot.json"))).length, 1, "a Bot's name is read once per answer, not once per surface");
       assert.ok(turns >= 3, `the answer let other work run between its parts (${turns} turns)`);
+    } finally {
+      fs.rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  // Counted in file opens, never in time: a turn is `setImmediate`, so every open made in one
+  // synchronous stretch lands between two of the counter's own turns.
+  const longestStretch = async (work) => {
+    const perTurn = [0];
+    const open = fsDefault.openSync;
+    fsDefault.openSync = (file, ...rest) => {
+      perTurn[perTurn.length - 1] += 1;
+      return open(file, ...rest);
+    };
+    syncBuiltinESMExports();
+    let counting = true;
+    const next = () => {
+      perTurn.push(0);
+      if (counting) setImmediate(next);
+    };
+    try {
+      setImmediate(next);
+      await work();
+    } finally {
+      counting = false;
+      fsDefault.openSync = open;
+      syncBuiltinESMExports();
+    }
+    return { longest: Math.max(...perTurn), total: perTurn.reduce((sum, n) => sum + n, 0) };
+  };
+  const manyBots = (s, count) => {
+    const ana = Bots.storedBotState(s.paths, "ana");
+    for (const slug of Array.from({ length: count }, (_, index) => `bot-${String(index).padStart(2, "0")}`)) {
+      const folder = path.join(s.layout.projectsDir, slug);
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "bot.json"), JSON.stringify({ name: slug }));
+      Bots.putBotState(s.paths, slug, { ...ana, slug, projectId: `project-${slug}`, workspaceRoot: folder, homeThreadId: `home-${slug}`, placement: { ...ana.placement, label: slug } });
+    }
+  };
+
+  it("the Bot list in turns never reads more than a few Bots in one stretch (D135)", async () => {
+    const s = machine();
+    try {
+      manyBots(s, 30);
+      // The plain listing does all of it in one stretch; in turns it is the same reads, a few Bots at a time.
+      const whole = await longestStretch(async () => Bots.listBots(s.paths));
+      const inTurns = await longestStretch(() => Bots.listBotsInTurns(s.paths));
+      assert.equal((await Bots.listBotsInTurns(s.paths)).bots.length, Bots.listBots(s.paths).bots.length, "the same Bots as the plain listing");
+      assert.equal(whole.longest, whole.total, "the plain listing gives the thread back nowhere");
+      assert.ok(inTurns.total >= 30, `in turns it still reads every Bot (${inTurns.total} opens)`);
+      assert.ok(inTurns.longest * 3 <= inTurns.total, `in turns, no stretch does a third of the reads (${inTurns.longest} of ${inTurns.total})`);
+    } finally {
+      fs.rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it("…and the channels' names are read a few at a time, never all in one stretch", async () => {
+    const s = machine();
+    try {
+      manyBots(s, 30);
+      const names = [];
+      const open = fsDefault.openSync;
+      let turn = 0;
+      let counting = true;
+      const next = () => {
+        turn += 1;
+        if (counting) setImmediate(next);
+      };
+      fsDefault.openSync = (file, ...rest) => {
+        if (String(file).endsWith("bot.json")) names.push(turn);
+        return open(file, ...rest);
+      };
+      syncBuiltinESMExports();
+      try {
+        setImmediate(next);
+        const bots = await channelBotsInTurns(s.paths);
+        assert.ok(bots.length >= 30, `every bound Bot is listed (${bots.length})`);
+      } finally {
+        counting = false;
+        fsDefault.openSync = open;
+        syncBuiltinESMExports();
+      }
+      const perTurn = new Map();
+      for (const at of names) perTurn.set(at, (perTurn.get(at) ?? 0) + 1);
+      assert.ok(names.length >= 30, `each Bot's bot.json is read for its name (${names.length})`);
+      assert.ok(Math.max(...perTurn.values()) <= 12, `no stretch reads more than a few names (${[...perTurn.values()].join(",")})`);
     } finally {
       fs.rmSync(s.root, { recursive: true, force: true });
     }

@@ -116,6 +116,27 @@ describe("the launcher's event hub", () => {
     hub.close();
   });
 
+  it("still reads a topic only the launcher writes once a minute, for a file edited by hand (the backstop)", () => {
+    // No mark reaches the stream when a person edits one of these files themselves: without a slow
+    // read the page would show the old state until the next write.
+    const backstopped = ["GET /v1/routines/clock", "GET /v1/channels", "GET /v1/channels/:surface/messages", "GET /v1/bots/:bot/limits", "GET /v1/handoffs", "GET /v1/handoffs/settings", "GET /v1/rooms"];
+    for (const key of backstopped) assert.equal(WATCHABLE[key], 60_000, `${key} keeps its one-minute read`);
+  });
+
+  it("…and the hub makes that read by itself, with no mark", async () => {
+    const values = { "/v1/rooms": { n: 0 } };
+    // The table's own interval for the topic, scaled down 1,000 times so the test waits 0.2 s, not 3 minutes.
+    const { hub, reads } = hubOver(values, { intervalOf: () => WATCHABLE["GET /v1/rooms"] / 1_000 });
+    const tab = recorder();
+    const stream = await hub.open(["/v1/rooms"], {}, tab.send);
+    values["/v1/rooms"] = { n: 1 };
+    await tick(250);
+    assert.ok(reads.get("/v1/rooms") >= 2, `read again with no mark (${reads.get("/v1/rooms")} reads)`);
+    assert.deepEqual(tab.events.at(-1)?.result, { ok: true, value: { n: 1 } }, "and the page is told what the file says now");
+    stream.close();
+    hub.close();
+  });
+
   it("names, for every topic that keeps an interval, what outside the launcher changes it", () => {
     const source = fs.readFileSync(new URL("../src/control/launcherEvents.mjs", import.meta.url), "utf8");
     const table = source.slice(source.indexOf("export const WATCHABLE"), source.indexOf("});", source.indexOf("export const WATCHABLE")));
