@@ -311,6 +311,18 @@ describe("status line and word", () => {
     expect(rowTime(Date.parse("2025-09-01T20:00:00.000Z"), now, "en-US", timeZone)).toBe("Sep 1, 2025");
     expect(rowTime(null, now)).toBeNull();
   });
+
+  it("dates a row by the calendar: across a DST change, a year ago, on 29 February (qa-4)", () => {
+    const zone = "America/New_York";
+    // Monday Mar 9, 12:30 AM, after a 23-hour Sunday: Sunday 10 PM is yesterday, Saturday 9 PM is not.
+    const monday = Date.parse("2026-03-09T04:30:00.000Z");
+    expect(rowTime(Date.parse("2026-03-09T02:00:00.000Z"), monday, "en-US", zone)).toBe("Yesterday");
+    expect(rowTime(Date.parse("2026-03-08T02:00:00.000Z"), monday, "en-US", zone)).toBe("Sat");
+    const today = Date.parse("2026-12-14T15:00:00.000Z");
+    expect(rowTime(Date.parse("2025-12-14T15:00:00.000Z"), today, "en-US", zone)).toBe("Dec 14, 2025");
+    expect(rowTime(Date.parse("2024-02-29T15:00:00.000Z"), today, "en-US", zone)).toBe("Feb 29, 2024");
+    expect(rowTime(Date.parse("2028-02-29T15:00:00.000Z"), Date.parse("2028-03-01T15:00:00.000Z"), "en-US", zone)).toBe("Yesterday");
+  });
 });
 
 describe("buildRosterView", () => {

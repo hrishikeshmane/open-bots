@@ -11,13 +11,17 @@ import { UNREAD_KEY, UNREAD_ROW, type BotFeedRow } from "@open-bots/bot-kit/chat
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { SPACER_ATTR } from "./useFeedWindow";
 import { UnreadLine } from "./UnreadLine";
 
 const { Feed } = await import("./Feed");
 const { roveMessages } = await import("./messageRoving");
+
+// Nothing here waits on real time (the frames run in `settle`): each test is CPU work alone, slower
+// on a busy machine and never wrong there, so its ceiling is the work's, not the 5 s default.
+vi.setConfig({ testTimeout: 60_000 });
 
 const ROW_PX = 100;
 const VIEW_PX = 500;

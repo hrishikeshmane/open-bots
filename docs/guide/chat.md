@@ -39,7 +39,7 @@
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
   **Advanced › Memory** in the Bot's panel shows them, with search and edit.
 
-<img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right, on Details: Waiting for you, Morning brief failed; its routines, one failed and two paused; its model and apps; its chats and files. Computer and Advanced are the other tabs">
+<img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right, on Details: Waiting for you, Morning brief failed; its routines, one failed and two paused; its model, fallback and apps; its chats and files. Computer and Advanced are the other tabs">
 
 <img src="../showcase/bot-settings-1440-dark.png" width="620" alt="The panel's Advanced tab: Profile, Instructions, Memory, Skills, Helpers and Pages; then Permissions (Asks every time), Saved rules, Its folder and Computer; then Slack, Telegram and Notifications">
 
@@ -63,7 +63,7 @@ The number beside **Tasks** is the rows waiting on you. The tab's title, the app
 count something else, the Bots that need you ("2 Bots need you"), so one Bot with two questions is
 one there. An answer from one Bot for another counts once in both. A Bot with a card waiting in
 any of its chats is marked in the sidebar too, and tapping its row opens that chat. With nothing to show, the page says you're all
-caught up. On the page, **↑**/**↓** move between rows and **Enter** opens one. **A**–**D** pick a
+caught up; while your computer can't be reached it says it is showing what was saved instead. On the page, **↑**/**↓** move between rows and **Enter** opens one. **A**–**D** pick a
 question's option, **Y** is Allow once and **S** is Stop.
 
 ## Approvals

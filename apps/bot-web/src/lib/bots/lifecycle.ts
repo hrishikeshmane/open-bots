@@ -8,6 +8,7 @@ import type { BotsModels } from "@open-bots/bot-kit/control";
 import type { RosterPlacement } from "@open-bots/bot-kit/domain";
 import { movedBotModel } from "@open-bots/bot-kit/prefs";
 import { visitWatermark } from "@open-bots/bot-kit/roster";
+import { randomUUID } from "@open-bots/bot-ui/lib/utils";
 
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ProviderView } from "@open-bots/t3-adapter";
 
@@ -43,6 +44,7 @@ export const { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider
     return [...shell.threads.filter((thread) => thread.projectId === projectId).map((thread) => thread.id as string), ...(archived.ok ? archived.value : [])];
   },
   beginCreate,
+  newId: () => randomUUID(),
   now: () => new Date().toISOString(),
 });
 

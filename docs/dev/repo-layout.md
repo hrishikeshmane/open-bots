@@ -7,10 +7,15 @@ apps/bot-web/          our web app (React 19, TanStack Router, Tailwind 4, Effec
   src/app/             shell frame, registry, router (core: rarely edited)
   src/connection/      client.ts (the one adapter instance `t3`), hooks, control.ts (launcher API)
   src/features/<id>/   one folder per feature; register.ts plugs it in (see bot-web-features.md)
-  src/lib/             tiny app helpers (atom registry, runCommand)
+  src/lib/             small app helpers (atom registry, runCommand, bots, prefs, push)
+  src/styles/          index.css: Tailwind and the bot-ui theme
+  src/sw/              the installable app's service worker (sw.ts the wiring; routes.ts its decisions, pure and tested)
+apps/bot-mobile/       the OpenBots app for iPhone and Android (Expo, React Native: T3 mobile's versions; README.md, SYNC.md):
+                       src/screens, components, connection, avatar, lib, dev (the simulator QA driver); its logic is
+                       bot-kit's. Installed only by `npm run setup:mobile`
 apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server (serverFetch.mjs, runtime.mjs), serves bot-web
   src/cli/             the `openbots` command's groups (bin/openbots.mjs reads the options and picks one):
-                       context.mjs (the state they share), lifecycle, pairing, install, delegations,
+                       context.mjs (the state they share), lifecycle, status, pairing, install, delegations,
                        devFakeAgent.mjs (the dev stack's provider path)
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
                        ledger, handoffWorker.mjs, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
@@ -39,22 +44,44 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
   src/notify/          push notifications through ntfy and Web Push (FOUNDATION.md §13): the supervisor's
                        notifier, its worker (T3's shell through the adapter), the SSRF-guarded senders
                        (webpush.mjs: VAPID, RFC 8291), the browsers' subscriptions, the config
+  sandbox-tools/       the prebuilt static bwrap and socat `openbots tools install` takes (linux-x64; built by
+                       scripts/sandbox-tools/build.mjs)
+  test/                its `node --test` suite; standInPath.mjs (every run's scratch host); fixtures/cli-output/
+                       (what each command prints, byte for byte)
 apps/desktop/          the desktop app for macOS and Linux (Electron): a window on the launcher, a tray and Quick Ask; npm-installed in
-                       its own folder (electron at the version T3's lockfile pins), never mounted
+                       its own folder (electron at the version T3's lockfile pins), never mounted. src/ (quickAsk/ Quick
+                       Ask's window), scripts/ (dist.mjs the builds, launchCheck.mjs, qa.mjs), test/
 packages/t3-adapter/   THE ONLY importer of @t3tools/*: runtime wiring + our plain view types
-packages/bot-kit/      pure TS domain logic (no React/DOM): BotSpec/BotState/Room, roster, attention,
-                       control (typed client for the launcher control API), bots (lifecycle: templates,
-                       persona files, plans, .openbots.json export/import, lint)
+packages/bot-kit/      pure TS domain logic (no React/DOM), one folder per area under src/: domain (BotSpec/BotState/Room,
+                       slugs), roster, control (typed client for the launcher control API, one file per route area),
+                       bots (lifecycle: templates, persona files, plans, .openbots.json export/import, lint), chat
+                       (the feed), channels, connectors, events, fallback, files, handoffs, importer, limits, memory,
+                       notify, permissions, prefs, proactive, readiness, rooms, routines, search, secrets, status,
+                       tasks, usage, voice
 packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md; the Bot
                        avatars (src/avatar: characters, their generated Lottie animations; docs/dev/avatars.md)
                        and the vendored animation player (src/vendor/lottie-light.js, NOTICES.md)
 packages/connectors-mcp/ per-Bot MCP adapter in front of Executor (docs/build/CONNECTORS.md)
 packages/fake-agent/   scripted ACP agent = the dev/test provider (no model calls) + smoke test
-scripts/               setup, overlay, dev, check, check-t3-imports, check-layers, scan-private, t3-bump, sync-ui, lockstep,
-                       verify-bots-permissions, qa/browser, qa/control-sidecar
+scripts/               the root commands: setup, overlay, dev, ws (one package's script), check and every check-*.mjs it
+                       runs, scan-private, smoke-fake, pack, install-cli, t3-bump, executor-bump, sync-ui, the verify-*
+                       suites, make-icons, template-history
+  lib/                 what those share (common.mjs, sourceImports and importCycles for check-layers, privateStack…)
+  qa/                  browser QA (browser.mjs, cdp.mjs), every *-e2e script and e2e-all.mjs, stubs/, fixtures/
+  release/             tag.mjs and assets.mjs ([release.md](release.md))
+  sandbox-tools/       the container build of the prebuilt bwrap and socat (sources.json pins its inputs)
+  compat/              the glibc compat shim's source
+  test/                the scripts' own `node --test` files (`npm run check` runs every one in the folder)
 vendor/t3code/         T3 Code submodule, pinned (t3-pin.json). NEVER EDIT.
-docs/                  research, HLD, mockup, build plan, FOUNDATION.md
+docs/                  guide/ (for people who use OpenBots), dev/ (these guides), hld/ (designs and the mockup),
+                       design/, build/ (plans, FOUNDATION.md), research/, launch/, showcase/
+.github/workflows/     CI ([commands.md](commands.md#ci))
+.claude/skills/        agent skills for working here: design and motion, the dependency bump (README.md)
 ```
+
+At the root: `install.sh` (the one-command installer), `t3-pin.json` and `executor-pin.json` (the
+pinned chat server and Executor), `.nvmrc` / `.node-version` (the development Node),
+`assets/icon.svg` (the app icon's source), CONTRIBUTING.md, NOTICES.md.
 
 How it fits together: `apps/*` and `packages/*` (except the launcher and the desktop app, which
 opt out with `"openBots": { "overlay": false }` in their package.json) are **mounted into T3's

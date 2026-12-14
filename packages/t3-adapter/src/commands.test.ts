@@ -1,7 +1,7 @@
 import { OrchestrationV2DispatchCommandError, PersistChatAttachmentsError } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { describeError, failure, notSentFailure, sendFailure } from "./commands.ts";
+import { answeredAlready, describeError, failure, notSentFailure, sendFailure } from "./commands.ts";
 import { imagesRefusal } from "./thread.ts";
 
 describe("sendFailure (a message send only)", () => {
@@ -24,6 +24,23 @@ describe("sendFailure (a message send only)", () => {
     expect(sendFailure(failure({ _tag: "TimeoutError" }))).toBe("unknown");
     expect(sendFailure(failure(new Error("anything else")))).toBe("unknown");
     expect(sendFailure({ ok: true, value: undefined })).toBeNull();
+  });
+});
+
+describe("answeredAlready (two tabs answered one card at once, qa-3 h-16)", () => {
+  const refusal = (message: string) => failure(new OrchestrationV2DispatchCommandError({ commandId: "c1" as never, commandType: "thread.user-input.respond", message }));
+  const closed = refusal("Runtime request runtime-request:provider:acpRegistry:provider-turn:x:native-request:y%3Aelicitation%3A1:89cf1116 is resolved.");
+  it("knows the server's refusal of an answer to a card it closed already, and says it plainly (never its internal id)", () => {
+    expect(answeredAlready(closed)).toBe(true);
+    expect(closed).toMatchObject({ ok: false, error: "This was answered already." });
+  });
+  it("is no other failure: another refusal, a lost answer, a success", () => {
+    expect(answeredAlready(refusal("Runtime request q1 was not found."))).toBe(false);
+    expect(answeredAlready(refusal("This question needs an answer. Answer it or stop the turn."))).toBe(false);
+    expect(answeredAlready(failure({ _tag: "RpcClientError", message: "socket closed" }))).toBe(false);
+    expect(answeredAlready({ ok: true, value: undefined })).toBe(false);
+    // Only T3's whole sentence: the words inside a longer one (the Bot's own) are not it.
+    expect(answeredAlready(refusal("I read: Runtime request q1 is resolved. Then I stopped."))).toBe(false);
   });
 });
 
