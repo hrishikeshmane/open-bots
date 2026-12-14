@@ -109,7 +109,12 @@ request, or a CLI run that is not one of those probes, fails it; `t3-builtins-e2
 checks the probes on stand-in CLIs too. The browser a Bot's
 computer runs (`computer/browserInstall.mjs`) is one https GET of a pinned archive, made only on the
 owner's tap (`POST /v1/computer/browser/install`) or command (`openbots tools install`, or `openbots
-setup` while a Bot's computer is on); the launcher never fetches it by itself.
+setup` while a Bot's computer is on); the launcher never fetches it by itself. Every download of the
+launcher's own (the server archive, glibc and patchelf, the sandbox tools, Executor, the browser,
+Claude Code, `openbots update`) goes through `downloadFetch.mjs`: `HTTPS_PROXY`/`NO_PROXY` honoured
+by itself (Node's `https.Agent` `proxyEnv`, no `NODE_USE_ENV_PROXY`), loopback never proxied, the
+proxy's password never printed; a size, hash or signature failure that came through a proxy says a
+proxy may be in the way. A new download uses it (its tests: `test/downloadFetch.test.mjs`).
 
 ## A restart starts no turn by itself
 

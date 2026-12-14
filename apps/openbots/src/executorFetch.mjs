@@ -28,6 +28,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
+import { rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { compatTrial, patchExecutorTreeGently } from "./executorCompat.mjs";
 import { firstLink } from "./install.mjs";
 import { pidAlive, withLock } from "./lock.mjs";
@@ -160,11 +161,11 @@ export function checkExecutorArchive(file, want) {
 }
 
 /** The release's SHA256SUMS, checked: its own sha256 is the pin's and it lists this archive with the pinned sha256. */
-export async function checkReleaseSums(want, { fetchImpl = fetch } = {}) {
+export async function checkReleaseSums(want, { fetchImpl } = {}) {
   const { status, buffer } = await fetchHttps(want.sumsUrl, { fetchImpl, maxBytes: 64 * 1024 });
   if (buffer === null) throw new Error(`${want.sumsUrl}: HTTP ${status}`);
   const got = crypto.createHash("sha256").update(buffer).digest("hex");
-  if (got !== want.sumsSha256) throw new StatusError("HASH_MISMATCH", `Executor ${want.version}'s SHA256SUMS has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sumsSha256.slice(0, 16)}…`);
+  if (got !== want.sumsSha256) rethrowWithProxyNote(new StatusError("HASH_MISMATCH", `Executor ${want.version}'s SHA256SUMS has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sumsSha256.slice(0, 16)}…`), want.sumsUrl);
   const listed = parseExecutorSums(buffer.toString("utf8")).get(want.name);
   if (listed !== want.sha256) throw new StatusError("HASH_MISMATCH", `Executor ${want.version}'s SHA256SUMS ${listed ? "lists another sha256 for" : "doesn't list"} ${want.name}`);
 }
@@ -173,14 +174,14 @@ export async function checkReleaseSums(want, { fetchImpl = fetch } = {}) {
  * Downloads the pinned archive to `dest` (https only, at most its pinned size, through a temp file
  * beside it), checks it whole, then renames it into place. `onBytes(done, total)` as it streams.
  */
-export async function downloadExecutorArchive(want, dest, { fetchImpl = fetch, onBytes = () => {}, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
+export async function downloadExecutorArchive(want, dest, { fetchImpl, onBytes = () => {}, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
   const max = want.size ?? MAX_EXECUTOR_ARCHIVE_BYTES;
   const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
   try {
     const { response } = await openHttps(want.url, { fetchImpl, timeoutMs });
     if (!response.ok) throw new Error(`${want.url}: HTTP ${response.status}`);
     const declared = Number(response.headers?.get?.("content-length") ?? NaN);
-    if (Number.isFinite(declared) && declared > max) throw new Error(`${want.url} is ${declared} bytes, more than the pinned ${max}`);
+    if (Number.isFinite(declared) && declared > max) rethrowWithProxyNote(new Error(`${want.url} is ${declared} bytes, more than the pinned ${max}`), want.url);
     const total = want.size ?? (Number.isFinite(declared) ? declared : null);
     const out = fs.openSync(tmp, "w", 0o600);
     let size = 0;
@@ -192,7 +193,7 @@ export async function downloadExecutorArchive(want, dest, { fetchImpl = fetch, o
         size += value.length;
         if (size > max) {
           await reader.cancel().catch(() => {});
-          throw new Error(`${want.url} is more than the pinned ${max} bytes`);
+          rethrowWithProxyNote(new Error(`${want.url} is more than the pinned ${max} bytes`), want.url);
         }
         fs.writeSync(out, value);
         onBytes(size, total);
@@ -200,7 +201,11 @@ export async function downloadExecutorArchive(want, dest, { fetchImpl = fetch, o
     } finally {
       fs.closeSync(out);
     }
-    checkExecutorArchive(tmp, want);
+    try {
+      checkExecutorArchive(tmp, want);
+    } catch (error) {
+      rethrowWithProxyNote(error, want.url);
+    }
     fs.renameSync(tmp, dest);
     return dest;
   } finally {
@@ -313,7 +318,7 @@ function trialRun(binary, want) {
  */
 export async function ensureExecutorRuntime(
   paths,
-  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTreeGently, trial = compat ? compatTrial : trialRun, waitMs = INSTALL_WAIT_MS } = {},
+  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTreeGently, trial = compat ? compatTrial : trialRun, waitMs = INSTALL_WAIT_MS } = {},
 ) {
   const want = executorArchivePin(pin, key);
   const runDir = path.join(executorBase(paths), "run");

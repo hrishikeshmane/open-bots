@@ -20,6 +20,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as zlib from "node:zlib";
 
+import { downloadFetch, proxyNote } from "./downloadFetch.mjs";
 import { StatusError } from "./statusWords.mjs";
 
 /** Debian bookworm, checked against bookworm's main/binary-<arch>/Packages (SHA256) on 2026-10-16. */
@@ -104,6 +105,8 @@ async function readCapped(response, max, url) {
  */
 export function unreachable(host, error, timeoutMs) {
   if (error?.name === "TimeoutError") return `${host} didn't answer in ${Math.round(timeoutMs / 1000)} s`;
+  // downloadFetch's words for a request a proxy carried: which proxy (redacted) and what it said.
+  if (error?.proxied === true) return `couldn't reach ${host} ${error.message}`;
   const code = error?.cause?.code ?? error?.code;
   return `couldn't reach ${host} (no network?${typeof code === "string" ? ` ${code}` : ""})`;
 }
@@ -112,7 +115,7 @@ export function unreachable(host, error, timeoutMs) {
  * The response to a GET of `url` over https only, every redirect followed and checked (one to
  * http, or to anything else, is refused): `{ response, url }`, `url` the one that answered.
  */
-export async function openHttps(url, { fetchImpl = fetch, timeoutMs = 120_000 } = {}) {
+export async function openHttps(url, { fetchImpl = downloadFetch, timeoutMs = 120_000 } = {}) {
   let current = new URL(url);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (current.protocol !== "https:") throw new Error(hop === 0 ? `${current.href}: https only` : `${url} redirects to ${current.protocol} (https only)`);
@@ -134,7 +137,7 @@ export async function openHttps(url, { fetchImpl = fetch, timeoutMs = 120_000 } 
  * GET `url` over https only (openHttps), at most `maxBytes`: `{ status, buffer }`, `buffer` null
  * unless the status is 2xx.
  */
-export async function fetchHttps(url, { fetchImpl = fetch, maxBytes = MAX_DOWNLOAD_BYTES, timeoutMs = 120_000 } = {}) {
+export async function fetchHttps(url, { fetchImpl, maxBytes = MAX_DOWNLOAD_BYTES, timeoutMs = 120_000 } = {}) {
   const { response, url: answered } = await openHttps(url, { fetchImpl, timeoutMs });
   if (!response.ok) return { status: response.status, buffer: null };
   return { status: response.status, buffer: await readCapped(response, maxBytes, answered) };
@@ -144,7 +147,7 @@ export async function fetchHttps(url, { fetchImpl = fetch, maxBytes = MAX_DOWNLO
  * The file at `cached` when its sha256 is `sha256`, else downloaded from the first of `urls` that
  * serves those bytes (https only, also after redirects; at most `maxBytes`).
  */
-export async function fetchPinned(urls, sha256, cached, { fetchImpl = fetch, log = () => {}, maxBytes = MAX_DOWNLOAD_BYTES, offline = false } = {}) {
+export async function fetchPinned(urls, sha256, cached, { fetchImpl, log = () => {}, maxBytes = MAX_DOWNLOAD_BYTES, offline = false } = {}) {
   try {
     const buffer = fs.readFileSync(cached);
     if (sha256Of(buffer) === sha256) return buffer;
@@ -159,7 +162,10 @@ export async function fetchPinned(urls, sha256, cached, { fetchImpl = fetch, log
       const { status, buffer } = await fetchHttps(url, { fetchImpl, maxBytes });
       if (buffer === null) throw new Error(`HTTP ${status}`);
       const got = sha256Of(buffer);
-      if (got !== sha256) throw new StatusError("HASH_MISMATCH", `sha256 ${got.slice(0, 16)}… is not the pinned ${sha256.slice(0, 16)}…`);
+      if (got !== sha256) {
+        const note = proxyNote(url);
+        throw new StatusError("HASH_MISMATCH", `sha256 ${got.slice(0, 16)}… is not the pinned ${sha256.slice(0, 16)}…${note === "" ? "" : `.${note}`}`);
+      }
       fs.mkdirSync(path.dirname(cached), { recursive: true, mode: 0o700 });
       const tmp = `${cached}.tmp-${process.pid}`;
       fs.writeFileSync(tmp, buffer, { mode: 0o600 });
@@ -245,7 +251,7 @@ export function patchelfInCache({ arch = process.arch, cache = cacheDir(), wheel
  * Fetches the pinned packages and puts their shared libraries, flattened, in `target` (made
  * whole in a temp dir, then renamed), with `openbots-compat.json` naming what is in it.
  */
-export async function fetchGlibcRuntime(target, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = fetch, runtime = runtimeFor(arch), offline = false } = {}) {
+export async function fetchGlibcRuntime(target, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl, runtime = runtimeFor(arch), offline = false } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-glibc-"));
   const staging = `${target}.tmp-${process.pid}-${Date.now()}`;
   try {
@@ -300,7 +306,7 @@ export async function fetchGlibcRuntime(target, { arch = process.arch, cache = c
 }
 
 /** Fetches the pinned patchelf wheel and puts its static binary at `<dir>/bin/patchelf` (0755). */
-export async function fetchPatchelf(dir, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = fetch, wheel = PATCHELF_WHEELS[arch], entry = PATCHELF_ENTRY, offline = false } = {}) {
+export async function fetchPatchelf(dir, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl, wheel = PATCHELF_WHEELS[arch], entry = PATCHELF_ENTRY, offline = false } = {}) {
   if (!wheel) throw new Error(`no pinned patchelf for ${arch}; set OPEN_BOTS_PATCHELF`);
   const archive = await fetchPinned([wheel.url], wheel.sha256, path.join(cache, "patchelf", path.basename(wheel.url)), { fetchImpl, log, offline });
   const binary = zipEntry(archive, entry);
