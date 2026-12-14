@@ -4,7 +4,14 @@
  * browser, so a new browser paired to an install whose OpenBot was deleted made it again. What the
  * launcher keeps for the whole install is the owner's name, which OpenBot's first question saves.
  */
+import { act, createElement, Fragment } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+// Loaded once with the file, so its transform and first evaluation happen before any test's time
+// starts; each test then re-imports it after `vi.resetModules()` (a fresh page), which only
+// re-evaluates. Importing it cold inside the first test took past its 5 s on a loaded machine.
+import "./OpenBotStarter";
 
 interface State {
   owner: { readonly ok: true; readonly value: { readonly name: string | null; readonly openBotMade?: boolean } } | { readonly ok: false; readonly status: number; readonly error: string };
@@ -66,8 +73,6 @@ afterEach(async () => {
 async function pairNewBrowser(): Promise<{ readonly settingUp: boolean }> {
   // The starter keeps one attempt per page load: a fresh page each time.
   vi.resetModules();
-  const React = await import("react");
-  const { createRoot } = await import("react-dom/client");
   const { afterPairing } = await import("../connection/firstRun");
   const { OpenBotStarter, useOpenBotStart } = await import("./OpenBotStarter");
   let settingUp = false;
@@ -79,12 +84,14 @@ async function pairNewBrowser(): Promise<{ readonly settingUp: boolean }> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await React.act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(OpenBotStarter), React.createElement(HomeProbe))));
-  await React.act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   unmount = async () => {
-    await React.act(async () => root.unmount());
+    await act(async () => root.unmount());
     host.remove();
   };
+  await act(async () => root.render(createElement(Fragment, null, createElement(OpenBotStarter), createElement(HomeProbe))));
+  // The launcher's answer and OpenBot's creation are resolved promises: one turn of the event loop
+  // runs them all (a zero timeout, after every microtask), with no time to wait out.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   return { settingUp };
 }
 

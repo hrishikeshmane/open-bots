@@ -4,7 +4,8 @@
  * same parser the chat's file cards use).
  */
 import { dayCaption, dayKey, epochOf } from "../chat/format.ts";
-import { outFileRefs, type FileEntry } from "./index.ts";
+import type { FileEntry } from "./index.ts";
+import { outFileRefs } from "./outLinks.ts";
 
 /** One day of files: `key` the calendar day (YYYY-MM-DD in the clock's zone), "" for files with no readable time. */
 export interface FileDay<F extends Pick<FileEntry, "path" | "modifiedAt"> = FileEntry> {
