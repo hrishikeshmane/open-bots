@@ -215,13 +215,13 @@ export const ROW_FOCUS = { tabIndex: -1, "data-message-row": "" } as const;
 /** Its focus ring, only from the keyboard. */
 export const ROW_RING = "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas";
 
-/** Who wrote a message, heard before its words and never seen: the feed's side and colour show it. */
+/**
+ * Who wrote a message, heard before its words and never seen: the feed's side and colour show it.
+ * Generated content (`::before`), so a screen reader reads it but the bubble's text, a copy, a
+ * selection and the chat's find never hold it.
+ */
 export function SpeakerLabel(props: { readonly speaker?: string | null | undefined }) {
-  return props.speaker ? (
-    <span className="sr-only" data-find-skip="" data-testid="message-speaker">
-      {props.speaker}:{" "}
-    </span>
-  ) : null;
+  return props.speaker ? <span className="sr-only before:content-[attr(data-speaker)]" data-speaker={`${props.speaker}:`} data-testid="message-speaker" /> : null;
 }
 
 /**
@@ -235,7 +235,7 @@ export const UserBubble = memo(function UserBubble(props: {
   readonly attribution?: string | null | undefined;
   /**
    * Who wrote it, for a screen reader only ("You:"): the bubble's side and colour say it to the eye
-   * (qa-4 a11y). Not copied, quoted or found (`data-find-skip`).
+   * (qa-4 a11y). Not in the bubble's text: never copied, quoted or found (SpeakerLabel).
    */
   readonly speaker?: string | null | undefined;
   readonly local?: "sending" | "failed" | null | undefined;
