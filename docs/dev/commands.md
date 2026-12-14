@@ -70,7 +70,7 @@ bot-kit's `chat/feed.incremental.test.ts` checks the streamed-reply patch on eig
 
 The pre-handoff gate (`scripts/check.mjs`), in this order, stopping at the first failure: `vendor/t3code` clean and every package mounted; lockstep (`check-lockstep.mjs`); the T3 import boundary (`check-t3-imports.mjs`); the layer rules and import cycles (`check-layers.mjs`, [Architecture](architecture.md)); no "T3", "thread" or a Bot's "run" in what a person reads (`check-no-t3-copy.mjs`); every status word in the troubleshooting table (`check-status-words.mjs`); no `npx openbots` (`check-no-npx.mjs`); every environment variable read is in [environment.md](environment.md) and every one there is read (`check-env-docs.mjs`); bot-ui copies not hand-edited (`sync-ui.mjs check`); the avatars' generated files current (`check-avatars.mjs`); the private-word scan; typecheck and the unit tests of every `@open-bots/*` package (`ws.mjs`); the launcher's `node --test` suite; the desktop app's tests; every `scripts/test/*.test.mjs` (the folder is listed, so a new file runs without a list entry; `check-secret-patterns.mjs` runs through its test there). Last, a notice (never a failure) when the installed Codex is not the one `verify:codex-bots-offline` passed on. `-- --build` also builds every package, `-- --smoke` runs a fake turn against the dev server.
 
-Each `check-*.mjs` also runs alone (`node scripts/check-layers.mjs`) and exits 1 with a `file:line` list.
+Each `check-*.mjs` also runs alone (`node scripts/check-layers.mjs`) and exits 1 on a failure, saying what to fix.
 
 ### CI
 
