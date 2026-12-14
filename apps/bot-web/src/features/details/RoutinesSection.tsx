@@ -72,10 +72,43 @@ const MARKER_TONE: Readonly<Record<RoutineMarker["tone"], string>> = {
   fail: "text-error-foreground",
 };
 
-/** In the panel, these markers take the when's place (today's state); the rest leave the when showing. */
+/** In the panel, these markers (today's state) show after the when; the rest leave the when alone. */
 const PANEL_MARKERS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "failed", "limit", "limit-paused", "running", "today", "paused"]);
 
 const DOT_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "limit", "limit-paused"]);
+
+/**
+ * A panel row's columns. The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"):
+ * its column grows to the whole name; the when keeps a little room and is cut instead (the row's
+ * title says it in full); a marker or "Model unavailable" is short and never cut.
+ */
+export function panelRowColumns(marked: boolean, modelMissing: boolean): string {
+  if (modelMissing) return "grid-cols-[1rem_minmax(0,1fr)_auto]";
+  return marked ? "grid-cols-[1rem_minmax(0,max-content)_minmax(2.5rem,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]";
+}
+
+/**
+ * A panel row's end: when it runs, always, and today's marker after it while one applies
+ * ("Weekdays 9:00 AM ✓ Today", the mockup's row). The marker used to take the when's place, so a
+ * routine that had run read "Morning scan · Today" and hid its schedule (QA d-15).
+ */
+export function RoutineRowEnd(props: { readonly line: string; readonly marker: RoutineMarker | null; readonly modelMissing: boolean }) {
+  if (props.modelMissing) {
+    return (
+      <span className="text-xs whitespace-nowrap text-warning-foreground" data-testid="routine-model-unavailable">
+        Model unavailable
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="min-w-0 max-w-full justify-self-end truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums" data-testid="routine-when">
+        {props.line.replace(/ · /g, " ")}
+      </span>
+      {props.marker !== null ? <Marker key={props.marker.kind} marker={props.marker} /> : null}
+    </>
+  );
+}
 
 function Marker(props: { readonly marker: RoutineMarker }) {
   const { marker } = props;
@@ -311,14 +344,11 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
             const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}${madeBy !== null ? ` ${madeBy}.` : ""}`;
             if (panel) {
               // The panel's row (shell design §5, T3's SidebarThreadRow): a PANEL_ROW in its card, a clock in the Bot's colour,
-              // the name, the when on the right; today's marker takes the when's place while it applies.
-              // The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"): its column grows
-              // to the whole name, the when keeps at least 4.5rem and is cut instead (the row's title says it in full).
-              // A marker or "Model unavailable" is short and never cut: its column is its own width.
-              const shown = PANEL_MARKERS.has(marker.kind) || modelMissing;
+              // the name, the when on the right, and today's marker after it while one applies (RoutineRowEnd).
+              const marked = PANEL_MARKERS.has(marker.kind);
               return (
                 <button
-                  className={cn(PANEL_ROW, "grid gap-2.5", shown ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]", fresh.has(routine.id) && "fresh-highlight")}
+                  className={cn(PANEL_ROW, "grid gap-2.5", panelRowColumns(marked, modelMissing), fresh.has(routine.id) && "fresh-highlight")}
                   data-marker={marker.kind}
                   data-model-unavailable={modelMissing ? "" : undefined}
                   data-routine-id={routine.id}
@@ -332,17 +362,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
                   <span className="min-w-0 truncate text-[15px] text-foreground" data-testid="routine-name">
                     {routineTitle(routine.title)}
                   </span>
-                  {modelMissing ? (
-                    <span className="text-xs whitespace-nowrap text-warning-foreground" data-testid="routine-model-unavailable">
-                      Model unavailable
-                    </span>
-                  ) : shown ? (
-                    <Marker key={marker.kind} marker={marker} />
-                  ) : (
-                    <span className="min-w-0 max-w-full justify-self-end truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums" data-testid="routine-when">
-                      {line.replace(/ · /g, " ")}
-                    </span>
-                  )}
+                  <RoutineRowEnd line={line} marker={marked ? marker : null} modelMissing={modelMissing} />
                 </button>
               );
             }
