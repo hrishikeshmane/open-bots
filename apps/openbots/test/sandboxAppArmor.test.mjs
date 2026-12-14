@@ -175,11 +175,21 @@ describe("the AppArmor step's script", () => {
     assert.ok(fs.existsSync(path.join(path.dirname(APPARMOR_SETUP_SCRIPT), "../../../sandbox-tools/linux-x64/bwrap")), "the tools sit where the script looks for them");
   });
 
-  it("profiles that one root-owned bwrap only, and holds what it starts to Ubuntu's own rule", () => {
+  it("profiles that one root-owned bwrap only, and holds what it starts to no capabilities", () => {
     const profile = text.slice(text.indexOf("<<'PROFILE_END'"), text.indexOf("\nPROFILE_END"));
     const heads = profile.split("\n").filter((line) => /^\s*profile\s/.test(line));
-    assert.deepEqual(heads, [`profile openbots-bwrap ${ROOT_TOOLS_DIR}/bwrap flags=(attach_disconnected,mediate_deleted) {`]);
-    assert.match(profile, /^\s*allow pix \/\*\* -> &unprivileged_userns,$/m, "children stacked with unprivileged_userns: no capabilities");
+    assert.deepEqual(heads, [
+      `profile openbots-bwrap ${ROOT_TOOLS_DIR}/bwrap flags=(attach_disconnected,mediate_deleted) {`,
+      // No path: nothing attaches to it; only bwrap's children get it, stacked.
+      "profile openbots-sandboxed flags=(attach_disconnected,mediate_deleted) {",
+    ]);
+    const sandboxed = profile.slice(profile.indexOf("profile openbots-sandboxed"));
+    const bwrap = profile.slice(profile.indexOf("profile openbots-bwrap"), profile.indexOf("profile openbots-sandboxed"));
+    assert.match(bwrap, /^\s*allow pix \/\*\* -> &openbots-sandboxed,$/m, "bwrap's children are stacked (allowed under no_new_privs), never moved to a wider profile");
+    assert.match(sandboxed, /^\s*audit deny capability,$/m, "as Ubuntu's unprivileged_userns: no capabilities, nested namespaces included");
+    assert.match(sandboxed, /^\s*audit deny change_profile,$/m);
+    assert.match(sandboxed, /^\s*allow pix \/\*\* -> &openbots-sandboxed,$/m, "and so is everything they start");
+    assert.doesNotMatch(sandboxed, /allow capability|allow mount|pivot_root/);
     assert.doesNotMatch(profile, /unconfined/, "an unconfined profile ignores the stacking (runner: nested user namespaces then work)");
   });
 
