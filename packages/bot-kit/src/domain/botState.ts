@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 
 import { AppSlug, ConnectorToolName, toolsOfOwnApp } from "./botSpec.ts";
 import { classifyBundlePath } from "./files.ts";
-import { TAG_MAX } from "./limits.ts";
+import { PERSONA_MAX, TAG_MAX } from "./limits.ts";
 import {
   Audience,
   BotSlug,
@@ -275,8 +275,8 @@ export const TemplateUpdateRecord = Schema.Struct({
   from: Schema.NullOr(TemplateRevisionNumber),
   to: TemplateRevisionNumber,
   previous: Schema.Struct({
-    soul: Schema.optional(Text(20_000)),
-    rules: Schema.optional(Text(20_000)),
+    soul: Schema.optional(Text(PERSONA_MAX)),
+    rules: Schema.optional(Text(PERSONA_MAX)),
     /** RoutineSpec.id → what the routine held before. */
     routines: Schema.optional(Schema.Record(Schema.String, TemplateUpdateRoutine)),
   }),

@@ -190,11 +190,6 @@ export function normalizeCodexApprovalCheck(raw: unknown): CodexApprovalCheckRes
   };
 }
 
-/** The Bot folder's name in a codex_config_in_folder entry, for the run blocker. */
-export function codexBlockedFolders(info: Pick<CodexBotsInfo, "codexConfigInFolder">): ReadonlyArray<string> {
-  return info.codexConfigInFolder.map((entry) => entry.folder);
-}
-
 /**
  * What a Codex Bot's call did, read by the launcher from the rollout (`POST /v1/codex-bots/call-result`):
  * every file of a patch (T3's item keeps only the first, CP-03/CP-06), or a command's exit code and

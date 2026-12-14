@@ -20,10 +20,13 @@ import {
   clipToLength,
   decodeBotState,
   decodeForeignBotSpec,
+  DESCRIPTION_MAX,
   encodeBotSpec,
   encodeBotState,
   integrityOf,
   Line,
+  NAME_MAX,
+  PERSONA_MAX,
   SECTION_MAX,
   slugify,
   specIntegrity,
@@ -190,11 +193,28 @@ function buildSpec(
 const isLabel = Schema.is(Line(TAG_MAX));
 const isSection = Schema.is(Line(SECTION_MAX));
 
+/** A count as people write it: 20,000. */
+const count = (value: number): string => value.toLocaleString("en-US");
+/** The limit and how long it is now, in words: the spec validator's own message names neither (qa-2 a-05). */
+function tooLong(field: string, text: string, max: number): string | undefined {
+  return text.length > max ? `${field} can be ${count(max)} characters at most; this is ${count(text.length)}.` : undefined;
+}
+
 /** Per-field problems with a draft, in words. Empty when it can be saved (hidden characters are removed on save). */
 export function validateDraft(input: BotDraft): DraftIssues {
   const draft = withoutHiddenChars(input);
   const issues: { -readonly [K in DraftField]?: string } = {};
   if (draft.name.trim() === "") issues.name = "Give the Bot a name.";
+  const limits = [
+    ["name", "A name", NAME_MAX],
+    ["description", "What it does", DESCRIPTION_MAX],
+    ["rules", "Rules", PERSONA_MAX],
+    ["soul", "Personality", PERSONA_MAX],
+  ] as const;
+  for (const [field, words, max] of limits) {
+    const problem = tooLong(words, draft[field], max);
+    if (problem !== undefined && issues[field] === undefined) issues[field] = problem;
+  }
   if (draft.role.trim() !== "" && !isLabel(draft.role.trim())) issues.role = `A role is one line of at most ${TAG_MAX} characters.`;
   if (draft.tag.trim() !== "" && !isLabel(draft.tag.trim())) issues.tag = `A tag is one line of at most ${TAG_MAX} characters.`;
   if (draft.section.trim() !== "" && !isSection(draft.section.trim())) issues.section = `A section is one line of at most ${SECTION_MAX} characters.`;

@@ -10,7 +10,6 @@
  *   appsListedHere({ status, entries, apps }) // what a new Bot's intro may name (bots/intro.ts)
  */
 import type { AppIcon, AvailableAppEntry, CatalogApp, CatalogRequirement, ExecutorStatus, SignInMethod } from "../control/index.ts";
-import { connectorApp } from "../chat/connectors.ts";
 import { appsHostProblem, MCP_PRESETS } from "./appsSetup.ts";
 
 // ---------------------------------------------------------------- chips (apps-v2 §1)
@@ -285,9 +284,6 @@ export function cardLine(card: AppCard): string {
       return card.description;
   }
 }
-
-/** The card's look when it has no icon: bot-kit's tile for its slug. */
-export const cardTile = (card: AppCard) => connectorApp(card.tile);
 
 /** The icon for a theme: its own for that theme, else one without a theme, else any. */
 export function iconFor(icons: ReadonlyArray<AppIcon>, theme: "light" | "dark"): AppIcon | null {

@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import * as zlib from "node:zlib";
 
 import { findHeadlessShell, PLAYWRIGHT_VERSION } from "../src/computer/box.mjs";
-import { BROWSER_FAILURES, BROWSER_PIN, BROWSER_PIN_DRIVER, BrowserInstallError, browserInstallRoot, browserPlatform, browserRelease, createBrowserInstaller, installBrowser, installBrowserForCli, installedBrowser, readZipDirectory } from "../src/computer/browserInstall.mjs";
+import { BROWSER_FAILURES, BROWSER_PIN, BROWSER_PIN_DRIVER, BrowserInstallError, browserInstallRoot, browserPlatform, browserRelease, createBrowserInstaller, installBrowser, installBrowserForCli, installedBrowser, librariesSentence, missingLibraries, readZipDirectory } from "../src/computer/browserInstall.mjs";
 import { REPO_ROOT } from "../src/paths.mjs";
 import { setupBrowser } from "../src/setup.mjs";
 import { scratchDir } from "./scratch.mjs";
@@ -471,16 +471,39 @@ describe("openbots tools install's browser step", () => {
       const { release, fetchImpl } = served(zip(GOOD));
       const lines = [];
       const say = (line) => lines.push(line);
-      await installBrowserForCli(box.paths, { say, release: { ...release, bytes: release.bytes }, install: (options) => installBrowser({ ...options, fetchImpl }) });
+      await installBrowserForCli(box.paths, { say, release: { ...release, bytes: release.bytes }, install: (options) => installBrowser({ ...options, fetchImpl }), libraries: () => [] });
       assert.deepEqual(lines, [`browser for Bots: downloading 0 MB from storage.googleapis.com…`, "browser for Bots: installed 1.0.0.0 (checked against its pinned size and sha256)"]);
       lines.length = 0;
-      await installBrowserForCli(box.paths, { say, release });
+      await installBrowserForCli(box.paths, { say, release, libraries: () => [] });
       assert.deepEqual(lines, ["browser for Bots: installed already (1.0.0.0)"]);
       assert.equal(process.exitCode, code);
     } finally {
       process.exitCode = code;
       box.cleanup();
     }
+  });
+  it("says which libraries a fresh Ubuntu lacks for the browser, and the apt line that brings them", async () => {
+    const box = machine();
+    try {
+      const { release, fetchImpl } = served(zip(GOOD));
+      const lines = [];
+      const asked = [];
+      const libraries = (file) => {
+        asked.push(file);
+        return ["libnspr4.so", "libnss3.so", "libnssutil3.so", "libasound.so.2"];
+      };
+      await installBrowserForCli(box.paths, { say: (line) => lines.push(line), release, install: (options) => installBrowser({ ...options, fetchImpl }), libraries });
+      assert.equal(lines.at(-1), "browser for Bots: it needs libraries this computer doesn't have (libnspr4.so, libnss3.so, libnssutil3.so, libasound.so.2), so it can't start yet: on Debian or Ubuntu, sudo apt install libnss3 libasound2t64 (libasound2 on older releases)");
+      assert.deepEqual(asked, [installedBrowser(box.paths, release)]);
+    } finally {
+      box.cleanup();
+    }
+  });
+  it("reads ldd's not-found lines, and nothing from a file ldd can't read", () => {
+    const run = () => ({ status: 0, stdout: "\tlinux-vdso.so.1 (0x00007ffd)\n\tlibnspr4.so => not found\n\tlibdl.so.2 => /lib/x86_64-linux-gnu/libdl.so.2 (0x0000)\n\tlibasound.so.2 => not found\n" });
+    assert.deepEqual(missingLibraries("/x/chrome-headless-shell", { run }), ["libnspr4.so", "libasound.so.2"]);
+    assert.deepEqual(missingLibraries("/x", { run: () => ({ status: 1, stdout: "\tnot a dynamic executable\n" }) }), []);
+    assert.match(librariesSentence(["libfoo.so.1"]), /\(libfoo\.so\.1\), so it can't start yet: install them with your system's package manager$/);
   });
   it("a refused download is the failure's sentence and next step, and exit 1", async () => {
     const box = machine();

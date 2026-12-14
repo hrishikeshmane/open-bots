@@ -568,7 +568,7 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
       "Read venues.csv",
       expect.stringMatching(/^Searched/),
       "Searched the web for “Lisbon offsite venues November”",
-      expect.stringMatching(/^Searched the web/),
+      "Opened example.com/lisbon-venues",
       "Summarize venues",
       "Calendar Checked freebusy",
       expect.stringMatching(/^Edited/),

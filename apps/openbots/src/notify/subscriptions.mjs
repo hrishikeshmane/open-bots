@@ -125,12 +125,3 @@ export function removeDeviceSubscriptions(paths, deviceId) {
     return list.length - rest.length;
   });
 }
-
-/** Removes every subscription (rotating the VAPID key makes them all useless). */
-export function removeAllSubscriptions(paths) {
-  return withLock(paths, () => {
-    const count = readSubscriptions(paths).length;
-    if (count > 0) write(paths, []);
-    return count;
-  });
-}

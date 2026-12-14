@@ -41,6 +41,15 @@ export function isTimeZone(zone: unknown): zone is string {
   }
 }
 
+/**
+ * A zone by its canonical name ("europe/paris" → "Europe/Paris", what Intl resolves it to), or
+ * null when it isn't one: a zone typed in any case is saved and shown as people read it.
+ */
+export function canonicalTimeZone(zone: unknown): string | null {
+  if (!isTimeZone(zone)) return null;
+  return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+}
+
 /** Days since 1970-01-01 → its civil date (proleptic Gregorian; H. Hinnant's algorithm). */
 function civilFromDays(days: number): { readonly year: number; readonly month: number; readonly day: number } {
   const z = days + 719_468;

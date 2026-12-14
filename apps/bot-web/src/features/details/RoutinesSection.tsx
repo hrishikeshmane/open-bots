@@ -14,7 +14,7 @@
  * rows the last seven days' runs and tokens (bot-kit limits `routineCosts`, `week`, from the launcher).
  */
 import { useAtomValue } from "@effect/atom-react";
-import { costLine, costTitle, limitCard, usageLine, usageLineShown, weekLine } from "@open-bots/bot-kit/limits";
+import { costLine, costTitle, DEFAULT_RUNS_PER_DAY, limitCard, usageLine, usageLineShown, weekLine } from "@open-bots/bot-kit/limits";
 import {
   botRoutines,
   reportedMissedRun,
@@ -23,6 +23,7 @@ import {
   routineDigest,
   routineMarker,
   routineRunOutcomes,
+  routineRunsPerDay,
   routineWorkingRuns,
   routineTitle,
   routineWaits,
@@ -38,6 +39,7 @@ import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
+import { proactiveWhenOf } from "@open-bots/bot-kit/proactive";
 import { BOTS_PROVIDER_INSTANCE_ID, type RoutineView } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarDaysIcon, CheckIcon, ClockIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
@@ -207,6 +209,15 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
   }, [note]);
 
   const editing: RoutineView | null = open && open.routineId !== "new" ? (routines.find((routine) => routine.id === open.routineId) ?? null) : null;
+  // The dialog's hint warns past the Bot's cap: its cap, and its other routines' runs a day (qa-2 d-01).
+  const editingId = editing?.id ?? null;
+  const capLimit = useMemo(
+    () => ({
+      cap: limits?.limits.runsPerDay ?? DEFAULT_RUNS_PER_DAY,
+      others: routines.reduce((sum, routine) => sum + (routine.id === editingId ? 0 : routineRunsPerDay(routine, clockInfo?.routines[routine.id] ?? null)), 0),
+    }),
+    [limits, routines, editingId, clockInfo],
+  );
   const jumpTo = (requestId: string) =>
     void jump(requestId).then((found) => {
       if (!found) setNote("The card is further up the chat: scroll up to it.");
@@ -440,6 +451,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
           if (!next) setOpen(null);
         }}
         markerOptions={editing ? markerOptions.get(editing.id) : undefined}
+        capLimit={capLimit}
         caughtUpAt={editing ? (limits?.caughtUp?.[editing.id] ?? null) : null}
         cost={editing ? (limits?.routineCosts?.[editing.id] ?? null) : null}
         eventTrigger={editing ? (eventTriggers.get(editing.id) ?? null) : null}
@@ -527,13 +539,9 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
   );
 }
 
-/** "Each morning", "Every 2 hours, if needed": when the proactive loop's routines run (lib/proactive), else null. */
+/** "Each morning at 7:00 AM", "Every 2 hours, if needed": when the proactive loop's routines run (lib/proactive), else null. */
 function proactiveWhen(proactive: ProactiveState, routineId: string): string | null {
-  if (proactive.status !== "ready") return null;
-  const { routines, settings } = proactive.view;
-  if (routines.brief?.id === routineId) return "Each morning";
-  if (routines.checkIns?.id === routineId) return `Every ${settings.checkInHours === 1 ? "hour" : `${settings.checkInHours} hours`}, if needed`;
-  return null;
+  return proactiveWhenOf(proactive.status === "ready" ? proactive.view : null, routineId);
 }
 
 export function RoutinesSection(props: DetailsSectionProps) {

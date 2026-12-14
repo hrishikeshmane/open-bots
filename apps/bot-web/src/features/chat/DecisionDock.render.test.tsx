@@ -280,6 +280,38 @@ describe("the decisions dock", () => {
 });
 
 describe("typing while a card has the focus (QA Q-10)", () => {
+  it("a question that comes while you watch takes the focus back once it settles, so its letters pick (QA b-06)", async () => {
+    vi.useFakeTimers();
+    const venue = { id: "Venue", header: "Venue", question: "Which venue?", options: ["Lisbon", "Porto", "Remote"].map((label) => ({ label, value: label, description: null })), multiSelect: false, allowCustomAnswer: true, required: true, initialAnswer: null };
+    const question = { kind: "question", key: "request:q1", answerable: true, header: null, continues: false, request: { requestId: "q1", questions: [venue], live: true, dismissible: false, createdAt: "2026-10-19T09:00:00Z" } } as unknown as ApprovalRow;
+    const element = await render([]);
+    await rerender([question]);
+    const fieldset = element.querySelector("[data-dock-item=question] fieldset")!;
+    expect(fieldset.hasAttribute("inert")).toBe(true);
+    // A browser drops the focus of a subtree that turns inert: the card's arrival focus is lost to the page.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => vi.advanceTimersByTime(DOCK_SETTLE_MS + 10));
+    expect(fieldset.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(element.querySelector("[data-testid=question-option]"));
+  });
+
+  it("a question that settles leaves the focus where you put it meanwhile", async () => {
+    vi.useFakeTimers();
+    const venue = { id: "Venue", header: "Venue", question: "Which venue?", options: ["Lisbon", "Porto"].map((label) => ({ label, value: label, description: null })), multiSelect: false, allowCustomAnswer: true, required: true, initialAnswer: null };
+    const question = { kind: "question", key: "request:q2", answerable: true, header: null, continues: false, request: { requestId: "q2", questions: [venue], live: true, dismissible: false, createdAt: "2026-10-19T09:00:00Z" } } as unknown as ApprovalRow;
+    const field = document.createElement("textarea");
+    document.body.append(field);
+    const element = await render([]);
+    await rerender([question]);
+    field.value = "a draft";
+    field.focus();
+    await act(async () => vi.advanceTimersByTime(DOCK_SETTLE_MS + 10));
+    expect(document.activeElement).toBe(field);
+    expect(element.querySelector("[data-testid=question-option]")).not.toBeNull();
+    field.remove();
+  });
+
   it("hands a printable key on a card's button to the composer; a card's own key, a space on a button or a field keeps it", () => {
     const frame = document.createElement("div");
     frame.innerHTML = `<div data-testid="decision-dock"><button data-testid="question-option">A</button><input data-testid="question-custom" /></div><textarea data-testid="composer-input"></textarea>`;

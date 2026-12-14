@@ -51,7 +51,7 @@ import { readRowMotion } from "./rowMotion";
 import { UnreadLine } from "./UnreadLine";
 import { useOpenAtLine } from "./useUnreadLine";
 import { useFeedWindow } from "./useFeedWindow";
-import type { ChatIdentity } from "./useBot";
+import { identityOf, type ChatIdentity } from "./useBot";
 
 const FALLBACK: ChatIdentity = { name: "", shape: null, color: null, description: null };
 
@@ -475,6 +475,13 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const queue = queuedTexts.length > 0 ? <RoomQueue room={room} texts={queuedTexts} /> : null;
   const nameOf = (member: string) => botName(directory.records.find((record) => record.slug === member) ?? null, member);
   const lead = faces.get(room.members.find((member) => member.role === "lead")?.slug ?? "")?.name || "The lead";
+  // Who wrote a line: a member's face; a Bot that has since left keeps its own (the directory's), never its slug.
+  const authorFace = (member: string): ChatIdentity => {
+    const face = faces.get(member);
+    if (face !== undefined) return face;
+    const record = directory.records.find((candidate) => candidate.slug === member) ?? null;
+    return record?.spec ? identityOf(record.spec) : { ...FALLBACK, name: botName(record, member) };
+  };
   // The composer floats over the feed (ChatView's inset: its height plus breathing room).
   const bottomInset = composerHeight + (phone ? 40 : 62);
 
@@ -482,13 +489,13 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const roomLine = (line: RoomLine, index: number, afterLine = false): ReactNode => {
     if (line.kind === "owner") return <RoomOwnerMessage line={line} phone={phone} sending={sendingIds.has(line.id)} />;
     if (line.kind === "reply" && line.author.kind === "bot") {
-      const face = faces.get(line.author.slug) ?? { ...FALLBACK, name: line.author.slug };
+      const face = authorFace(line.author.slug);
       // The reply without its card blocks (a handoff shows as its own line below).
       return <RoomBotMessage continued={layout.continued.has(index) && !afterLine} face={face} line={line} mentions={mentions} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
     }
     if (line.kind === "handoff" && line.handoff) {
-      const from = faces.get(line.handoff.from)?.name || line.handoff.from;
-      const to = faces.get(line.handoff.to)?.name || line.handoff.to;
+      const from = authorFace(line.handoff.from).name || line.handoff.from;
+      const to = authorFace(line.handoff.to).name || line.handoff.to;
       return (
         <div data-line={line.id} data-testid="room-handoff">
           <EventChip detail={line.handoff.task} icon="switch" more={null} strong={`${from} → ${to}`} text="" tone="default" />
@@ -590,7 +597,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
           ) : null}
         </div>
       </div>
-      <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10", phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(var(--safe-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-3.5")}>
+      <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10", phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(var(--safe-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-[calc(var(--safe-bottom,0px)+0.875rem)]")}>
         <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
           <Composer
             botName={room.name}

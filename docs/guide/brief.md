@@ -1,7 +1,8 @@
 # Your morning brief and check-ins
 
-Your primary Bot can write to you first. It sends a short brief when your quiet hours end. During
-the day it checks in only when something can't wait. On a quiet day you hear nothing at all.
+Your primary Bot can write to you first. It sends a short brief each morning, at 7:00 unless you
+change it. During the day it checks in only when something can't wait. On a quiet day you hear
+nothing at all.
 
 Both are off until you turn them on: tap **Yes, brief me** when your first Bot offers it, or use
 **Settings › Notifications › Morning brief**. One tap there turns each one off again.
@@ -15,8 +16,10 @@ menu in the list. If you move the star, the brief moves with it.
 
 ## The morning brief
 
-It comes when your quiet hours end (**Settings › Notifications**, 22:00 to 07:00 unless you change
-them), once a day. In a few lines it covers:
+It comes once a day at the end of your quiet hours' times: 07:00 unless you change them. Quiet
+hours are off on a new install (pushes arrive any time), and the brief still comes at 07:00. To
+move it, turn on quiet hours in **Settings › Notifications** and set when they end. In a few lines
+it covers:
 
 - what waits on you across your Bots: approvals, questions, sign-ins, handoffs and held channel
   messages;
@@ -28,8 +31,7 @@ them), once a day. In a few lines it covers:
 
 It never guesses. It uses only what OpenBots knows and what the Bot can read.
 
-If your computer was asleep when quiet hours ended, the brief comes when it wakes, up to six hours
-late. After that, that day's brief is skipped. If there is nothing to say (nothing waits, nothing
+If your computer was asleep at that time, the brief comes when it wakes, up to six hours late. After that, that day's brief is skipped. If there is nothing to say (nothing waits, nothing
 ran, no routines today, no apps to read), no brief comes that day, and it costs nothing.
 
 ## Check-ins
@@ -41,7 +43,8 @@ A check-in comes only when something can't wait:
 - a Bot reached its daily cap and its routines stopped.
 
 Each thing is mentioned once a day. You get at most three check-ins a day, at least two hours
-apart (or one or four, in Settings), and never during quiet hours.
+after the brief or the last check-in (**How often** in Settings: an hour, 2 hours or 4 hours). Check-ins come only between the end and the start of your quiet hours' times
+(07:00 to 22:00 unless you change them), whether or not quiet hours are on.
 
 ## When you're busy
 
@@ -56,7 +59,8 @@ switch off.
 
 Each brief or check-in is one turn of your Bot on your own Claude or Codex plan. It counts toward
 the Bot's 48 automatic runs a day, like any routine. Each routine row shows what its runs cost.
-Most days that is one brief and no check-ins. A quiet day costs nothing, because OpenBots decides
+At most that is one brief and three check-ins a day, and Settings says so; most days it is one
+brief and no check-ins. A quiet day costs nothing, because OpenBots decides
 whether there's anything to say before it asks the Bot.
 
 ## Recommendations

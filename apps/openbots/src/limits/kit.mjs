@@ -7,7 +7,6 @@
 import { importKit } from "../kit.mjs";
 
 let limits = null;
-let outcome = null;
 let script = null;
 let personaRefresh = null;
 let clock = null;
@@ -17,12 +16,6 @@ let catchUp = null;
 export function loadLimitsKit() {
   limits ??= importKit("bot-kit/limits");
   return limits;
-}
-
-/** bot-kit/routines/outcome: `replyMarker`, `runOutcome`, `planLimitLabel` (for pushes). */
-export function loadOutcomeKit() {
-  outcome ??= importKit("bot-kit/routines/outcome");
-  return outcome;
 }
 
 /** The adapter's script client (`withRoutinesSession`): the only way the launcher talks to T3's RPC. */

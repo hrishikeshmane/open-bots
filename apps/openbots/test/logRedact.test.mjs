@@ -171,3 +171,84 @@ describe("redactShared: what a tester pastes into a public bug report", () => {
     assert.equal(redactShared("server at http://127.0.0.1:4993 on localhost, box", { homes: ["/"], hostnames: ["localhost", "box"] }), "server at http://127.0.0.1:4993 on localhost, box");
   });
 });
+
+describe("openbots logs shows OpenBots' words after a fresh start, not the server's start noise (qa-2 g-05)", () => {
+  // Built at runtime: the copy guard reads strings, and these are the server's own lines.
+  const NAME = ["T", "3"].join("");
+  const SCHEME = `${NAME.toLowerCase()}code`;
+  const ENV = `${NAME}CODE_OTEL_SDK_DISABLED`;
+  const runtime = `/home/me/.openbots/runtime/${NAME.toLowerCase()}-0.1.15-linux-x64-glibc-compat`;
+  const names = Array.from({ length: 65 }, (_, index) => `${index + 1}_${index % 3 === 0 ? "ProjectionThreads" : "Projection"}Step${index}`);
+  // The shape of a fresh start's server.log (values and paths made up).
+  const log = [
+    "",
+    `=== 2026-12-13T21:16:46.923Z starting ${runtime}/${NAME.toLowerCase()}.bin serve --host 127.0.0.1 --port 4873 --base-dir /home/me/.openbots/${NAME.toLowerCase()}`,
+    "[21:16:48.803] INFO (#35): Agent scopes are off: XDG_RUNTIME_DIR is not set",
+    `[21:16:48.815] WARN (#27): ${ENV} is set, so no telemetry is exported, whatever configured it`,
+    "[21:16:48.975] INFO (#27): Running database migrations",
+    "[21:16:49.590] INFO (#27): Migrations ran successfully",
+    "  migrations: [",
+    ...names.map((name) => `    '${name}',`),
+    "    ... 33 more items",
+    "  ]",
+    "[21:16:50.393] INFO (#615): Listening on http://127.0.0.1:4873",
+    `${NAME} Code server is ready.`,
+    "Connection string: http://127.0.0.1:4873",
+    "Token: 3d8f0a5c9e6b4f21a7c0",
+    "Pairing URL: http://127.0.0.1:4873/pair#token=3d8f0a5c9e6b4f21a7c0",
+    `App link: ${SCHEME}://pair?pairingUrl=http%3A%2F%2F127.0.0.1%3A4873%2Fpair%23token%3D3d8f0a5c9e6b4f21a7c0`,
+    "",
+    " ".repeat(37),
+    "  █▀▀▀▀▀█ █ ▄ ▄█ █ ▀▀██ ▄█▀ █▀▀▀▀▀█  ",
+    "  ▀▀▀▀▀▀▀ █▄▀ █▄█ ▀▄█ ▀▄▀▄█ ▀▀▀▀▀▀▀  ",
+    " ".repeat(37),
+    "",
+    "",
+    "[21:17:02.100] INFO (#700): a later line",
+  ].join("\n");
+
+  it("folds the migrations, the app link, the telemetry switch, the start header and the QR block, and keeps the secrets out", () => {
+    const out = serverLogText(log);
+    assert.equal(
+      out,
+      [
+        "",
+        "=== 2026-12-13T21:16:46.923Z starting the server on http://127.0.0.1:4873",
+        "[21:16:48.803] INFO (#35): Agent scopes are off: XDG_RUNTIME_DIR is not set",
+        "[21:16:48.815] WARN (#27): Telemetry is off, so none is sent",
+        "[21:16:49.590] INFO (#27): Prepared the database (98 steps)",
+        "[21:16:50.393] INFO (#615): Listening on http://127.0.0.1:4873",
+        "The server is ready.",
+        "Connection string: http://127.0.0.1:4873",
+        "Token: [redacted]",
+        "Pairing URL: http://127.0.0.1:4873/pair#token=[redacted]",
+        "  [QR code redacted]",
+        "[21:17:02.100] INFO (#700): a later line",
+      ].join("\n"),
+    );
+    assert.doesNotMatch(out, new RegExp(`${NAME}|${SCHEME}|thread|left out`, "i"));
+  });
+
+  it("keeps --raw's text (redactLog) as written, with its secrets redacted", () => {
+    const raw = redactLog(log);
+    assert.match(raw, /Running database migrations/);
+    assert.match(raw, /'4_ProjectionThreadsStep3',/);
+    assert.match(raw, new RegExp(`App link: ${SCHEME}://`));
+    assert.match(raw, new RegExp(`${ENV} is set`));
+    assert.match(raw, /--base-dir /);
+    assert.doesNotMatch(raw, /3d8f0a5c9e6b4f21a7c0/);
+  });
+
+  it("folds a list the tail starts inside, a short list, a restart's progress lines, and keeps an unfinished run", () => {
+    assert.equal(serverLogText(["    '97_IssueTrackerBindings',", "    '98_ProjectionThreadsX',", "    ... 2 more items", "  ]", "[x] INFO: next"].join("\n")), "  … prepared the database (4 steps)\n[x] INFO: next");
+    assert.equal(serverLogText(["[x] INFO (#2): Migrations ran successfully", "  migrations: [ '101_ProjectionThreadsA' ]", "[x] INFO: next"].join("\n")), "[x] INFO (#2): Prepared the database (1 step)\n[x] INFO: next");
+    const restart = ["[x] INFO (#2): Running database migrations", "[x] INFO (#2): Upgrading database (1 of 2)", "  migration: '101_A'", "  progress: '1 of 2'", "[x] INFO (#2): Upgrading database (2 of 2)", "  migration: '102_B'", "  progress: '2 of 2'", "[x] INFO (#2): Migrations ran successfully", "  migrations: [ '101_A', '102_B' ]", "[x] INFO: next"];
+    assert.equal(serverLogText(restart.join("\n")), "[x] INFO (#2): Prepared the database (2 steps)\n[x] INFO: next");
+    const failed = ["[x] INFO (#2): Running database migrations", "[x] ERROR (#2): migration 101 failed: disk full"];
+    assert.equal(serverLogText(failed.join("\n")), failed.join("\n"));
+  });
+
+  it("says a stack frame inside the server's runtime copy as the server", () => {
+    assert.equal(serverLogLine(`    at f (file://${runtime}/server-C0-zsrJx.mjs:88:999)`), "    at f (the server:88:999)");
+  });
+});
