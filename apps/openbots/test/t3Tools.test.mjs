@@ -46,7 +46,7 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     const lists = { denied: bare(T3_DENIED_TOOLS), ask: bare(T3_ASK_TOOLS), allowed: bare(T3_ALLOWED_TOOLS), guarded: bare(T3_GUARDED_TOOLS) };
     const classified = Object.values(lists).flat();
     const unclassified = pinned.names.filter((name) => !classified.includes(name));
-    assert.deepEqual(unclassified, [], `new T3 tools to classify for Bots in botsSettings.mjs (deny unless a Bot needs it): ${unclassified.join(", ")}`);
+    assert.deepEqual(unclassified, [], `new T3 tools to classify for Bots in botsPolicy.mjs (deny unless a Bot needs it): ${unclassified.join(", ")}`);
     const stale = classified.filter((name) => !pinned.names.includes(name));
     assert.deepEqual(stale, [], `tools the pinned T3 no longer defines: ${stale.join(", ")}`);
     const twice = classified.filter((name, index) => classified.indexOf(name) !== index);
