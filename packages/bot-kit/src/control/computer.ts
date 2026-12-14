@@ -243,7 +243,7 @@ export function computerCalls({ base, token, doFetch, segment, call, decoded, fa
       return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
     }
     if (response.status === 204) return { ok: true, value: null };
-    if (!response.ok) return failure(response, "GET", path);
+    if (!response.ok) return failure(response);
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await response.arrayBuffer());
