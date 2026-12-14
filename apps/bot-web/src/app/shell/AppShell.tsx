@@ -542,7 +542,8 @@ function TabletPanel(props: { readonly open: boolean; readonly instant: boolean;
     <RightPanelSheet animationDurationMs={durationMs} onClose={props.onClose} open={props.open}>
       {present || props.open ? (
         // The header row as tall as the page header (52px), so Done's focus ring clears the sheet's edge.
-        <div className="flex min-h-0 flex-1 flex-col [&_[data-surface-subheader]]:h-(--topbar-height)">
+        // A phone on its side: the sheet's edge is the screen's, so its content clears the camera side and the home indicator.
+        <div className="flex min-h-0 flex-1 flex-col pe-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] [&_[data-surface-subheader]]:h-(--topbar-height)" data-testid="tablet-panel-frame">
           <DiffPanelShell
             header={
               <>

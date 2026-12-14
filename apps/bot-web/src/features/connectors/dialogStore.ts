@@ -63,11 +63,6 @@ export function pushView(view: AppsView): void {
   set({ ...state, open: pages === 0 ? true : state.open, stack: [...state.stack, view], notice: null });
 }
 
-/** Replaces the view on top (a key card finished: on to the next step without a back crumb to it). */
-export function replaceView(view: AppsView): void {
-  set({ ...state, stack: [...state.stack.slice(0, -1), view] });
-}
-
 /** The back crumb. */
 export function popView(): void {
   if (state.stack.length > 1) set({ ...state, stack: state.stack.slice(0, -1), notice: null });
