@@ -103,7 +103,7 @@ export function OwnerNameSection() {
             />
             <SavedMark shown={shown} testId="owner-name-saved" />
           </div>
-          <p className="truncate text-[13.5px] text-muted-foreground">{line}</p>
+          <p className="text-[13.5px] text-muted-foreground md:truncate" data-testid="owner-name-line">{line}</p>
         </div>
         {phone ? null : (
           <Button className={cn(SECONDARY, "max-sm:ms-[58px]")} data-testid="account-add-computer" render={<Link to="/connect" />} size="xs" variant="ghost">
