@@ -127,18 +127,19 @@ export function codexOlderThan(version, floor = SERVER_CODEX_VERSION) {
  * Why a failed run through real Codex is this host's and not OpenBots' (an e2e script then exits
  * 2): the Codex it found is older than the one the pinned server installs, and that Codex refused
  * the config.toml OpenBots writes for codex-bots ("unknown configuration field" in the stack's
- * server log, `<stateDir>/logs/server.log`). Null otherwise: a current Codex refusing it is a
- * failure, never a skip.
+ * server log, `<stateDir>/logs/server.log`, where a session's start says it, or in `seen`: what the
+ * server said elsewhere, as codex-bots' provider message when its probe failed). Null otherwise: a
+ * current Codex refusing it is a failure, never a skip.
  */
-export function oldCodexGap(native, stateDir) {
+export function oldCodexGap(native, stateDir, ...seen) {
   if (native === null || native === undefined || !codexOlderThan(native.version)) return null;
   let log = "";
   try {
     log = fs.readFileSync(path.join(stateDir, "logs", "server.log"), "utf8");
   } catch {
-    return null;
+    // no log: only what the caller saw
   }
-  const field = /unknown configuration field `([^`]+)`/u.exec(log)?.[1];
+  const field = /unknown configuration field `([^`]+)`/u.exec([log, ...seen.filter((text) => typeof text === "string")].join("\n"))?.[1];
   if (field === undefined) return null;
   return `this host's Codex ${native.version} (${native.bin}) is older than the server's own ${SERVER_CODEX_VERSION} and refuses codex-bots' config.toml (unknown field \`${field}\`): run with a current Codex (OPEN_BOTS_CODEX_NATIVE=<path>)`;
 }
