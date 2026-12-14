@@ -237,6 +237,13 @@ One line where it happened (`fallbackNotice`, built), once, as a note and never 
 - "Claude Sonnet 5.5 could not answer (signed out). GPT-5.5 answered this one."
 - "… (overloaded) …", "… (no connection) …"
 
+While the switch is due (`fallbackAnswering`: up to 30 s after a failure it will take), the failed
+run's card is one line, "Claude Sonnet 5.5 could not answer (no connection). Asking GPT-5.5…", with
+nothing to press, so a Try again can't race the switch. After the wait, or for a failure it won't
+take, it is today's card; its Try again on such a failure sends with the switch's own message and
+command ids (`fallbackTryAgainIds`), so the server keeps one message whichever arrives first. The
+app and the worker read the failed message with one function (`fallbackFailedMessage`).
+
 The models are named as the picker names them. There is no "back on" line: the notice says "this
 one", and the next answer simply comes from the Bot's own model. The failed run and its retry read
 as one exchange: the feed folds the retry's repeated user message into the first, puts the note
