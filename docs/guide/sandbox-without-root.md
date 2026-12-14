@@ -16,7 +16,7 @@ If that prints `userns-ok`, go on. On Ubuntu 23.10 and later it fails with "writ
 /proc/self/uid_map" because AppArmor restricts user namespaces: that needs root once, and setup
 prints the step ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
 If it fails anywhere else, the sandbox can't run on this host. Bots then
-don't start until you opt out of the sandbox in **Settings › Computer › Bot's computer › Sandbox**, and connected apps stay
+don't start until you opt out of the sandbox in **Settings › Computer › Sandbox and tools › Sandbox**, and connected apps stay
 read-only (see [Safety](safety.md)).
 
 ## 1. Use OpenBots' prebuilt tools
@@ -25,15 +25,17 @@ OpenBots has a prebuilt bubblewrap 0.13.1 and socat 1.8.1.3 for x86_64 Linux. Bo
 binaries, so they don't depend on your C library and run on any x86_64 distro, old or new.
 
 They come inside the OpenBots package (`sandbox-tools/linux-x64/`: the two binaries, the build's
-manifest and its `SHA256SUMS`), so nothing is downloaded. `openbots setup` offers them when the
-sandbox check fails ("Use OpenBots' prebuilt bubblewrap and socat?"; yes is the default), and the
-web app's setup shows the same command:
+manifest and its `SHA256SUMS`), so nothing is downloaded for them. `openbots setup` puts them in
+place by itself when the sandbox check fails, without a question, and the web app's setup shows
+the same command:
 
 ```sh
 openbots tools install
 ```
 
-If OpenBots is already running, run `openbots restart` afterwards so the Bots get the new `PATH`.
+From a terminal, `install` then also downloads the browser a Bot's computer uses
+([A Bot's own browser](computer.md)). If OpenBots is already running, run `openbots restart`
+afterwards so the Bots get the new `PATH`.
 
 `--from` takes another copy instead: a directory `scripts/sandbox-tools/build.mjs` wrote, a
 `file://` URL of one, or an `https://` URL that serves the same files. To make one yourself on any
@@ -56,8 +58,8 @@ use and installs nothing (`--force` installs the prebuilt ones anyway).
 
 Tools you recorded before, with a bwrap older than 0.12.0 (this guide used to build 0.11.0), have a
 known flaw (below). OpenBots won't start Bots on them, unless your system's own bwrap is 0.12.0 or
-newer, and `openbots tools status` and Set up say "Your sandbox tool has a known flaw; run
-`openbots tools install`". That replaces them.
+newer: `openbots tools status` says "Your sandbox tool has a known flaw; run `openbots tools
+install`", and Set up says Bots can't start because of it. `openbots tools install` replaces them.
 
 `openbots tools status` shows which tools the Bots' sandbox would use and what's wrong with them.
 
@@ -179,5 +181,3 @@ OpenBots release, and for tools you record, it's why you check the tarball's has
 
 If a tool fails its trial, `install` or `record` says so. Build or extract that tool again and
 record it again.
-
-What this machine's tools are and how they were checked: [FOUNDATION.md §5a](../build/FOUNDATION.md).
