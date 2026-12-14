@@ -117,7 +117,8 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
       // keeps (the built-ins off on their empty homes, the pinned ones off), and the Bots'
       // providers are gone from it, so no Bot replies until Set up adds them again.
       const aside = setAsideCut(cli.settingsFile, { now });
-      const notice = { word: "SETTINGS_SET_ASIDE", text: `the server's settings (${cli.settingsFile}) couldn't be read: it was cut off or isn't JSON. OpenBots moved it to ${aside} and started the server on its defaults, so set your Bots up again in the app.` };
+      const short = (file) => homeShort(file, cli.layout.userHome);
+      const notice = { word: "SETTINGS_SET_ASIDE", text: `the server's settings (${short(cli.settingsFile)}) couldn't be read: it was cut off or isn't JSON. OpenBots moved it to ${short(aside)} and started the server on its defaults, so set your Bots up again in the app.` };
       // Said even while setup keeps the start quiet, and on stderr (a `--json` stdout stays clean).
       process.stderr.write(cli.cliWords(`[openbots] ${notice.text}\n[openbots] ${notice.word}: ${nextStep(notice.word)}\n`));
     } else if (error.code !== "ENOENT" && !cli.layout.dev) {
