@@ -1,5 +1,5 @@
 // The control API's areas whose handlers live in their own modules (botsProviderApi, executorApi,
-// connectorsApi, notificationsApi, botsApi, pairingApi, remoteApi): every one of their routes is
+// connectorsApi, notifyApi, botsApi, pairingApi, remoteApi): every one of their routes is
 // still in server.mjs's table, refused without a bearer (401), refused to the T3 guard's token, whose
 // only scope is the guard's (403), and refused to a phone where its scopes don't reach (403
 // `local_only`). The checks run in server.mjs before any handler; a check inside a handler moved
