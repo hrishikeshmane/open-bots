@@ -269,6 +269,13 @@ export function liveLine(write, { columns = () => process.stdout.columns } = {})
  * on a healthy computer: the two that survive are asked only with `--service` (or an installed
  * service) at a terminal (a secret kept for the service; `sudo` for lingering).
  */
+/**
+ * How a person runs the next command: `openbots` for an install, a release's package and a checkout
+ * run through the `openbots` shim alike; `npm run openbots --` only on the dev stack. By the layout,
+ * never by PACKAGED: a clone's shim runs an unpackaged launcher on the real install's layout.
+ */
+export const cliSpelling = (layout) => (layout.dev ? "npm run openbots --" : "openbots");
+
 export async function runSetup(ctx) {
   const { layout, values, version } = ctx;
   const out = ctx.out ?? ((line = "") => process.stdout.write(`${line}\n`));
@@ -542,7 +549,7 @@ export async function runSetup(ctx) {
       }
     }
     const kept = readServiceEnv(layout) ?? {};
-    alwaysOn = alwaysOnReport({ outcome, secrets: choice.explicit ? [] : asked.secrets.filter((name) => !(name in kept)), user: loginUser(), cli: PACKAGED ? "openbots" : "npm run openbots --", wsl });
+    alwaysOn = alwaysOnReport({ outcome, secrets: choice.explicit ? [] : asked.secrets.filter((name) => !(name in kept)), user: loginUser(), cli: cliSpelling(layout), wsl });
     for (const each of alwaysOn.rows) (each.mark === "!" ? warn : note)("Always on", each.text);
   }
 
@@ -561,7 +568,7 @@ export async function runSetup(ctx) {
   const up = !check && (await ctx.running());
   if (up) ok("Running", `${ctx.webUrl}, on this computer only${alwaysOn.running}`, started || serviceKind !== null);
 
-  const cli = PACKAGED ? "openbots" : "npm run openbots --";
+  const cli = cliSpelling(layout);
   const summary = setupSummary({ check, changes, problems });
   if (summary !== null) print(`  ${problems === 0 && !check ? "✓" : "-"} ${summary}`);
   if (full && changes.length > 0) print(`  Changed: ${changes.join(", ")} (${Math.round((Date.now() - startedAt) / 1000)} s).`);

@@ -51,9 +51,13 @@ export function t3Version(pin = readPin()) {
   return serverVersion(pin.tag);
 }
 
-/** What to run when this launcher's pinned server isn't installed here. */
-export const setupHint = (appDir = APP_DIR) =>
-  fs.existsSync(path.join(appDir, PIN_FILE)) ? "run `openbots setup` (it downloads the pinned server once, or takes --server-archive <file>)" : "in a checkout run `npm run setup`";
+/**
+ * What to run when this launcher's pinned server isn't installed here: `openbots setup` for an
+ * install, from a package or from a clone through its `openbots` shim alike (its state is the
+ * install's, so the dev stack's `npm run setup` doesn't fill it); `npm run setup` only for the dev stack.
+ */
+export const setupHint = (layout, appDir = APP_DIR) =>
+  layout?.dev !== true || fs.existsSync(path.join(appDir, PIN_FILE)) ? "run `openbots setup` (it downloads the pinned server once, or takes --server-archive <file>)" : "in a checkout run `npm run setup`";
 
 function glibcTooOld() {
   if (process.platform !== "linux") return false;
@@ -102,7 +106,7 @@ function ensureGlibc(layout, log, { offline = false, quiet = false } = {}) {
   log(`this host's glibc is older than 2.28: ${compatStep(`glibc 2.36 from Debian bookworm into ${target}`, { cached: glibcInCache(), offline })}`);
   const fetched = runCompatFetch("glibc", target, offline, quiet);
   if (fetched.ok && fs.existsSync(path.join(target, loader))) return target;
-  if (offline) throw new Error(`this host's glibc is older than 2.28 and the Debian bookworm glibc isn't in ${target} or the download cache: ${setupHint()}`);
+  if (offline) throw new Error(`this host's glibc is older than 2.28 and the Debian bookworm glibc isn't in ${target} or the download cache: ${setupHint(layout)}`);
   throw new Error(
     `this host's glibc is older than 2.28 and the Debian bookworm glibc could not be fetched into ${target} (${fetched.why}). ` +
       `Offline: put a Debian bookworm (glibc 2.36) lib directory with ${loader}, libc.so.6, libm.so.6, libdl.so.2, ` +
@@ -119,7 +123,7 @@ function ensurePatchelf(layout, log, { offline = false, quiet = false } = {}) {
   log(compatStep(`patchelf ${PATCHELF_VERSION} (PyPI's wheel) into ${dir}`, { cached: patchelfInCache(), offline }));
   const fetched = runCompatFetch("patchelf", dir, offline, quiet);
   if (fetched.ok && fs.existsSync(bin)) return bin;
-  if (offline) throw new Error(`patchelf isn't in ${dir} or the download cache: ${setupHint()}`);
+  if (offline) throw new Error(`patchelf isn't in ${dir} or the download cache: ${setupHint(layout)}`);
   throw new Error(`could not fetch patchelf (${fetched.why}); install it and set OPEN_BOTS_PATCHELF=/path/to/patchelf`);
 }
 
@@ -325,11 +329,11 @@ export function resolveT3(layout, log = () => {}, { pin = readPin(), cache = cac
   if (runtime === null) {
     privateServerCache(cache, { create: false });
     const file = cachedArchive(want, cache);
-    if (!fs.existsSync(file)) throw new Error(`the chat server ${version} isn't installed for this OpenBots yet: ${setupHint()}`);
+    if (!fs.existsSync(file)) throw new Error(`the chat server ${version} isn't installed for this OpenBots yet: ${setupHint(layout)}`);
     try {
       runtime = installFromArchive(layout, file, want, { compat, glibc, patchelf: () => ensurePatchelf(layout, log, { offline: true }), log });
     } catch (error) {
-      throw new Error(`${error.message}; ${setupHint()}`);
+      throw new Error(`${error.message}; ${setupHint(layout)}`);
     }
   }
   // T3's own runtime launcher sets NODE_PATH to the bundled node_modules. Every T3 process (the
