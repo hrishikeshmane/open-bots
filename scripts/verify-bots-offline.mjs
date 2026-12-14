@@ -187,11 +187,18 @@ import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnviron
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
-import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
+import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
 
+// The caller's proxy settings are not this suite's (it reaches listeners on this machine only): when
+// any is set it says so first, in its header, and runs again without them (scripts/lib/callerProxy.mjs).
+{
+  const rerun = rerunWithoutCallerProxy({ say: (line) => (process.argv.includes("--json") ? process.stderr.write(`[openbots] ${line}\n`) : console.log(`[openbots] ${line}`)) });
+  if (rerun !== null) process.exit(rerun);
+}
 const realLayout = resolveLayout({ dev: true });
 const devTools = path.join(realLayout.toolsDir, "bin");
 const { values } = parseArgs({
@@ -1369,21 +1376,7 @@ try {
       // every host is put in a scratch `allowedDomains`: what is still refused is refused by
       // `deniedDomains` (a deny beats an allow). Control: 127.0.0.2, allowed and not denied, gets
       // through; and with the old list (no 0.0.0.0, no ::) 0.0.0.0 and [::] got through too.
-      const viaProxy = (proxy, port, host) =>
-        new Promise((resolve) => {
-          const auth = Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString("base64");
-          const request = http.request(
-            { host: "localhost", port, method: "GET", path: `http://${host}:${targetPort}/`, headers: { host: `${host}:${targetPort}`, "proxy-authorization": `Basic ${auth}` }, timeout: 8000 },
-            (response) => {
-              let text = "";
-              response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
-              response.on("end", () => resolve({ status: response.statusCode, text: text.trim().slice(0, 60) }));
-            },
-          );
-          request.on("timeout", () => request.destroy(new Error("timeout")));
-          request.on("error", (error) => resolve({ status: 0, text: error.message }));
-          request.end();
-        });
+      const viaProxy = (proxy, port, host) => proxyProbe(proxy, port, host, targetPort);
       // The control: a host allowed and not denied that reaches this machine. Linux: 127.0.0.2 (all of
       // 127/8 is loopback there). macOS has only 127.0.0.1 on lo0, and the listener stays off the LAN:
       // this Mac's own LAN address (macLanAddress), where nothing listens on that port, so the proxy
@@ -1392,6 +1385,7 @@ try {
       const proxyHosts = [...local, "localhost", "[::]", ...(controlHost ? [controlHost] : [])];
       const proxyPolicy = async (label, deniedDomains) => {
         const answers = {};
+        let why = null;
         const settings = withAllow(generated, ["Bash(env)"]);
         const network = { ...settings.sandbox.network, deniedDomains, allowedDomains: ["127.0.0.1", "127.0.0.2", "localhost", "0.0.0.0", "::1", "[::1]", "::", "[::]", ...(SEATBELT && controlHost ? [controlHost] : [])] };
         await session(label, {
@@ -1404,13 +1398,18 @@ try {
             // Linux: the host's end of the relay (the sandbox's own :3128 is not reachable from here);
             // macOS has no relay: the sandbox reaches the host's proxy at the very port its URL names.
             const port = /CLAUDE_CODE_HOST_HTTP_PROXY_PORT=(\d+)/.exec(text)?.[1] ?? (SEATBELT && proxyUrl ? new URL(proxyUrl).port : undefined);
-            if (!proxyUrl || !port) return;
+            if (!proxyUrl || !port) {
+              why = `the session's env named no sandbox proxy (${proxyUrl ? "no relay port" : "no HTTP_PROXY"})`;
+              return;
+            }
             for (const host of proxyHosts) answers[host] = await viaProxy(new URL(proxyUrl), Number(port), host);
           },
         });
+        // A probe that never ran answers for every host with why, never with nothing to judge.
+        if (Object.keys(answers).length === 0) for (const host of proxyHosts) answers[host] = { status: 0, text: why ?? "the session never asked the stub, so the probe never ran" };
         return answers;
       };
-      const show = (answers) => Object.entries(answers).map(([host, answer]) => `${host} ${answer.status}`).join(", ");
+      const show = (answers) => Object.entries(answers).map(([host, answer]) => `${host} ${answer.status}${answer.status === 0 ? ` (${answer.text})` : ""}`).join(", ");
       const reached = (answer) => answer?.status === 200 && answer.text.includes("OFFLINE-LISTENER-REACHED");
       const ours = await proxyPolicy("network-proxy", generated.sandbox.network.deniedDomains);
       if (!SEATBELT) {

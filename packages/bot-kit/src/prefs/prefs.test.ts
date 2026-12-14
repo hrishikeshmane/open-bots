@@ -78,11 +78,29 @@ describe("prefs decoding", () => {
 });
 
 describe("Appearance: accent and spellcheck", () => {
-  it("a browser that saved the old Colored bubbles switch, on or off, gets the Bot color accent", () => {
-    for (const tintedBubbles of [false, true]) {
-      const store = storage({ [PREFS_KEY]: JSON.stringify({ version: 1, newBotIntro: false, chat: { tintedBubbles } }) });
-      expect(readPrefs(store).accent).toBe("bot");
-    }
+  // What v0.5.0 stored after "Colored bubbles: off" and "Intro chat: off" in Settings, read back
+  // byte for byte from a browser profile that v0.5.0 itself wrote (qa-4's upgrade stack).
+  const V05_BUBBLES_OFF = '{"version":1,"defaultModel":null,"newBotIntro":false,"welcome":{"seenAt":null},"roster":{"showRawT3Projects":false,"sectionOrder":[],"pinOrder":[]},"chat":{"tintedBubbles":false}}';
+
+  it("a browser upgraded from v0.5 with Colored bubbles off keeps it: the neutral accent, once and for good", () => {
+    const store = storage({ [PREFS_KEY]: V05_BUBBLES_OFF });
+    expect(readPrefs(store)).toMatchObject({ accent: "neutral", newBotIntro: false });
+    // Any later write stores the accent itself, so the choice no longer rests on the old switch.
+    writePrefs(store, { spellcheck: false });
+    expect(JSON.parse(store.getItem(PREFS_KEY) ?? "{}").accent).toBe("neutral");
+    expect(readPrefs(store).accent).toBe("neutral");
+    // Changed in Settings afterwards: that wins.
+    writePrefs(store, { accent: "bot" });
+    expect(readPrefs(store).accent).toBe("bot");
+  });
+
+  it("Colored bubbles on, or off from an unreleased build whose default was off, reads as Bot color", () => {
+    expect(parsePrefs(V05_BUBBLES_OFF.replace('"tintedBubbles":false', '"tintedBubbles":true')).accent).toBe("bot");
+    // 2026-10-20 to 11-09 builds stored welcome.openBotAt and defaulted the switch off: not a choice.
+    expect(parsePrefs(V05_BUBBLES_OFF.replace('"welcome":{"seenAt":null}', '"welcome":{"seenAt":null,"openBotAt":null}')).accent).toBe("bot");
+    // An accent stored beside it wins; a document with no welcome at all is not known to be a release's.
+    expect(parsePrefs(V05_BUBBLES_OFF.replace('"version":1,', '"version":1,"accent":"bot",')).accent).toBe("bot");
+    expect(parsePrefs(JSON.stringify({ version: 1, newBotIntro: false, chat: { tintedBubbles: false } })).accent).toBe("bot");
     expect(readPrefs(storage()).accent).toBe("bot");
   });
 

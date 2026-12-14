@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { markChanged } from "../control/changed.mjs";
+import { writeWhole } from "../pidFile.mjs";
 import { appendManagedLine } from "./audit.mjs";
 import { channelsDirOf, defaultSurfaceConfig, hasTokens, readChannelsConfig, readChannelsJson, removeChannelsEntry, removeSurfaceEntry, SURFACE_NAMES, SURFACES, writeChannelsConfig } from "./config.mjs";
 import { INSTANCE_LOCK, runtimeLockDir } from "./gatewayLock.mjs";
@@ -139,7 +140,7 @@ export function createChannelsService({
 
   function writeGatewayConfig() {
     const file = path.join(runDir, surface === "slack" ? "channels-gateway.json" : `channels-gateway-${surface}.json`);
-    fs.writeFileSync(file, `${JSON.stringify(gatewayConfig(), null, 2)}\n`, { mode: 0o600 });
+    writeWhole(file, `${JSON.stringify(gatewayConfig(), null, 2)}\n`);
     fs.chmodSync(file, 0o600);
     return file;
   }
