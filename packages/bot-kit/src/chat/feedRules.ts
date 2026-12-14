@@ -12,10 +12,9 @@ import type {
 } from "@open-bots/t3-adapter/types";
 
 import { runStopCause, stoppedLabel } from "./stops.ts";
-import { epochOf, formatClock, formatDuration } from "./format.ts";
+import { dayCaption, epochOf, formatClock, formatDuration, isoAt } from "./format.ts";
 import { ownerAttended, type RunOrigin } from "../handoffs/origin.ts";
 import { ANSWERED_ELSEWHERE } from "./questions.ts";
-import { dayCaption, isoAt } from "./format.ts";
 import type { BotFeedRow, ChannelSurfaceName, FeedOptions } from "./feedRows.ts";
 
 /** The line of a card the Bot's permission level answered (the launcher's `level:<level>` use). */

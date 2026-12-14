@@ -1,6 +1,6 @@
 /**
  * The chat feed's shapes: the rows `createBotFeedDeriver` (feed.ts) makes, the options it reads, the
- * messages and events it is given. Types, the acknowledgement emoji and one predicate; no derive logic.
+ * messages and events it is given. Types and the acknowledgement emoji; no derive logic.
  */
 import type {
   ChatAnswers,
@@ -633,8 +633,3 @@ export interface FeedEvent {
 }
 
 export type AssistantItem = Extract<ChatItem, { readonly kind: "assistant" }>;
-
-/** Rows that render in the Bot's column (avatar gutter), as opposed to centered or user rows. */
-export function isBotRow(row: BotFeedRow): row is Extract<BotFeedRow, BotRowLayout> {
-  return "continues" in row;
-}
