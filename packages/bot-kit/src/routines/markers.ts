@@ -9,7 +9,7 @@
  */
 import type { RoutineView } from "@open-bots/t3-adapter/types";
 
-import { dayKey, epochOf, formatClock } from "../chat/format.ts";
+import { dayKey, epochOf, formatClock, previousDayKey } from "../chat/format.ts";
 import type { RunOutcome } from "./outcome.ts";
 import type { MissedRun, OverdueRun } from "./timing.ts";
 
@@ -59,9 +59,11 @@ const queuedNote = (outcome: { readonly queuedRuns?: number } | null | undefined
 export function relativeDay(epoch: number, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
   const zone = options.timeZone ? { timeZone: options.timeZone } : {};
   const day = dayKey(epoch, options.timeZone);
-  if (day === dayKey(options.nowMs, options.timeZone)) return "today";
-  if (day === dayKey(options.nowMs - DAY_MS, options.timeZone)) return "yesterday";
-  if (day === dayKey(options.nowMs + DAY_MS, options.timeZone)) return "tomorrow";
+  const today = dayKey(options.nowMs, options.timeZone);
+  if (day === today) return "today";
+  // By the calendar, never 24 hours either way: a DST change makes a day 23 or 25 hours long.
+  if (day === previousDayKey(today)) return "yesterday";
+  if (previousDayKey(day) === today) return "tomorrow";
   if (Math.abs(epoch - options.nowMs) < 6 * DAY_MS) return new Intl.DateTimeFormat(options.locale, { weekday: "short", ...zone }).format(epoch);
   const sameYear = day.slice(0, 4) === dayKey(options.nowMs, options.timeZone).slice(0, 4);
   return new Intl.DateTimeFormat(options.locale, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), ...zone }).format(epoch);

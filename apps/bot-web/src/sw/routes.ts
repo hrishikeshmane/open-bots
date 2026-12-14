@@ -63,8 +63,12 @@ export function swStrategy(request: SwRequest, origin: string): SwStrategy {
   return "pass";
 }
 
-/** A Bot slug, a side chat (`/chats/<thread>`), and the request ids bot-kit `composeWebPush` puts after `?card=` (percent-encoded). */
-const BOT_PATH = /^\/bots\/([a-z0-9][a-z0-9-]{0,47})(?:\/chats\/(?![^?]*%2[eE])([A-Za-z0-9_~-][A-Za-z0-9._~%-]{0,299}))?(?:\?card=([A-Za-z0-9._~%-]{1,600}))?$/;
+/**
+ * A Bot slug (or "~" and a page's word: a hand-made folder named like one, bot-kit `slugSegmentOf`;
+ * the words are bot-kit's RESERVED_SEGMENTS, routes.test.ts checks), a side chat (`/chats/<thread>`),
+ * and the request ids bot-kit `composeWebPush` puts after `?card=` (percent-encoded).
+ */
+const BOT_PATH = /^\/bots\/([a-z0-9][a-z0-9-]{0,47}|~(?:new|import|export|templates|archived|hidden|settings|search|pinned))(?:\/chats\/(?![^?]*%2[eE])([A-Za-z0-9_~-][A-Za-z0-9._~%-]{0,299}))?(?:\?card=([A-Za-z0-9._~%-]{1,600}))?$/;
 
 /** bot-kit `isPushPath`'s rule (routes.test.ts checks they agree): home, Settings, a Bot's chat, one card. */
 export function pushPath(path: unknown): string {

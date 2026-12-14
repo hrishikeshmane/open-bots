@@ -3,11 +3,13 @@
 // which pass, so "which e2e scripts fail on this commit, and why" is one command.
 //
 //   node scripts/qa/e2e-all.mjs --out DIR (--lanes N --port-base P | --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] …)
-//     [--only a,b] [--skip a,b] [--rerun PREVIOUS_DIR] [--timeout-min 15] [--focus-pulse] [--with-real-home] [--list]
+//     [--only a,b] [--skip a,b] [--rerun PREVIOUS_DIR] [--shard K/N] [--timeout-min 15] [--focus-pulse] [--with-real-home] [--list]
 // --lanes N --port-base P makes N lanes itself: lane i is DIR/lanes/<i> (the sandbox tools copied
 // in from $OPEN_BOTS_DEV_DIR/tools, else the dev root's) on the six ports P+6i … P+6i+5, so N lanes
 // take ports P … P+6N-1.
 // --rerun runs only the scripts that failed or timed out in PREVIOUS_DIR/results.json.
+// --shard K/N runs the K-th of N parts of the chosen scripts (every N-th, by name, from the K-th),
+// so N machines together run each script once (.github/workflows/e2e-nightly.yml).
 // --focus-pulse runs every script's pages with a window focus event every 2.5 s
 // (OPEN_BOTS_QA_FOCUS_PULSE, see browser.mjs): a second run with it shows which scripts fail only
 // because a page load's failed reads are never read again until the tab is refocused.
@@ -46,6 +48,7 @@ const { values } = parseArgs({
     only: { type: "string" },
     skip: { type: "string" },
     rerun: { type: "string" },
+    shard: { type: "string" },
     "timeout-min": { type: "string", default: "15" },
     list: { type: "boolean", default: false },
     "focus-pulse": { type: "boolean", default: false },
@@ -80,6 +83,7 @@ const SPECIAL = {
   // and, where the host has them, signs in with the owner's own Claude login and cloud credentials:
   // only when asked (`--with-real-home`).
   "t3-dedicated-home-e2e.ts": { portRun: 6, realHome: true },
+  "wsl-e2e.mjs": { notRun: "runs inside WSL 2 on Windows with a release file (`--tarball`): the windows-wsl workflow runs it, or by hand" },
   "worst-case-e2e.ts": { notRun: "drives a stack that is already up (`--web-port`, `--out`): run it by hand" },
 };
 
@@ -110,7 +114,13 @@ if (values.rerun) {
   const previous = JSON.parse(fs.readFileSync(path.join(path.resolve(values.rerun), "results.json"), "utf8"));
   rerun = previous.filter((row) => row.status === "fail" || row.status === "timeout").map((row) => row.script);
 }
-const scripts = all.filter((script) => (!only || matches(only, script)) && !matches(skip, script) && (!rerun || rerun.includes(script)));
+const chosen = all.filter((script) => (!only || matches(only, script)) && !matches(skip, script) && (!rerun || rerun.includes(script)));
+const shard = values.shard === undefined ? null : /^(\d+)\/(\d+)$/.exec(values.shard);
+if (values.shard !== undefined && (shard === null || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2]))) {
+  process.stderr.write(`--shard takes K/N with 1 <= K <= N (got ${values.shard})\n`);
+  process.exit(2);
+}
+const scripts = shard === null ? chosen : chosen.filter((_script, index) => index % Number(shard[2]) === Number(shard[1]) - 1);
 
 if (values.list) {
   for (const script of scripts) {

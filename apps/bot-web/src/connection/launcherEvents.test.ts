@@ -210,6 +210,30 @@ describe("a resource atom", () => {
   });
 });
 
+describe("one launcher, a new key", () => {
+  it("keeps one stream when the browser's key changes under a store that follows a topic: the old key's stream closes, the next one carries the new key", async () => {
+    const stub = launcher();
+    const { followTopic } = await import("./launcherEvents");
+    const { healthTopic } = await import("./launcherTopics");
+    const registry = AtomRegistry.make();
+    const record = control();
+    // A store (rooms, handoffs) follows on the record it started with…
+    const follow = followTopic("/v1/rooms", () => {}, vi.fn(), record);
+    await vi.waitFor(() => expect(stub.streams).toHaveLength(1));
+    // …then another tab pairs and this browser's launcher key changes; the page reads with the new one.
+    const off = registry.subscribe(healthTopic.atom({ ...record, token: "t2" }, true), () => {}, { immediate: true });
+    const live = () =>
+      stub.fetchStub.mock.calls
+        .filter(([input]) => new URL(String(input)).pathname === "/v1/stream")
+        .map(([, init]) => init as RequestInit)
+        .filter((init) => !init.signal!.aborted)
+        .map((init) => (init.headers as Record<string, string>).authorization);
+    await vi.waitFor(() => expect(live()).toEqual(["Bearer t2"]), { timeout: 4_000 });
+    off();
+    follow.stop();
+  });
+});
+
 describe("a store following a topic", () => {
   it("gets each answer from the stream and sends no request of its own", async () => {
     const stub = launcher();

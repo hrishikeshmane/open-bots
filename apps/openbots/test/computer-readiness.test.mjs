@@ -1,8 +1,12 @@
 // Whether a Bot's browser could start here (computer/provider.mjs browserReadiness): the first part
 // missing, in start order, in words that name the next step; null when all are there.
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, it } from "node:test";
 
+import { missingLibrariesLater } from "../src/computer/browserInstall.mjs";
 import { browserReadiness, createLocalProvider, READINESS_TTL_MS } from "../src/computer/provider.mjs";
 
 const ok = () => ({});
@@ -72,5 +76,37 @@ describe("the local provider's readiness", () => {
     at = READINESS_TTL_MS;
     assert.deepEqual(provider.readiness(), first, "read again, same host");
     assert.equal(reads, 2, "read again once its time is up");
+  });
+});
+
+describe("a Bot's browser that can't start for want of libraries", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-libs-"));
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const shell = { executable: path.join(root, "shell", "chrome-headless-shell"), dir: path.join(root, "shell") };
+  const tools = { bwrap: path.join(root, "bwrap"), socat: path.join(root, "socat") };
+  const launchFails = { chromium: { launchPersistentContext: async () => { throw new Error("browserType.launchPersistentContext: Target page, context or browser has been closed"); } } };
+  const provider = (libraries) => createLocalProvider({ paths: { root }, playwright: launchFails, finders: finders({ findSandboxTools: () => tools, findHeadlessShell: () => shell }), libraries });
+
+  it("names the libraries and how to get them, in words the Computer tab shows as they are", async () => {
+    const asked = [];
+    const libraries = async (file) => (asked.push(file), ["libnss3.so", "libasound.so.2"]);
+    await assert.rejects(provider(libraries).open("bot-a"), (error) => {
+      assert.match(error.message, /^The browser for Bots needs libraries this computer doesn't have \(libnss3\.so, libasound\.so\.2\), so it can't start yet: on Debian or Ubuntu, sudo apt install libnss3 libasound2t64/);
+      assert.match(error.message, /\.$/);
+      assert.match(String(error.cause?.message), /has been closed/, "the launch's own failure is kept as the cause");
+      return true;
+    });
+    assert.deepEqual(asked, [shell.executable], "asks about the browser it tried to start");
+  });
+
+  it("a failure with every library there stays the launch's own", async () => {
+    await assert.rejects(provider(async () => []).open("bot-b"), /has been closed/);
+  });
+
+  it("asks ldd without holding the thread, and knows none when ldd isn't there or fails", async () => {
+    const run = async () => ({ stdout: "\tlibnspr4.so => not found\n\tlibc.so.6 => /lib/libc.so.6 (0x1)\n" });
+    assert.deepEqual(await missingLibrariesLater("/x", { run }), ["libnspr4.so"]);
+    assert.deepEqual(await missingLibrariesLater("/x", { run: async () => { throw new Error("ENOENT"); } }), []);
+    assert.deepEqual(await missingLibrariesLater("/x", { run: async () => ({ stdout: undefined }) }), []);
   });
 });
