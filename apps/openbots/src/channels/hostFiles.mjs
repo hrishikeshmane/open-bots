@@ -3,7 +3,8 @@
 // deleted Bot's channel chats get (control/server.mjs).
 import { readChannelsJson, writeChannelsJson } from "./config.mjs";
 
-export const HOST_FILE = "host.json";
+/** host.json: named once, in journal.mjs (whose cursor reader reads it too). */
+export { HOST_FILE } from "./journal.mjs";
 export const OUTBOX_FILE = "outbox.json";
 export const CHATS_FILE = "chats.json";
 /**
