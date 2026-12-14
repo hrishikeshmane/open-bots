@@ -15,11 +15,16 @@
 //   POST   /v1/rooms/:room/stop          Stop room
 //   POST   /v1/rooms/:room/resume        Resume (refused while over budget)
 //   POST   /v1/rooms/stop-all            Stop all (the roster's): every room stops
+//   GET    /v1/search/rooms?q=&limit=    { results, truncated }: every room's messages holding q (plain text, any case),
+//                                         newest first, each { room, roomName, id, kind, author, at, snippet } (roomStore
+//                                         `searchRoomLogs`: q 2-200 characters, at most 50 hits, 64 MiB of log read).
+//                                         Not under /v1/rooms/: a room named "Search" has the slug `search`.
 //
 // Phone scopes (scopes.mjs): reading is `read`; writing in a room is `approve` (a phone may use its
 // Bots); Stop only narrows (`limits`); making, changing (a budget raise and the members too) and deleting is `admin`.
 // 503 while the host is off or a room's files can't be read; 409 when it doesn't apply now.
 import { GuardError } from "./fsguard.mjs";
+import { ROOM_SEARCH } from "./roomStore.mjs";
 
 const ROOM = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
@@ -75,6 +80,14 @@ export function roomsRoutes({ host, readJson }) {
       const body = await object(request, ["id", "text", "replyTo"]);
       return needHost().post(room(params.room), body);
     }],
+    ["GET", ["v1", "search", "rooms"], async (request) => {
+      const params = new URL(request.url, "http://127.0.0.1").searchParams;
+      const q = (params.get("q") ?? "").trim();
+      if (q.length < ROOM_SEARCH.minQuery || q.length > ROOM_SEARCH.maxQuery) throw new GuardError(400, `q: ${ROOM_SEARCH.minQuery}-${ROOM_SEARCH.maxQuery} characters`);
+      const limit = params.get("limit") === null ? ROOM_SEARCH.defaultLimit : Number(params.get("limit"));
+      if (!Number.isInteger(limit) || limit < 1 || limit > ROOM_SEARCH.maxLimit) throw new GuardError(400, `limit: 1-${ROOM_SEARCH.maxLimit}`);
+      return needHost().search(q, { limit });
+    }],
     ["POST", ["v1", "rooms", ":room", "stop"], async (_request, params) => ({ room: await needHost().stopRoom(room(params.room)) })],
     ["POST", ["v1", "rooms", ":room", "resume"], async (_request, params) => ({ room: await needHost().resume(room(params.room)) })],
   ];
@@ -91,6 +104,8 @@ export const ROOM_ROUTE_SCOPES = Object.freeze({
   "POST /v1/rooms/:room/members": "admin",
   "DELETE /v1/rooms/:room/members/:bot": "admin",
   "GET /v1/rooms/:room/log": "read",
+  // Searching the logs reads what the log route reads, so a phone may as well.
+  "GET /v1/search/rooms": "read",
   "POST /v1/rooms/:room/messages": "approve",
   "POST /v1/rooms/:room/stop": "limits",
   "POST /v1/rooms/:room/resume": "approve",

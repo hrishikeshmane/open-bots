@@ -21,7 +21,7 @@ import { createClaims } from "../src/control/ruleClaims.mjs";
 import { createRoomHost, roomSlugOf } from "../src/control/roomHost.mjs";
 import { ROOM_ROUTE_SCOPES, roomsRoutes } from "../src/control/roomsApi.mjs";
 import { seatFolder } from "../src/control/roomSeats.mjs";
-import { newRoomMessageId, readRoom, readRoomLog } from "../src/control/roomStore.mjs";
+import { newRoomMessageId, readRoom, readRoomLog, ROOM_SEARCH, searchRoomLogs, snippetAround } from "../src/control/roomStore.mjs";
 import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
 import { addRule } from "../src/control/rules.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
@@ -1230,5 +1230,114 @@ describe("rooms: the routes", () => {
     const live = new Map(roomsRoutes({ host, readJson: async (request) => request.body }).map(([method, segments, handler]) => [`${method} /${segments.join("/")}`, handler]));
     await assert.rejects(live.get("POST /v1/rooms/:room/messages")({ body: { id: "x", text: "hi", extra: 1 } }, { room: "crew" }), /unknown field extra/);
     await assert.rejects(Promise.resolve().then(() => live.get("POST /v1/rooms/:room/messages")({ body: {} }, { room: "../x" })), /not a room/);
+  });
+});
+
+describe("rooms: search (GET /v1/search/rooms)", () => {
+  /** A room "Crew" where you asked, the lead answered, and a long reply holds the word far in. */
+  async function crew() {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief" });
+    const lead = await seatThread(m, "crew", "chief");
+    await say(host, "crew", "Which launch date is the CHEAPEST for the offsite?");
+    await host.tick();
+    t3.reply(lead, `${"Flights and rooms were compared across every week of the spring. ".repeat(6)}Tuesday is the cheapest by far (a+b).`, { tokens: 100 });
+    await host.tick();
+    return { m, t3, host };
+  }
+  const route = (host) => new Map(roomsRoutes({ host, readJson: async () => ({}) }).map(([method, segments, handler]) => [`${method} /${segments.join("/")}`, handler])).get("GET /v1/search/rooms");
+  const get = (host, query) => route(host)({ url: `/v1/search/rooms?${query}` }, {});
+
+
+  it("gives the launcher's one thread back as it goes: after each file read and each slice of matching, with the same answer", async () => {
+    const { m, host } = await crew();
+    const dir = path.join(m.paths.roomsStateDir, "crew", "log");
+    const day = fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl")).sort().at(-1);
+    const sample = JSON.parse(fs.readFileSync(path.join(dir, day), "utf8").split("\n").find((line) => line.includes("CHEAPEST")));
+    // Two older day files of 2,000 lines each, none holding the word.
+    for (const older of ["2026-01-01", "2026-01-02"]) {
+      fs.writeFileSync(path.join(dir, `${older}.jsonl`), Array.from({ length: 2_000 }, (_, n) => `${JSON.stringify({ ...sample, id: newRoomMessageId(), text: `nothing here ${n}`, createdAt: `${older}T00:00:00.000Z` })}\n`).join(""));
+    }
+    const plain = await searchRoomLogs(m.paths, "cheapest");
+    // A clock that moves 1 ms per look: with an 8 ms slice the thread is given back about every 8 looks.
+    let clock = 0;
+    let pauses = 0;
+    const counted = await searchRoomLogs(m.paths, "cheapest", { now: () => (clock += 1), pause: async () => void (pauses += 1) });
+    assert.deepEqual(counted, plain, "the same hits in the same order");
+    assert.ok(plain.results.length >= 2);
+    // Three files read (one pause each) and over 4,000 lines matched in slices.
+    assert.ok(pauses >= 3 + 2, `the thread was given back ${pauses} times`);
+    // Never given back when a slice has not run its time and no file was read: one tiny file, one pause.
+    fs.rmSync(path.join(dir, "2026-01-01.jsonl"));
+    fs.rmSync(path.join(dir, "2026-01-02.jsonl"));
+    let quiet = 0;
+    await searchRoomLogs(m.paths, "cheapest", { now: () => 0, pause: async () => void (quiet += 1) });
+    assert.equal(quiet, 1, "one file, one pause, none for time");
+    host.stop();
+  });
+  it("finds a message in any case, newest first, with the room, its id, who wrote it, its time and a snippet around the match", async () => {
+    const { m, host } = await crew();
+    const found = await get(host, "q=cheapest");
+    assert.equal(found.truncated, false);
+    assert.deepEqual(found.results.map((hit) => [hit.room, hit.roomName, hit.kind, hit.author]), [
+      ["crew", "Crew", "reply", { kind: "bot", slug: "chief" }],
+      ["crew", "Crew", "owner", { kind: "owner" }],
+    ]);
+    const logged = await lines(m, "crew");
+    assert.deepEqual(found.results.map((hit) => hit.id), [logged[1].id, logged[0].id]);
+    assert.equal(found.results[0].at, logged[1].createdAt);
+    // The reply's word is ~400 characters in: the snippet starts near it, cut with "…", whitespace folded.
+    assert.match(found.results[0].snippet, /^….*Tuesday is the cheapest by far \(a\+b\)\.$/);
+    assert.ok(found.results[0].snippet.length <= ROOM_SEARCH.snippet + 2, found.results[0].snippet);
+    assert.equal(found.results[1].snippet, "Which launch date is the CHEAPEST for the offsite?");
+    host.stop();
+  });
+
+  it("matches plain text, never a pattern: `.*`, `(a+b)` and a quote are taken literally", async () => {
+    const { host } = await crew();
+    assert.deepEqual((await get(host, "q=.*")).results, []);
+    assert.deepEqual((await get(host, `q=${encodeURIComponent("[a-z]+")}`)).results, []);
+    assert.equal((await get(host, `q=${encodeURIComponent("(a+b)")}`)).results.length, 1);
+    assert.deepEqual((await get(host, `q=${encodeURIComponent('"cheapest')}`)).results, []);
+    // A system event's words ("Stopped. …") are the room's own, never a hit.
+    await host.stopRoom("crew");
+    assert.deepEqual((await get(host, "q=stopped")).results, []);
+    host.stop();
+  });
+
+  it("is bounded: the query 2-200 characters, 1-50 hits, the bytes it reads", async () => {
+    const { m, host } = await crew();
+    await assert.rejects(Promise.resolve().then(() => get(host, "q=a")), /q: 2-200 characters/);
+    await assert.rejects(Promise.resolve().then(() => get(host, "q=%20%20")), /q: 2-200 characters/);
+    await assert.rejects(Promise.resolve().then(() => get(host, `q=${"x".repeat(201)}`)), /q: 2-200 characters/);
+    await assert.rejects(Promise.resolve().then(() => get(host, "q=cheap&limit=0")), /limit: 1-50/);
+    await assert.rejects(Promise.resolve().then(() => get(host, "q=cheap&limit=51")), /limit: 1-50/);
+    await assert.rejects(Promise.resolve().then(() => get(host, "q=cheap&limit=2.5")), /limit: 1-50/);
+    assert.equal((await get(host, "q=cheap&limit=1")).results.length, 1);
+    await assert.rejects(Promise.resolve().then(() => route(null)({ url: "/v1/search/rooms?q=cheap" }, {})), /rooms are off/);
+    // Past its byte budget the search stops and says so, rather than read on.
+    const budgeted = await searchRoomLogs(m.paths, "cheapest", { maxBytes: 10 });
+    assert.deepEqual(budgeted, { results: [], truncated: true });
+    host.stop();
+  });
+
+  it("reads only the rooms' own log files: a day file that is a link out of the folder is skipped", async () => {
+    const { m, host } = await crew();
+    const outside = path.join(m.root, "outside.jsonl");
+    const line = (await lines(m, "crew"))[0];
+    fs.writeFileSync(outside, `${JSON.stringify({ ...line, id: newRoomMessageId(), text: "the secret word is marmalade", createdAt: "2026-10-01T00:00:00.000Z" })}\n`);
+    fs.symlinkSync(outside, path.join(m.paths.roomsStateDir, "crew", "log", "2026-10-01.jsonl"));
+    assert.deepEqual((await get(host, "q=marmalade")).results, []);
+    host.stop();
+  });
+
+  it("snippetAround: the match stays in, cut ends say …", () => {
+    assert.equal(snippetAround("short and sweet", 6, 3), "short and sweet");
+    const long = `${"a".repeat(300)}NEEDLE${"b".repeat(300)}`;
+    const snippet = snippetAround(long, 300, 6);
+    assert.match(snippet, /^…a+NEEDLEb+…$/);
+    assert.equal(snippet.indexOf("NEEDLE"), 1 + ROOM_SEARCH.lead);
   });
 });

@@ -38,7 +38,7 @@ export { type BotFolderEntry, type BotFolderInfo, type BotsListing, type BotTran
 export { type HandoffList, handoffList, handoffSettingsOf } from "./handoffs.ts";
 export { CONTROL_API_VERSION, type ControlHealth, normalizeControlHealth } from "./health.ts";
 export { type RemoteFix, type RemoteSwitch, remoteSwitch, setupNeeds, TAILSCALE_DNS_SETTINGS, TAILSCALE_DOWNLOAD } from "./remoteSwitch.ts";
-export { newRoomMessageId, normalizeRoomLines, normalizeRoomView, roomAsShown, type RoomLine, type RoomLineKind, type RoomMemberView, roomsListOf, type RoomsListValue, type RoomView } from "./rooms.ts";
+export { newRoomMessageId, normalizeRoomLines, normalizeRoomSearch, normalizeRoomView, roomAsShown, type RoomLine, type RoomLineKind, type RoomMemberView, type RoomSearchHit, type RoomSearchValue, roomsListOf, type RoomsListValue, type RoomView } from "./rooms.ts";
 export type { RoutineClockInfo, RoutineClockInput } from "./routines.ts";
 export { type BotRulesView, type CardCloser, normalizeSavedRule, RULE_DAILY_CAP, type RuleCardRef, type RuleOffer, type RuleUse, type SavedRule, visibleRuleBytes } from "./rules.ts";
 export { normalizeServiceStatus, type ServiceNote, type ServiceStatus } from "./service.ts";

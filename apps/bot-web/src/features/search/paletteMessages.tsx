@@ -16,7 +16,7 @@ import { useSearchOverview } from "./useSearchOverview";
 export const PALETTE_MESSAGE_LIMIT = 10;
 
 export function useMessageCommands(text: string, options: { readonly messagesOnly: boolean }): ReadonlyArray<Command> {
-  const { environmentId, messages, messageQuery: query } = useSearchOverview(text, { messageLimit: options.messagesOnly ? Number.MAX_SAFE_INTEGER : PALETTE_MESSAGE_LIMIT, bots: false });
+  const { environmentId, messages, messageQuery: query } = useSearchOverview(text, { messageLimit: options.messagesOnly ? Number.MAX_SAFE_INTEGER : PALETTE_MESSAGE_LIMIT, bots: false, roomMessageLimit: 0 });
   const textOf = useResultTexts(messages);
   return useMemo(() => {
     const now = Date.now();

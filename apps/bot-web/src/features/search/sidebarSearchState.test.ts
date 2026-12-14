@@ -33,6 +33,16 @@ describe("sidebarOptions", () => {
     expect(options[1]).toMatchObject({ kind: "room", room: { slug: "offsite" } });
   });
 
+  it("lists the group chats' message hits after the Bot-chat hits, keyed by room and message, before See all results", () => {
+    const roomMessages = [{ room: "offsite", id: "rm_2" }, { room: "launch", id: "rm_1" }];
+    const options = sidebarOptions({ bots: [], rooms: [], messages: [hit("a")], roomMessages, seeAll: seeAllTarget("cheapest") }, (slug) => rows.get(slug));
+    expect(options.map((option) => option.key)).toEqual(["message:a", "room-message:offsite:rm_2", "room-message:launch:rm_1", "see-all"]);
+    expect(options[1]).toMatchObject({ kind: "room-message", hit: { room: "offsite", id: "rm_2" } });
+    // A group chat hit alone (no Bot chat matched) still lists, and ↵ opens it.
+    const alone = sidebarOptions({ bots: [], messages: [], roomMessages: [roomMessages[0]!], seeAll: seeAllTarget("cheapest") }, (slug) => rows.get(slug)).map((option) => option.key);
+    expect(searchFieldKey("Enter", { query: "cheapest", keys: alone, highlight: null })).toEqual({ kind: "open", key: "room-message:offsite:rm_2" });
+  });
+
   it("leaves out a Bot with no roster row (a hidden one) and See all with nothing typed", () => {
     const options = sidebarOptions({ bots: [{ slug: "hidden" }, { slug: "inbox" }], messages: [], seeAll: null }, (slug) => rows.get(slug));
     expect(options.map((option) => option.key)).toEqual(["bot:inbox"]);

@@ -2,7 +2,8 @@
  * The sidebar's top row and its search (shell design §2, T3's SidebarThreadHeader): at rest three
  * round controls on the right, This computer, Search and New Bot; Search opens the field in their
  * place, with the "+" (New Bot) on its right. While a query is typed, the roster gives way to a
- * listbox: Bots (their roster rows), Group chats (their sidebar rows), Messages (up to 5 hits), See all results (/bots/search?q=). Rows never move as late hits arrive: they join below the ones on
+ * listbox: Bots (their roster rows), Group chats (their sidebar rows), Messages (up to 5 Bot-chat hits, then up to 3 in group
+ * chats), See all results (/bots/search?q=). Rows never move as late hits arrive: they join below the ones on
  * screen (useSearchOverview), and "Searching…" sits in the list's footer (T3 #24343). ↑/↓ move the
  * highlight (aria-activedescendant), ↵ opens it, Esc clears, a second Esc leaves the field. ⌘K
  * stays the command palette.
@@ -10,7 +11,7 @@
 import type { RosterRow } from "@open-bots/bot-kit/roster";
 import { SidebarSearchHeader } from "@open-bots/bot-ui/components/SidebarSearchHeader";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
@@ -28,6 +29,8 @@ import { RoomFaces } from "../rooms/RoomFaces";
 import { roomRowView } from "../rooms/roomRow";
 import { roomLook } from "../rooms/RoomsSection";
 import { openMessageResult, ResultAvatar, resultTime, resultTitle, Snippet, useResultTexts } from "./results";
+import { openRoomHit, roomHitTime, useRoomHitLook } from "./roomResults";
+import type { RoomSearchHit } from "./useRoomSearch";
 import { activeIndexOf, SIDEBAR_RESULTS_ID, searchFieldKey, sidebarOptions, sidebarSearch, useSidebarQuery, useSidebarSearch, type SidebarOption } from "./sidebarSearchState";
 import { useSearchOverview } from "./useSearchOverview";
 
@@ -151,7 +154,7 @@ function RoundButton(props: {
   );
 }
 
-type Option = SidebarOption<RosterRow, ReturnType<typeof useSearchOverview>["messages"][number], RoomView>;
+type Option = SidebarOption<RosterRow, ReturnType<typeof useSearchOverview>["messages"][number], RoomView, RoomSearchHit>;
 
 /** The listbox in the roster's place while a query is typed (desktop and tablet). */
 export function SidebarSearchResults() {
@@ -163,12 +166,14 @@ export function SidebarSearchResults() {
 
 function Results() {
   const navigate = useNavigate();
+  const router = useRouter();
   const { query, highlight } = useSidebarSearch();
   // The roster's rows, so a Bot found reads as it does in the roster (hidden Bots stay out).
   const roster = useRoster({ previews: true });
   const search = useSearchOverview(query, { includeHidden: false });
   const directory = useBotDirectory();
   const textOf = useResultTexts(search.messages);
+  const hitLook = useRoomHitLook();
   const rows = useMemo(() => new Map(roster.view.order.map((row) => [row.slug, row] as const)), [roster.view.order]);
   const options: ReadonlyArray<Option> = useMemo(() => sidebarOptions(search, (slug) => rows.get(slug)), [search, rows]);
   const keys = useMemo(() => options.map((option) => option.key), [options]);
@@ -184,9 +189,10 @@ function Results() {
       if (option.kind === "bot") void navigate({ to: botPath(option.row.slug) });
       else if (option.kind === "room") void navigate({ to: "/rooms/$slug", params: { slug: option.room.slug } });
       else if (option.kind === "message") openMessageResult((to) => void navigate({ to }), search.environmentId, option.result, messageQuery);
+      else if (option.kind === "room-message") openRoomHit((path) => router.history.push(path), option.hit);
       else void navigate({ to: option.target.to, search: option.target.search });
     },
-    [options, navigate, search.messageQuery, search.environmentId],
+    [options, navigate, router, search.messageQuery, search.environmentId],
   );
   // The field's keys read these: the options in order and how one opens.
   useEffect(() => sidebarSearch.setKeys(keys), [keys]);
@@ -198,8 +204,9 @@ function Results() {
   const rooms = options.flatMap((option, index) => (option.kind === "room" ? [{ option, index }] : []));
   const look = roomLook(search.rooms, directory.records, now);
   const messages = options.flatMap((option, index) => (option.kind === "message" ? [{ option, index }] : []));
+  const roomHits = options.flatMap((option, index) => (option.kind === "room-message" ? [{ option, index }] : []));
   const seeAll = options.findIndex((option) => option.kind === "see-all");
-  const nothing = bots.length === 0 && rooms.length === 0 && messages.length === 0 && search.status !== "loading";
+  const nothing = bots.length === 0 && rooms.length === 0 && messages.length === 0 && roomHits.length === 0 && search.status !== "loading";
   const optionProps = (option: Option, index: number) => ({
     "aria-selected": index === active,
     "data-active": index === active || undefined,
@@ -252,7 +259,7 @@ function Results() {
             })}
           </Group>
         ) : null}
-        {messages.length > 0 ? (
+        {messages.length > 0 || roomHits.length > 0 ? (
           <Group label="Messages">
             {messages.map(({ option, index }) => {
               if (option.kind !== "message") return null;
@@ -271,6 +278,28 @@ function Results() {
                     <span className={cn("block truncate text-muted-foreground", ROW_LINE)} dir="auto">
                       {text.speaker}
                       <Snippet lead={16} query={search.messageQuery} text={text.text} />
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+            {/* A group chat's messages, after the Bot chats': the group chat's faces and name, then who wrote it. */}
+            {roomHits.map(({ option, index }) => {
+              if (option.kind !== "room-message") return null;
+              const { hit } = option;
+              return (
+                <div key={option.key} {...optionProps(option, index)} className={cn(ROW_GRID, optionClass(index))} data-room={hit.room}>
+                  <RoomFaces faces={hitLook.facesOf(hit)} size={36} />
+                  <span className="min-w-0">
+                    <span className={cn("flex min-w-0 items-baseline gap-2", ROW_NAME)}>
+                      <span className="min-w-0 flex-1 truncate font-medium text-strong" dir="auto">
+                        {hit.roomName}
+                      </span>
+                      <span className="shrink-0 text-[12px] text-faint tabular-nums">{roomHitTime(hit, now)}</span>
+                    </span>
+                    <span className={cn("block truncate text-muted-foreground", ROW_LINE)} dir="auto">
+                      {hitLook.speakerOf(hit)}
+                      <Snippet lead={16} query={search.roomMessageQuery} text={hit.snippet} />
                     </span>
                   </span>
                 </div>

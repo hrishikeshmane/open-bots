@@ -86,6 +86,9 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
   your computer.
 - Deleting a group chat removes its messages and the Bots' notes there. The Bots, their memory and their
   own chats stay.
+- **Search** at the top of the sidebar (and the Search page) finds what was said in a group chat,
+  yours and the Bots', next to messages in Bots' chats. Open a match to go to that message in the
+  group chat.
 - At most 8 group chats.
 
 Design and threat model: [docs/hld/handoffs-rooms.md](../hld/handoffs-rooms.md#rooms-phase-1-v05).

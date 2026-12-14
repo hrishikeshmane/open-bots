@@ -10,6 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { MessageSearch, SearchBotEntry } from "./useMessageSearch";
+import type { RoomMessageSearch, RoomSearchHit } from "./useRoomSearch";
 import { useSearchOverview, type SearchOverviewOptions, type SearchOverviewState } from "./useSearchOverview";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,6 +25,15 @@ const ROOMS = [
   { slug: "launch", name: "Launch crew", purpose: "Ship the inbox" },
 ];
 vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ status: "ready", rooms: ROOMS }) }));
+let roomAnswer: RoomMessageSearch = { status: "idle", query: "", results: [] };
+const roomQueries: Array<string> = [];
+const roomHit = (id: string, room = "offsite"): RoomSearchHit => ({ room, roomName: room === "offsite" ? "Lisbon offsite" : "Launch crew", id, kind: "reply", author: { kind: "bot", slug: "chief" }, at: "2026-12-13T10:00:00.000Z", snippet: "the cheapest week" });
+vi.mock("./useRoomSearch", () => ({
+  useRoomMessageSearch: (text: string) => {
+    roomQueries.push(text);
+    return text === "" ? { status: "idle", query: "", results: [] } : roomAnswer;
+  },
+}));
 vi.mock("./useMessageSearch", () => ({
   useMessageSearch: () => answer,
   useSearchBots: () => BOTS,
@@ -87,5 +97,25 @@ describe("useSearchOverview", () => {
     expect(mount("inbox").seen.current?.rooms.map((room) => room.slug)).toEqual(["launch"]);
     expect(mount('"Lisbon"').seen.current?.rooms).toEqual([]);
     expect(mount("Lisbon", { bots: false }).seen.current?.rooms).toEqual([]);
+  });
+
+  it("merges the group chats' message hits after the Bot-chat hits: 3 in the sidebar (more: See all), every one on the page, none for ⌘K", () => {
+    answer = { environmentId: "env" as never, status: "ready", query: "cheapest", results: [result("a")], error: null };
+    roomAnswer = { status: "ready", query: "cheapest", results: ["rm_4", "rm_3", "rm_2", "rm_1"].map((id) => roomHit(id)) };
+    const sidebar = mount("cheapest", { includeHidden: false }).seen.current;
+    expect(sidebar?.messages.map((entry) => entry.key)).toEqual(["a"]);
+    expect(sidebar?.roomMessages.map((hit) => hit.id)).toEqual(["rm_4", "rm_3", "rm_2"]);
+    expect(sidebar).toMatchObject({ more: true, roomMessageQuery: "cheapest", status: "ready" });
+    expect(mount("cheapest", { messageLimit: Number.MAX_SAFE_INTEGER, roomMessageLimit: Number.MAX_SAFE_INTEGER }).seen.current?.roomMessages).toHaveLength(4);
+    roomQueries.length = 0;
+    expect(mount("cheapest", { bots: false, roomMessageLimit: 0 }).seen.current?.roomMessages).toEqual([]);
+    expect(roomQueries.every((text) => text === ""), "⌘K never asks the launcher").toBe(true);
+  });
+
+  it("is still searching while the group chat search is out, and the Bot-chat hits show meanwhile", () => {
+    answer = { environmentId: "env" as never, status: "ready", query: "cheapest", results: [result("a")], error: null };
+    roomAnswer = { status: "loading", query: "cheapest", results: [] };
+    expect(mount("cheapest").seen.current).toMatchObject({ status: "loading", roomMessages: [] });
+    expect(mount("cheapest").seen.current?.messages.map((entry) => entry.key)).toEqual(["a"]);
   });
 });

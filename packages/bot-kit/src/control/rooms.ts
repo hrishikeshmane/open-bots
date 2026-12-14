@@ -3,6 +3,7 @@
  * plain views, every field checked, anything malformed dropped (a room the launcher can't read
  * shows its problem, never a guess). Pure.
  */
+import { arrayOf, bool, literal, object, shape, str as isStr } from "./decode.ts";
 import { record, text } from "./shape.ts";
 import type { ControlResult, Transport } from "./transport.ts";
 
@@ -135,6 +136,50 @@ export function normalizeRoomLines(raw: unknown): ReadonlyArray<RoomLine> {
   return out;
 }
 
+/** One message `GET /v1/search/rooms` found in a room's log: who wrote it comes from the log's author only (I6). */
+export interface RoomSearchHit {
+  readonly room: string;
+  readonly roomName: string;
+  readonly id: string;
+  readonly kind: "owner" | "reply" | "handoff";
+  readonly author: { readonly kind: "owner" } | { readonly kind: "bot"; readonly slug: string } | { readonly kind: "person"; readonly name: string } | { readonly kind: "system" };
+  readonly at: string;
+  /** About 160 characters around the match, "…" where cut. */
+  readonly snippet: string;
+}
+
+export interface RoomSearchValue {
+  readonly results: ReadonlyArray<RoomSearchHit>;
+  /** The launcher stopped at its byte budget: older lines weren't read. */
+  readonly truncated: boolean;
+}
+
+/** The search's answer, each hit checked; a malformed one (or an owner line not the owner's) is dropped. */
+export function normalizeRoomSearch(raw: unknown): RoomSearchValue {
+  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
+  const out: Array<RoomSearchHit> = [];
+  for (const hit of results) {
+    if (!isRecord(hit) || typeof hit.room !== "string" || typeof hit.id !== "string" || typeof hit.at !== "string" || typeof hit.snippet !== "string") continue;
+    const kind = hit.kind === "owner" || hit.kind === "reply" || hit.kind === "handoff" ? hit.kind : null;
+    if (kind === null) continue;
+    const author = isRecord(hit.author) ? hit.author : {};
+    const who: RoomSearchHit["author"] =
+      author.kind === "owner" ? { kind: "owner" } : author.kind === "bot" && typeof author.slug === "string" ? { kind: "bot", slug: author.slug } : author.kind === "person" && typeof author.name === "string" ? { kind: "person", name: author.name } : { kind: "system" };
+    if ((kind === "owner") !== (who.kind === "owner") || (kind === "reply" && who.kind !== "bot" && who.kind !== "person")) continue;
+    out.push({ room: hit.room, roomName: str(hit.roomName) ?? hit.room, id: hit.id, kind, author: who, at: hit.at, snippet: hit.snippet });
+  }
+  return { results: out, truncated: isRecord(raw) && raw.truncated === true };
+}
+
+/** The search's answer as the launcher sends it (decode.ts): any field missing or of the wrong type refuses the whole answer. */
+const isRoomSearchAnswer = shape<{ readonly results: ReadonlyArray<unknown>; readonly truncated: boolean }>()({
+  results: arrayOf(shape<{ room: string; roomName: string; id: string; kind: "owner" | "reply" | "handoff"; author: Readonly<Record<string, unknown>>; at: string; snippet: string }>()({ room: isStr, roomName: isStr, id: isStr, kind: literal("owner", "reply", "handoff"), author: object, at: isStr, snippet: isStr })),
+  truncated: bool,
+});
+
+/** `GET /v1/search/rooms` decoded: the shape checked first, then each hit's author against its kind (normalizeRoomSearch). */
+export const decodeRoomSearch = (raw: unknown): RoomSearchValue | null => (isRoomSearchAnswer(raw) ? normalizeRoomSearch(raw) : null);
+
 /** A room message id: `rm_` + a ULID (time first). Minted by the browser, so a resend is the same message. */
 export function newRoomMessageId(nowMs: number, random: (count: number) => Uint8Array): string {
   const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -161,7 +206,7 @@ export function roomsListOf(result: ControlResult<unknown>): ControlResult<Rooms
 }
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function roomsCalls({ segment, call }: Transport) {
+export function roomsCalls({ segment, call, decoded }: Transport) {
   const roomResult = (result: ControlResult<unknown>): ControlResult<RoomView> => {
     if (!result.ok) return result;
     const room = normalizeRoomView(record(result.value).room);
@@ -185,6 +230,9 @@ export function roomsCalls({ segment, call }: Transport) {
         const result = await call("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
         return result.ok ? { ok: true, value: normalizeRoomLines(result.value) } : result;
       },
+      /** Every room's messages holding `query` (plain text, any case), newest first (`GET /v1/search/rooms`). */
+      search: (query: string, limit?: number): Promise<ControlResult<RoomSearchValue>> =>
+        decoded(call("GET", `/v1/search/rooms?q=${encodeURIComponent(query)}${limit === undefined ? "" : `&limit=${limit}`}`), decodeRoomSearch),
       /** `replyTo`: the member's reply this answers (Reply): with no mention, only its Bot wakes. */
       post: async (slug: string, message: { readonly id: string; readonly text: string; readonly replyTo?: string | undefined }): Promise<ControlResult<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> => {
         const result = await call("POST", `/v1/rooms/${segment(slug)}/messages`, { json: message });

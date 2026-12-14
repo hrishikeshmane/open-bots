@@ -297,6 +297,11 @@ describe("control API over remote access", () => {
     assert.equal((await request(port, { url: "/v1/devices/self", headers: bearer })).status, 401, "a device token on a local request");
     assert.equal((await request(port, { url: "/v1/devices/self", headers: { ...remote({ origin: "https://other.tail1234.ts.net" }), ...bearer } })).status, 403);
     assert.equal((await request(port, { url: "/v1/bots", headers: { ...remote(), ...bearer } })).status, 200);
+    // Searching the group chats is a read like their log: a phone gets past the scope (503 here: no room host), never local_only.
+    for (const url of ["/v1/search/rooms?q=cheapest", "/v1/rooms/crew/log"]) {
+      const read = await request(port, { url, headers: { ...remote(), ...bearer } });
+      assert.equal(read.status, 503, `${url}: ${JSON.stringify(read.json)}`);
+    }
     for (const [method, url] of [["POST", "/v1/bots-provider/ensure"], ["GET", "/v1/executor"], ["GET", "/v1/devices"], ["POST", "/v1/devices/codes"], ["POST", "/v1/notifications/test"], ["PUT", "/v1/limits"], ["POST", "/v1/remote/off"], ["DELETE", "/v1/connectors/scout"], ["GET", "/v1/providers/claude"], ["POST", "/v1/providers/claude/install"], ["POST", "/v1/providers/claude/sign-in"], ["POST", "/v1/providers/claude/sign-in/code"], ["POST", "/v1/providers/claude/sign-in/cancel"]]) {
       const answer = await request(port, { method, url, headers: { ...remote(), ...bearer, ...(method === "GET" ? {} : json) }, ...(method === "GET" ? {} : { body: {} }) }).catch((error) => {
         throw new Error(`${method} ${url}: ${error.message}`);
@@ -310,6 +315,26 @@ describe("control API over remote access", () => {
     assert.equal(quieter.json.config.topic, null, "a phone never reads the ntfy topic");
     assert.equal((await request(port, { method: "PUT", url: "/v1/notifications", headers: { ...remote(), ...bearer, ...json }, body: { topic: "mine" } })).json.code, "local_only");
     assert.equal((await request(port, { method: "PUT", url: "/v1/bots/scout/limits", headers: { ...remote(), ...bearer, ...json }, body: { runsPerDay: 100 } })).json.code, "local_only");
+  });
+
+  it("the group chat search is refused (403 local_only) to a phone credential whose scopes don't reach it, as the room log is, and so is a call with no bearer", async () => {
+    const { controlToken, device } = await pairPhone("Narrow phone");
+    const bearer = { authorization: `Bearer ${controlToken}` };
+    // The same phone, its stored scopes narrowed to ones that don't include `read` (the route's).
+    const file = path.join(box.paths.controlDir, "devices.json");
+    const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+    stored.devices = stored.devices.map((entry) => (entry.id === device.id ? { ...entry, scopes: ["approve", "device:self"] } : entry));
+    fs.writeFileSync(file, JSON.stringify(stored), { mode: 0o600 });
+    for (const url of ["/v1/search/rooms?q=cheapest", "/v1/rooms/crew/log"]) {
+      const refused = await request(port, { url, headers: { ...remote(), ...bearer } });
+      assert.equal(refused.status, 403, `${url}: ${JSON.stringify(refused.json)}`);
+      assert.equal(refused.json.code, "local_only");
+      assert.equal(refused.json.scope, "read");
+    }
+    // With no bearer at all, remotely, the search is refused exactly as the room log is (the local 401 is roomSearch.test.mjs's).
+    const bare = await Promise.all(["/v1/search/rooms?q=cheapest", "/v1/rooms/crew/log"].map((url) => request(port, { url, headers: remote() })));
+    assert.ok(bare[0].status >= 400, JSON.stringify(bare[0].json));
+    assert.deepEqual([bare[0].status, bare[0].json], [bare[1].status, bare[1].json]);
   });
 
   it("one origin (v0.4 M4): a same-origin read stands for its Origin by Sec-Fetch-Site on the remote name, and nothing else does", async () => {

@@ -8,8 +8,9 @@
  *   const search = useSearchOverview(query, { includeHidden: false });   // the sidebar: roster Bots, 5 hits
  *   search.bots, search.rooms, search.messages, search.status ("Searching…" in the list's footer), search.seeAll
  *
- * A group chat's own lines live in the launcher's room log, not in T3's chats, so message hits
- * never include them (the room log has no search route yet).
+ * A group chat's own lines live in the launcher's room log, not in T3's chats: the launcher
+ * searches them (`useRoomMessageSearch`), and `roomMessages` lists their hits, newest first, after
+ * the Bot-chat hits (ROOM_MESSAGE_LIMIT in the sidebar; every one on the search page).
  */
 import { matchBots, nextShownOrder, OVERVIEW_MESSAGE_LIMIT, parsePaletteQuery, searchOverview, type MessageResult, type SearchOverview, type ShownOrder } from "@open-bots/bot-kit/search";
 import { useMemo, useState } from "react";
@@ -17,6 +18,10 @@ import { useMemo, useState } from "react";
 import { useRooms, type RoomView } from "../../lib/rooms";
 
 import { useMessageSearch, useSearchBots, type MessageSearch, type SearchBotEntry } from "./useMessageSearch";
+import { useRoomMessageSearch, type RoomSearchHit } from "./useRoomSearch";
+
+/** The sidebar's most group chat hits (below its Bot-chat hits): "See all results" has the rest. */
+export const ROOM_MESSAGE_LIMIT = 3;
 
 export interface SearchOverviewState extends SearchOverview<SearchBotEntry, MessageResult<SearchBotEntry>> {
   readonly environmentId: MessageSearch["environmentId"];
@@ -26,6 +31,10 @@ export interface SearchOverviewState extends SearchOverview<SearchBotEntry, Mess
   readonly error: string | null;
   /** The group chats the query names (none for a quoted query, or with `bots: false`). */
   readonly rooms: ReadonlyArray<RoomView>;
+  /** Messages in the group chats (the launcher's room log), newest first, at most `roomMessageLimit`. */
+  readonly roomMessages: ReadonlyArray<RoomSearchHit>;
+  /** The query the group chat hits are for (their highlight). */
+  readonly roomMessageQuery: string;
 }
 
 /** A group chat's searchable words: its name, then its purpose. */
@@ -46,6 +55,8 @@ export interface SearchOverviewOptions {
    * every Bot's messages either way.
    */
   readonly includeHidden?: boolean;
+  /** Most group chat message hits (default ROOM_MESSAGE_LIMIT); 0 searches no group chat (⌘K). */
+  readonly roomMessageLimit?: number;
 }
 
 export function useSearchOverview(raw: string, options: SearchOverviewOptions = {}): SearchOverviewState {
@@ -54,6 +65,8 @@ export function useSearchOverview(raw: string, options: SearchOverviewOptions = 
   const includeHidden = options.includeHidden ?? true;
   const text = parsePaletteQuery(raw).text;
   const search = useMessageSearch(text);
+  const roomMessageLimit = options.roomMessageLimit ?? ROOM_MESSAGE_LIMIT;
+  const roomSearch = useRoomMessageSearch(roomMessageLimit > 0 ? text : "");
   const allBots = useSearchBots();
   const allRooms = useRooms().rooms;
   const bots = useMemo(
@@ -74,7 +87,10 @@ export function useSearchOverview(raw: string, options: SearchOverviewOptions = 
     [raw, bots, search.results, order, options.botLimit],
   );
   const rooms = useMemo(() => (!matchesBots || overview.messagesOnly ? EMPTY : matchBots(overview.text, allRooms, roomSearchFields, options.botLimit)), [matchesBots, overview.messagesOnly, overview.text, allRooms, options.botLimit]);
-  return { ...overview, rooms, environmentId: search.environmentId, status: search.status, messageQuery: search.query, error: search.error };
+  const roomMessages = useMemo(() => (roomSearch.results.length <= roomMessageLimit ? roomSearch.results : roomSearch.results.slice(0, roomMessageLimit)), [roomSearch.results, roomMessageLimit]);
+  // Still searching while either search is out ("Searching…" under the rows, never instead of them).
+  const status = search.status === "loading" || roomSearch.status === "loading" ? "loading" : search.status === "idle" && roomSearch.status === "ready" ? "ready" : search.status;
+  return { ...overview, more: overview.more || roomSearch.results.length > roomMessages.length, rooms, roomMessages, roomMessageQuery: roomSearch.query, environmentId: search.environmentId, status, messageQuery: search.query, error: search.error };
 }
 
 const EMPTY: ReadonlyArray<never> = [];
