@@ -13,6 +13,7 @@ import { visibleResults, type SettledResults } from "@open-bots/bot-kit/search";
 import { messageSearchQuery } from "@open-bots/t3-adapter";
 import { useEffect, useState } from "react";
 
+import { roomPath } from "../../app/shell/selection";
 import { launcherControlClient } from "../../connection/control";
 import { MESSAGE_HASH_KEY } from "../../lib/messageLink";
 import { MESSAGE_SEARCH_DEBOUNCE_MS } from "./useMessageSearch";
@@ -29,7 +30,7 @@ export interface RoomMessageSearch {
 export const roomHitKey = (hit: Pick<RoomSearchHit, "room" | "id">): string => `${hit.room}:${hit.id}`;
 
 /** Where a hit opens: its group chat, scrolled to the message (the room page reads the hash). */
-export const roomMessagePath = (hit: Pick<RoomSearchHit, "room" | "id">): string => `/rooms/${encodeURIComponent(hit.room)}#${MESSAGE_HASH_KEY}=${encodeURIComponent(hit.id)}`;
+export const roomMessagePath = (hit: Pick<RoomSearchHit, "room" | "id">): string => `${roomPath(hit.room)}#${MESSAGE_HASH_KEY}=${encodeURIComponent(hit.id)}`;
 
 const IDLE: RoomMessageSearch = { status: "idle", query: "", results: [] };
 const EMPTY: ReadonlyArray<never> = [];
