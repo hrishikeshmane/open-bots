@@ -42,6 +42,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -61,7 +62,24 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fi-app-state-"));
 // A host without a system bwrap: the scratch stack gets the sandbox tools, as an install has them.
 seedSandboxTools(scratch);
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+// The launcher sees none of this host's own CLIs: a throwaway HOME and a PATH of node and the system
+// folders. Its provider pickup otherwise finds a `claude` on the host (PATH, ~/.local/bin, …) and,
+// on a dev stack started without --with-claude, registers claude-bots switched off, racing the stub
+// instance this run sets up: whichever came last decided whether New Bot had a second provider.
+const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fi-app-home-")));
+const env: Record<string, string | undefined> = {};
+for (const [name, value] of Object.entries(process.env)) if (!/^(CLAUDE|ANTHROPIC|AWS|OPEN_BOTS)_/.test(name) && !["CODEX_HOME", "CLAUDE_CONFIG_DIR"].includes(name)) env[name] = value;
+Object.assign(env, {
+  HOME: home,
+  PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter),
+  OPEN_BOTS_DEV: "1",
+  OPEN_BOTS_DEV_DIR: scratch,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
+  OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
+  // The pinned downloads (server, glibc) from the caller's download cache: the throwaway HOME has none.
+  OPEN_BOTS_CACHE_DIR: cacheDir(process.env),
+  OPEN_BOTS_CLAUDE_SETTINGS: path.join(home, "no-claude-settings.json"),
+});
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
@@ -160,6 +178,10 @@ try {
   }
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
+  // A second one, for the same landing at 390: a pairing opens setup only when the install still
+  // needs it, while /welcome opened by hand shows whatever still blocks (Home's "Finish setting up").
+  const link390 = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link390) throw new Error("no second pairing link");
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
   const toBottom = { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 1e9 }), 'noop'" };
@@ -208,7 +230,8 @@ try {
     { sleep: 1_200 },
     ...shots("00-first-run-1440"),
     { viewport: [390, 844] },
-    { goto: `${web}/welcome` },
+    { goto: link390 },
+    { waitFor: "[data-testid=app-shell]" },
     firstRun("first-run-phone"),
     { sleep: 1_000 },
     ...shots("00-first-run-390"),
@@ -269,6 +292,8 @@ try {
     // The provider is under More options (simplify-v04 change 8), shown when more than one is ready.
     { waitFor: "[data-testid=more-options-toggle]" },
     { click: "[data-testid=more-options-toggle]" },
+    { sleep: 1_500 },
+    { screenshot: path.join(out, "03c-more-options-1440.png") },
     { waitFor: "[data-testid=bot-provider]" },
     { sleep: 1_000 },
     { click: "[data-testid=bot-provider]" },
@@ -305,6 +330,13 @@ try {
     read("answered-phone"),
     ...shots("08-you-answered-390"),
   ];
+  const providerLine = async () => {
+    const listed = await withT3Script(t3(), (client) => client.providers).catch((error: unknown) => String(error));
+    return JSON.stringify(Array.isArray(listed) ? listed.map((p) => ({ id: p.instanceId, installed: p.installed, enabled: p.enabled, status: p.status, auth: p.authStatus, models: p.models.length, message: p.message })) : listed);
+  };
+  const before = await withT3Script(t3(), (client) => client.providers).catch(() => []);
+  const claudeBots = before.find((provider) => provider.instanceId === BOTS_PROVIDER_INSTANCE_ID);
+  check("before the browser: claude-bots is the stub this run set up, on and listed (nothing of the host's replaced it)", claudeBots?.enabled === true && claudeBots.installed === true, await providerLine());
   const stepsFile = path.join(scratch, "steps.json");
   fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
   let report: { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly console?: ReadonlyArray<string>; readonly pageErrors?: ReadonlyArray<string> } = {};
@@ -315,6 +347,10 @@ try {
   }
   fs.writeFileSync(path.join(out, "console.json"), JSON.stringify({ console: report.console ?? [], pageErrors: report.pageErrors ?? [] }, null, 2));
   check("the browser run finished", !report.error, report.error);
+  // What the server listed when the run stopped short (which providers New Bot could offer).
+  if (report.error) {
+    say(`providers at the end: ${await providerLine()}`);
+  }
   check("no page errors", (report.pageErrors ?? []).length === 0, report.pageErrors);
   type Seen = {
     label: string;
@@ -393,6 +429,7 @@ try {
       // nothing left to make writable
     }
     fs.rmSync(scratch, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
   }
 }
 const failedCount = checks.filter((entry) => !entry.ok).length;
