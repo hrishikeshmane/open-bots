@@ -235,7 +235,7 @@ export function Fold(props: {
         <div className="flex items-center gap-4 pe-4">
           <CollapsibleTrigger className="flex min-h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-group ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <span className={cn("shrink-0", TITLE)}>{props.title}</span>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{props.summary}</span>
+            <span className="min-w-0 flex-1 text-[13px] text-muted-foreground md:truncate" data-testid={`fold-${props.id}-summary`}>{props.summary}</span>
             <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-90")} />
           </CollapsibleTrigger>
           {props.control ? <div className="flex shrink-0 items-center">{props.control}</div> : null}

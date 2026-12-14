@@ -69,3 +69,14 @@ describe("Tasks: a task done", () => {
     expect(check()).toBeNull();
   });
 });
+
+describe("Tasks: Stop under a finger (QA d-08)", () => {
+  it("keeps its 28px look and grows a 44px-tall hit area only for a coarse pointer", () => {
+    tasks.value = { ...tasks.value, working: [working] };
+    draw();
+    const stop = host.querySelector("[data-testid=task-stop]")!;
+    expect(stop.className).toMatch(/\bh-7\b/);
+    expect(stop.className).toMatch(/pointer-coarse:after:min-h-11/);
+    expect(stop.className).toMatch(/\brelative\b/);
+  });
+});

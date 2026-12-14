@@ -302,11 +302,28 @@ export function usedLine(budget: Pick<RoomView["budget"], "spent" | "limit" | "e
   return `${base} ${budget.estimated === 1 ? "1 reply is" : `${budget.estimated} replies are`} counted at a guess: what ${budget.estimated === 1 ? "it" : "they"} used couldn't be read.`;
 }
 
-/** What today used of the budget, in a person's words: "Nothing used today", "16% used today". */
+/**
+ * What today used of the budget, in a person's words: "Nothing used today", "16% used today". At or
+ * past it, words and not a share ("640% used today" read as a fault, QA c-13); the line under it
+ * gives the tokens. Under the budget it never rounds up to "100%".
+ */
 export function usedToday(spent: number, limit: number): string {
   if (spent <= 0) return "Nothing used today";
-  const percent = Math.round((spent / limit) * 100);
+  if (spent > limit) return "Over today's budget";
+  if (spent === limit) return "All of today's budget used";
+  const percent = Math.min(99, Math.round((spent / limit) * 100));
   return percent < 1 ? "Under 1% used today" : `${percent}% used today`;
+}
+
+/**
+ * The Budget row's line while you type: a budget under what today already used pauses the group
+ * chat at its next message, so it says so before Save (QA c-13). Null: the usual line.
+ */
+export function lowerBudgetNote(text: string, budget: { readonly spent: number; readonly limit: number }): string | null {
+  const tokens = parseBudget(text);
+  // One Save would refuse (outside 10k–10M) gets Save's own error, not this.
+  if (tokens === null || tokens < MIN_ROOM_BUDGET || tokens > MAX_ROOM_BUDGET || tokens === budget.limit || tokens > budget.spent) return null;
+  return `It used ${shortTokens(budget.spent)} today, so the next message pauses it until tomorrow or until you raise it.`;
 }
 
 /** The day's budget: what today used, and the limit, saved on Save; a room paused at it goes again. */
@@ -374,7 +391,7 @@ function UsagePage(props: { readonly room: RoomView }) {
             </form>
           )
         }
-        description={error ?? (phone ? "Change it on your computer." : paused ? "It paused at today's budget. Raise it to go on now, or it starts again tomorrow." : "Tokens a day, like 500k or 2M. At the budget it pauses until tomorrow.")}
+        description={error ?? (phone ? "Change it on your computer." : paused ? "It paused at today's budget. Raise it to go on now, or it starts again tomorrow." : (lowerBudgetNote(value, room.budget) ?? "Tokens a day, like 500k or 2M. At the budget it pauses until tomorrow."))}
         title="Budget"
       />
     </Section>

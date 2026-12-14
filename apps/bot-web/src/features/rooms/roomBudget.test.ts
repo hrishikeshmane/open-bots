@@ -1,7 +1,7 @@
 /** Room settings' daily budget in a person's words: what they type, and what today used. */
 import { describe, expect, it } from "vite-plus/test";
 
-const { budgetSave, parseBudget, usedLine, usedToday } = await import("./RoomSettingsPage");
+const { budgetSave, lowerBudgetNote, parseBudget, usedLine, usedToday } = await import("./RoomSettingsPage");
 
 describe("the room budget field", () => {
   it("reads a budget as people write it, to the thousand", () => {
@@ -30,6 +30,22 @@ describe("the room budget field", () => {
     expect(usedToday(0, 1_000_000)).toBe("Nothing used today");
     expect(usedToday(4_000, 1_000_000)).toBe("Under 1% used today");
     expect(usedToday(160_000, 1_000_000)).toBe("16% used today");
+  });
+
+  it("at or past the budget says so in words, never \"640% used today\"; under it never reads 100% (QA c-13)", () => {
+    expect(usedToday(320_000, 50_000)).toBe("Over today's budget");
+    expect(usedToday(50_000, 50_000)).toBe("All of today's budget used");
+    expect(usedToday(998_000, 1_000_000)).toBe("99% used today");
+  });
+
+  it("says before Save that a budget under today's use pauses the group chat at its next message (QA c-13)", () => {
+    const budget = { spent: 320_000, limit: 1_000_000 };
+    expect(lowerBudgetNote("50k", budget)).toBe("It used 320k today, so the next message pauses it until tomorrow or until you raise it.");
+    expect(lowerBudgetNote("320k", budget)).toMatch(/pauses it/);
+    expect(lowerBudgetNote("500k", budget)).toBeNull();
+    expect(lowerBudgetNote("1M", budget)).toBeNull();
+    expect(lowerBudgetNote("lots", budget)).toBeNull();
+    expect(lowerBudgetNote("5k", budget)).toBeNull();
   });
 
   it("says when what it used is counted at a guess, so Usage agrees with a usage pause (QA automation-08)", () => {

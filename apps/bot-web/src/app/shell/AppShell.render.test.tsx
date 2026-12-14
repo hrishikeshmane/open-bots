@@ -325,6 +325,23 @@ describe("the keyboard in the shell", () => {
     }
   });
 
+  it("while the Bot panel is a column, its width is on <html> so toasts sit clear of its tabs (QA a-13)", async () => {
+    window.localStorage.setItem("openbots:details-open", "true");
+    const width = () => document.documentElement.style.getPropertyValue("--details-column-width");
+    try {
+      await mount("/bots/ana");
+      expect(q("details-close")).not.toBeNull();
+      expect(width()).toMatch(/^\d+px$/);
+      const close = q("details-close")!;
+      close.focus();
+      await press(close, "Escape");
+      expect(q("details-close")).toBeNull();
+      expect(width()).toBe("");
+    } finally {
+      window.localStorage.removeItem("openbots:details-open");
+    }
+  });
+
   it("an address no feature claims says so inside the shell, beside the sidebar", async () => {
     router = createRouter({ routeTree: buildRouteTree(), history: createMemoryHistory({ initialEntries: ["/nope/xyz"] }) });
     host = document.createElement("div");
