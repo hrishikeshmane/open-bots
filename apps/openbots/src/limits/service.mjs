@@ -30,6 +30,12 @@
 // Bot, never on a model this host lacks or for a Codex Bot whose folder holds what Codex would load.
 // The routines it ran are kept in memory: at most once per routine per start.
 //
+// One occurrence a year can have no time on this computer's clock (a routine on another zone's
+// clock landing on the second reading of the repeated autumn hour, bot-kit routines/clock.ts
+// `clockRunAt`): the clock pass runs it with T3's Run now at its instant (the worker wakes for
+// it), never on a model this host lacks or for a Codex Bot whose folder holds what Codex would
+// load, and the ledger counts it as automatic work (`recordClockRun`).
+//
 // Events (`subscribe`, and process-wide `onLimitEvent` in events.mjs): { botId, type: "paused" | "resumed",
 // … } as bot-kit `LimitEvent`, with `text` (bot-kit `limitEventText`), for pushes.| "resumed", … } as bot-kit `LimitEvent`, with
 // `text` (bot-kit `limitEventText`), for the notifications builder's pushes.
@@ -50,6 +56,16 @@ export const LIMITS_INTERVAL_MS = 30_000;
 /** How long after its start the worker still catches up (bot-kit routines/catchUp.ts CATCH_UP_WINDOW_MS). */
 export const CATCH_UP_WINDOW_MS = 10 * 60_000;
 const FIRST_LOOK_MS = 5_000;
+
+/**
+ * The wait before the next look: the interval, or less when the routine clock runs a routine itself
+ * at `wakeAt` (a quarter second after it, so the look is at or past the instant), never under a
+ * second (no busy loop on a clock that went back).
+ */
+export function nextLookDelay(intervalMs, wakeAt, nowMs) {
+  if (wakeAt === null || !Number.isFinite(wakeAt)) return intervalMs;
+  return Math.max(1_000, Math.min(intervalMs, wakeAt - nowMs + 250));
+}
 
 /**
  * Why a catch-up must not run for this routine, or null: a Codex Bot's folder holding what Codex
@@ -156,6 +172,8 @@ export function createLimitsService({
   // "Catch up on start": when this start began, and the routines caught up since (once each per start).
   let startedAt = now();
   const caughtUp = new Set();
+  // The next instant the routine clock runs a routine itself (applyClock `onWake`): the look then.
+  let clockWakeAt = null;
   let timer = null;
   let queue = Promise.resolve();
   let releaseLock = null;
@@ -376,11 +394,20 @@ export function createLimitsService({
         }
         const events = [];
         let modelEvents = [];
+        const clockRuns = [];
+        clockWakeAt = null;
         await connect(async (t3) => {
           const routines = await t3.listRoutines();
-          // The routine clock first: zones re-timed, once reminders' runs recorded (clock.mjs).
+          // The routine clock first: zones re-timed, once reminders' runs recorded, an occurrence
+          // with no server time run (clock.mjs).
           try {
-            await applyClock({ paths, t3, routines, serverZone: timeZone, nowMs, only, log });
+            const mayRun = (entry, row) => {
+              const bot = bots.find((candidate) => candidate.botId === entry.botId);
+              if (bot === undefined) return "its Bot isn't listed";
+              if (modelBlocked(row.model, readModels())) return "its model can't run on this computer";
+              return catchUpBlocked(bot, row);
+            };
+            await applyClock({ paths, t3, routines, serverZone: timeZone, nowMs, only, log, mayRun, onRun: (run) => clockRuns.push(run), onWake: (at) => (clockWakeAt = at) });
           } catch (error) {
             log(`routines: clock pass failed: ${error?.message ?? error}`);
           }
@@ -394,13 +421,16 @@ export function createLimitsService({
           }
           for (const bot of bots) {
             const previous = ledgerFor(kit, ledger, bot);
+            // The clock pass's runs are automatic work, counted before this look's decision.
+            let start = previous;
+            for (const run of clockRuns) if (run.botId === bot.botId) start = kit.recordClockRun(start, { routineId: run.id, at: run.at });
             let next;
             try {
               const persist = (botLedger) => {
                 ledger = { version: 1, bots: { ...ledger.bots, [bot.botId]: bot.identity ? { ...botLedger, identity: bot.identity } : botLedger } };
                 writeLimitsLedger(paths, ledger);
               };
-              next = await lookAt(t3, kit, bot, previous, routines, config, nowMs, models, catching === null ? null : { ...catching, persist });
+              next = await lookAt(t3, kit, bot, start, routines, config, nowMs, models, catching === null ? null : { ...catching, persist });
               next = kit.withHandoffRuns(next, await handoffRuns(bot), nowMs);
             } catch (error) {
               log(`limits: ${bot.botId}: ${error?.message ?? error}`);
@@ -449,7 +479,7 @@ export function createLimitsService({
         if (message !== lastError) log(`limits: look at the server failed: ${message}`);
         lastError = message;
       }
-      schedule(intervalMs);
+      schedule(nextLookDelay(intervalMs, clockWakeAt, now()));
     }, delay);
     timer.unref?.();
   }

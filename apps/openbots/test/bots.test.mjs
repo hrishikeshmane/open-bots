@@ -470,9 +470,16 @@ describe("bots API", () => {
       assert.match(first, /^[0-9a-f]{64}$/);
       assert.equal((await get("/v1/bots")).json.destinationSalt, first);
       assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-      // A file that isn't a salt is an error to fix by hand, never silently replaced (it would forget every known destination).
+      // A file that isn't a salt (one cut off mid-write): kept beside it, never deleted, and a new one
+      // made, so every destination counts as new again (first sends flagged: the safe side), instead
+      // of every Bot's state answering 500 until someone removes a hidden file by hand.
       fs.writeFileSync(file, "not a salt\n");
-      assert.equal((await get("/v1/bots")).status, 500);
+      const remade = (await get("/v1/bots")).json.destinationSalt;
+      assert.match(remade, /^[0-9a-f]{64}$/);
+      assert.notEqual(remade, first);
+      const kept = fs.readdirSync(path.dirname(file)).filter((name) => name.startsWith(`${DESTINATION_SALT_FILE}.cut-`));
+      assert.equal(kept.length, 1);
+      assert.equal(fs.readFileSync(path.join(path.dirname(file), kept[0]), "utf8"), "not a salt\n");
       // A symlink planted at the name is refused, and nothing is written through it.
       fs.rmSync(file);
       const target = path.join(machine.outside, "salt-target");

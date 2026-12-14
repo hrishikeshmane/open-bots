@@ -64,7 +64,7 @@ import { FindBar } from "./find/FindBar";
 import { useFirstRun } from "./FirstRun";
 import { offerAnchor, placeOffers, type OfferAnchor } from "./offerPlace";
 import { usePrimaryOffer } from "./PrimaryOffer";
-import { newestRunFailed } from "./primaryOfferPlan";
+import { newestRunHoldsOffer } from "./primaryOfferPlan";
 import { useStarterOffer } from "./StarterOffer";
 import { useChatFind } from "./find/useChatFind";
 import { IntroRestart, type IntroFailure } from "./IntroRestart";
@@ -700,9 +700,9 @@ export function ChatView(props: {
     endFirstRun.current = firstRunEnd;
   }, [firstRunEnd]);
   // The primary Bot's Look ahead offer (PrimaryOffer.tsx): once in the home chat's flow, zero model turns.
-  // Not fresh under a failed reply (primaryOfferPlan.ts): the chat's newest run, by its ordinal.
-  const replyFailed = useMemo(() => newestRunFailed(chat?.runs ?? []), [chat?.runs]);
-  const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId, replyFailed });
+  // Not fresh while a reply is under way or failed (primaryOfferPlan.ts): the chat's newest run, by its ordinal.
+  const replyHeld = useMemo(() => newestRunHoldsOffer(chat?.runs ?? []), [chat?.runs]);
+  const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId, replyHeld });
   const primaryOfferContext = primaryOffer.context;
   // A template Bot's paused starter routine (StarterOffer.tsx): "Morning brief is ready · Turn on", zero model turns.
   const starterOffer = useStarterOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId });

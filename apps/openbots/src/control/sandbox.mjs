@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 
 import { hideHomes } from "../homeRoots.mjs";
 import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot, envPairs } from "../paths.mjs";
+import { writeWhole } from "../pidFile.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
 
@@ -543,7 +544,7 @@ export function writeOwnerProviderNames(controlDir, names) {
   if (JSON.stringify(next) === JSON.stringify([...readOwnerProviderNames(controlDir)].toSorted())) return;
   try {
     fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), `${JSON.stringify(next)}\n`, { mode: 0o600 });
+    writeWhole(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), `${JSON.stringify(next)}\n`);
   } catch {
     // Kept as it was.
   }

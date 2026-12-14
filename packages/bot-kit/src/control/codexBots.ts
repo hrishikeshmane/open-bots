@@ -43,6 +43,11 @@ export interface CodexBotsInfo {
    */
   readonly native?: CodexNativeSetting | null;
   /**
+   * The Codex the last ensure found is older than Codex Bots need (the launcher's codexFloor.mjs):
+   * it refuses their config.toml, so every turn would fail. Null or absent while new enough or unknown.
+   */
+  readonly tooOld?: { readonly version: string; readonly floor: string } | null;
+  /**
    * The offline suite's last pass vs the installed Codex binary (launcher codexVerify.mjs):
    * `verified`, `changed` (an update since) or `unverified` (never passed here). Only `verified`
    * allows "Allow this session" on a Codex Bot's command.
@@ -132,6 +137,10 @@ export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
         configured: typeof native.configured === "string" ? native.configured : null,
         note: native.note,
       };
+    })(),
+    tooOld: (() => {
+      const old = isRecord(value.tooOld) ? value.tooOld : null;
+      return old !== null && typeof old.version === "string" && old.version !== "" && typeof old.floor === "string" && old.floor !== "" ? { version: old.version, floor: old.floor } : null;
     })(),
     verified: (() => {
       const verified = isRecord(value.verified) ? value.verified : {};
