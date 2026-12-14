@@ -58,7 +58,8 @@ export interface RoomLine {
   readonly round: number;
   readonly parentId: string | null;
   readonly handoff: { readonly from: string; readonly to: string; readonly task: string } | null;
-  readonly event: { readonly code: string; readonly slug: string | null } | null;
+  /** `dropped`: on a Stop's line, the owner's messages it dropped unsent. */
+  readonly event: { readonly code: string; readonly slug: string | null; readonly dropped?: ReadonlyArray<string> } | null;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -112,7 +113,8 @@ export function normalizeRoomLines(raw: unknown): ReadonlyArray<RoomLine> {
     if ((kind === "owner") !== (who.kind === "owner") || (kind === "reply" && who.kind !== "bot")) continue;
     const causation = isRecord(line.causation) ? line.causation : {};
     const handoff = isRecord(line.handoff) && typeof line.handoff.from === "string" && typeof line.handoff.to === "string" && typeof line.handoff.task === "string" ? { from: line.handoff.from, to: line.handoff.to, task: line.handoff.task } : null;
-    const event = isRecord(line.event) && typeof line.event.code === "string" ? { code: line.event.code, slug: str(line.event.slug) } : null;
+    const dropped = isRecord(line.event) && Array.isArray(line.event.dropped) ? line.event.dropped.filter((id): id is string => typeof id === "string") : [];
+    const event = isRecord(line.event) && typeof line.event.code === "string" ? { code: line.event.code, slug: str(line.event.slug), ...(dropped.length > 0 ? { dropped } : {}) } : null;
     out.push({
       id: line.id,
       kind,

@@ -72,7 +72,9 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
   many). Two guesses in a row pause the group chat rather than go on guessing: its card and **Usage** offer
   **Resume**.
 - **Stop** (the composer's Stop, or **Stop this group chat** in Ctrl+K) interrupts the Bot that's
-  working and drops what was waiting. The group chat shows **Stopped**: write again to go on.
+  working and drops what was waiting. The group chat shows **Stopped**: write again to go on. A
+  reply that was already written when you pressed Stop still shows; a message Stop dropped says
+  **Not sent**, with **Retry** to send it again.
 - **Stop all** stops every group chat too.
 
 ## Good to know

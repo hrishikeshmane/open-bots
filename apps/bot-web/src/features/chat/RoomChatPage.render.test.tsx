@@ -220,4 +220,35 @@ describe("a group chat's page", () => {
       window.history.replaceState(null, "", "/");
     }
   });
+
+  it("says why the field is off while a pause's card holds the group chat, never \"Message …\" (qa-2 c-07)", async () => {
+    await mount({ state: "paused", pausedReason: "usage" });
+    const field = q("[data-testid=composer-input]") as HTMLTextAreaElement;
+    expect(field.disabled).toBe(true);
+    expect(field.placeholder).toBe("Paused. Resume to go on");
+    act(() => root?.unmount());
+    host?.remove();
+    await mount({ state: "paused", pausedReason: "budget" });
+    expect((q("[data-testid=composer-input]") as HTMLTextAreaElement).placeholder).toBe("Paused until the budget is raised");
+  });
+
+  it("draws a message a Stop dropped as not sent, with a way to send it again (qa-2 c-06)", async () => {
+    const { postToRoom } = await import("../../lib/rooms");
+    const stopped: RoomLine = { ...line("rm_4", "event", "Stopped. Your next message wasn't sent. Write again to go on.", { kind: "system" }), event: { code: "stopped", slug: null, dropped: ["rm_3"] } };
+    await mount({ state: "paused", pausedReason: "stopped" }, [...LINES, stopped]);
+    const dropped = q('[data-row-key="rm_3"] [data-testid=user-message]');
+    expect(dropped?.dataset.local).toBe("failed");
+    expect(dropped?.textContent).toContain("Not sent: you stopped the group chat");
+    expect(q('[data-row-key="rm_1"] [data-testid=user-message]')?.dataset.local).toBeUndefined();
+    await act(async () => q('[data-row-key="rm_3"] [data-testid=user-message-retry]')!.click());
+    expect(postToRoom).toHaveBeenLastCalledWith("crew", "rm_new", "Shorter, please.", null);
+  });
+
+  it("draws the members your message woke as chips, the words as written (qa-2 c-09)", async () => {
+    const mentioned: RoomLine = { ...line("rm_5", "owner", "@Editor and @Writer, check this", { kind: "owner" }), mentions: ["editor"] };
+    await mount({}, [mentioned]);
+    const bubble = q('[data-row-key="rm_5"] [data-testid=user-message]');
+    expect([...bubble!.querySelectorAll<HTMLElement>("[data-mention]")].map((chip) => [chip.dataset.mention, chip.textContent])).toEqual([["editor", "@Editor"]]);
+    expect(bubble?.textContent).toContain("@Editor and @Writer, check this");
+  });
 });

@@ -19,19 +19,33 @@ export type { PeerMention } from "./peerMentions";
 /** The group chat's members a message may name (text only: never in code). */
 const MentionsContext = createContext<MentionMatcher | null>(null);
 
-/** Another Bot named in a group chat message: its 16px face and the words as written, in its colour. */
-function MentionChip(props: { readonly text: string; readonly mention: PeerMention }) {
+/** Another Bot named in a group chat message: its 16px face and the words as written, in its colour (`ink`: the bubble's own ink, on your accent bubble). */
+function MentionChip(props: { readonly text: string; readonly mention: PeerMention; readonly ink?: boolean }) {
   const { mention } = props;
   return (
     <span
-      className={cn("font-medium whitespace-nowrap", mention.color ? "text-bot-text" : "text-strong")}
+      className={cn("font-medium whitespace-nowrap", props.ink ? null : mention.color ? "text-bot-text" : "text-strong")}
       data-mention={mention.slug}
-      style={mention.color ? ({ "--bot": mention.color } as CSSProperties) : undefined}
+      style={mention.color && !props.ink ? ({ "--bot": mention.color } as CSSProperties) : undefined}
       title={`@${mention.mentionName}`}
     >
       <BotAvatar className="me-1 inline-block align-[-3px]" color={mention.color ?? null} shape={mention.shape ?? null} size={16} />
       {props.text}
     </span>
+  );
+}
+
+/**
+ * Your own group chat message: plain text (every character as written) with the members it woke
+ * named as chips, their faces in the bubble's ink (qa-2 c-09). Only `@handles`: never a name in prose.
+ */
+export function MentionedText(props: { readonly text: string; readonly mentions: ReadonlyArray<PeerMention> }) {
+  const matcher = useMemo(() => mentionMatcher(props.mentions.map((mention) => ({ ...mention, name: "" }))), [props.mentions]);
+  if (matcher === null) return <>{props.text}</>;
+  return (
+    <>
+      {matcher.split(props.text).map((piece, index) => (typeof piece === "string" ? <Fragment key={index}>{piece}</Fragment> : <MentionChip ink key={index} mention={piece.mention} text={piece.text} />))}
+    </>
   );
 }
 

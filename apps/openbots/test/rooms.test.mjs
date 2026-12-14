@@ -846,12 +846,43 @@ describe("rooms: Stop room", () => {
     const [lead, writer] = [await seatThread(m, "crew", "chief"), await seatThread(m, "crew", "writer")];
     await say(host, "crew", "go");
     await host.tick();
-    // The run finishes as the stop lands (its interrupt came too late).
-    t3.reply(lead, handoff("Writer"));
+    // The interrupt comes too late: the run finishes after the stop.
+    const interrupt = t3.lookups.interruptRun;
+    t3.lookups.interruptRun = async () => undefined;
     await host.stopRoom("crew");
+    t3.lookups.interruptRun = interrupt;
+    t3.reply(lead, handoff("Writer"));
     await host.tick();
     assert.deepEqual((await kinds(m, "crew")).slice(-2), ["reply", "event:late"]);
     assert.equal(t3.threads.get(writer).runs.length, 0);
+    host.stop();
+  });
+
+  it("a reply already in when Stop comes (only its tokens still looked for) is posted as answered; the stop line names only who won't answer, and a queued message is named as not sent (qa-2 c-05, c-06)", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3, { usageWaitMs: 60_000 });
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief" });
+    const [lead, writer] = [await seatThread(m, "crew", "chief"), await seatThread(m, "crew", "writer")];
+    await say(host, "crew", "go");
+    await host.tick();
+    const queued = newRoomMessageId();
+    await say(host, "crew", "and then a second thing", { id: queued });
+    t3.reply(lead, "Here is the answer.", { tokens: 1_000, partial: true });
+    await host.tick();
+    assert.equal((await host.view("crew")).working?.slug, "chief", "its tokens are still looked for");
+    await host.stopRoom("crew");
+    const log = await lines(m, "crew");
+    assert.deepEqual(log.slice(-2).map((line) => (line.kind === "event" ? `event:${line.event.code}` : line.kind)), ["reply", "event:stopped"]);
+    assert.equal(log.at(-2).text, "Here is the answer.");
+    assert.equal(log.at(-1).text, "Stopped. Your next message wasn't sent. Write again to go on.");
+    assert.deepEqual(log.at(-1).event.dropped, [queued], "the stop line names the message it dropped");
+    assert.ok(!t3.calls.some((call) => call[0] === "interrupt" && call[1] === lead), "nothing ran to interrupt");
+    await host.tick();
+    assert.ok(!(await kinds(m, "crew")).includes("event:late"), "never a second, contradicting line");
+    assert.equal(t3.threads.get(writer).runs.length, 0);
+    const budget = (await readRoom(m.paths, "crew")).state.router.budget;
+    assert.ok(budget.spent >= 1_000, "what it used counts (at least the estimate: fail closed)");
     host.stop();
   });
 });
