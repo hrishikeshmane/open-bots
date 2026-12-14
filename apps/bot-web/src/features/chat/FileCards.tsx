@@ -7,9 +7,9 @@
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { fileKindLabel, formatFileSize, MAX_FILE_LOOKUPS, outFileRefs, previewKind, splitFileTrailers, type FileEntry, type InboxFileRef } from "@open-bots/bot-kit/files";
 import { FileCard, FileCardList, fileCardIcon } from "@open-bots/bot-ui/chat/FileCard";
-import { createContext, use, useMemo, type ReactNode } from "react";
+import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { useBotFiles } from "../../lib/files";
+import { fetchBotFile, previewOf, useBotFiles } from "../../lib/files";
 import { downloadFile, previewBotFile } from "../files/viewer";
 import { useIsPhoneCredential } from "../../connection/control";
 
@@ -56,17 +56,88 @@ export function ChatFilesProvider(props: { readonly slug: string | null; readonl
 export function useUserFiles(text: string): { readonly text: string; readonly cards: ReactNode } {
   const files = use(ChatFilesContext);
   const split = useMemo(() => splitFileTrailers(text), [text]);
+  const phone = useIsPhoneCredential();
   if (files === null || split.files.length === 0) return { text, cards: null };
+  // A picture you sent shows as the picture, as the composer's tray showed it (qa-2 b-10); a phone
+  // can't read inbox/ (the computer's), so there it stays a card.
+  const images = phone ? [] : split.files.filter((file) => IMAGE_KINDS.has(file.kind));
+  const others = split.files.filter((file) => !images.includes(file));
   return {
     text: split.text,
     cards: (
-      <FileCardList align="end">
-        {split.files.map((file) => (
-          <InboxCard file={file} key={file.path} slug={files.slug} />
-        ))}
-      </FileCardList>
+      <>
+        {images.length > 0 ? (
+          <div className="flex max-w-[72%] flex-wrap justify-end gap-2 max-md:max-w-[82%]" data-testid="inbox-images">
+            {images.map((file) => (
+              <InboxImage file={file} key={file.path} slug={files.slug} />
+            ))}
+          </div>
+        ) : null}
+        {others.length > 0 ? (
+          <FileCardList align="end">
+            {others.map((file) => (
+              <InboxCard file={file} key={file.path} slug={files.slug} />
+            ))}
+          </FileCardList>
+        ) : null}
+      </>
     ),
   };
+}
+
+/** The kinds bot-kit's `fileKindLabel` gives a raster image: the ones an `<img>` shows. */
+const IMAGE_KINDS: ReadonlySet<string> = new Set(["PNG image", "JPEG image", "GIF image", "WebP image"]);
+
+// A picture's object URL per Bot and path, kept while the page lives (the feed mounts a row again as
+// it scrolls back into view): the newest THUMBS_KEPT, the oldest let go.
+const THUMBS_KEPT = 48;
+const thumbs = new Map<string, Promise<string | null>>();
+function thumbOf(slug: string, path: string): Promise<string | null> {
+  const key = `${slug}\n${path}`;
+  const known = thumbs.get(key);
+  if (known !== undefined) return known;
+  const made = fetchBotFile(slug, path).then((fetched) => {
+    if (!fetched.ok) return null;
+    // Only what the launcher sniffed as a raster image becomes an <img> (never SVG or HTML).
+    const preview = previewOf(fetched, path);
+    return preview.kind === "image" ? preview.url : null;
+  });
+  thumbs.set(key, made);
+  if (thumbs.size > THUMBS_KEPT) {
+    const [oldest, url] = thumbs.entries().next().value!;
+    thumbs.delete(oldest);
+    void url.then((value) => value !== null && URL.revokeObjectURL(value));
+  }
+  return made;
+}
+
+/** A picture you sent, as a thumbnail (AttachmentStrip's size); a tap opens it in the viewer. Its card until it loads, or if it can't. */
+function InboxImage(props: { readonly slug: string; readonly file: InboxFileRef }) {
+  const { file, slug } = props;
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void thumbOf(slug, file.path).then((value) => {
+      if (live) setUrl(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [slug, file.path]);
+  if (url === null) return <InboxCard file={file} slug={slug} />;
+  if (url === undefined) return <span aria-label={file.name} className="block size-24 rounded-xl bg-control max-md:size-20" data-testid="inbox-image-loading" role="img" />;
+  return (
+    <button
+      aria-label={`Open ${file.name}`}
+      className="block cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      data-testid="inbox-image"
+      onClick={() => previewBotFile({ slug, path: file.path, name: file.name, mime: null })}
+      title={`${file.name} · ${file.size}`}
+      type="button"
+    >
+      <img alt={file.name} className="size-24 transform-gpu rounded-xl border border-border-soft object-cover max-md:size-20" decoding="async" draggable={false} src={url} />
+    </button>
+  );
 }
 
 // A kind the line names that says how the card opens (a PDF in a new tab; a video in the viewer).
