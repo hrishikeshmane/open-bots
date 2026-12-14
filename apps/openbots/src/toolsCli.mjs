@@ -17,7 +17,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { controlPaths } from "./control/config.mjs";
-import { botsSandboxSupport, bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkToolsBin, findOnPath, recordedSha256, SANDBOX_BINARIES, sandboxToolsBin, socatTrial, TOOLS_MANIFEST } from "./control/sandbox.mjs";
+import { appArmorRestrictsUserns, appArmorScriptPath, botsSandboxSupport, bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkRootToolsDir, checkToolsBin, findOnPath, recordedSha256, ROOT_TOOLS_DIR, SANDBOX_BINARIES, sandboxFix, sandboxToolsBin, socatTrial, TOOLS_MANIFEST } from "./control/sandbox.mjs";
 import { bundledToolsDir, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS, prebuiltOrigin, prebuiltWorkDir } from "./prebuiltTools.mjs";
 import { wordOf } from "./statusWords.mjs";
 
@@ -136,18 +136,20 @@ function restoreTools(toolsDir, from, saved) {
  * bytes, `socatTrial`), each null when it does, else why not. A recorded binary is tried only with
  * the sha256 sandbox-tools.json records. `systemBwrapVersion`: what the system's bwrap says it is.
  */
-export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS, versionOf = bwrapVersionText } = {}) {
+export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS, versionOf = bwrapVersionText, rootTools = { dir: ROOT_TOOLS_DIR } } = {}) {
   const paths = controlPaths(layout);
   const bin = sandboxToolsBin(paths);
   const own = checkToolsBin(bin);
+  // The AppArmor step's root-owned copies come first on the Bots' PATH (sandbox.mjs botsPath).
+  const root = rootTools === null ? { dir: null, problems: [] } : checkRootToolsDir(rootTools.dir, rootTools);
   const system = Object.fromEntries(SANDBOX_BINARIES.map((name) => [name, findOnPath(name, SYSTEM_TOOLS_PATH)]));
-  const pick = (name) => (own.dir ? findOnPath(name, own.dir) : null) ?? system[name];
+  const pick = (name) => (root.dir ? findOnPath(name, root.dir) : null) ?? (own.dir ? findOnPath(name, own.dir) : null) ?? system[name];
   const bwrap = pick("bwrap");
   const socat = pick("socat");
   const trial = bwrap ? trials.bwrap(bwrap, { sha256: recordedSha256(bwrap, "bwrap", own.dir) }) : "no bwrap";
   const relay = socat ? trials.socat(socat, { sha256: recordedSha256(socat, "socat", own.dir) }) : "no socat";
   const systemBwrapVersion = system.bwrap ? versionOf(system.bwrap) : null;
-  return { toolsDir: paths.toolsDir, bin, own, system, systemBwrapVersion, bwrap, socat, trial, relay, userNamespaces: spawnSync("unshare", ["-Urn", "true"], { timeout: 5000, env }).status === 0 };
+  return { toolsDir: paths.toolsDir, bin, own, root, system, systemBwrapVersion, bwrap, socat, trial, relay, userNamespaces: spawnSync("unshare", ["-Urn", "true"], { timeout: 5000, env }).status === 0 };
 }
 
 /**
@@ -190,6 +192,8 @@ export async function ensureSandboxTools(layout, { from = null, force = false, k
   // The pins are Linux builds: an Intel Mac is x64 too, but gets the build guide, not "no copy in the package".
   const pin = platform === "linux" ? (pins[arch] ?? null) : null;
   const recorded = before.own.dir !== null || before.own.problems.length > 0;
+  // The AppArmor step's copies (root's, pinned) work: they are what the Bots run, nothing to add.
+  if (!force && before.root?.dir && before.trial === null && before.relay === null) return { action: "root", report: before };
   if (!force && !recorded && systemToolsWork(before, trials)) return { action: "system", report: before };
   const ownWorks = before.own.dir !== null && before.trial === null && before.relay === null;
   if (!force && ownWorks && (keepOwn || ownToolsArePinned(before, pin))) return { action: ownToolsArePinned(before, pin) ? "own-prebuilt" : "own", report: before };
@@ -227,8 +231,16 @@ export async function ensureSandboxTools(layout, { from = null, force = false, k
   }
 }
 
+/** The AppArmor step (sandbox.mjs sandboxFix) when `problem`, a bwrap trial's failure, is AppArmor's user-namespace rule here. */
+function appArmorFix(layout, problem, { restricted = appArmorRestrictsUserns() } = {}) {
+  const paths = controlPaths(layout);
+  return sandboxFix({ available: false, missing: [`bwrap (fails the sandbox trial: ${problem})`] }, { restricted, rootTools: checkRootToolsDir(), script: appArmorScriptPath(paths) });
+}
+
 /** The report's lines, as `status`, `record` and `install` print them. */
 function sayReport(report, say) {
+  if (report.root?.dir) say(`AppArmor step's tools ${report.root.dir}: usable (root's, this release's pinned sha256), first on the Bots' PATH`);
+  else if (report.root?.problems.length > 0) say(`AppArmor step's tools ${ROOT_TOOLS_DIR}: NOT usable: ${report.root.problems.join("; ")}`);
   say(`tools dir ${report.bin}: ${report.own.dir ? "usable (sha256 as recorded)" : report.own.problems.length > 0 ? `NOT usable: ${report.own.problems.join("; ")}` : "none (the system's tools are used)"}`);
   say(`system tools: bwrap ${report.system.bwrap ? `${report.system.bwrap}${report.systemBwrapVersion ? ` (${report.systemBwrapVersion})` : ""}` : "missing"}, socat ${report.system.socat ?? "missing"}`);
   say(`unprivileged user namespaces (unshare -Urn true): ${report.userNamespaces ? "yes" : "no"}`);
@@ -264,7 +276,9 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
     return;
   }
   const { action, report } = result;
-  if (action === "system") {
+  if (action === "root") {
+    say(`OpenBots' sandbox tools in ${report.root.dir} (from the AppArmor step) pass their trials: the Bots use those, so nothing was installed`);
+  } else if (action === "system") {
     say(`this computer's own tools work (bwrap ${report.system.bwrap}, socat ${report.system.socat}) and no tools are recorded: the Bots use those, so nothing was installed (--force installs OpenBots' prebuilt ones anyway)`);
   } else if (action === "own-prebuilt") {
     say(`OpenBots' prebuilt tools are installed already (${report.bin}) and pass their trials`);
@@ -279,6 +293,8 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
     return;
   } else if (action === "trial-failed") {
     say(`OpenBots' prebuilt tools fail their trial on this computer, so nothing changed: ${result.problem}`);
+    const fix = appArmorFix(layout, result.problem);
+    if (fix) say(`${fix.why}. Run this once yourself (OpenBots never runs sudo): \`${fix.command}\`. It lets only OpenBots' own pinned sandbox tool through; undo: \`${fix.undo}\``);
     process.exitCode = 1;
   } else {
     for (const [name, entry] of Object.entries(result.manifest.bin)) say(`${name}: ${entry.version ?? "version unknown"}, sha256 ${entry.sha256} (this release's pin)`);
@@ -321,7 +337,9 @@ export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl,
   else {
     // status: a sandbox that fails its trial is a failure a script can see (Bots don't start on it)
     if (report.trial || report.relay || report.own.outdated) process.exitCode = 1;
-    if (report.own.dir === null && (report.trial || report.relay)) {
+    const fix = report.trial ? appArmorFix(layout, report.trial) : null;
+    if (fix) say(`${fix.why}. Run this once yourself (OpenBots never runs sudo): \`${fix.command}\`, then \`openbots setup\`. It lets only OpenBots' own pinned sandbox tool through; undo: \`${fix.undo}\``);
+    else if (report.own.dir === null && (report.trial || report.relay)) {
       say("no working sandbox tools here: `openbots tools install` installs OpenBots' prebuilt ones (the copy this release carries, checked against its sha256; `--from <dir>` for another copy), or build them by hand and `openbots tools record` them (docs/guide/sandbox-without-root.md)");
     }
   }

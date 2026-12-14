@@ -1,0 +1,147 @@
+# Proof, on Ubuntu 24.04 as it ships: a person who follows what `openbots setup` says gets a working
+# sandbox for the Bots' commands. Its AppArmor refuses every bwrap it has no profile for
+# (kernel.apparmor_restrict_unprivileged_userns = 1); setup names one step the person runs with sudo
+# (apps/openbots/src/control/apparmor/apparmor-setup.sh). This runs that step exactly as printed,
+# then checks setup, status and the tools report agree, that the restriction is still on, that what
+# the sandbox starts is held to Ubuntu's own rule, and that the undo puts everything back.
+# docs/dev/sandbox.md says why it is shaped this way (the facts this was decided from).
+name: ubuntu-stock
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ubuntu-stock.yml
+      - apps/openbots/src/control/sandbox.mjs
+      - apps/openbots/src/control/bwrapTrialRunner.mjs
+      - apps/openbots/src/control/apparmor/**
+      - apps/openbots/src/prebuiltTools.mjs
+      - apps/openbots/src/toolsCli.mjs
+      - apps/openbots/src/setup.mjs
+      - apps/openbots/src/statusBlockers.mjs
+      - apps/openbots/sandbox-tools/**
+  schedule:
+    # Weekly, beside the release dry run: Ubuntu's AppArmor and bubblewrap move under us.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stock:
+    name: Stock Ubuntu 24.04, setup's sandbox step
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - run: npm run setup
+      - name: Pack
+        run: npm run pack -- --build --out "$RUNNER_TEMP/pack"
+      - name: The facts this depends on
+        run: |
+          echo "restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo aa-status | grep -q unprivileged_userns
+          ! ls /etc/apparmor.d | grep -i bwrap
+          # openbots-sandboxed must be Ubuntu's own unprivileged_userns, rule for rule (only its flags differ).
+          rules() { sed -n "/^profile $1/,/^}/p" "$2" | grep -E '^[[:space:]]*(audit|allow|deny)' | sed -E "s/$1/SELF/; s/^[[:space:]]+//; s/[[:space:]]+,$/,/"; }
+          rules openbots-sandboxed apps/openbots/src/control/apparmor/apparmor-setup.sh > "$RUNNER_TEMP/ours.txt"
+          rules unprivileged_userns /etc/apparmor.d/unprivileged_userns > "$RUNNER_TEMP/ubuntu.txt"
+          cat "$RUNNER_TEMP/ubuntu.txt"
+          diff "$RUNNER_TEMP/ubuntu.txt" "$RUNNER_TEMP/ours.txt" && echo "openbots-sandboxed: the same rules as Ubuntu's unprivileged_userns"
+      - name: Control (this throwaway runner only), the inside probes where nothing restricts them
+        # Shows the probes in the next step CAN pass: with the restriction off for a moment and no
+        # profile, the same three succeed inside OpenBots' bwrap. Turned back on before anything else
+        # runs. OpenBots itself never touches this setting.
+        run: |
+          probes='unshare -Ur true 2>/dev/null && echo "userns: WORKS" || echo "userns: refused"
+            unshare -Urm sh -c "mount -t tmpfs probe /mnt" 2>/dev/null && echo "mount: WORKS" || echo "mount: refused"
+            unshare -Urm sh -c "mount -t tmpfs probe /mnt && mkdir /mnt/old && cd /mnt && pivot_root . old" 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
+          printf '%s\n' "$probes" > "$RUNNER_TEMP/control.sh"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout 20 apps/openbots/sandbox-tools/linux-x64/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh "$RUNNER_TEMP/control.sh" | tee "$RUNNER_TEMP/control.txt" || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          for probe in userns mount pivot_root; do grep -qx "$probe: WORKS" "$RUNNER_TEMP/control.txt" || { echo "::error::control: $probe did not work even unrestricted, so its refusal later proves nothing"; exit 1; }; done
+      - name: Setup as a person would, then do the one step it names
+        run: |
+          tgz="$(ls "$RUNNER_TEMP"/pack/openbots-*.tgz)"
+          dir="$RUNNER_TEMP/stock"
+          npm install --prefix "$dir/install" --no-audit --no-fund --loglevel=warn "$tgz"
+          # Not ".../home": the CLI's output cleaner reads a "/home/<x>/" segment as another person's home and hides it.
+          export OPEN_BOTS_HOME="$dir/state" OPEN_BOTS_BIN_DIR="$dir/bin" OPEN_BOTS_SERVER_PORT=4961 OPEN_BOTS_WEB_PORT=5361 OPEN_BOTS_CONTROL_PORT=4962
+          ob() { node "$dir/install/node_modules/openbots/bin/openbots.mjs" "$@"; }
+          fails() { echo "::error::$*"; exit 1; }
+
+          echo "--- 1. first setup"
+          ob setup --yes --no-service --no-apps | tee "$dir/before.txt"
+          grep -q "this computer's AppArmor blocks their sandbox" "$dir/before.txt" || fails "setup did not name AppArmor"
+          ! grep -q "apt-get install" "$dir/before.txt" || fails "setup still points at the distro's bubblewrap"
+          step="$(grep -o 'Run `sudo sh [^`]*`' "$dir/before.txt" | head -1 | sed -e 's/^Run `//' -e 's/`$//')"
+          [ -n "$step" ] || fails "no step in setup's words"
+          echo "--- status says the same step"
+          ob status > "$dir/status.txt" 2>&1 || true
+          cat "$dir/status.txt"
+          grep -qF "$step" "$dir/status.txt" || fails "status does not name the same step"
+          ob stop || true
+
+          echo "--- 2. the step, exactly as setup printed it: $step"
+          eval "$step"
+          ls -l /usr/local/libexec/openbots /etc/apparmor.d/openbots-bwrap
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || fails "the restriction was turned off"
+          sudo aa-status | grep -q openbots-bwrap || fails "the profile is not loaded"
+
+          echo "--- 3. setup again"
+          ob setup --yes --no-service --no-apps | tee "$dir/after.txt"
+          grep -E "✓ Sandbox +bubblewrap and socat passed the sandbox check" "$dir/after.txt" || fails "the sandbox still fails"
+          ! grep -q "Bots' commands" "$dir/after.txt" || fails "setup still warns about Bots' commands"
+          ob tools status | tee "$dir/tools.txt" || fails "tools status says the sandbox fails"
+          grep -q "AppArmor step's tools /usr/local/libexec/openbots: usable" "$dir/tools.txt" || fails "tools status does not use the step's copies"
+          ob status > "$dir/status-after.txt" 2>&1 || true
+          ! grep -q "the sandbox isn't ready" "$dir/status-after.txt" || fails "status still says the sandbox isn't ready"
+          ob stop || true
+
+          echo "--- 4. what the sandbox starts gets no capabilities, as Ubuntu's own rule gives any program"
+          # Each probe asks for what a capable user namespace would give: a uid map, a mount, a pivot_root.
+          # The control step before this one shows each one WORKS where nothing restricts it, so a refusal here means something.
+          probes='cat /proc/self/attr/current; echo
+            unshare -Ur true 2>/dev/null && echo "userns: WORKS" || echo "userns: refused"
+            unshare -Urm sh -c "mount -t tmpfs probe /mnt" 2>/dev/null && echo "mount: WORKS" || echo "mount: refused"
+            unshare -Urm sh -c "mount -t tmpfs probe /mnt && mkdir /mnt/old && cd /mnt && pivot_root . old" 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
+          printf '%s\n' "$probes" > "$RUNNER_TEMP/probes.sh"
+          timeout 20 /usr/local/libexec/openbots/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh "$RUNNER_TEMP/probes.sh" | tee "$dir/inside.txt"
+          grep -qx "openbots-bwrap//&openbots-sandboxed (enforce)" "$dir/inside.txt" || fails "the sandbox does not run under openbots-sandboxed"
+          for probe in userns mount pivot_root; do grep -qx "$probe: refused" "$dir/inside.txt" || fails "inside the sandbox, $probe was not refused"; done
+          sudo dmesg | grep 'apparmor="DENIED"' | grep 'openbots-sandboxed' | grep 'operation="capable"' | sed -E 's/.*(operation="capable".*capname="[a-z_]+").*/\1/' | sort -u | tee "$dir/denied.txt"
+          [ -s "$dir/denied.txt" ] || fails "no capability denial was logged for openbots-sandboxed"
+          echo "a nested capable user namespace, a mount and a pivot_root inside: refused, the denials logged for openbots-sandboxed"
+          # The shape Claude Code's sandbox has: no network of its own, and its proxy reached through
+          # socat over a Unix socket bound in from outside.
+          relay="$(mktemp -d)"; nonce="relay-$RANDOM-$RANDOM"
+          timeout 20 /usr/local/libexec/openbots/socat -u -T 10 UNIX-LISTEN:"$relay/s" CREATE:"$relay/got" & listener=$!
+          for _ in $(seq 50); do [ -S "$relay/s" ] && break; sleep 0.1; done
+          timeout 20 /usr/local/libexec/openbots/bwrap --new-session --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc --bind "$relay" "$relay" -- \
+            /bin/sh -c 'printf %s "$1" | /usr/local/libexec/openbots/socat -u STDIN UNIX-CONNECT:"$2/s" || exit 1; if getent hosts example.com >/dev/null 2>&1; then echo "LOOSE: name lookups work"; exit 1; fi' sh "$nonce" "$relay" || fails "a relay through the sandbox failed"
+          wait "$listener" || true
+          [ "$(cat "$relay/got")" = "$nonce" ] || fails "the bytes did not come out of the sandbox"
+          echo "socat relay out of the sandbox over a Unix socket: works; no network inside"
+          cp /usr/local/libexec/openbots/bwrap "$RUNNER_TEMP/copy-of-bwrap"
+          ! "$RUNNER_TEMP/copy-of-bwrap" --unshare-all --ro-bind / / /bin/true 2>/dev/null || fails "a copy outside the root folder got through"
+          echo "a copy anywhere else: refused (the profile is for that one root-owned file)"
+
+          echo "--- 5. the undo puts it back"
+          eval "$step --remove"
+          ! test -e /usr/local/libexec/openbots || fails "the folder is still there"
+          ! test -e /etc/apparmor.d/openbots-bwrap || fails "the profile file is still there"
+          ! sudo aa-status | grep -q openbots-bwrap || fails "the profile is still loaded"
+          ob setup --yes --no-service --no-apps | tee "$dir/undone.txt"
+          grep -qF "$step" "$dir/undone.txt" || fails "after the undo, setup does not name the step again"
+          ob stop || true
+

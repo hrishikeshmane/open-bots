@@ -8,6 +8,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 
+import { diskFullText } from "../diskSpace.mjs";
 import { cleanEnv } from "../env.mjs";
 import { parseIssuedSession } from "../scriptToken.mjs";
 import { isUnauthorized } from "../serverGuard.mjs";
@@ -21,11 +22,23 @@ const RENEW_BEFORE_MS = 3_600_000;
 const t3Run = ({ command, env = {}, t3Home }, args, timeout) =>
   spawnSync(command, [...args, "--base-dir", t3Home], { cwd: t3Home, encoding: "utf8", env: cleanEnv({ ...env, T3CODE_TELEMETRY_ENABLED: "false" }), timeout });
 
+/**
+ * What a failed server command said, for the launcher's log: "its disk is full" when it was that
+ * (qa-3 h-05: a full disk logged `failed: }`, the last line of a JSON stack, five times a second),
+ * else its last line that holds words and is no stack frame, else its exit status.
+ */
+export function failureWords(result) {
+  const text = `${result.stderr || ""}\n${result.stdout || ""}`;
+  if (diskFullText(text)) return "its disk is full";
+  const lines = text.split("\n").map((line) => line.trim()).filter((line) => /[A-Za-z]{3}/.test(line) && !/^at\s/.test(line));
+  return lines.at(-1) ?? `exit ${result.status}`;
+}
+
 /** Mints a session with the pinned `t3` (the supervisor's command and env), against the isolated home: the launcher's own by default. */
 export function mintWithT3Cli(t3, { label = LAUNCHER_SESSION_LABEL, scopes = LAUNCHER_SESSION_SCOPES, ttl = SESSION_TTL } = {}) {
   return () => {
     const result = t3Run(t3, ["auth", "session", "issue", "--json", "--ttl", ttl, "--label", label, ...scopes.flatMap((scope) => ["--scope", scope])], 60_000);
-    if (result.status !== 0) throw new Error(`the server's \`auth session issue\` failed: ${(result.stderr || result.stdout || "").trim().split("\n").at(-1) ?? result.status}`);
+    if (result.status !== 0) throw new Error(`the server's \`auth session issue\` failed: ${failureWords(result)}`);
     return parseIssuedSession(result.stdout);
   };
 }
@@ -34,7 +47,7 @@ export function mintWithT3Cli(t3, { label = LAUNCHER_SESSION_LABEL, scopes = LAU
 export function revokeWithT3Cli(t3) {
   return (sessionId) => {
     const result = t3Run(t3, ["auth", "session", "revoke", sessionId], 15_000);
-    if (result.status !== 0) throw new Error(`the server's \`auth session revoke\` failed: ${(result.stderr || result.stdout || "").trim().split("\n").at(-1) ?? result.status}`);
+    if (result.status !== 0) throw new Error(`the server's \`auth session revoke\` failed: ${failureWords(result)}`);
   };
 }
 

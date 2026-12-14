@@ -87,6 +87,12 @@ export interface BotsListing {
   readonly bots: ReadonlyArray<BotFolderEntry>;
   /** This install's salt for known-destination ids (64 hex), made once by the launcher; absent from an older one. */
   readonly destinationSalt?: string;
+  /**
+   * The slugs whose Bot folder is a create still in progress (the launcher made it, its creation
+   * record matches, no state is saved): the only folders a create cut off by a reload may undo
+   * (bot-web `lib/bots/cutCreates.ts`). Absent from an older launcher: none.
+   */
+  readonly creating?: ReadonlyArray<string>;
 }
 
 /**
@@ -134,7 +140,7 @@ const isPageEntry = shape<PageEntry>()({ id: str, title: str, threadId: str, upd
 const deleted = decodeWith(shape<{ readonly deleted: boolean }>()({ deleted: bool }));
 
 const folders = {
-  listing: decodeWith(shape<BotsListing>()({ root: str, roots: arrayOf(str), taken: arrayOf(str), bots: arrayOf(isBotFolderEntry), destinationSalt: optional(str) })),
+  listing: decodeWith(shape<BotsListing>()({ root: str, roots: arrayOf(str), taken: arrayOf(str), bots: arrayOf(isBotFolderEntry), destinationSalt: optional(str), creating: optional(arrayOf(str)) })),
   created: decodeWith(shape<{ readonly created: true; readonly path: string; readonly leftovers?: BotTranscriptsRemoval }>()({ created: literal(true), path: str, leftovers: optional(isTranscriptsRemoval) })),
   info: decodeWith(
     shape<BotFolderInfo>()({
