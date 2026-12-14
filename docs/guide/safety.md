@@ -233,7 +233,7 @@ browser's profile:
 - your Bots' names, looks and settings (each `bot.json`), at most 2 MB;
 - what the page itself needs: the browser's sign-in for your computer, your preferences (its voice
   settings among them: the reading voice, speed, dictation language and microphone), unsent
-  drafts and your reactions;
+  drafts (with the words of a message that couldn't be sent) and your reactions;
 - for a card you just answered, until your answer reaches your computer: which request, the button
   you pressed and a hash of what it asked (no words from it). If the tab closes or the phone sleeps
   before the answer leaves, the card comes back saying "You pressed Allow once, but it didn't reach

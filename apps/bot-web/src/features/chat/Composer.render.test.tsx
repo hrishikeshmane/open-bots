@@ -196,6 +196,22 @@ describe("the composer at rest", () => {
 /** What a person can reach: present and not inside an inert (stepped-aside) part. */
 const offered = (view: HTMLElement, testId: string) => [...view.querySelectorAll(`[data-testid=${testId}]`)].filter((element) => element.closest("[inert]") === null);
 
+describe("words given back (a failed send, qa-3 h-04)", () => {
+  it("go before what is typed, which stays, and are saved as the draft at once (a reload right away keeps them)", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref });
+    const key = `test:draft:${drafts}`;
+    await typeIn(view, "a half-written thought");
+    act(() => ref.current!.giveBack("Plan the offsite"));
+    expect(field(view).value).toBe("Plan the offsite\na half-written thought");
+    // No debounce wait: it is in the draft now.
+    expect(sessionStorage.getItem(key)).toBe("Plan the offsite\na half-written thought");
+    // Given back again (a second reload before the first was sent): not doubled.
+    act(() => ref.current!.giveBack("Plan the offsite"));
+    expect(field(view).value).toBe("Plan the offsite\na half-written thought");
+  });
+});
+
 describe("the controls at the end of the row (Grok's composer)", () => {
   it("offers the Bot-coloured dictate circle while empty, then the ghost mic and Send once there is a draft", async () => {
     scope.SpeechRecognition = FakeRecognition;

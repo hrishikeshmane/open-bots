@@ -12,6 +12,12 @@
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
   again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
   message.
+- A message that couldn't be sent (your computer was out of reach, or its disk was full) stays in
+  the chat with **Retry** and **Delete**. Reload the page or open another Bot and its words wait in
+  the box instead, above anything you had typed there, until you send or delete them. They are never
+  sent by themselves. If the app couldn't tell whether the message reached the Bot, its words come
+  back only once the chat shows it didn't. In a group chat a message that didn't go comes back to
+  the box at once.
 - The Bot's face and name sit in a pill at the top of its chat. Press it, or the round panel
   button at the top right (or **Ctrl+\\**), to open the Bot's panel: everything about this Bot in one
   place. Tap its face to change its look. **Share** in the panel's top bar has **Copy link to this

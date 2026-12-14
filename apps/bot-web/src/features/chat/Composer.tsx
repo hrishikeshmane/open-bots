@@ -71,7 +71,7 @@ import { toast } from "../../lib/toast";
 import { ConsentSheet } from "../voice/ConsentSheet";
 import { DictateError, DictateMic, DictateToolbar, useDictateToolbar } from "../voice/DictateControl";
 import { useDictation } from "../voice/useDictation";
-import { readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
+import { givenBackText, readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
 import type { ComposerExtras } from "./composerExtras";
 
 export interface ComposerHandle {
@@ -79,6 +79,11 @@ export interface ComposerHandle {
   readonly setText: (text: string) => void;
   /** What the field holds now (Edit doesn't write over it). */
   readonly getText: () => string;
+  /**
+   * Words that didn't go (a failed send) come back to the field: before what is typed there, which
+   * stays (`givenBackText`), and saved as the draft at once, so a reload right away keeps them.
+   */
+  readonly giveBack: (text: string) => void;
   /**
    * The px of the composer's height that are its field's own lines beyond the first (0 for one
    * line), current as of the last layout: a change of the composer's height by exactly the change
@@ -482,7 +487,22 @@ export const Composer = memo(forwardRef<
 
   // The field's own lines beyond the first, in px, as of its last sizing (the handle's fieldGrowth).
   const growth = useRef(0);
-  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), setText: (value) => setText(value), getText: () => field.current?.value ?? "", fieldGrowth: () => growth.current }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => field.current?.focus(),
+      setText: (value) => setText(value),
+      getText: () => field.current?.value ?? "",
+      giveBack: (given) => {
+        const merged = givenBackText(field.current?.value ?? latest.current.text, given);
+        latest.current = { ...latest.current, text: merged };
+        setText(merged);
+        if (latest.current.key) writeDraft(latest.current.key, merged);
+      },
+      fieldGrowth: () => growth.current,
+    }),
+    [],
+  );
 
   // A model chip that can't switch says why (its title and label; QA pass 2 design notes): a Bot's
   // model is its own (Edit moves every chat of it), or there is no other model to pick.
