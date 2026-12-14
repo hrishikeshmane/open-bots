@@ -80,6 +80,7 @@ const SPECIAL = {
   // and, where the host has them, signs in with the owner's own Claude login and cloud credentials:
   // only when asked (`--with-real-home`).
   "t3-dedicated-home-e2e.ts": { portRun: 6, realHome: true },
+  "wsl-e2e.mjs": { notRun: "runs inside WSL 2 on Windows with a release file (`--tarball`): the windows-wsl workflow runs it, or by hand" },
   "worst-case-e2e.ts": { notRun: "drives a stack that is already up (`--web-port`, `--out`): run it by hand" },
 };
 
