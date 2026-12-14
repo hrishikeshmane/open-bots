@@ -346,6 +346,26 @@ describe("while approvals wait", () => {
     await settle();
     expect(ref.current!.getText()).toBe("Stop that\nActually, wait");
   });
+
+  it("while the computer can't be reached mid-reply (running, held): no Stop, and a message that didn't get through comes back", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref, onSend: async () => false, extra: { running: true, held: true, canSteer: true } });
+    expect(offered(view, "composer-stop")).toHaveLength(0);
+    act(() => ref.current!.setText("also check the invoice"));
+    expect(offered(view, "composer-stop")).toHaveLength(0);
+    await click(send(view));
+    await settle();
+    expect(ref.current!.getText()).toBe("also check the invoice");
+  });
+
+  it("told no reply is under way, a failed send is not given back (its failed bubble holds it): why the chat never says so mid-reply", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref, onSend: async () => false, extra: { running: false } });
+    act(() => ref.current!.setText("also check the invoice"));
+    await click(send(view));
+    await settle();
+    expect(ref.current!.getText()).toBe("");
+  });
 });
 
 const type = (input: HTMLTextAreaElement, value: string) => {

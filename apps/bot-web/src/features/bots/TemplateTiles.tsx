@@ -18,7 +18,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BOTS_PROVIDER_INSTANCE_ID, type ModelRef } from "@open-bots/t3-adapter";
 import { ChevronDownIcon, MessageCircleIcon, PlugIcon, Repeat2Icon, ShieldCheckIcon, SparklesIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
@@ -28,6 +28,9 @@ import { usePrefs } from "../../lib/prefs";
 import { BotAvatar } from "./Avatar";
 import { useBotProviderChoices, type BotProviderChoices, type ProviderChoice } from "./providers";
 import { errorSentence } from "../../lib/errorSentence";
+
+/** A touch screen: focusing a field there opens the keyboard over what it filters. */
+const coarsePointer = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /** The providers a tap may create on now: ready, and the bots instance only once T3 verified it. */
 export function oneTapChoices(providers: BotProviderChoices): ReadonlyArray<ProviderChoice> {
@@ -186,11 +189,15 @@ function ModelChip(props: { readonly model: ModelRef; readonly choices: Readonly
  * the whole row opens its preview, where Create and Customize are. The approval promise is said
  * once, under the rows. `keys`: 1–9 move to a row while the gallery has focus (the tooltip says
  * so). `templates`: the rows to show (New Bot's search and chips), every template by default.
+ * The rows are one Tab stop (the one last focused): ↑ ↓ Home End move among them (qa-2 a-14).
+ * `entry`: the field the gallery opens on instead of the first row (New Bot's search: type to
+ * filter at once); ↓ there moves to the first row, ↑ on the first row back to it.
  */
 export function TemplateTiles(props: {
   readonly keys?: boolean;
   readonly templates?: ReadonlyArray<BotTemplate>;
   readonly autoFocus?: boolean;
+  readonly entry?: RefObject<HTMLInputElement | null>;
 }) {
   const oneTap = useOneTapCreate();
   const templates = props.templates ?? BOT_TEMPLATES;
@@ -198,6 +205,9 @@ export function TemplateTiles(props: {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   // The template whose preview is open (a tap shows what it makes before anything is made).
   const [preview, setPreview] = useState<BotTemplate | null>(null);
+  // The row Tab lands on (roving tabindex): the one last focused, kept inside the rows shown.
+  const [current, setCurrent] = useState(0);
+  const roving = Math.min(current, Math.max(0, count - 1));
   const intro = usePrefs().newBotIntro;
 
   const disabled = oneTap.busy !== null || !oneTap.ready;
@@ -211,16 +221,45 @@ export function TemplateTiles(props: {
   useLayoutEffect(() => {
     focusOwed.current = true;
   }, [count]);
+  // With an `entry` the field takes it at once (it is never disabled), once; on a touch screen it
+  // doesn't (the keyboard would cover the rows), so the first row does as before.
+  const entryOwed = useRef(true);
+  useLayoutEffect(() => {
+    const field = props.entry?.current ?? null;
+    if (props.autoFocus !== true || field === null || !entryOwed.current || coarsePointer()) return;
+    entryOwed.current = false;
+    if (document.querySelector("[role=dialog]:not([data-app-modal]),[role=alertdialog]") !== null) return;
+    const scope = field.closest<HTMLElement>("[data-app-modal]") ?? document.body;
+    const active = document.activeElement;
+    if (active !== null && active !== scope && scope.contains(active)) return;
+    focusOwed.current = false;
+    field.focus();
+  }, [props.autoFocus, props.entry]);
   useLayoutEffect(() => {
     const first = refs.current[0];
     if (props.autoFocus !== true || disabled || !focusOwed.current || !first) return;
+    if (props.entry?.current && !coarsePointer()) return;
     if (document.querySelector("[role=dialog]:not([data-app-modal]),[role=alertdialog]") !== null) return;
     focusOwed.current = false;
     const scope = first.closest<HTMLElement>("[data-app-modal]") ?? document.body;
     const active = document.activeElement;
     if (active !== null && active !== scope && scope.contains(active)) return;
     first.focus({ focusVisible: false } as FocusOptions);
-  }, [props.autoFocus, count, disabled]);
+  }, [props.autoFocus, props.entry, count, disabled]);
+  // ↓ in the entry field moves to the first row.
+  useEffect(() => {
+    const field = props.entry?.current ?? null;
+    if (field === null) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "ArrowDown" || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
+      const first = refs.current[0];
+      if (!first || first.disabled) return;
+      event.preventDefault();
+      first.focus();
+    };
+    field.addEventListener("keydown", onKey);
+    return () => field.removeEventListener("keydown", onKey);
+  }, [props.entry]);
 
   useEffect(() => {
     if (!props.keys) return;
@@ -244,10 +283,17 @@ export function TemplateTiles(props: {
   }, [props.keys, count]);
 
   const onKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (step === undefined) return;
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const entry = props.entry?.current ?? null;
+    if (event.key === "ArrowUp" && index === 0 && entry !== null) {
+      event.preventDefault();
+      entry.focus();
+      return;
+    }
+    const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: count - 1 }[event.key];
+    if (to === undefined) return;
     event.preventDefault();
-    refs.current[Math.min(count - 1, Math.max(0, index + step))]?.focus();
+    refs.current[Math.min(count - 1, Math.max(0, to))]?.focus();
   };
   // A tap can't create yet: the rows say so by looking it, and one line says what to do.
   const unavailable = oneTap.signedOut || oneTap.noProvider;
@@ -290,10 +336,12 @@ export function TemplateTiles(props: {
                 data-tile=""
                 disabled={disabled}
                 onClick={() => setPreview(template)}
+                onFocus={() => setCurrent(index)}
                 onKeyDown={onKeyDown(index)}
                 ref={(element) => {
                   refs.current[index] = element;
                 }}
+                tabIndex={index === roving ? 0 : -1}
                 // When it runs and which apps it uses: the tooltip and the name, not a third line (calm-ui §1.8, QA MVP).
                 data-apps={outcome.apps}
                 data-runs={outcome.runs}
