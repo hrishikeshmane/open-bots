@@ -498,7 +498,7 @@ export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel
   try {
     manifest = JSON.parse(manifestBytes.toString("utf8"));
   } catch {
-    throw new InstallError("network", "the release's manifest isn't JSON", proxyNote(base));
+    throw new InstallError("network", "the release's manifest isn't JSON");
   }
   // A signed manifest of another release, served under this one's name, is refused (it would be a downgrade).
   if (manifest?.version !== version) throw new InstallError("signature", `the signed manifest is ${String(manifest?.version)}'s, not ${version}'s`);
