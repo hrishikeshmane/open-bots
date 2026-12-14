@@ -20,8 +20,9 @@ const overview = {
   policy: { nonReadAllowed: true, sandboxed: true, unsandboxedOptIn: false, available: true, required: true, missing: [], escapes: [], warning: "w", confirm: "c" },
   toolsOff: { gmail: ["users.messages.send"] },
 };
+const auditEntry = { ts: "2026-12-14T00:00:00Z", bot: "scout", tool: "gmail_send", class: "outbound", decision: "approved", result: "ok", phase: "outcome", callId: "c1", durationMs: 12 };
 const audit = {
-  entries: [{ ts: "2026-12-14T00:00:00Z", bot: "scout", tool: "gmail_send", class: "outbound", decision: "approved", result: "ok", phase: "outcome", callId: "c1", durationMs: 12 }],
+  entries: [auditEntry],
   total: 1,
   truncated: false,
   file: "/state/connectors/scout/audit.jsonl",
@@ -52,6 +53,7 @@ const status = {
 const icon = { url: "/v1/executor/icons/0123456789abcdef.svg", theme: null };
 const method = { method: "oauth", type: "oauth2", label: "Sign in with Google", family: "google", issuer: "https://accounts.google.com" };
 const field = { name: "token", label: "Key", secret: true, required: true, hint: null };
+const tool = { name: "gmail_send", qualifiedName: "mcp__connectors__gmail_send", appTool: "users.messages.send", title: "Send", class: "outbound", kind: "mutation" };
 const app = {
   id: "app_1",
   slug: "gmail",
@@ -62,16 +64,17 @@ const app = {
   copiedFrom: "@executor.sh/gmail",
   requirements: [{ name: "google", scope: "user", provider: "google", providerName: "Google", cardinality: "one", methods: [method, { method: "key", type: "secrets", label: "Key", fields: [field] }] }],
   accounts: [{ requirement: "google", id: "acc_1", label: "me@example.com", method: "oauth", signIn: "saved", health: "healthy" }],
-  tools: [{ name: "gmail_send", qualifiedName: "mcp__connectors__gmail_send", appTool: "users.messages.send", title: "Send", class: "outbound", kind: "mutation" }],
+  tools: [tool],
   filtered: [],
   classes: { read: 2, write: 0, outbound: 1, destructive: 0, financial: 0 },
 };
 const catalog = { version: 1, configured: true, mode: "managed", apps: [app], at: "2026-12-14T00:00:00Z" };
+const availableEntry = { id: "e1", package: "@executor.sh/gmail", name: "Gmail", description: "Mail", category: "email", rank: 1, auth: [{ method: "oauth", kind: "oauth2", label: null }], icons: [icon], added: true };
 const available = {
   version: 1,
   configured: true,
   mode: "managed",
-  entries: [{ id: "e1", package: "@executor.sh/gmail", name: "Gmail", description: "Mail", category: "email", rank: 1, auth: [{ method: "oauth", kind: "oauth2", label: null }], icons: [icon], added: true }],
+  entries: [availableEntry],
   custom: ["mcp", "openapi"],
   allowLocal: false,
   at: "2026-12-14T00:00:00Z",
@@ -91,9 +94,9 @@ const cases: ReadonlyArray<DecodeCase> = [
   { route: "GET /v1/connectors", run: (c) => c.connectorsOverview(), good: overview, bad: [{ policy: overview.policy }, { ...overview, bots: [{ ...overview.bots[0], paused: "tired" }] }, { ...overview, toolsOff: { gmail: "all" } }, { ...overview, policy: without(overview.policy, "warning") }] },
   { route: "PUT /v1/connectors/tools-off", run: (c) => c.setToolsOff("gmail", []), good: { slug: "gmail", off: [], refreshed: ["scout"], failed }, bad: [{ slug: "gmail", off: [], refreshed: [] }, { slug: "gmail", off: [], refreshed: [], failed: [{ botId: "scout" }] }] },
   { route: "POST /v1/connectors/refresh", run: (c) => c.refreshConnectors(), good: { refreshed: [], failed: [] }, bad: [{ refreshed: [] }, { refreshed: [1], failed: [] }] },
-  { route: "GET /v1/connectors/:bot/audit", run: (c) => c.connectorAudit("scout"), good: audit, bad: [without(audit, "file"), { ...audit, entries: [{ ...audit.entries[0], decision: "maybe" }] }, { ...audit, entries: [without(audit.entries[0], "tool")] }, { ...audit, chain: { status: "verified" } }] },
+  { route: "GET /v1/connectors/:bot/audit", run: (c) => c.connectorAudit("scout"), good: audit, bad: [without(audit, "file"), { ...audit, entries: [{ ...auditEntry, decision: "maybe" }] }, { ...audit, entries: [without(auditEntry, "tool")] }, { ...audit, chain: { status: "verified" } }] },
   { route: "GET /v1/executor", run: (c) => c.executor(), good: status, bad: [without(status, "reachable"), { ...status, mode: "cloud" }, { ...status, sidecar: { ...status.sidecar, pid: "42" } }, { ...status, turnOn: { state: "on" } }, { ...status, findings: [{ id: "f1", level: "error", message: "m" }] }] },
-  { route: "GET /v1/executor/catalog", run: (c) => c.executorCatalog(), good: catalog, bad: [without(catalog, "apps"), { ...catalog, apps: [{ ...app, classes: { read: 1 } }] }, { ...catalog, apps: [{ ...app, accounts: [{ ...app.accounts[0], health: "sick" }] }] }, { ...catalog, apps: [{ ...app, tools: [without(app.tools[0], "kind")] }] }] },
+  { route: "GET /v1/executor/catalog", run: (c) => c.executorCatalog(), good: catalog, bad: [without(catalog, "apps"), { ...catalog, apps: [{ ...app, classes: { read: 1 } }] }, { ...catalog, apps: [{ ...app, accounts: [{ ...app.accounts[0], health: "sick" }] }] }, { ...catalog, apps: [{ ...app, tools: [without(tool, "kind")] }] }] },
   {
     route: "POST /v1/executor/sign-in",
     run: (c) => c.signIn({ app: "gmail", requirement: "google" }),
@@ -112,7 +115,7 @@ const cases: ReadonlyArray<DecodeCase> = [
   { route: "POST /v1/executor/disconnect", run: (c) => c.disconnectAccount({ app: "gmail", requirement: "google", account: "acc_1" }), good: { unlinked: true, deleted: false, revocation: "manual" }, bad: [{ unlinked: true, deleted: false }, { unlinked: true, deleted: false, revocation: "later" }] },
   { route: "POST /v1/executor/turn-on", run: (c) => c.turnOnExecutor(), good: turnOn, bad: [without(turnOn, "at"), { ...turnOn, reason: "disk" }] },
   { route: "POST /v1/executor/remote", run: (c) => c.remoteExecutor("me@host"), good: { state: "coming_soon", host: "me@host", message: "m" }, bad: [{ state: "ready", host: "me@host", message: "m" }] },
-  { route: "GET /v1/executor/available", run: (c) => c.availableApps(), good: available, bad: [without(available, "custom"), { ...available, entries: [without(available.entries[0], "added")] }, { ...available, custom: ["graphql"] }] },
+  { route: "GET /v1/executor/available", run: (c) => c.availableApps(), good: available, bad: [without(available, "custom"), { ...available, entries: [without(availableEntry, "added")] }, { ...available, custom: ["graphql"] }] },
   { route: "GET /v1/executor/icons/<file>", run: (c) => c.executorIcon(icon.url), good: new Uint8Array([60, 115]), bad: [{ svg: "<svg/>" }] },
   { route: "POST /v1/executor/apps", run: (c) => c.addCatalogApp({ entry: "e1" }), good: added, bad: [without(added, "granted"), { ...added, app: without(added.app, "needsAccount") }] },
   { route: "POST /v1/executor/apps/custom", run: (c) => c.addCustomApp({ name: "Notes", url: "https://notes.example/mcp" }), good: { ...added, kind: "mcp", tools: null, keySent: { in: "header", name: "Authorization" }, keyChecked: false }, bad: [{ ...added, kind: "soap" }, { ...added, keySent: { in: "body", name: "x" } }] },
