@@ -18,7 +18,8 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
   src/remote/          remote access over Tailscale Serve: the router, the gate, phones' device sessions
   src/skills/          the `openbots` skill pack that `openbots skills install` copies into an agent's skills folder
   src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
-                       session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
+                       session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs;
+                       the fallback switch (fallbackWorker.mjs, fallbackLedger.mjs; the plan is bot-kit `fallback`)
   src/events/          event triggers (research 25 §5 #6): its worker polls connected GitHub/Linear/Sentry read-only and posts
                        a match to the routine's own webhook task on loopback (service.mjs, store.mjs, reads.mjs, api.mjs)
   src/proactive/       the morning brief and check-ins (docs/design/proactive.md): webhook routines on the primary Bot, posted by a
