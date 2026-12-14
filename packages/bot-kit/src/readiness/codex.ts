@@ -75,6 +75,7 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
   }
 
   const out: ReadinessCheck[] = [];
+  const tooOld = info?.tooOld ?? null;
   const where = info?.codexHome ? ` · ${info.codexHome}` : "";
   if (info !== null && !info.configPresent) {
     out.push(check({ ...instance, status: "todo", summary: "Codex Bots need Codex settings of their own: what they may read, approvals, no apps.", hint: "Set up makes them and tells the chat server about them. Your own ~/.codex is never touched.", action: "ensure-codex-bots" }));
@@ -89,6 +90,18 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
     out.push(check({ ...instance, status: "error", summary: `The server runs codex-bots with CODEX_HOME ${status.homePath}, not ${info.codexHome}.`, hint: "Set up puts the managed entry back.", action: "ensure-codex-bots" }));
   } else if (typeof input.instanceProblem === "string" && input.instanceProblem !== "not registered") {
     out.push(check({ ...instance, status: "error", summary: `The server's "${status.instanceId}" entry is not the managed one: ${input.instanceProblem}.`, hint: "Set up puts the managed entry back (Codex Bots don't run until then).", action: "ensure-codex-bots" }));
+  } else if (tooOld !== null) {
+    // An older Codex refuses the config.toml OpenBots writes for Codex Bots: every turn would fail
+    // with a generic error, so this is not "ready" (codexRunBlocker stops their sessions with it).
+    out.push(
+      check({
+        ...instance,
+        status: "error",
+        summary: `Codex ${tooOld.version} is too old for Bots: they need Codex ${tooOld.floor} or newer.`,
+        hint: "Update Codex (npm install -g @openai/codex, or the way you installed it), then Re-check. Claude Bots are not affected.",
+        action: "ensure-codex-bots",
+      }),
+    );
   } else {
     out.push(check({ ...instance, status: "ok", summary: `${status.instanceId}${where}` }));
   }
