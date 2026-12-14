@@ -30,7 +30,9 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
       const took = lost && lost.bots.length > 0 ? ` ${botList(lost.bots, props.botNames)} lost it already.` : "";
       const none = lost && lost.failed.length > 0 ? ` ${botList(lost.failed, props.botNames)} ${lost.failed.length === 1 ? "has" : "have"} no apps until you give them again.` : "";
       // `accounts_left`: the app is gone but its saved key isn't; the launcher's own plain line says so.
-      return setError(`${result.code === "delete_failed" ? `${props.app.name} wasn't removed. Try again.` : result.code === "accounts_left" ? result.error : "Something went wrong."}${took}${none}`);
+      // Unreachable: our own words say so; anything else is the runtime's, never shown (apps-v2 §4), so a plain retry (qa-4 words).
+      const said = result.code === "accounts_left" || result.status === 0 ? result.error : `${props.app.name} wasn't removed. Try again.`;
+      return setError(`${said}${took}${none}`);
     }
     resetConnectFlow(props.app);
     props.onOpenChange(false);
