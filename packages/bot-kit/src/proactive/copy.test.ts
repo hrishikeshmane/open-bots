@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 
-import { MAX_CHECK_INS_PER_DAY, PROACTIVE_COPY, proactiveWhen, proactiveWhenOf } from "./index.ts";
+import { MAX_CHECK_INS_PER_DAY, PROACTIVE_COPY, proactiveWhen, proactiveWhenOf, windowClock } from "./index.ts";
 
 const OFF = { start: "22:00", end: "07:00", quietHoursOn: false } as const;
 const ON = { start: "22:00", end: "07:00", quietHoursOn: true } as const;
@@ -56,5 +56,27 @@ describe("when the two routines run", () => {
     expect(proactiveWhenOf(view, "c1")).toBe("Every 4 hours, if needed");
     expect(proactiveWhenOf(view, "other")).toBeNull();
     expect(proactiveWhenOf(null, "b1")).toBeNull();
+  });
+});
+
+describe("the brief's time names its zone when the reader is in another one (qa-3 h-06)", () => {
+  it("says the zone after the time only when it differs", () => {
+    expect(windowClock("07:00", "UTC", "America/Los_Angeles")).toBe("7:00 AM UTC");
+    expect(windowClock("07:00", "Asia/Tokyo", "Europe/Paris")).toBe("7:00 AM GMT+9");
+    expect(windowClock("07:00", "UTC", "UTC")).toBe("7:00 AM");
+    expect(windowClock("07:00", "Etc/UTC", "UTC")).toBe("7:00 AM");
+    expect(windowClock("07:00", undefined, "America/Los_Angeles")).toBe("7:00 AM");
+    expect(windowClock("07:00", "Not/AZone", "UTC")).toBe("7:00 AM");
+  });
+
+  it("the offer, Settings and the Routines panel read it from the window's zone", () => {
+    const window = { start: "22:00", end: "07:00", quietHoursOn: false, zone: "Pacific/Kiritimati" };
+    const reader = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const named = windowClock("07:00", "Pacific/Kiritimati", reader);
+    expect(named).not.toBe("7:00 AM");
+    expect(PROACTIVE_COPY.offerDetail(window)).toContain(`Each morning at ${named},`);
+    expect(PROACTIVE_COPY.offerOn(window)).toBe(`Done. Your first brief comes at ${named}.`);
+    expect(PROACTIVE_COPY.briefDetail(window)).toContain(named);
+    expect(proactiveWhenOf({ routines: { brief: { id: "b" }, checkIns: null }, settings: { checkInHours: 2 }, window }, "b")).toBe(`Each morning at ${named}`);
   });
 });

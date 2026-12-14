@@ -106,8 +106,9 @@ describe("RoutineDialog", () => {
       setValue.call(input, "europe/paris");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(dialogText()).toContain("Its times are Europe/Paris time");
-    expect(dialogText()).not.toContain("europe/paris time");
+    // Plain words: the zone and that it isn't this browser's; no "UTC time" twice, no server clock (qa-2 d-17).
+    expect(dialogText()).toContain("Times are in Europe/Paris, not this browser's zone (UTC).");
+    expect(dialogText()).not.toMatch(/europe\/paris|server's clock/);
     act(() => {
       input.focus();
       input.blur();

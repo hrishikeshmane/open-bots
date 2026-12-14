@@ -137,6 +137,15 @@ export function Segmented<T extends string>(props: {
       aria-label={props.label}
       className="w-auto gap-0.5 rounded-full bg-dialog p-[3px] max-md:w-full"
       data-testid={props.testId}
+      // Tab lands on the chosen segment, as in a radio group (qa-2 e-10): the toggle group's roving
+      // focus always starts at the first one. Entering from outside moves focus to the pressed one;
+      // arrows inside the group are left alone.
+      onFocus={(event) => {
+        const from = event.relatedTarget;
+        if (from instanceof Node && event.currentTarget.contains(from)) return;
+        const pressed = event.currentTarget.querySelector<HTMLElement>('[aria-pressed="true"]');
+        if (pressed !== null && pressed !== event.target) pressed.focus();
+      }}
       onValueChange={(next) => {
         const picked = next[0];
         if (typeof picked === "string" && picked !== props.value) props.onChange(picked as T);

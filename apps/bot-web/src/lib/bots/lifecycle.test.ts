@@ -26,7 +26,7 @@ import { botModelProblem, CHANGED_ELSEWHERE, makeLifecycle, type LifecycleDeps }
 const env = "env-1" as EnvironmentId;
 const model = { instanceId: "fake", model: "default" };
 const ok = <A>(value: A): ControlResult<A> => ({ ok: true, value, etag: null });
-const no = (status: number, error: string): ControlResult<never> => ({ ok: false, status, error });
+const no = (status: number, error: string, code?: string): ControlResult<never> => ({ ok: false, status, error, ...(code === undefined ? {} : { code }) });
 const t3ok = <A>(value: A): CommandResult<A> => ({ ok: true, value });
 const t3no = (error: string): CommandResult<never> => ({ ok: false, error, cause: error });
 
@@ -111,12 +111,24 @@ describe("createBot", () => {
   });
 
   it("refuses a name in use without touching anything", async () => {
-    const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists") });
+    const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists", "bot_exists") });
     const { deps, log } = fakeDeps();
     const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("already in use") });
+    // Two windows pressing Create together: the loser is told what happened and where the Bot is, in
+    // the Bot's name; never its folder name or a name field the dialog doesn't have (qa-3 h-07).
+    expect(result).toEqual({ ok: false, error: `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.` });
     expect(calls).toEqual(["createBotFolder travel-planner"]);
     expect(log).toEqual(["refresh"]);
+  });
+
+  it("never says a Bot was made when something else holds the name: it says what the launcher said", async () => {
+    // A folder someone made, or a deleted Bot's app settings: no Bot by this name is in the sidebar.
+    for (const why of [`something named "travel-planner" already exists in the Bots folder`, `connector settings named "travel-planner" still exist (from a deleted Bot); pick another name`]) {
+      const { control } = fakeControl({ createBotFolder: no(409, why) });
+      const { deps } = fakeDeps();
+      const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
+      expect(result).toEqual({ ok: false, error: `Can't make a Bot named “travel-planner”: ${why}` });
+    }
   });
 
   it("says why when the launcher can't clear an earlier Bot's transcripts on the name (review follow-up 3)", async () => {

@@ -724,7 +724,10 @@ describe("bots API", () => {
       fs.writeFileSync(path.join(projects(), "a-file"), "x");
       assert.equal((await post("a-file")).status, 409);
       assert.equal((await put("stateful", botState("stateful"))).status, 200);
-      assert.equal((await post("stateful")).status, 409);
+      const taken = await post("stateful");
+      assert.equal(taken.status, 409);
+      // The one refusal that means a Bot by this name is there now: the app says "made in another window" only for it.
+      assert.equal(taken.json.code, "bot_exists");
       // A folder that exists but this API did not create, without bot.json, still can't be deleted.
       assert.equal((await del("/v1/bots/squatter/folder")).status, 409);
       await del("/v1/bots/stateful/state");
@@ -736,6 +739,7 @@ describe("bots API", () => {
       const response = await post("ghost");
       assert.equal(response.status, 409);
       assert.match(response.json.error, /connector settings named "ghost"/);
+      assert.equal(response.json.code, undefined, "no Bot by this name exists: never said as one");
       assert.equal(fs.existsSync(path.join(projects(), "ghost")), false);
       assert.equal(fs.existsSync(path.join(machine.paths.botsStateDir, "ghost")), false);
       fs.rmSync(path.join(machine.paths.connectorsDir, "ghost"), { recursive: true });

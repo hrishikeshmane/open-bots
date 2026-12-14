@@ -168,8 +168,14 @@ export function makeLifecycle(deps: LifecycleDeps) {
       return failed(
         folder.status === 409 && folder.code === "transcripts_kept"
           ? `Can't make a Bot named “${plan.slug}”: ${folder.error}`
-          : folder.status === 409
-            ? `The name “${plan.slug}” is already in use in the Bots folder; pick another name.`
+          : folder.status === 409 && folder.code === "bot_exists"
+            ? // Another window or tab made a Bot on this name a moment ago (two devices pressing Create
+              // together, qa-3 h-07). The refresh above lists it; a second press would make a twin of the same name.
+              `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.`
+            : folder.status === 409
+              ? // Something else holds the name (a folder someone made, a deleted Bot's app settings): no
+                // Bot by it is in the sidebar, so say what the launcher said, never that one was made.
+                `Can't make a Bot named “${plan.slug}”: ${folder.error}`
             : `Couldn't create the Bot's folder: ${folder.error}`,
       );
     }

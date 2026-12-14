@@ -691,7 +691,7 @@ export function RoutineDialog(props: {
                 {clockInfo !== null && draft.cadence !== "interval" && mode !== "event" ? (
                   <Field
                     error={zoneValid ? undefined : "Use a time zone like Europe/Berlin."}
-                    hint={routineZone === viewerZone ? "This browser's zone." : `Its times are ${routineZone} time; the server's clock is handled for you.`}
+                    hint={routineZone === viewerZone ? "This browser's zone." : `Times are in ${routineZone}, not this browser's zone (${viewerZone}).`}
                     htmlFor={ids.zone}
                     label="Time zone"
                   >
