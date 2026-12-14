@@ -24,6 +24,7 @@ import { runPairing } from "../src/cli/pairing.mjs";
 import { runStatus } from "../src/cli/status.mjs";
 import { appPaths, linkRuntime, writeNodeShim } from "../src/install.mjs";
 import { PACKAGED } from "../src/kit.mjs";
+import { keepLoopbackOffProxy } from "../src/loopbackProxy.mjs";
 import { APP_DIR, assertIsolated, canonicalPath, resolveLayout } from "../src/paths.mjs";
 import { readRecordedPorts, resolvePorts } from "../src/ports.mjs";
 import { terminalQr } from "../src/remote/qr.mjs";
@@ -34,6 +35,9 @@ import { RELEASE_REPO } from "../src/update.mjs";
 
 // Everything the launcher and the T3 it starts write is owner-only (fresh-install QA FI-15).
 process.umask(0o077);
+// Before any request: this launcher's calls to its own server, launcher API and Executor (and those
+// of every program it starts) never go through an HTTP(S)_PROXY (qa-4 s-01).
+keepLoopbackOffProxy();
 
 /** The release (apps/openbots/package.json); the web app's About and Diagnostics show it too. */
 const VERSION = JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8")).version;
