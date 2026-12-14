@@ -39,7 +39,8 @@ describe("reachCopy", () => {
     expect(reachCopy("computer-unreachable", { local: false, waiting: null }).command).toBeUndefined();
     expect(reachCopy("computer-unreachable", { local: true, waiting: null, saved: true }).body).toMatch(/copy of the app saved here/);
     expect(reachCopy("computer-unreachable", { local: false, waiting: null, saved: false }).body).not.toMatch(/saved/);
-    expect(reachCopy("server-down", { local: true, waiting: null, cli: "npm run t3 --" }).body).toContain("`npm run t3 -- start`");
+    // The computer answers, so OpenBots runs there: `start` would only say so; `status` says why its server doesn't (qa-3 h-14).
+    expect(reachCopy("server-down", { local: true, waiting: null, cli: "npm run t3 --" }).body).toContain("`npm run t3 -- status` on it says why");
     for (const state of ["phone-offline", "computer-unreachable", "server-down"] as const) {
       for (const local of [true, false]) {
         for (const name of [null, "Ops"]) {
@@ -89,5 +90,13 @@ describe("a restart reads as one (qa-fresh Q-05)", () => {
     // A restart that never came back: not running once the cap has passed.
     expect(launcherRestarting({ live: false, stopping: { for: "restart", at } }, Date.parse(at) + RESTART_CAP_MS - 1)).toBe(true);
     expect(launcherRestarting({ live: false, stopping: { for: "restart", at } }, Date.parse(at) + RESTART_CAP_MS)).toBe(false);
+  });
+
+  it("a server a live launcher can't bring back is not called a restart past the cap (a crash loop, qa-3 h-14)", () => {
+    const down = Date.parse("2026-12-14T01:00:00.000Z");
+    expect(launcherRestarting({ live: true, stopping: null }, down + 5_000, RESTART_CAP_MS, down)).toBe(true);
+    expect(launcherRestarting({ live: true, stopping: null }, down + RESTART_CAP_MS - 1, RESTART_CAP_MS, down)).toBe(true);
+    expect(launcherRestarting({ live: true, stopping: null }, down + RESTART_CAP_MS, RESTART_CAP_MS, down)).toBe(false);
+    expect(launcherRestarting({ live: true, stopping: null }, down + 10 * 60_000, RESTART_CAP_MS, down)).toBe(false);
   });
 });

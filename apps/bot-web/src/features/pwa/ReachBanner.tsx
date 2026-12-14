@@ -101,7 +101,7 @@ export function ReachBanner() {
   const appReachable = useAppReach(onChat && online && serverDown);
   // "Restarting…" only on the launcher's word (it answers and brings the server back, or its last
   // word was "restart"), never a command to run then; a stop on purpose says so at once (Q-05).
-  const restarting = useServerRestarting(serverDown);
+  const restarting = useServerRestarting(serverDown, health.state === "connected" || health.state === "syncing");
   const local = isLoopback(window.location.hostname);
   const state = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, local });
   const waiting = useWaitingName(pathname);

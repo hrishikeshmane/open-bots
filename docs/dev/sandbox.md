@@ -1,0 +1,79 @@
+# The Bots' sandbox on Linux
+
+Claude Code runs every Bash command of a Bot inside bubblewrap (`bwrap`) with `socat` relaying its
+network proxy. The launcher decides which `bwrap` and `socat` the Bots get and proves they work
+before a session may start. The code is `apps/openbots/src/control/sandbox.mjs`; the tools
+command is `apps/openbots/src/toolsCli.mjs`; the guide for people is
+[troubleshooting](../guide/troubleshooting.md) and [the sandbox without root](../guide/sandbox-without-root.md).
+
+## Which tools, in what order
+
+`botsPath` builds the Bots' PATH from nothing, in this order:
+
+1. `/usr/local/libexec/openbots` (`ROOT_TOOLS_DIR`), the AppArmor step's folder, only when
+   `checkRootToolsDir` passes: root's, writable by nobody else, `bwrap` and `socat` regular files
+   (no symlinks) hashing to this release's pin (`prebuiltTools.mjs` `PREBUILT_SANDBOX_TOOLS`).
+   Another release's copies are left off, and setup asks for the step again.
+2. `<state>/tools/bin`, OpenBots' own recorded tools (`checkToolsBin`: the person's, 0555, the
+   sha256 in `sandbox-tools.json`, a recorded bwrap 0.12.0 or newer).
+3. The root-owned system dirs, then node's and claude's dirs.
+
+Whatever is found is then tried (`bwrapTrial`, `socatTrial`): the trial must see, from the host,
+a command in pid, mount, net and user namespaces of its own, a hidden path hidden and a write to
+the read-only root refused. A tool that only prints the right answers fails.
+
+## The version floor
+
+`BWRAP_MIN_VERSION` is 0.12.0: older bubblewrap has CVE-2026-87766 (files bwrap creates while it
+sets a sandbox up can follow a symlink out of it, and a Bot plants symlinks in its own folder). A
+recorded bwrap below it is refused; a system one is a warning only, because distributions patch
+old versions. Ubuntu 24.04 shows why that warning stays: `bubblewrap 0.9.0-1ubuntu0.2` patched the
+CVE and `0ubuntu0.3` dropped the patch again (a Flatpak regression, LP: #2167621).
+
+## AppArmor's user-namespace rule (Ubuntu 23.10 and later)
+
+With `kernel.apparmor_restrict_unprivileged_userns = 1`, a program AppArmor has no profile for is
+moved into Ubuntu's `unprivileged_userns` profile when it makes a user namespace, and that profile
+denies every capability. bwrap then fails with "setting up uid map: Permission denied" or
+"loopback: Failed RTM_NEWADDR". Measured on GitHub's stock Ubuntu 24.04 runner (the
+`ubuntu-stock` workflow, first runs on PR #105):
+
+| | Trial |
+| --- | --- |
+| OpenBots' bwrap 0.13.1, Ubuntu's bwrap 0.9.0, no profile | fails |
+| a profile `flags=(unconfined) { userns, }` on the binary | passes, but a nested `unshare -Ur` inside the sandbox works: looser than any other program on Ubuntu |
+| the same plus `pix /** -> &unprivileged_userns` | the same: an unconfined profile ignores the transition |
+| an allow-all profile for bwrap with `allow pix /** -> &unprivileged_userns` | passes; inside, the label is `openbots-bwrap//&unprivileged_userns` and a nested `unshare -Ur` is refused, BUT a Unix socket bound in from outside refuses `connect` ("Failed name lookup - disconnected path": `unprivileged_userns` has no `attach_disconnected`), which is how Claude Code's sandbox reaches its network proxy |
+| children moved (not stacked) into a child profile | bwrap's own exec is refused: "no new privs" (bwrap sets it; only a stack may follow it) |
+| children stacked with `openbots-sandboxed`: Ubuntu's `unprivileged_userns` rules, line for line (the workflow diffs them), with `attach_disconnected,mediate_deleted` | passes; the socket relay works; inside, a nested `unshare -Ur`, a mount and a pivot_root are refused (`capable … sys_admin` denials logged for `openbots-sandboxed`), and a control on the same runner with the restriction off shows all three work there |
+| any copy of a profiled binary at another path | fails: profiles attach by path |
+
+The launcher's own trial does not connect to a socket from inside, so only the workflow's relay
+check catches the fourth row (follow-up: a trial that does).
+
+So the step (`src/control/apparmor/apparmor-setup.sh`, run by the person with `sudo`) installs the
+profile of the second-to-last row, for OpenBots' pinned bwrap copied into the root-owned `ROOT_TOOLS_DIR`. Rules it
+keeps:
+
+- OpenBots never runs `sudo`, never changes the sysctl and never writes `ROOT_TOOLS_DIR`.
+- No profile for a bwrap in the person's own folders: anything they run could put any program at
+  that path, which is the restriction turned off for them.
+- The script checks each copy's sha256 against the pins in its own text after copying it into
+  place (a test keeps those pins equal to `PREBUILT_SANDBOX_TOOLS`), and `--remove` undoes it.
+
+`sandboxFix` decides when to offer it: Linux x64, the sysctl reads 1, and bwrap is missing or fails
+its trial with a refusal that rule causes. `botsSandboxSupport` returns it as `fix`; setup
+(`sandboxSetupLine`), `openbots status` (`statusBlockers`), `openbots tools` and the launcher's
+provider info (`sandbox.fix`, read by bot-kit `sandboxFixOf` into the readiness Sandbox row and
+`botRunBlocker`) all print its one `command`.
+
+## Tests and the proof
+
+- `apps/openbots/test/sandboxAppArmor.test.mjs`: detection, the root folder's checks, the PATH
+  order, the script's pins and profile, the setup and status words. Everything is injected.
+- `packages/bot-kit/src/readiness/sandboxFix.test.ts`: the Sandbox row and a refused run.
+- `.github/workflows/ubuntu-stock.yml`: on a stock Ubuntu 24.04 runner, setup from the package,
+  run the printed step exactly, setup again (the sandbox passes, the sysctl is still 1), a nested
+  capable namespace inside the sandbox is refused, socat relays bytes out over a bound Unix socket
+  with no network inside, then `--remove` and setup names the step again.
+  It runs on PRs that touch these files, weekly, and by hand.

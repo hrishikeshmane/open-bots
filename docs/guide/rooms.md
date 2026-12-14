@@ -65,9 +65,10 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
 - Every group chat has a daily token budget: 1M by default (about 50 replies), from 10k to 10M. Every token counts, so a one-line reply is about 19k.
 - Change it in the group chat's settings (**Usage**), or when you make the group chat.
   Every turn in the group chat counts. **Usage** shows what it used today.
-- At the budget the group chat pauses until tomorrow. The card offers **Raise and resume**. A message you
-  write after lowering the budget below what the group chat used today pauses it the same way and waits
-  under the card; **Raise and resume** sends it.
+- At the budget the group chat pauses until tomorrow. Its card's **Raise the budget** opens **Usage**,
+  where **Raise and resume** raises it and goes on. After you lower the budget below what the group chat
+  used today (**Usage** says so before you save), the next message you write pauses it the same way and
+  waits under the card; **Raise and resume** sends it.
 - If OpenBots can't read what the group chat spent, it counts that reply at a guess (**Usage** says how
   many). Two guesses in a row pause the group chat rather than go on guessing: its card and **Usage** offer
   **Resume**.

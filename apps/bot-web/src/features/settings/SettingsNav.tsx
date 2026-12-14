@@ -194,7 +194,7 @@ export function SettingsModalFrame(props: {
   const navGroups: ReadonlyArray<SettingsNavGroup> | null =
     props.groups?.map((group) => ({ id: group.id, heading: group.heading, items: group.pages.map((page) => ({ id: page.id, title: page.title, icon: page.icon, status: page.status ?? null })) })) ?? null;
   const subtitle = props.subtitle ? (
-    <p className="truncate text-[13px] text-muted-foreground" data-testid={`${props.testIds.page}-subtitle`} title={typeof props.subtitle === "string" ? props.subtitle : undefined}>
+    <p className="text-[13px] text-muted-foreground md:truncate" data-testid={`${props.testIds.page}-subtitle`} title={typeof props.subtitle === "string" ? props.subtitle : undefined}>
       {props.subtitle}
     </p>
   ) : null;

@@ -113,6 +113,18 @@ get their provider sessions restarted (`sessionRestarts.mjs`: the adapter's `res
 through the launcher's T3 session, busy ones asked again later), so the next turn reads it; at
 start none is needed (T3 starts with the API).
 
+### Where the code lives
+
+`control/server.mjs` holds the route table (first match wins, so its order matters) and every
+check that runs before a handler: loopback peer, Host, remote access's owner, Origin and CORS, the
+calls without a bearer, the bearer and its rate limit, then the route's scope (`scopes.mjs`). The
+handlers live with their area, each module exporting `<area>Routes(deps)` that the table spreads
+in where the area's routes sit (`botsApi`, `botsProviderApi`, `executorApi`, `connectorsApi`,
+`notifyApi`, `pairingApi`, `remoteApi`, `rulesApi`, `roomsApi`, `../channels/api`, …). A check a
+handler makes itself (a phone's quieter-only patch, the computer-only pairing routes) moves with it.
+`test/controlRouteAreas.test.mjs` proves each area's routes still refuse no bearer (401) and the
+wrong scope (403).
+
 ## Endpoints
 
 ### `GET /v1/stream?topic=<GET path>&topic=…`
@@ -345,7 +357,7 @@ The connectors-mcp audit tail, newest first (no inputs, only hashes); a revoked 
 
 ### `GET /v1/bots`
 
-`{ root, roots, taken, bots: [{ botId, folder, state, problem, revision, deleting? }] }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state). A Bot whose delete started (`<bots-state>/<bot>/deleting.json`, or a `threads.json` capture from before it) is `deleting: true` while its folder is there and the delete started within the last 15 minutes (bot-web finishes it once T3 has no project for it; an older mark is a stale confirmation, so the Bot is listed whole and nothing deletes its folder until the owner asks again), and once the folder is gone (or only a sandbox placeholder is left) it is never listed: the listing first finishes that delete (connectors, caps, state, level, channel links; QA a-01, a page reloaded or closed between the delete's steps)
+`{ root, roots, taken, bots: [{ botId, folder, state, problem, revision, deleting? }], creating }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state). A Bot whose delete started (`<bots-state>/<bot>/deleting.json`, or a `threads.json` capture from before it) is `deleting: true` while its folder is there and the delete started within the last 15 minutes (bot-web finishes it once T3 has no project for it; an older mark is a stale confirmation, so the Bot is listed whole and nothing deletes its folder until the owner asks again), and once the folder is gone (or only a sandbox placeholder is left) it is never listed: the listing first finishes that delete (connectors, caps, state, level, channel links; QA a-01, a page reloaded or closed between the delete's steps). `creating`: the slugs whose folder is a create still in progress (the creation record matches the folder's inode and its `.openbots-creation` nonce, and no state is stored); only these may the tab whose create a reload cut off undo (h-09, `docs/dev/bots.md`)
 
 ### `GET`/`PUT`/`DELETE /v1/bots/:botId/state`
 

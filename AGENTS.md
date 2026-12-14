@@ -215,6 +215,7 @@ to a section of AGENTS.md by name point here.
 | Avatars: the characters, their Lottie animations, the family switch | [docs/dev/avatars.md](docs/dev/avatars.md) |
 | Honest routines and the cap on automatic work | [docs/dev/routines.md](docs/dev/routines.md) |
 | Connectors (apps through Executor) | [docs/dev/connectors.md](docs/dev/connectors.md) |
+| The Bots' sandbox on Linux (which bwrap, the floor, Ubuntu's AppArmor step) | [docs/dev/sandbox.md](docs/dev/sandbox.md) |
 | Testing and QA | [docs/dev/qa.md](docs/dev/qa.md) |
 | Worktrees | [docs/dev/worktrees.md](docs/dev/worktrees.md) |
 | Bumping T3 | [docs/dev/t3-bump.md](docs/dev/t3-bump.md) |

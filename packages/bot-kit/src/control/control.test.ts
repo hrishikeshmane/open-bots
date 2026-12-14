@@ -244,7 +244,7 @@ describe("normalizeBotsProviderInfo", () => {
       mcpServers: { allowed: ["t3-code", "connectors"], denied: ["agent-mcp"] },
     });
     expect(info.options).toEqual({ version: 1, sandbox: "optional", userMcpServers: ["weather"], unsandboxedConnectors: false });
-    expect(info.sandbox).toEqual({ available: false, missing: ["bwrap"], required: false, reported: true, toolsBin: null, warnings: [] });
+    expect(info.sandbox).toEqual({ available: false, missing: ["bwrap"], required: false, reported: true, toolsBin: null, warnings: [], fix: null });
     expect(info.providerEnvironment).toEqual([]);
     expect(info.mcpServers).toMatchObject({ configuredElsewhere: [], widening: [], unexpected: [], unsafeNames: [], pinnedUrls: [], auditedAt: null });
     // No policy from an older launcher: derived, fail closed without the sandbox.

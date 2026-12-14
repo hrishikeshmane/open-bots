@@ -28,6 +28,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot, envPairs } from "../paths.mjs";
+import { PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
 
 export const SANDBOX_BINARIES = Object.freeze(["bwrap", "socat"]);
@@ -207,6 +208,103 @@ export function checkToolsBin(toolsBin) {
   return problems.length > 0 ? { dir: null, problems } : { dir: path.resolve(toolsBin), problems: [] };
 }
 
+// ------------------------------------------- AppArmor's user-namespace rule (Ubuntu 23.10+)
+
+/**
+ * Ubuntu 23.10 and later keep every program AppArmor has no profile for from making a capable user
+ * namespace (`kernel.apparmor_restrict_unprivileged_userns = 1`): such a program is moved into
+ * Ubuntu's `unprivileged_userns` profile, which denies every capability, so bwrap fails with
+ * "setting up uid map: Permission denied" or "loopback: Failed RTM_NEWADDR". OpenBots' bwrap and
+ * Ubuntu's own both fail that way on a stock 24.04 (reports: run 49186336064), and 24.04's own
+ * bubblewrap 0.9.0-1ubuntu0.3 dropped its CVE-2026-87766 fix again, so it is no way out either.
+ * The one step is the person's, with sudo (apparmor/apparmor-setup.sh): OpenBots' pinned bwrap and
+ * socat in ROOT_TOOLS_DIR, a folder only root can write, and a profile for that bwrap alone that
+ * stacks everything it starts with `openbots-sandboxed` (no capabilities, as `unprivileged_userns`
+ * gives any program, but able to reach a socket bound in from outside, as Claude's proxy needs).
+ * A profile for a bwrap in the person's own folders is never offered: anything they run could put
+ * any program there, and that is the restriction turned off.
+ */
+export const APPARMOR_USERNS_SYSCTL = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
+/** Where the AppArmor step puts OpenBots' pinned bwrap and socat (root's; OpenBots never writes it). */
+export const ROOT_TOOLS_DIR = "/usr/local/libexec/openbots";
+/** The script a person runs with sudo for it (packaged under src/, beside the pinned tools). */
+export const APPARMOR_SETUP_SCRIPT = fileURLToPath(new URL("./apparmor/apparmor-setup.sh", import.meta.url));
+
+/** Whether AppArmor keeps unprofiled programs from making capable user namespaces here (the sysctl reads 1). */
+export function appArmorRestrictsUserns({ read = (file) => fs.readFileSync(file, "utf8") } = {}) {
+  try {
+    return String(read(APPARMOR_USERNS_SYSCTL)).trim() === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `{ dir, problems }`: `dir` when it is the AppArmor step's folder as that step leaves it: a
+ * directory `owner` ("root") owns and nobody else can write, holding bwrap and socat, each a
+ * regular file (not a symlink) of `owner`'s, not group/world-writable, hashing to this release's
+ * pin for `arch`. Anything else: `dir: null`, why in `problems` (a folder from an older release's
+ * pin says so: the step is run again). No folder: `{ dir: null, problems: [] }`.
+ */
+export function checkRootToolsDir(dir = ROOT_TOOLS_DIR, { owner = "root", arch = process.arch, pins = PREBUILT_SANDBOX_TOOLS, stat, uid } = {}) {
+  try {
+    if (!fs.lstatSync(dir).isDirectory()) return { dir: null, problems: [`${dir} is not a directory`] };
+  } catch {
+    return { dir: null, problems: [] };
+  }
+  const pin = pins[arch] ?? null;
+  const problems = [];
+  const dirProblem = ownershipProblem(dir, { owner, ...(stat ? { stat } : {}), ...(uid === undefined ? {} : { uid }) });
+  if (dirProblem) problems.push(`${dir}: ${dirProblem}`);
+  if (!pin) problems.push(`OpenBots has no pinned sandbox tools for ${arch}`);
+  for (const binary of SANDBOX_BINARIES) {
+    const file = path.join(dir, binary);
+    let link = false;
+    try {
+      link = fs.lstatSync(file).isSymbolicLink();
+    } catch {
+      problems.push(`no ${binary} in ${dir}`);
+      continue;
+    }
+    const fileProblem = link ? "a symlink" : ownershipProblem(file, { owner, file: true, ...(stat ? { stat } : {}), ...(uid === undefined ? {} : { uid }) });
+    if (fileProblem) problems.push(`${file}: ${fileProblem}`);
+    else if (pin && sha256Of(file) !== pin.tools[binary].sha256) problems.push(`${file} is not this release's pinned ${binary} (from another version of OpenBots?)`);
+  }
+  return problems.length > 0 ? { dir: null, problems } : { dir: path.resolve(dir), problems: [] };
+}
+
+/** The bwrap trial's words when AppArmor's user-namespace rule is what stopped it (uid map, a capability, a netlink address). */
+const USERNS_REFUSED = /uid map: Permission denied|RTM_NEWADDR|Operation not permitted|Permission denied|user namespaces are unavailable/i;
+
+/**
+ * The one step that makes the Bots' sandbox work on this computer, when it is AppArmor's
+ * user-namespace rule (APPARMOR_USERNS_SYSCTL) that stops it, else null: `{ id: "apparmor",
+ * command, undo, why }`, `command` the line to run (with sudo, by the person), `why` one line of
+ * the cause. Offered only on Linux x64 (the pinned tools), with the rule on, when the sandbox is not
+ * available because bwrap is missing or fails its trial with a refusal the rule causes, and while
+ * the step's own folder is absent or not as the step leaves it (`rootTools`: checkRootToolsDir).
+ * `script`: the path the command names (a person-facing spelling of `file`, APPARMOR_SETUP_SCRIPT,
+ * which must exist: a copy without it offers nothing it can't run).
+ */
+export function sandboxFix(support, { platform = process.platform, arch = process.arch, restricted = appArmorRestrictsUserns(), pins = PREBUILT_SANDBOX_TOOLS, script = APPARMOR_SETUP_SCRIPT, file = APPARMOR_SETUP_SCRIPT, rootTools, exists = fs.existsSync } = {}) {
+  // `file` is the script itself; `script` only how the command spells it (`~/…`, through `current`).
+  if (platform !== "linux" || !restricted || support?.available !== false || !pins[arch] || !exists(file)) return null;
+  const missing = support.missing ?? [];
+  const bwrapEntry = missing.find((entry) => entry === "bwrap" || entry.startsWith("bwrap (fails the sandbox trial: "));
+  if (!bwrapEntry) return null;
+  if (bwrapEntry !== "bwrap" && !USERNS_REFUSED.test(bwrapEntry)) return null;
+  const quoted = /^[\w@%+=:,./~-]+$/.test(script) ? script : `'${script.replaceAll("'", "'\\''")}'`;
+  const stale = rootTools?.problems?.length > 0;
+  return {
+    id: "apparmor",
+    command: `sudo sh ${quoted}`,
+    undo: `sudo sh ${quoted} --remove`,
+    why: stale
+      ? `this computer's AppArmor lets only OpenBots' own copy of the sandbox tool run, and the copy in ${ROOT_TOOLS_DIR} is not this version's (${rootTools.problems.join("; ")})`
+      : "this computer's AppArmor stops programs it has no profile for from setting up a sandbox: kernel.apparmor_restrict_unprivileged_userns is 1",
+  };
+}
+
 const versions = new Map();
 /** What `bwrap --version` says (cached per binary: path, inode, size, mtime), or null. */
 export function bwrapVersionText(file, { run = spawnSync } = {}) {
@@ -259,8 +357,11 @@ const realOr = (dir) => {
  * (an install made after the server started), each only when the user owns it and nobody else
  * can write it. Everything else on `env.PATH` is dropped. `{ value, toolsBin,
  * entries: [{ dir, kind }], problems, toolsProblems }`; `kind`: tools | system | node | claude.
+ * Before all of them, the AppArmor step's root-owned folder (ROOT_TOOLS_DIR, checkRootToolsDir),
+ * as a `system` entry, when it holds this release's pinned tools: AppArmor lets only that bwrap
+ * set up a sandbox where the step was needed. `rootTools`: `{ dir, owner }` for tests, null for none.
  */
-export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude", home = os.homedir(), installDirs = cliInstallDirs() } = {}) {
+export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude", home = os.homedir(), installDirs = cliInstallDirs(), rootTools = { dir: ROOT_TOOLS_DIR } } = {}) {
   const entries = [];
   const problems = [];
   const seen = new Set();
@@ -268,6 +369,8 @@ export function botsPath({ env = process.env, toolsBin = null, nodeBin = default
     seen.add(realOr(dir));
     entries.push({ dir: path.resolve(dir), kind });
   };
+  const root = rootTools === null ? { dir: null, problems: [] } : checkRootToolsDir(rootTools.dir, rootTools);
+  if (root.dir) add(root.dir, "system");
   const tools = checkToolsBin(toolsBin);
   if (tools.dir) add(tools.dir, "tools");
   for (const dir of systemDirs) if (!seen.has(realOr(dir)) && ownershipProblem(dir, { owner: "root" }) === null) add(dir, "system");
@@ -934,13 +1037,13 @@ export function recordedSha256(file, binary, toolsBin) {
  * macOS: the system's sandbox-exec, available when it passes `seatbeltTrial` (`macTrial`), else
  * `sandbox-exec (fails the sandbox trial: …)`; there is nothing to install.
  */
-export function sandboxSupport({ platform = process.platform, env = process.env, toolsBin = null, trial = bwrapTrial, relayTrial = socatTrial, nodeBin, systemDirs, versionOf = bwrapVersionText, macTrial = seatbeltTrial } = {}) {
+export function sandboxSupport({ platform = process.platform, env = process.env, toolsBin = null, trial = bwrapTrial, relayTrial = socatTrial, nodeBin, systemDirs, rootTools, versionOf = bwrapVersionText, macTrial = seatbeltTrial } = {}) {
   if (platform === "darwin") {
     const problem = macTrial(SEATBELT_BINARY);
     return { available: problem === null, missing: problem === null ? [] : [`sandbox-exec (fails the sandbox trial: ${problem})`], warnings: [], binaries: { "sandbox-exec": SEATBELT_BINARY }, toolsBin: null };
   }
   if (platform !== "linux") return { available: false, missing: [`no sandbox support on ${platform}`], warnings: [], binaries: {}, toolsBin: null };
-  const built = botsPath({ env, toolsBin, ...(nodeBin === undefined ? {} : { nodeBin }), ...(systemDirs === undefined ? {} : { systemDirs }) });
+  const built = botsPath({ env, toolsBin, ...(nodeBin === undefined ? {} : { nodeBin }), ...(systemDirs === undefined ? {} : { systemDirs }), ...(rootTools === undefined ? {} : { rootTools }) });
   const binaries = Object.fromEntries(SANDBOX_BINARIES.map((binary) => [binary, findOnPath(binary, built.value)]));
   const warnings = [];
   // A bwrap not from the launcher's tools dir: what it says it is.
@@ -1000,9 +1103,33 @@ export function botTmpTooLong(dir, { dev = false, platform = process.platform, u
  * namespaces (the connectors tests); `controlPaths` never sets it.
  */
 export function botsSandboxSupport(paths, options = {}) {
-  const support = sandboxSupport({ ...(paths?.sandboxTrials ?? {}), ...options, toolsBin: sandboxToolsBin(paths) });
+  const { fixOptions, ...rest } = options;
+  const support = sandboxSupport({ ...(paths?.sandboxTrials ?? {}), ...rest, toolsBin: sandboxToolsBin(paths) });
   const tooLong = botTmpTooLong(paths?.botTmpDir, { dev: paths?.dev === true, platform: options.platform ?? process.platform, uid: paths?.uid });
-  return tooLong === null ? support : { ...support, available: false, missing: [...support.missing, tooLong] };
+  if (tooLong !== null) return { ...support, available: false, missing: [...support.missing, tooLong], fix: null };
+  // The one step for AppArmor's user-namespace rule (sandboxFix), when that is what stops it.
+  const rootTools = rest.rootTools === null ? null : checkRootToolsDir(rest.rootTools?.dir ?? ROOT_TOOLS_DIR, rest.rootTools ?? {});
+  const fix = sandboxFix(support, { platform: options.platform ?? process.platform, ...(rootTools ? { rootTools } : {}), script: appArmorScriptPath(paths), ...(fixOptions ?? {}) });
+  return { ...support, fix };
+}
+
+/**
+ * How the AppArmor step's command names its script: through `<state>/app/current` when that is
+ * the copy running (an installed OpenBots: the same line after an update), else this file's own
+ * path. `~` for the home folder, as people type it.
+ */
+export function appArmorScriptPath(paths, { script = APPARMOR_SETUP_SCRIPT, home = os.homedir() } = {}) {
+  let shown = script;
+  const root = paths?.toolsDir ? path.dirname(paths.toolsDir) : null;
+  if (root) {
+    const current = path.join(root, "app", "current", "src", "control", "apparmor", path.basename(script));
+    try {
+      if (fs.realpathSync(current) === fs.realpathSync(script)) shown = current;
+    } catch {
+      // not an installed copy: its own path
+    }
+  }
+  return home && (shown === home || shown.startsWith(`${home}${path.sep}`)) ? `~${shown.slice(home.length)}` : shown;
 }
 
 // ------------------------------------------------- verify: did a Bash command run in bwrap?

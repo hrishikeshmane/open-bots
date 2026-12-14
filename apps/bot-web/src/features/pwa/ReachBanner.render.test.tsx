@@ -48,7 +48,8 @@ describe("the reach banner's copy renders its commands as code", () => {
               const codes = [...host.querySelectorAll("code")].map((code) => code.textContent);
               if (copy.body.includes("`")) {
                 withCommand += 1;
-                expect(codes, label).toEqual([`${cli} start`]);
+                // The computer down: start it; it answers but its server doesn't: `status` says why (qa-3 h-14).
+                expect(codes, label).toEqual([`${cli} ${state === "server-down" ? "status" : "start"}`]);
               } else {
                 expect(codes, label).toEqual([]);
               }

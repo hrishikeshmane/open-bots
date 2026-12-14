@@ -106,12 +106,23 @@ describe("RoutineDialog", () => {
       setValue.call(input, "europe/paris");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(dialogText()).toContain("Its times are Europe/Paris time");
-    expect(dialogText()).not.toContain("europe/paris time");
+    // Plain words: the zone and that it isn't this browser's; no "UTC time" twice, no server clock (qa-2 d-17).
+    expect(dialogText()).toContain("Times are in Europe/Paris, not this browser's zone (UTC).");
+    expect(dialogText()).not.toMatch(/europe\/paris|server's clock/);
     act(() => {
       input.focus();
       input.blur();
     });
     expect(input.value).toBe("Europe/Paris");
+  });
+
+  it("on a phone a finger hits 44px: its switches grow an invisible area, Close is 44px, the time field fits \"AM\" (d-12)", () => {
+    open({ cadence: "daily" });
+    const dialog = document.querySelector("[data-testid=routine-dialog]")!;
+    for (const id of ["routine-catch-up", "routine-fresh-chat", "routine-enabled"]) {
+      expect(dialog.querySelector(`[data-testid=${id}]`)?.className, id).toMatch(/max-md:after:-inset-3\.5/);
+    }
+    expect(dialog.className).toMatch(/max-md:\[&>button\[aria-label=Close\]\]:size-11/);
+    expect(dialog.querySelector("[data-testid=routine-time]")?.closest(".w-32")?.className).toMatch(/max-md:w-38/);
   });
 });

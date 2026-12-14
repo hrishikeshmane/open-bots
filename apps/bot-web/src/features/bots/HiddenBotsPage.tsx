@@ -18,6 +18,20 @@ import { placeBot, useBotDirectory } from "../../lib/bots";
 import { hiddenBots } from "./HiddenBots";
 import { DirectoryGate } from "./parts";
 
+/** A hidden Bot's second line: what it does, else its role, else none. */
+export function hiddenBotLine(record: BotRecord): string | null {
+  return record.spec?.description.trim() || record.spec?.label?.trim() || null;
+}
+
+function HiddenBotLine(props: { readonly record: BotRecord }) {
+  const line = hiddenBotLine(props.record);
+  return line === null ? null : (
+    <div className="truncate text-[12.5px] text-muted-foreground max-md:text-[14.5px]" data-testid="hidden-bot-line">
+      {line}
+    </div>
+  );
+}
+
 export function HiddenBotsPage() {
   const directory = useBotDirectory();
   const shell = useShell();
@@ -75,7 +89,8 @@ export function HiddenBotsPage() {
                   <BotAvatar color={record.spec?.avatar.color} shape={record.spec?.avatar.shape} size={36} />
                   <div className="min-w-0">
                     <div className="truncate text-[13.5px] font-medium text-strong max-md:text-[16px] max-md:font-semibold">{botName(record)}</div>
-                    <div className="truncate text-[12.5px] text-muted-foreground max-md:text-[14.5px]">{record.spec?.description || record.slug}</div>
+                    {/* What it does, else its role; never its folder's slug, which nobody reads (QA a-12). */}
+                    <HiddenBotLine record={record} />
                   </div>
                   <div className="flex items-center gap-1">
                     <Button aria-label={`Edit ${botName(record)}`} className="max-md:size-11" render={<Link params={{ slug: record.slug }} to="/bots/$slug/edit" />} size="icon-sm" variant="ghost">

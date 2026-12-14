@@ -6,6 +6,8 @@
  *   create     POST folder (exclusive) → t3.bots.createWorkspace (files, pinned Supervised home
  *              thread, paused routines) → PUT state (create-only). On any failure everything this
  *              attempt made is removed, and only that: the folder it created, the project, the state.
+ *              The tab notes the create before the folder and ends the note after (`beginCreate`):
+ *              a reload in between is undone by that tab on its next load (`./cutCreates`, QA h-09).
  *   duplicate  create, from a Bot whose bot.json open-bots wrote (specGate "duplicate")
  *   edit       t3.bots.update (persona files via projects.writeFile, titles, model incl. routines
  *              and side chats)
@@ -96,6 +98,12 @@ export interface LifecycleDeps {
    * Bot's chats along, side chats and routines' fresh-chat runs (docs/hld/side-chats.md).
    */
   readonly projectThreadIds: (input: { readonly environmentId: EnvironmentId; readonly projectId: string }) => Promise<ReadonlyArray<string>>;
+  /**
+   * Notes in this tab that a create started, before its folder is made; the function it returns
+   * ends the note, once the create finished or undid itself (`./cutCreates` beginCreate: a reload
+   * in between leaves the note, and the tab finishes the undo on its next load, QA h-09).
+   */
+  readonly beginCreate: (input: { readonly environmentId: EnvironmentId; readonly slug: string; readonly name: string }) => () => void;
   readonly now: () => string;
 }
 
@@ -143,6 +151,16 @@ export function makeLifecycle(deps: LifecycleDeps) {
     /** OpenBot: its scripted first run (bot-kit `bots/firstRun.ts`) instead of an intro turn. */
     readonly firstRun?: boolean;
   }): Promise<ActionResult<{ readonly slug: string }>> {
+    // Noted before anything is made, ended however it ends: a reload in between is undone later.
+    const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name });
+    try {
+      return await createBotSteps(input);
+    } finally {
+      end();
+    }
+  }
+
+  async function createBotSteps(input: Parameters<typeof createBot>[0]): Promise<ActionResult<{ readonly slug: string }>> {
     const { environmentId, control, plan } = input;
     const folder = await control.createBotFolder(plan.slug);
     if (!folder.ok) {
@@ -150,8 +168,14 @@ export function makeLifecycle(deps: LifecycleDeps) {
       return failed(
         folder.status === 409 && folder.code === "transcripts_kept"
           ? `Can't make a Bot named “${plan.slug}”: ${folder.error}`
-          : folder.status === 409
-            ? `The name “${plan.slug}” is already in use in the Bots folder; pick another name.`
+          : folder.status === 409 && folder.code === "bot_exists"
+            ? // Another window or tab made a Bot on this name a moment ago (two devices pressing Create
+              // together, qa-3 h-07). The refresh above lists it; a second press would make a twin of the same name.
+              `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.`
+            : folder.status === 409
+              ? // Something else holds the name (a folder someone made, a deleted Bot's app settings): no
+                // Bot by it is in the sidebar, so say what the launcher said, never that one was made.
+                `Can't make a Bot named “${plan.slug}”: ${folder.error}`
             : `Couldn't create the Bot's folder: ${folder.error}`,
       );
     }
