@@ -249,7 +249,7 @@ describe("Open a browser", () => {
     await render();
     await act(async () => $("computer-start")!.click());
     expect(control.computer.input).toHaveBeenCalledWith("scout", { type: "takeControl" });
-    expect($("computer-idle-note")!.textContent).toBe("The browser didn't start: The browser could not start: boom");
+    expect($("computer-idle-note")!.textContent).toBe("The browser could not start: boom");
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't take over" }));
   });
 
