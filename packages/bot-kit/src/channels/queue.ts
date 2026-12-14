@@ -92,8 +92,6 @@ export function looksLikeCardAnswer(text: string, requestIds: ReadonlyArray<stri
 export const OWN_MARK = "OpenBots:";
 /** A line OpenBots posts, marked: "**OpenBots:** Now talking to Ben." */
 export const markLine = (text: string): string => `**${OWN_MARK}** ${text}`;
-/** A line of a Bot's reply that starts like OpenBots' mark (any emphasis, a quote's ">", spaces): it gets quoted. */
-export const OWN_MARK_LINE = /^(?=[ \t>*_~`]*OpenBots\s*:)/gimu;
 
 /** Characters that draw nothing (zero-width spaces and joiners, the word joiner, a BOM, soft hyphens, bidi marks). */
 const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/gu;

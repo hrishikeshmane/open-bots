@@ -160,16 +160,6 @@ function sha256OfFd(fd) {
   return hash.digest("hex");
 }
 
-/** A file's sha256. */
-export function sha256OfFile(file) {
-  const fd = fs.openSync(file, "r");
-  try {
-    return sha256OfFd(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 /** Throws unless the open file `fd` (named `file` in messages) is the pinned archive `want`. */
 function checkArchiveFd(fd, file, want) {
   const size = fs.fstatSync(fd).size;
