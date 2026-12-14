@@ -187,6 +187,8 @@ export async function redeemLinkControl(
   if (!("ticket" in control)) return { ok: true, control };
   const result = await redeem(control.url, control.ticket);
   if (result.ok) return { ok: true, control: { url: control.url, token: result.token } };
+  // Nothing answered (OpenBots stopped, the computer asleep): a new link wouldn't help, so say what would.
+  if (result.status === 0) return { ok: false, error: result.error };
   const again = `Run ${pairCommand} on your computer for a new link.`;
   if (result.code === "ticket_used") return { ok: false, error: `This link was already used. Each link works once. ${again}` };
   if (result.code === "ticket_expired") return { ok: false, error: `This link has expired. Links work for one minute. ${again}` };

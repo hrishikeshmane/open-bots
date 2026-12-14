@@ -8,6 +8,10 @@ import { spawn } from "node:child_process";
 
 import { noOpenerReason, windowsOpener, wslInfo } from "./wsl.mjs";
 
+/** Why nothing opens here when the person's browser is on another computer: they open the link there (`openbots connect`). */
+export const SSH_SESSION = "this terminal is an SSH session";
+export const NO_DESKTOP = "there is no desktop session here";
+
 /**
  * The command that opens a URL here, or why nothing can: `{ command, args? }` (the URL goes after
  * `args`) or `{ command: null, reason }`. `reason` is a few words for a sentence ("this terminal is an
@@ -15,7 +19,7 @@ import { noOpenerReason, windowsOpener, wslInfo } from "./wsl.mjs";
  * environment; a test's `env` is not WSL unless it passes one. `isExecutable`: for windowsOpener.
  */
 export function browserLauncher({ platform = process.platform, env = process.env, wsl = env === process.env ? wslInfo({ platform }) : null, isExecutable } = {}) {
-  if (env.SSH_CONNECTION || env.SSH_TTY) return { command: null, reason: "this terminal is an SSH session" };
+  if (env.SSH_CONNECTION || env.SSH_TTY) return { command: null, reason: SSH_SESSION };
   if (platform === "darwin") return { command: "open" };
   if (platform === "linux") {
     const graphical = [env.DISPLAY, env.WAYLAND_DISPLAY].some((value) => typeof value === "string" && value.trim().length > 0);
@@ -25,7 +29,7 @@ export function browserLauncher({ platform = process.platform, env = process.env
       if (opener !== null) return { ...opener, windows: true };
       if (!graphical) return { command: null, reason: noOpenerReason(wsl) };
     }
-    return graphical ? { command: "xdg-open" } : { command: null, reason: "there is no desktop session here" };
+    return graphical ? { command: "xdg-open" } : { command: null, reason: NO_DESKTOP };
   }
   return { command: null, reason: `opening a browser on ${platform} isn't supported` };
 }

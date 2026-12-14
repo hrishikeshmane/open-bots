@@ -318,7 +318,7 @@ export function DecisionDock(props: {
     settled.current = settling;
     if (settling !== null || was === null) return;
     const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
+    if (active !== null && active !== document.body && active !== root.current) return;
     const card = [...(root.current?.querySelectorAll<HTMLElement>("[data-dock-item=question]") ?? [])].find((item) => item.dataset.rowKey === was);
     card?.querySelector<HTMLElement>("[data-testid=question-option]")?.focus({ preventScroll: true });
   }, [settling]);
@@ -420,6 +420,7 @@ export function DecisionDock(props: {
     dropEdit({ tool: lostEdit.tool, input: lostEdit.input });
   }, [lostEdit, lostHere, dropEdit]);
   const leaving = useDockExit(present);
+  const carry = useDockFocusCarry(root, present, frontKey);
   // A card that left (answered here, or closed by the server) tells the feed a reply is on its way,
   // so it holds the room the card leaves; any other change in size (folding a card) just glides.
   const shownKeys = useRef<ReadonlySet<string>>(new Set());
@@ -456,10 +457,14 @@ export function DecisionDock(props: {
       // A key a card doesn't take (not one of its letters, not in a field) is the start of a message:
       // the composer gets it, so nothing typed while a card holds the focus is lost (QA Q-10).
       onKeyDown={(event) => forwardTyping(event, root.current)}
+      onBlur={carry.onBlur}
+      onFocus={carry.onFocus}
       // Cards, as "1 of N" counts them (a batch is one decision; review WP4 r1); `data-count` stays the rows.
       aria-label={ordered.length === 1 ? "Waiting on you" : `${ordered.length} decisions waiting on you`}
-      // One entrance: the card frame rises in (DockFrame), the dock around it doesn't.
-      className="relative"
+      // One entrance: the card frame rises in (DockFrame), the dock around it doesn't. Focusable by
+      // script only: the focus a card took with it when it left comes here (useDockFocusCarry).
+      className="relative rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      tabIndex={-1}
       data-cards={ordered.length}
       data-count={rows.length}
       data-testid="decision-dock"
@@ -470,6 +475,56 @@ export function DecisionDock(props: {
       {body}
     </div>
   );
+}
+
+/**
+ * The focus was in the dock (a card's button, from the keyboard or a tap) and the card took it
+ * with it: answered, it left, or the card that came to the front can't hold it while it settles
+ * (inert). It never drops to the page, where the next Tab starts again at the top of the sidebar
+ * and a screen reader is left on nothing (qa-4 a11y): it goes to the dock itself while a card waits
+ * (never one of the card's buttons: a second Enter must not answer a card unseen; the next Tab
+ * reaches its buttons), and to the composer when none is left. Focus put anywhere else stays.
+ */
+export function useDockFocusCarry(root: React.RefObject<HTMLElement | null>, present: boolean, frontKey: string | null) {
+  const held = useRef(false);
+  const composer = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    if (!held.current) return;
+    const active = document.activeElement;
+    // A focused button the dock unmounted leaves the page focused; one it turned inert (the leaving copy) keeps it until the browser notices.
+    if (active !== null && active !== document.body && active.closest("[inert]") === null) return;
+    const dock = root.current;
+    if (present && dock !== null) dock.focus({ preventScroll: true });
+    else {
+      held.current = false;
+      const field = composer.current;
+      if (field?.isConnected && !field.disabled) field.focus({ preventScroll: true });
+    }
+  }, [present, frontKey, root]);
+  const onFocus = useCallback(() => {
+    held.current = true;
+    // The composer the dock sits on, found while the dock is there to start from.
+    let field: HTMLTextAreaElement | null = null;
+    for (let node = root.current?.parentElement ?? null; node !== null && field === null; node = node.parentElement) field = node.querySelector<HTMLTextAreaElement>("[data-testid=composer-input]");
+    composer.current = field;
+  }, [root]);
+  const onBlur = useCallback(
+    (event: React.FocusEvent) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && root.current?.contains(next)) return;
+      if (next !== null) {
+        held.current = false;
+        return;
+      }
+      // To the page: a press outside lets go (what had the focus is still there); a card that left took it.
+      const left = event.target as HTMLElement;
+      window.requestAnimationFrame(() => {
+        if (left.isConnected && left.closest("[inert]") === null && document.activeElement === document.body) held.current = false;
+      });
+    },
+    [root],
+  );
+  return { onFocus, onBlur };
 }
 
 /** A printable key typed on a card's button goes to the composer under the dock (focus moves before the key lands). */

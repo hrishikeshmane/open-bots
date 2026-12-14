@@ -547,7 +547,7 @@ export function ChatsSection(props: DetailsSectionProps) {
             ) : null}
           </p>
           {note.detail && showKept ? (
-            <ul className="mt-1 grid gap-0.5 ps-3 break-words text-muted-foreground/80" data-testid="chats-note-kept">
+            <ul className="mt-1 grid gap-0.5 ps-3 break-words text-faint" data-testid="chats-note-kept">
               {note.detail.map((line) => (
                 <li className="list-disc" key={line}>
                   {line}

@@ -267,3 +267,12 @@ describe("paused requests", () => {
     assert.deepEqual(fieldNames(undefined), []);
   });
 });
+
+it("maskGateTokens hides every issued token in a text, and nothing else", async () => {
+  const { maskGateTokens } = await import("../src/computer/gates.mjs");
+  const gates = createGates();
+  const { token } = gates.issue({ botId: "scout", ctx: { threadId: "t1" }, summary: "Open news.test?", site: "news.test" });
+  const text = `Call preview_confirm with token "${token}" and summary "Open news.test?"`;
+  assert.equal(maskGateTokens(text), 'Call preview_confirm with token "cu_…" and summary "Open news.test?"');
+  assert.equal(maskGateTokens("cu_short cu_ and a cu_ word"), "cu_short cu_ and a cu_ word");
+});

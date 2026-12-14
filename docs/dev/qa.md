@@ -667,6 +667,14 @@ The scripts' Chrome (`scripts/qa/findChrome.mjs`, used by `browser.mjs` and `cdp
 Chromium. With none, a script stops with "no Chrome found" and says how to give one: set
 `OPEN_BOTS_CHROME`, or `npx playwright install chromium-headless-shell`.
 
+A full Chrome (a CI runner's) and the headless shell behave alike for the scripts: `cdp.mjs` opens
+each page in its own window with focus emulation (a second tab of one window is a background tab,
+hidden and throttled), and both launchers pass `--disable-background-networking`,
+`--disable-component-update` and Playwright's flags against backgrounding covered windows. A script's
+private launcher sees nothing of the host when it starts it with `scripts/lib/privateStack.mjs`
+`hostFreeEnv`: a throwaway HOME, a PATH of node and the system folders, and, when asked, a stand-in
+`claude` that says a version and runs nothing (fresh-install-app and env-pointers do).
+
 `browser.mjs` gives Chrome 60 seconds to print its DevTools address
 (`OPEN_BOTS_QA_CHROME_START_MS` changes it). A Chrome that is missing, exits at once or never
 answers ends the run with a report whose `error` says which, never with empty output: an e2e that

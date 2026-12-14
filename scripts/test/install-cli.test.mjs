@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { SHIM_MARKER, shimText, uninstallShim } from "../install-cli.mjs";
+import { nodeNeeded, SHIM_MARKER, shimText, uninstallShim } from "../install-cli.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "install-cli.mjs");
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-cli-home-"));
@@ -68,6 +68,15 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
     const stopped = uninstallShim({ ...base, remove, status: () => ({ running: false, service: null, root: "/s" }) });
     assert.deepEqual(stopped.lines, ["removed /x/openbots", "your Bots, chats and sign-ins stay in /s", "to remove them: chmod -R u+w '/s' && rm -rf '/s'"]);
     assert.equal(removed, 2);
+  });
+
+  it("names the Node the checkout needs, from its package.json (never a number that drifts: it said Node 24)", () => {
+    const root = path.resolve(import.meta.dirname, "..", "..");
+    const engines = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).engines.node;
+    const nvmrc = fs.readFileSync(path.join(root, ".nvmrc"), "utf8").trim();
+    assert.equal(engines, `>=${nvmrc}`, "package.json's engines and .nvmrc name one version");
+    assert.equal(nodeNeeded(root), `Node ${nvmrc} or newer`);
+    assert.match(shimText("/x/openbots.mjs"), new RegExp(`node is not on PATH \\(OpenBots needs Node ${nvmrc.replaceAll(".", "\\.")} or newer\\)`));
   });
 
   it("quotes the launcher's path for sh", () => {

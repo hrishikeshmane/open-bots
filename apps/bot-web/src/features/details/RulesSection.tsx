@@ -53,7 +53,7 @@ const HANDOFF_SCOPE = "Only handoffs from chats you started by typing, in this d
 
 function HandoffRuleScope() {
   return (
-    <span className="text-muted-foreground/70">
+    <span className="text-faint">
       {" · "}this rule sends up to {RULE_DAILY_DELIVERIES} a day ·{" "}
       <Tooltip>
         <TooltipTrigger
@@ -137,8 +137,8 @@ export function RuleRow(props: { readonly rule: SavedRule; readonly onRevoke: ()
           <>
             {rule.suspended ? <span className="text-warning-foreground">{rule.suspended.reason === "deny-race" ? "Paused: it answered a card before your Deny. " : "Paused. "}</span> : null}
             {used} · saved {day(rule.createdAt)} from a card
-            {stale ? <span className="text-muted-foreground/70"> · not used in 90 days: revoke it if you no longer need it</span> : null}
-            {rule.kind === "handoff" ? <HandoffRuleScope /> : RULE_SCOPE[rule.kind] ? <span className="text-muted-foreground/70"> · {RULE_SCOPE[rule.kind]}</span> : null}
+            {stale ? <span className="text-faint"> · not used in 90 days: revoke it if you no longer need it</span> : null}
+            {rule.kind === "handoff" ? <HandoffRuleScope /> : RULE_SCOPE[rule.kind] ? <span className="text-faint"> · {RULE_SCOPE[rule.kind]}</span> : null}
           </>
         }
         wrapSubtitle

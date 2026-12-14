@@ -637,7 +637,10 @@ export function createRemoteCli(ctx) {
       return;
     }
     if (values.revoke) {
-      const result = await api("DELETE", `/v1/devices/${encodeURIComponent(values.revoke)}`);
+      // A phone id nobody paired: the CLI's own words and next step, not the app's "reload" (qa-4 words).
+      const result = await call.apiTry("DELETE", `/v1/devices/${encodeURIComponent(values.revoke)}`).catch((error) =>
+        error?.word === "NOT_FOUND" ? die(`no paired phone has the id ${JSON.stringify(String(values.revoke))}: \`${cli} devices\` lists them`, "NO_SUCH_SESSION") : die(error?.message ?? String(error), error?.word ?? "INTERNAL"),
+      );
       say(`revoked ${values.revoke}: signed out of the launcher${result.sessionsProblem ? "" : " and the server"}, its pushes stopped`);
       if (result.sessionsProblem) say(`  its server session wasn't revoked (${result.sessionsProblem}); \`${cli} sessions\` lists it`);
       return;

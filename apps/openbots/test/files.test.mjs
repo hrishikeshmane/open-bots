@@ -412,7 +412,7 @@ describe("files API", () => {
     try {
       const refused = await upload("a.txt", "x");
       assert.equal(refused.status, 403);
-      assert.equal(refused.json.error, "permission denied: the launcher can't read or change “chief/inbox”");
+      assert.equal(refused.json.error, "OpenBots isn't allowed to read or change “chief/inbox” (its permissions were changed). Make it readable and writable by your user again, then try again.");
     } finally {
       fs.chmodSync(bot, 0o700);
     }
@@ -422,10 +422,10 @@ describe("files API", () => {
     try {
       const refused = await upload("b.txt", "x");
       assert.equal(refused.status, 403);
-      assert.equal(refused.json.error, "permission denied: the launcher can't read or change “inbox/b.txt”");
+      assert.equal(refused.json.error, "OpenBots isn't allowed to read or change “inbox/b.txt” (its permissions were changed). Make it readable and writable by your user again, then try again.");
       const removal = await request(port, { method: "DELETE", url: "/v1/bots/chief/files/inbox/a.txt", headers: auth() });
       assert.equal(removal.status, 403);
-      assert.equal(removal.json.error, "permission denied: the launcher can't read or change “inbox/a.txt”");
+      assert.equal(removal.json.error, "OpenBots isn't allowed to read or change “inbox/a.txt” (its permissions were changed). Make it readable and writable by your user again, then try again.");
     } finally {
       fs.chmodSync(path.join(bot, "inbox"), 0o700);
     }

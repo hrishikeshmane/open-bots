@@ -170,6 +170,17 @@ describe("openbots url", () => {
     await assert.rejects(() => createRemoteCli(context({ plain: true }).ctx).url(), /the phone URL is off/);
   });
 
+  it("devices --revoke with an id no phone has says so with the CLI's next step, not the app's (qa-4 words)", async () => {
+    const { ctx } = context({ revoke: "nope" });
+    const died = [];
+    ctx.die = (message, word) => {
+      died.push([message, word]);
+      throw new Error(message);
+    };
+    await assert.rejects(() => createRemoteCli(ctx).devices());
+    assert.deepEqual(died, [['no paired phone has the id "nope": `npm run openbots -- devices` lists them', "NO_SUCH_SESSION"]]);
+  });
+
   it("parses --https-port and names a failed serve call by its label, never its stderr", () => {
     assert.equal(parseHttpsPort(undefined), null);
     assert.equal(parseHttpsPort("8443"), 8443);

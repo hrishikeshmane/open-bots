@@ -2,5 +2,5 @@ $ openbots restart
 exit 1
 --- stdout
 --- stderr
-[openbots] error: this install (<state>) was never started, so there is nothing to restart: use `openbots start` (with --port, --web-port and --control-port to pick its ports).
+[openbots] error: this install (~/openbots-state) was never started, so there is nothing to restart: use `openbots start` (with --port, --web-port and --control-port to pick its ports).
 [openbots] NOTHING_TO_RESTART: Start it first: `openbots start`.

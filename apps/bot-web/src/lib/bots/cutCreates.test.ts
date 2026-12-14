@@ -71,6 +71,45 @@ describe("beginCreate (QA h-09)", () => {
     expect(storage.items.has(CREATE_NOTES_KEY)).toBe(false);
   });
 
+  it("keeps the note when told the create left something it couldn't undo, and a later settle finishes it (qa-4 upg K-2)", async () => {
+    const storage = memoryStorage();
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", now: () => new Date(NOW - 1_000) }, storage, null);
+    end({ leftBehind: true });
+    expect(readCreateNotes(storage).map((kept) => kept.slug)).toEqual(["travel-planner"]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: [{ slug: "travel-planner", projectIds: [] }] }, deps);
+    expect(log).toEqual(["removeBotFolder travel-planner", "removeBotState travel-planner", "refresh", "notify ok Travel Planner"]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("a create left behind by a stopped computer AND whose project shows up late: the settle undoes what is there, then watches for the project (qa-4 upg K-2 with #153)", async () => {
+    const storage = memoryStorage();
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-late", now: () => new Date(NOW - 1_000) }, storage, null);
+    // The launcher stopped mid-create: the note is kept as it is (not yet `undone`), even though project.create's answer never came either.
+    end({ leftBehind: true, projectMayAppear: true });
+    expect(readCreateNotes(storage)).toEqual([{ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-late", startedAt: new Date(NOW - 1_000).toISOString() }]);
+    const { deps, log } = fakeDeps({ storage });
+    // The computer is back: the folder is a create in progress, the project isn't listed yet.
+    await settleCutCreates({ environmentId: env, device: false, creating: [{ slug: "travel-planner", projectIds: [] }], projects: [] }, deps);
+    expect(log).toEqual(["removeBotFolder travel-planner", "removeBotState travel-planner", "refresh", "notify ok Travel Planner"]);
+    expect(readCreateNotes(storage)).toEqual([{ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-late", startedAt: new Date(NOW - 1_000).toISOString(), undone: true }]);
+    // The project shows up: removed by its id, the note goes.
+    log.length = 0;
+    await settleCutCreates({ environmentId: env, device: false, creating: [], projects: ["p-late"] }, deps);
+    expect(log).toEqual(["removeBot p-late", "refresh"]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("a note left behind acts only while fresh and never from a phone (D131)", async () => {
+    for (const [startedAt, device] of [[NOW - 15 * 60_000 - 1, false], [NOW - 1_000, true]] as const) {
+      const storage = memoryStorage();
+      beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-late", now: () => new Date(startedAt) }, storage, null)({ leftBehind: true });
+      const { deps, log } = fakeDeps({ storage });
+      await settleCutCreates({ environmentId: env, device, creating: [{ slug: "travel-planner", projectIds: ["p-late"] }], projects: ["p-late"] }, deps);
+      expect(log, device ? "a phone" : "an old note").toEqual([]);
+    }
+  });
+
   it("holds the create's lock until it ends", async () => {
     const { locks, held } = fakeLocks();
     const end = beginCreate({ environmentId: env, slug: "held", name: "Held" }, memoryStorage(), locks);
@@ -266,6 +305,6 @@ describe("createsInProgress", () => {
 
 describe("the notice", () => {
   it("says it plainly", () => {
-    expect(cutCreateTitle("Travel Planner")).toBe("Travel Planner wasn't made: the page reloaded while it was being made.");
+    expect(cutCreateTitle("Travel Planner")).toBe("Travel Planner wasn't made: it was cut off while it was being made.");
   });
 });

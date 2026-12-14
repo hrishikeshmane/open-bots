@@ -23,7 +23,7 @@ vi.mock("../../connection/control", () => ({
 vi.mock("../../lib/toast", () => ({ toast: (options: { title: string }) => state.toasts.push(options.title) }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { PagesSection } = await import("./PagesSection");
+const { PagesSection, pagesListError } = await import("./PagesSection");
 
 const PAGES = [
   { id: "t1-00000000-0000-4000-8000-000000000002-html", title: "Sales", threadId: "t1", updatedAt: "2026-11-08T09:30:00Z", versions: 3 },
@@ -97,5 +97,12 @@ describe("PagesSection", () => {
     expect(tab.close).toHaveBeenCalled();
     expect(tab.location.replace).not.toHaveBeenCalled();
     expect(state.toasts).toEqual(["Sales: this Page isn't there anymore."]);
+  });
+
+  it("says why the Pages can't be listed without naming the launcher (qa-4 words)", () => {
+    expect(pagesListError(null)).toBe("Connect this browser again to see Pages.");
+    expect(pagesListError({ status: 404, error: "not found" })).toBe("OpenBots on your computer can't show Pages yet: update it, then reload this page.");
+    expect(pagesListError({ status: 0, error: "Can't reach your computer right now." })).toBe("Can't reach your computer right now.");
+    for (const said of [pagesListError(null), pagesListError({ status: 404, error: "not found" })]) expect(said).not.toMatch(/launcher|server/i);
   });
 });

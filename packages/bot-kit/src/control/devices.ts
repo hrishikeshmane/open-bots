@@ -250,6 +250,15 @@ const isWithdrawn = shape<{ readonly withdrawn: boolean }>()({ withdrawn: bool }
 
 type NoBearerResult<A> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly status: number; readonly error: string; readonly code?: string };
 
+/**
+ * Nothing answered a call made before this browser has a token (the launcher stopped, the computer
+ * asleep): never the fetch's own words ("TypeError: Failed to fetch"), which say nothing a person can
+ * act on, and never "get a new link", which wouldn't help (qa-4 words).
+ */
+export const NOT_ANSWERED = "OpenBots didn't answer. Check that it's running on your computer, then try again.";
+/** The same from a phone, over the computer's remote address. */
+export const PHONE_NOT_ANSWERED = "Your computer didn't answer. Check that it's on and OpenBots is running, then try again.";
+
 async function noBearerPost<A>(
   url: string,
   body: unknown,
@@ -261,8 +270,8 @@ async function noBearerPost<A>(
   let response: Response;
   try {
     response = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  } catch (error) {
-    return { ok: false, status: 0, error: `OpenBots on this computer didn't answer (${String(error)}).` };
+  } catch {
+    return { ok: false, status: 0, error: NOT_ANSWERED };
   }
   const json = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
   if (!response.ok || json === null) return { ok: false, status: response.status, error: json?.error ?? `OpenBots refused (${response.status})`, ...(typeof json?.code === "string" ? { code: json.code } : {}) };
@@ -335,8 +344,8 @@ export async function redeemPairingTicket(
   let response: Response;
   try {
     response = await fetchImpl(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/redeem`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket }) });
-  } catch (error) {
-    return { ok: false, status: 0, error: `OpenBots on your computer didn't answer (${String(error)}).` };
+  } catch {
+    return { ok: false, status: 0, error: NOT_ANSWERED };
   }
   const body = (await response.json().catch(() => null)) as { controlToken?: unknown; error?: string; code?: string } | null;
   if (!response.ok || typeof body?.controlToken !== "string") {
@@ -382,11 +391,11 @@ export async function claimDevice(
   let response: Response;
   try {
     response = await fetchImpl(`${launcherUrl.replace(/\/+$/, "")}/v1/devices/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
-  } catch (error) {
-    return { ok: false, status: 0, error: `Your computer isn't reachable (${String(error)}).` };
+  } catch {
+    return { ok: false, status: 0, error: PHONE_NOT_ANSWERED };
   }
   const body = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
-  if (!response.ok || body === null) return { ok: false, status: response.status, error: body?.error ?? `couldn't connect (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
+  if (!response.ok || body === null) return { ok: false, status: response.status, error: body?.error ?? `Your computer didn't take the code (${response.status}). Try again in a moment.`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
   return isDeviceClaim(body) ? { ok: true, value: body } : UNREADABLE;
 }
 

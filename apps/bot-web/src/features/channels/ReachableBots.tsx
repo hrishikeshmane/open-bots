@@ -51,7 +51,7 @@ export function ReachableRow(props: { readonly view: ChannelView; readonly disab
   return (
     <Row description={description} testId="channels-reachable" title="Bots you can switch to">
       {others.length === 0 ? (
-        <p className="text-xs text-muted-foreground/80">Make another Bot to switch between them here.</p>
+        <p className="text-xs text-faint">Make another Bot to switch between them here.</p>
       ) : (
         <div className="grid gap-0.5">
           {others.map((bot) => {

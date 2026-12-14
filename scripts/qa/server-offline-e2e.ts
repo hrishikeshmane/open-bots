@@ -109,6 +109,15 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 // The host's resolver daemons are reached through Unix sockets on the shared filesystem (glibc asks
 // nscd before resolv.conf): each one's socket dir gets an empty tmpfs in this mount namespace.
 const RESOLVER_SOCKET_DIRS = ["/run/nscd", "/var/run/nscd", "/run/systemd/resolve", "/var/lib/sss/pipes"];
+// The nameservers the host names, read before the masking: on systemd-resolved hosts (Ubuntu, a
+// GitHub runner) /etc/resolv.conf is a link into /run/systemd/resolve, which the mask empties.
+const hostNameservers = (() => {
+  try {
+    return fs.readFileSync("/etc/resolv.conf", "utf8").split("\n").map((line) => /^nameserver\s+(\S+)/.exec(line.trim())?.[1]).filter((server): server is string => server !== undefined);
+  } catch {
+    return [];
+  }
+})();
 const masked = [...new Set(RESOLVER_SOCKET_DIRS.filter((dir) => fs.existsSync(dir)).map((dir) => fs.realpathSync(dir)))];
 for (const dir of masked) {
   const result = spawnSync("mount", ["-t", "tmpfs", "-o", "size=64k,mode=755", "tmpfs", dir], { encoding: "utf8" });
@@ -485,7 +494,7 @@ try {
   const notEmpty = masked.filter((dir) => fs.readdirSync(dir).length > 0);
   check(`control: the masked resolver dirs are empty here (${masked.join(", ") || "none on this host"})`, notEmpty.length === 0, notEmpty);
   check("control: a name lookup fails (no resolver reachable from the namespace)", /^failed /.test(lookup.stdout.trim()), lookup.stdout.trim() || lookup.stderr.trim());
-  const offLoopbackServers = fs.readFileSync("/etc/resolv.conf", "utf8").split("\n").map((line) => /^nameserver\s+(\S+)/.exec(line.trim())?.[1]).filter((server): server is string => server !== undefined && !/^127\.|^::1$/.test(server));
+  const offLoopbackServers = hostNameservers.filter((server) => !/^127\.|^::1$/.test(server));
   if (offLoopbackServers.length > 0) check(`control: its query to ${offLoopbackServers[0]} is seen by the sampler (and dropped on the dummy route)`, remotes.some((entry) => entry.proto.startsWith("udp") && entry.remote.endsWith(":53")), remotes);
 } catch (error) {
   say(`FAIL ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);

@@ -207,6 +207,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
 | **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it). Another architecture: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`, or see [the sandbox without root](sandbox-without-root.md). Ubuntu 23.10 and later: one `sudo` step, which setup prints ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 1.8 GB. |
+| **A proxy** (optional) | OpenBots' own downloads (the server, the sandbox tools, Executor) go through `HTTPS_PROXY` only when Node's proxy switch is on as well: `NODE_USE_ENV_PROXY=1`. Whatever you set, OpenBots' calls to itself on this computer (127.0.0.1, `localhost`) never go through a proxy: it adds them to `NO_PROXY` for itself and the programs it starts. |
 | **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup says so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)). |
 
 ### Get Node
@@ -238,7 +239,8 @@ glibc by itself ([Older Linux](#older-linux-glibc-older-than-228)).
 
 The installer and the desktop app both install the release's package, `openbots-<version>.tgz`,
 and run its `openbots setup`, which asks nothing, so it runs the same in a script or CI. With an
-install present, any copy of the command runs that install's (a bare `openbots` is `status`).
+install present, any copy of the command runs that install's (a bare `openbots` is `status` once
+it has started; before that, at a terminal, it is `setup`, so a setup stopped halfway carries on).
 
 - **One package, one pinned server.** The package holds the launcher and the web app, and pins the
   exact chat server it was tested with: the server's own release archive for your platform, by
@@ -256,10 +258,11 @@ install present, any copy of the command runs that install's (a bare `openbots` 
   short way; the long way is the same steps yourself. Download `openbots-<version>.tgz` and
   `SHA256SUMS` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases),
   check the file with `sha256sum -c SHA256SUMS --ignore-missing`, then
-  `npx --no-update-notifier --yes --package=./openbots-<version>.tgz openbots` from its folder
-  (the `./` matters: npm 11 runs a bare tarball path as a file; `--no-update-notifier` keeps
-  npm's own "new version of npm" notice from coming after OpenBots' last line, for this one run).
-  That needs Node 24.13.1 or newer. Or build the same
+  `npx --no-update-notifier --yes --package=./openbots-<version>.tgz openbots` from its folder in
+  a terminal (the `./` matters: npm 11 runs a bare tarball path as a file; `--no-update-notifier`
+  keeps npm's own "new version of npm" notice from coming after OpenBots' last line, for this one
+  run; from a script, or with its output piped to a file, add `setup` at the end). That needs Node
+  24.13.1 or newer. Stopped halfway (Ctrl-C), the same command carries on. Or build the same
   package from a checkout with `npm run setup && npm run build`, then `npm run pack`, which prints
   the tarball's path and sha256. Either way it installs OpenBots into `~/.openbots/app` and runs
   setup; from then on use `openbots`.

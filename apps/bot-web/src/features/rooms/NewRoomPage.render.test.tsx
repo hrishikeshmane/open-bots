@@ -7,11 +7,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { status: "ready" as string, records: [] as Array<unknown>, unread: new Map<string, unknown>() };
+const state = { status: "ready" as string, records: [] as Array<unknown>, unread: new Map<string, unknown>(), rooms: [] as Array<unknown>, created: null as string | null };
 const bot = (slug: string, name: string) => ({ slug, spec: { name, avatar: { shape: null, color: null } }, homeThread: { id: `home-${slug}` }, state: { providerInstanceId: "claude-bots", placement: { hidden: false } } });
 
 vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: state.status, error: null, records: state.records, unread: state.unread }) }));
-vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ rooms: [], max: 8, maxBots: 6 }), createRoom: async () => ({ ok: false, error: "no" }) }));
+vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ rooms: state.rooms, max: 8, maxBots: 6 }), createRoom: async () => (state.created === null ? { ok: false, error: "no" } : { ok: true, value: { slug: state.created } }) }));
 vi.mock("../../app/shell/appModal", () => ({ closeAppModal: () => undefined }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -24,11 +24,14 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 });
 
 const { NewRoomPage } = await import("./NewRoomPage");
+const { takeComposerFocus } = await import("../chat/composerDraft");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(async () => {
+  state.rooms = [];
+  state.created = null;
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
@@ -76,9 +79,71 @@ describe("New group chat", () => {
     expect(body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.disabled).toBe(false);
   });
 
+  it("at the cap of group chats says so first, with no form to fill in (qa-4 e-07)", async () => {
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map(), rooms: Array.from({ length: 8 }, (_, index) => ({ slug: `room-${index}` })) });
+    const body = await render();
+    const why = body.querySelector("[data-testid=new-room-why]");
+    expect(why?.textContent).toBe("You have 8 group chats, the most for now. Delete one to make another.");
+    expect(body.querySelector("[data-testid=new-room-name]")).toBeNull();
+    expect(body.querySelector("[data-testid=new-room-bot]")).toBeNull();
+    expect(body.querySelector("[data-testid=new-room-create]")).toBeNull();
+    expect(body.querySelector("[data-testid=new-room-full-close]")?.textContent).toBe("Close");
+  });
+
   it("gives the Usage toggle a finger's 44px on a phone (qa-2 c-14)", async () => {
     Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
     const body = await render();
     expect(body.querySelector("[data-testid=new-room-usage]")?.className).toMatch(/(^| )max-md:min-h-11( |$)/);
+  });
+
+  it("made from the keyboard, the new group chat's composer is asked for the focus (qa-4 a11y A7)", async () => {
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map(), created: "crew" });
+    const body = await render();
+    const name = body.querySelector<HTMLInputElement>("[data-testid=new-room-name]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Crew");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    for (const slug of ["chief", "writer"]) await act(async () => body.querySelector<HTMLButtonElement>(`[data-testid=new-room-bot][data-slug=${slug}]`)!.click());
+    await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.click());
+    expect(takeComposerFocus("room:crew")).toBe(true);
+  });
+
+  it("opened from New Bot (a route modal it replaces) and closed, gives the focus to New Bot's button, not the page (qa-4 a11y A7)", async () => {
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
+    const { AppRouteModal } = await import("@open-bots/bot-ui/components/AppRouteModal");
+    host = document.createElement("div");
+    document.body.append(host);
+    const at = (where: "page" | "new-bot" | "new-room") =>
+      createElement(
+        "div",
+        null,
+        createElement("button", { "data-testid": "new-bot", type: "button" }, "New Bot"),
+        where === "new-bot" ? createElement(AppRouteModal, { key: "new-bot", label: "New Bot", onClose: () => undefined, children: createElement("button", { "data-testid": "tile", type: "button" }, "New group chat") }) : null,
+        where === "new-room" ? createElement(NewRoomPage, { key: "new-room" }) : null,
+      );
+    const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
+    // jsdom has no inert: as a browser does, nothing under [inert] (the page behind an open dialog) takes the focus.
+    const realFocus = HTMLElement.prototype.focus;
+    const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      if (this.closest("[inert]") === null) realFocus.call(this, options);
+    });
+    await act(async () => {
+      root = createRoot(host!);
+      root.render(at("page"));
+    });
+    document.querySelector<HTMLButtonElement>("[data-testid=new-bot]")!.focus();
+    await act(async () => root!.render(at("new-bot")));
+    await settle();
+    document.querySelector<HTMLButtonElement>("[data-testid=tile]")!.focus();
+    await act(async () => root!.render(at("new-room")));
+    await settle();
+    await act(async () => document.querySelector<HTMLElement>("[data-testid=new-room]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await settle();
+    // The route goes back to the page (closeAppModal), and New group chat unmounts.
+    await act(async () => root!.render(at("page")));
+    await settle();
+    focus.mockRestore();
+    expect(document.activeElement).toBe(document.querySelector("[data-testid=new-bot]"));
   });
 });

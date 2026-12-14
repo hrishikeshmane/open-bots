@@ -90,4 +90,24 @@ describe("phone pairing helpers", () => {
     });
     expect(down.ok === false && down.status).toBe(0);
   });
+
+  it("says nothing answered in plain words, never the fetch's own (qa-4 words)", async () => {
+    const offline = async (): Promise<Response> => {
+      throw new TypeError("Failed to fetch");
+    };
+    const answers = [
+      await redeemPairingTicket("http://127.0.0.1:4779", "obt_x", offline),
+      await askToConnectBrowser("http://127.0.0.1:4779", offline),
+      await claimDevice("https://box.tail1234.ts.net:9443", { code: "ABCD-EFGH-JKLM", label: "iPhone" }, offline),
+    ];
+    for (const answer of answers) {
+      expect(answer.ok).toBe(false);
+      const error = answer.ok ? "" : (answer.error ?? "");
+      expect(error).not.toMatch(/TypeError|fetch/i);
+      expect(error).toMatch(/didn't answer\. Check that .* running.*, then try again\.$/);
+    }
+    // A refusal with no words of its own (a proxy's page in front of a stopped launcher) still says what to do.
+    const proxied = await claimDevice("https://box.tail1234.ts.net:9443", { code: "ABCD-EFGH-JKLM", label: "iPhone" }, async () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }));
+    expect(proxied).toEqual({ ok: false, status: 502, error: "Your computer didn't take the code (502). Try again in a moment." });
+  });
 });

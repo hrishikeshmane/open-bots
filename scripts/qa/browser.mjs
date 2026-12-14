@@ -104,6 +104,14 @@ const chrome = spawn(
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-gpu",
+    // The test browser's own calls home (component updates, time and variations fetches: a full
+    // Chrome like a CI runner's makes them, the headless shell doesn't): none, so what a run sees is the page's.
+    "--disable-background-networking",
+    "--disable-component-update",
+    // No window of this run is put in the background for being covered by another (Playwright's defaults too).
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
     "--hide-scrollbars",
     ...(values["fine-pointer"] ? ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"] : []),
     // No keyring (Secret Service over the session bus) for cookie encryption.

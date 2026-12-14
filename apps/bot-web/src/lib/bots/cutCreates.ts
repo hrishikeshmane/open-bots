@@ -105,8 +105,14 @@ const keyOf = (note: Pick<CreateNote, "environmentId" | "slug">) => `${note.envi
 const lockName = (note: Pick<CreateNote, "environmentId" | "slug">) => `openbots.create:${note.environmentId}:${note.slug}`;
 const webLocks = (): LockManager | null => (typeof navigator === "undefined" ? null : (navigator.locks ?? null));
 
-/** How a create ended: `projectMayAppear` when project.create's answer never came (the server may still make it). */
-export type EndCreate = (outcome?: { readonly projectMayAppear?: boolean }) => void;
+/**
+ * How a create ended: `projectMayAppear` when project.create's answer never came (the server may
+ * still make it); `leftBehind` when a step got no answer at all, so what it made may still be on the
+ * computer (the folder call, or the undo itself, with the launcher stopped: qa-4 upg K-2). A note
+ * left behind stays as it is, so the next settle undoes the folder, record and project the way it
+ * undoes a reload's cut-off create, and marks it `undone` itself if its project hasn't shown up yet.
+ */
+export type EndCreate = (outcome?: { readonly projectMayAppear?: boolean; readonly leftBehind?: boolean }) => void;
 
 /**
  * Notes a create as started (before its folder is made), with the id its server project gets, and
@@ -142,6 +148,7 @@ export function beginCreate(
     ended = true;
     running.delete(keyOf(note));
     release();
+    if (outcome?.leftBehind === true) return;
     if (outcome?.projectMayAppear === true && note.projectId !== undefined) markUndone(note, storage);
     else dropCreateNote(note, storage);
   };
@@ -253,5 +260,5 @@ async function finishOne(environmentId: EnvironmentId, note: CreateNote, project
 }
 
 /** The notice's words (OpenBots' plain style). */
-export const cutCreateTitle = (name: string): string => `${name} wasn't made: the page reloaded while it was being made.`;
+export const cutCreateTitle = (name: string): string => `${name} wasn't made: it was cut off while it was being made.`;
 export const cutCreateFailedTitle = (name: string): string => `Couldn't finish undoing ${name}`;

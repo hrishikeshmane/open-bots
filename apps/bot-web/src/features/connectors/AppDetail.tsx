@@ -304,7 +304,7 @@ function RenameDialog(props: { readonly account: CatalogAccount; readonly open: 
     setError(null);
     const result = await renameAccount(props.account.id, label);
     setBusy(false);
-    if (!result.ok) return setError(result.code === "bad_label" ? "A name is one line, up to 120 characters." : "Something went wrong.");
+    if (!result.ok) return setError(result.code === "bad_label" ? "A name is one line, up to 120 characters." : result.status === 0 ? result.error : "The name wasn't saved. Try again.");
     props.onOpenChange(false);
   };
   return (
@@ -352,7 +352,7 @@ function DisconnectDialog(props: { readonly app: CatalogApp; readonly requiremen
     setError(null);
     const result = await disconnectAccount(props.app, props.requirement, props.account.id);
     setBusy(false);
-    if (!result.ok) return setError("Something went wrong.");
+    if (!result.ok) return setError(result.status === 0 ? result.error : "It wasn't disconnected. Try again.");
     resetConnectFlow(props.app);
     setRevocation(result.value.deleted ? result.value.revocation : "manual");
   };

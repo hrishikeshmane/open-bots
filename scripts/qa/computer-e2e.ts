@@ -58,6 +58,8 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { COMPUTER_OFF_STEP, computerStepText } from "../../packages/bot-kit/src/chat/computer.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
+// @ts-ignore: plain JS
+import { maskGateTokens } from "../../apps/openbots/src/computer/gates.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
@@ -100,7 +102,8 @@ let failures = 0;
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) failures += 1;
-  const text = detail === undefined ? "" : typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail));
+  // The Bot-side gate tokens a tool's answer quotes are masked: this log and its JSON may be uploaded.
+  const text = maskGateTokens(detail === undefined ? "" : typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail)));
   results.push({ name, ok, detail: text.slice(0, 700) });
   say(`${ok ? "PASS" : "FAIL"}  ${name}${text ? `  (${text.slice(0, 700)})` : ""}`);
 };

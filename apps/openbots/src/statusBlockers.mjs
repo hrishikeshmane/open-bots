@@ -23,8 +23,12 @@ import { managedExecutorTrouble } from "./executorCli.mjs";
 import { readServiceEnv } from "./serviceEnv.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
 
-/** What `status` says while the Bots aren't signed in: they use the owner's own Claude Code sign-in. */
-export const SIGN_IN_BLOCKER = "the Bots aren't signed in: sign in to Claude Code once (run `claude` and type /login); the Bots use that sign-in";
+/**
+ * What `status` says while the Bots aren't signed in: they use the owner's own Claude Code sign-in.
+ * The app's first screen does it (it installs Claude Code first when it's missing, which a new
+ * install's is: a bare "run `claude`" named a command that isn't there, qa-4's clone walk).
+ */
+export const SIGN_IN_BLOCKER = "the Bots aren't signed in to Claude yet: `openbots open`, and its first screen signs you in (it installs Claude Code first if it's missing)";
 
 /** A cloud, API-key or token sign-in the Bots inherit: no login file is needed for it. */
 const INHERITED_SIGN_IN = Object.freeze(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]);

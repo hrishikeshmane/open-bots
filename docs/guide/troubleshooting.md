@@ -29,14 +29,15 @@ whole text and stack, for a bug report.
 | `SERVER_UNHEALTHY` | Read `openbots logs`, then `openbots restart`. |
 | `SERVER_COMMAND_FAILED` | Run the command again with `--verbose`, and read `openbots logs`. |
 | `DISK_FULL` | Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left). |
-| `SERVER_MISSING` | Run `openbots setup` (in a checkout: `npm run setup`). |
+| `SERVER_MISSING` | Run `openbots setup` (on the dev stack: `npm run setup`). |
 | `WEB_APP_MISSING` | Run `openbots setup` again (in a checkout: `npm run build`). |
 | `PORT_BUSY` | Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`). |
 | `PORT_CONFLICT` | Drop the port flags: a running install keeps the ports it started on (`openbots status` shows them). |
 | `NOT_THIS_INSTALL` | Another program answers on this install's ports: stop it, or start OpenBots on other ports. |
 | `NO_TOKEN` | Start OpenBots once (`openbots start`): it writes the launcher's token. A script asks `openbots token` for one. |
 | `NO_SUCH_SESSION` | `openbots sessions` lists the paired browsers (`openbots devices` the phones). |
-| `SETUP_FAILED` | Read the message, fix what it names, then run `openbots setup` again. |
+| `SETUP_FAILED` | Read the message, fix what it names, then run setup again (`openbots setup`, or the command you started with). |
+| `NODE_TOO_OLD` | Install a newer Node (the install guide's "Get Node"), or use the README's one-line installer, which brings its own Node. |
 | `HASH_MISMATCH` | The file isn't the release you named: download it again and check its sha256. |
 | `BAD_MANIFEST` | This copy of OpenBots has no skills manifest (a checkout never has one): install from a release, or `npm run pack` and run `openbots skills install` from the unpacked tarball (`package/bin/openbots.mjs`). |
 | `UPDATE_FAILED` | This install is as it was: read the message, then run `openbots update` again. |

@@ -22,6 +22,8 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { CODEX_BOTS_INSTANCE_ID, codexBotsInstanceProblem } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+// @ts-ignore: plain JS helpers
+import { hostFreeEnv } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -45,8 +47,11 @@ const target = `${scratch}-pointer-target`;
 fs.mkdirSync(target, { recursive: true });
 const POINTER = "OPENBOTS_QA_POINTER";
 const SWITCH = "OPENBOTS_QA_SWITCH";
+// The launcher sees a computer with Claude Code installed (a stand-in that runs nothing) and none of
+// this host's own CLIs or home: on a CI runner, which has no Claude Code, Set up had nothing to set up.
+const isolated = hostFreeEnv(scratch, process.env, { claude: true });
 const env: Record<string, string | undefined> = {
-  ...process.env,
+  ...isolated.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
@@ -206,6 +211,8 @@ try {
   if (!values.keep) {
     fs.rmSync(scratch, { recursive: true, force: true });
     fs.rmSync(target, { recursive: true, force: true });
+    fs.rmSync(isolated.home, { recursive: true, force: true });
+    fs.rmSync(isolated.bin, { recursive: true, force: true });
   }
   say(`${failures === 0 ? "ALL PASS" : `${failures} FAILED`}: ${passes} passed, ${failures} failed${values.keep ? ` (kept ${scratch})` : ""}`);
 }

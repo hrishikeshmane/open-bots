@@ -9,6 +9,7 @@ import { forgetPairingOrigins, launcherWebPort, pairingControlParams } from "../
 import { readControlToken } from "../control/token.mjs";
 import { cleanEnv } from "../env.mjs";
 import { checkListener } from "../listener.mjs";
+import { homeShort } from "../paths.mjs";
 import { terminalQr } from "../remote/qr.mjs";
 import { resolveT3 } from "../runtime.mjs";
 import { clearCachedSession, DEFAULT_PAIRING_TTL, DEFAULT_SCRIPT_TTL, expandScopes, formatPairedSessions, pairedSessions, parseIssuedSession, readCachedSession, SCRIPT_LABEL, SCRIPT_SCOPES, scriptSessionsToPrune, tokenOptionsProblem, writeCachedSession } from "../scriptToken.mjs";
@@ -39,7 +40,7 @@ export function mintPairing(cli, browserId = null) {
  */
 export async function verifyPairTargets(cli) {
   // Never started (nothing recorded, no supervisor): what answers on the default ports is another install's.
-  if (cli.recordedPorts === null && liveSupervisor(cli) === null && cli.ports.t3.source === "default") cli.die(`this install (${cli.layout.root}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
+  if (cli.recordedPorts === null && liveSupervisor(cli) === null && cli.ports.t3.source === "default") cli.die(`this install (${homeShort(cli.layout.root)}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
   const env = await descriptor(cli);
   // "drop --port" only when a --port was given; stopped meanwhile (a `stop` after a restart): said as that (qa-2 g-16, g-20).
   const notRunning = () => {
@@ -110,8 +111,10 @@ export async function mintPairingLink(cli) {
   return { token, link: `${cli.webUrl}/pair?host=${encodeURIComponent(cli.t3Url)}${control.query}#token=${token}${control.fragment}` };
 }
 
-export async function printPairing(cli, { qr = false } = {}) {
+export async function printPairing(cli, { qr = false, first = null } = {}) {
   await verifyPairTargets(cli);
+  // Said only once there is a link to open: a refusal never follows a promise of one (qa-4 words).
+  if (first !== null) cli.say(first);
   const { token, link } = await mintPairingLink(cli);
   const ttl = cli.values.ttl ?? DEFAULT_PAIRING_TTL;
   // The link carries a one-minute launcher ticket; the code alone lasts longer: each said as its own (qa-2 g-17).
@@ -157,8 +160,8 @@ export async function deliverPairing(cli, { explicit = false } = {}) {
   const launcher = cli.values.print || cli.values["no-browser"] ? { command: null, reason: null } : browserLauncher();
   const person = explicit || Boolean(process.stdout.isTTY);
   if (launcher.command === null || !person) {
-    if (explicit && launcher.reason) cli.say(`no browser to open here (${launcher.reason}): open this link in a browser that reaches ${cli.webUrl}`);
-    return printPairing(cli, { qr: explicit });
+    const first = explicit && launcher.reason ? `no browser to open here (${launcher.reason}): open this link in a browser that reaches ${cli.webUrl}` : null;
+    return printPairing(cli, { qr: explicit, first });
   }
   await verifyPairTargets(cli);
   const { link } = await mintPairingLink(cli);

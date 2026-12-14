@@ -184,7 +184,7 @@ reload keeps sessionStorage, so on its next load that tab (the `bots.cut-create`
 `features/bots/CutCreateFinisher.tsx`), once the directory is `confirmed`, finishes the undo for
 that slug only: the server's project on that folder, if there is one, then the folder and the
 record through the routes the create's own undo uses, then a fresh listing, and says so once:
-"<name> wasn't made: the page reloaded while it was being made." with New Bot. It touches nothing
+"<name> wasn't made: it was cut off while it was being made." with New Bot. It touches nothing
 unless the launcher lists the folder in `creating` (`GET /v1/bots`: the record matches the folder's
 inode and marker, and no state is stored), and nothing on a note older than 15 minutes (D131),
 dated ahead, or for another server: those are dropped untouched. Other tabs never see the note; a
@@ -198,7 +198,12 @@ sent (`t3.bots.createWorkspace` takes `projectId`). When the undo didn't see tha
 stays, marked `undone`, and the overlay removes the project by that id once the server lists it
 (`DirectoryCore.projectIds`), still only within the note's 15 minutes; only this create could have
 made a project with that id. The page does the same for its own create when project.create's
-answer never came (`end({ projectMayAppear: true })`). Tests:
+answer never came (`end({ projectMayAppear: true })`). When the page's own create got no answer at
+all from the launcher (the folder call, or one step of its own undo: OpenBots on the computer
+stopped mid-create), the note is kept as it is (`end({ leftBehind: true })`), not marked `undone`:
+what the create made may still be there, so once the computer answers, the overlay undoes it the
+way it undoes a reload's cut-off create, and marks the note `undone` itself if the project hasn't
+shown up yet. The same 15 minutes and the same refusal of a phone's credential hold. Tests:
 `lib/bots/cutCreates.test.ts`, `lifecycle.test.ts` ("createBot notes the create…"), and the
 launcher's `bots.test.mjs` ("lists a folder as a create in progress…").
 

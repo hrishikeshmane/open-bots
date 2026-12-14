@@ -16,6 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
+import { bareCommand } from "../src/cli/bareCommand.mjs";
 import { createCliContext, runFiles } from "../src/cli/context.mjs";
 import { runDelegations } from "../src/cli/delegations.mjs";
 import { runInstall } from "../src/cli/install.mjs";
@@ -24,6 +25,7 @@ import { runPairing } from "../src/cli/pairing.mjs";
 import { runStatus } from "../src/cli/status.mjs";
 import { appPaths, linkRuntime, writeNodeShim } from "../src/install.mjs";
 import { PACKAGED } from "../src/kit.mjs";
+import { keepLoopbackOffProxy } from "../src/loopbackProxy.mjs";
 import { APP_DIR, assertIsolated, canonicalPath, resolveLayout } from "../src/paths.mjs";
 import { readRecordedPorts, resolvePorts } from "../src/ports.mjs";
 import { terminalQr } from "../src/remote/qr.mjs";
@@ -34,6 +36,9 @@ import { RELEASE_REPO } from "../src/update.mjs";
 
 // Everything the launcher and the T3 it starts write is owner-only (fresh-install QA FI-15).
 process.umask(0o077);
+// Before any request: this launcher's calls to its own server, launcher API and Executor (and those
+// of every program it starts) never go through an HTTP(S)_PROXY (qa-4 s-01).
+keepLoopbackOffProxy();
 
 /** The release (apps/openbots/package.json); the web app's About and Diagnostics show it too. */
 const VERSION = JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8")).version;
@@ -393,9 +398,23 @@ try {
   cli.die(error.message, wordOf(error, "NOT_ISOLATED"));
 }
 cli.devCli = cli.layout.dev;
-// `npx openbots` with nothing installed sets it up (install-v04 §3.1); otherwise a bare command is `status`.
-// "Nothing installed" is no installed launcher (an uninstall keeps the data, not the install).
-cli.command = cli.positionals[0] ?? (PACKAGED && !cli.layout.dev && !fs.existsSync(appPaths(cli.layout).launcher) && process.stdin.isTTY && process.stdout.isTTY ? "setup" : "status");
+// `npx openbots` with nothing set up sets it up (src/cli/bareCommand.mjs); otherwise a bare command is `status`.
+// "Nothing set up" is no installed launcher (an uninstall keeps the data, not the install), or one
+// whose setup stopped before the first start recorded its ports.
+if (cli.positionals[0] === undefined) {
+  const bare = bareCommand({
+    packaged: PACKAGED,
+    dev: cli.layout.dev,
+    installed: fs.existsSync(appPaths(cli.layout).launcher),
+    started: readRecordedPorts(cli.layout) !== null,
+    terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  });
+  if (bare.command === null) {
+    cli.say(bare.line);
+    process.exit(1);
+  }
+  cli.command = bare.command;
+} else cli.command = cli.positionals[0];
 // Another copy this one hands the command to gets it spelled out: it decides nothing again.
 cli.handedArgs = handOffArgs(process.argv.slice(2), cli.command, cli.positionals[0]);
 // A service doesn't inherit a shell: `run` and the cron lines' `--from-service` apply the PATH and

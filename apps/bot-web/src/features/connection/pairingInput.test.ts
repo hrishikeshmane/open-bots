@@ -1,3 +1,4 @@
+import { redeemPairingTicket } from "@open-bots/bot-kit/control";
 import { describe, expect, it } from "vite-plus/test";
 
 import { loopbackUrl, redeemLinkControl } from "../../connection/control";
@@ -44,6 +45,15 @@ describe("parsePairingInput", () => {
     // An older link's token needs no swap.
     expect(await redeemLinkControl({ url: "http://127.0.0.1:4779", token: "t" }, "openbots open", redeem)).toEqual({ ok: true, control: { url: "http://127.0.0.1:4779", token: "t" } });
     expect(calls).toHaveLength(3);
+  });
+
+  it("says OpenBots didn't answer when nothing does, without the browser's own words or a new link (qa-4 words)", async () => {
+    const down: typeof redeemPairingTicket = (url, ticket) =>
+      redeemPairingTicket(url, ticket, async () => {
+        throw new TypeError("Failed to fetch");
+      });
+    const result = await redeemLinkControl({ url: "http://127.0.0.1:4779", ticket: "obt_x" }, "openbots pair", down);
+    expect(result).toEqual({ ok: false, error: "OpenBots didn't answer. Check that it's running on your computer, then try again." });
   });
 
   it("takes the control token from the query too, and strips it there", () => {

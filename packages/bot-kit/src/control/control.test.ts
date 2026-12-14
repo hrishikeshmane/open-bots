@@ -201,6 +201,15 @@ describe("control client", () => {
     expect(result.ok).toBe(false);
     expect(!result.ok && result.status).toBe(0);
   });
+
+  it("words a refusal that brings no words of its own without the method or the route (qa-4 words)", async () => {
+    const page = (status: number) => makeControlClient({ url: "http://127.0.0.1:4779", token: "t", fetch: fakeFetch(() => new Response("<html>Bad gateway</html>", { status, headers: { "content-type": "text/html" } })).fetch });
+    const gateway = await page(502).putBotState("chief", "{}");
+    expect(gateway).toEqual({ ok: false, status: 502, error: "Your computer answered with an error (502). Try again in a moment." });
+    const refused = await page(404).botState("chief");
+    expect(!refused.ok && refused.error).toBe("Your computer refused this (404). Reload the page, then try again.");
+    for (const result of [gateway, refused]) expect(!result.ok && result.error).not.toMatch(/\/v1\/|GET|PUT/);
+  });
 });
 
 describe("normalizeControlHealth", () => {

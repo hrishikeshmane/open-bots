@@ -40,6 +40,14 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-gpu",
+      // The test browser's own calls home (component updates, time and variations fetches: a full
+      // Chrome like a CI runner's makes them, the headless shell doesn't): none, so what a run sees is the page's.
+      "--disable-background-networking",
+      "--disable-component-update",
+      // No window of this run is put in the background for being covered by another (Playwright's defaults too).
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--disable-background-timer-throttling",
       ...(hideScrollbars ? ["--hide-scrollbars"] : []),
       "--password-store=basic",
       ...args,
@@ -112,7 +120,10 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     });
 
   async function newPage({ width = 1440, height = 900, mobile = width < 768, dark = false, url = "about:blank" } = {}) {
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    // Each page in its own window: in a full Chrome (a CI runner's) a second tab of one window is a
+    // background tab, hidden (document.hidden) with its timers throttled, so a page waiting on its
+    // own poll or a setTimeout never moves on; the headless shell has no tabs and hid that.
+    const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: true });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const pageSend = (method, params) => send(method, params, sessionId);
     const events = [];
@@ -144,6 +155,9 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     await pageSend("Log.enable");
     await pageSend("Network.enable");
     await pageSend("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
+    // …and each acts as the focused one (one window has the focus at a time): focus, a typed key and
+    // :focus-visible behave as in the window a person is using.
+    await pageSend("Emulation.setFocusEmulationEnabled", { enabled: true });
     if (mobile) await pageSend("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await pageSend("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
 

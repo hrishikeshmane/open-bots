@@ -11,7 +11,7 @@ import { phoneUrl } from "../remoteCli.mjs";
 import { installServerRuntime } from "../runtime.mjs";
 import { offlineArchive } from "../serverFetch.mjs";
 import { markStopped, serviceProblemText, serviceWords } from "../service.mjs";
-import { installSelf, runningFromInstall, runSetup } from "../setup.mjs";
+import { installSelf, nodeRefusal, runningFromInstall, runSetup } from "../setup.mjs";
 import { wordOf } from "../statusWords.mjs";
 import { runUninstall, uninstallPlan } from "../uninstall.mjs";
 import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
@@ -27,6 +27,9 @@ export async function runInstall(cli, command) {
       // Before the copy installs itself: WSL 1, or a state folder on a Windows drive (wsl.mjs).
       const wslProblem = wslRefusal(wslInfo(), { stateDir: cli.layout.root });
       if (wslProblem !== null) cli.die(wslProblem.message, wslProblem.word);
+      // A Node too old to run it: before the copy installs itself and a command that can't run (qa-4 f-17).
+      const oldNode = nodeRefusal();
+      if (oldNode !== null) cli.die(oldNode, "NODE_TOO_OLD");
       refuseConflictingPorts(cli, { keys: ["t3", "web", "control"] });
       const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
       const binDir = path.resolve(cli.values["bin-dir"] ?? defaultBinDir());
