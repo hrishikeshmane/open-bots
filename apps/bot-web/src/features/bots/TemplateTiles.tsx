@@ -28,6 +28,7 @@ import { usePrefs } from "../../lib/prefs";
 import { BotAvatar } from "./Avatar";
 import { useBotProviderChoices, type BotProviderChoices, type ProviderChoice } from "./providers";
 import { errorSentence } from "../../lib/errorSentence";
+import type { PreviewStep } from "./previewStep";
 
 /** The providers a tap may create on now: ready, and the bots instance only once T3 verified it. */
 export function oneTapChoices(providers: BotProviderChoices): ReadonlyArray<ProviderChoice> {
@@ -67,7 +68,8 @@ export function useOneTapCreate() {
   const pickedReady = picked !== null && choices.some((choice) => choice.instanceId === picked.instanceId && choice.models.some((candidate) => candidate.slug === picked.model));
   const model = pickedReady ? picked : providers.defaultModel;
   const ready = model !== null && directory.environmentId !== null && directory.root !== null;
-  const create = async (template: BotTemplate, options: { readonly onCreated?: (slug: string) => void } = {}) => {
+  /** `replace`: the new chat takes this entry's place (a preview's own entry, ./previewStep). */
+  const create = async (template: BotTemplate, options: { readonly onCreated?: (slug: string) => void; readonly replace?: boolean } = {}) => {
     const control = launcherControlClient();
     if (busy !== null || !ready || control === null || model === null || directory.environmentId === null || directory.root === null) return;
     setBusy(template.id);
@@ -90,7 +92,7 @@ export function useOneTapCreate() {
       const environmentId = directory.environmentId;
       options.onCreated?.(slug);
       // Straight into its chat: a Bot that needs an app asks there (the connect-app card), no Apps detour.
-      void navigate({ to: `/bots/${slug}` });
+      void navigate({ to: `/bots/${slug}`, replace: options.replace === true });
       toast({ title: `Created ${name}`, actionProps: { children: "Undo", onClick: () => void undoCreate(slug, name, environmentId) } });
     } catch (cause) {
       setError(errorSentence(cause));
@@ -186,18 +188,23 @@ function ModelChip(props: { readonly model: ModelRef; readonly choices: Readonly
  * the whole row opens its preview, where Create and Customize are. The approval promise is said
  * once, under the rows. `keys`: 1–9 move to a row while the gallery has focus (the tooltip says
  * so). `templates`: the rows to show (New Bot's search and chips), every template by default.
+ * `step`: where the open preview lives; New Bot keeps it in the URL so Back closes it
+ * (./previewStep), else it is this component's own.
  */
 export function TemplateTiles(props: {
   readonly keys?: boolean;
   readonly templates?: ReadonlyArray<BotTemplate>;
   readonly autoFocus?: boolean;
+  readonly step?: PreviewStep;
 }) {
   const oneTap = useOneTapCreate();
   const templates = props.templates ?? BOT_TEMPLATES;
   const count = templates.length;
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   // The template whose preview is open (a tap shows what it makes before anything is made).
-  const [preview, setPreview] = useState<BotTemplate | null>(null);
+  const [ownPreview, setOwnPreview] = useState<BotTemplate | null>(null);
+  const step = props.step;
+  const preview = step ? step.template : ownPreview;
   const intro = usePrefs().newBotIntro;
 
   const disabled = oneTap.busy !== null || !oneTap.ready;
@@ -289,7 +296,7 @@ export function TemplateTiles(props: {
                 data-testid={`template-create-${template.id}`}
                 data-tile=""
                 disabled={disabled}
-                onClick={() => setPreview(template)}
+                onClick={() => (step ? step.open(template) : setOwnPreview(template))}
                 onKeyDown={onKeyDown(index)}
                 ref={(element) => {
                   refs.current[index] = element;
@@ -328,8 +335,10 @@ export function TemplateTiles(props: {
         intro={intro}
         modelName={oneTap.model === null ? null : modelName(oneTap.choices, oneTap.model)}
         naming={preview === null ? null : oneTap.nameFor(preview)}
-        onClose={() => setPreview(null)}
-        onCreate={(template) => void oneTap.create(template, { onCreated: () => setPreview(null) })}
+        onClose={() => (step ? step.close() : setOwnPreview(null))}
+        // In the URL the new chat replaces the preview's entry (the whole modal leaves with it).
+        onCreate={(template) => void oneTap.create(template, step ? { replace: true } : { onCreated: () => setOwnPreview(null) })}
+        replaceOnLeave={step !== undefined}
         template={preview}
       />
       {/* The promise, once: true of every Bot, so not on every row (and not over an empty search). */}
@@ -361,6 +370,8 @@ function TemplatePreview(props: {
   readonly naming: { readonly name: string; readonly twins: ReadonlyArray<string> } | null;
   readonly onCreate: (template: BotTemplate) => void;
   readonly onClose: () => void;
+  /** Customize replaces the preview's own entry (./previewStep): Back from the form is the gallery. */
+  readonly replaceOnLeave: boolean;
 }) {
   // The last template shown stays while the popup closes (its exit animates over the same words).
   const [shown, setShown] = useState<BotTemplate | null>(props.template);
@@ -443,7 +454,7 @@ function TemplatePreview(props: {
             </DialogPanel>
             <DialogFooter>
               <DialogClose render={<Button className="max-md:h-11" disabled={props.busy} variant="ghost" />}>Cancel</DialogClose>
-              <Button className="max-md:h-11" data-testid="template-preview-customize" disabled={props.busy} render={<Link to={`/bots/new/${template.id}`} />} variant="outline">
+              <Button className="max-md:h-11" data-testid="template-preview-customize" disabled={props.busy} render={<Link replace={props.replaceOnLeave} to={`/bots/new/${template.id}`} />} variant="outline">
                 Customize
               </Button>
               <Button className="max-md:h-11" data-testid="template-preview-create" disabled={props.busy || props.disabled} onClick={() => props.onCreate(template)}>

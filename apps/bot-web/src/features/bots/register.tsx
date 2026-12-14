@@ -5,6 +5,7 @@
  *
  *   /bots/new                  New Bot, a route modal over the page that opened it: the template gallery,
  *   /bots/new/<template|blank> the form, /bots/new/describe Describe (one frame, the steps under it)
+ *   /bots/new?preview=<t>      the gallery with a template's preview open, a step Back closes (./previewStep)
  *   /bots/import               Import, a route modal over the page that opened it (opened cold: over Home)
  *   /bots/hidden               Hidden Bots
  *   /bots/$slug/edit?section=  opens the Bot panel at that editor (shell design §4: the panel is the settings)

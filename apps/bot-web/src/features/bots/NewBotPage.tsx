@@ -8,6 +8,7 @@
  *   /bots/new              the gallery: a search and category chips over the template rows (a tile
  *                          previews; 1–9 move to a row while the gallery has focus, / searches; New room
  *                          once there are two Bots)
+ *   /bots/new?preview=<t>  the gallery with that template's preview open: a step Back closes (./previewStep)
  *   /bots/new/describe     Describe a Bot: one model turn drafts it into the import preview (bot-kit describe.ts)
  *   /bots/new/<template>   the form, from a template (chief-of-staff, inbox-triage…): short, the rest under More options
  *   /bots/new/blank        the form, blank (power users go straight here)
@@ -56,6 +57,7 @@ import { createBot, useBotDirectory } from "../../lib/bots";
 import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, sameNameHint } from "./parts";
 import { DescribeBot } from "./DescribeBot";
 import { TemplateTiles } from "./TemplateTiles";
+import { useTemplatePreviewStep } from "./previewStep";
 import { sameModel, useBotProviderChoices } from "./providers";
 import { templateStartsLine } from "./templateCopy";
 import { errorSentence } from "../../lib/errorSentence";
@@ -155,6 +157,8 @@ function TemplateGallery() {
   const [category, setCategory] = useState<TemplateCategory | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const shown = useMemo(() => searchTemplates(query, category), [query, category]);
+  // A template's preview is a step in the URL (`?preview=`): Back closes it, a second Back closes New Bot (QA h-13).
+  const previewStep = useTemplatePreviewStep();
   // "/" searches (the gallery's one shortcut, as T3's lists); no bare letters: B, I and D fired from
   // anywhere on the page (v0.7 §0). Start blank, Describe and Import are rows and a header button.
   useEffect(() => {
@@ -196,7 +200,7 @@ function TemplateGallery() {
               </Toggle>
             ))}
           </ToggleGroup>
-          <TemplateTiles autoFocus keys templates={shown} />
+          <TemplateTiles autoFocus keys step={previewStep} templates={shown} />
           {/* "Describe the Bot you want" is the row just below: no second link to it here. */}
           {shown.length === 0 ? <EmptyState data-testid="template-none" line={query.trim() ? `No templates match “${query.trim()}”.` : "No templates here yet."} variant="inline" /> : null}
         </div>

@@ -59,7 +59,8 @@ export function closeStep(back: ModalReturn | null, currentIndex: number | null,
 
 let modalReturn: ModalReturn | null = null;
 
-function historyIndex(router: AnyRouter): number | null {
+/** The current entry's history index (TanStack's `__TSR_index`), null when unknown. */
+export function historyIndex(router: AnyRouter): number | null {
   const index = (router.history.location.state as { __TSR_index?: unknown } | undefined)?.__TSR_index;
   return typeof index === "number" ? index : null;
 }
