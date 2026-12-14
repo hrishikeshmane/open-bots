@@ -74,6 +74,7 @@ describe("find in one chat and its transcript", () => {
         { item: { ...base, type: "reasoning", text: "thinking", streaming: false } },
         { item: { ...base, type: "assistant_message", text: "Here's the plan.", streaming: false } },
         { item: { ...base, type: "assistant_message", text: "Still typ", streaming: true } },
+        { item: { ...base, type: "assistant_message", text: `[${["T", "3"].join("")} Code: scheduled task "scheduled-task:1" sent this prompt, not the user typing in this chat.]\n\nGood morning.`, streaming: false } },
       ] as never,
     });
     expect(transcript).toEqual({
@@ -83,6 +84,8 @@ describe("find in one chat and its transcript", () => {
       messages: [
         { role: "user", text: "Plan Lisbon", at: "2026-11-07T10:00:00.000Z" },
         { role: "assistant", text: "Here's the plan.", at: "2026-11-07T10:00:00.000Z" },
+        // A reply that repeats the server's sender line exports without it, as the feed shows it.
+        { role: "assistant", text: "Good morning.", at: "2026-11-07T10:00:00.000Z" },
       ],
     });
   });

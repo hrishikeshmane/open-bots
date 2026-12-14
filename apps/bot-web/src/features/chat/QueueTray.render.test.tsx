@@ -7,7 +7,7 @@ import { handoffEnvelope } from "@open-bots/bot-kit/handoffs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { QueueTray } from "./QueueTray";
+import { QueueTray, queueHeldAfter } from "./QueueTray";
 
 const ENVELOPE = handoffEnvelope({ nonce: "5b1e09aa", id: "h1", from: { name: "Chief of Staff", botId: "chief" }, task: "Draft a reply to Dana.", context: "", files: [], reply: true });
 
@@ -48,5 +48,17 @@ describe("QueueTray", () => {
     expect(behindCard).not.toContain("current reply");
     const [behindWork] = rows(tray([{ text: "Brief me", scheduledTaskId: "task-1" }]));
     expect(behindWork).toContain("runs next, after the current reply");
+  });
+
+  // H8: T3 holds the queue after a reply fails too, not only after Stop; the tray says which.
+  it("says what paused a held queue: a Stop, or a reply that failed", () => {
+    const held = (heldAfter: "stop" | "error") =>
+      renderToStaticMarkup(<QueueTray heldAfter={heldAfter} onCancel={() => {}} onResume={() => {}} onSteer={() => {}} queue={{ messages: [{ runId: "r0", messageId: "m0", text: "Then B", createdBy: "user", creationSource: "web" }] as never, held: true, canPromoteToSteer: false }} />);
+    expect(held("error")).toContain("Paused after an error · 1 queued");
+    expect(held("error")).not.toContain("Stop");
+    expect(held("stop")).toContain("Paused after Stop · 1 queued");
+    expect(queueHeldAfter([{ status: "completed" }, { status: "failed" }, { status: "queued" }])).toBe("error");
+    expect(queueHeldAfter([{ status: "failed" }, { status: "interrupted" }, { status: "queued" }])).toBe("stop");
+    expect(queueHeldAfter([])).toBe("stop");
   });
 });
