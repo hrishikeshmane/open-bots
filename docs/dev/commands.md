@@ -62,6 +62,8 @@ The desktop app for this computer's OS (an AppImage and a deb on Linux, a dmg an
 
 Per package, all `@open-bots/*` (`node scripts/ws.mjs <script> @open-bots/bot-kit` for one); `npm test` also runs the launcher's `node --test` suite
 
+bot-kit's `chat/feed.incremental.test.ts` checks the streamed-reply patch on eight of its 60 generated chats; `OPEN_BOTS_FEED_SEEDS=all node scripts/ws.mjs test @open-bots/bot-kit` checks all of them (about 20 s more): run it after a change to `chat/feed.ts`.
+
 ### `npm run check`
 
 The pre-handoff gate: vendor clean, every package mounted, lockstep, the T3 import boundary, bot-ui copies, the private-word scan, typecheck, tests (`-- --build --smoke` for more)
