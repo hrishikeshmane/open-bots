@@ -6,16 +6,6 @@ The `openbots` supervisor serves a tiny HTTP API on **127.0.0.1:4779** (`--contr
 `OPEN_BOTS_CONTROL_PORT`) for writes bot-web cannot do through T3 because they live outside
 project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot-kit/control`.
 
-`control/server.mjs` holds the route table (first match wins, so its order matters) and every
-check that runs before a handler: loopback peer, Host, remote access's owner, Origin and CORS, the
-calls without a bearer, the bearer and its rate limit, then the route's scope (`scopes.mjs`). The
-handlers live with their area, each module exporting `<area>Routes(deps)` that the table spreads
-in where the area's routes sit (`botsApi`, `botsProviderApi`, `executorApi`, `connectorsApi`,
-`notifyApi`, `pairingApi`, `remoteApi`, `rulesApi`, `roomsApi`, `../channels/api`, …). A check a
-handler makes itself (a phone's quieter-only patch, the computer-only pairing routes) moves with it.
-`test/controlRouteAreas.test.mjs` proves each area's routes still refuse no bearer (401) and the
-wrong scope (403).
-
 ### Auth
 
 `Authorization: Bearer <token>` on every request (bar CORS preflights, the challenge,
@@ -113,6 +103,18 @@ is written with If-Match; the file keeps its mode. After a `POST` ensure the Bot
 get their provider sessions restarted (`sessionRestarts.mjs`: the adapter's `restartIdleSession`
 through the launcher's T3 session, busy ones asked again later), so the next turn reads it; at
 start none is needed (T3 starts with the API).
+
+### Where the code lives
+
+`control/server.mjs` holds the route table (first match wins, so its order matters) and every
+check that runs before a handler: loopback peer, Host, remote access's owner, Origin and CORS, the
+calls without a bearer, the bearer and its rate limit, then the route's scope (`scopes.mjs`). The
+handlers live with their area, each module exporting `<area>Routes(deps)` that the table spreads
+in where the area's routes sit (`botsApi`, `botsProviderApi`, `executorApi`, `connectorsApi`,
+`notifyApi`, `pairingApi`, `remoteApi`, `rulesApi`, `roomsApi`, `../channels/api`, …). A check a
+handler makes itself (a phone's quieter-only patch, the computer-only pairing routes) moves with it.
+`test/controlRouteAreas.test.mjs` proves each area's routes still refuse no bearer (401) and the
+wrong scope (403).
 
 ## Endpoints
 
