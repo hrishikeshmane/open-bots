@@ -173,7 +173,7 @@ import { LOCAL_ONLY_MESSAGE, MASTER_SCOPES, routeKey, scopeOf } from "./scopes.m
 import { eventsRoutes } from "../events/api.mjs";
 import { proactiveRoutes } from "../proactive/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
-import { forgetChannelBot } from "../channels/host.mjs";
+import { forgetChannelBot } from "../channels/hostFiles.mjs";
 import { httpWord } from "../statusWords.mjs";
 
 export const CONTROL_API_VERSION = 1;

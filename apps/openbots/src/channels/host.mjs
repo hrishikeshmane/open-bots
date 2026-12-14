@@ -56,9 +56,6 @@ import { applyPairingLine } from "./pairing.mjs";
 import { isOwnerEnvelope, ownerOf, principalKeyOf } from "./principals.mjs";
 import { mintLink, readSession, sessionFor, touchSession, writeSession } from "./session.mjs";
 
-export { channelBots, channelBotsInTurns, reachableHolds } from "./boundBots.mjs";
-export { CHATS_FILE, chatKeyOf, forgetChannelBot, HOST_FILE, OUTBOX_FILE, WORDS_FILE } from "./hostFiles.mjs";
-
 const MAX_WORDS = 20_000;
 const HOURGLASS = "hourglass_flowing_sand";
 /** Records and deliveries kept this long after they finish. */
