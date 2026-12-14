@@ -137,6 +137,15 @@ export function Segmented<T extends string>(props: {
       aria-label={props.label}
       className="w-auto gap-0.5 rounded-full bg-dialog p-[3px] max-md:w-full"
       data-testid={props.testId}
+      // Tab lands on the chosen segment, as in a radio group (qa-2 e-10): the toggle group's roving
+      // focus always starts at the first one. Entering from outside moves focus to the pressed one;
+      // arrows inside the group are left alone.
+      onFocus={(event) => {
+        const from = event.relatedTarget;
+        if (from instanceof Node && event.currentTarget.contains(from)) return;
+        const pressed = event.currentTarget.querySelector<HTMLElement>('[aria-pressed="true"]');
+        if (pressed !== null && pressed !== event.target) pressed.focus();
+      }}
       onValueChange={(next) => {
         const picked = next[0];
         if (typeof picked === "string" && picked !== props.value) props.onChange(picked as T);
@@ -226,7 +235,7 @@ export function Fold(props: {
         <div className="flex items-center gap-4 pe-4">
           <CollapsibleTrigger className="flex min-h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-group ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <span className={cn("shrink-0", TITLE)}>{props.title}</span>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{props.summary}</span>
+            <span className="min-w-0 flex-1 text-[13px] text-muted-foreground md:truncate" data-testid={`fold-${props.id}-summary`}>{props.summary}</span>
             <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-90")} />
           </CollapsibleTrigger>
           {props.control ? <div className="flex shrink-0 items-center">{props.control}</div> : null}

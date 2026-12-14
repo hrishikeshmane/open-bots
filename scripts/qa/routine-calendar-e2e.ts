@@ -511,7 +511,7 @@ try {
     check(`${width}: the panel's Routines are compact rows (each with its when or marker; no week button, zone, week total, limits or cost line)`, read !== null && read !== undefined && read.rows === 20 && read.ends === 20 && read.extras.length === 0, read);
   }
   const panelWide = seen.get("panel-1440") as PanelRead | undefined;
-  check(`…and the panel's Evening wrap row says "Missed ${clockText}" in its when's place`, panelWide?.wrapMarker === `Missed ${clockText}`, panelWide?.wrapMarker);
+  check(`…and the panel's Evening wrap row says "Missed ${clockText}" after its when`, panelWide?.wrapMarker === `Missed ${clockText}`, panelWide?.wrapMarker);
 
   type Week = { cutPeriods: number; total: number; columns: number; days: Array<string>; runs: Array<{ id: string; at: string }>; repeats: Array<string>; outside: number; overflowX: number; minFont: number; minHeight: number; off: string | null };
   const wide = seen.get("week-1440") as Week | undefined;

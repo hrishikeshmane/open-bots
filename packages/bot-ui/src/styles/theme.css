@@ -1406,6 +1406,12 @@
   transition: none;
 }
 
+/* Toasts at the top right of the chat, not over the Bot panel beside it: bot-web's shell writes
+   the panel column's width on <html> while it shows (QA a-13). */
+[data-slot="toast-viewport"][data-position*="right"] {
+  right: calc(var(--toast-inset) + var(--details-column-width, 0px));
+}
+
 /* Toasts (T3 copy; WAVE-2 P7): in and restacking on --duration-toast, out faster on
    --duration-toast-exit, --ease-out; a restack's height on --duration-color, --ease-shift. Base UI
    writes transition: none inline while a toast is swiped. Reduced motion: they fade (no travel). */

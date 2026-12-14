@@ -8,7 +8,7 @@
 // what a Bot can do, where pushes go, or who else gets in. Three routes also check fields, in
 // their handlers: PUT /v1/bots/:bot/state (placement, the intro, chats, `knownDestinations`
 // appended only: stateScope.mjs; anything else needs `admin`), PUT /v1/notifications (quieter
-// only against the current config: server.mjs `assertQuieterOnly`), PUT /v1/bots/:bot/limits
+// only against the current config: notifyApi.mjs `assertQuieterOnly`), PUT /v1/bots/:bot/limits
 // (`{ acknowledge }` or `{ resume }` alone: limits/api.mjs). Web Push routes act only on the
 // phone's own subscription (notify/control.mjs `assertOwnSubscription`), and a renewal only when
 // it is due (server.mjs).

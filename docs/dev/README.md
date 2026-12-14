@@ -20,6 +20,7 @@ beside a live T3. Each guide below holds the detail for one area. The user guide
 | [bots.md](bots.md) | Bot folders, BotState and the Bot lifecycle |
 | [routines.md](routines.md) | Routines, outcomes, event triggers and the cap on automatic work |
 | [connectors.md](connectors.md) | Connected apps through Executor |
+| [sandbox.md](sandbox.md) | The Bots' sandbox on Linux: which bwrap, the version floor, Ubuntu's AppArmor step |
 | [qa.md](qa.md) | Unit tests, the fake provider, browser QA and the e2e scripts |
 | [performance.md](performance.md) | OpenBots against T3 Code's own web app: the measured table, the gaps and how to re-run it |
 | [worktrees.md](worktrees.md) | Several checkouts against one shared dev server |

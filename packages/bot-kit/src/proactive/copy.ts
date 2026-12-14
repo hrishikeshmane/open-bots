@@ -47,6 +47,39 @@ export interface WindowWords {
   readonly start: string;
   readonly end: string;
   readonly quietHoursOn: boolean;
+  /** The window's IANA zone (day.ts `DayWindow`): named after a time only when the reader is in another one. */
+  readonly zone?: string;
+}
+
+/** The zone this code runs in: the reader's, in a browser. */
+const localZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
+
+/** One spelling per zone ("Etc/UTC" and "UTC" are the same), or null for one this runtime doesn't know. */
+const canonicalZone = (zone: string): string | null => {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A wall time of the window as the reader reads it: "7:00 AM", or "7:00 AM UTC" when the window's
+ * zone isn't the reader's (qa-3 h-06: a browser in Los Angeles read "Each morning at 7:00 AM" for a
+ * brief at 7:00 UTC, 11 PM there). `readerZone`: tests pass one; else this runtime's.
+ */
+export function windowClock(clock: string, zone: string | undefined, readerZone: string = localZone()): string {
+  const words = clockWords(clock);
+  const own = zone === undefined ? null : canonicalZone(zone);
+  if (own === null || own === canonicalZone(readerZone)) return words;
+  const name = new Intl.DateTimeFormat("en-US", { timeZone: own, timeZoneName: "short" }).formatToParts(Date.UTC(2026, 0, 1)).find((part) => part.type === "timeZoneName")?.value;
+  return name ? `${words} ${name}` : words;
 }
 
 const apart = (hours: number) => (hours === 1 ? "an hour" : `${hours} hours`);
@@ -56,27 +89,27 @@ export const PROACTIVE_COPY = {
   brief: "Morning brief",
   briefDetail: (window: WindowWords) =>
     window.quietHoursOn
-      ? `When quiet hours end (${clockWords(window.end)}), a few lines on what needs you today. Nothing on a day with nothing to say.`
-      : `Each morning at ${clockWords(window.end)}, a few lines on what needs you today. Nothing on a day with nothing to say. Turn on quiet hours to pick another time.`,
+      ? `When quiet hours end (${windowClock(window.end, window.zone)}), a few lines on what needs you today. Nothing on a day with nothing to say.`
+      : `Each morning at ${windowClock(window.end, window.zone)}, a few lines on what needs you today. Nothing on a day with nothing to say. Turn on quiet hours to pick another time.`,
   checkIns: "Check-ins",
   /** `hours`: the least time between two messages (Settings' "How often"); the cap is the loop's MAX_CHECK_INS_PER_DAY. */
   checkInsDetail: (window: WindowWords, hours: number, max: number = MAX_CHECK_INS_PER_DAY) =>
-    `During the day, a message only when something can't wait: at most ${max} a day, at least ${apart(hours)} apart, ${window.quietHoursOn ? "never in quiet hours" : `only between ${clockWords(window.end)} and ${clockWords(window.start)}`}.`,
+    `During the day, a message only when something can't wait: at most ${max} a day, at least ${apart(hours)} apart, ${window.quietHoursOn ? "never in quiet hours" : `only between ${windowClock(window.end, window.zone)} and ${windowClock(window.start, window.zone)}`}.`,
   /** The most automatic runs the two switches add in a day (the launcher's `today.runsAtMost`), against the Bot's cap. */
   // run-copy-ok: the brief and check-ins are routines; their runs count against the daily cap on automatic work.
   runsLine: (runs: number, withBrief: boolean, cap: number) => `${withBrief ? "With the brief, at most" : "At most"} ${runs} run${runs === 1 ? "" : "s"} a day of its ${cap}.`,
   noPrimary: "Star a Bot as primary to get these. It's the one that writes them.",
   offer: "Want a short brief each morning?",
   offerDetail: (window: WindowWords) =>
-    `${window.quietHoursOn ? `When your quiet hours end (${clockWords(window.end)})` : `Each morning at ${clockWords(window.end)}`}, I'll send a few lines: what's waiting on you, what ran overnight and what's coming up. The rest of the day I stay quiet unless something can't wait.`,
+    `${window.quietHoursOn ? `When your quiet hours end (${windowClock(window.end, window.zone)})` : `Each morning at ${windowClock(window.end, window.zone)}`}, I'll send a few lines: what's waiting on you, what ran overnight and what's coming up. The rest of the day I stay quiet unless something can't wait.`,
   offerYes: "Yes, brief me",
   offerNo: "Not now",
-  offerOn: (window: WindowWords) => `Done. Your first brief comes ${window.quietHoursOn ? `when quiet hours end (${clockWords(window.end)})` : `at ${clockWords(window.end)}`}.`,
+  offerOn: (window: WindowWords) => `Done. Your first brief comes ${window.quietHoursOn ? `when quiet hours end (${windowClock(window.end, window.zone)})` : `at ${windowClock(window.end, window.zone)}`}.`,
 } as const;
 
 /** When each routine runs, in the Routines panel's and the chat's words: "Each morning at 7:00 AM", "Every 2 hours, if needed". */
-export function proactiveWhen(kind: "brief" | "check-in", options: { readonly end: string; readonly checkInHours: number }): string {
-  if (kind === "brief") return `Each morning at ${clockWords(options.end)}`;
+export function proactiveWhen(kind: "brief" | "check-in", options: { readonly end: string; readonly checkInHours: number; readonly zone?: string }): string {
+  if (kind === "brief") return `Each morning at ${windowClock(options.end, options.zone)}`;
   return `Every ${options.checkInHours === 1 ? "hour" : `${options.checkInHours} hours`}, if needed`;
 }
 
@@ -89,12 +122,12 @@ export function proactiveWhenOf(
   view: {
     readonly routines: { readonly brief: { readonly id: string } | null; readonly checkIns: { readonly id: string } | null };
     readonly settings: { readonly checkInHours: number };
-    readonly window: { readonly end: string };
+    readonly window: { readonly end: string; readonly zone?: string };
   } | null,
   routineId: string,
 ): string | null {
   if (view === null) return null;
-  const options = { end: view.window.end, checkInHours: view.settings.checkInHours };
+  const options = { end: view.window.end, checkInHours: view.settings.checkInHours, ...(view.window.zone === undefined ? {} : { zone: view.window.zone }) };
   if (view.routines.brief?.id === routineId) return proactiveWhen("brief", options);
   if (view.routines.checkIns?.id === routineId) return proactiveWhen("check-in", options);
   return null;

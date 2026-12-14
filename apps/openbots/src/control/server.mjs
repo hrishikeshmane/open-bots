@@ -7,74 +7,24 @@
 //                                                     port; no bearer, no browsers (challenge.mjs: the CLI checks
 //                                                     a port is this install's without sending the token)
 //   GET    /v1/stream?topic=<GET path>&topic=…         SSE: the watched GETs' answers, then each change (launcherEvents.mjs)
-//   GET    /v1/bots-provider                           BotsProviderInfo
 //   POST   /v1/t3-guard                                one T3 tool call of a Claude Bot session, from the T3 guard's
 //                                                     hook with its own token (t3Guard/api.mjs): { decision, reason, mac }
-//   POST   /v1/bots-provider/ensure                    create the bots CLAUDE_CONFIG_DIR, (re)write settings.json;
-//                                                     then untouched Bots' AGENTS.md brought up to date (personaRefresh.mjs)
-//   PUT    /v1/bots-provider/ask-rules   {rules}       managed connector ask rules (user rules stay)
-//   PUT    /v1/bots-provider/options     {sandbox?, userMcpServers?}  super-user opt-outs/opt-ins
-//   GET    /v1/codex-bots                              CodexBotsInfo (docs/hld/codex-bots.md)
-//   POST   /v1/codex-bots/ensure                       create CODEX_HOME, (re)write its config.toml (before the instance is registered);
-//                                                     then the AGENTS.md refresh, as above; {retrySandbox:true} reruns the sandbox trial
-//   GET    /v1/codex-bots/folder/:bot                  { botId, names }: what in the Bot folder Codex would load by itself
-//   POST   /v1/bots/edit-check {folder,files}         may a Claude session's edit grant allow this file edit: { allowed, reason, paths }
+//   GET|POST|PUT /v1/bots-provider…, /v1/codex-bots…, POST /v1/bots/edit-check   the Bots' providers' settings, the Codex
+//                                                     approval gate's facts, the edit grant's check: botsProviderApi.mjs
 //   GET|POST|DELETE /v1/bots/:bot/rules…, /v1/rules/claims, GET|PUT /v1/permissions   saved approval rules ("Always allow")
 //                                                     and permission levels: rulesApi.mjs
 //   GET|POST|PUT /v1/handoffs…                    handoffs between Bots (the ledger, the owner's taps, settings): handoffsApi.mjs
-//   POST   /v1/codex-bots/call-result {callId|callIds,folder}  what a Codex Bot's call(s) did, from the rollout: a patch's files,
-//                                                     a command's exit code and output's end (codexRollout.mjs codexCallResult)
-//   POST   /v1/codex-bots/approval-check {callId,kind,folder,prepare?} what a Codex approval would do: { verdict, reason, paths?, sessionAllowed }
-//                                                     (prepare: an accept; an allowed file change's missing folders are made, RC4-01)
-//   GET    /v1/executor                                Executor status (mode, reachable, key file, protection, sidecar, findings)
-//   GET    /v1/executor/catalog[?fresh=1]              grantable apps: requirements, linked accounts, tools with classes
-//   POST   /v1/executor/sign-in {app,requirement,method?,account?}  sign in inside OpenBots (executorSignIn.mjs):
-//                                                     { kind: redirect|completed|fields|client-required, connection, … }
-//   POST   /v1/executor/sign-in/complete {callbackUrl} our return page's URL (/apps/callback) → { account, app }
-//   POST   /v1/executor/sign-in/submit {connection,method,fields,check?}  a key or credentials (checked first) → { account }
-//   GET|PUT|DELETE /v1/executor/sign-in-keys[/:family] the owner's Google / Microsoft sign-in key (never its secret)
-//   POST   /v1/executor/accounts/:id/rename {label}
-//   GET    /v1/executor/icons/:file                    an app icon from our origin (cached)
-//   GET    /v1/executor/live                           SSE: apps' status as Executor pushes it, and OpenBots' own changes
-//   GET    /v1/executor/connections/:id                { state: pending|completed|expired|cancelled } (completed refreshes Bots)
-//   POST   /v1/executor/connections/:id/cancel
-//   POST   /v1/executor/disconnect {app,requirement,account}  unlink (and delete when unused); refreshes Bots
-//   POST   /v1/executor/turn-on {}                     get apps ready: set up (managed), install the pinned release and start Executor, in the background
-//                                                     (`turnOn.progress`); the launcher's start runs the same step unless apps are off
-//   POST   /v1/executor/remote {host}                  apps on another computer (user@host): coming soon (`{ state: "coming_soon" }`)
-//   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`; the custom
-//                                                     kinds (`custom`) and `allowLocal` (OPEN_BOTS_APPS_ALLOW_LOCAL=1)
-//   POST   /v1/executor/apps {entry,name?}             add an app from that catalog (grants nothing to any Bot)
-//   POST   /v1/executor/apps/custom {name,url,kind?,key?}  add a custom app from an MCP server URL or an OpenAPI spec URL,
-//                                                     with its key straight into the vault (never returned or written here;
-//                                                     executorApps.mjs, customApps.mjs; grants nothing)
-//   POST   /v1/executor/apps/remove {id}               remove an app from Executor (its Bots lose it first; a custom app's keys go too)
-//   POST   /v1/executor/held/release {slug}            a held-back slug (appQuarantine.mjs) back, once Executor no longer has that app
-//   GET    /v1/connectors                              every Bot's grant and install state
-//   POST   /v1/connectors/refresh {app?}               regenerate installed Bots (grants.mjs)
-//   PUT    /v1/connectors/tools-off {slug,off}         an app's tools off for every Bot; its Bots regenerated
-//   GET    /v1/connectors/:botId                       { allowlist, manifest, bundle: [{name,size}] }
-//   DELETE /v1/connectors/:botId                       revoke: .mcp.json entry, bundle, state; rules recomputed
-//   PUT    /v1/connectors/:botId/grants  {version:1,apps}  apply a grant end to end (PUT …/allowlist is the same)
-//   GET    /v1/connectors/:botId/audit?limit=N         the adapter's audit lines, newest first
-//   GET    /v1/connectors/:botId/allowlist|manifest    (PUT manifest / PUT bundle: 405, the launcher generates them)
-//   GET|DELETE /v1/connectors/:botId/bundle/:file      raw bytes
+//   GET|PUT|POST|DELETE /v1/executor…                apps: Executor's status, its catalog, signing in, adding apps: executorApi.mjs
+//   GET|POST|PUT|DELETE /v1/connectors…              every Bot's app grants, their generated files and audit: connectorsApi.mjs
 //   POST|DELETE /v1/connectors/:botId/edits {tool,input,fields}  an owner's edit before its Allow (draftEdits.mjs)
-//   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem, deleting? }] };
-//                                                      first finishes a delete cut off after its folder went
-//   GET|PUT|DELETE /v1/bots/:botId/state               BotState (<state>/bots-state/<botId>/state.json), ETag;
-//                                                      PUT honours If-Match / If-None-Match: *
-//   GET|POST|DELETE /v1/bots/:botId/folder             folder info / create it exclusively / delete it
-//                                                      (bot.json or made here; no .git anywhere; no symlink),
-//                                                      and with it the Bot's connectors, caps and state
+//   GET /v1/bots, GET|PUT|DELETE /v1/bots/:botId/state, GET|POST|DELETE …/folder   the Bots, each one's stored state and folder:
+//                                                     botsApi.mjs
 //   DELETE /v1/bots/:botId/chats/:threadId              delete a side chat and what it left outside the folder (chatsApi.mjs)
 //   POST   /v1/bots/:botId/chats/capture               right before a Bot's delete: every thread of its project, kept for the
 //                                                     folder delete's sweeps (chatsApi.mjs)
 //   POST   /v1/drafts {text}                           "Describe a Bot": one model turn on the server's text generation
 //                                                     in a throwaway chat → { reply, model } (draftsApi.mjs)
-//   GET    /v1/bots/:botId/spec, GET /v1/bots/:botId/memory   bot.json and the memory files' list (a phone reads them here)
-//   GET|PUT /v1/bots/:botId/memory/<path>              a memory file (MEMORY.md, USER.md, memory/**/*.md): never
-//                                                      through a symlink, atomic, If-Match on its revision
+//   GET    /v1/bots/:botId/spec, GET|PUT …/memory[/<path>]   bot.json and the memory files (a phone reads them here): botsApi.mjs
 //   PUT    /v1/bots/:botId/files/inbox/:name          an upload (octet-stream, 25 MB) into the Bot's inbox/, named by
 //                                                     the server; GET …/files/inbox|out[/<path>] lists (one work budget,
 //                                                     `truncated`; `?path=` looks files up) or downloads (an attachment,
@@ -88,15 +38,7 @@
 //                                                     GET …/computer/shots/:name (a chat screenshot); POST …/computer/downloads/:id/save,
 //                                                     DELETE …/computer/downloads/:id (the downloads quarantine); DELETE …/computer/profile
 //                                                     (Sign out of every site): computerApi.mjs
-//   GET|PUT /v1/notifications                          push via ntfy: config (never the token), worker state;
-//                                                      PUT patches (SSRF-checked server), the notifier reloads
-//   POST   /v1/notifications/test                      one test push with the saved config (5 a minute)
-//   POST   /v1/notifications/webpush/key               the Web Push (VAPID) public key, minted on first use
-//   PUT    /v1/notifications/webpush/subscriptions     a browser's push subscription (allowlisted push services only)
-//   DELETE /v1/notifications/webpush/subscriptions/:id revoke one device's pushes
-//   POST   /v1/notifications/webpush/subscriptions/:id/test  one test push to that device (5 a minute)
-//   PUT    /v1/presence {clientId,view,visible,focused,idleMs}  a tab's view (bearer, an allowed Origin, 45 s TTL):
-//                                                     no push about a Bot while it is watched, no reminder once seen
+//   GET|PUT|POST|DELETE /v1/notifications…, PUT /v1/presence   push notifications (ntfy, Web Push) and which chat a tab shows: notifyApi.mjs
 //   GET|PUT /v1/limits, GET|PUT|DELETE /v1/bots/:botId/limits  the cap on automatic work (../limits/api.mjs)
 //   GET|PUT /v1/routines/clock, POST /v1/routines/clock/claims[/release], PUT|DELETE /v1/routines/clock/:taskId
 //                                                     routines' zones and once reminders (../limits/clock.mjs)
@@ -138,10 +80,7 @@
 //   GET|DELETE /v1/devices, DELETE /v1/devices/:id      the phones (admin): list, Revoke all phones, Revoke
 //   GET|DELETE /v1/devices/self                        this credential's scopes and device / Sign out this phone
 //   POST   /v1/devices/self/renew, …/renewed           a fresh narrowed pairing and a rotated token; then the old sessions go
-//   GET    /v1/remote, POST /v1/remote/check|off       remote access status, a check now, turn it off (admin)
-//   GET    /v1/remote/setup                            what Tailscale still needs before remote access can be on (admin; read-only)
-//   POST   /v1/remote/on {}                            turn it on: the CLI's own flow in the background, `turnOn` in GET /v1/remote
-//                                                     (master token, local only: ../remote/turnOn.mjs)
+//   GET|POST /v1/remote…                             remote access: status, setup, check, on, off (remoteApi.mjs)
 //
 // Security: bound to 127.0.0.1 only; loopback peers only; Host must be this
 // loopback address (DNS rebinding); every request but a CORS preflight, the
@@ -163,19 +102,16 @@
 // (bots.mjs).
 import * as fs from "node:fs";
 import * as http from "node:http";
-import * as path from "node:path";
 
-import { canonicalPath } from "../paths.mjs";
 import * as Bots from "./bots.mjs";
 import { storedThreadIds } from "./transcripts.mjs";
-import { codexBotsInfo, codexBotsVerify, ensureCodexBotsConfig, scanCodexFolders } from "./codexBotsConfig.mjs";
+import { ensureCodexBotsConfig } from "./codexBotsConfig.mjs";
 import { createProviderPickup, PICKUP_EVERY_MS } from "./providerPickup.mjs";
-import { codexApprovalCheck, codexCallResult, codexCallResults } from "./codexRollout.mjs";
-import { editGrantCheck } from "./editGrant.mjs";
+import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { botsProviderInfo, ensureBotsSettings, lastProbeFailed, T3_ALLOWED_TOOLS, uncoveredBotFolders } from "./botsSettings.mjs";
+import { ensureBotsSettings, T3_ALLOWED_TOOLS } from "./botsSettings.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
@@ -183,15 +119,16 @@ import { assertManagedRoots } from "./config.mjs";
 import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
 import * as Connectors from "./connectors.mjs";
 import * as Executor from "./executor.mjs";
-import { sidecarStatus } from "./executorSidecar.mjs";
-import * as ExecutorApps from "./executorApps.mjs";
-import * as ExecutorRemote from "./executorRemote.mjs";
-import { iconReply } from "./executorIcons.mjs";
-import * as SignIn from "./executorSignIn.mjs";
-import { createExecutorLive, EventStream, liveStream } from "./executorLive.mjs";
+import { executorRoutes } from "./executorApi.mjs";
+import { createExecutorLive, EventStream } from "./executorLive.mjs";
 import { createEventHub, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
 import { appsStartPlan, turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
+import { connectorsRoutes } from "./connectorsApi.mjs";
+import { notifyRoutes } from "./notifyApi.mjs";
+import { botsRoutes } from "./botsApi.mjs";
+import { pairingRoutes } from "./pairingApi.mjs";
+import { remoteRoutes } from "./remoteApi.mjs";
 import { fdChecksAvailable, fdWritesAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
 import { createPages, PAGE_VIEW_PREFIX } from "./pages.mjs";
@@ -219,11 +156,10 @@ import { createClaudeSignIn } from "./claudeSignIn.mjs";
 import { claudePlatform, createClaudeInstaller, releaseBase } from "../providerInstall.mjs";
 import { importRoutes } from "./importApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
-import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
-import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
-import { createPresence, MAX_PRESENCE_BODY } from "../notify/presence.mjs";
+import { notificationsRoutes } from "../notify/control.mjs";
+import { createPresence } from "../notify/presence.mjs";
 import { removeDeviceSubscriptions } from "../notify/subscriptions.mjs";
-import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
+import { activeRemote, remoteUrls } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
 import { browserMayCall, browserView, createBrowsers } from "./browsers.mjs";
@@ -232,7 +168,6 @@ import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
 import { createPairingRequests, REQUEST_REFUSALS } from "./pairingRequests.mjs";
 import { createTurnOnJob } from "../remote/turnOn.mjs";
 import { LOCAL_ONLY_MESSAGE, MASTER_SCOPES, routeKey, scopeOf } from "./scopes.mjs";
-import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
 import { proactiveRoutes } from "../proactive/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
@@ -241,10 +176,6 @@ import { httpWord } from "../statusWords.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-/** A phone renews its server session this long after pairing or its last renewal (sessions last 30 days; < 7 left). */
-export const DEVICE_RENEW_AFTER_MS = 23 * 24 * 3_600_000;
-/** Renewals a device may make in a day (a due one, plus retries of a lost answer). */
-const RENEWS_PER_DAY = 3;
 /** After a revoke: orphaned device sessions and pairings are looked for again at these delays. */
 export const RECONCILE_AFTER_REVOKE_MS = Object.freeze([5_000, 30_000, 120_000, 300_000]);
 /** Devices unseen for 60 days are dropped at start and this often. */
@@ -253,10 +184,6 @@ const PRUNE_EVERY_MS = 6 * 3_600_000;
 const BROWSER_REQUESTS = "/v1/pairing/browser-requests";
 /** A refused collect's HTTP status, by code (pairingRequests.mjs). */
 const COLLECT_STATUS = Object.freeze({ request_unknown: 401, request_expired: 410, request_declined: 403 });
-/** The pairing family's routes, and turning remote access on: the computer's own master token only, never a phone or a remote request. */
-function assertComputer(context) {
-  if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-}
 /** POST /v1/devices/claim, in total (every remote peer is loopback). */
 const NO_FD_CHECKS_FOR_PHONES = "This computer can't check files inside a Bot's folder safely for a phone: open them on the computer.";
 const NO_FD_WRITES_FOR_PHONES = "This computer can't add files to a Bot's folder safely for a phone: add them on the computer.";
@@ -266,31 +193,6 @@ function phoneNeedsFdChecks(context, { write = false } = {}) {
   return undefined;
 }
 const CLAIMS_PER_MINUTE = 10;
-
-/**
- * A phone's notifications patch (`push:self`): quieter or saying less only, against `current`:
- * events turned off, more Bots muted, quiet hours switched on while off, `privacy: "title-only"`,
- * `enabled: false`; never the server, topic, token, click origin or the hourly cap, and nothing
- * that would send more (403 `local_only` otherwise).
- */
-export function assertQuieterOnly(body, current) {
-  if (body === null || typeof body !== "object" || Array.isArray(body)) return;
-  const refuse = (what) => {
-    throw new GuardError(403, `${LOCAL_ONLY_MESSAGE} (${what})`, "local_only");
-  };
-  for (const key of Object.keys(body)) {
-    const value = body[key];
-    if (key === "privacy" && value === "title-only") continue;
-    if (key === "enabled" && value === false) continue;
-    // Events only turned off (security review: turning one on sends more).
-    if (key === "events" && value !== null && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((on) => on === false)) continue;
-    // Muting more Bots, never fewer.
-    if (key === "mutedBots" && Array.isArray(value) && (current?.mutedBots ?? []).every((slug) => value.includes(slug))) continue;
-    // Quiet hours only switched on (with any window) while they are off: a window moved or switched off could send more.
-    if (key === "quietHours" && value !== null && typeof value === "object" && current?.quietHours?.enabled !== true && value.enabled === true) continue;
-    refuse(key);
-  }
-}
 
 /** Sign out's "Also forget the sites this Bot may use": the Bot's browser-site rules revoked (rules.mjs), how many. */
 export function forgetBrowserSites(paths, botId) {
@@ -561,14 +463,6 @@ export async function startControlServer({
   const browserRegistry = browsers ?? createBrowsers({ controlDir: paths.controlDir });
   const limiter = bearerLimiter ?? createBearerLimiter();
   const bucketOf = (presented) => bearerBucket(presented, (kind, id) => (kind === "obb" ? browserRegistry.knows(id) : registry.get(id) !== null));
-  /** The browser routes: the computer's own, never a phone or a remote request. */
-  const assertLocalBrowser = (context) => {
-    if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-  };
-  /** When each device last asked to renew (memory): `renewed` revokes its sessions from before then. */
-  const renewals = new Map();
-  /** Each device's renewals in the last day (memory). */
-  const renewTimes = new Map();
   /** POST /v1/devices/claim: the one call without a bearer, at most this many a minute in total. */
   const claimTimes = [];
   /**
@@ -785,7 +679,6 @@ export async function startControlServer({
   let allowedHosts = new Set();
   /** The Executor config, read per request (`openbots executor setup` may change it while we run). */
   const executorConfig = () => Executor.readExecutorConfig(paths, { dev: paths.dev }).config;
-  const refreshedConnections = new Set();
   /** One live feed from Executor, shared by every tab (executorLive.mjs). */
   /** A bot-web origin this API answers (origins.json or this process's own): where a sign-in may return. */
   const allowedOrigin = (origin) => extraOrigins.includes(origin) || readAllowedOrigins(paths.controlDir).includes(origin);
@@ -843,12 +736,22 @@ export async function startControlServer({
     log(plan.ensure ? "apps: getting them ready" : `apps: not started: ${plan.why}`);
     if (plan.ensure) startTurnOn();
   }
-  /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
-  const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   const query = (request) => new URL(String(request.url ?? "/"), "http://control.invalid").searchParams;
   // The room host rewrites the bots settings after it makes or changes a seat (its denies come first).
   roomHost?.bindEnsure(() => ensure());
 
+  /** The narrowed server pairing a phone exchanges at /oauth/token through the gate (2 minutes). */
+  const mintDevicePairing = (deviceId) => {
+    if (deviceSessions === null) throw new GuardError(503, "this launcher can't pair a phone with its server", "no_server_cli");
+    try {
+      return deviceSessions.mintPairing(deviceId);
+    } catch (error) {
+      onError(error);
+      throw new GuardError(503, "the server didn't make a pairing for the phone; try again", "pairing_failed");
+    }
+  };
+  /** The web app's switch turning remote access on (../remote/turnOn.mjs); every step re-reads the remote topic. */
+  const remoteTurnOn = remoteEnable === null ? null : createTurnOnJob({ enable: remoteEnable, onChange: () => launcherStream.invalidate(["v1", "remote"]) });
   const routes = [
     // One stream of watched GET paths (launcherEvents.mjs): a snapshot, then each change.
     ["GET", ["v1", "stream"], (request, _params, context) => {
@@ -861,267 +764,11 @@ export async function startControlServer({
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
     ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null, stopping: stopping() ?? null })],
-    ["GET", ["v1", "bots-provider"], async () => {
-      // A failed check of T3's address is looked at again (readiness' Re-check): once T3 answers,
-      // an ensure records it and the problem goes; while it still fails, nothing is rewritten.
-      if (lastProbeFailed(paths) && fs.existsSync(paths.claudeBotsDir)) {
-        const probe = await probeT3(readEndpoints(paths).t3);
-        if (probe.ok) return ensure({}, { probe });
-      }
-      return botsProviderInfo(paths);
-    }],
-    ["POST", ["v1", "bots-provider", "ensure"], async (request) => {
-      await readJson(request);
-      const info = await ensure();
-      await refreshPersonas();
-      return info;
-    }],
-    ["PUT", ["v1", "bots-provider", "ask-rules"], async (request) => {
-      const body = await readJson(request);
-      return ensure({ askRules: body?.rules });
-    }],
-    ["PUT", ["v1", "bots-provider", "options"], async (request) => ensure({ options: await readJson(request) })],
-    // codex-bots (codexBotsConfig.mjs, codexRollout.mjs): its CODEX_HOME, and the escalation gate's facts.
-    ["GET", ["v1", "codex-bots"], () => ({ ...codexBotsInfo(paths), approvalChecks: { ...codexChecks } })],
-    ["POST", ["v1", "codex-bots", "ensure"], async (request) => {
-      // `retrySandbox` (Re-check, RC3-04): run the sandbox trial again even if one just failed.
-      const body = await readJson(request);
-      const info = ensureCodexBotsConfig(paths, { freshTrial: body?.retrySandbox === true });
-      await refreshPersonas();
-      return info;
-    }],
-    // Before a send to a Codex Bot (Fable round 1 should-fix): does its folder hold what Codex would
-    // load by itself? One lstat per name, never a read.
-    ["GET", ["v1", "codex-bots", "folder", ":bot"], (_request, params) => {
-      Bots.assertBotId(params.bot);
-      const folder = path.join(path.resolve(paths.projectsDir), params.bot);
-      const found = scanCodexFolders([folder]);
-      return { botId: params.bot, names: found[0]?.names ?? [] };
-    }],
-    // May the thread's Claude session grant allow this file edit (RC3-08, editGrant.mjs)? Resolved inside a
-    // known Bot folder, never a persona or protected path. Fails closed.
-    ["POST", ["v1", "bots", "edit-check"], async (request) => {
-      const body = await readJson(request);
-      return editGrantCheck({ folder: body?.folder, files: body?.files }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
-    }],
-    ["POST", ["v1", "codex-bots", "approval-check"], async (request) => {
-      const body = await readJson(request);
-      const result = codexApprovalCheck(paths, { callId: body?.callId, kind: body?.kind, folder: body?.folder, prepare: body?.prepare === true }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
-      // Lookups that could not read the model's call (Fable round 1 item 4: refused AND surfaced):
-      // a Codex whose rollout format changed would leave Codex Bots able only to deny.
-      const now = new Date().toISOString();
-      if (result.verdict === "unknown" && /no such call|could not be read|carries no patch|session's folder is not known/.test(result.reason)) {
-        codexChecks.unread += 1;
-        codexChecks.lastUnread = { at: now, kind: String(body?.kind ?? ""), reason: result.reason };
-      } else {
-        codexChecks.read += 1;
-        codexChecks.lastReadAt = now;
-      }
-      // "Allow this session" on a command only while the installed Codex is the one the offline
-      // suite last passed on (e2: its session cache keeps the escalation bit). Fable round 2, change 2.
-      return { ...result, sessionAllowed: result.verdict === "sandboxed" ? codexBotsVerify(paths).state === "verified" : result.verdict === "allowed" };
-    }],
-    // What a Codex Bot's call did, for the chat's rows T3 leaves short (every file of a patch, a
-    // refused command's exit code): read from the rollout, bound to the asking folder.
-    ["POST", ["v1", "codex-bots", "call-result"], async (request) => {
-      const body = await readJson(request);
-      const botFolders = Bots.botFolderPaths(paths).map(canonicalPath);
-      // `callIds`: a batch on one scan budget (bot-web's); `callId`: one call.
-      if (Array.isArray(body?.callIds)) return codexCallResults(paths, { callIds: body.callIds, folder: body?.folder }, { botFolders });
-      return codexCallResult(paths, { callId: body?.callId, folder: body?.folder }, { botFolders });
-    }],
-    // Executor (executor.mjs): status, the grantable catalog, the connect flow, disconnect.
-    // A dev launcher whose apps step starts the fake Executor (QA) has no glibc to need.
-    ["GET", ["v1", "executor"], async () => ({ ...(await Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config), ...devHostProblem() })), turnOn, heldApps: ExecutorApps.heldApps(paths) })],
-    // Apps made ready on request (the web app's Turn on, Start apps or Try again, `openbots setup`): `openbots executor setup` + `start` as one step (computer only).
-    ["POST", ["v1", "executor", "turn-on"], async (request) => {
-      await readJson(request, 1024);
-      return startTurnOn();
-    }],
-    // Apps on another computer (`Use another computer`, user@host): not built yet; the dialog says so.
-    ["POST", ["v1", "executor", "remote"], async (request) => ExecutorRemote.remoteExecutor(await readJson(request, 1024))],
-    // Adding apps inside OpenBots (executorApps.mjs): Executor's catalog, an entry from it, a custom MCP server.
-    ["GET", ["v1", "executor", "available"], () => ExecutorApps.availableApps(executorConfig(), { allowLocal: ExecutorApps.localAppsAllowed() })],
-    // App icons from our own origin (executorIcons.mjs), and the live status feed (executorLive.mjs).
-    ["GET", ["v1", "executor", "icons", ":file"], (_request, params) => iconReply(paths, params.file)],
-    ["GET", ["v1", "executor", "live"], (_request, _params, context) => liveStream(executorLive, context.cors)],
-    ["POST", ["v1", "executor", "apps"], async (request) => ExecutorApps.addCatalogApp(paths, executorConfig(), await readJson(request, 4096))],
-    // The switch is the launcher's environment, read per request so a test sets it around its own server.
-    ["POST", ["v1", "executor", "apps", "custom"], async (request) => ExecutorApps.addCustomApp(paths, executorConfig(), await readJson(request, 8192), { allowLocal: ExecutorApps.localAppsAllowed(), serverPort: request.socket.localPort })],
-    ["POST", ["v1", "executor", "apps", "remove"], async (request) => ExecutorApps.removeApp(paths, executorConfig(), await readJson(request, 1024))],
-    ["POST", ["v1", "executor", "held", "release"], async (request) => ExecutorApps.releaseHeldApp(paths, executorConfig(), await readJson(request, 1024))],
-    ["GET", ["v1", "executor", "catalog"], (request) => Executor.executorCatalog(paths, executorConfig(), { fresh: query(request).get("fresh") === "1" })],
-    // Signing in inside OpenBots (executorSignIn.mjs): a browser sign-in returning to our own page, a key form, the owner's sign-in keys.
-    ["POST", ["v1", "executor", "sign-in"], async (request, _params, context) => {
-      const body = await readJson(request, 4096);
-      if (executorConfig() === null) throw new GuardError(409, "Apps aren't running", "executor_off");
-      const origin = SignIn.returnOrigin({ origin: context.origin ?? body?.origin, remote: context.remote, allowed: allowedOrigin });
-      const started = await SignIn.startSignIn(paths, executorConfig(), body, { origin });
-      if (started.kind === "completed") started.refreshed = await Grants.refreshGrants(paths, {}, { dev: paths.dev });
-      return started;
-    }],
-    ["POST", ["v1", "executor", "sign-in", "complete"], async (request) => {
-      const done = await SignIn.completeSignIn(paths, executorConfig(), await readJson(request, 16 * 1024), { allowed: allowedOrigin });
-      return { ...done, refreshed: await Grants.refreshGrants(paths, {}, { dev: paths.dev }) };
-    }],
-    ["POST", ["v1", "executor", "sign-in", "submit"], async (request) => {
-      const done = await SignIn.submitSignIn(paths, executorConfig(), await readJson(request, 64 * 1024));
-      return { ...done, refreshed: await Grants.refreshGrants(paths, {}, { dev: paths.dev }) };
-    }],
-    ["GET", ["v1", "executor", "sign-in-keys"], () => SignIn.listSignInKeys(executorConfig())],
-    ["PUT", ["v1", "executor", "sign-in-keys", ":family"], async (request, params) => SignIn.saveSignInKey(executorConfig(), params.family, await readJson(request, 4096))],
-    ["DELETE", ["v1", "executor", "sign-in-keys", ":family"], (_request, params) => SignIn.removeSignInKey(executorConfig(), params.family)],
-    ["POST", ["v1", "executor", "accounts", ":id", "rename"], async (request, params) => SignIn.renameAccount(executorConfig(), params.id, await readJson(request, 1024))],
-    ["GET", ["v1", "executor", "connections", ":id"], async (_request, params) => {
-      const state = await Executor.connectionState(paths, executorConfig(), params.id);
-      // A newly connected account: Bots granted its app get their tools now, not at the next save.
-      if (state.state === "completed" && !refreshedConnections.has(params.id)) {
-        refreshedConnections.add(params.id);
-        state.refreshed = await Grants.refreshGrants(paths, {}, { dev: paths.dev });
-      }
-      return state;
-    }],
-    ["POST", ["v1", "executor", "connections", ":id", "cancel"], async (request, params) => {
-      await readJson(request);
-      return Executor.cancelConnection(paths, executorConfig(), params.id);
-    }],
-    ["POST", ["v1", "executor", "disconnect"], async (request) => {
-      const result = await Executor.disconnect(paths, executorConfig(), await readJson(request));
-      return { ...result, refreshed: await Grants.refreshGrants(paths, {}, { dev: paths.dev }) };
-    }],
-    // Per-Bot grants (grants.mjs): one request applies a grant end to end; DELETE revokes all.
-    ["GET", ["v1", "connectors"], () => Grants.connectorsOverview(paths)],
-    ["POST", ["v1", "connectors", "refresh"], async (request) => {
-      const body = await readJson(request);
-      return Grants.refreshGrants(paths, typeof body?.app === "string" ? { app: body.app } : {}, { dev: paths.dev });
-    }],
-    ["PUT", ["v1", "connectors", "tools-off"], async (request) => Grants.setToolsOff(paths, await readJson(request), { dev: paths.dev })],
-    ["GET", ["v1", "connectors", ":bot"], (_request, params) => Connectors.connectorsState(paths.connectorsDir, params.bot)],
-    ["DELETE", ["v1", "connectors", ":bot"], (_request, params) => Grants.revokeAll(paths, params.bot)],
-    ["PUT", ["v1", "connectors", ":bot", "grants"], async (request, params) => {
-      Connectors.assertBotId(params.bot);
-      return Grants.applyGrants(paths, params.bot, await readJson(request), { dev: paths.dev });
-    }],
-    ["GET", ["v1", "connectors", ":bot", "audit"], (request, params) => {
-      const limit = Number(query(request).get("limit") ?? 50);
-      return Grants.readAudit(paths, params.bot, { limit: Number.isInteger(limit) ? limit : 50 });
-    }],
-    ["GET", ["v1", "connectors", ":bot", "allowlist"], (_request, params) => found(Connectors.getAllowlist(paths.connectorsDir, params.bot))],
-    // The allowlist, manifest and bundle are the launcher's own output (PUT …/grants): a
-    // client never supplies the files a Bot's adapter is installed from.
-    ["PUT", ["v1", "connectors", ":bot", "allowlist"], async (request, params) => {
-      Connectors.assertBotId(params.bot);
-      return Grants.applyGrants(paths, params.bot, await readJson(request), { dev: paths.dev });
-    }],
-    ["GET", ["v1", "connectors", ":bot", "manifest"], (_request, params) => found(Connectors.getManifest(paths.connectorsDir, params.bot))],
-    ["PUT", ["v1", "connectors", ":bot", "manifest"], () => {
-      throw new GuardError(405, "the manifest is generated by the launcher: PUT /v1/connectors/:botId/grants");
-    }],
-    ["GET", ["v1", "connectors", ":bot", "bundle", ":file"], (_request, params) =>
-      found(Connectors.getBundleFile(paths.connectorsDir, params.bot, params.file))],
-    ["PUT", ["v1", "connectors", ":bot", "bundle", ":file"], (_request, params) => {
-      Connectors.assertBotId(params.bot);
-      Connectors.assertBundleFileName(params.file);
-      throw new GuardError(405, "the rules bundle is generated by the launcher: PUT /v1/connectors/:botId/grants");
-    }],
-    ["DELETE", ["v1", "connectors", ":bot", "bundle", ":file"], (_request, params) => ({
-      deleted: Connectors.removeBundleFile(paths.connectorsDir, params.bot, params.file),
-    })],
-    // Push notifications (ntfy; notify/): config, worker state, a test push. A phone (no admin) sees
-    // neither the ntfy server nor its topic (Fable r1: a revoked phone must not keep listening), and
-    // only its own Web Push subscription.
-    ["GET", ["v1", "notifications"], (_request, _params, context) => phoneView(notifications.info(), context)],
-    ["PUT", ["v1", "notifications"], async (request, _params, context) => {
-      const body = await readJson(request, MAX_NOTIFICATIONS_BODY);
-      if (!context.can("admin")) assertQuieterOnly(body, readNotificationsConfig(paths).config);
-      return phoneView(await notifications.update(body), context);
-    }],
-    ["POST", ["v1", "notifications", "test"], async (request) => {
-      await readJson(request);
-      return notifications.test();
-    }],
-    // Web Push (notify/webpush.mjs): the VAPID key, each browser's subscription, revoke, a test. A
-    // phone's subscription carries its device id: it may remove or test only its own.
-    ["POST", ["v1", "notifications", "webpush", "key"], async (request) => {
-      await readJson(request);
-      return notifications.webPushKey();
-    }],
-    ["PUT", ["v1", "notifications", "webpush", "subscriptions"], async (request, _params, context) => notifications.subscribe(await readJson(request, MAX_SUBSCRIBE_BODY), { deviceId: context.deviceId })],
-    ["DELETE", ["v1", "notifications", "webpush", "subscriptions", ":id"], (_request, params, context) => {
-      notifications.assertOwnSubscription(params.id, context.deviceId);
-      return notifications.unsubscribe(params.id);
-    }],
-    ["POST", ["v1", "notifications", "webpush", "subscriptions", ":id", "test"], async (request, params, context) => {
-      await readJson(request);
-      notifications.assertOwnSubscription(params.id, context.deviceId);
-      return notifications.testWebPush(params.id);
-    }],
-    // Presence (notify/presence.mjs): an OpenBots tab says which Bot's chat it shows. The bearer is
-    // the control; the route also wants an allowed Origin, which keeps our own scripts out (anyone
-    // with the token could send one). A phone's report holds back the push of the moment but never
-    // marks a card seen (Fable r1: a device could otherwise silence reminders for everyone).
-    ["PUT", ["v1", "presence"], async (request, _params, context) => {
-      // The OpenBots app (a native client, devices.mjs) reports too: no Origin, by its own header.
-      if (request.headers.origin === undefined && !isNativeClient(request.headers)) throw new GuardError(403, "presence comes only from the OpenBots web app or the OpenBots app", "browser_only");
-      return presence.update(await readJson(request, MAX_PRESENCE_BODY), { source: context.deviceId ?? "computer", remote: context.deviceId !== null });
-    }],
-    ["GET", ["v1", "bots"], async () => {
-      // A delete cut off after its folder went (the page reloaded or closed between its steps):
-      // finished here, so the Bot never lingers as a row nothing can open or delete.
-      for (const botId of Bots.unfinishedDeletes(paths)) await finishBotDelete(botId);
-      const listing = Bots.listBots(paths);
-      // A folder the bots settings don't list yet (made through T3 directly, or renamed): cover it now.
-      if (uncoveredBotFolders(paths).length > 0) await afterFolderChange();
-      return listing;
-    }],
-    ["GET", ["v1", "bots", ":bot", "state"], (_request, params) => Bots.getBotState(paths, params.bot)],
-    ["PUT", ["v1", "bots", ":bot", "state"], async (request, params, context) => {
-      Bots.assertBotId(params.bot);
-      const conditions = {
-        ...(request.headers["if-match"] === undefined ? {} : { ifMatch: String(request.headers["if-match"]) }),
-        ...(request.headers["if-none-match"] === undefined ? {} : { ifNoneMatch: String(request.headers["if-none-match"]) }),
-      };
-      const body = await readJson(request, Bots.MAX_BOT_STATE_BYTES);
-      // A phone changes placement, the intro, its chats and the known destinations (appended) only.
-      if (!context.can("admin")) assertDeviceStateChange(Bots.storedBotState(paths, params.bot), body);
-      return Bots.putBotState(paths, params.bot, body, conditions);
-    }],
-    ["DELETE", ["v1", "bots", ":bot", "state"], async (_request, params) => removeBotRecord(params.bot)],
-    ["GET", ["v1", "bots", ":bot", "folder"], (_request, params) => Bots.folderInfo(paths, params.bot)],
-    ["POST", ["v1", "bots", ":bot", "folder"], async (request, params) => {
-      Bots.assertBotId(params.bot);
-      await readJson(request);
-      return afterFolderChange(Bots.createBotFolder(paths, params.bot));
-    }],
-    ["DELETE", ["v1", "bots", ":bot", "folder"], async (_request, params) => {
-      // The threads come from the stored state, which goes right after the folder.
-      const threads = Bots.botThreadIds(paths, params.bot);
-      // The sessions this sweep finds the Bot's: a later sweep takes their transcripts again even
-      // when a closing session wrote one back without its folder (QA-2 B2).
-      const knownSessions = new Set();
-      const result = Bots.removeBotFolder(paths, params.bot, { knownSessions, computerHost });
-      sweepLater(params.bot, { ...threads, knownSessions });
-      // The rest of the delete goes with the folder, in this request: a page that reloads or
-      // closes before its own next steps leaves no Bot behind (bot-web's repeats find nothing).
-      if (result.deleted) await finishBotDelete(params.bot);
-      // Its room seats go with it (folders, chats, transcripts), and rooms left short pause (R2).
-      if (roomHost !== null) void roomHost.botDeleted(params.bot).catch((error) => onError(error));
-      return afterFolderChange(result);
-    }],
-    // A phone's server session can't read files (no filesystem:read): bot.json and the memory list come from here.
-    // `strict`: a phone's read or write; off Linux it reaches root-level files only (fsguard strictFolders).
-    ["GET", ["v1", "bots", ":bot", "spec"], (_request, params) => Memory.readSpec(paths, params.bot)],
-    ["GET", ["v1", "bots", ":bot", "memory"], (_request, params, context) => Memory.listMemory(paths, params.bot, { strict: context.device !== null })],
-    ["GET", ["v1", "bots", ":bot", "memory", "*path"], (_request, params, context) => Memory.readMemory(paths, params.bot, params.path, Bots.Reply, { strict: context.device !== null })],
-    ["PUT", ["v1", "bots", ":bot", "memory", "*path"], async (request, params, context) => {
-      Memory.memorySegments(params.path);
-      const conditions = {
-        ...(request.headers["if-match"] === undefined ? {} : { ifMatch: String(request.headers["if-match"]) }),
-        ...(request.headers["if-none-match"] === undefined ? {} : { ifNoneMatch: String(request.headers["if-none-match"]) }),
-        strict: context.device !== null,
-      };
-      return Memory.writeMemory(paths, params.bot, params.path, await readJson(request, Memory.MAX_MEMORY_BODY_BYTES), conditions, Bots.Reply);
-    }],
+    ...botsProviderRoutes({ paths, readJson, ensure, refreshPersonas }),
+    ...executorRoutes({ paths, readJson, query, executorConfig, executorLive, allowedOrigin, devHostProblem, startTurnOn, turnOnState: () => turnOn }),
+    ...connectorsRoutes({ paths, readJson, query }),
+    ...notifyRoutes({ paths, readJson, notifications, presence }),
+    ...botsRoutes({ paths, readJson, finishBotDelete, removeBotRecord, afterFolderChange, sweepLater, roomHost, computerHost, onError }),
     // Files in and out (files.mjs; phone scopes: Files.FILE_ROUTE_SCOPES). Where files.mjs would
     // reach inside a folder by a path a swap could redirect, a phone gets none of them (security
     // review of phase C, round 3): reads need Linux's fd paths or macOS's O_NOFOLLOW_ANY, an upload Linux's.
@@ -1162,153 +809,9 @@ export async function startControlServer({
     ...proactiveRoutes({ service: proactive, readJson, dev: paths.dev === true }),
     ...channelsRoutes({ paths, service: channels, readJson, log: (message) => onError(new Error(message)), onChange: () => notifier?.reload() }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
-    // A pairing link's one-time ticket (tickets.mjs): `openbots pair`/`open` mint one with the
-    // master token; the web app redeems it (no bearer) before the bearer check, below. `browserId`
-    // names the browser it will sign in: the server pairing minted beside it carries that name.
-    ["POST", ["v1", "pairing", "tickets"], async (request, _params, context) => {
-      await readJson(request);
-      if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-      return tickets.mint();
-    }],
-    // Browsers on this computer asking to connect (pairingRequests.mjs): the computer's prompt reads
-    // them, and the owner types the code one of them shows. The ask and its collect (no bearer) are
-    // answered before the bearer check, below.
-    ["GET", ["v1", "pairing", "browser-requests"], (_request, _params, context) => {
-      assertComputer(context);
-      return { requests: browserRequests.waiting() };
-    }],
-    ["POST", ["v1", "pairing", "browser-requests", "approve"], async (request, _params, context) => {
-      const body = await readJson(request, 1024);
-      assertComputer(context);
-      const approved = browserRequests.approve(body?.code);
-      if (!approved.ok) throw new GuardError(409, REQUEST_REFUSALS[approved.code], approved.code);
-      return { approved: approved.request };
-    }],
-    ["DELETE", ["v1", "pairing", "browser-requests"], (_request, _params, context) => {
-      assertComputer(context);
-      return { declined: browserRequests.declineAll() };
-    }],
-    // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
-    // answered before the bearer check, below.
-    ["POST", ["v1", "devices", "codes"], async (request, _params, context) => {
-      const body = await readJson(request);
-      if (context.remote) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-      const { record } = activeRemote(paths.controlDir);
-      if (record === null || record.state !== "on") throw new GuardError(409, "Turn on remote access first: run `openbots remote enable` on this computer.", "remote_off");
-      const minted = registry.mintCode(body?.label === undefined ? {} : { label: body.label });
-      return { ...minted, link: `${remoteUrls(record).web}/pair/phone#code=${minted.code}` };
-    }],
-    ["GET", ["v1", "devices"], () => ({ devices: registry.list(), openCodes: registry.openCodes() })],
-    // Browsers on this computer (browsers.mjs): each its own token from a pairing link. The list
-    // (`current`: the caller), "Sign out others" (every browser but the caller, and the old shared
-    // token for good), this browser's own sign-out, and one browser's.
-    ["GET", ["v1", "browsers"], (_request, _params, context) => {
-      assertLocalBrowser(context);
-      return { browsers: browserRegistry.list(context.browser?.id ?? null), legacyUntil: browserRegistry.legacyUntil() };
-    }],
-    ["DELETE", ["v1", "browsers"], (_request, _params, context) => {
-      assertLocalBrowser(context);
-      return browserRegistry.revokeOthers(context.browser?.id ?? null);
-    }],
-    ["DELETE", ["v1", "browsers", "self"], (_request, _params, context) => {
-      assertLocalBrowser(context);
-      if (context.browser === null) throw new GuardError(400, "the computer's own token is not a browser's", "not_a_browser");
-      return { revoked: browserRegistry.revoke(context.browser.id) !== null };
-    }],
-    ["DELETE", ["v1", "browsers", ":id"], (_request, params, context) => {
-      assertLocalBrowser(context);
-      if (browserRegistry.revoke(params.id) === null) throw new GuardError(404, "no such browser");
-      return { revoked: true };
-    }],
-    ["DELETE", ["v1", "devices"], () => {
-      const revoked = registry.revokeAll();
-      const results = revoked.map((device) => ({ id: device.id, ...forgetDevice(device) }));
-      return { revoked: results };
-    }],
-    ["GET", ["v1", "devices", "self"], (_request, _params, context) => {
-      const { record } = activeRemote(paths.controlDir);
-      if (context.device === null) return { device: null, scopes: [...MASTER_SCOPES], local: !context.remote, remote: record === null ? null : remoteUrls(record) };
-      const since = Date.parse(context.device.renewedAt ?? context.device.createdAt);
-      return { device: context.device, scopes: context.device.scopes, local: false, remote: record === null ? null : remoteUrls(record), renewDueAt: new Date(since + DEVICE_RENEW_AFTER_MS).toISOString() };
-    }],
-    ["DELETE", ["v1", "devices", "self"], (_request, _params, context) => {
-      if (context.device === null) throw new GuardError(400, "the computer's own token is not a device", "not_a_device");
-      const revoked = registry.revoke(context.device.id);
-      return { revoked: revoked !== null, ...(revoked === null ? {} : forgetDevice(revoked)) };
-    }],
-    ["POST", ["v1", "devices", "self", "renew"], async (request, _params, context) => {
-      await readJson(request);
-      if (context.device === null) throw new GuardError(400, "the computer's own token is not a device", "not_a_device");
-      const { record } = activeRemote(paths.controlDir);
-      if (record === null) throw new GuardError(409, "remote access is off", "remote_off");
-      // Security review: only when due (or a retry with the token a lost answer left), a few a day,
-      // so a stolen phone can't keep a fresh 2-minute pairing in hand to use after a revoke.
-      const due = Date.now() >= Date.parse(context.device.renewedAt ?? context.device.createdAt) + DEVICE_RENEW_AFTER_MS;
-      if (!due && context.device.via !== "previous") throw new GuardError(409, "not due yet", "not_due");
-      const recent = (renewTimes.get(context.device.id) ?? []).filter((at) => Date.now() - at < 86_400_000);
-      if (recent.length >= RENEWS_PER_DAY) throw new GuardError(429, "too many renewals today", "rate_limited");
-      renewTimes.set(context.device.id, [...recent, Date.now()]);
-      const pairing = mintDevicePairing(context.device.id);
-      renewals.set(context.device.id, Date.now());
-      const controlToken = registry.rotate(context.device.id);
-      return { controlToken, server: { url: remoteUrls(record).server, pairingCode: pairing.credential } };
-    }],
-    ["POST", ["v1", "devices", "self", "renewed"], async (request, _params, context) => {
-      await readJson(request);
-      if (context.device === null) throw new GuardError(400, "the computer's own token is not a device", "not_a_device");
-      const since = renewals.get(context.device.id);
-      if (since === undefined) throw new GuardError(409, "no renewal is waiting", "no_renewal");
-      if (deviceSessions === null) throw new GuardError(503, "the launcher's server CLI isn't connected");
-      const revoked = deviceSessions.revokeSessions(context.device.id, { before: since });
-      renewals.delete(context.device.id);
-      return { revoked };
-    }],
-    ["DELETE", ["v1", "devices", ":id"], (_request, params) => {
-      const revoked = registry.revoke(params.id);
-      if (revoked === null) throw new GuardError(404, "no such phone");
-      return { revoked: true, ...forgetDevice(revoked) };
-    }],
-    // Remote access (../remote/): the status, what Tailscale still needs, a check now, off, and on:
-    // the CLI's own flow, started by the computer's master token only (never a phone).
-    ["GET", ["v1", "remote"], () => remoteStatus()],
-    ["GET", ["v1", "remote", "setup"], async () => {
-      if (remoteSetup === null) throw new GuardError(503, "this launcher can't read Tailscale", "unavailable");
-      return remoteSetup();
-    }],
-    ["POST", ["v1", "remote", "on"], async (request, _params, context) => {
-      await readJson(request);
-      assertComputer(context);
-      if (activeRemote(paths.controlDir).state === "on") return remoteStatus();
-      if (remoteTurnOn === null) throw new GuardError(503, "This OpenBots can't turn remote access on from the app.", "unavailable");
-      if (!remoteTurnOn.start()) throw new GuardError(409, "Remote access is being turned on already.", "turning_on");
-      return remoteStatus();
-    }],
-    ["POST", ["v1", "remote", "check"], async (request) => {
-      await readJson(request);
-      if (remoteVerifier === null) throw new GuardError(503, "this launcher doesn't verify remote access");
-      await remoteVerifier();
-      return remoteStatus();
-    }],
-    ["POST", ["v1", "remote", "off"], async (request) => {
-      await readJson(request);
-      turnRemoteOff(paths.controlDir, "Turned off on this computer.");
-      registry.voidCodes();
-      onRemoteOff();
-      return remoteStatus();
-    }],
+    ...pairingRoutes({ paths, readJson, tickets, browserRequests, registry, browserRegistry, forgetDevice, mintDevicePairing, deviceSessions }),
+    ...remoteRoutes({ paths, readJson, registry, remoteTurnOn, remoteSetup, remoteVerifier, onRemoteOff, gateStatus, routerStatus }),
   ];
-  /** The narrowed server pairing a phone exchanges at /oauth/token through the gate (2 minutes). */
-  const mintDevicePairing = (deviceId) => {
-    if (deviceSessions === null) throw new GuardError(503, "this launcher can't pair a phone with its server", "no_server_cli");
-    try {
-      return deviceSessions.mintPairing(deviceId);
-    } catch (error) {
-      onError(error);
-      throw new GuardError(503, "the server didn't make a pairing for the phone; try again", "pairing_failed");
-    }
-  };
-  /** The web app's switch turning remote access on (../remote/turnOn.mjs); every step re-reads the remote topic. */
-  const remoteTurnOn = remoteEnable === null ? null : createTurnOnJob({ enable: remoteEnable, onChange: () => launcherStream.invalidate(["v1", "remote"]) });
   /**
    * An approved browser's link, made only when it collects: its own origin's /pair with a 2-minute
    * server pairing and a 60-second launcher ticket (redeemed as a printed link's is).
@@ -1324,35 +827,6 @@ export async function startControlServer({
       throw new GuardError(503, "OpenBots' server didn't make a pairing for this browser; try again", "pairing_failed");
     }
     return `/pair?host=${encodeURIComponent(browserPairing.serverUrl)}&control=${encodeURIComponent(`http://127.0.0.1:${boundPort}`)}#token=${encodeURIComponent(pairingCode)}&controlTicket=${ticket}`;
-  };
-  const remoteStatus = () => {
-    const { record, state, stored } = activeRemote(paths.controlDir);
-    return {
-      state,
-      host: stored?.host ?? null,
-      ports: stored?.ports ?? null,
-      owner: stored?.owner?.login ?? null,
-      urls: record === null ? null : remoteUrls(record),
-      verifiedAt: stored?.verifiedAt ?? null,
-      off: stored?.state === "off" ? stored.off : state === "off" && stored?.state === "on" ? { at: null, reason: "Not verified for over 25 minutes: Tailscale may be logged out or stopped." } : null,
-      problem: stored?.problem ?? null,
-      devices: registry.list().length,
-      gate: gateStatus(),
-      router: routerStatus(),
-      layout: stored?.layout ?? null,
-      turnOn: remoteTurnOn?.status() ?? null,
-    };
-  };
-  /** A non-admin's view of the notifications info: no ntfy server or topic, only its own subscription. */
-  const phoneView = (info, context) => {
-    if (context.can("admin")) return info;
-    return {
-      ...info,
-      config: { ...info.config, server: null, topic: null, clickOrigin: null },
-      server: null,
-      defaultClickOrigin: null,
-      webPush: { ...info.webPush, subscriptions: info.webPush.subscriptions.filter((entry) => notifications.subscriptionOwner(entry.id) === context.deviceId) },
-    };
   };
 
   function match(method, segments) {
@@ -1718,9 +1192,4 @@ export async function startControlServer({
   };
   server.devices = registry;
   return server;
-}
-
-function found(value) {
-  if (value === null || value === undefined) throw new GuardError(404, "not found");
-  return value;
 }

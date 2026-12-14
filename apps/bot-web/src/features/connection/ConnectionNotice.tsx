@@ -39,7 +39,7 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
   // The server is down: is the computer answering at all? (No: the service worker opened a saved copy.)
   const appReachable = useAppReach(health.state === "server-down");
   // The launcher says it brings the server back: "Restarting…", and no command (qa-fresh Q-05).
-  const restarting = useServerRestarting(health.state === "server-down");
+  const restarting = useServerRestarting(health.state === "server-down", health.state === "connected" || health.state === "syncing");
   if (health.state === "connected" || health.state === "connecting" || health.state === "syncing") return null;
   if (health.state === "none" && !props.showNone) return null;
   const pill = props.variant === "page" ? "rounded-full px-4" : "";

@@ -283,7 +283,7 @@ describe("bots API", () => {
     const response = await get("/v1/bots");
     assert.equal(response.status, 200);
     const { destinationSalt, ...listing } = response.json;
-    assert.deepEqual(listing, { root: path.resolve(projects()), roots: [path.resolve(projects())], taken: [], bots: [] });
+    assert.deepEqual(listing, { root: path.resolve(projects()), roots: [path.resolve(projects())], taken: [], bots: [], creating: [] });
     assert.match(destinationSalt, /^[0-9a-f]{64}$/);
     // Listing never creates the projects dir.
     assert.equal(fs.existsSync(projects()), false);
@@ -724,7 +724,10 @@ describe("bots API", () => {
       fs.writeFileSync(path.join(projects(), "a-file"), "x");
       assert.equal((await post("a-file")).status, 409);
       assert.equal((await put("stateful", botState("stateful"))).status, 200);
-      assert.equal((await post("stateful")).status, 409);
+      const taken = await post("stateful");
+      assert.equal(taken.status, 409);
+      // The one refusal that means a Bot by this name is there now: the app says "made in another window" only for it.
+      assert.equal(taken.json.code, "bot_exists");
       // A folder that exists but this API did not create, without bot.json, still can't be deleted.
       assert.equal((await del("/v1/bots/squatter/folder")).status, 409);
       await del("/v1/bots/stateful/state");
@@ -736,6 +739,7 @@ describe("bots API", () => {
       const response = await post("ghost");
       assert.equal(response.status, 409);
       assert.match(response.json.error, /connector settings named "ghost"/);
+      assert.equal(response.json.code, undefined, "no Bot by this name exists: never said as one");
       assert.equal(fs.existsSync(path.join(projects(), "ghost")), false);
       assert.equal(fs.existsSync(path.join(machine.paths.botsStateDir, "ghost")), false);
       fs.rmSync(path.join(machine.paths.connectorsDir, "ghost"), { recursive: true });
@@ -764,6 +768,48 @@ describe("bots API", () => {
       assert.ok(fs.existsSync(path.join(folder, "thesis.md")));
       fs.rmSync(folder, { recursive: true });
       await del("/v1/bots/reused/state");
+    });
+
+    it("lists a folder as a create in progress only while this API's record matches it and no state is saved (h-09)", async () => {
+      const creating = async () => (await get("/v1/bots")).json.creating;
+      assert.equal((await post("halfway")).status, 200);
+      assert.deepEqual(await creating(), ["halfway"], "the folder POST made it: a create in progress");
+      // T3 wrote files (bot.json too) and the page reloaded before the state: still in progress.
+      fs.writeFileSync(path.join(projects(), "halfway", "bot.json"), "{}");
+      assert.deepEqual(await creating(), ["halfway"]);
+      // A planted or changed marker is no proof: not listed, so never undone.
+      const marker = path.join(projects(), "halfway", ".openbots-creation");
+      const nonce = fs.readFileSync(marker, "utf8");
+      fs.writeFileSync(marker, "0".repeat(64));
+      assert.deepEqual(await creating(), []);
+      fs.rmSync(marker);
+      assert.deepEqual(await creating(), [], "no marker");
+      fs.writeFileSync(marker, nonce);
+      assert.deepEqual(await creating(), ["halfway"]);
+      // A folder someone made by hand, with a bot.json, is never a create in progress.
+      botFolder("by-hand");
+      assert.deepEqual(await creating(), ["halfway"]);
+      // The real folder moved aside and a link left in its place: a link is never a create in
+      // progress, though it leads to the very folder this API made (same inode, same marker), so a
+      // page can't be led to undo whatever a link points at.
+      const real = path.join(projects(), "halfway");
+      const aside = path.join(path.dirname(projects()), "halfway-aside");
+      fs.renameSync(real, aside);
+      fs.symlinkSync(aside, real);
+      assert.deepEqual(await creating(), [], "a link in the folder's place");
+      fs.rmSync(real);
+      fs.renameSync(aside, real);
+      assert.deepEqual(await creating(), ["halfway"]);
+      // The record left over beside a stored state (written by an older launcher) doesn't count.
+      fs.writeFileSync(stored("halfway"), JSON.stringify(botState("halfway")));
+      assert.deepEqual(await creating(), []);
+      fs.rmSync(stored("halfway"));
+      // Once the state is saved the create is done.
+      assert.equal((await put("halfway", botState("halfway"))).status, 200);
+      assert.deepEqual(await creating(), []);
+      fs.rmSync(path.join(projects(), "by-hand"), { recursive: true });
+      assert.equal((await del("/v1/bots/halfway/folder")).json.deleted, true);
+      await del("/v1/bots/halfway/state");
     });
 
     it("forgets the creation once the Bot's state is saved", async () => {

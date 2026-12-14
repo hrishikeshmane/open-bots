@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+/**
+ * A Bot panel's routine row (QA d-15): when it runs shows always, and today's marker after it, as
+ * the mockup's "Morning scan · Weekdays · 7:30 AM · ✓ Today". The marker used to take the when's
+ * place, so a routine that had run read only "Morning scan · Today".
+ */
+import type { RoutineMarker } from "@open-bots/bot-kit/routines";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock("../../connection/client", () => ({ t3: {} }));
+
+const { RoutineRowEnd, panelRowColumns } = await import("./RoutinesSection");
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+});
+function end(marker: RoutineMarker | null, modelMissing = false) {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(createElement(RoutineRowEnd, { line: "Weekdays · 9:00 AM", marker, modelMissing })));
+  return {
+    when: host.querySelector("[data-testid=routine-when]")?.textContent ?? null,
+    marker: host.querySelector("[data-testid=routine-marker]")?.textContent ?? null,
+    unavailable: host.querySelector("[data-testid=routine-model-unavailable]") !== null,
+  };
+}
+
+describe("a panel routine row's end", () => {
+  it("keeps the schedule beside today's marker once it has run", () => {
+    expect(end({ kind: "today", label: "Today", tone: "ok", title: "Ran today" })).toEqual({ when: "Weekdays 9:00 AM", marker: "Today", unavailable: false });
+    expect(end({ kind: "paused", label: "Paused", tone: "muted", title: "Paused" })).toEqual({ when: "Weekdays 9:00 AM", marker: "Paused", unavailable: false });
+    expect(end({ kind: "failed", label: "Failed", tone: "fail", title: "Failed last time" })).toEqual({ when: "Weekdays 9:00 AM", marker: "Failed", unavailable: false });
+  });
+
+  it("shows the schedule alone with no marker, and only \"Model unavailable\" when its model is gone", () => {
+    expect(end(null)).toEqual({ when: "Weekdays 9:00 AM", marker: null, unavailable: false });
+    expect(end(null, true)).toEqual({ when: null, marker: null, unavailable: true });
+  });
+
+  it("gives a marked row's end column room for its marker, never less (so the marker is never cut)", () => {
+    expect(panelRowColumns(true, false)).toMatch(/minmax\(auto,1fr\)\]$/);
+    expect(panelRowColumns(false, false)).toMatch(/minmax\(4\.5rem,1fr\)\]$/);
+  });
+
+  it("says today with the check alone beside the when, its word kept for a screen reader", () => {
+    end({ kind: "today", label: "Today", tone: "ok", title: "Ran today" });
+    const marker = host!.querySelector("[data-testid=routine-marker]")!;
+    expect(marker.querySelector("svg")).not.toBeNull();
+    expect(marker.querySelector(".sr-only")?.textContent).toBe("Today");
+  });
+});

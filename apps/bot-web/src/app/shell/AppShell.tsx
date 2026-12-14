@@ -90,6 +90,8 @@ export function useShownPage(): { readonly modalOpen: boolean; readonly shown: S
 }
 
 const DETAILS_KEY = "openbots:details-open";
+/** The open Bot panel column's width on <html>, for what must stay clear of it (the toasts). */
+export const DETAILS_COLUMN_VAR = "--details-column-width";
 const SIDEBAR_KEY = "openbots:sidebar-open";
 
 function readStored(key: string): string | null {
@@ -323,6 +325,16 @@ export function AppShell() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showDetailsColumn, setDetailsOpen]);
+  // Toasts sit at the chat's top right, clear of the Bot panel's tabs and close button (QA a-13):
+  // bot-ui theme.css moves the toast viewport in by this width while the panel is a column.
+  useLayoutEffect(() => {
+    if (detailsColumn === false) return;
+    const root = document.documentElement;
+    root.style.setProperty(DETAILS_COLUMN_VAR, `${detailsColumn}px`);
+    return () => {
+      root.style.removeProperty(DETAILS_COLUMN_VAR);
+    };
+  }, [detailsColumn]);
   // The columns have changed: the pointer's move plays from where things were drawn.
   useLayoutEffect(() => {
     const move = pendingMove.current;

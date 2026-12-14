@@ -26,7 +26,7 @@ import { botModelProblem, CHANGED_ELSEWHERE, makeLifecycle, type LifecycleDeps }
 const env = "env-1" as EnvironmentId;
 const model = { instanceId: "fake", model: "default" };
 const ok = <A>(value: A): ControlResult<A> => ({ ok: true, value, etag: null });
-const no = (status: number, error: string): ControlResult<never> => ({ ok: false, status, error });
+const no = (status: number, error: string, code?: string): ControlResult<never> => ({ ok: false, status, error, ...(code === undefined ? {} : { code }) });
 const t3ok = <A>(value: A): CommandResult<A> => ({ ok: true, value });
 const t3no = (error: string): CommandResult<never> => ({ ok: false, error, cause: error });
 
@@ -89,6 +89,7 @@ function fakeDeps(
     // bot.json on disk: what the test records were read from, unless a test says otherwise.
     readBotJson: async () => t3ok(plan.files["bot.json"]!),
     projectThreadIds: async () => ["t1", "t-side", "t-run"],
+    beginCreate: () => () => undefined,
     now: () => "2026-10-14T09:00:00.000Z",
   };
   return { deps, log };
@@ -110,12 +111,24 @@ describe("createBot", () => {
   });
 
   it("refuses a name in use without touching anything", async () => {
-    const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists") });
+    const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists", "bot_exists") });
     const { deps, log } = fakeDeps();
     const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("already in use") });
+    // Two windows pressing Create together: the loser is told what happened and where the Bot is, in
+    // the Bot's name; never its folder name or a name field the dialog doesn't have (qa-3 h-07).
+    expect(result).toEqual({ ok: false, error: `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.` });
     expect(calls).toEqual(["createBotFolder travel-planner"]);
     expect(log).toEqual(["refresh"]);
+  });
+
+  it("never says a Bot was made when something else holds the name: it says what the launcher said", async () => {
+    // A folder someone made, or a deleted Bot's app settings: no Bot by this name is in the sidebar.
+    for (const why of [`something named "travel-planner" already exists in the Bots folder`, `connector settings named "travel-planner" still exist (from a deleted Bot); pick another name`]) {
+      const { control } = fakeControl({ createBotFolder: no(409, why) });
+      const { deps } = fakeDeps();
+      const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
+      expect(result).toEqual({ ok: false, error: `Can't make a Bot named “travel-planner”: ${why}` });
+    }
   });
 
   it("says why when the launcher can't clear an earlier Bot's transcripts on the name (review follow-up 3)", async () => {
@@ -143,6 +156,47 @@ describe("createBot", () => {
     expect(result).toMatchObject({ ok: false });
     expect(log).toEqual(["createWorkspace /r/travel-planner routines=0", "removeBot p1", "refresh"]);
     expect(calls).toEqual(["createBotFolder travel-planner", "putBotState travel-planner create", "removeBotFolder travel-planner", "removeBotState travel-planner"]);
+  });
+});
+
+describe("createBot notes the create in this tab, so a reload in between is undone (QA h-09)", () => {
+  /** Deps whose create note logs into the control client's call log, in order with the launcher calls. */
+  function noted(calls: Array<string>, fail: Parameters<typeof fakeDeps>[0] = {}) {
+    const { deps } = fakeDeps(fail);
+    return {
+      ...deps,
+      beginCreate: (input: { readonly slug: string; readonly name: string }) => {
+        calls.push(`begin ${input.slug} ${input.name}`);
+        return () => void calls.push(`end ${input.slug}`);
+      },
+    } satisfies LifecycleDeps;
+  }
+
+  it("before the folder, and ends it once the Bot is made", async () => {
+    const { control, log: calls } = fakeControl();
+    const result = await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "putBotState travel-planner create", "end travel-planner"]);
+  });
+
+  it("ends it after the create undid itself", async () => {
+    const { control, log: calls } = fakeControl({ putBotState: no(500, "disk full") });
+    const result = await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(result.ok).toBe(false);
+    expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "putBotState travel-planner create", "removeBotFolder travel-planner", "removeBotState travel-planner", "end travel-planner"]);
+  });
+
+  it("ends it when the folder is refused (nothing was made)", async () => {
+    const { control, log: calls } = fakeControl({ createBotFolder: no(409, "exists") });
+    await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
+    expect(calls).toEqual(["begin travel-planner Travel Planner", "createBotFolder travel-planner", "end travel-planner"]);
+  });
+
+  it("ends it when T3 refuses the workspace and the create undid itself", async () => {
+    const { control, log: calls } = fakeControl();
+    await makeLifecycle(noted(calls, { create: "routine schedule is invalid" })).createBot({ environmentId: env, control, plan });
+    expect(calls.at(0)).toBe("begin travel-planner Travel Planner");
+    expect(calls.at(-1)).toBe("end travel-planner");
   });
 });
 

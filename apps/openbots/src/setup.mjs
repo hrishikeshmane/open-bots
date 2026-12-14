@@ -107,6 +107,21 @@ export function sandboxPackagesCommand(release, has = (tool) => findOnPath(tool,
 
 export { newerVersion };
 
+/**
+ * Setup's "Bots' commands" line when the sandbox doesn't work after setup tried OpenBots' own
+ * tools: the one AppArmor step when that is what stops it (sandbox.mjs sandboxFix; the distro's
+ * packages don't help there: Ubuntu 24.04's bwrap is refused too, and lacks the CVE-2026-87766
+ * fix), else the distro's packages, else the guide. `full`: the reasons too (`--verbose`).
+ */
+export function sandboxSetupLine({ support, why = null, release = {}, full = false, has }) {
+  const detail = why ?? support.missing.join(", ");
+  if (support.fix) {
+    return `can't run safely here yet: this computer's AppArmor blocks their sandbox. Run \`${support.fix.command}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\` again${full ? ` (${support.fix.why}; undo: \`${support.fix.undo}\`; ${detail})` : ""}`;
+  }
+  const command = sandboxPackagesCommand(release, ...(has ? [has] : []));
+  return `can't run safely here yet: ${command === null ? `see ${SANDBOX_GUIDE_URL}` : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${detail})` : ""}`;
+}
+
 /** The no-root sandbox guide, as an address a person can open (a repo path means nothing outside a checkout). */
 export const SANDBOX_GUIDE_URL = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/sandbox-without-root.md";
 
@@ -386,8 +401,7 @@ export async function runSetup(ctx) {
     if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check${support.binaries?.bwrap ? ` (${short(path.dirname(support.binaries.bwrap))})` : ""}`, false);
     else {
       sandboxReady = false;
-      const command = sandboxPackagesCommand(release);
-      warn(SAFETY, `can't run safely here yet: ${command === null ? `see ${SANDBOX_GUIDE_URL}` : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${why ?? support.missing.join(", ")})` : ""}`);
+      warn(SAFETY, sandboxSetupLine({ support, why, release, full }));
     }
   }
 

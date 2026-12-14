@@ -72,13 +72,60 @@ const MARKER_TONE: Readonly<Record<RoutineMarker["tone"], string>> = {
   fail: "text-error-foreground",
 };
 
-/** In the panel, these markers take the when's place (today's state); the rest leave the when showing. */
+/** In the panel, these markers (today's state) show after the when; the rest leave the when alone. */
 const PANEL_MARKERS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "failed", "limit", "limit-paused", "running", "today", "paused"]);
 
 const DOT_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "limit", "limit-paused"]);
 
-function Marker(props: { readonly marker: RoutineMarker }) {
+/**
+ * A panel row's columns. The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"):
+ * its column grows to the whole name; the when keeps at least 4.5rem (with a marker, 3.5rem and the
+ * marker) and is cut instead (the row's title says it in full); a marker is short and never cut.
+ */
+export function panelRowColumns(marked: boolean, modelMissing: boolean): string {
+  if (modelMissing) return "grid-cols-[1rem_minmax(0,1fr)_auto]";
+  return marked ? "grid-cols-[1rem_minmax(0,max-content)_minmax(auto,1fr)]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]";
+}
+
+const WHEN = "truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums";
+
+/**
+ * A panel row's end: when it runs, always, and today's marker after it while one applies
+ * ("Weekdays 9:00 AM ✓", the mockup's row; "✓ Today" is the check alone here, its word for a
+ * screen reader). The marker used to take the when's place, so a routine that had run read
+ * "Morning scan · Today" and hid its schedule (QA d-15).
+ */
+export function RoutineRowEnd(props: { readonly line: string; readonly marker: RoutineMarker | null; readonly modelMissing: boolean }) {
+  if (props.modelMissing) {
+    return (
+      <span className="text-xs whitespace-nowrap text-warning-foreground" data-testid="routine-model-unavailable">
+        Model unavailable
+      </span>
+    );
+  }
+  const when = props.line.replace(/ · /g, " ");
+  if (props.marker === null) {
+    return (
+      <span className={cn("min-w-0 max-w-full justify-self-end", WHEN)} data-testid="routine-when">
+        {when}
+      </span>
+    );
+  }
+  return (
+    // No min-w-0 here: the column's auto minimum is this cell's min-content, which is the marker and
+    // the when's 3.5rem (w-0 flex-1, so the when's text never counts and the name keeps the room).
+    <span className="flex items-center justify-end gap-1.5">
+      <span className={cn("w-0 min-w-14 flex-1 text-end", WHEN)} data-testid="routine-when">
+        {when}
+      </span>
+      <Marker compact key={props.marker.kind} marker={props.marker} />
+    </span>
+  );
+}
+
+function Marker(props: { readonly marker: RoutineMarker; readonly compact?: boolean }) {
   const { marker } = props;
+  const label = props.compact && marker.kind === "today" ? <span className="sr-only">{marker.label}</span> : marker.label;
   return (
     // Keyed by kind (the row passes `key={marker.kind}`), so a new state ("Needs you", "Failed", "✓ Today") fades in
     // once; its ticking label never replays it.
@@ -86,7 +133,7 @@ function Marker(props: { readonly marker: RoutineMarker }) {
       {marker.kind === "today" ? <CheckIcon aria-hidden="true" className="size-3 text-success" /> : null}
       {DOT_KINDS.has(marker.kind) && marker.tone !== "muted" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" /> : null}
       {marker.kind === "failed" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" /> : null}
-      {marker.label}
+      {label}
     </span>
   );
 }
@@ -311,14 +358,11 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
             const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}${madeBy !== null ? ` ${madeBy}.` : ""}`;
             if (panel) {
               // The panel's row (shell design §5, T3's SidebarThreadRow): a PANEL_ROW in its card, a clock in the Bot's colour,
-              // the name, the when on the right; today's marker takes the when's place while it applies.
-              // The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"): its column grows
-              // to the whole name, the when keeps at least 4.5rem and is cut instead (the row's title says it in full).
-              // A marker or "Model unavailable" is short and never cut: its column is its own width.
-              const shown = PANEL_MARKERS.has(marker.kind) || modelMissing;
+              // the name, the when on the right, and today's marker after it while one applies (RoutineRowEnd).
+              const marked = PANEL_MARKERS.has(marker.kind);
               return (
                 <button
-                  className={cn(PANEL_ROW, "grid gap-2.5", shown ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]", fresh.has(routine.id) && "fresh-highlight")}
+                  className={cn(PANEL_ROW, "grid gap-2.5", panelRowColumns(marked, modelMissing), fresh.has(routine.id) && "fresh-highlight")}
                   data-marker={marker.kind}
                   data-model-unavailable={modelMissing ? "" : undefined}
                   data-routine-id={routine.id}
@@ -332,17 +376,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
                   <span className="min-w-0 truncate text-[15px] text-foreground" data-testid="routine-name">
                     {routineTitle(routine.title)}
                   </span>
-                  {modelMissing ? (
-                    <span className="text-xs whitespace-nowrap text-warning-foreground" data-testid="routine-model-unavailable">
-                      Model unavailable
-                    </span>
-                  ) : shown ? (
-                    <Marker key={marker.kind} marker={marker} />
-                  ) : (
-                    <span className="min-w-0 max-w-full justify-self-end truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums" data-testid="routine-when">
-                      {line.replace(/ · /g, " ")}
-                    </span>
-                  )}
+                  <RoutineRowEnd line={line} marker={marked ? marker : null} modelMissing={modelMissing} />
                 </button>
               );
             }
