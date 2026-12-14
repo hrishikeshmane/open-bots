@@ -135,8 +135,8 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
   it("gives each command its own few lines of help, however it is asked (qa-2 g-15)", () => {
     const env = { OPEN_BOTS_HOME: prod() };
     for (const [args, own] of [
-      [["start", "--help"], /^ {2}openbots start {2,}start the server/],
-      [["help", "start"], /^ {2}openbots start {2,}start the server/],
+      [["start", "--help"], /^ {2}openbots start \[--print\] {2,}start the server/],
+      [["help", "start"], /^ {2}openbots start \[--print\] {2,}start the server/],
       [["token", "--help"], /^ {2}openbots token \[--json\] \[--ttl 15m\]/],
       [["tools", "-h"], /^ {2}openbots tools status \| install/],
       [["executor", "setup", "--help"], /^ {2}openbots executor setup/],
