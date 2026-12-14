@@ -1,0 +1,83 @@
+# Diagnostics first (unit ubuntu-sandbox, step 1): on Ubuntu 24.04 as it ships, what refuses the
+# Bots' bwrap, and what a person could do about it. Not the final proof yet.
+name: ubuntu-stock
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ubuntu-stock.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  facts:
+    name: Stock Ubuntu 24.04, AppArmor facts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - name: Facts
+        run: |
+          set -x
+          uname -a; grep -E '^(ID|VERSION_ID|PRETTY_NAME)=' /etc/os-release
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined kernel.unprivileged_userns_clone user.max_user_namespaces || true
+          cat /sys/kernel/security/apparmor/features/policy/unprivileged_userns 2>/dev/null || true
+          ls /sys/kernel/security/apparmor/features/ || true
+          apparmor_parser --version | head -1; dpkg -s apparmor | grep -E '^Version'
+          sudo aa-status | head -5
+          sudo aa-status | grep -i -E 'userns|bwrap' || true
+          ls /etc/apparmor.d
+          cat /etc/apparmor.d/unprivileged_userns || true
+          ls /usr/share/apparmor/extra-profiles 2>/dev/null | grep -i -E 'bwrap|userns|unpriv' || echo "no extra profile for bwrap"
+          dpkg -L apparmor apparmor-profiles 2>/dev/null | grep -i bwrap || echo "no bwrap file in apparmor packages"
+          apt-cache policy apparmor-profiles apparmor-profiles-extra bubblewrap | grep -E '^[a-z]|Candidate|Installed'
+          unshare -Urn true && echo "unshare -Urn: works" || echo "unshare -Urn: fails ($?)"
+          unshare -U true && echo "unshare -U: works" || echo "unshare -U: fails ($?)"
+      - name: The package's bwrap, by hand and by the launcher's own trial
+        run: |
+          own=apps/openbots/sandbox-tools/linux-x64/bwrap
+          "$own" --version
+          for args in "--unshare-user" "--unshare-user --unshare-pid" "--unshare-user --unshare-net" "--unshare-all"; do
+            "$own" $args --die-with-parent --ro-bind / / --dev /dev --proc /proc /bin/true && echo "own bwrap [$args]: works" || echo "own bwrap [$args]: fails ($?)"
+          done
+          node --input-type=module -e "const m = await import('./apps/openbots/src/control/sandbox.mjs'); console.log('launcher trial, own:', m.bwrapTrial(process.argv[1]) ?? 'PASSES')" "$PWD/$own"
+          sudo dmesg | grep -i apparmor | tail -5 || true
+      - name: Ubuntu's bubblewrap, by hand and by the trial
+        run: |
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq bubblewrap socat >/dev/null
+          /usr/bin/bwrap --version; dpkg -s bubblewrap | grep -E '^Version'
+          zcat /usr/share/doc/bubblewrap/changelog.Debian.gz | head -60
+          zcat /usr/share/doc/bubblewrap/changelog.Debian.gz | grep -i -E 'CVE|symlink|GHSA' || echo "no CVE in the changelog"
+          ls -l /usr/bin/bwrap
+          for args in "--unshare-user" "--unshare-user --unshare-net" "--unshare-all"; do
+            /usr/bin/bwrap $args --die-with-parent --ro-bind / / --dev /dev --proc /proc /bin/true && echo "system bwrap [$args]: works" || echo "system bwrap [$args]: fails ($?)"
+          done
+          node --input-type=module -e "const m = await import('./apps/openbots/src/control/sandbox.mjs'); console.log('launcher trial, system:', m.bwrapTrial('/usr/bin/bwrap') ?? 'PASSES')"
+      - name: Experiment A, an unconfined profile with userns for /usr/bin/bwrap (Ubuntu's documented pattern)
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile openbots-test-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/openbots-test-bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/openbots-test-bwrap && echo loaded
+          /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc /bin/true && echo "system bwrap with A: works" || echo "system bwrap with A: fails"
+          node --input-type=module -e "const m = await import('./apps/openbots/src/control/sandbox.mjs'); console.log('launcher trial, system with A:', m.bwrapTrial('/usr/bin/bwrap') ?? 'PASSES')"
+          cp /usr/bin/bwrap "$RUNNER_TEMP/bwrap-copy"; "$RUNNER_TEMP/bwrap-copy" --unshare-all --ro-bind / / /bin/true && echo "a copy elsewhere with A: works" || echo "a copy elsewhere with A: fails (profile is by path)"
+          sudo apparmor_parser -R /etc/apparmor.d/openbots-test-bwrap && sudo rm /etc/apparmor.d/openbots-test-bwrap && echo unloaded
+          /usr/bin/bwrap --unshare-all --ro-bind / / /bin/true && echo "after unload: works" || echo "after unload: fails again"
+      - name: Experiment B, the distribution's own bwrap-userns-restrict profile, if it has one
+        run: |
+          f=$(ls /usr/share/apparmor/extra-profiles/bwrap-userns-restrict 2>/dev/null || ls /etc/apparmor.d/bwrap-userns-restrict 2>/dev/null || true)
+          if [ -z "$f" ]; then echo "no bwrap-userns-restrict on this system"; apt-file --version >/dev/null 2>&1 || true; exit 0; fi
+          cat "$f"
+          sudo install -m 644 "$f" /etc/apparmor.d/bwrap-userns-restrict && sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict && echo loaded
+          /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc /bin/true && echo "system bwrap with B: works" || echo "system bwrap with B: fails"
+          node --input-type=module -e "const m = await import('./apps/openbots/src/control/sandbox.mjs'); console.log('launcher trial, system with B:', m.bwrapTrial('/usr/bin/bwrap') ?? 'PASSES')"
+          sudo dmesg | grep -i apparmor | tail -5 || true
