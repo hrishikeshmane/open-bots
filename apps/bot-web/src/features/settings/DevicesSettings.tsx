@@ -23,7 +23,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { AccessClientView, EnvironmentId } from "@open-bots/t3-adapter";
 import { QrCode } from "@open-bots/t3-adapter/shared/qrCode";
 import { useNavigate } from "@tanstack/react-router";
-import { MonitorIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
+import { ChevronDownIcon, MonitorIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient, setLauncherControl, useIsPhoneCredential, useLauncherControl } from "../../connection/control";
@@ -197,6 +197,10 @@ interface DeviceItem {
   readonly connected: boolean;
   readonly lastSeenAt: string | null;
   readonly signedInAt: string | null;
+  /** Its browser and system ("Chrome on Linux") when the name is something else; null when unknown. */
+  readonly described: string | null;
+  /** The address it signed in from (T3's), null when unknown. */
+  readonly ipAddress: string | null;
   /** Sign out through T3 (a browser: each of its sign-ins) … */
   readonly sessionIds: ReadonlyArray<string>;
   /** … or through the launcher (a phone: its pushes stop too). */
@@ -240,6 +244,7 @@ function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyA
         current: kept.current || client.current,
         connected: kept.connected || client.connected,
         lastSeenAt: later(kept.lastSeenAt, client.lastSeenAt),
+        ipAddress: kept.ipAddress ?? client.ipAddress,
         sessionIds: [...kept.sessionIds, ...sessionIds],
       };
       continue;
@@ -254,6 +259,8 @@ function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyA
       connected: client.connected,
       lastSeenAt: client.lastSeenAt,
       signedInAt: phone?.createdAt ?? client.signedInAt,
+      described: client.described,
+      ipAddress: client.ipAddress,
       sessionIds,
       phone,
       browser,
@@ -261,11 +268,11 @@ function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyA
   }
   for (const phone of phones) {
     if (atDevice.has(phone.id)) continue;
-    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, sessionIds: [], phone, browser: null });
+    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, described: null, ipAddress: null, sessionIds: [], phone, browser: null });
   }
   for (const browser of browsers) {
     if (joined.has(browser.id)) continue;
-    items.push({ key: browser.id, name: browser.label, kind: "desktop", current: browser.current, connected: false, lastSeenAt: browser.lastSeenAt, signedInAt: browser.createdAt, sessionIds: [], phone: null, browser });
+    items.push({ key: browser.id, name: browser.label, kind: "desktop", current: browser.current, connected: false, lastSeenAt: browser.lastSeenAt, signedInAt: browser.createdAt, described: browser.label, ipAddress: null, sessionIds: [], phone: null, browser });
   }
   return items;
 }
@@ -293,42 +300,96 @@ export function deviceRows(clients: ReadonlyArray<AccessClientView>, phones: Rea
   return orderedDevices(deviceItems(clients, phones, browsers));
 }
 
-/** One device: its kind, name and "● Browser · Online now" (Grok's Manage devices row). Memo: the access stream pushes often. */
-export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceItem; readonly now: number; readonly onSignOut: (item: DeviceItem) => void }) {
+const DAY = { month: "short", day: "numeric" } as const;
+const MINUTE = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
+const when = (iso: string | null, format: Intl.DateTimeFormatOptions): string | null => {
+  const at = Date.parse(iso ?? "");
+  return Number.isFinite(at) ? new Date(at).toLocaleString(undefined, format) : null;
+};
+
+/**
+ * Each row's one line (pure): its name, and for names two rows share ("Chrome on Linux" on every
+ * browser T3 can only describe, QA e-09) when it was paired, to the day or, when that is shared
+ * too, to the minute. A name no other row has stays as it is.
+ */
+export function deviceTitles(items: ReadonlyArray<Pick<DeviceItem, "key" | "name" | "signedInAt">>): ReadonlyMap<string, string> {
+  const byName = new Map<string, Array<Pick<DeviceItem, "key" | "name" | "signedInAt">>>();
+  for (const item of items) byName.set(item.name, [...(byName.get(item.name) ?? []), item]);
+  const titles = new Map<string, string>();
+  for (const [name, group] of byName) {
+    const days = group.map((item) => when(item.signedInAt, DAY));
+    const sameDay = new Set(days).size < group.length;
+    for (const [index, item] of group.entries()) {
+      const paired = group.length === 1 ? null : sameDay ? when(item.signedInAt, MINUTE) : days[index];
+      titles.set(item.key, paired === null ? name : `${name} · paired ${paired}`);
+    }
+  }
+  return titles;
+}
+
+/**
+ * One device on one line: its kind, its name (`deviceTitles`), "This device", when it was last
+ * seen (Grok's Manage devices row). A tap opens the rest: when it was paired and last seen, what it
+ * is, where it signed in from, and its Sign out. Memo: the access stream pushes often.
+ */
+export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceItem; readonly title: string; readonly now: number; readonly onSignOut: (item: DeviceItem) => void }) {
   const { item } = props;
+  const [open, setOpen] = useState(false);
   const Icon = KIND_ICONS[item.kind];
   const online = item.current || item.connected;
-  const seen = online ? "Online now" : `Last seen ${ago(item.lastSeenAt, props.now) ?? "never"}`;
-  const signIns = item.sessionIds.length > 1 ? ` · ${item.sessionIds.length} sign-ins` : "";
+  const seen = online ? "Online now" : (ago(item.lastSeenAt, props.now) ?? "Never seen");
+  const detailsId = `device-details-${item.key}`;
+  const details = [
+    item.signedInAt && when(item.signedInAt, MINUTE) ? `Paired ${when(item.signedInAt, MINUTE)}` : null,
+    online ? "Online now" : item.lastSeenAt && when(item.lastSeenAt, MINUTE) ? `Last seen ${when(item.lastSeenAt, MINUTE)}` : "Not seen since it was paired",
+    [item.described !== null && item.described !== item.name ? item.described : KIND_NAMES[item.kind], item.ipAddress === null ? null : `from ${item.ipAddress}`].filter(Boolean).join(" "),
+    item.sessionIds.length > 1 ? `${item.sessionIds.length} sign-ins` : null,
+  ].filter((line): line is string => line !== null && line !== "");
   return (
-    <div className="flex min-h-[50px] items-center gap-3.5 px-4 py-2.5" data-current={item.current ? "" : undefined} data-testid="device-row">
-      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-      <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-center gap-2 text-[14px] leading-5 text-foreground">
-          <span className="truncate" dir="auto" title={item.name}>{item.name}</span>
-          {item.current ? <span className="shrink-0 rounded-full bg-control px-2 py-px text-[11.5px] text-muted-foreground">This device</span> : null}
-        </p>
-        <p className="flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
-          <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
-          <span className="min-w-0">
-            {/* The icon already says what it is; when it signed in tells two "Chrome on Linux" apart (QA). */}
-            {seen}
-            {item.signedInAt && ago(item.signedInAt, props.now) ? ` · signed in ${ago(item.signedInAt, props.now)}` : ` · ${KIND_NAMES[item.kind]}`}
-            {signIns}
+    <div data-testid="device-item">
+      <div className="flex min-h-[50px] items-center" data-current={item.current ? "" : undefined} data-testid="device-row">
+        <button
+          aria-controls={detailsId}
+          aria-expanded={open}
+          className="press flex min-w-0 flex-1 items-center gap-3.5 px-4 py-2.5 text-left outline-none focus-visible:bg-control"
+          data-testid="device-open"
+          onClick={() => setOpen((was) => !was)}
+          type="button"
+        >
+          <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-[14px] leading-5 text-foreground">
+            <span className="truncate" dir="auto" title={props.title}>{props.title}</span>
+            {item.current ? <span className="shrink-0 rounded-full bg-control px-2 py-px text-[11.5px] text-muted-foreground">This device</span> : null}
           </span>
-        </p>
+          <span className="flex shrink-0 items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground tabular-nums" data-testid="device-seen">
+            <span aria-hidden className={cn("size-1.5 rounded-full", online ? "bg-success" : "bg-faint")} />
+            {seen}
+          </span>
+          <ChevronDownIcon aria-hidden className={cn("size-4 shrink-0 text-faint transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-180")} strokeWidth={1.75} />
+        </button>
       </div>
-      {item.current ? null : (
-        <Button className={SECONDARY} data-testid="device-sign-out" onClick={() => props.onSignOut(item)} size="xs" variant="ghost">
-          Sign out
-        </Button>
-      )}
+      {open ? (
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 pr-4 pb-3 pl-[50px] enter-fade" data-testid="device-details" id={detailsId}>
+          <ul className="grid min-w-0 gap-0.5 text-[13px] leading-[18px] text-muted-foreground">
+            {details.map((line) => (
+              <li className="[overflow-wrap:anywhere]" key={line}>
+                {line}
+              </li>
+            ))}
+          </ul>
+          {item.current ? null : (
+            <Button className={SECONDARY} data-testid="device-sign-out" onClick={() => props.onSignOut(item)} size="xs" variant="ghost">
+              Sign out
+            </Button>
+          )}
+        </div>
+      ) : null}
     </div>
   );
-}, (before, after) => before.now === after.now && before.onSignOut === after.onSignOut && sameDevice(before.item, after.item));
+}, (before, after) => before.now === after.now && before.title === after.title && before.onSignOut === after.onSignOut && sameDevice(before.item, after.item));
 
 function sameDevice(a: DeviceItem, b: DeviceItem): boolean {
-  return a.key === b.key && a.name === b.name && a.kind === b.kind && a.current === b.current && a.connected === b.connected && a.lastSeenAt === b.lastSeenAt && a.sessionIds.length === b.sessionIds.length && a.browser?.id === b.browser?.id;
+  return a.key === b.key && a.name === b.name && a.kind === b.kind && a.current === b.current && a.connected === b.connected && a.lastSeenAt === b.lastSeenAt && a.signedInAt === b.signedInAt && a.described === b.described && a.ipAddress === b.ipAddress && a.sessionIds.length === b.sessionIds.length && a.browser?.id === b.browser?.id;
 }
 
 /** What a confirm dialog is about to sign out or turn off (one dialog for the whole list). */
@@ -439,6 +500,8 @@ function ComputerDevices() {
   };
   const others = items.filter((item) => !item.current);
   const shown = showAll ? items : items.slice(0, DEVICES_SHOWN);
+  // Over every row, so two rows that share a name say when each was paired even behind Show all.
+  const titles = useMemo(() => deviceTitles(items), [items]);
   const signOut = async (item: DeviceItem) => {
     if (item.phone !== null) {
       const result = await client?.devices.revoke(item.phone.id);
@@ -548,7 +611,7 @@ function ComputerDevices() {
         {/* The list's room while it loads, so it doesn't push the page down when it arrives (QA: CLS at 390). */}
         {access.status === "loading" && items.length === 0 ? <div aria-hidden className="min-h-[100px]" data-testid="devices-loading" /> : null}
         {shown.map((item) => (
-          <DeviceRow item={item} key={item.key} now={now} onSignOut={askDevice} />
+          <DeviceRow item={item} key={item.key} now={now} onSignOut={askDevice} title={titles.get(item.key) ?? item.name} />
         ))}
         {items.length > shown.length ? (
           <Row
