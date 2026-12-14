@@ -53,6 +53,8 @@ fails again once that entry no longer matches anything, so the list only shrinks
   launcher route in `apps/openbots/src/control/<area>.mjs`, its route line in `control/server.mjs`,
   and a client method in bot-kit `control/<area>.ts` that decodes the answer
   ([control-api.md](control-api.md)).
+  Its handlers go in `control/<area>Api.mjs`: an `<area>Routes(deps)` that `control/server.mjs`
+  spreads into its table where the area's routes sit; its scope goes in `control/scopes.mjs`.
 - **A UI primitive T3 has**: copy it whole into `packages/bot-ui` with `npm run sync-ui -- add`,
   and wrap the copy.
 - **A screen**: `apps/bot-web/src/features/<id>/` with its `register.ts`
@@ -83,7 +85,8 @@ while doing it.
 4. **Files over 600 lines doing several jobs**: 64 outside tests and QA scripts. The ones that
    matter most: bot-kit `chat/feed.ts` (2,708), the launcher's `bin/openbots.mjs` (1,993: every
    command's parsing and output), `control/botsSettings.mjs` (1,785), `control/server.mjs` (1,607:
-   routes and handlers together), bot-web `Composer.tsx` (1,458), `Feed.tsx` (1,203) and
+   routes and handlers together; now 1,197: the table and its checks, with the handlers in
+   their area's `<area>Api.mjs`), bot-web `Composer.tsx` (1,458), `Feed.tsx` (1,203) and
    `ChatView.tsx` (1,034). Cost M each; risk medium in the chat files, which other work changes
    most.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and

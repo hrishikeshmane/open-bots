@@ -15,7 +15,8 @@ import { createDevices, DEVICE_SCOPES, MAX_WRONG_CODES, normalizeCode, RENEW_GRA
 import { createClaims } from "../src/control/ruleClaims.mjs";
 import { ALL_SCOPES, ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { assertDeviceStateChange } from "../src/control/stateScope.mjs";
-import { assertQuieterOnly, startControlServer } from "../src/control/server.mjs";
+import { assertQuieterOnly } from "../src/control/notifyApi.mjs";
+import { startControlServer } from "../src/control/server.mjs";
 import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
 import { createPresence } from "../src/notify/presence.mjs";
 import { fdChecksAvailable } from "../src/control/fsguard.mjs";
