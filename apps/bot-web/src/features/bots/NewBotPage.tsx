@@ -5,9 +5,10 @@
  * `/bots/new` layout route, so it stays mounted (no second open animation) while the step under it
  * changes:
  *
- *   /bots/new              the gallery: a search and category chips over the template rows (a tile
- *                          previews; 1–9 move to a row while the gallery has focus, / searches; New room
- *                          once there are two Bots)
+ *   /bots/new              the gallery: a search and category chips over the template rows (it opens
+ *                          in the search; ↓ moves to the rows, one Tab stop with ↑ ↓; a tile previews;
+ *                          1–9 move to a row while the gallery has focus, / searches; New room once
+ *                          there are two Bots)
  *   /bots/new?preview=<t>  the gallery with that template's preview open: a step Back closes (./previewStep)
  *   /bots/new/describe     Describe a Bot: one model turn drafts it into the import preview (bot-kit describe.ts)
  *   /bots/new/<template>   the form, from a template (chief-of-staff, inbox-triage…): short, the rest under More options
@@ -61,6 +62,7 @@ import { useTemplatePreviewStep } from "./previewStep";
 import { sameModel, useBotProviderChoices } from "./providers";
 import { templateStartsLine } from "./templateCopy";
 import { errorSentence } from "../../lib/errorSentence";
+import { clearNewBotDraft, newBotDraftKey, readNewBotDraft, writeNewBotDraft } from "./newBotDraft";
 
 /** The step's quiet crumb after "New Bot": none over the gallery. */
 function stepCrumb(start: string | undefined): string | undefined {
@@ -200,7 +202,7 @@ function TemplateGallery() {
               </Toggle>
             ))}
           </ToggleGroup>
-          <TemplateTiles autoFocus keys step={previewStep} templates={shown} />
+          <TemplateTiles autoFocus entry={search} keys step={previewStep} templates={shown} />
           {/* "Describe the Bot you want" is the row just below: no second link to it here. */}
           {shown.length === 0 ? <EmptyState data-testid="template-none" line={query.trim() ? `No templates match “${query.trim()}”.` : "No templates here yet."} variant="inline" /> : null}
         </div>
@@ -235,24 +237,34 @@ function OwnRow(props: { readonly title: string; readonly description: string; r
   );
 }
 
-function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
+export function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
   const navigate = useNavigate();
   const directory = useBotDirectory();
   const prefs = usePrefs();
   const providers = useBotProviderChoices(directory.environmentId);
   const usedColors = useMemo(() => directory.records.flatMap((record) => (record.spec ? [record.spec.avatar.color] : [])), [directory.records]);
-  const [draft, setDraft] = useState<BotDraft>(() =>
-    draftFromTemplate(props.template, {
-      model: providers.defaultModel ?? { instanceId: "", model: "" },
-      avatar: suggestAvatar(props.template?.name ?? "", usedColors),
-    }),
+  // What you typed here before a reload comes back, as the composer's draft does (qa-2 a-09).
+  const keptKey = newBotDraftKey(props.template?.id);
+  const [kept] = useState(() => readNewBotDraft(keptKey));
+  const [draft, setDraft] = useState<BotDraft>(
+    () =>
+      kept?.draft ??
+      draftFromTemplate(props.template, {
+        model: providers.defaultModel ?? { instanceId: "", model: "" },
+        avatar: suggestAvatar(props.template?.name ?? "", usedColors),
+      }),
   );
   // The server's providers can arrive after the first render.
   useEffect(() => {
     if (!draft.model.instanceId && providers.defaultModel) setDraft((current) => ({ ...current, model: providers.defaultModel! }));
   }, [providers.defaultModel, draft.model.instanceId]);
   // A blank Bot's avatar follows its name until someone picks one.
-  const [avatarTouched, setAvatarTouched] = useState(props.template !== undefined);
+  const [avatarTouched, setAvatarTouched] = useState(props.template !== undefined || kept?.avatarTouched === true);
+  // Kept from the first edit on (an untouched form keeps nothing), forgotten once the Bot is made.
+  const edited = useRef(kept !== null);
+  useEffect(() => {
+    if (edited.current) writeNewBotDraft(keptKey, { draft, avatarTouched });
+  }, [keptKey, draft, avatarTouched]);
   // The creation intro (bot-kit intro.ts); Settings › New Bots sets the default.
   const [skipIntro, setSkipIntro] = useState(() => !prefs.newBotIntro);
   const [saving, setSaving] = useState(false);
@@ -265,6 +277,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
   const shownIssues = submitted ? issues : withoutName;
 
   const update = (patch: Partial<BotDraft>) => {
+    edited.current = true;
     if (patch.avatar) setAvatarTouched(true);
     setDraft((current) => {
       const next = { ...current, ...patch };
@@ -295,6 +308,8 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
         setError(result.error);
         return;
       }
+      edited.current = false;
+      clearNewBotDraft(keptKey);
       // Straight into its chat (simplify-v04 change 8): a Bot that needs an app asks there, with the connect-app card.
       void navigate({ to: `/bots/${result.value.slug}` });
     } catch (cause) {
