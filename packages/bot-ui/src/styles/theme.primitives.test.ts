@@ -71,3 +71,16 @@ describe("theme.css and the T3 copies", () => {
     expect(slots.has("command-dialog-popup")).toBe(true);
   });
 });
+
+describe("touch screens", () => {
+  it("floors every field at 16px over its own size utility, so iOS never zooms into it", () => {
+    // A later-layer utility on the field (Connect apps' `[&_input]:text-[14px]`) beat a plain floor.
+    const coarse = /@media \(pointer: coarse\) \{\s*input,\s*textarea,\s*select \{\s*font-size: ([^;]+);/.exec(css);
+    expect(coarse?.[1]).toBe("max(16px, 1em) !important");
+  });
+
+  it("keeps the home indicator's inset on every touch screen, not only below 768px", () => {
+    // A phone on its side gets the tablet layout and still has a 21px home indicator.
+    expect(css).toMatch(/@media \(max-width: 767px\), \(pointer: coarse\) \{\s*:root \{\s*--safe-bottom: env\(safe-area-inset-bottom, 0px\);/);
+  });
+});

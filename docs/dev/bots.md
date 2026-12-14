@@ -341,7 +341,7 @@ As a team (research 25 §6.5): 2-6 Bots (`MAX_ROOM_BOTS` in bot-kit `rooms/route
 someone); Settings' Pause handoffs refuses members' blocks too (read fail closed); each wake's
 envelope has `<since-N>`, what the room said after the seat's `seenThrough` (8,000 characters, oldest
 cut first). Room rows carry the chat's `message-toolbar` (`message-quote` says Reply) and your bubble
-a `bubble-quote`; the composer footer is `roomSendLine` ("Goes to all 5 · about 95k of 1M today");
+a `bubble-quote`; nothing sits under a room's composer (no cost line: calm UI);
 New group chat (`/rooms/new`, a dialog over the page that opened it) keeps the `new-room-*` ids; its legend is `new-room-bots-legend`, the first Bot picked is the lead. The fake agent's `/since` echoes its catch-up.
 
 ## QA

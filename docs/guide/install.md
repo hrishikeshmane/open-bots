@@ -190,7 +190,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 
 | | |
 | --- | --- |
-| **Computer** | Linux on x64 or arm64, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). Old distributions work too ([Older Linux](#older-linux-glibc-older-than-228)). No Intel Mac and no Windows install yet. |
+| **Computer** | Linux on x64 or arm64, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). Old distributions work too ([Older Linux](#older-linux-glibc-older-than-228)). No Intel Mac. Windows through WSL 2 only ([On Windows](windows.md)). |
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
 | **Node** | Nothing to install. The desktop app brings its own runtime, and the installer uses your Node when it is 24.13.1 or newer, else brings one ([The one-line installer](#the-one-line-installer)). From a checkout: Node 26.14.0 and git. |
 | **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
@@ -740,7 +740,9 @@ openbots start --port 4873 --web-port 5274 --control-port 4879
 (or `OPEN_BOTS_SERVER_PORT`, `OPEN_BOTS_WEB_PORT`, `OPEN_BOTS_CONTROL_PORT`).
 
 - `start` records the ports. `status`, `pair`, `token` and a later plain `start` use them.
-- While it runs, a flag that disagrees is refused. `openbots restart` with new ports moves it.
+- While it runs, a flag that disagrees is refused. A port variable that disagrees (one left in
+  your shell) is not used: `status` says so, and `restart` keeps the recorded ports. `openbots
+  restart` with new port flags moves it, and says it is moving.
 - If another program already holds a port, `start` starts nothing and says
   `Port <n> (the server; pid …) is in use by another program. Pick free ports with --port, …`.
   If one takes a port while OpenBots starts, `start` stops everything it started and names the

@@ -31,7 +31,11 @@ vi.mock("../connectors/dialogStore", () => ({ openConnectApps: () => undefined }
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => null, useIsPhoneCredential: () => imports.phone }));
 vi.mock("../../lib/bots/knownNames", () => ({ botName: (record: { slug: string; spec: { name: string } | null }) => record.spec?.name ?? record.slug }));
 
+// The app's shortcuts (on window), with no commands: what they do with a letter typed on the page is what counts here.
+vi.mock("../index", () => ({ registry: { commands: [] } }));
+
 const { FirstRunRow, useFirstRun } = await import("./FirstRun");
+const { useGlobalShortcuts } = await import("../../app/shell/useGlobalShortcuts");
 type Context = NonNullable<Parameters<typeof FirstRunRow>[0]["context"]>;
 
 let root: Root | null = null;
@@ -63,7 +67,8 @@ function render(bubble: FirstRunBubble, context: Partial<Context> = {}) {
 }
 const bubble = (id: FirstRunBubble["id"], facts: FirstRunFacts = NOTHING) => firstRunBubbles(FIRST_RUN_START, { facts }).find((entry) => entry.id === id)!;
 const rows = (view: HTMLElement) => [...view.querySelectorAll<HTMLButtonElement>("[data-testid=first-run-job]")];
-const press = (key: string) => act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+/** A key pressed where the focus is (the page when nothing has it), as the browser sends it. */
+const press = (key: string) => act(() => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
 
 describe("first-run bubbles", () => {
   it("say who the Bot is, then what it sees", () => {
@@ -116,6 +121,30 @@ describe("the card of starter jobs", () => {
     press("b");
     field.remove();
     expect(picked).toEqual(["research"]);
+  });
+
+  it("in the app, with the chat's message box under it, B picks the second job instead of being typed (QA a-02)", () => {
+    const picked: Array<FirstRunJob["id"]> = [];
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const context: Context = { pick: (job) => picked.push(job.id), other: () => undefined, sending: null, error: null, cameOver: () => undefined, notNow: () => undefined };
+    function App(props: { readonly card: boolean }) {
+      useGlobalShortcuts({} as never);
+      return createElement(
+        "div",
+        { "data-testid": "main-pane" },
+        createElement("div", null, props.card ? createElement("div", { "data-row-key": "first-run:jobs" }, createElement(FirstRunRow, { bubble: bubble("jobs"), context })) : null),
+        createElement("textarea", { "data-testid": "composer-input" }),
+      );
+    }
+    // As in the app: the shell's shortcuts are listening before the card comes.
+    act(() => root!.render(createElement(App, { card: false })));
+    act(() => root!.render(createElement(App, { card: true })));
+    expect(document.activeElement).toBe(document.body);
+    press("b");
+    expect(picked).toEqual(["plan"]);
+    expect(document.activeElement).not.toBe(host.querySelector("[data-testid=composer-input]"));
   });
 
   it("keys do nothing once the chat has moved past the card", () => {

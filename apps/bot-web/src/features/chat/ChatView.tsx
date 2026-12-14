@@ -994,7 +994,7 @@ export function ChatView(props: {
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 bottom-0 z-10",
-          phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(var(--safe-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-3.5",
+          phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(var(--safe-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-[calc(var(--safe-bottom,0px)+0.875rem)]",
         )}
       >
         <ChatKeyGuard className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox} threadId={threadId}>

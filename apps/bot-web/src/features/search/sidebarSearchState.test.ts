@@ -27,6 +27,12 @@ describe("sidebarOptions", () => {
     expect(options.at(-1)).toMatchObject({ kind: "see-all", target: { to: "/bots/search", search: { q: "in" } } });
   });
 
+  it("lists the group chats it names after the Bots and before the messages", () => {
+    const options = sidebarOptions({ bots: [{ slug: "inbox" }], rooms: [{ slug: "offsite" }], messages: [hit("a")], seeAll: seeAllTarget("in") }, (slug) => rows.get(slug));
+    expect(options.map((option) => option.key)).toEqual(["bot:inbox", "room:offsite", "message:a", "see-all"]);
+    expect(options[1]).toMatchObject({ kind: "room", room: { slug: "offsite" } });
+  });
+
   it("leaves out a Bot with no roster row (a hidden one) and See all with nothing typed", () => {
     const options = sidebarOptions({ bots: [{ slug: "hidden" }, { slug: "inbox" }], messages: [], seeAll: null }, (slug) => rows.get(slug));
     expect(options.map((option) => option.key)).toEqual(["bot:inbox"]);

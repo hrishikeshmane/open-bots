@@ -106,6 +106,27 @@ export function allowRefusal(card) {
   return null;
 }
 
+/** A card as `status --bots` and these commands print it: the end of its id after "…" (the whole id is internal). */
+export const shortCardId = (requestId) => (requestId.length > 12 ? `…${requestId.slice(-12)}` : requestId);
+
+/**
+ * The one Bot `query` names in the digest: its slug, else its name as `status --bots` shows it (any
+ * case), else its slug in any case. `{ slug }`, or `{ word, message }` (NO_SUCH_BOT; AMBIGUOUS_BOT
+ * listing the slugs when two Bots share the name).
+ */
+export function pickBot(digest, query) {
+  const bots = digest?.bots ?? [];
+  const exact = bots.find((entry) => entry.slug === query);
+  if (exact) return { slug: exact.slug };
+  const folded = String(query).trim().toLowerCase();
+  const named = bots.filter((entry) => typeof entry.name === "string" && entry.name.trim().toLowerCase() === folded);
+  if (named.length > 1) return { word: "AMBIGUOUS_BOT", message: `more than one Bot is called ${JSON.stringify(query)}: pass its slug, ${named.map((entry) => `${entry.slug} (${entry.name})`).join(" or ")}` };
+  if (named.length === 1) return { slug: named[0].slug };
+  const slugs = bots.filter((entry) => entry.slug.toLowerCase() === folded);
+  if (slugs.length === 1) return { slug: slugs[0].slug };
+  return { word: "NO_SUCH_BOT", message: `no Bot is ${JSON.stringify(query)}` };
+}
+
 /** The digest's open cards, each with its Bot. */
 export const openCards = (digest, bot = null) =>
   (digest?.bots ?? []).filter((entry) => bot === null || entry.slug === bot).flatMap((entry) => entry.waiting.cards.map((card) => ({ ...card, bot: entry.slug, botName: entry.name })));
@@ -114,13 +135,15 @@ export const openCards = (digest, bot = null) =>
  * The one card `query` names: its whole id, else the only one whose id ends with it (6 characters
  * or more). `{ card }`, or `{ word, message }` (NO_SUCH_CARD, AMBIGUOUS_CARD).
  */
-export function pickCard(cards, query) {
+export function pickCard(cards, rawQuery) {
+  // As `status --bots` prints it (…5f0664aba0dc), or without the "…" (or "...").
+  const query = typeof rawQuery === "string" ? rawQuery.trim().replace(/^(?:…|\.\.\.)/u, "") : rawQuery;
   const exact = cards.filter((card) => card.requestId === query);
   if (exact.length === 1) return { card: exact[0] };
   const suffix = typeof query === "string" && query.length >= 6 ? cards.filter((card) => card.requestId.endsWith(query)) : [];
   if (exact.length > 1 || suffix.length > 1) return { word: "AMBIGUOUS_CARD", message: `more than one waiting card matches ${JSON.stringify(query)}: ${[...exact, ...suffix].map((card) => `${card.requestId} (${card.botName})`).join(", ")}` };
   if (suffix.length === 1) return { card: suffix[0] };
-  return { word: "NO_SUCH_CARD", message: `no waiting card is ${JSON.stringify(query)}` };
+  return { word: "NO_SUCH_CARD", message: `no waiting card is ${JSON.stringify(rawQuery)}` };
 }
 
 /** The receipts as lines: when, the app and what it did, its class and outcome; then the chain. */
@@ -147,17 +170,24 @@ export function createBotsCli(ctx) {
   const { values, positionals, say, die, api, withSession } = ctx;
   const write = ctx.write ?? ((text) => process.stdout.write(text));
   const confirm = ctx.confirm ?? ttyConfirm;
-  const bot = values.bot ?? null;
+  /** `--bot` as the digest knows it: the slug, from the slug or the name `status --bots` shows (null: every Bot). */
+  const botIn = (digest) => {
+    if (values.bot === undefined || values.bot === null) return null;
+    const picked = pickBot(digest, values.bot);
+    if (!picked.slug) die(picked.message, picked.word);
+    return picked.slug;
+  };
 
   async function answer() {
     const query = positionals[1];
-    if (!query) die("answer takes a card: openbots answer <card id> --preview (`openbots status --bots --json` lists the cards)", "USAGE");
+    if (!query) die("answer takes a card: openbots answer <card id> --preview (`openbots status --bots` lists the cards)", "USAGE");
     const preview = values.preview === true;
     if (!preview) {
       const refusal = answerRefusal({ decision: values.decision, userApproved: values["user-approved"] === true, expect: values.expect });
       if (refusal !== null) die(refusal.message, refusal.word);
     }
-    const picked = pickCard(openCards(await api("GET", "/v1/status/bots"), bot), query);
+    const digest = await api("GET", "/v1/status/bots");
+    const picked = pickCard(openCards(digest, botIn(digest)), query);
     if (!picked.card) die(picked.message, picked.word);
     const card = picked.card;
     if (card.kind !== "approval") die(`${card.botName}'s card is a ${card.kind === "question" ? "question" : "sign-in"}: answer it in the app`, "REFUSED");
@@ -168,7 +198,7 @@ export function createBotsCli(ctx) {
       const refusal = allowRefusal(card);
       if (values.json) write(`${JSON.stringify({ card: card.requestId, bot: card.bot, label: card.label, target: card.target ?? null, expect: hash, allowable: refusal === null, ...(refusal === null ? {} : { why: refusal }) })}\n`);
       else {
-        say(`${card.botName}'s card …${card.requestId.slice(-12)} (${card.label})`);
+        say(`${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`);
         if (card.target) for (const line of kit.targetLines(card.target)) say(line);
         say(refusal === null ? `expect: ${hash} (allow with --decision allow --user-approved --expect ${hash}; nothing was sent)` : `${refusal}; nothing was sent`);
       }
@@ -180,12 +210,12 @@ export function createBotsCli(ctx) {
       if (refusal !== null) die(refusal, "REFUSED");
       if (values.expect !== hash) die(`${card.botName}'s card is not the one the preview showed (its target changed, or the hash is another card's): preview it again`, "REFUSED");
       // The flag is an agent's word too: the owner types the yes on this computer's terminal.
-      const shown = [`${card.botName}'s card …${card.requestId.slice(-12)} (${card.label})`, ...(card.target ? kit.targetLines(card.target) : [])];
+      const shown = [`${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`, ...(card.target ? kit.targetLines(card.target) : [])];
       const typed = await confirm(shown);
       if (typed === null) die("nothing was sent: allow asks the owner to type it on this computer's terminal, and there is none here (allow it in the app)", "REFUSED");
       if (typed !== true) die("nothing was sent: allow wasn't typed", "REFUSED");
     }
-    say(`${values.decision === "allow" ? "allowing once" : "declining"}: ${card.botName}'s card …${card.requestId.slice(-12)} (${card.label})`);
+    say(`${values.decision === "allow" ? "allowing once" : "declining"}: ${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`);
     if (card.target) for (const line of kit.targetLines(card.target)) say(line);
     // Its follow-ups say "answered from the terminal" (control/closers.mjs): written as in flight before
     // the send (the notifier may see the card close first), marked sent after it; taken back on a failure.
@@ -200,13 +230,13 @@ export function createBotsCli(ctx) {
     ctx.markAnswerSent?.(record);
     const done = values.decision === "allow" ? "allowed once" : "declined";
     if (values.json) write(`${JSON.stringify({ card: card.requestId, bot: card.bot, decision: values.decision, sent: ANSWER_DECISIONS[values.decision], target: card.target ?? null })}\n`);
-    else say(`${done}: ${card.botName}'s card ${card.requestId} (${card.label})`);
+    else say(`${done}: ${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`);
   }
 
   async function routines() {
     const digest = await api("GET", "/v1/status/bots");
+    const bot = botIn(digest);
     const bots = digest.bots.filter((entry) => bot === null || entry.slug === bot);
-    if (bot !== null && bots.length === 0) die(`no Bot is ${JSON.stringify(bot)}`, "NO_SUCH_BOT");
     if (positionals[1] === "run") {
       const id = positionals[2];
       const owner = bots.find((entry) => entry.routines.some((routine) => routine.id === id));
@@ -228,11 +258,11 @@ export function createBotsCli(ctx) {
   }
 
   async function receipts() {
-    if (bot === null) die("receipts takes --bot <slug> (`openbots status --bots` lists them)", "USAGE");
+    if (values.bot === undefined || values.bot === null) die("receipts takes --bot <name> (`openbots status --bots` lists them)", "USAGE");
     const limit = values.limit === undefined ? 20 : Number(values.limit);
     if (!Number.isInteger(limit) || limit <= 0) die(`--limit takes a count, not ${JSON.stringify(values.limit)}`, "USAGE");
     // A Bot that isn't there is NO_SUCH_BOT, as for the other commands, never "no receipts yet".
-    if (!(await api("GET", "/v1/status/bots")).bots.some((entry) => entry.slug === bot)) die(`no Bot is ${JSON.stringify(bot)}`, "NO_SUCH_BOT");
+    const bot = botIn(await api("GET", "/v1/status/bots"));
     const audit = await api("GET", `/v1/connectors/${encodeURIComponent(bot)}/audit?limit=${limit}`);
     write(values.json ? `${JSON.stringify(audit, null, 2)}\n` : `${receiptsText(audit, { bot })}\n`);
   }

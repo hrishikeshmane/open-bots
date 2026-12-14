@@ -112,10 +112,12 @@ last row, opens a field for your own answer.
 
 ## Side chats
 
-Besides its home chat, a Bot can have more chats: **New chat** in the chat menu (the **⌄** by the
-Bot's name). A side chat has the same persona, memory, apps and rules, but doesn't see the home
-chat. Rename, archive or delete side chats in **All chats…** (the Bot's panel › Details › Chats); the
-home chat can't be archived or deleted.
+Besides its home chat, a Bot can have more chats. To start one, press the Bot's name at the top of
+its chat to open its panel, then **Details › Chats** and **+** (with only the home chat, the row
+reads **New chat**). Inside a side chat, the **⌄** by its title also has **New chat**. A side chat
+has the same persona, memory, apps and rules, but doesn't see the home chat. Rename, archive or
+delete side chats in the same **Chats** list (**All chats…** in a side chat's **⌄** menu); the home
+chat can't be archived or deleted.
 Deleting a chat removes its messages; what the Bot saved to memory or files stays.
 
 A routine can run in a fresh chat each time, so it doesn't fill the home chat
@@ -153,8 +155,9 @@ Claude Bots only.
 - **Ctrl+F** (⌘F on a Mac) finds text in the open chat, older messages included.
   In a long chat, use it rather than the browser's own Find (from the browser's menu): the
   browser only sees the messages near where you are.
-- **Search** at the top of the sidebar finds Bots and messages as you type. On a phone, use the
-  search field on the home screen.
+- **Search** at the top of the sidebar finds Bots, group chats (by name) and messages in Bots' chats
+  as you type. A group chat's own messages aren't searched yet. On a phone, use the search field on
+  the home screen.
 - **?** lists every keyboard shortcut.
 
 ## Share a Bot

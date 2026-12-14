@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { BundlePath, bundlePathProblem, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILE_BYTES, MAX_BUNDLE_FILES } from "./files.ts";
+import { DESCRIPTION_MAX, NAME_MAX, PERSONA_MAX } from "./limits.ts";
 import {
   BotAvatar,
   defaultArray,
@@ -38,9 +39,9 @@ export const BOT_SPEC_VERSION = 1 as const;
 
 export const BotPersona = Schema.Struct({
   /** → SOUL.md: voice, values, boundaries. */
-  soul: Text(20_000),
+  soul: Text(PERSONA_MAX),
   /** → AGENTS.md: operating rules, standing orders, red lines. */
-  rules: Text(20_000),
+  rules: Text(PERSONA_MAX),
   /** → BOOTSTRAP.md: first-run ritual, removed after use. */
   bootstrap: Schema.optional(Text(8_000)),
   /** Seeds USER.md once: questions, never answers. */
@@ -303,10 +304,10 @@ const BotSpecFields = Schema.Struct({
   id: SpecId,
   /** The author's bundle version; export asks for a bump when content changed. */
   version: SemVer,
-  name: Line(80),
+  name: Line(NAME_MAX),
   /** Short role label shown under the name, e.g. "Chief of Staff". */
   label: Schema.optional(Line(24)),
-  description: Text(400),
+  description: Text(DESCRIPTION_MAX),
   avatar: BotAvatar,
   identity: Schema.optional(BotIdentity),
   author: Schema.optional(BotAuthor),

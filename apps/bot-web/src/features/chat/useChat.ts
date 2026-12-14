@@ -14,7 +14,6 @@ import {
   modelNameKey,
   resolveDispatch,
   routineChipSources,
-  onlyStreamedTextChanged,
   routineFeedEvents,
   routinesInChat,
   signInName,
@@ -26,6 +25,7 @@ import {
 } from "@open-bots/bot-kit/chat";
 import type { ChatLink } from "@open-bots/bot-kit/bots";
 import { appendBudgetLine, stripBudgetLine } from "@open-bots/bot-kit/limits";
+import { proactiveWhenOf } from "@open-bots/bot-kit/proactive";
 import { visitWatermark } from "@open-bots/bot-kit/roster";
 import { routineClock } from "@open-bots/bot-kit/routines";
 import type { RunBlocker } from "@open-bots/bot-kit/readiness";
@@ -54,6 +54,7 @@ import { useComputerOffSince, useComputerPendingSummary } from "../../connection
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { runCommand } from "../../lib/commands";
 import { currentBudgetLine } from "../../lib/limits";
+import { useProactive } from "../../lib/proactive";
 import { chipsOnOwnClock } from "../../lib/routineChips";
 import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
@@ -67,7 +68,7 @@ import { useCodexCalls } from "./useCodexCalls";
 import { useCodexApprovalGate } from "./useCodexApprovalGate";
 import { useEditGrant } from "./useEditGrant";
 import { handoffFeedOption } from "./handoffChat";
-import { ownerAttended, runOrigin, type RunOrigin } from "@open-bots/bot-kit/handoffs";
+import { originView, ownerAttended, runOrigin, type OriginChat, type RunOrigin } from "@open-bots/bot-kit/handoffs";
 import type { BotHandoffs } from "../../lib/handoffs";
 import { useFrameAtomValue } from "./useFrameValue";
 import { armFresh, disarmFresh, readFreshArm, useFreshArmed } from "./freshArms";
@@ -183,18 +184,20 @@ export function useChat(
   // (security r1 HIGH-1): a Bot's chat without its ledger (its Bot not known here) says unknown for
   // every run; a chat that is no Bot's has no ledger, and its runs are the owner's only when their
   // own message says so (a server-made message never is).
-  // Who started a run reads its runs and messages, never a reply's words: the same chat while a reply streams in, so the option keeps its identity.
-  const lastSettled = useRef(chat);
-  const settledChat = useMemo(() => {
-    const previous = lastSettled.current;
-    lastSettled.current = previous !== null && chat !== null && onlyStreamedTextChanged(previous, chat) ? previous : chat;
-    return lastSettled.current;
+  // Who started a run reads only each run's message and routine, your messages, and the chat's id
+  // and parent (bot-kit handoffs/origin.ts `runOrigin`): the option keeps its identity while those
+  // stay (a streamed word, a run's status, the queue), so the feed's deriver sees the same options.
+  const lastOrigin = useRef<OriginChat | null>(null);
+  const originChat = useMemo(() => {
+    const next = originView(chat, lastOrigin.current);
+    lastOrigin.current = next;
+    return next;
   }, [chat]);
   const handoffs = useMemo((): NonNullable<FeedOptions["handoffs"]> | null => {
-    if (handoffLedger !== null && handoffNameOf !== null) return handoffFeedOption(settledChat, handoffLedger, handoffNameOf, threadId);
+    if (handoffLedger !== null && handoffNameOf !== null) return handoffFeedOption(originChat, handoffLedger, handoffNameOf, threadId);
     if (isBot) return { delivered: new Map(), origin: () => "unknown", readable: false, nameOf: (botId) => botId, answers: new Map() };
     return null;
-  }, [settledChat, handoffLedger, handoffNameOf, threadId, isBot]);
+  }, [originChat, handoffLedger, handoffNameOf, threadId, isBot]);
   const handoffsRef = useRef(handoffs);
   handoffsRef.current = handoffs;
   const chatRef = useRef(chat);
@@ -281,7 +284,17 @@ export function useChat(
   // A routine the launcher keeps on the owner's clock says that time, here and after a reload.
   const routineClockState = useRoutineClock();
   const clockEntries = "value" in routineClockState ? (routineClockState.value?.routines ?? null) : null;
-  const chipSources = useMemo(() => chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()), [routineLog, chatRoutines, threadId, clockEntries]);
+  // The morning brief and check-ins are webhook routines the launcher fires: their chips say when they run (qa-2 d-11).
+  const proactive = useProactive();
+  const proactiveView = proactive.status === "ready" ? proactive.view : null;
+  const chipSources = useMemo(
+    () =>
+      chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()).map((routine) => {
+        const when = proactiveWhenOf(proactiveView, routine.id);
+        return when === null ? routine : { ...routine, when };
+      }),
+    [routineLog, chatRoutines, threadId, clockEntries, proactiveView],
+  );
   // The chips read the chat only for the Bot's hello, so most updates (a streamed word) leave
   // them as they were: the same array then, so the feed's deriver sees nothing new in its options.
   const lastEvents = useRef<ReadonlyArray<FeedEvent>>(NO_EVENTS);

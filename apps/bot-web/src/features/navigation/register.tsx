@@ -7,12 +7,12 @@ import { toast } from "../../lib/toast";
 
 /**
  * Asks the service worker for a newer build: one found shows the PWA overlay's "Update ready ·
- * Reload". Without a worker (a dev server, plain http) Settings › Updates shows the versions instead.
+ * Reload". Without a worker (a dev server, plain http) it says so, in Settings › Updates' words.
  */
-async function checkForUpdates(navigate: (to: string) => void): Promise<void> {
+async function checkForUpdates(): Promise<void> {
   const registration = await readyRegistration(1_500);
   if (registration === null) {
-    navigate("/settings#about");
+    toast({ title: "This build updates when its server does." });
     return;
   }
   await registration.update().catch(() => undefined);
@@ -78,7 +78,7 @@ export default defineFeature({
       rest: 50,
       icon: <RefreshCwIcon />,
       keywords: ["update", "upgrade", "version", "new build"],
-      run: ({ navigate }) => checkForUpdates(navigate),
+      run: () => checkForUpdates(),
     },
   ],
 });

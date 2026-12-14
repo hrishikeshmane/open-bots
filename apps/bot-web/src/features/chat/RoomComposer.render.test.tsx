@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The composer in a room (rooms phase 1, R8 and R10): no model chip (each member keeps its own
- * Bot's model), `@` offers the members by mention name and Enter picks one, and the cost line sits
- * in the bottom row.
+ * Bot's model), and `@` offers the members by mention name and Enter picks one.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -52,7 +51,6 @@ function render(phone = false) {
           { mention: "ChiefOfStaff", name: "Chief of Staff" },
           { mention: "Writer", name: "Writer" },
         ],
-        footer: "Goes to Chief of Staff · 0 of 200k tokens today",
       }),
     ),
   );
@@ -69,10 +67,9 @@ const type = (field: HTMLTextAreaElement, value: string) => {
 };
 
 describe("the composer in a room", () => {
-  it("has no model chip, and shows the cost line", () => {
+  it("has no model chip", () => {
     const { view } = render();
     expect(view.querySelector('[data-testid="model-chip"]')).toBeNull();
-    expect(view.querySelector('[data-testid="composer-footer"]')?.textContent).toBe("Goes to Chief of Staff · 0 of 200k tokens today");
   });
 
   it("offers the members after @, and Enter picks one instead of sending", () => {
