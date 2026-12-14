@@ -120,6 +120,15 @@ measurably different on that row. Raw output of `perf-vs-t3.ts --runs 3`:
 | idle, no page open: server CPU (ms per s) | 30.7 (28–35.3) (the stack) | | |
 | idle, no page open: rest of the launcher CPU (ms per s) | 10.7 (10.3–11) (the stack) | | |
 
+Memory (`--only memory`, 3 runs of ten minutes of use, both apps at once, load 13 to 14):
+
+| metric | reference | main | main / reference |
+| --- | --- | --- | --- |
+| memory after use: JS heap (MB) | 75.6 (75.5–75.9) | 54.8 (54.7–54.9) | 0.7x |
+| memory after use: JS heap growth (MB) | 25.7 (25.2–25.8) | 15.2 (14–15.2) | 0.6x |
+| memory after use: DOM nodes | 4494 (4493–4515) | 1742 (1742–1742) | 0.4x |
+| memory after use: rounds of use (count) | 263 (261–264) | 260 (257–260) | 1x |
+
 Read with care:
 
 - The **server CPU with a chat open** is the reference's own page talking to the server (53.7
