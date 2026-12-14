@@ -306,6 +306,9 @@ function auditPage(minTarget) {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) continue;
     if (!inView(element.getBoundingClientRect())) continue;
     if (element.closest("[inert]")) continue;
+    // A chosen tab or chip is a state, not an action; the composer's Send is every chat's own and
+    // shows filled only while there is text to send.
+    if (element.matches("[aria-current]:not([aria-current=false]),[aria-pressed=true],[aria-selected=true],[data-pressed],[data-testid=composer-send]")) continue;
     if (getComputedStyle(element).backgroundColor === primaryFill) primaries.push(label(element));
   }
   // A settings group whose rows disagree about the icon tile: their titles start at two places.
