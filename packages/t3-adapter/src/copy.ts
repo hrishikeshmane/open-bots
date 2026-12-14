@@ -24,6 +24,15 @@ const SENTENCES: ReadonlyArray<readonly [RegExp, string]> = [
   // orchestration-v2/RestartContinuation.ts: the work-log row of a turn a server restart picked up.
   [/^T3 Code restarted and resumed this turn\.?$/, "The server restarted and picked this up again"],
   [/^T3 Code restarted and stopped background work\.?$/, "The server restarted and stopped its background work"],
+  // orchestration-v2/UserFacingErrors.ts: a write the server's database refused. T3's sentences name
+  // an error code, "the machine running the server" and its logs; matched by the code, so a
+  // rewording of the rest is still caught.
+  [/^The T3 Code server\b.*\(SQLITE_FULL\)/s, "Your computer's disk is full, so this wasn't saved. Free up some space on it, then try again."],
+  [/^The T3 Code server\b.*\(SQLITE_(?:IOERR|CANTOPEN)\)/s, "OpenBots couldn't save this on your computer. Check that its disk has free space, then try again."],
+  [/^The T3 Code server\b.*\(SQLITE_READONLY\)/s, "OpenBots can't save on your computer: its data folder or disk is read-only. Make it writable, then try again."],
+  [/^The T3 Code server\b.*\(SQLITE_(?:BUSY|LOCKED)\)/s, "OpenBots is busy saving something else. Wait a moment, then try again."],
+  [/^The T3 Code server\b.*\(SQLITE_(?:CORRUPT|NOTADB)\)/s, "OpenBots' data on your computer looks damaged. Don't delete anything yet: `openbots logs` on your computer says more."],
+  [/^The T3 Code server could not complete this database request\b/, "OpenBots couldn't save this on your computer. Try again; if it fails again, `openbots logs` on your computer says why."],
 ];
 
 /**

@@ -175,3 +175,38 @@ describe("fallbackCause: named classes only (fallback-probe, D128)", () => {
     expect(fallbackCause(acp("fetch failed: getaddrinfo ENOTFOUND api.anthropic.com"))).toBe("network");
   });
 });
+
+describe("fallbackCause: when the API answered with a status, the status decides (coordinator review)", () => {
+  const api = (status: number, message: string) => ({ failureClass: "provider_error", code: `api_error_${status}`, message, retryable: null });
+
+  it("never switches on a 4xx the same message meets again, whatever words it carries", () => {
+    expect(fallbackCause(api(400, 'invalid_request_error: messages.3: the text "rate limit exceeded" is not allowed'))).toBeNull();
+    expect(fallbackCause(api(400, "invalid_request_error: tool name 'service_unavailable' is not valid"))).toBeNull();
+    expect(fallbackCause(api(422, "tool result: connection refused"))).toBeNull();
+    // The same, when the status is only in Claude Code's own words.
+    expect(fallbackCause({ failureClass: "provider_error", code: "-32603", message: 'API Error: 400 {"error":{"type":"invalid_request_error","message":"the text \\"rate limit exceeded\\""}}', retryable: null })).toBeNull();
+  });
+
+  it("names what each status names", () => {
+    expect(fallbackCause(api(429, "Too many requests"))).toBe("usage-limit");
+    expect(fallbackCause(api(401, "invalid x-api-key"))).toBe("signed-out");
+    expect(fallbackCause(api(403, "Forbidden"))).toBe("signed-out");
+    for (const status of [502, 503, 504, 529]) expect(fallbackCause(api(status, "whatever")), String(status)).toBe("overloaded");
+    expect(fallbackCause(api(500, "Internal server error: overloaded"))).toBeNull();
+  });
+
+  it("keeps the one 400 that is a plan limit: the Anthropic API's credit balance is too low", () => {
+    expect(fallbackCause(api(400, "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."))).toBe("usage-limit");
+    expect(fallbackCause({ failureClass: "provider_error", code: "-32603", message: "API Error: 400 Your credit balance is too low to access the Anthropic API.", retryable: null })).toBe("usage-limit");
+  });
+
+  it("with no status, reads only the provider's own shapes, never a file or a database", () => {
+    const acp = (message: string) => ({ failureClass: "provider_error", code: "-32603", message, retryable: null });
+    expect(fallbackCause(acp("ENOENT: no such file overloaded.txt"))).toBeNull();
+    expect(fallbackCause(acp("psql: could not authenticate to the database"))).toBeNull();
+    expect(fallbackCause(acp("Claude could not authenticate. For subscription login, run `claude auth login`."))).toBe("signed-out");
+    expect(fallbackCause(acp("Overloaded"))).toBe("overloaded");
+    // A question about a limit in a tool's words still reads as one: only "did no work" stops it (fallback planFallback).
+    expect(fallbackCause(acp('Tool failed: user asked "why did I hit my usage limit?"'))).toBe("usage-limit");
+  });
+});
