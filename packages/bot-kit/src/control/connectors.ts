@@ -1,5 +1,6 @@
 /** Apps for Bots: each Bot's connector grants (`/v1/connectors`) and Executor (`/v1/executor`). */
 import type { ConnectorSandboxPolicy } from "./botsProvider.ts";
+import { arrayOf, bool, bytes, decodeWith, type Guard, int, literal, nullable, num, optional, or, recordOf, shape, str, unknown } from "./decode.ts";
 import type { Transport } from "./transport.ts";
 
 export type ToolClassName = "read" | "write" | "outbound" | "destructive" | "financial";
@@ -395,79 +396,367 @@ export interface ConnectorsState {
 
 /** One Bot on this install: a stored state, a Bot folder (`<root>/<botId>` with a bot.json), or both. */
 
+// ---------------------------------------------------------------- decoders (Transport.decoded)
+
+const toolClass = literal("read", "write", "outbound", "destructive", "financial");
+const mode = nullable(literal("managed", "external", "fake"));
+const accountRef = shape<{ readonly id: string; readonly label: string }>()({ id: str, label: str });
+const failedBots = arrayOf(shape<{ readonly botId: string; readonly error: string }>()({ botId: str, error: str }));
+const deleted = decodeWith(shape<{ readonly deleted: boolean }>()({ deleted: bool }));
+
+type AllowlistApp = ConnectorAllowlist["apps"][number];
+const isAllowlist = shape<ConnectorAllowlist>()({
+  version: literal(1),
+  apps: arrayOf(shape<AllowlistApp>()({ slug: str, account: optional(str), classes: arrayOf(toolClass), off: optional(arrayOf(str)) })),
+});
+
+const isTurnOn = shape<ExecutorTurnOn>()({
+  state: literal("idle", "starting", "on", "failed"),
+  error: nullable(str),
+  at: nullable(str),
+  progress: optional(nullable(num)),
+  reason: optional(nullable(literal("host", "install", "start", "port"))),
+});
+
+type Sidecar = NonNullable<ExecutorStatus["sidecar"]>;
+const isExecutorStatus = shape<ExecutorStatus>()({
+  configured: bool,
+  off: optional(bool),
+  mode,
+  url: nullable(str),
+  version: nullable(str),
+  reachable: bool,
+  error: nullable(str),
+  keyFile: nullable(shape<NonNullable<ExecutorStatus["keyFile"]>>()({ path: str, ok: bool, problem: nullable(str) })),
+  dataDir: nullable(str),
+  protection: nullable(shape<NonNullable<ExecutorStatus["protection"]>>()({ ok: bool, uncovered: arrayOf(str), settings: nullable(str) })),
+  sidecar: nullable(
+    shape<Sidecar>()({
+      running: bool,
+      pid: nullable(int),
+      restarts: int,
+      quickFailures: optional(int),
+      gaveUp: optional(bool),
+      lastExit: optional(nullable(shape<NonNullable<Sidecar["lastExit"]>>()({ code: nullable(int), signal: nullable(str), at: str }))),
+      log: str,
+      keys: optional(nullable(shape<NonNullable<Sidecar["keys"]>>()({ storage: nullable(literal("file", "env", "new")), problem: nullable(str) }))),
+    }),
+  ),
+  findings: arrayOf(shape<ExecutorStatus["findings"][number]>()({ id: str, level: literal("info", "warn"), message: str })),
+  problems: arrayOf(str),
+  hostProblem: optional(nullable(str)),
+  compat: optional(nullable(shape<NonNullable<ExecutorStatus["compat"]>>()({ glibc: str, line: str }))),
+  turnOn: optional(isTurnOn),
+  heldApps: optional(arrayOf(shape<NonNullable<ExecutorStatus["heldApps"]>[number]>()({ slug: str, appId: str, name: str, at: nullable(str) }))),
+});
+
+const isIcon = shape<AppIcon>()({ url: str, theme: nullable(literal("light", "dark")) });
+const customKind = literal("mcp", "openapi");
+const isAvailableApps = shape<AvailableApps>()({
+  version: literal(1),
+  configured: bool,
+  mode,
+  entries: arrayOf(
+    shape<AvailableAppEntry>()({
+      id: str,
+      package: str,
+      name: str,
+      description: str,
+      category: nullable(str),
+      rank: optional(num),
+      auth: arrayOf(shape<AvailableAppEntry["auth"][number]>()({ method: optional(str), kind: literal("oauth2", "secrets"), label: nullable(str) })),
+      icons: optional(arrayOf(isIcon)),
+      added: bool,
+    }),
+  ),
+  custom: arrayOf(customKind),
+  allowLocal: optional(bool),
+  at: str,
+});
+
+const addedFields = {
+  app: shape<AddedApp["app"]>()({ id: str, slug: str, name: str, needsAccount: bool }),
+  granted: arrayOf(str),
+  localOrigin: optional(str),
+};
+const isAddedApp = shape<AddedApp>()(addedFields);
+const isAddedCustomApp = shape<AddedCustomApp>()({
+  ...addedFields,
+  kind: optional(customKind),
+  tools: optional(nullable(int)),
+  keySent: optional(nullable(shape<NonNullable<AddedCustomApp["keySent"]>>()({ in: literal("header", "query"), name: str, host: optional(str) }))),
+  keyChecked: optional(bool),
+});
+
+const isSignInField = shape<SignInField>()({ name: str, label: str, secret: bool, required: bool, hint: nullable(str), pattern: optional(str) });
+const family = literal("google", "microsoft");
+const isSignInMethod = shape<SignInMethod>()({
+  method: str,
+  type: literal("oauth2", "secrets"),
+  label: str,
+  fields: optional(arrayOf(isSignInField)),
+  family: optional(family),
+  issuer: optional(str),
+  grant: optional(literal("client_credentials")),
+});
+const isCatalogApp = shape<CatalogApp>()({
+  id: str,
+  slug: str,
+  name: str,
+  state: literal("connected", "not_connected", "unhealthy", "not_installed", "blocked"),
+  status: optional(literal("connected", "not_signed_in", "signed_out", "down", "not_deployed", "no_sign_in", "blocked")),
+  icons: optional(arrayOf(isIcon)),
+  copiedFrom: optional(nullable(str)),
+  reason: optional(str),
+  requirements: arrayOf(
+    shape<CatalogRequirement>()({
+      name: str,
+      scope: literal("app", "user"),
+      provider: str,
+      providerName: str,
+      cardinality: optional(literal("one", "many")),
+      methods: arrayOf(isSignInMethod),
+    }),
+  ),
+  accounts: arrayOf(
+    shape<CatalogAccount>()({
+      requirement: str,
+      id: str,
+      label: str,
+      method: nullable(str),
+      signIn: optional(nullable(literal("saved", "reconnect", "unavailable"))),
+      health: optional(nullable(literal("healthy", "credentials_rejected", "forbidden", "upstream_unavailable", "check_failed"))),
+    }),
+  ),
+  tools: arrayOf(shape<CatalogTool>()({ name: str, qualifiedName: str, appTool: str, title: str, class: toolClass, kind: literal("query", "mutation") })),
+  filtered: arrayOf(shape<CatalogApp["filtered"][number]>()({ name: str, appTool: str, class: toolClass, reason: str })),
+  classes: shape<CatalogApp["classes"]>()({ read: int, write: int, outbound: int, destructive: int, financial: int }),
+});
+const isCatalog = shape<ExecutorCatalog>()({ version: literal(1), configured: bool, mode, apps: arrayOf(isCatalogApp), error: optional(str), at: str });
+
+type SignInOf<K extends SignInStart["kind"]> = Extract<SignInStart, { readonly kind: K }>;
+const isSignInStart: Guard<SignInStart> = or(
+  or(
+    shape<SignInOf<"redirect">>()({ kind: literal("redirect"), connection: str, authorizationUrl: str, expiresAt: nullable(str), redirectUri: str }),
+    shape<SignInOf<"completed">>()({ kind: literal("completed"), connection: str, account: accountRef }),
+  ),
+  or(
+    shape<SignInOf<"fields">>()({ kind: literal("fields"), connection: str, method: str, label: str, fields: arrayOf(isSignInField), providerName: str, expiresAt: nullable(str) }),
+    shape<SignInOf<"client-required">>()({ kind: literal("client-required"), connection: str, method: str, family: nullable(family), issuer: nullable(str), redirectUri: str, providerName: str }),
+  ),
+);
+const isSignInDone = shape<SignInDone>()({ account: accountRef, app: optional(nullable(str)), appName: optional(nullable(str)) });
+const signInKeys = decodeWith(
+  shape<{ readonly keys: ReadonlyArray<SignInKey> }>()({
+    keys: arrayOf(shape<SignInKey>()({ family, clientId: str, issuers: arrayOf(str), ids: arrayOf(str), hasSecret: bool, createdAt: nullable(str) })),
+  }),
+);
+const connectionState = decodeWith(
+  shape<ConnectionState>()({
+    connection: str,
+    state: literal("pending", "completed", "expired", "cancelled"),
+    app: optional(nullable(str)),
+    requirement: optional(nullable(str)),
+    account: optional(accountRef),
+    failure: optional(str),
+  }),
+);
+
+const isGrantResult = shape<GrantResult>()({
+  botId: str,
+  allowlist: isAllowlist,
+  snapshot: str,
+  apps: arrayOf(
+    shape<GrantResult["apps"][number]>()({
+      app: str,
+      name: optional(str),
+      state: literal("connected", "not_connected", "unhealthy", "not_installed", "blocked"),
+      tools: int,
+      reason: optional(str),
+    }),
+  ),
+  tools: shape<GrantResult["tools"]>()({ read: int, ask: int }),
+  mcpJson: str,
+  otherServers: arrayOf(str),
+  uncoveredDenies: arrayOf(str),
+  rules: shape<GrantResult["rules"]>()({ ask: int, allow: int, pins: int }),
+});
+const isRevokeResult = shape<RevokeResult>()({ deleted: bool, uninstalled: bool, mcpJson: nullable(str), archivedAudit: optional(nullable(str)) });
+
+type OverviewBot = ConnectorsOverview["bots"][number];
+const isOverview = shape<ConnectorsOverview>()({
+  bots: arrayOf(
+    shape<OverviewBot>()({
+      botId: str,
+      allowlist: nullable(isAllowlist),
+      installed: bool,
+      snapshot: nullable(str),
+      installedAt: nullable(str),
+      problem: nullable(str),
+      paused: optional(nullable(literal("sandbox", "mcp_json_changed", "above_ceiling", "app_held"))),
+    }),
+  ),
+  policy: optional(
+    shape<NonNullable<ConnectorsOverview["policy"]>>()({
+      nonReadAllowed: bool,
+      sandboxed: bool,
+      unsandboxedOptIn: bool,
+      available: optional(bool),
+      required: optional(bool),
+      escapes: optional(arrayOf(str)),
+      warning: str,
+      confirm: str,
+      missing: optional(arrayOf(str)),
+    }),
+  ),
+  toolsOff: optional(recordOf(arrayOf(str))),
+});
+
+const isAuditEntry = shape<ConnectorAuditEntry>()({
+  ts: str,
+  bot: optional(str),
+  mode: optional(str),
+  tool: str,
+  app: optional(str),
+  appTool: optional(str),
+  class: optional(toolClass),
+  inputHash: optional(str),
+  editedFrom: optional(str),
+  decision: literal("auto", "approved", "proposed", "refused"),
+  result: literal("ok", "tool_error", "error", "denied", "proposal", "refused", "pending"),
+  phase: optional(literal("intent", "outcome")),
+  callId: optional(str),
+  client: optional(str),
+  backendApproval: optional(literal("none", "accepted", "declined")),
+  errorCode: optional(str),
+  durationMs: optional(num),
+});
+const isAuditPage = shape<ConnectorAuditPage>()({
+  entries: arrayOf(isAuditEntry),
+  total: int,
+  truncated: bool,
+  file: str,
+  archived: optional(bool),
+  archivedAt: optional(nullable(str)),
+  chain: optional(
+    shape<NonNullable<ConnectorAuditPage["chain"]>>()({ status: literal("verified", "altered", "unchained", "too_large"), breaks: arrayOf(str), chained: int, unchained: int }),
+  ),
+});
+
+const connectors = {
+  state: decodeWith(shape<ConnectorsState>()({ botId: str, allowlist: nullable(isAllowlist), manifest: unknown, bundle: arrayOf(shape<ConnectorsState["bundle"][number]>()({ name: str, size: int })) })),
+  revoked: decodeWith(isRevokeResult),
+  edit: decodeWith(shape<{ readonly expiresAt: string; readonly fields: ReadonlyArray<string> }>()({ expiresAt: str, fields: arrayOf(str) })),
+  grants: decodeWith(or(isGrantResult, isRevokeResult)),
+  overview: decodeWith(isOverview),
+  toolsOff: decodeWith(
+    shape<{ readonly slug: string; readonly off: ReadonlyArray<string>; readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>()({
+      slug: str,
+      off: arrayOf(str),
+      refreshed: arrayOf(str),
+      failed: failedBots,
+    }),
+  ),
+  refreshed: decodeWith(shape<{ readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>()({ refreshed: arrayOf(str), failed: failedBots })),
+  audit: decodeWith(isAuditPage),
+};
+
+const executor = {
+  status: decodeWith(isExecutorStatus),
+  catalog: decodeWith(isCatalog),
+  signIn: decodeWith(isSignInStart),
+  signInDone: decodeWith(isSignInDone),
+  renamed: decodeWith(shape<{ readonly account: { readonly id: string; readonly label: string } }>()({ account: accountRef })),
+  disconnected: decodeWith(shape<DisconnectResult>()({ unlinked: bool, deleted: bool, revocation: nullable(literal("automatic", "manual")), problem: optional(str) })),
+  turnOn: decodeWith(isTurnOn),
+  remote: decodeWith(shape<RemoteExecutorResult>()({ state: literal("coming_soon"), host: str, message: str })),
+  available: decodeWith(isAvailableApps),
+  added: decodeWith(isAddedApp),
+  addedCustom: decodeWith(isAddedCustomApp),
+  removed: decodeWith(
+    shape<RemovedApp>()({
+      removed: shape<RemovedApp["removed"]>()({ id: str, slug: str, name: str }),
+      bots: arrayOf(str),
+      failed: failedBots,
+      accounts: optional(int),
+    }),
+  ),
+  released: decodeWith(shape<{ readonly released: string }>()({ released: str })),
+};
+
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function connectorsCalls({ segment, call, cast }: Transport) {
+export function connectorsCalls({ segment, call, decoded }: Transport) {
   return {
-    connectors: (botId: string) => cast<ConnectorsState>("GET", `/v1/connectors/${segment(botId)}`),
+    connectors: (botId: string) => decoded(call("GET", `/v1/connectors/${segment(botId)}`), connectors.state),
     /** Revokes every app of a Bot: its `.mcp.json` entry, rules bundle and connector state; the rules are recomputed. */
-    removeConnectors: (botId: string) => cast<RevokeResult>("DELETE", `/v1/connectors/${segment(botId)}`),
+    removeConnectors: (botId: string) => decoded(call("DELETE", `/v1/connectors/${segment(botId)}`), connectors.revoked),
     /**
      * A draft edited in place: hands the owner's text to the launcher BEFORE the card's Allow, bound
      * to the Bot, the tool and the call's original arguments (one-shot, 2 minutes). The Bot's
      * connectors adapter sends it when exactly that call arrives (connectors-mcp edits.ts).
      */
     handOverDraftEdit: (botId: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly fields: Readonly<Record<string, string>> }) =>
-      cast<{ readonly expiresAt: string; readonly fields: ReadonlyArray<string> }>("POST", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
+      decoded(call("POST", `/v1/connectors/${segment(botId)}/edits`, { json: edit }), connectors.edit),
     /** Drops a handed-over edit again (the Allow after it failed). */
     dropDraftEdit: (botId: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }) =>
-      cast<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
+      decoded(call("DELETE", `/v1/connectors/${segment(botId)}/edits`, { json: edit }), deleted),
     /**
      * Applies a Bot's grant end to end (the launcher writes the allowlist, generates the rules
      * bundle, installs the `.mcp.json` entry and the managed rules). An empty `apps` revokes all.
      */
     applyGrants: (botId: string, allowlist: ConnectorAllowlist) =>
-      cast<GrantResult | RevokeResult>("PUT", `/v1/connectors/${segment(botId)}/grants`, { json: allowlist }),
+      decoded(call("PUT", `/v1/connectors/${segment(botId)}/grants`, { json: allowlist }), connectors.grants),
     /** Every Bot's grant and whether it is installed. */
-    connectorsOverview: () => cast<ConnectorsOverview>("GET", "/v1/connectors"),
+    connectorsOverview: () => decoded(call("GET", "/v1/connectors"), connectors.overview),
     /** Turns an app's tools off for every Bot (`off`: Executor tool names; empty turns all on), then regenerates its Bots. */
     setToolsOff: (slug: string, off: ReadonlyArray<string>) =>
-      cast<{ readonly slug: string; readonly off: ReadonlyArray<string>; readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("PUT", "/v1/connectors/tools-off", { json: { slug, off } }),
+      decoded(call("PUT", "/v1/connectors/tools-off", { json: { slug, off } }), connectors.toolsOff),
     /** Regenerates installed Bots (granted `app`, or all), e.g. after an account changed. */
     refreshConnectors: (app?: string) =>
-      cast<{ readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("POST", "/v1/connectors/refresh", { json: app === undefined ? {} : { app } }),
+      decoded(call("POST", "/v1/connectors/refresh", { json: app === undefined ? {} : { app } }), connectors.refreshed),
     /** The Bot's connector audit, newest first. */
-    connectorAudit: (botId: string, limit = 50) => cast<ConnectorAuditPage>("GET", `/v1/connectors/${segment(botId)}/audit?limit=${Math.max(1, Math.min(500, Math.trunc(limit)))}`),
+    connectorAudit: (botId: string, limit = 50) => decoded(call("GET", `/v1/connectors/${segment(botId)}/audit?limit=${Math.max(1, Math.min(500, Math.trunc(limit)))}`), connectors.audit),
     /** Executor as the launcher sees it (never its key). */
-    executor: () => cast<ExecutorStatus>("GET", "/v1/executor"),
+    executor: () => decoded(call("GET", "/v1/executor"), executor.status),
     /** Every grantable app with requirements, linked accounts and classed tools. */
-    executorCatalog: (options: { readonly fresh?: boolean } = {}) => cast<ExecutorCatalog>("GET", `/v1/executor/catalog${options.fresh ? "?fresh=1" : ""}`),
+    executorCatalog: (options: { readonly fresh?: boolean } = {}) => decoded(call("GET", `/v1/executor/catalog${options.fresh ? "?fresh=1" : ""}`), executor.catalog),
     /** Starts signing in to an app requirement (`account`: that account again; `method`: a key instead of the browser). */
     signIn: (input: { readonly app: string; readonly requirement: string; readonly method?: string; readonly account?: string; readonly label?: string; readonly origin?: string }) =>
-      cast<SignInStart>("POST", "/v1/executor/sign-in", { json: input }),
+      decoded(call("POST", "/v1/executor/sign-in", { json: input }), executor.signIn),
     /** Our return page's URL (`/apps/callback?code=…&state=…`) → the account. */
-    completeSignIn: (callbackUrl: string) => cast<SignInDone>("POST", "/v1/executor/sign-in/complete", { json: { callbackUrl } }),
+    completeSignIn: (callbackUrl: string) => decoded(call("POST", "/v1/executor/sign-in/complete", { json: { callbackUrl } }), executor.signInDone),
     /** A key or credentials for a `fields` sign-in (`check: false`: Connect anyway, unchecked). */
     submitSignIn: (input: { readonly connection: string; readonly method: string; readonly fields: Readonly<Record<string, string>>; readonly label?: string; readonly check?: boolean }) =>
-      cast<SignInDone>("POST", "/v1/executor/sign-in/submit", { json: input }),
-    signInKeys: () => cast<{ readonly keys: ReadonlyArray<SignInKey> }>("GET", "/v1/executor/sign-in-keys"),
+      decoded(call("POST", "/v1/executor/sign-in/submit", { json: input }), executor.signInDone),
+    signInKeys: () => decoded(call("GET", "/v1/executor/sign-in-keys"), signInKeys),
     saveSignInKey: (family: "google" | "microsoft", input: { readonly clientId: string; readonly clientSecret: string }) =>
-      cast<{ readonly keys: ReadonlyArray<SignInKey> }>("PUT", `/v1/executor/sign-in-keys/${family}`, { json: input }),
-    removeSignInKey: (family: "google" | "microsoft") => cast<{ readonly keys: ReadonlyArray<SignInKey> }>("DELETE", `/v1/executor/sign-in-keys/${family}`),
-    renameAccount: (id: string, label: string) => cast<{ readonly account: { readonly id: string; readonly label: string } }>("POST", `/v1/executor/accounts/${segment(id)}/rename`, { json: { label } }),
-    connection: (id: string) => cast<ConnectionState>("GET", `/v1/executor/connections/${segment(id)}`),
-    cancelConnection: (id: string) => cast<ConnectionState>("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: {} }),
+      decoded(call("PUT", `/v1/executor/sign-in-keys/${family}`, { json: input }), signInKeys),
+    removeSignInKey: (family: "google" | "microsoft") => decoded(call("DELETE", `/v1/executor/sign-in-keys/${family}`), signInKeys),
+    renameAccount: (id: string, label: string) => decoded(call("POST", `/v1/executor/accounts/${segment(id)}/rename`, { json: { label } }), executor.renamed),
+    connection: (id: string) => decoded(call("GET", `/v1/executor/connections/${segment(id)}`), connectionState),
+    cancelConnection: (id: string) => decoded(call("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: {} }), connectionState),
     /** Unlinks an account from an app (and deletes it from Executor's vault when nothing else uses it). */
     disconnectAccount: (input: { readonly app: string; readonly requirement: string; readonly account: string; readonly scope?: "app" | "user" }) =>
-      cast<DisconnectResult>("POST", "/v1/executor/disconnect", { json: input }),
+      decoded(call("POST", "/v1/executor/disconnect", { json: input }), executor.disconnected),
     /** Turn on apps: the launcher sets up (managed) and starts Executor in the background; poll `executor()` for `turnOn`. */
-    turnOnExecutor: () => cast<ExecutorTurnOn>("POST", "/v1/executor/turn-on", { json: {} }),
+    turnOnExecutor: () => decoded(call("POST", "/v1/executor/turn-on", { json: {} }), executor.turnOn),
     /** Apps on another computer (user@host): coming soon. */
-    remoteExecutor: (host: string) => cast<RemoteExecutorResult>("POST", "/v1/executor/remote", { json: { host } }),
+    remoteExecutor: (host: string) => decoded(call("POST", "/v1/executor/remote", { json: { host } }), executor.remote),
     /** Executor's own catalog of apps to add (empty when Executor has no catalog feed). */
-    availableApps: () => cast<AvailableApps>("GET", "/v1/executor/available"),
+    availableApps: () => decoded(call("GET", "/v1/executor/available"), executor.available),
     /** An app icon's bytes (`/v1/executor/icons/<file>`, an `AppIcon.url`), read with the bearer: bot-web shows it from a blob. */
-    executorIcon: (url: string) => (/^\/v1\/executor\/icons\/[0-9a-f]{16}\.(svg|png|webp)$/.test(url) ? cast<Uint8Array>("GET", url) : Promise.resolve({ ok: false as const, status: 400, error: "not an app icon" })),
+    executorIcon: (url: string) => (/^\/v1\/executor\/icons\/[0-9a-f]{16}\.(svg|png|webp)$/.test(url) ? decoded(call("GET", url), bytes) : Promise.resolve({ ok: false as const, status: 400, error: "not an app icon" })),
     /** Adds an app from Executor's catalog (grants it to no Bot). */
-    addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => cast<AddedApp>("POST", "/v1/executor/apps", { json: input }),
+    addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => decoded(call("POST", "/v1/executor/apps", { json: input }), executor.added),
     /** Adds your own API: an OpenAPI spec or an MCP server by its address, with its key if it needs one (grants it to no Bot). */
-    addCustomApp: (input: { readonly name: string; readonly url: string; readonly kind?: CustomApiKind; readonly key?: string; readonly keyHost?: string }) => cast<AddedCustomApp>("POST", "/v1/executor/apps/custom", { json: input }),
+    addCustomApp: (input: { readonly name: string; readonly url: string; readonly kind?: CustomApiKind; readonly key?: string; readonly keyHost?: string }) => decoded(call("POST", "/v1/executor/apps/custom", { json: input }), executor.addedCustom),
     /** Removes an app from Executor; every Bot granted it loses it first (a failed delete: 502 `delete_failed`, `detail` names them). */
-    removeApp: (id: string) => cast<RemovedApp>("POST", "/v1/executor/apps/remove", { json: { id } }),
+    removeApp: (id: string) => decoded(call("POST", "/v1/executor/apps/remove", { json: { id } }), executor.removed),
     /** Gives a held-back slug back once its app is gone from Executor (409 `still_there` before). */
-    releaseHeldApp: (slug: string) => cast<{ readonly released: string }>("POST", "/v1/executor/held/release", { json: { slug } }),
+    releaseHeldApp: (slug: string) => decoded(call("POST", "/v1/executor/held/release", { json: { slug } }), executor.released),
     getBundleFile: (botId: string, name: string) =>
-      cast<Uint8Array>("GET", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
+      decoded(call("GET", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`), bytes),
     removeBundleFile: (botId: string, name: string) =>
-      cast<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
+      decoded(call("DELETE", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`), deleted),
   };
 }
