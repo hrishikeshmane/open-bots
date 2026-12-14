@@ -39,7 +39,7 @@
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
   **Advanced › Memory** in the Bot's panel shows them, with search and edit.
 
-<img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right, on Details: Waiting for you, Morning brief failed; its routines, one failed and two paused; its model and apps; its chats and files. Computer and Advanced are the other tabs">
+<img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right, on Details: Waiting for you, Morning brief failed; its routines, one failed and two paused; its model, fallback and apps; its chats and files. Computer and Advanced are the other tabs">
 
 <img src="../showcase/bot-settings-1440-dark.png" width="620" alt="The panel's Advanced tab: Profile, Instructions, Memory, Skills, Helpers and Pages; then Permissions (Asks every time), Saved rules, Its folder and Computer; then Slack, Telegram and Notifications">
 
