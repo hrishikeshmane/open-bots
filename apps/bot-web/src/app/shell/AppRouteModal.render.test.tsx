@@ -91,6 +91,88 @@ describe("AppRouteModal", () => {
     expect(document.activeElement).toBe(composer);
   });
 
+  it("opened from a menu's item (the account menu's Settings), gives the focus back to the menu's button (qa-4 a11y)", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    // A menu as Base UI draws it: the popup labelled by its trigger; the item is gone once it closes.
+    function MenuPage(props: { readonly menu: boolean; readonly open: boolean; readonly onClose: () => void }) {
+      return (
+        <>
+          <button aria-haspopup="menu" data-testid="account" id="account-trigger" type="button">
+            Account
+          </button>
+          {props.menu ? (
+            <div aria-labelledby="account-trigger" role="menu">
+              <button data-testid="settings-item" role="menuitem" type="button">
+                Settings
+              </button>
+            </div>
+          ) : null}
+          {props.open ? (
+            <AppRouteModal label="Settings" onClose={props.onClose}>
+              <p>Settings body</p>
+            </AppRouteModal>
+          ) : null}
+        </>
+      );
+    }
+    const render = (menu: boolean, open: boolean) => root!.render(<MenuPage menu={menu} onClose={() => render(false, false)} open={open} />);
+    await act(async () => {
+      root = createRoot(host!);
+      render(true, false);
+    });
+    document.querySelector<HTMLButtonElement>("[data-testid=settings-item]")!.focus();
+    await act(async () => render(true, true));
+    await act(async () => render(false, true));
+    await settle();
+    await press("Escape");
+    await settle();
+    expect(popup()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("[data-testid=account]"));
+  });
+
+  it("in another route modal's place (New Bot → New group chat), gives the focus back where the first would have (qa-4 a11y)", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    function Routes(props: { readonly at: "page" | "new-bot" | "new-room"; readonly go: (at: "page" | "new-bot" | "new-room") => void }) {
+      return (
+        <>
+          <button data-testid="new-bot" type="button">
+            New Bot
+          </button>
+          {props.at === "new-bot" ? (
+            <AppRouteModal key="new-bot" label="New Bot" onClose={() => props.go("page")}>
+              <button data-testid="tile" type="button">
+                New group chat
+              </button>
+            </AppRouteModal>
+          ) : null}
+          {props.at === "new-room" ? (
+            <AppRouteModal key="new-room" label="New group chat" onClose={() => props.go("page")}>
+              <p>Name</p>
+            </AppRouteModal>
+          ) : null}
+        </>
+      );
+    }
+    const go = (at: "page" | "new-bot" | "new-room") => root!.render(<Routes at={at} go={go} />);
+    await act(async () => {
+      root = createRoot(host!);
+      go("page");
+    });
+    document.querySelector<HTMLButtonElement>("[data-testid=new-bot]")!.focus();
+    await act(async () => go("new-bot"));
+    await settle();
+    document.querySelector<HTMLButtonElement>("[data-testid=tile]")!.focus();
+    await act(async () => go("new-room"));
+    await settle();
+    expect(popup()?.getAttribute("aria-label")).toBe("New group chat");
+    await press("Escape");
+    await settle();
+    expect(popup()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("[data-testid=new-bot]"));
+  });
+
   it("is a labelled dialog marked data-app-modal, focused on its surface", async () => {
     await mount(() => undefined);
     const dialog = popup();
