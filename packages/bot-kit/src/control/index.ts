@@ -1798,11 +1798,6 @@ export function makeControlClient(options: ControlClientOptions) {
      * (side chats, routines' fresh-chat runs, archived ones) for the folder delete to sweep.
      */
     captureBotChats: (botId: string) => call<{ readonly threads: number }>("POST", `/v1/bots/${segment(botId)}/chats/capture`, { json: {} }),
-    /**
-     * Before a send to a Claude Bot's chat whose last Claude run failed (CP-05): an empty transcript
-     * for each native session T3 would resume that Claude never saved, so T3 starts a fresh one.
-     */
-    repairClaudeSession: (botId: string, threadId: string) => call<{ readonly repaired: ReadonlyArray<string>; readonly restarted: string }>("POST", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}/claude-session`, { json: {} }),
     deleteBotChat: (botId: string, threadId: string) =>
       call<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`),
     /**
