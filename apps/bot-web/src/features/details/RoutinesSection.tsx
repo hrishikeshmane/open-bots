@@ -112,9 +112,10 @@ export function RoutineRowEnd(props: { readonly line: string; readonly marker: R
     );
   }
   return (
-    // No min-w-0: the column's auto minimum is this cell's min-content, the when's 3.5rem and the marker.
+    // No min-w-0 here: the column's auto minimum is this cell's min-content, which is the marker and
+    // the when's 3.5rem (w-0 flex-1, so the when's text never counts and the name keeps the room).
     <span className="flex items-center justify-end gap-1.5">
-      <span className={cn("min-w-14 text-end", WHEN)} data-testid="routine-when">
+      <span className={cn("w-0 min-w-14 flex-1 text-end", WHEN)} data-testid="routine-when">
         {when}
       </span>
       <Marker compact key={props.marker.kind} marker={props.marker} />
