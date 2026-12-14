@@ -14,6 +14,8 @@ import { registrableDomain, siteOf } from "./psl.mjs";
 export const TOKEN_TTL_MS = 10 * 60 * 1000;
 /** `cu_` + 22 base64url characters (16 random bytes). */
 export const TOKEN_PATTERN = /^cu_[A-Za-z0-9_-]{22}$/;
+/** A gate token in any text, masked (`cu_…`): QA logs that quote a tool's answer may be uploaded. */
+export const maskGateTokens = (text) => String(text).replace(new RegExp(`(?<![A-Za-z0-9_-])${TOKEN_PATTERN.source.slice(1, -1)}(?![A-Za-z0-9_-])`, "gu"), "cu_…");
 /** What a refused secret field, payment or sign-in tells the Bot. */
 export const TAKE_OVER = "Ask the owner to take over";
 /** The site of a host or URL: its registrable domain under the vendored Public Suffix List. */
