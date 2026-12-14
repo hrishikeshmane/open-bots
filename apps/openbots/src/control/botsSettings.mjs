@@ -1358,7 +1358,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   } catch (error) {
     problems.push(`${CLAUDE_STATE_FILE} not scrubbed (${error.message}); the allowlist still applies`);
   }
-  const discovered = discoverConfiguredMcpServers({ projectsDirs: [paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings), allowed });
+  const discovered = discoverConfiguredMcpServers({ projectsDirs: [paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings), allowed, top: paths.ancestorsTop ?? null });
   const previousAudit = isRecord(state.mcpAudit) ? state.mcpAudit : {};
   const audit = auditSessions(paths.claudeBotsDir, isRecord(previousAudit.cursor) ? previousAudit.cursor : {}, {
     doneBefore: Number.isFinite(previousAudit.doneBefore) ? previousAudit.doneBefore : 0,
@@ -1425,7 +1425,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   if (computer.mismatched.length > 0) problems.push(`computer: the .mcp.json entry is missing or changed for ${computer.mismatched.join(", ")}; their browser does not start until it is turned off and on again`);
   const optIns = !installed.pinMode && computer.pins.length === 0
     ? { commands: [], urls: [], unpinned: [] }
-    : configuredOptInServers({ configDir: paths.claudeBotsDir, projectsDirs: [paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings), names: options.userMcpServers });
+    : configuredOptInServers({ configDir: paths.claudeBotsDir, projectsDirs: [paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings), names: options.userMcpServers, top: paths.ancestorsTop ?? null });
   if (optIns.unpinned.length > 0) problems.push(`opted-in MCP servers found in no config the launcher reads, so nothing is pinned for them (they cannot start while connectors are pinned): ${optIns.unpinned.join(", ")}`);
   // Host skills Bot folders would inherit (re-read on every ensure: the host adds and removes them).
   const hostSkills = discoverHostSkills(paths);
