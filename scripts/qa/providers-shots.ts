@@ -122,8 +122,8 @@ try {
 
   const accountMenu = (width: number) =>
     width > 500
-      ? [{ goto: `${web}/` }, { waitFor: "[data-testid=account-button]" }, { sleep: 1500 }, { click: "[data-testid=account-button]" }, { waitFor: "[data-testid=account-panel]" }]
-      : [{ goto: `${web}/` }, { waitFor: "[data-testid=account-sheet-button]" }, { sleep: 1500 }, { click: "[data-testid=account-sheet-button]" }, { waitFor: "[data-testid=account-panel]" }];
+      ? [{ goto: `${web}/` }, { waitFor: "[data-testid=account-button]" }, { sleep: 1500 }, { click: "[data-testid=account-button]" }, { waitFor: "[data-testid=account-popover]" }]
+      : [{ goto: `${web}/` }, { waitFor: "[data-testid=account-sheet-button]" }, { sleep: 1500 }, { click: "[data-testid=account-sheet-button]" }, { waitFor: "[data-testid=account-sheet]" }];
   const connectApps = (width: number) =>
     width > 500
       ? [{ goto: `${web}/` }, { waitFor: "[data-testid=connect-apps]" }, { sleep: 1500 }, { click: "[data-testid=connect-apps]" }, { waitFor: "[data-testid=connect-apps-dialog] [data-testid=app-card]" }]
@@ -145,10 +145,13 @@ try {
     { eval: `JSON.stringify({ diagnostics: true, ids: [...document.querySelectorAll('[data-testid=readiness] [data-testid^=check-][data-status]')].map((e) => e.dataset.testid.slice(6)) })` },
     ...accountMenu(1440),
     { sleep: 800 },
-    { eval: `JSON.stringify({ menu: true, plan: !!document.querySelector('[data-testid=account-panel] [data-testid=plan-card]'), providers: document.querySelector('[data-testid=account-providers]')?.innerText ?? null, text: document.querySelector('[data-testid=account-panel]')?.innerText ?? '' })` },
+    { eval: `JSON.stringify({ menu: true, plan: !!document.querySelector(':is([data-testid=account-popover], [data-testid=account-sheet]) [data-testid=plan-card]'), providers: document.querySelector('[data-testid=account-usage]')?.innerText ?? null, text: document.querySelector('[data-testid=account-popover], [data-testid=account-sheet]')?.innerText ?? '' })` },
     ...connectApps(1440),
     { sleep: 1200 },
-    { eval: `JSON.stringify({ dialog: true, problems: !!document.querySelector('[data-testid=connect-apps-dialog] [data-testid=executor-problems]'), google: !!document.querySelector('[data-testid=google-key-line]'), trust: document.querySelectorAll('[data-testid=connect-apps-dialog] [data-testid=apps-trust-line]').length, text: document.querySelector('[data-testid=connect-apps-dialog]')?.innerText ?? '' })` },
+    // The trust line sits behind the "?" beside the title (a popover, outside the dialog).
+    { click: "[data-testid=apps-about]" },
+    { waitFor: "[data-testid=apps-trust-line]" },
+    { eval: `JSON.stringify({ dialog: true, problems: !!document.querySelector('[data-testid=connect-apps-dialog] [data-testid=executor-problems]'), google: !!document.querySelector('[data-testid=google-key-line]'), trust: document.querySelectorAll('[data-testid=apps-trust-line]').length, text: document.querySelector('[data-testid=connect-apps-dialog]')?.innerText ?? '' })` },
     // The Google sign-in key card (Settings › Advanced › Sign-in keys › Set up): Show me how opens its steps in place.
     { goto: `${web}/settings#sign-in-keys` },
     { waitFor: "[data-family=google] [data-testid=sign-in-key-replace]" },
@@ -191,14 +194,15 @@ try {
   });
   const find = (key: string) => parsed.find((value) => value[key] === true) as Record<string, unknown> | undefined;
   const providers = find("providers");
-  check("Providers sits between General and Notifications", JSON.stringify((providers?.nav as Array<string> | undefined)?.slice(0, 3)) === '["general","providers","notifications"]', providers?.nav);
+  check("Models and usage opens Your Bots, after General, Notifications and Voice", JSON.stringify((providers?.nav as Array<string> | undefined)?.slice(0, 4)) === '["general","notifications","voice","usage"]', providers?.nav);
   check("one row each for Claude and Codex", JSON.stringify((providers?.rows as Array<string> | undefined)?.map((row) => row.split(":")[0])) === '["provider-claude","provider-codex"]', providers?.rows);
   check("no T3, thread, seat or Executor in Providers' words", !/\bT3\b|\bthread|\bseat|Executor/.test(String(providers?.text ?? "")), providers?.text);
   const diagnostics = find("diagnostics");
   const ids = (diagnostics?.ids as Array<string> | undefined) ?? [];
   check("Diagnostics keeps the launcher, sandbox, MCP and apps, without the provider checks", ids.includes("sandbox") && ids.includes("mcp") && !ids.some((id) => /^(bots-instance|bots-login|codex-|provider)/.test(id)), ids);
   const menu = find("menu");
-  check("the account menu has no plan card and one Providers line", menu?.plan === false && /^Providers/.test(String(menu?.providers ?? "")), menu);
+  // Since the account menu's redesign the plan is one Usage row (when a plan is known), never a card.
+  check("the account menu opens with no plan card", menu?.menu === true && menu.plan === false, menu);
   check("the account menu doesn't say Amazon Bedrock", !/Amazon Bedrock|plan windows/.test(String(menu?.text ?? "")), menu?.text);
   const dialog = find("dialog");
   check("Connect apps: no diagnostics, one trust line, no Google \"How\" line", dialog?.problems === false && dialog.trust === 1 && dialog.google === false, dialog);

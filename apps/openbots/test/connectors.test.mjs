@@ -25,15 +25,21 @@ const FIXTURE = path.join(REPO_ROOT, "packages", "connectors-mcp", "integration"
 const T = "2026-10-14T07:30:00Z";
 
 function fakeMachine() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-connectors-")));
+  // Short: the Bots' temp root must fit the sandbox's sockets whatever the host's temp folder is.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "oc-")));
   const realHome = path.join(root, "real", "home");
   fs.mkdirSync(realHome, { recursive: true });
   const linkHome = path.join(root, "link-home");
   fs.symlinkSync(realHome, linkHome);
   const state = path.join(linkHome, "opne-bots-dev");
   fs.mkdirSync(state, { recursive: true });
-  const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
-  const paths = controlPaths(layout, { home: linkHome });
+  const resolved = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+  // On Linux `<state>/bot-tmp` is 33 bytes below the root: a host temp folder past ~30 bytes (one
+  // inside the home) leaves no room under the 72-byte socket limit, so the Bots' temp root is the
+  // root's own (macOS already has its short one, botTmpRoot).
+  const layout = process.platform === "darwin" ? resolved : { ...resolved, botTmpDir: path.join(root, "bt") };
+  // The walks up from the Bots root stay in this machine (D113).
+  const paths = controlPaths(layout, { home: linkHome, ancestorsTop: root });
   return { root, realHome, linkHome, layout, paths, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
