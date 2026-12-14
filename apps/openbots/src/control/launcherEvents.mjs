@@ -125,7 +125,7 @@ export function parseTopics(url) {
   return topics;
 }
 
-/** The read a mark comes from, if any: a read that marks its own topic (Executor's catalog) never schedules itself again. */
+/** The group whose read a mark comes from, if any: a read that marks its own topic (Executor's catalog) never schedules itself again. */
 const readingNow = new AsyncLocalStorage();
 
 /**
@@ -176,6 +176,7 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
       group.again = true;
       return group.reading;
     }
+    group.busy = true;
     group.reading = readingNow.run(group, async () => {
       let result;
       try {
@@ -193,6 +194,7 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
         if (!first) fan(group);
       }
     }).finally(() => {
+      group.busy = false;
       group.reading = null;
       if (group.closed) return;
       if (group.again) {
@@ -207,7 +209,7 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
     const key = `${topic}\u0000${viewOf(context)}`;
     let group = groups.get(key);
     if (group === undefined) {
-      group = { key, topic, context, everyMs: intervalOf(topic), deadline: deadlineOf(topic), json: null, result: null, streams: new Set(), timer: null, at: 0, reading: null, again: false, closed: false };
+      group = { key, topic, context, everyMs: intervalOf(topic), deadline: deadlineOf(topic), json: null, result: null, streams: new Set(), timer: null, at: 0, reading: null, busy: false, again: false, closed: false };
       groups.set(key, group);
     }
     return group;
@@ -266,7 +268,9 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
       const written = [segments, ...RELATED.flatMap(([when, also]) => (when(segments) ? also : []))];
       const own = readingNow.getStore();
       for (const group of groups.values()) {
-        if (group !== own && written.some((path) => touches(path, group.topic))) plan(group, now() + SOON_MS);
+        // Its own read still under way marked it (Executor's catalog): what that read returns already has it.
+        if (group === own && group.busy) continue;
+        if (written.some((path) => touches(path, group.topic))) plan(group, now() + SOON_MS);
       }
     },
     /** Ends every stream whose caller no longer authenticates (a revoked phone). */
