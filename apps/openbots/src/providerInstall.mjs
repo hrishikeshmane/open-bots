@@ -408,7 +408,7 @@ function unlessAborted(promise, signal) {
 }
 
 /** One GET, following at most MAX_REDIRECTS redirects, each checked (allowedUrl) before it is followed. */
-async function get(url, { base, fetchImpl, signal, notFound }) {
+async function get(url, { base, fetchImpl = downloadFetch, signal, notFound }) {
   let at = url;
   for (let hops = 0; ; hops += 1) {
     if (!allowedUrl(at, base)) throw new InstallError("network", `refused address ${at}`);
@@ -481,9 +481,9 @@ const getText = async (url, options) => (await getBytes(url, options)).toString(
  * The newest release on the channel and its manifest entry for `platform`: `{ version, sha256,
  * size, url }`. The manifest is used only once its signature by `signingKey` (releaseKey) checks out.
  */
-export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl = downloadFetch, signal, signingKey, stallMs = STALL_MS } = {}) {
+export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl, signal, signingKey, stallMs = STALL_MS } = {}) {
   const version = (await getText(`${base}/${channel}`, { base, fetchImpl, signal, stallMs })).trim();
-  if (!VERSION.test(version)) throw new InstallError("network", "the release host didn't name a version");
+  if (!VERSION.test(version)) throw new InstallError("network", "the release host didn't name a version", proxyNote(base));
   const key = signingKey === undefined ? releaseKey({ base }) : signingKey;
   if (key === null) throw new InstallError("signature", `no signing key for ${new URL(base).host}`);
   const manifestBytes = await getBytes(`${base}/${version}/manifest.json`, { base, fetchImpl, signal, stallMs });
@@ -498,7 +498,7 @@ export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel
   try {
     manifest = JSON.parse(manifestBytes.toString("utf8"));
   } catch {
-    throw new InstallError("network", "the release's manifest isn't JSON");
+    throw new InstallError("network", "the release's manifest isn't JSON", proxyNote(base));
   }
   // A signed manifest of another release, served under this one's name, is refused (it would be a downgrade).
   if (manifest?.version !== version) throw new InstallError("signature", `the signed manifest is ${String(manifest?.version)}'s, not ${version}'s`);
@@ -594,7 +594,7 @@ async function installedVersion(file, tmpDir, probe) {
  * receivedBytes, totalBytes, version })`: `downloading` with bytes, then `checking`. Resolves
  * `{ path, version, bytes, ms }`; throws an InstallError (its `reason` a key of INSTALL_FAILURES).
  */
-export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform = claudePlatform(), fetchImpl = downloadFetch, onProgress = () => {}, signal, stallMs = STALL_MS, probe = probeVersion, now = Date.now, signingKey } = {}) {
+export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform = claudePlatform(), fetchImpl, onProgress = () => {}, signal, stallMs = STALL_MS, probe = probeVersion, now = Date.now, signingKey } = {}) {
   const started = now();
   if (platform === null) throw new InstallError("platform", `${process.platform}-${process.arch}`);
   ownedDir(cliDir);
@@ -676,7 +676,7 @@ export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform =
  * `{ reason, message, next }`. A start while one runs joins it. `onReady(result)` after a success
  * (the launcher looks for the new CLI at once).
  */
-export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImpl = downloadFetch, platform = claudePlatform(), onReady = () => {}, log = () => {}, install = installClaude, signingKey }) {
+export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImpl, platform = claudePlatform(), onReady = () => {}, log = () => {}, install = installClaude, signingKey }) {
   let state = { phase: "idle", receivedBytes: 0, totalBytes: null, version: null, failure: null };
   let running = null;
   const set = (next) => {

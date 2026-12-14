@@ -19,7 +19,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
-import { downloadFetch, rethrowWithProxyNote } from "./downloadFetch.mjs";
+import { rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { firstLink } from "./install.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
 import { StatusError } from "./statusWords.mjs";
@@ -191,7 +191,7 @@ function openArchive(file) {
 }
 
 /** The release's SHA256SUMS (small), as text. */
-export async function fetchSums(tag, { fetchImpl = downloadFetch } = {}) {
+export async function fetchSums(tag, { fetchImpl } = {}) {
   const { status, buffer } = await fetchHttps(sumsUrl(tag), { fetchImpl, maxBytes: MAX_SUMS_BYTES });
   if (buffer === null) throw new Error(`${sumsUrl(tag)}: HTTP ${status}${status === 404 ? " (this release has no archives: T3 before .3203 shipped the server on npm only)" : ""}`); // t3-copy-ok: the bump's message, for a contributor
   return buffer.toString("utf8");
@@ -202,7 +202,7 @@ export async function fetchSums(tag, { fetchImpl = downloadFetch } = {}) {
  * temp file beside it, at most its pinned size), checks it whole, then renames it into place.
  * Nothing is left at `dest` unless it is the pinned file.
  */
-export async function downloadArchive(want, dest, { fetchImpl = downloadFetch, log = () => {}, onProgress = () => {}, timeoutMs = 30 * 60_000 } = {}) {
+export async function downloadArchive(want, dest, { fetchImpl, log = () => {}, onProgress = () => {}, timeoutMs = 30 * 60_000 } = {}) {
   const max = want.size ?? MAX_ARCHIVE_BYTES;
   fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
   const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
@@ -210,7 +210,7 @@ export async function downloadArchive(want, dest, { fetchImpl = downloadFetch, l
     const { response } = await openHttps(want.url, { fetchImpl, timeoutMs });
     if (!response.ok) throw new Error(`${want.url}: HTTP ${response.status}`);
     const declared = Number(response.headers?.get?.("content-length") ?? NaN);
-    if (Number.isFinite(declared) && declared > max) throw new Error(`${want.url} is ${declared} bytes, more than the pinned ${max}`);
+    if (Number.isFinite(declared) && declared > max) rethrowWithProxyNote(new Error(`${want.url} is ${declared} bytes, more than the pinned ${max}`), want.url);
     log(`downloading the chat server ${serverVersion(want.tag)} for ${want.key}${want.size ? ` (${Math.round(want.size / 1048576)} MB)` : ""}, pinned by sha256`);
     const out = fs.openSync(tmp, "w", 0o600);
     // What the bar counts to: the pinned size, else what the host says it sends.
@@ -254,7 +254,7 @@ export const offlineArchive = (given, env = process.env) => (given || env.OPEN_B
  * cache, else downloaded. A cached file that fails its check is removed and downloaded again.
  * Only `openbots setup`, `openbots update`, `npm run setup` and the bump call this.
  */
-export async function ensureServerArchive(want, { offline = null, cache = cacheDir(), fetchImpl = downloadFetch, log = () => {}, onProgress = () => {} } = {}) {
+export async function ensureServerArchive(want, { offline = null, cache = cacheDir(), fetchImpl, log = () => {}, onProgress = () => {} } = {}) {
   privateServerCache(cache);
   const cached = cachedArchive(want, cache);
   if (offline !== null) {

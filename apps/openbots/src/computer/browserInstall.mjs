@@ -416,7 +416,7 @@ export async function installBrowser({ paths, release = browserRelease(), fetchI
  * downloading | unpacking | ready | failed, receivedBytes, totalBytes, failure }`, failure
  * `{ reason, message, next }`. A start while one runs joins it. `onReady(result)` after a success.
  */
-export function createBrowserInstaller({ paths, release = browserRelease(), fetchImpl = downloadFetch, onReady = () => {}, log = () => {}, install = installBrowser }) {
+export function createBrowserInstaller({ paths, release = browserRelease(), fetchImpl, onReady = () => {}, log = () => {}, install = installBrowser }) {
   let state = { phase: "idle", receivedBytes: 0, totalBytes: release?.bytes ?? null, failure: null };
   let running = null;
   const set = (next) => {

@@ -188,7 +188,7 @@ const getJson = async (download, url, what) => {
   try {
     response = await download(url, { headers: { Accept: "application/json" }, redirect: "follow", signal: AbortSignal.timeout(60_000) });
   } catch (error) {
-    throw new Error(`couldn't reach ${new URL(url).host} for ${what} (${error?.cause?.code ?? error?.message ?? error}): check the connection, then run \`openbots update\` again`);
+    throw new Error(`couldn't reach ${new URL(url).host} for ${what} (${error?.proxied ? error.message : (error?.cause?.code ?? error?.message ?? error)}): check the connection, then run \`openbots update\` again`);
   }
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${new URL(url).host} answered HTTP ${response.status} for ${what}${response.status === 403 || response.status === 429 ? " (GitHub limits how often one address may ask: wait a while, or name the version: `openbots update <version>`)" : ""}`);
@@ -240,7 +240,7 @@ export async function resolveRelease({ spec = null, installed, env = process.env
   try {
     response = await download(`${base}/SHA256SUMS`, { redirect: "follow", signal: AbortSignal.timeout(60_000) });
   } catch (error) {
-    throw new Error(`couldn't reach ${new URL(base).host} for OpenBots ${version}'s SHA256SUMS (${error?.cause?.code ?? error?.message ?? error}): check the connection, then run \`openbots update\` again`);
+    throw new Error(`couldn't reach ${new URL(base).host} for OpenBots ${version}'s SHA256SUMS (${error?.proxied ? error.message : (error?.cause?.code ?? error?.message ?? error)}): check the connection, then run \`openbots update\` again`);
   }
   if (response.status === 404) throw new Error(`OpenBots ${version} has no release (the releases are on ${source.web}/releases)`);
   if (!response.ok) throw new Error(`${new URL(base).host} answered HTTP ${response.status} for OpenBots ${version}'s SHA256SUMS`);

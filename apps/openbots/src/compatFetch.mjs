@@ -137,7 +137,7 @@ export async function openHttps(url, { fetchImpl = downloadFetch, timeoutMs = 12
  * GET `url` over https only (openHttps), at most `maxBytes`: `{ status, buffer }`, `buffer` null
  * unless the status is 2xx.
  */
-export async function fetchHttps(url, { fetchImpl = downloadFetch, maxBytes = MAX_DOWNLOAD_BYTES, timeoutMs = 120_000 } = {}) {
+export async function fetchHttps(url, { fetchImpl, maxBytes = MAX_DOWNLOAD_BYTES, timeoutMs = 120_000 } = {}) {
   const { response, url: answered } = await openHttps(url, { fetchImpl, timeoutMs });
   if (!response.ok) return { status: response.status, buffer: null };
   return { status: response.status, buffer: await readCapped(response, maxBytes, answered) };
@@ -147,7 +147,7 @@ export async function fetchHttps(url, { fetchImpl = downloadFetch, maxBytes = MA
  * The file at `cached` when its sha256 is `sha256`, else downloaded from the first of `urls` that
  * serves those bytes (https only, also after redirects; at most `maxBytes`).
  */
-export async function fetchPinned(urls, sha256, cached, { fetchImpl = downloadFetch, log = () => {}, maxBytes = MAX_DOWNLOAD_BYTES, offline = false } = {}) {
+export async function fetchPinned(urls, sha256, cached, { fetchImpl, log = () => {}, maxBytes = MAX_DOWNLOAD_BYTES, offline = false } = {}) {
   try {
     const buffer = fs.readFileSync(cached);
     if (sha256Of(buffer) === sha256) return buffer;
@@ -251,7 +251,7 @@ export function patchelfInCache({ arch = process.arch, cache = cacheDir(), wheel
  * Fetches the pinned packages and puts their shared libraries, flattened, in `target` (made
  * whole in a temp dir, then renamed), with `openbots-compat.json` naming what is in it.
  */
-export async function fetchGlibcRuntime(target, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = downloadFetch, runtime = runtimeFor(arch), offline = false } = {}) {
+export async function fetchGlibcRuntime(target, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl, runtime = runtimeFor(arch), offline = false } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-glibc-"));
   const staging = `${target}.tmp-${process.pid}-${Date.now()}`;
   try {
@@ -306,7 +306,7 @@ export async function fetchGlibcRuntime(target, { arch = process.arch, cache = c
 }
 
 /** Fetches the pinned patchelf wheel and puts its static binary at `<dir>/bin/patchelf` (0755). */
-export async function fetchPatchelf(dir, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = downloadFetch, wheel = PATCHELF_WHEELS[arch], entry = PATCHELF_ENTRY, offline = false } = {}) {
+export async function fetchPatchelf(dir, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl, wheel = PATCHELF_WHEELS[arch], entry = PATCHELF_ENTRY, offline = false } = {}) {
   if (!wheel) throw new Error(`no pinned patchelf for ${arch}; set OPEN_BOTS_PATCHELF`);
   const archive = await fetchPinned([wheel.url], wheel.sha256, path.join(cache, "patchelf", path.basename(wheel.url)), { fetchImpl, log, offline });
   const binary = zipEntry(archive, entry);

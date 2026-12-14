@@ -35,7 +35,8 @@ export function isLoopbackHost(hostname) {
   const host = bareHost(hostname);
   if (host === "localhost" || host.endsWith(".localhost")) return true;
   if (isIP(host) === 4) return host.startsWith("127.");
-  if (isIP(host) === 6) return host === "::1" || /^::ffff:127\./.test(host) || /^0*:0*:0*:0*:0*:0*:0*:0*1$/.test(host);
+  // ::1 in any spelling, and IPv4's 127/8 mapped (URL writes ::ffff:127.0.0.1 as ::ffff:7f00:1).
+  if (isIP(host) === 6) return /^(0*:){2,7}0*1$/.test(host) || host === "::1" || /^(0*:){0,5}:?ffff:(127\.|7f[0-9a-f]{2}:)/.test(host);
   return false;
 }
 
@@ -146,8 +147,8 @@ function viaProxy(target, init, proxy, agentOptions) {
     });
     request.on("error", (error) => {
       if (signal?.aborted) return reject(signal.reason);
-      // Where it failed, without the proxy's user name or password; the code kept for the caller's words.
-      const detail = error.message.replaceAll(proxy.url, proxy.shown);
+      // Where it failed: the proxy as `shown` (no user name or password; Node's own words name it without them too), the code kept for the caller's words.
+      const detail = error.message;
       const signIn = error.code === "ERR_PROXY_TUNNEL" && / 407\b/.test(detail) ? ` (the proxy wants a user name and password: put them in ${proxy.name} as http://user:password@host:port)` : "";
       const wrapped = new Error(`through the proxy ${proxy.shown}: ${detail}${signIn}`, { cause: error });
       wrapped.proxied = true;
