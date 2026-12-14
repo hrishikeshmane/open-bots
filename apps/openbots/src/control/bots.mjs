@@ -388,6 +388,8 @@ export function listBots(paths, { now = Date.now() } = {}) {
   const taken = [...new Set([...entries, ...stored, ...connectors])].sort().slice(0, MAX_TAKEN);
   const candidates = [...new Set([...entries.filter((name) => BOT_SLUG.test(name)), ...stored])].sort();
   const bots = [];
+  // The Bots whose stored state this listing read: none of them is a create in progress.
+  const saved = new Set();
   for (const botId of candidates) {
     if (bots.length >= MAX_BOTS) break;
     let folder = false;
@@ -404,11 +406,12 @@ export function listBots(paths, { now = Date.now() } = {}) {
     } catch (error) {
       result = { state: null, problem: reason(error), revision: null };
     }
+    if (result.revision !== null) saved.add(botId);
     if (!folder && result.state === null && (result.problem === null || !stored.has(botId))) continue;
     bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision, ...(deleting ? { deleting: true } : {}) });
   }
   const salt = destinationSalt(paths);
-  const creating = createsInProgress(paths, root, entries);
+  const creating = createsInProgress(paths, root, entries.filter((botId) => !saved.has(botId)));
   return { root: rootPath, roots: rootSpellings(paths), taken, bots, creating, ...(salt === null ? {} : { destinationSalt: salt }) };
 }
 
