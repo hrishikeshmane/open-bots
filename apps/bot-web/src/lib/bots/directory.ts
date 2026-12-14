@@ -28,6 +28,7 @@ import { appAtomRegistry } from "../atomRegistry";
 import { botJsonOutcome, botJsonReadable, readBotJson } from "./botJson";
 import { dropDirectorySnapshot, readDirectorySnapshot, writeDirectorySnapshot } from "./directorySnapshot";
 import { toast } from "../toast";
+import { createsInProgress } from "./cutCreates";
 import { botName, forgetKnownNames } from "./knownNames";
 import { makeSpecCache, type SpecRead } from "./specCache";
 
@@ -408,6 +409,12 @@ interface DirectoryCore {
   readonly folderKey: string | null;
   /** Bots (slugs, one per line; "" none) whose delete was cut off after the server's part: to finish (`finishCutDeletes`). */
   readonly finishDeletes: string;
+  /**
+   * Once the directory is confirmed: the launcher's creates in progress, each with the server's
+   * projects on its folder (JSON of `createsInProgress`), for this tab to settle its cut-off create
+   * (`cutCreates.ts`). Null before.
+   */
+  readonly creating: string | null;
 }
 
 /** Per listing: the slugs that had a T3 project with it (bot-kit `dropVanished`). */
@@ -510,6 +517,7 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
         pendingRoots: NO_READS,
         folderKey: null,
         finishDeletes: "",
+        creating: null,
       };
     } else {
       // A Bot whose project the shell dropped since this listing was read is gone (deleted
@@ -549,9 +557,10 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
         pendingRoots: pending,
         folderKey: folderKey.value,
         finishDeletes: confirmed ? cut.finish.join("\n") : "",
+        creating: confirmed ? JSON.stringify(createsInProgress(listing, shell.projects)) : null,
       };
     }
-    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey && previous.finishDeletes === next.finishDeletes) return previous;
+    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey && previous.finishDeletes === next.finishDeletes && previous.creating === next.creating) return previous;
     previous = next;
     return next;
   });
@@ -563,6 +572,7 @@ const NO_SERVER: DirectoryCore = {
   pendingRoots: NO_READS,
   folderKey: null,
   finishDeletes: "",
+  creating: null,
 };
 const noServerAtom = Atom.make(NO_SERVER);
 
@@ -786,6 +796,16 @@ export function useBotDirectory(): BotDirectory {
   if (environmentId === null) return NO_SERVER.directory;
   if (control === null) return noControlFor(core);
   return core.directory;
+}
+
+/**
+ * The active server's creates in progress once its directory is confirmed (null before, or
+ * without a server): `{ slug, projectIds }` each, as JSON (`DirectoryCore.creating`).
+ */
+export function useCreatesInProgress(): { readonly environmentId: EnvironmentId | null; readonly creating: string | null } {
+  const environmentId = useActiveEnvironment()?.environmentId ?? null;
+  const core = useAtomValue(environmentId === null ? noServerAtom : directoryFamily(environmentId));
+  return { environmentId, creating: core.creating };
 }
 
 /**
