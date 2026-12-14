@@ -14,7 +14,7 @@ beside a live T3. Each guide below holds the detail for one area. The user guide
 | [rules.md](rules.md) | The full text of each rule in AGENTS.md |
 | [environment.md](environment.md) | Every `OPEN_BOTS_*` variable and `config/host.env` |
 | [t3-adapter.md](t3-adapter.md) | `packages/t3-adapter` and how to add a slice to it |
-| [control-api.md](control-api.md) | The launcher control API: auth, scopes, every endpoint |
+| [control-api.md](control-api.md) | The launcher control API: auth, scopes, the endpoints and where the full route list lives |
 | [provider-instances.md](provider-instances.md) | The `claude-bots` and `codex-bots` instances |
 | [bot-web-features.md](bot-web-features.md) | How a bot-web feature plugs in, and what each feature owns |
 | [bots.md](bots.md) | Bot folders, BotState and the Bot lifecycle |
