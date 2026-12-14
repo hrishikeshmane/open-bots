@@ -946,6 +946,32 @@ describe("bots API", () => {
       await del("/v1/bots/unstarted/state");
     });
 
+    it("a delete that started long ago and never got to the folder is a stale confirmation: the Bot is listed whole, never as being deleted", async () => {
+      // A delete that failed on the server (or a capture taken while it was down) leaves the mark and
+      // the folder. Weeks later nothing may delete that folder by itself, whatever the server says then.
+      for (const [botId, file, body] of [
+        ["stale-mark", "deleting.json", { startedAt: new Date(Date.now() - 16 * 60_000).toISOString() }],
+        ["stale-capture", "threads.json", { projectId: "project-1", threadIds: ["thread-1"], capturedAt: new Date(Date.now() - 30 * 24 * 3_600_000).toISOString() }],
+        ["no-time", "deleting.json", {}],
+        ["future", "deleting.json", { startedAt: new Date(Date.now() + 3_600_000).toISOString() }],
+      ]) {
+        await wholeBot(botId);
+        fs.writeFileSync(path.join(stateDir(botId), file), JSON.stringify(body));
+        const row = await listed(botId);
+        assert.equal(row?.folder, true, `${botId}: listed with its folder`);
+        assert.equal(row.deleting === true, false, `${botId}: not marked as being deleted`);
+        assert.equal(fs.existsSync(path.join(projects(), botId)), true, `${botId}: its folder is still there`);
+        for (const [, run] of steps) await run(botId);
+      }
+    });
+
+    it("a delete that started moments ago is still marked, so the page can finish it", async () => {
+      await wholeBot("fresh-mark");
+      fs.writeFileSync(path.join(stateDir("fresh-mark"), "deleting.json"), JSON.stringify({ startedAt: new Date(Date.now() - 60_000).toISOString() }));
+      assert.equal((await listed("fresh-mark"))?.deleting, true);
+      for (const [, run] of steps) await run("fresh-mark");
+    });
+
     for (let cut = 0; cut <= steps.length; cut += 1) {
       const done = steps.slice(0, cut).map(([name]) => name);
       it(`cut after [${done.join(", ") || "nothing"}]: the Bot is whole or gone, never a row without a folder; a second delete finishes it`, async () => {

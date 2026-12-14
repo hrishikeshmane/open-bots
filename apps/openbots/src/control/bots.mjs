@@ -228,6 +228,36 @@ function deleteStarted(paths, botId) {
   return [DELETING_FILE, THREADS_FILE].some((name) => lstatOrNull(path.join(paths.botsStateDir, botId, name))?.isFile() === true);
 }
 
+/**
+ * How long a delete that started may still be finished by itself while the Bot's folder is there.
+ * A delete is one confirmed press and takes seconds; a page finishes one cut off by a reload within
+ * a minute or two. Past this the confirmation is stale: the Bot is listed whole again (no
+ * `deleting`), so nothing deletes its folder until the owner asks again. Without it a delete that
+ * failed on the server (or a capture taken while the server was down) left a mark for good, and a
+ * project that went missing weeks later, for any reason, would have deleted the folder unasked.
+ */
+export const DELETE_FINISH_WINDOW_MS = 15 * 60_000;
+
+/** When the Bot's delete started (epoch ms): its marker's `startedAt`, else its capture's `capturedAt`; null when neither says. */
+function deleteStartedAt(paths, botId) {
+  for (const [name, field] of [[DELETING_FILE, "startedAt"], [THREADS_FILE, "capturedAt"]]) {
+    try {
+      const raw = readManaged(paths.botsStateDir, [botId, name], { maxBytes: 2 * 1024 * 1024 });
+      const at = raw === null ? Number.NaN : Date.parse(JSON.parse(raw.toString("utf8"))?.[field]);
+      if (Number.isFinite(at)) return at;
+    } catch {
+      // Unreadable: no time from this one.
+    }
+  }
+  return null;
+}
+
+/** The delete started within the window: its confirmation still stands for the folder (a time in the future never does). */
+function deleteStillFresh(paths, botId, now) {
+  const at = deleteStartedAt(paths, botId);
+  return at !== null && at <= now && now - at <= DELETE_FINISH_WINDOW_MS;
+}
+
 /** Nothing of a Bot folder at `<root>/<botId>`: no entry, or only the empty file a sandbox leaves at a deny target. */
 const folderGone = (root, botId) => lstatOrNull(path.join(root, botId)) === null || isPlaceholder(path.join(root, botId));
 
@@ -352,12 +382,13 @@ export function starOpenBotOnce(paths, { now = () => new Date().toISOString() } 
 
 /**
  * GET /v1/bots: `{ root, roots, taken, bots: [{ botId, folder, state, problem, revision, deleting? }], destinationSalt }`.
- * `deleting`: the Bot's delete started but its folder is still there (bot-web finishes it once
- * the server has no project for it). A Bot whose delete got past its folder is not listed.
+ * `deleting`: the Bot's delete started within DELETE_FINISH_WINDOW_MS and its folder is still there
+ * (bot-web finishes it once the server has no project for it; an older mark is a stale confirmation
+ * and the Bot is listed whole). A Bot whose delete got past its folder is not listed.
  * `taken` is every name a new Bot must not use: folders in the projects dir, stored states and
  * connector state (a new Bot must never inherit an old allowlist).
  */
-export function listBots(paths) {
+export function listBots(paths, { now = Date.now() } = {}) {
   const rootPath = path.resolve(paths.projectsDir);
   const root = projectsRoot(paths);
   const entries = root === null ? [] : fs.readdirSync(root);
@@ -373,9 +404,11 @@ export function listBots(paths) {
     let result;
     let deleting = false;
     try {
-      deleting = stored.has(botId) && deleteStarted(paths, botId);
+      const started = stored.has(botId) && deleteStarted(paths, botId);
       // A delete that got past the folder: no Bot is left to show (the control API finishes it).
-      if (deleting && root !== null && folderGone(root, botId)) continue;
+      if (started && root !== null && folderGone(root, botId)) continue;
+      // The folder is there: only a fresh confirmation lets the page finish the delete by itself.
+      deleting = started && deleteStillFresh(paths, botId, now);
       folder = root !== null && isBotFolder(root, botId);
       result = loadState(paths, root, botId, { strict: false });
     } catch (error) {

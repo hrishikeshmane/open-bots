@@ -336,7 +336,7 @@ The connectors-mcp audit tail, newest first (no inputs, only hashes); a revoked 
 
 ### `GET /v1/bots`
 
-`{ root, roots, taken, bots: [{ botId, folder, state, problem, revision, deleting? }] }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state). A Bot whose delete started (`<bots-state>/<bot>/deleting.json`, or a `threads.json` capture from before it) is `deleting: true` while its folder is there (bot-web finishes it once T3 has no project for it), and once the folder is gone (or only a sandbox placeholder is left) it is never listed: the listing first finishes that delete (connectors, caps, state, level, channel links; QA a-01, a page reloaded or closed between the delete's steps)
+`{ root, roots, taken, bots: [{ botId, folder, state, problem, revision, deleting? }] }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state). A Bot whose delete started (`<bots-state>/<bot>/deleting.json`, or a `threads.json` capture from before it) is `deleting: true` while its folder is there and the delete started within the last 15 minutes (bot-web finishes it once T3 has no project for it; an older mark is a stale confirmation, so the Bot is listed whole and nothing deletes its folder until the owner asks again), and once the folder is gone (or only a sandbox placeholder is left) it is never listed: the listing first finishes that delete (connectors, caps, state, level, channel links; QA a-01, a page reloaded or closed between the delete's steps)
 
 ### `GET`/`PUT`/`DELETE /v1/bots/:botId/state`
 
