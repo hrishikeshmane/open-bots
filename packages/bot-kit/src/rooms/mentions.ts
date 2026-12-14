@@ -34,6 +34,8 @@ export const everyoneOrder = (members: ReadonlyArray<RoomMemberName>): ReadonlyA
 /** `@` at the start or after a character that can't be part of an address or a word, then a name of letters, digits, `_`, `-` and any hidden characters inside it. */
 const MENTION = /(^|[^\p{L}\p{N}_@.\-])@([\p{L}\p{N}_\-\p{Cf}\p{Mn}]{1,40})/gu;
 const ASCII_NAME = /^[A-Za-z][A-Za-z0-9_-]{1,23}$/u;
+/** A name no member answers to (a Bot outside this room, or no Bot at all). */
+const notHere = (name: string) => `@${name} isn't in this group chat.`;
 
 export function scanMentions(text: string, members: ReadonlyArray<RoomMemberName>): MentionScan {
   const mentions: Array<string> = [];
@@ -44,7 +46,7 @@ export function scanMentions(text: string, members: ReadonlyArray<RoomMemberName
     if (raw === "") continue;
     if (findHiddenChars(raw).length > 0 || !ASCII_NAME.test(raw)) {
       const lookalike = lookalikeProblem(raw);
-      unknown.push({ name: raw, reason: lookalike !== null ? `@${lookalike}, so it wakes nobody.` : `No one here is called @${raw}.` });
+      unknown.push({ name: raw, reason: lookalike !== null ? `@${lookalike}, so it wakes nobody.` : notHere(raw) });
       continue;
     }
     const folded = raw.toLowerCase();
@@ -54,7 +56,7 @@ export function scanMentions(text: string, members: ReadonlyArray<RoomMemberName
     }
     const member = members.find((candidate) => candidate.mentionName.toLowerCase() === folded) ?? members.find((candidate) => candidate.slug === folded);
     if (member === undefined) {
-      if (!unknown.some((entry) => entry.name.toLowerCase() === folded)) unknown.push({ name: raw, reason: `No one here is called @${raw}.` });
+      if (!unknown.some((entry) => entry.name.toLowerCase() === folded)) unknown.push({ name: raw, reason: notHere(raw) });
       continue;
     }
     if (!mentions.includes(member.slug)) mentions.push(member.slug);
@@ -63,16 +65,21 @@ export function scanMentions(text: string, members: ReadonlyArray<RoomMemberName
 }
 
 /**
- * Who an owner's message wakes (the room host's and the composer's one rule): the mentions in what
- * the owner wrote, never in a quote at its top (a quoted Bot's `@Name` is the Bot's text, I11);
- * `@everyone` wakes every member; with no mention, a Reply wakes the Bot it quotes (`replyTo`, a
- * member's slug), else the lead (`mentions` empty: the router picks the lead).
+ * Who an owner's message wakes (the room host's one rule): the mentions in what the owner wrote,
+ * never in a quote at its top (a quoted Bot's `@Name` is the Bot's text, I11); `@everyone` wakes
+ * every member; with no mention, a Reply wakes the Bot it quotes (`replyTo`, a member's slug), else
+ * the lead (`mentions` empty: the router picks the lead). When every name written matched nobody,
+ * each `unknown` reason also says who answers instead, so a mention never silently goes to someone
+ * else (qa-2 c-04).
  */
 export function roomWakes(text: string, members: ReadonlyArray<RoomMemberName>, options: { readonly replyTo?: string | null | undefined } = {}): MentionScan & { readonly replyTo: string | null } {
   const scan = scanMentions(splitQuote(text).text, members);
   const replyTo = options.replyTo != null && members.some((member) => member.slug === options.replyTo) ? options.replyTo : null;
-  if (scan.mentions.length > 0 || replyTo === null) return { ...scan, replyTo: null };
-  return { ...scan, mentions: [replyTo], replyTo };
+  if (scan.mentions.length > 0) return { ...scan, replyTo: null };
+  // Nobody named answers: the Reply's Bot, else the lead (the router's `leadOf`: the lead, else the first member).
+  const instead = members.find((member) => member.slug === replyTo) ?? members.find((member) => member.lead === true) ?? members[0];
+  const unknown = instead === undefined ? scan.unknown : scan.unknown.map((entry) => ({ ...entry, reason: `${entry.reason} @${instead.mentionName} answers instead.` }));
+  return replyTo === null ? { ...scan, unknown, replyTo: null } : { ...scan, unknown, mentions: [replyTo], replyTo };
 }
 
 /** A mention name for a Bot from its display name: its words joined in CamelCase, ASCII letters and digits only, else from its slug. */

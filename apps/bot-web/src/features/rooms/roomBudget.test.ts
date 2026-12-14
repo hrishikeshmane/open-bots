@@ -1,7 +1,7 @@
 /** Room settings' daily budget in a person's words: what they type, and what today used. */
 import { describe, expect, it } from "vite-plus/test";
 
-const { parseBudget, usedLine, usedToday } = await import("./RoomSettingsPage");
+const { budgetSave, parseBudget, usedLine, usedToday } = await import("./RoomSettingsPage");
 
 describe("the room budget field", () => {
   it("reads a budget as people write it, to the thousand", () => {
@@ -15,6 +15,15 @@ describe("the room budget field", () => {
 
   it("reads nothing from words that aren't a budget", () => {
     for (const text of ["", "lots", "1M tokens", "-5k", "1e6", "2g"]) expect(parseBudget(text)).toBeNull();
+  });
+
+  it("Save with the budget it already has saves nothing and says nothing (no \"Budget saved\")", () => {
+    expect(budgetSave("1M", { limit: 1_000_000, paused: false })).toBeNull();
+    expect(budgetSave("1,000k", { limit: 1_000_000, paused: false })).toBeNull();
+    expect(budgetSave("2M", { limit: 1_000_000, paused: false })).toEqual({ tokens: 2_000_000 });
+    // Paused at its budget, Save resumes it: it always goes through.
+    expect(budgetSave("1M", { limit: 1_000_000, paused: true })).toEqual({ tokens: 1_000_000 });
+    expect(budgetSave("lots", { limit: 1_000_000, paused: false })).toEqual({ error: expect.stringMatching(/tokens a day\.$/) });
   });
 
   it("says what today used as a share of the budget", () => {

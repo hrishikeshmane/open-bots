@@ -114,6 +114,10 @@
   /* A Bot's color is the only accent. Components set --bot per Bot. */
   --bot: #7c6cf2;
   --bot-tint: 11%;
+  /* A Bot's colour as text (a mention, a handoff's sender): 70% of it toward black reads at 4.5:1
+     on every light surface for every palette colour (theme.contrast.test.ts; design-2). */
+  --bot-text-mix: 70%;
+  --bot-text-toward: #000000;
   /* Chat surfaces derived from the Bot's color (mockup .user, .composer, .composer-m .send). */
   /* Your bubble is T3's neutral one (calm-ui §1.4); Colored bubbles tints it with the Bot's color. */
   /* T3 #25323: zinc-200 55% over zinc-100, one step greyer than the canvas. */
@@ -370,6 +374,8 @@
   --night-fg: #dfe5f2;
   --day: color-mix(in srgb, var(--warning) 7%, var(--group));
   --bot-tint: 22%;
+  --bot-text-mix: 92%;
+  --bot-text-toward: #ffffff;
   /* The surface step: T3's bubble, lifted off the #121212 canvas. */
   --user-bubble: var(--surface);
   --bot-bubble: var(--surface);
@@ -549,6 +555,7 @@
   --color-control: var(--control);
   --color-scrim: var(--scrim);
   --color-bot: var(--bot);
+  --color-bot-text: color-mix(in oklab, var(--bot) var(--bot-text-mix), var(--bot-text-toward));
   --color-bot-tint: color-mix(in srgb, var(--bot) var(--bot-tint), transparent);
   --color-user-bubble: var(--user-bubble);
   --color-bot-bubble: var(--bot-bubble);
@@ -923,13 +930,17 @@
   }
   /* iOS zooms into a focused field under 16px and stays zoomed. On touch screens no field is
      smaller: a landscape phone gets the tablet layout, where T3's controls are 14px (sm:text-sm).
-     Fields inherit their size from the control's wrapper, so this wins over a className there;
-     1em keeps larger sizes. Desktop (a fine pointer) keeps its sizes. */
+     `!important` because a size utility on the field itself (`text-[13.5px]`, `[&_input]:text-[14px]`)
+     is in a later layer and beat this floor (Connect apps' search read 14px under a finger; the
+     find bar 13.5px on a tablet). An important declaration in this early layer beats every normal
+     one. 1em is the parent's size, so a field in a larger wrapper keeps it (Pair this phone's 18px
+     code); no field sets its own size above its wrapper's (theme.primitives.test.ts). Desktop (a
+     fine pointer) keeps its sizes. */
   @media (pointer: coarse) {
     input,
     textarea,
     select {
-      font-size: max(16px, 1em);
+      font-size: max(16px, 1em) !important;
     }
   }
   /* Keyboard focus only (:focus-visible: a pointer press never paints it), in --ring, 2px, drawn
@@ -1375,11 +1386,16 @@
   :is(
     [data-slot="dialog-popup"],
     [data-slot="dialog-backdrop"],
+    [data-slot="command-dialog-popup"],
+    [data-slot="command-dialog-backdrop"],
     [data-slot="alert-dialog-popup"],
     [data-slot="alert-dialog-backdrop"],
     [data-slot="menu-popup"],
     [data-slot="select-popup"],
     [data-slot="popover-popup"],
+    [data-slot="popover-backdrop"],
+    [data-slot="autocomplete-popup"],
+    [data-slot="combobox-popup"],
     [data-slot="sheet-popup"],
     [data-slot="sheet-backdrop"],
     [data-slot="drawer-popup"],
@@ -1429,8 +1445,10 @@
    pwa/PhoneViewport sets data-keyboard on <html>): the indicator is under the keyboard then, so the
    composer rests on the keyboard. The chat's composer frame and the feed's bottom padding both use
    it, so the last message keeps its gap above the composer on a phone with a home indicator.
-   Phones only (the app's < 768px): elsewhere it is unset and its users fall back to 0. */
-@media (max-width: 767px) {
+   Phones (the app's < 768px) and every touch screen: a phone on its side gets the tablet layout
+   and still has a home indicator (21px), as do iPads without a home button. Elsewhere it is unset
+   and its users fall back to 0 (a desktop's inset is 0 anyway). */
+@media (max-width: 767px), (pointer: coarse) {
   :root {
     --safe-bottom: env(safe-area-inset-bottom, 0px);
   }

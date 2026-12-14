@@ -8,7 +8,10 @@ Every `OPEN_BOTS_*` variable the launcher, the scripts and bot-web read, and the
 `OPEN_BOTS_SERVER_PORT` (older name `OPEN_BOTS_T3_PORT`), `OPEN_BOTS_CONTROL_PORT`, `OPEN_BOTS_DEV_DIR`, `OPEN_BOTS_HOME`,
 `OPEN_BOTS_SERVER_HOME` (the server's data; older name `OPEN_BOTS_T3_HOME`: both old names keep
 working, help and errors say the new ones, and an old and a new one set to different values are
-refused, env.mjs `ENV_ALIASES`; a QA script that clears one clears both), `OPEN_BOTS_GLIBC_DIR`, `OPEN_BOTS_PATCHELF`, `OPEN_BOTS_GLIBC_COMPAT`,
+refused, env.mjs `ENV_ALIASES`; a QA script that clears one clears both). `OPEN_BOTS_DEV_DIR` and
+`OPEN_BOTS_HOME` take a full path only (a relative one is refused with BAD_SETTING, paths.mjs
+`resolveLayout`), and a folder that can't be the state folder (a file, or one the user can't
+write in) is said as BAD_SETTING before anything reads it (paths.mjs `assertUsableRoot`). `OPEN_BOTS_GLIBC_DIR`, `OPEN_BOTS_PATCHELF`, `OPEN_BOTS_GLIBC_COMPAT`,
 `OPEN_BOTS_GENTLE`, `OPEN_BOTS_EXPECTED_T3_VERSION` (QA: a Vite dev build pretends another
 pinned T3, to see the version-skew states), `OPEN_BOTS_SERVICE_WORKER=0|1` (the installable app's
 worker; default on for `openbots start`, off for a dev stack), `OPEN_BOTS_WEBPUSH_TEST_SERVICE`

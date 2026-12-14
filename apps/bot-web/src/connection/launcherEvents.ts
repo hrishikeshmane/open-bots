@@ -402,6 +402,3 @@ export function followTopic(topic: string, onResult: (result: TopicResult) => vo
   deliver();
   return { streamed: () => streamed, stop };
 }
-
-/** Whether the launcher's stream is up for `control` (tests, the details pane). */
-export const streamStatus = (control: LauncherControl | null = readLauncherControl()): StreamStatus | null => (control === null ? null : (hubs.get(keyOf(control))?.status() ?? null));

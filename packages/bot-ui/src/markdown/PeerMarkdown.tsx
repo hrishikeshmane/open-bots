@@ -24,7 +24,7 @@ function MentionChip(props: { readonly text: string; readonly mention: PeerMenti
   const { mention } = props;
   return (
     <span
-      className={cn("font-medium whitespace-nowrap", mention.color ? "text-bot" : "text-strong")}
+      className={cn("font-medium whitespace-nowrap", mention.color ? "text-bot-text" : "text-strong")}
       data-mention={mention.slug}
       style={mention.color ? ({ "--bot": mention.color } as CSSProperties) : undefined}
       title={`@${mention.mentionName}`}

@@ -2,10 +2,12 @@
  * Settings › Notifications › Quiet hours: the morning brief and check-ins (settings-plus §1.6, the
  * `proactive` unit's loop, docs/design/proactive.md), in the same group as the quiet hours they
  * hang on. Each is a switch with one sentence naming the primary Bot; check-ins add how often, and
- * the runs a day they can cost against the cap, once on. With no primary Bot both are dimmed with
- * a sentence (proactive's call: no picker here). Data and words are proactive's: `~/lib/proactive`,
+ * the runs a day they can cost against the cap, once on. With no primary Bot both are dimmed and
+ * the sentence that says how to get them shows once, on the first dimmed row (proactive's call: no
+ * picker here). Data and words are proactive's: `~/lib/proactive`,
  * bot-kit `PROACTIVE_COPY`. A phone may turn them off, never on (the launcher checks too).
  */
+import { DEFAULT_RUNS_PER_DAY } from "@open-bots/bot-kit/limits";
 import { PROACTIVE_COPY } from "@open-bots/bot-kit/proactive";
 import { BellRingIcon, SunriseIcon } from "lucide-react";
 import { useState } from "react";
@@ -39,9 +41,8 @@ export function ProactiveRows() {
   const primary = view.primary === null ? null : botName(directory.records.find((record) => record.slug === view.primary?.slug) ?? null, view.primary.slug);
   const noPrimary = primary === null;
   const by = primary === null ? "" : `${primary}: `;
-  const runs = view.today.runsAtMost;
-  // run-copy-ok: check-ins are a routine; its runs count against the daily cap on automatic work.
-  const capLine = ` About ${runs} run${runs === 1 ? "" : "s"} a day of its 48.`;
+  // The launcher's own count (the brief, and its daily cap of check-ins): the same numbers the loop uses.
+  const capLine = ` ${PROACTIVE_COPY.runsLine(view.today.runsAtMost, view.settings.brief, DEFAULT_RUNS_PER_DAY)}`;
   return (
     <>
       {error ? (
@@ -51,7 +52,7 @@ export function ProactiveRows() {
       ) : null}
       <SwitchRow
         checked={view.settings.brief}
-        description={noPrimary && !view.settings.brief ? PROACTIVE_COPY.noPrimary : `${by}${PROACTIVE_COPY.briefDetail(view.window.end)}`}
+        description={noPrimary && !view.settings.brief ? PROACTIVE_COPY.noPrimary : `${by}${PROACTIVE_COPY.briefDetail(view.window)}`}
         disabled={(phone || noPrimary) && !view.settings.brief}
         icon={SunriseIcon}
         id="morning-brief"
@@ -62,9 +63,10 @@ export function ProactiveRows() {
       <SwitchRow
         checked={view.settings.checkIns}
         description={
-          noPrimary && !view.settings.checkIns
+          // With no primary Bot the brief's row already says how to get both: this one says what it does.
+          noPrimary && !view.settings.checkIns && view.settings.brief
             ? PROACTIVE_COPY.noPrimary
-            : `${by}${PROACTIVE_COPY.checkInsDetail}${view.settings.checkIns ? capLine : ""}`
+            : `${by}${PROACTIVE_COPY.checkInsDetail(view.window, view.settings.checkInHours, view.today.maxCheckIns)}${view.settings.checkIns ? capLine : ""}`
         }
         disabled={(phone || noPrimary) && !view.settings.checkIns}
         icon={BellRingIcon}
@@ -77,14 +79,14 @@ export function ProactiveRows() {
         <Row
           control={
             <Segmented
-              label="How often check-ins look"
+              label="Check-ins at most"
               onChange={(next) => void save({ checkInHours: Number(next) as 1 | 2 | 4 })}
               options={HOURS}
               testId="check-ins-hours"
               value={String(view.settings.checkInHours) as "1" | "2" | "4"}
             />
           }
-          description="How often your primary Bot looks. It writes only when something can't wait."
+          description="The least time between two messages from your primary Bot. It writes only when something can't wait."
           testId="check-ins-hours-row"
           title="How often"
         />

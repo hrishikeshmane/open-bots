@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 
 import { AppSlug, ConnectorToolName, toolsOfOwnApp } from "./botSpec.ts";
 import { classifyBundlePath } from "./files.ts";
-import { TAG_MAX } from "./limits.ts";
+import { PERSONA_MAX, TAG_MAX } from "./limits.ts";
 import {
   Audience,
   BotSlug,
@@ -29,6 +29,7 @@ import {
   RoomSlug,
   SemVer,
   SpecId,
+  Text,
   ToolClass,
   uniqueBy,
 } from "./primitives.ts";
@@ -72,6 +73,9 @@ export const InstallSource = Schema.Struct({
 });
 export type InstallSource = typeof InstallSource.Type;
 
+/** A template's revision number (bots/templateHistory.json): 1, 2, 3… */
+export const TemplateRevisionNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(10_000));
+
 export const InstallSigner = Schema.Struct({
   kind: Schema.Literals(["ssh", "sigstore"]),
   /** e.g. "github:ana". */
@@ -98,6 +102,13 @@ export const InstallReceipt = Schema.Struct({
   installedAt: IsoDateTime,
   /** Bot-relative path → digest as installed: the 3-way merge base for updates. */
   baseFiles: Schema.Record(Schema.String, Integrity).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /**
+   * A template Bot (`source.kind` "template"): the template's revision its soul, rules and routine
+   * prompts came from, or were last updated to (bots/templateUpdate.ts, templateHistory.json).
+   * Absent on Bots made before it was recorded: their revision is read off the texts, exact
+   * matches only.
+   */
+  templateRevision: Schema.optional(TemplateRevisionNumber),
 }).check(
   Schema.makeFilter(
     (receipt) => {
@@ -241,6 +252,43 @@ export const BotFirstRun = Schema.Struct({
 });
 export type BotFirstRun = typeof BotFirstRun.Type;
 
+/** One routine as a template update found it (bots/templateUpdate.ts): its task's prompt and the spec's copy. */
+export const TemplateUpdateRoutine = Schema.Struct({
+  /** The T3 scheduled task (BotState.routines' binding when the update ran). */
+  taskId: Line(128),
+  /** The task's prompt before the update, byte for byte. */
+  prompt: Text(8_000),
+  /** bot.json's `starterRoutines` prompt before the update, when it had that routine. */
+  spec: Schema.optional(Text(8_000)),
+});
+export type TemplateUpdateRoutine = typeof TemplateUpdateRoutine.Type;
+
+/**
+ * The last template update the owner applied (bots/templateUpdate.ts), kept for its Undo: what each
+ * changed part held before (byte for byte) and the digest of what the update wrote, so Undo is only
+ * offered while every part still holds what the update wrote. One at a time: a new update replaces
+ * it, an Undo removes it. Only parts the update changed are listed.
+ */
+export const TemplateUpdateRecord = Schema.Struct({
+  at: IsoDateTime,
+  /** install.templateRevision before the update (null: not recorded then). */
+  from: Schema.NullOr(TemplateRevisionNumber),
+  to: TemplateRevisionNumber,
+  previous: Schema.Struct({
+    soul: Schema.optional(Text(PERSONA_MAX)),
+    rules: Schema.optional(Text(PERSONA_MAX)),
+    /** RoutineSpec.id → what the routine held before. */
+    routines: Schema.optional(Schema.Record(Schema.String, TemplateUpdateRoutine)),
+  }),
+  applied: Schema.Struct({
+    soul: Schema.optional(Integrity),
+    rules: Schema.optional(Integrity),
+    /** RoutineSpec.id → digest of the task's prompt as the update wrote it. */
+    routines: Schema.optional(Schema.Record(Schema.String, Integrity)),
+  }),
+});
+export type TemplateUpdateRecord = typeof TemplateUpdateRecord.Type;
+
 /** Whether the Bot's Computer (its own browser) is on, and when that last changed (the launcher writes both). */
 export const BotComputer = Schema.Struct({ enabled: Schema.Boolean, changedAt: Schema.optional(Schema.String) });
 export type BotComputer = typeof BotComputer.Type;
@@ -320,6 +368,8 @@ const BotStateFields = Schema.Struct({
    * default voice reads. Optional, never defaulted (like offers): absent means the default voice.
    */
   voice: Schema.optional(BotVoiceChoice),
+  /** The last template update, for its Undo (TemplateUpdateRecord). Optional, never defaulted. */
+  templateUpdate: Schema.optional(TemplateUpdateRecord),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

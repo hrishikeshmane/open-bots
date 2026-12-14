@@ -283,6 +283,16 @@ export function parseBudget(text: string): number | null {
 }
 
 /**
+ * What Save does with the budget field: an error to show, nothing (the budget it already has: no
+ * save and no "Budget saved"), or the tokens to save. A room paused at its budget always saves (it resumes).
+ */
+export function budgetSave(text: string, room: { readonly limit: number; readonly paused: boolean }): { readonly error: string } | { readonly tokens: number } | null {
+  const tokens = parseBudget(text);
+  if (tokens === null || tokens < MIN_ROOM_BUDGET || tokens > MAX_ROOM_BUDGET) return { error: `From ${budgetLabel(MIN_ROOM_BUDGET)} to ${budgetLabel(MAX_ROOM_BUDGET)} tokens a day.` };
+  return tokens === room.limit && !room.paused ? null : { tokens };
+}
+
+/**
  * The line under today's use: the tokens, and how many replies are counted at a guess because what
  * they used couldn't be read (the fake agent, an ACP agent): the same count that pauses the room.
  */
@@ -309,14 +319,15 @@ function UsagePage(props: { readonly room: RoomView }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
-    const tokens = parseBudget(value);
-    if (tokens === null || tokens < MIN_ROOM_BUDGET || tokens > MAX_ROOM_BUDGET) {
-      setError(`From ${budgetLabel(MIN_ROOM_BUDGET)} to ${budgetLabel(MAX_ROOM_BUDGET)} tokens a day.`);
+    const next = budgetSave(value, { limit: room.budget.limit, paused });
+    if (next !== null && "error" in next) {
+      setError(next.error);
       return;
     }
-    setBusy(true);
     setError(null);
-    const saved = await setRoomBudget(room.slug, tokens);
+    if (next === null) return;
+    setBusy(true);
+    const saved = await setRoomBudget(room.slug, next.tokens);
     if (saved.ok && paused) {
       const resumed = await resumeRoom(room.slug);
       if (!resumed.ok) toast({ type: "error", title: resumed.error });

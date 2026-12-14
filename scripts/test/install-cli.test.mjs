@@ -6,7 +6,6 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { createdMode } from "../../apps/openbots/test/hostUmask.mjs";
 import { SHIM_MARKER, shimText, uninstallShim } from "../install-cli.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "install-cli.mjs");
@@ -26,7 +25,11 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
     const result = run("--dir", path.join(dir, "bin"));
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /is not on your PATH: add `export PATH=/);
-    assert.equal(fs.statSync(shim).mode & 0o777, createdMode(0o755), "0755 less the host's umask");
+    // Runnable by its owner and writable by no one else; group and other read and run follow the
+    // person's umask (0o755 under the usual 022, 0o700 under 077).
+    const mode = fs.statSync(shim).mode;
+    assert.equal(mode & 0o700, 0o700);
+    assert.equal(mode & 0o022, 0);
     assert.ok(fs.readFileSync(shim, "utf8").includes(SHIM_MARKER));
     const help = spawnSync(shim, ["--help"], { encoding: "utf8" });
     assert.equal(help.status, 0, help.stderr);

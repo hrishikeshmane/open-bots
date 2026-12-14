@@ -66,6 +66,16 @@ describe("routine chips for routines made outside the agent", () => {
     ]);
   });
 
+  it("says when the morning brief and check-ins run, never an event routine's words (qa-2 d-11)", () => {
+    const webhook = { type: "webhook" } as unknown as RoutineView["schedule"];
+    const brief = { ...routine({ id: "brief", title: "Morning brief", schedule: webhook }), when: "Each morning at 7:00 AM" };
+    const checkIns = { ...routine({ id: "checks", title: "Check-ins", schedule: webhook, createdAt: at(4) }), when: "Every 2 hours, if needed" };
+    expect(routineFeedEvents([brief], "t1", "en-US").map((event) => event.detail)).toEqual(["Each morning at 7:00 AM"]);
+    // Made together: one chip, each named by its own words.
+    const together = routineFeedEvents([brief, { ...checkIns, createdAt: at(5) }], "t1", "en-US");
+    expect(together[0]!.more).toBe("Morning brief: Each morning at 7:00 AM\nCheck-ins: Every 2 hours, if needed");
+  });
+
   it("leaves out routines made before the chat began (Start fresh moved them here)", () => {
     expect(routineFeedEvents([routine({})], "t1", "en-US", null, at(6))).toEqual([]);
     expect(routineFeedEvents([routine({})], "t1", "en-US", null, at(4))).toHaveLength(1);

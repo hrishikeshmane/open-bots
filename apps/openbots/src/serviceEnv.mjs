@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { nodeCommand } from "./env.mjs";
+import { assertUsableRoot } from "./paths.mjs";
 import { SYSTEM_PATH_DIRS, cliInstallDirs, cliSearchPath, findOnPath } from "./control/sandbox.mjs";
 
 export const SERVICE_ENV_FILE = "service.env";
@@ -155,8 +156,13 @@ export function readHostEnv(layout, options = {}) {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !ROOT_VARIABLES.includes(name)));
 }
 
-/** Puts host.env's variables into `target` (readHostEnv); returns the names applied. */
+/**
+ * Puts host.env's variables into `target` (readHostEnv); returns the names applied. The file is
+ * the first thing every command reads in the root, so a root that can't be one (a file, a folder
+ * the user can't write) is said first, as the state folder's problem (paths.mjs assertUsableRoot).
+ */
 export function applyHostEnv(layout, target = process.env, options = {}) {
+  assertUsableRoot(layout);
   const env = readHostEnv(layout, options);
   for (const [name, value] of Object.entries(env)) target[name] = value;
   return Object.keys(env);

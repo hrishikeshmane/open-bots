@@ -19,7 +19,9 @@ written reason in the design note. Reviewers flag reinvented pieces.
 
 **Only `packages/t3-adapter` imports `@t3tools/*`** (client-runtime, contracts, shared) or
 lists them in a package.json. Everything else uses the adapter's plain types; `npm run check`
-fails otherwise (`scripts/check-t3-imports.mjs`). See [The T3 adapter](t3-adapter.md).
+fails otherwise (`scripts/check-t3-imports.mjs`). See [The T3 adapter](t3-adapter.md). The
+other layer rules (what bot-kit, bot-ui, the launcher and the apps may import) are in
+[architecture.md](architecture.md) and `scripts/check-layers.mjs`.
 
 ## Never import T3's `apps/web`
 

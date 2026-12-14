@@ -15,6 +15,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { SOURCE_EXTENSIONS, specifiersOf, walk } from "./lib/sourceImports.mjs";
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Where @t3tools/* may be imported. */
@@ -27,15 +29,7 @@ export const ALLOWED = ["packages/t3-adapter/"];
 export const TEMPORARY_EXCEPTIONS = [];
 
 const SCANNED_ROOTS = ["apps", "packages", "scripts"];
-const SKIPPED_DIRS = new Set(["node_modules", "dist", ".vite-plus", ".turbo", ".tanstack", ".cache", "coverage"]);
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
-
-// Comments and whitespace allowed between the keyword and the specifier.
-const GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*`;
-// `from "…"`, `import "…"`, `import("…")`, `require("…")`, `import x = require("…")`.
-const SPECIFIER = new RegExp(String.raw`(?:\bfrom|\bimport${GAP}\(|\bimport|\brequire${GAP}\()${GAP}(["'\`])([^"'\`\n]+)\1`, "g");
-const REFERENCE_TYPES = /\/\/\/\s*<reference\s+(?:types|path)\s*=\s*(["'])([^"']+)\1/g;
 
 /** True for a specifier that reaches T3's packages: `@t3tools/*`, or a path into vendor/t3code. */
 export function isT3Specifier(specifier, fromFile, root) {
@@ -52,29 +46,6 @@ export function isT3Specifier(specifier, fromFile, root) {
 
 const isAllowed = (rel) =>
   ALLOWED.some((prefix) => rel.startsWith(prefix)) || TEMPORARY_EXCEPTIONS.some((prefix) => rel.startsWith(prefix));
-
-function* walk(dir, root) {
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (entry.isSymbolicLink()) continue; // node_modules links and overlay mounts
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (SKIPPED_DIRS.has(entry.name)) continue;
-      yield* walk(full, root);
-    } else if (entry.isFile()) {
-      yield path.relative(root, full).split(path.sep).join("/");
-    }
-  }
-}
-
-function lineOf(text, index) {
-  return text.slice(0, index).split("\n").length;
-}
 
 /** All violations under `root` (default: this repo). Each is `{ file, line, specifier }`. */
 export function findT3ImportViolations({ root = REPO_ROOT } = {}) {
@@ -100,11 +71,8 @@ export function findT3ImportViolations({ root = REPO_ROOT } = {}) {
       if (!SOURCE_EXTENSIONS.has(path.posix.extname(rel))) continue;
       const text = fs.readFileSync(path.join(root, rel), "utf8");
       if (!text.includes("@t3tools") && !text.includes("t3code") && !text.includes("vendor")) continue;
-      for (const pattern of [SPECIFIER, REFERENCE_TYPES]) {
-        pattern.lastIndex = 0;
-        for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
-          if (isT3Specifier(match[2], rel, root)) violations.push({ file: rel, line: lineOf(text, match.index), specifier: match[2] });
-        }
+      for (const { specifier, line } of specifiersOf(text, { referenceTypes: true })) {
+        if (isT3Specifier(specifier, rel, root)) violations.push({ file: rel, line, specifier });
       }
     }
   }

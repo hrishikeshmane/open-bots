@@ -77,6 +77,38 @@ describe("Feed rendering", () => {
     return { render, unmount: () => act(async () => root.unmount()) };
   };
 
+  it("offers Try again on the newest failure since your last message only (b-02)", async () => {
+    const user = (key: string): BotFeedRow => ({ kind: "user", key, messageId: key, text: "/fail", attachments: [], at: "2026-10-16T20:59:50.000Z", steered: false, attribution: null, sender: null, local: null, error: null });
+    const failure = (id: string): BotFeedRow => ({
+      kind: "error",
+      key: `error:${id}`,
+      runId: id,
+      title: "Something went wrong",
+      message: "Trying again usually works.",
+      failureClass: "provider_error",
+      resetAt: null,
+      canRetry: true,
+      details: null,
+      action: "retry",
+      model: null,
+      header: null,
+      continues: true,
+    });
+    const retries = () => [...document.querySelectorAll("[data-testid=error-retry]")].map((button) => button.closest("[data-row-key]")?.getAttribute("data-row-key"));
+    const feed = mount();
+    const first = [user("u1"), failure("e1")];
+    await feed.render(first);
+    expect(retries()).toEqual(["error:e1"]);
+    // Try again sent the message again and it failed again: the first card is settled.
+    await feed.render([...first, user("u2"), failure("e2")]);
+    expect(retries()).toEqual(["error:e2"]);
+    // A new message after the newest failure: no card offers to resend it.
+    await feed.render([...first, user("u2"), failure("e2"), user("u3")]);
+    expect(retries()).toEqual([]);
+    await feed.unmount();
+    document.body.innerHTML = "";
+  });
+
   it("re-renders only the streaming row on an update", async () => {
     // Under reduced motion a streamed reply shows each update as it comes; paced, its body renders
     // only on a pacing step (pacedReply), which this test's frames never reach.

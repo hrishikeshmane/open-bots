@@ -150,6 +150,21 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.match(command("status", {}).text, /sandbox trial with .*: works/);
   });
 
+  it("status exits 1 when the sandbox fails its trial, and names `tools install` alone (qa-2 g-14)", () => {
+    const fresh = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "never-recorded") } });
+    const lines = [];
+    const before = process.exitCode;
+    process.exitCode = undefined;
+    toolsCommand("status", {}, fresh, { say: (line) => lines.push(line), die: (message) => assert.fail(message), platform: "linux", trials: { bwrap: () => "a stand-in that fails", socat: () => null } });
+    const code = process.exitCode;
+    process.exitCode = before;
+    const text = lines.join("\n");
+    assert.equal(code, 1, text);
+    assert.match(text, /sandbox trial with .*: FAILS: /);
+    assert.match(text, /no working sandbox tools here: `openbots tools install` installs OpenBots' prebuilt ones/);
+    assert.doesNotMatch(text, /`openbots tools install --from/);
+  });
+
   it("never tries a recorded binary whose sha256 changed", () => {
     // Its own recorded pair, not an earlier test's (those are Linux only).
     recordTools(path.join(root, "state", "tools"), { bwrap: writeExecutable(path.join(root, "stand-ins", "own-bwrap"), BWRAP_PRINTING_STAND_IN), socat: writeExecutable(path.join(root, "stand-ins", "own-socat"), SOCAT_STAND_IN) });

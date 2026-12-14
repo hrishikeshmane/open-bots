@@ -20,10 +20,13 @@ import {
   clipToLength,
   decodeBotState,
   decodeForeignBotSpec,
+  DESCRIPTION_MAX,
   encodeBotSpec,
   encodeBotState,
   integrityOf,
   Line,
+  NAME_MAX,
+  PERSONA_MAX,
   SECTION_MAX,
   slugify,
   specIntegrity,
@@ -43,6 +46,7 @@ import { initialIntro } from "./intro.ts";
 import { generatedDigests, renderBotFolder, renderBotJson, renderPersonaFiles } from "./persona.ts";
 import { planRoutines, type RoutinePlan, type SkippedRoutine } from "./routines.ts";
 import { suggestAvatar } from "./avatar.ts";
+import { currentTemplateRevision } from "./templateHistory.ts";
 import { BLANK_PERSONA, type BotTemplate } from "./templates.ts";
 
 /** What the create and edit forms hold. */
@@ -115,6 +119,8 @@ export interface NewBotPlan {
   readonly placement: RosterPlacement;
   readonly model: ModelRef;
   readonly installSource: InstallSource;
+  /** A template Bot: the template revision its texts came from (BotState install.templateRevision). */
+  readonly templateRevision?: number;
   readonly trust: BotTrust;
   /** Imports only: what the owner consented to. */
   readonly consent?: { readonly integrity: string; readonly planDigest: string };
@@ -187,11 +193,28 @@ function buildSpec(
 const isLabel = Schema.is(Line(TAG_MAX));
 const isSection = Schema.is(Line(SECTION_MAX));
 
+/** A count as people write it: 20,000. */
+const count = (value: number): string => value.toLocaleString("en-US");
+/** The limit and how long it is now, in words: the spec validator's own message names neither (qa-2 a-05). */
+function tooLong(field: string, text: string, max: number): string | undefined {
+  return text.length > max ? `${field} can be ${count(max)} characters at most; this is ${count(text.length)}.` : undefined;
+}
+
 /** Per-field problems with a draft, in words. Empty when it can be saved (hidden characters are removed on save). */
 export function validateDraft(input: BotDraft): DraftIssues {
   const draft = withoutHiddenChars(input);
   const issues: { -readonly [K in DraftField]?: string } = {};
   if (draft.name.trim() === "") issues.name = "Give the Bot a name.";
+  const limits = [
+    ["name", "A name", NAME_MAX],
+    ["description", "What it does", DESCRIPTION_MAX],
+    ["rules", "Rules", PERSONA_MAX],
+    ["soul", "Personality", PERSONA_MAX],
+  ] as const;
+  for (const [field, words, max] of limits) {
+    const problem = tooLong(words, draft[field], max);
+    if (problem !== undefined && issues[field] === undefined) issues[field] = problem;
+  }
   if (draft.role.trim() !== "" && !isLabel(draft.role.trim())) issues.role = `A role is one line of at most ${TAG_MAX} characters.`;
   if (draft.tag.trim() !== "" && !isLabel(draft.tag.trim())) issues.tag = `A tag is one line of at most ${TAG_MAX} characters.`;
   if (draft.section.trim() !== "" && !isSection(draft.section.trim())) issues.section = `A section is one line of at most ${SECTION_MAX} characters.`;
@@ -361,7 +384,7 @@ export function planFolder(
   spec: BotSpec,
   slug: string,
   context: PlanContext,
-  rest: Pick<NewBotPlan, "placement" | "model" | "installSource" | "trust" | "consent">,
+  rest: Pick<NewBotPlan, "placement" | "model" | "installSource" | "templateRevision" | "trust" | "consent">,
 ): NewBotPlan {
   const { files, generated } = renderBotFolder(spec, { driver: context.driver ?? null });
   const { create, skipped } = planRoutines(spec.starterRoutines);
@@ -397,10 +420,12 @@ export function planNewBot(input: { readonly draft: BotDraft; readonly template?
         };
   const built = buildSpec(draft, base, { id: slug, version: "1.0.0", provenance: { createdWith: context.createdWith }, driver: context.driver });
   if (Result.isFailure(built)) throw new PlanError({ issues: built.failure });
+  const templateRevision = template === undefined ? undefined : currentTemplateRevision(template.id);
   return planFolder(built.success, slug, context, {
     placement: placementOf(draft),
     model: draft.model,
     installSource: template === undefined ? { kind: "authored" } : { kind: "template", uri: `template:${template.id}` },
+    ...(templateRevision === undefined ? {} : { templateRevision }),
     trust: { origin: "authored" },
   });
 }
@@ -548,6 +573,7 @@ export function newBotState(input: {
       ...(plan.signer === undefined ? {} : { signer: { kind: "ssh", ...plan.signer, verifiedAt: now } }),
       installedAt: now,
       baseFiles: { ...plan.generated, ...plan.bundleFiles },
+      ...(plan.templateRevision === undefined ? {} : { templateRevision: plan.templateRevision }),
     },
     trust: plan.trust,
     routines: Object.fromEntries(Object.entries(input.routineTasks).map(([key, scheduledTaskId]) => [key, { scheduledTaskId }])),

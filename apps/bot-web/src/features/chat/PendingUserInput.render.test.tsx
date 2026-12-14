@@ -11,6 +11,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+// The app's shortcuts (on window), with no commands: what they do with a letter typed on the page is what counts here.
+vi.mock("../index", () => ({ registry: { commands: [] } }));
+const { useGlobalShortcuts } = await import("../../app/shell/useGlobalShortcuts");
+
 class Observer {
   observe() {}
   unobserve() {}
@@ -221,7 +225,7 @@ describe("the docked question", () => {
     const { host, onAnswer } = await render(rowOf([question("Venue", ["Lisbon", "Porto", "Remote"])]));
     const press = async (key: string) => {
       (document.activeElement as HTMLElement | null)?.blur();
-      await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+      await act(async () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
     };
     await press("d");
     expect(host.querySelector("[data-testid=question-custom]")).not.toBeNull();
@@ -248,6 +252,32 @@ describe("the docked question takes the keys when nothing is typed (QA Q-10)", (
     await render(rowOf([question("Venue", ["Lisbon", "Porto"])]));
     expect(document.activeElement).toBe(composer);
     composer.remove();
+  });
+});
+
+describe("in the app, with the chat's message box under the dock (QA b-06)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("a letter typed with nothing focused picks, and is not typed into the message box", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const onAnswer = vi.fn(async () => null);
+    const row = rowOf([question("Venue", ["Lisbon", "Porto", "Remote"])]);
+    function App(props: { readonly card: boolean }) {
+      useGlobalShortcuts({} as never);
+      return createElement("div", { "data-testid": "main-pane" }, props.card ? createElement(PendingUserInput, { row, onAnswer }) : null, createElement("textarea", { "data-testid": "composer-input" }));
+    }
+    // As in the app: the shell's shortcuts are listening before the question comes.
+    await act(async () => root!.render(createElement(App, { card: false })));
+    await act(async () => root!.render(createElement(App, { card: true })));
+    // As it arrives live: the dock's settle dropped the card's focus to the page.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true })));
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(onAnswer).toHaveBeenCalledWith({ Venue: "Remote" });
+    expect(document.activeElement).not.toBe(host.querySelector("[data-testid=composer-input]"));
   });
 });
 

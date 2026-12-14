@@ -15,6 +15,7 @@
 // the directory, entries that overlap, or bytes after the directory's end. It unpacks into the
 // same temp folder and is renamed into place only when whole, so a half download is never found as
 // an install. A failure removes the temp folder and leaves nothing installed.
+import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -453,16 +454,51 @@ export function createBrowserInstaller({ paths, release = browserRelease(), fetc
 export const browserDownloadSize = (release = browserRelease()) => (release ? `${Math.round(release.bytes / 1_000_000)} MB` : null);
 
 /**
- * `openbots tools install`'s browser step (Linux, where a Bot's computer runs): one line before the
- * download (what and how big, from where), one after. Sets the exit code on a failure.
+ * The shared libraries `file` needs that this computer lacks (`ldd`'s "not found" lines), by name.
+ * A fresh Ubuntu (a WSL one, a server image) has no NSS or ALSA: the headless shell then can't start
+ * (seen on the Windows runner inside WSL: libnspr4.so, libnss3.so, libnssutil3.so, libasound.so.2).
  */
-export async function installBrowserForCli(paths, { say, install = installBrowser, release = browserRelease() } = {}) {
+export function missingLibraries(file, { run = (command, args) => spawnSync(command, args, { encoding: "utf8", timeout: 10_000 }) } = {}) {
+  const listed = run("ldd", [file]);
+  if (typeof listed?.stdout !== "string") return [];
+  return listed.stdout.split("\n").filter((line) => /=>\s*not found/.test(line)).map((line) => line.trim().split(/\s+/)[0]);
+}
+
+/** The packages that bring `libraries` on Debian and Ubuntu (libasound2 is libasound2t64 from Ubuntu 24.04 and Debian 13). */
+export function librariesSentence(libraries) {
+  const packages = new Set();
+  for (const name of libraries) {
+    if (/^libnspr4\.|^libnss3\.|^libnssutil3\.|^libsmime3\./.test(name)) packages.add("libnss3");
+    else if (/^libasound\./.test(name)) packages.add("libasound2t64");
+    else if (/^libgbm\./.test(name)) packages.add("libgbm1");
+    else if (/^libatk|^libatspi/.test(name)) packages.add("libatk-bridge2.0-0t64");
+    else if (/^libxkbcommon\./.test(name)) packages.add("libxkbcommon0");
+  }
+  const apt = packages.size > 0 ? `: on Debian or Ubuntu, sudo apt install ${[...packages].join(" ")} (libasound2 on older releases)` : ": install them with your system's package manager";
+  return `it needs libraries this computer doesn't have (${libraries.join(", ")}), so it can't start yet${apt}`;
+}
+
+/**
+ * `openbots tools install`'s browser step (Linux, where a Bot's computer runs): one line before the
+ * download (what and how big, from where), one after, and one when the browser couldn't start here
+ * for want of a library (`libraries`: missingLibraries). Sets the exit code on a failure.
+ */
+export async function installBrowserForCli(paths, { say, install = installBrowser, release = browserRelease(), libraries = missingLibraries } = {}) {
   if (release === null) return say("browser for Bots: there is none for this kind of computer");
-  if (installedBrowser(paths, release) !== null) return say(`browser for Bots: installed already (${release.version})`);
+  const lacking = (file) => {
+    const missing = file ? libraries(file) : [];
+    if (missing.length > 0) say(`browser for Bots: ${librariesSentence(missing)}`);
+  };
+  const present = installedBrowser(paths, release);
+  if (present !== null) {
+    say(`browser for Bots: installed already (${release.version})`);
+    return lacking(present);
+  }
   say(`browser for Bots: downloading ${browserDownloadSize(release)} from ${new URL(release.url).host}…`);
   try {
     const result = await install({ paths, release });
     say(`browser for Bots: installed ${result.version} (checked against its pinned size and sha256)`);
+    lacking(result.path ?? installedBrowser(paths, release));
   } catch (error) {
     const reason = error instanceof BrowserInstallError ? error.reason : "disk";
     say(`browser for Bots: ${BROWSER_FAILURES[reason].message} ${BROWSER_FAILURES[reason].next}`);

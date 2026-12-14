@@ -40,8 +40,9 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
   Each one sees the replies before it.
 - **`@everyone`** wakes every Bot in the group chat, the lead last.
 - **Reply** on a Bot's message wakes only that Bot.
-- The line under the composer says where your message goes ("Goes to Research Analyst and
-  Expense Manager") and about how much of today's budget it will use. A message sent while a Bot works waits its turn ("Sends after … finishes").
+- `@Name` for a Bot that isn't in the group chat wakes nobody: OpenBots says so, and who answers
+  instead.
+- A message sent while a Bot works waits its turn. The feed says how many wait.
 - A Bot with nothing new to add stays quiet.
 - A Bot can pass part of the task to another Bot in the group chat, without a tap. Each message gets
   two rounds. Then the group chat waits for you.
@@ -60,8 +61,7 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
 
 - Every group chat has a daily token budget: 1M by default (about 50 replies), from 10k to 10M. Every token counts, so a one-line reply is about 19k.
 - Change it in the group chat's settings (**Usage**), or when you make the group chat.
-  Every turn in the group chat counts. **Usage** shows what it used today, and so does the line
-  under the composer while a Bot works.
+  Every turn in the group chat counts. **Usage** shows what it used today.
 - At the budget the group chat pauses until tomorrow. The card offers **Raise and resume**. A message you
   write after lowering the budget below what the group chat used today pauses it the same way and waits
   under the card; **Raise and resume** sends it.

@@ -9,17 +9,60 @@ project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot
 ### Auth
 
 `Authorization: Bearer <token>` on every request (bar CORS preflights, the challenge,
-a phone's claim, a ticket's redeem, and a browser's request to connect and its collect, below). The token is
-minted by the first `openbots start` into `<state>/control/token` (0600) and reused across
-restarts. `openbots pair`/`open`/`connect` put the API's URL in the link's query (`control=`) and
+a phone's claim, a ticket's redeem, a browser's request to connect and its collect, and the
+upgrade below). Three kinds of bearer:
+
+- **The master token**, minted by the first `openbots start` into `<state>/control/token` (0600)
+  and reused across restarts: the computer's own, for the CLI and scripts that read the file. No
+  route hands it to a browser.
+- **A browser's own token** (`control/browsers.mjs`): `obb_<brw_id>.<secret>`, local only, bound
+  to the Origin it was redeemed from (none for a client without one), the master token's scopes.
+  `<state>/control/browsers.json` (0600) keeps its SHA-256, a label from its User-Agent ("Chrome on
+  Linux"), `createdAt` and `lastSeenAt` (written at most every 5 minutes); one unseen for 60 days
+  is dropped, and past 256 the least recently seen goes.
+- **A phone's device token** (`control/devices.mjs`, below).
+
+`openbots pair`/`open`/`connect` put the API's URL in the link's query (`control=`) and
 a one-time ticket in its fragment (`controlTicket=`, `control/tickets.mjs`: minted over the bearer
-at `POST /v1/pairing/tickets`, memory only, 60 s, one use), never the token: the link sits in
-`xdg-open`'s argv. bot-web's `/pair` strips both from the address bar, swaps the ticket for the
-token (`POST /v1/pairing/redeem {ticket}`, no bearer, local only, an allowed Origin or none:
-410 `ticket_used`/`ticket_expired`, 401 `bad_ticket`, which the page turns into "run `openbots
-open` again") and, once the pairing succeeds, saves the token for that server (`~/connection/control`, keyed by environment id):
-a token is used only while its server is active, and Forget drops it. Rotate: delete the file,
-restart, pair again.
+at `POST /v1/pairing/tickets`, memory only, 60 s, one use), never a token: the link sits in
+`xdg-open`'s argv. The ticket names the browser it will sign in (`browserId` in the mint's
+answer), and the server pairing minted beside it is labelled `bot-web:<browserId>`, so the server
+session and the launcher token of one browser share a name (Settings joins them; the adapter's
+`AccessClientView.launcherBrowserId`). bot-web's `/pair` strips both from the address bar, swaps
+the ticket for that browser's token (`POST /v1/pairing/redeem {ticket}`, no bearer, local only,
+an allowed Origin or none: `{ controlToken, browser }`; 410 `ticket_used`/`ticket_expired`, 401
+`bad_ticket`, which the page turns into "run `openbots open` again") and, once the pairing
+succeeds, saves the token for that server (`~/connection/control`, keyed by environment id): a
+token is used only while its server is active, and Forget drops it. Rotate the master token:
+delete the file, restart.
+
+`GET /v1/browsers` lists this computer's browsers (`current`: the caller; `legacyUntil`, below);
+`DELETE /v1/browsers` is Sign out others (every browser token but the caller's, and the old
+shared token for good: `{ revoked, legacyEnded }`); `DELETE /v1/browsers/self` and
+`DELETE /v1/browsers/:id` end one. All `admin`, local only. A revoked browser gets 401 on every
+route at once, its streams end (`reauth`), and a restart keeps it out (the file is the record).
+
+**The upgrade from one shared token.** Before per-browser tokens every browser held the master
+token. The first `start` with `browsers.json` absent (`token.mjs` `ensureControlToken`,
+`browsers.mjs` `migrateSharedToken`) writes `browsers.json` with `legacy: { hash, until }` (the
+old token's SHA-256, 14 days) and then a new master token. The old token opens no route (401
+`token_replaced`) except `POST /v1/browsers/upgrade` (no other bearer, a local browser request
+with an allowed Origin, JSON), which answers that browser's own `{ controlToken, browser }`. The
+same route swaps the current master token if a browser holds it (a QA link with
+`#controlToken=`). bot-web swaps a saved token that is not `obb_`/`obd_` once on load (`connection/control.ts`
+`upgradeLauncherToken`, one tab at a time under a Web Lock). The window ends at `until` or at the
+first Sign out others; then 401 `upgrade_refused`.
+
+**Wrong bearers are rate-limited** (`control/bearerLimit.mjs`): each wrong bearer counts against
+the browser or phone it names when that one exists, else one shared bucket (the master, the T3
+guard's, anything else); a browser's or phone's token whose id is gone counts nowhere (it can't
+succeed, and a signed-out tab that keeps polling must not lock the master out); the upgrade route
+counts in a bucket of its own for the same reason. 10 wrong tries in 60 s make that bucket refuse every bearer unchecked
+(429 `rate_limited`, `Retry-After`) until the window moves on. A request without a bearer never
+counts (a web page can send one, but can't set `Authorization` past CORS). The shared bucket never
+refuses the right master token or the right guard token: both are 256-bit random and compared in
+constant time, so a guess gains nothing, and refusing them would let any wrong bearer (a signed-out
+tab that keeps calling, any local process) stop the CLI and the guard's hook, which fails closed.
 
 The T3 guard's hook (`control/t3GuardHook.mjs`, run by every claude-bots session on each
 `mcp__t3-code__*` call) presents a token of its own, `<state>/control/t3-guard-token` (0600).
@@ -293,7 +336,7 @@ The connectors-mcp audit tail, newest first (no inputs, only hashes); a revoked 
 
 ### `GET /v1/bots`
 
-`{ root, roots, taken, bots: [{ botId, folder, state, problem, revision }] }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state)
+`{ root, roots, taken, bots: [{ botId, folder, state, problem, revision, deleting? }] }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state). A Bot whose delete started (`<bots-state>/<bot>/deleting.json`, or a `threads.json` capture from before it) is `deleting: true` while its folder is there and the delete started within the last 15 minutes (bot-web finishes it once T3 has no project for it; an older mark is a stale confirmation, so the Bot is listed whole and nothing deletes its folder until the owner asks again), and once the folder is gone (or only a sandbox placeholder is left) it is never listed: the listing first finishes that delete (connectors, caps, state, level, channel links; QA a-01, a page reloaded or closed between the delete's steps)
 
 ### `GET`/`PUT`/`DELETE /v1/bots/:botId/state`
 
@@ -301,7 +344,7 @@ BotState (never in the Bot folder: `<state>/bots-state/<botId>/state.json`; a `.
 
 ### `POST`/`GET`/`DELETE /v1/bots/:botId/folder`
 
-Create `<root>/<botId>` exclusively (409 if the name is in use, or connector state by that name exists), with a creation record (inode + nonce) and the nonce in `.openbots-creation` until the state is saved (an earlier Bot's Claude transcripts and Codex session logs filed under that path go: `leftovers`; 409 `transcripts_kept`, nothing made, when some Claude ones can't, since the new Bot would see them) / what deleting it removes (`checkouts`, `unreadable`, `transcripts`: sessions, files, provider logs, Codex sessions, bytes, `kept`) / delete it: a plain dir with a `bot.json` (or made by POST for a create that failed: inode AND nonce match), no `.git` anywhere, nothing it can't read, no symlink; then, with no folder left there, its conversation outside it (`control/transcripts.mjs`: Claude's `<claude-bots>/projects/<key>` for both spellings, the key exactly as Claude 2.1.296 names it, and those sessions' `tasks/`, `debug/`, `file-history/`, `session-env/`, `todos/`; T3's `events.<thread>.log[.N]` of the threads the stored state names, only under the state root; Codex's `<codex-bots>/sessions/**` and `archived_sessions/` `rollout-*.jsonl` whose session_meta `cwd` is exactly the Bot folder, `codexSessions`; Codex's own SQLite copy stays, and the dialog says so), exact names only, and a session only when the `cwd` Claude recorded at its start is exactly the Bot folder (`foo/notes` and `foo-notes` share a project dir: the other folder's sessions and the shared `memory/` stay), symlinks refused, each item's real path checked again right before it goes, reported in `transcripts` (`kept`: what stayed, never a failure), swept again 3 s, 10 s, 60 s, 3 min and 10 min later (T3 logs the sessions closing, a Codex thread just after the minute: `RESWEEP_MS`; a session the first sweep found the Bot's goes then even when its close wrote the transcript back with no `cwd`, QA-2 B2). Call it before removing the state. A permission error answers 403 with a reason
+Create `<root>/<botId>` exclusively (409 if the name is in use, or connector state by that name exists), with a creation record (inode + nonce) and the nonce in `.openbots-creation` until the state is saved (an earlier Bot's Claude transcripts and Codex session logs filed under that path go: `leftovers`; 409 `transcripts_kept`, nothing made, when some Claude ones can't, since the new Bot would see them) / what deleting it removes (`checkouts`, `unreadable`, `transcripts`: sessions, files, provider logs, Codex sessions, bytes, `kept`) / delete it: a plain dir with a `bot.json` (or made by POST for a create that failed: inode AND nonce match), no `.git` anywhere, nothing it can't read, no symlink; then, with no folder left there, its conversation outside it (`control/transcripts.mjs`: Claude's `<claude-bots>/projects/<key>` for both spellings, the key exactly as Claude 2.1.296 names it, and those sessions' `tasks/`, `debug/`, `file-history/`, `session-env/`, `todos/`; T3's `events.<thread>.log[.N]` of the threads the stored state names, only under the state root; Codex's `<codex-bots>/sessions/**` and `archived_sessions/` `rollout-*.jsonl` whose session_meta `cwd` is exactly the Bot folder, `codexSessions`; Codex's own SQLite copy stays, and the dialog says so), exact names only, and a session only when the `cwd` Claude recorded at its start is exactly the Bot folder (`foo/notes` and `foo-notes` share a project dir: the other folder's sessions and the shared `memory/` stay), symlinks refused, each item's real path checked again right before it goes, reported in `transcripts` (`kept`: what stayed, never a failure), swept again 3 s, 10 s, 60 s, 3 min and 10 min later (T3 logs the sessions closing, a Codex thread just after the minute: `RESWEEP_MS`; a session the first sweep found the Bot's goes then even when its close wrote the transcript back with no `cwd`, QA-2 B2). It records the delete as started before removing the folder, and once the folder is gone it takes the rest of the delete in the same request (connector settings and their audit, caps and counts, the state, the level, channel links), so bot-web's later steps find nothing left. A permission error answers 403 with a reason
 
 ### `DELETE /v1/bots/:bot/chats/:thread`
 
@@ -313,7 +356,7 @@ CP-05: bot-web calls it before a send to a Claude Bot's chat whose newest Claude
 
 ### `POST /v1/bots/:bot/chats/capture` `{}`
 
-Right before a Bot's delete (bot-web, before removing its project): the launcher lists every thread of the stored state's project from T3 (active and archived) into `<bots-state>/<bot>/threads.json` (6 h), so the folder delete sweeps their logs too (side chats, routines' fresh-chat runs); recorded `chatThreadIds` never name what is swept: `{ threads }`. Phone scopes: `CHAT_ROUTE_SCOPES` (admin), and a BotState write that changes `chatThreadIds` is admin (`chatThreadIdsChanged`)
+Right before a Bot's delete (bot-web, before removing its project): the launcher records that the delete started (`deleting.json`), then lists every thread of the stored state's project from T3 (active and archived) into `<bots-state>/<bot>/threads.json` (6 h), so the folder delete sweeps their logs too (side chats, routines' fresh-chat runs); recorded `chatThreadIds` never name what is swept: `{ threads }`. Phone scopes: `CHAT_ROUTE_SCOPES` (admin), and a BotState write that changes `chatThreadIds` is admin (`chatThreadIdsChanged`)
 
 ### `POST /v1/drafts` `{text}`
 

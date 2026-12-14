@@ -27,6 +27,8 @@ export interface TaskChat extends AttentionInput {
   readonly title?: string;
   readonly activeRunId?: string | null;
   readonly latestRunStartedAt?: string | null;
+  /** The newest user-role message (the person, a routine or a wake; ISO), when the shell says. */
+  readonly latestUserMessageAt?: string | null;
   readonly helperOf?: string | null;
 }
 
@@ -118,7 +120,8 @@ export interface WorkingTask extends TaskBase {
   readonly routineId: string | null;
 }
 
-export type DoneOutcome = "ok" | "quiet" | "failed";
+/** "stopped": cut short by a Stop (the chat's run ended `interrupted`), never a reply that finished. */
+export type DoneOutcome = "ok" | "quiet" | "failed" | "stopped";
 
 export interface DoneTask extends TaskBase {
   readonly routineId: string | null;
@@ -260,6 +263,7 @@ export function buildTasks(input: TasksInput): Tasks {
 
   const done: Array<DoneTask> = [];
   const explained = new Set<string>();
+  const firedIn = (routine: TaskRoutine) => routine.threadId ?? byProject.get(routine.projectId)?.homeThreadId ?? null;
   for (const routine of routines) {
     const at = epochOf(routine.lastRunAt);
     if (!isToday(at) || (routine.lastRunStatus !== "succeeded" && routine.lastRunStatus !== "failed")) continue;
@@ -267,13 +271,19 @@ export function buildTasks(input: TasksInput): Tasks {
     if (!bot) continue;
     const threadId = routine.threadId ?? bot.homeThreadId;
     const chat = threadId === null ? null : (chats.find((candidate) => candidate.id === threadId) ?? null);
-    // The chat's latest run is this routine's when it started at or after the routine fired.
-    const latest = chat !== null && (epochOf(chat.latestRunStartedAt) ?? 0) >= at! - 60_000;
+    // The chat's latest run (and so its newest reply) is this routine's only when it started at or
+    // after the routine fired, no other routine fired there since, and nobody wrote there since: an
+    // earlier routine's own outcome is not in the shell, so its row claims none (qa-2 d-06).
+    const nothingSince = chat !== null && (epochOf(chat.latestUserMessageAt) ?? -Infinity) <= at! + 60_000;
+    const latest = nothingSince && (epochOf(chat!.latestRunStartedAt) ?? 0) >= at! - 60_000 && !routines.some((other) => other !== routine && firedIn(other) === threadId && (epochOf(other.lastRunAt) ?? -Infinity) > at!);
     if (chat !== null && latest) explained.add(chat.id);
-    if (chat !== null && busy.has(chat.id) && latest) continue;
+    // Its chat waits on you or is at work, and nobody wrote there since it fired: that run is this
+    // routine's, or this routine's waits behind it (T3 says "succeeded" once it is queued). Not done
+    // yet either way; the chat's own row says why.
+    if (chat !== null && busy.has(chat.id) && nothingSince) continue;
     const message = latest && chat ? preview(chat.id) : undefined;
     const marker = message && !message.fromUser ? replyMarker(message.text) : null;
-    const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" ? "failed" : marker?.kind === "quiet" ? "quiet" : "ok";
+    const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" ? "failed" : latest && chat?.status === "interrupted" ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
     const unread = latest && chat !== null && deriveAttention(chat).unread;
     done.push({ key: `routine:${routine.id}`, slug: bot.slug, threadId: chatOf(bot.slug, threadId), room: null, line: routine.title, at, routineId: routine.id, outcome, unread });
   }
@@ -286,7 +296,9 @@ export function buildTasks(input: TasksInput): Tasks {
     const failed = chat.status === "failed";
     const marker = message && !message.fromUser && message.role !== "user" ? replyMarker(message.text) : null;
     const line = failed ? statusLine({ ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } }, attention) : message && !message.fromUser && message.role !== "user" && marker === null ? summarizeMessage(message.text, 200) : "";
-    done.push({ key: `done:${chat.id}`, slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at, routineId: null, outcome: failed || marker?.kind === "failure" ? "failed" : marker?.kind === "quiet" ? "quiet" : "ok", unread: attention.unread });
+    // A Stop ends the run `interrupted`: it reads as stopped, as the chat's own fold does (qa-2 d-07).
+    const outcome: DoneOutcome = failed || marker?.kind === "failure" ? "failed" : chat.status === "interrupted" ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
+    done.push({ key: `done:${chat.id}`, slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at, routineId: null, outcome, unread: attention.unread });
   }
 
   const next =

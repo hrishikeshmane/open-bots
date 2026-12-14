@@ -58,6 +58,7 @@ import {
 import { PANEL_PAGE_COMPONENTS, PANEL_PAGE_TITLES } from "./panelPages";
 import { NeedsYouSection } from "./panelParts";
 import { RoutinesSection } from "./RoutinesSection";
+import { TemplateUpdateLine } from "./TemplateUpdate";
 import { PageTitleContext, PanelGroup, PanelValueRow } from "./ui";
 import type { DetailsBot } from "./useDetailsBot";
 import { DetailsLoading, useSelectedBot } from "./useSelectedBot";
@@ -260,10 +261,11 @@ function Head(props: { readonly bot: DetailsBot }) {
           type="button"
         >
           {face}
-          {/* The pencil mark shows on hover and on keyboard focus. */}
+          {/* The pencil mark shows on hover and on keyboard focus, and always under a finger (no hover there). */}
           <span
             aria-hidden="true"
-            className="absolute -end-1 -bottom-1 grid size-[30px] place-items-center rounded-full bg-strong text-background opacity-0 shadow-popover transition-opacity duration-(--duration-color) group-hover/face:opacity-100 group-focus-visible/face:opacity-100"
+            className="absolute -end-1 -bottom-1 grid size-[30px] place-items-center rounded-full bg-strong text-background opacity-0 shadow-popover transition-opacity duration-(--duration-color) group-hover/face:opacity-100 group-focus-visible/face:opacity-100 pointer-coarse:opacity-100"
+            data-testid="bot-panel-face-edit"
           >
             <PencilIcon className="size-3.5" />
           </span>
@@ -377,7 +379,7 @@ function ProfileRepair(props: { readonly slug: string; readonly back: () => void
 
 const open = (slug: string, tab: PanelTab, page: PanelPageId) => setPanelPlace({ slug, tab, page, dialog: null });
 
-/** Details: what needs you, its routines, what it works with, and what it keeps. */
+/** Details: what needs you, its routines, what it works with, what it keeps, and a newer template when there is one. */
 function DetailsTab(props: { readonly bot: DetailsBot; readonly selection: ShellSelection }) {
   const { bot, selection } = props;
   return (
@@ -386,6 +388,7 @@ function DetailsTab(props: { readonly bot: DetailsBot; readonly selection: Shell
       <RoutinesSection selection={selection} variant="panel" />
       <WorksWith bot={bot} />
       <Library bot={bot} />
+      <TemplateUpdateLine slug={bot.slug} />
     </>
   );
 }

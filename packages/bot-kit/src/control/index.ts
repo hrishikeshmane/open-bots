@@ -9,7 +9,7 @@
  */
 import { revealText } from "../bots/hidden.ts";
 import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, normalizeCodexCallResult, normalizeCodexCallResults, type CodexApprovalCheckResult, type CodexBotsInfo, type CodexCallResult } from "./codexBots.ts";
-import type { BrowserRequest, DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteSetup, RemoteStatus } from "./devices.ts";
+import type { BrowserRequest, BrowserView, DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteSetup, RemoteStatus } from "./devices.ts";
 import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
 import type { ProactiveView } from "../proactive/store.ts";
@@ -58,7 +58,8 @@ export const CONTROL_API_VERSION = 1 as const;
 
 export interface ControlHealth {
   readonly ok: true;
-  readonly api: typeof CONTROL_API_VERSION;
+  /** The launcher's control API version (CONTROL_API_VERSION today); 0 when its answer has none. */
+  readonly api: number;
   readonly launcher: string;
   readonly t3Version: string | null;
   readonly dev: boolean;
@@ -374,6 +375,27 @@ const records = (value: unknown): ReadonlyArray<Record<string, unknown>> =>
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const text = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
+
+/**
+ * `GET /v1/health` decoded: every client reads it first and on every reconnect, so a launcher one
+ * version off (a phone, a second computer, a window left open across an update) or anything else
+ * answering on the port gives fields of the right types, never a shape the UI trips over. A field
+ * of the wrong type reads as absent; `stopping` is kept only whole.
+ */
+export function normalizeControlHealth(raw: unknown): ControlHealth {
+  const health = record(raw);
+  const stopping = record(health.stopping);
+  const startedAt = typeof health.t3StartedAt === "string" && !Number.isNaN(Date.parse(health.t3StartedAt)) ? health.t3StartedAt : null;
+  return {
+    ok: true,
+    api: typeof health.api === "number" && Number.isInteger(health.api) ? health.api : 0,
+    launcher: text(health.launcher),
+    t3Version: typeof health.t3Version === "string" ? health.t3Version : null,
+    dev: health.dev === true,
+    t3StartedAt: startedAt,
+    stopping: (stopping.for === "restart" || stopping.for === "stop") && typeof stopping.at === "string" ? { for: stopping.for, at: stopping.at } : null,
+  };
+}
 
 /** `GET`/`PUT /v1/owner`: the owner's name, null when none is set (or the answer has no string). */
 function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }> {
@@ -1001,6 +1023,11 @@ export interface BotFolderEntry {
   readonly problem: string | null;
   /** The stored state's revision, for `putBotState(…, { ifMatch })`. */
   readonly revision: string | null;
+  /**
+   * The Bot's delete started (and its folder is still there): once the server has no project for
+   * it, what is left is the folder and the launcher's records, and bot-web finishes the delete.
+   */
+  readonly deleting?: boolean;
 }
 
 /** What deleting a Bot folder would remove, and whether it may be (`GET /v1/bots/:botId/folder`). */
@@ -1331,7 +1358,7 @@ export function makeControlClient(options: ControlClientOptions) {
   };
 
   return {
-    health: () => call<ControlHealth>("GET", "/v1/health"),
+    health: () => mapped(call<unknown>("GET", "/v1/health"), normalizeControlHealth),
     /** Any GET path's raw answer (a watched topic read without the stream: bot-web `launcherEvents`). */
     read: (path: string) => call<unknown>("GET", path),
     /** `GET /v1/stream?topic=…`: the launcher's event stream (docs/design/launcher-events.md), its body to read. */
@@ -1876,6 +1903,16 @@ export function makeControlClient(options: ControlClientOptions) {
       code: (label?: string) => call<DeviceCode>("POST", "/v1/devices/codes", { json: label === undefined ? {} : { label } }),
       revoke: (id: string) => call<DeviceRevoked>("DELETE", `/v1/devices/${segment(id)}`),
       revokeAll: () => call<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>("DELETE", "/v1/devices"),
+    },
+    /** This computer's browsers, each with its own launcher token (the computer only; ./devices.ts `BrowserView`). */
+    browsers: {
+      /** Every one (`current`: this browser); `legacyUntil`: until when a token from before per-browser tokens may still be swapped. */
+      list: () => call<{ readonly browsers: ReadonlyArray<BrowserView>; readonly legacyUntil: string | null }>("GET", "/v1/browsers"),
+      /** Sign out others: every browser but this one, and the token every browser shared before, for good. */
+      signOutOthers: () => call<{ readonly revoked: number; readonly legacyEnded: boolean }>("DELETE", "/v1/browsers"),
+      /** This browser's own token (Forget this computer). */
+      signOut: () => call<{ readonly revoked: boolean }>("DELETE", "/v1/browsers/self"),
+      revoke: (id: string) => call<{ readonly revoked: boolean }>("DELETE", `/v1/browsers/${segment(id)}`),
     },
     /** Browsers on this computer asking to connect (the computer only; ./devices.ts `askToConnectBrowser`). */
     browserRequests: {
