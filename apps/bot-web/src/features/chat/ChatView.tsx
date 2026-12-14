@@ -6,7 +6,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
 import { plainSnippet } from "@open-bots/bot-kit/search";
-import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, heldArrivals, helperInDock, knownDestinationCheck, levelMayAnswer, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, withUnreachablePending, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, composerTurn, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, heldArrivals, helperInDock, knownDestinationCheck, levelMayAnswer, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, withUnreachablePending, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import type { PermissionLevel } from "@open-bots/bot-kit/permissions";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
@@ -759,6 +759,9 @@ export function ChatView(props: {
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
+  // The composer still knows a reply is under way while the computer can't be reached: a message
+  // that doesn't get through then comes back into the field (bot-kit feedReach.ts). No Stop there.
+  const turn = composerTurn({ running, unreachable, cardsHolding: blocking });
   // What waits, and how many, for the live region (review r1 NIT 10): "Scout needs you: Change files (1 of 2)".
   const waitingOn = decisionAnnouncement(decisions.dock);
   // "Sent. It reads this after you answer." (review r1 SHOULD 6): until nothing waits any more.
@@ -1038,7 +1041,7 @@ export function ChatView(props: {
             disabled={offline || chat === null || providerProblem !== null || archived || modelBlocked}
             disabledReason={providerProblem !== null ? "Move it to Bots (Claude) to chat" : archived ? "Archived" : offline ? "Offline" : modelBlocked ? "Switch to a model that works here" : "Loading…"}
             draftKey={draftKey(props.environmentId, props.threadId)}
-            held={blocking > 0}
+            held={turn.held}
             model={model}
             onModel={props.isBot ? undefined : onModel}
             onRuntimeMode={onRuntimeMode}
@@ -1049,7 +1052,7 @@ export function ChatView(props: {
             redirecting={redirecting}
             redirectTargets={redirectTargets}
             ref={composer}
-            running={working}
+            running={turn.running}
             runtimeLocked={props.isBot}
             runtimeMode={runtimeMode}
             userTexts={controller.userTexts}

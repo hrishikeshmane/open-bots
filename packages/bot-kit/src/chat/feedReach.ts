@@ -33,3 +33,14 @@ export function withUnreachablePending(rows: ReadonlyArray<BotFeedRow>): Readonl
   next[index] = unreachablePending(rows[index] as PendingRow);
   return next;
 }
+
+/**
+ * What the composer is told about the reply under way. While the computer can't be reached the
+ * reply still counts as under way: a message sent then steers or queues, as the chat will take it,
+ * and one that doesn't get through comes back into the field (a send the composer thinks starts a
+ * reply is never given back: its failed bubble holds it, and a steer has no bubble). Stop stands
+ * down instead, the way it does while a card holds the turn.
+ */
+export function composerTurn(input: { readonly running: boolean; readonly unreachable: boolean; readonly cardsHolding: number }): { readonly running: boolean; readonly held: boolean } {
+  return { running: input.running, held: input.cardsHolding > 0 || input.unreachable };
+}
