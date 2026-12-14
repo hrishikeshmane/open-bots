@@ -16,6 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { APP_DIR } from "./paths.mjs";
+import { writeWhole } from "./pidFile.mjs";
 import { StatusError } from "./statusWords.mjs";
 
 export const SKILLS_DIR = path.join(APP_DIR, "src", "skills", "openbots");
@@ -49,7 +50,7 @@ export function buildSkillsManifest(dir = SKILLS_DIR, { version }) {
 
 export function writeSkillsManifest(dir = SKILLS_DIR, { version }) {
   const manifest = buildSkillsManifest(dir, { version });
-  fs.writeFileSync(path.join(dir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+  writeWhole(path.join(dir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o644 });
   return manifest;
 }
 
@@ -131,12 +132,12 @@ export function installSkills({ source = SKILLS_DIR, to, force = false, dryRun =
       fs.rmSync(file, { recursive: true, force: true });
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, bytes.get(step.path));
+    writeWhole(file, bytes.get(step.path), { mode: 0o644 });
   }
   const files = { ...record.files };
   for (const step of plan) if (["add", "same", "update", "replace"].includes(step.action)) files[step.path] = manifest.files.find((entry) => entry.path === step.path).sha256;
   fs.mkdirSync(target, { recursive: true });
-  fs.writeFileSync(path.join(target, RECORD), `${JSON.stringify({ version: manifest.version, files }, null, 2)}\n`);
+  writeWhole(path.join(target, RECORD), `${JSON.stringify({ version: manifest.version, files }, null, 2)}\n`, { mode: 0o644 });
   return { plan, backup };
 }
 

@@ -25,6 +25,7 @@ import {
   planWarningEvent,
   pruneLedger,
   recordCatchUp,
+  recordClockRun,
   recordPause,
   recordResume,
   resumable,
@@ -110,6 +111,17 @@ describe("counting automatic runs", () => {
     expect(botLimitsStatus("ada", EMPTY_LIMITS_CONFIG, seen, { nowMs: later, timeZone: LA }).caughtUp).toEqual({ "task-1": "2026-10-14T16:00:10.000Z" });
     // It survives the ledger's own check.
     expect(parseLimitsLedger({ version: 1, bots: { ada: seen } }).bots.ada!.runs.some((run) => run.trigger === "catch-up")).toBe(true);
+  });
+
+  it("counts the routine clock's own run (an occurrence no server time names) as automatic work, never as a catch-up", () => {
+    const first = look(EMPTY_BOT_LEDGER, [routine()], []);
+    const ran = recordClockRun(first, { routineId: "task-1", at: "2026-10-14T16:00:10.000Z" });
+    expect(dayCounts(ran, { nowMs: NOW, timeZone: LA })).toMatchObject({ automaticRuns: 1, manualRuns: 0 });
+    const later = at("2026-10-14T16:01:00Z");
+    const seen = look(ran, [routine({ runCount: 11, lastRunAt: "2026-10-14T16:00:10.000Z" })], [observed({ runId: "run-c", trigger: "manual", firedAt: "2026-10-14T16:00:10.000Z", weighted: 700 })], later);
+    expect(dayCounts(seen, { nowMs: later, timeZone: LA })).toMatchObject({ automaticRuns: 1, manualRuns: 0, weightedTokens: 700 });
+    expect(botLimitsStatus("ada", EMPTY_LIMITS_CONFIG, seen, { nowMs: later, timeZone: LA }).caughtUp).toEqual({});
+    expect(parseLimitsLedger({ version: 1, bots: { ada: seen } }).bots.ada!.runs.map((run) => run.trigger)).toContain("clock");
   });
 
   it("records the window's runs exactly and leaves your Run now out", () => {

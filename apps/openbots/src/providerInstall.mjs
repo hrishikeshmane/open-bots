@@ -35,6 +35,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { CLI_INSTALL_DIRS, cliSearchPath, findOnPath } from "./control/sandbox.mjs";
+import { downloadFetch, proxyNote } from "./downloadFetch.mjs";
 
 /** Where Claude Code's own installer downloads from. */
 export const CLAUDE_RELEASES = "https://downloads.claude.ai/claude-code-releases";
@@ -109,8 +110,9 @@ export const INSTALL_FAILURES = Object.freeze({
 });
 
 export class InstallError extends Error {
-  constructor(reason, detail) {
-    super(`${INSTALL_FAILURES[reason].message} (${detail})`);
+  /** `note`: a sentence after the detail (downloadFetch's proxyNote when a proxy carried the bytes). */
+  constructor(reason, detail, note = "") {
+    super(`${INSTALL_FAILURES[reason].message} (${detail})${note}`);
     this.name = "InstallError";
     this.reason = reason;
     this.word = "CLAUDE_INSTALL_FAILED";
@@ -406,7 +408,7 @@ function unlessAborted(promise, signal) {
 }
 
 /** One GET, following at most MAX_REDIRECTS redirects, each checked (allowedUrl) before it is followed. */
-async function get(url, { base, fetchImpl, signal, notFound }) {
+async function get(url, { base, fetchImpl = downloadFetch, signal, notFound }) {
   let at = url;
   for (let hops = 0; ; hops += 1) {
     if (!allowedUrl(at, base)) throw new InstallError("network", `refused address ${at}`);
@@ -479,14 +481,19 @@ const getText = async (url, options) => (await getBytes(url, options)).toString(
  * The newest release on the channel and its manifest entry for `platform`: `{ version, sha256,
  * size, url }`. The manifest is used only once its signature by `signingKey` (releaseKey) checks out.
  */
-export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl = globalThis.fetch, signal, signingKey, stallMs = STALL_MS } = {}) {
+export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl, signal, signingKey, stallMs = STALL_MS } = {}) {
   const version = (await getText(`${base}/${channel}`, { base, fetchImpl, signal, stallMs })).trim();
-  if (!VERSION.test(version)) throw new InstallError("network", "the release host didn't name a version");
+  if (!VERSION.test(version)) throw new InstallError("network", "the release host didn't name a version", proxyNote(base));
   const key = signingKey === undefined ? releaseKey({ base }) : signingKey;
   if (key === null) throw new InstallError("signature", `no signing key for ${new URL(base).host}`);
   const manifestBytes = await getBytes(`${base}/${version}/manifest.json`, { base, fetchImpl, signal, stallMs });
   const signature = await getText(`${base}/${version}/manifest.json.sig`, { base, fetchImpl, signal, stallMs, notFound: () => new InstallError("signature", `${version} has no manifest signature`) });
-  verifyReleaseSignature(manifestBytes, signature, key);
+  try {
+    verifyReleaseSignature(manifestBytes, signature, key);
+  } catch (error) {
+    if (error instanceof InstallError) error.message += proxyNote(base);
+    throw error;
+  }
   let manifest;
   try {
     manifest = JSON.parse(manifestBytes.toString("utf8"));
@@ -587,7 +594,7 @@ async function installedVersion(file, tmpDir, probe) {
  * receivedBytes, totalBytes, version })`: `downloading` with bytes, then `checking`. Resolves
  * `{ path, version, bytes, ms }`; throws an InstallError (its `reason` a key of INSTALL_FAILURES).
  */
-export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform = claudePlatform(), fetchImpl = globalThis.fetch, onProgress = () => {}, signal, stallMs = STALL_MS, probe = probeVersion, now = Date.now, signingKey } = {}) {
+export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform = claudePlatform(), fetchImpl, onProgress = () => {}, signal, stallMs = STALL_MS, probe = probeVersion, now = Date.now, signingKey } = {}) {
   const started = now();
   if (platform === null) throw new InstallError("platform", `${process.platform}-${process.arch}`);
   ownedDir(cliDir);
@@ -624,7 +631,7 @@ export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform =
       }
       for await (const chunk of response.body) {
         received += chunk.byteLength;
-        if (received > release.size) throw new InstallError("checksum", "larger than the manifest says");
+        if (received > release.size) throw new InstallError("checksum", "larger than the manifest says", proxyNote(release.url));
         hash.update(chunk);
         try {
           await handle.write(chunk);
@@ -646,8 +653,8 @@ export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform =
     }
     onProgress({ phase: "checking", receivedBytes: received, totalBytes: release.size, version: release.version });
     // The check comes before anything runs the file.
-    if (received !== release.size) throw new InstallError("checksum", `${received} of ${release.size} bytes`);
-    if (hash.digest("hex") !== release.sha256) throw new InstallError("checksum", "sha256 differs");
+    if (received !== release.size) throw new InstallError("checksum", `${received} of ${release.size} bytes`, proxyNote(release.url));
+    if (hash.digest("hex") !== release.sha256) throw new InstallError("checksum", "sha256 differs", proxyNote(release.url));
     fs.chmodSync(file, 0o755);
     const said = await probe(file, staging);
     if (said !== release.version) throw new InstallError("probe", said === null ? "it didn't say its version" : `it says ${said}, not ${release.version}`);
@@ -669,7 +676,7 @@ export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform =
  * `{ reason, message, next }`. A start while one runs joins it. `onReady(result)` after a success
  * (the launcher looks for the new CLI at once).
  */
-export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImpl = globalThis.fetch, platform = claudePlatform(), onReady = () => {}, log = () => {}, install = installClaude, signingKey }) {
+export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImpl, platform = claudePlatform(), onReady = () => {}, log = () => {}, install = installClaude, signingKey }) {
   let state = { phase: "idle", receivedBytes: 0, totalBytes: null, version: null, failure: null };
   let running = null;
   const set = (next) => {

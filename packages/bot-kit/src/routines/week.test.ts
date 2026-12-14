@@ -46,6 +46,16 @@ describe("upcomingRuns", () => {
     expect(runs.map(iso)).toEqual(["2026-10-15T14:30:00.000Z", "2026-10-16T14:30:00.000Z", "2026-10-19T14:30:00.000Z"]);
   });
 
+  it("lists the launcher's own run first when no server time names it (Berlin 07:30 on a New York computer, Nov 1)", () => {
+    // Saturday Oct 31 after its run: the row skips to Monday's 01:30 (T3's next run), the launcher runs Sunday's.
+    const berlin = { when: { kind: "daily" as const, time: "07:30", weekdays: null }, timeZone: "Europe/Berlin", state: null };
+    const skipped = routine({ schedule: { type: "daily", timeOfDay: "01:30", weekdays: [1] }, nextRunAt: "2026-11-02T06:30:00.000Z" });
+    const now = Date.parse("2026-10-31T07:00:00.000Z");
+    expect(upcomingRuns(skipped, { nowMs: now, serverZone: "America/New_York", entry: berlin }).map(iso)).toEqual(["2026-11-01T06:30:00.000Z", "2026-11-02T06:30:00.000Z", "2026-11-03T06:30:00.000Z"]);
+    // With no server zone known it can't tell: T3's word.
+    expect(upcomingRuns(skipped, { nowMs: now, serverZone: null, entry: berlin }).map(iso)[0]).toBe("2026-11-02T06:30:00.000Z");
+  });
+
   it("agrees with T3's own rule chained from each run (t3NextRun), on every schedule", () => {
     for (const schedule of [
       { type: "daily" as const, timeOfDay: "07:30", weekdays: null },

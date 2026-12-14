@@ -15,6 +15,7 @@ import { cleanEnv } from "../env.mjs";
 import { onHandoffEvent } from "../control/handoffEvents.mjs";
 import { onRuleEvent } from "../control/ruleEvents.mjs";
 import { onLimitEvent } from "../limits/events.mjs";
+import { writeWhole } from "../pidFile.mjs";
 import { parseIssuedSession, scriptSessionsToPrune } from "../scriptToken.mjs";
 import { readNotificationsConfig } from "./config.mjs";
 import { readSubscriptions } from "./subscriptions.mjs";
@@ -242,7 +243,7 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
   function start() {
     if (child !== null || !wanted) return;
     const configFile = path.join(runDir, "notifier.json");
-    fs.writeFileSync(configFile, `${JSON.stringify({ paths, t3Url, defaultClickOrigin, pushOnSince }, null, 2)}\n`, { mode: 0o600 });
+    writeWhole(configFile, `${JSON.stringify({ paths, t3Url, defaultClickOrigin, pushOnSince }, null, 2)}\n`);
     const startedAt = Date.now();
     const worker = spawnWorker(configFile, logFile);
     child = worker;
