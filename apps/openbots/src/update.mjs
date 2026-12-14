@@ -23,6 +23,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { downloadFetch, rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { PAYLOAD, SUMS_FILE, appPaths, archiveServerPin, currentVersion, firstLink, installedServerVersions, installVersion, isReleaseVersion, newerVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
 import { pruneUnpinnedRuntimes } from "./runtime.mjs";
 import { serverArchivePin } from "./serverFetch.mjs";
@@ -51,7 +52,7 @@ const sha256File = (file) => crypto.createHash("sha256").update(fs.readFileSync(
  * server's release archive (a 0.5 release carried an npm server instead: refused).
  * `{ dir, version, serverPin, cleanup }`, `dir` the package, `serverPin` its t3-pin.json.
  */
-export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tmpRoot = os.tmpdir(), download = fetch, loopbackBase = null, expectedFrom = "the --sha256 given" } = {}) {
+export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tmpRoot = os.tmpdir(), download = downloadFetch, loopbackBase = null, expectedFrom = "the --sha256 given" } = {}) {
   if (!spec) throw new Error("name the release: `openbots update` (the newest), `openbots update <version>`, or a release .tgz, its unpacked folder or an https URL with --sha256");
   // http only from the test copy of the release site the caller checked (releaseSource), never from a typed URL.
   const remote = /^https:\/\//.test(spec) || (loopbackBase !== null && LOOPBACK_BASE.test(loopbackBase) && spec.startsWith(`${loopbackBase}/`));
@@ -93,7 +94,11 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
         if (!fs.existsSync(tarball)) throw new Error(`no such file: ${tarball}`);
       }
       const actual = sha256File(tarball);
-      if (actual !== expected) throw new StatusError("HASH_MISMATCH", `the release's sha256 is ${actual}, not ${expectedFrom}; nothing was installed`);
+      if (actual !== expected) {
+        const mismatch = new StatusError("HASH_MISMATCH", `the release's sha256 is ${actual}, not ${expectedFrom}; nothing was installed`);
+        if (remote) rethrowWithProxyNote(mismatch, spec);
+        throw mismatch;
+      }
       // Its own empty dir: an archive's contents are data until checked.
       const untar = run("tar", ["-xzf", tarball, "-C", unpacked, "--no-same-owner", "--no-same-permissions"], { encoding: "utf8" });
       if (untar.status !== 0) throw new Error(`tar failed: ${(untar.stderr ?? "").trim().slice(0, 300)}`);
@@ -212,7 +217,7 @@ export function listedSum(text, name) {
  * `{ version: null, newest }` (nothing newer; `newest`: the newest release there is, or null for
  * none at all), else `{ version, url, sha256, loopbackBase }`.
  */
-export async function resolveRelease({ spec = null, installed, env = process.env, download = fetch }) {
+export async function resolveRelease({ spec = null, installed, env = process.env, download = downloadFetch }) {
   const source = releaseSource(env);
   let version = versionSpec(spec);
   if (version === null) {
@@ -240,7 +245,7 @@ export async function resolveRelease({ spec = null, installed, env = process.env
   if (response.status === 404) throw new Error(`OpenBots ${version} has no release (the releases are on ${source.web}/releases)`);
   if (!response.ok) throw new Error(`${new URL(base).host} answered HTTP ${response.status} for OpenBots ${version}'s SHA256SUMS`);
   const sha256 = listedSum(await response.text(), name);
-  if (sha256 === null) throw new StatusError("HASH_MISMATCH", `OpenBots ${version}'s SHA256SUMS lists no ${name}, so it can't be checked; nothing was installed`);
+  if (sha256 === null) rethrowWithProxyNote(new StatusError("HASH_MISMATCH", `OpenBots ${version}'s SHA256SUMS lists no ${name}, so it can't be checked; nothing was installed`), `${base}/SHA256SUMS`, env);
   return { version, url: `${base}/${name}`, sha256, loopbackBase: source.loopbackBase };
 }
 

@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { cacheDir, fetchHttps, fetchPinned } from "./compatFetch.mjs";
+import { downloadFetch } from "./downloadFetch.mjs";
 import { StatusError } from "./statusWords.mjs";
 
 /** The build's provenance file beside the binaries (scripts/sandbox-tools/build.mjs). */
@@ -139,7 +140,7 @@ export function checkBuildManifest(buffer, pin) {
  * any byte differs: those are not the build this release pins (your own build goes through
  * `openbots tools record`).
  */
-export async function fetchPrebuiltTools(source, { pin, workDir, fetchImpl = fetch, cache = cacheDir(), log = () => {} }) {
+export async function fetchPrebuiltTools(source, { pin, workDir, fetchImpl = downloadFetch, cache = cacheDir(), log = () => {} }) {
   const files = {};
   for (const [name, want] of Object.entries(pin.tools)) {
     let buffer;

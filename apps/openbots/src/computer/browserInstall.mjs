@@ -23,6 +23,8 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import * as zlib from "node:zlib";
 
+import { downloadFetch, proxyNote } from "../downloadFetch.mjs";
+
 /** T3's pin (PreviewBrowser.ts VERSION and ARCHIVES); test/computer-browser-install.test.mjs keeps them equal. */
 export const BROWSER_PIN = Object.freeze({
   version: "158.0.8127.88",
@@ -97,8 +99,9 @@ export const BROWSER_FAILURES = Object.freeze({
 });
 
 export class BrowserInstallError extends Error {
-  constructor(reason, detail) {
-    super(`${BROWSER_FAILURES[reason].message} (${detail})`);
+  /** `note`: a sentence after the detail (downloadFetch's proxyNote when a proxy carried the bytes). */
+  constructor(reason, detail, note = "") {
+    super(`${BROWSER_FAILURES[reason].message} (${detail})${note}`);
     this.name = "BrowserInstallError";
     this.reason = reason;
     this.word = "BROWSER_INSTALL_FAILED";
@@ -178,7 +181,7 @@ async function download(release, file, { fetchImpl, signal, stallMs, onProgress 
     if (!response.ok) throw new BrowserInstallError("network", `HTTP ${response.status} from ${new URL(release.url).host}`);
     const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
     const declared = response.headers.get("content-length");
-    if ((!encoding || encoding === "identity") && declared !== null && Number(declared) !== release.bytes) throw new BrowserInstallError("checksum", `${declared} bytes offered, ${release.bytes} expected`);
+    if ((!encoding || encoding === "identity") && declared !== null && Number(declared) !== release.bytes) throw new BrowserInstallError("checksum", `${declared} bytes offered, ${release.bytes} expected`, proxyNote(release.url));
     try {
       handle = await fs.promises.open(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
     } catch (error) {
@@ -186,7 +189,7 @@ async function download(release, file, { fetchImpl, signal, stallMs, onProgress 
     }
     for await (const chunk of response.body) {
       received += chunk.byteLength;
-      if (received > release.bytes) throw new BrowserInstallError("checksum", "larger than the pinned archive");
+      if (received > release.bytes) throw new BrowserInstallError("checksum", "larger than the pinned archive", proxyNote(release.url));
       hash.update(chunk);
       try {
         await handle.write(chunk);
@@ -206,8 +209,8 @@ async function download(release, file, { fetchImpl, signal, stallMs, onProgress 
     signal?.removeEventListener("abort", onAbort);
     await handle?.close().catch(() => {});
   }
-  if (received !== release.bytes) throw new BrowserInstallError("checksum", `${received} of ${release.bytes} bytes`);
-  if (hash.digest("hex") !== release.sha256) throw new BrowserInstallError("checksum", "sha256 differs");
+  if (received !== release.bytes) throw new BrowserInstallError("checksum", `${received} of ${release.bytes} bytes`, proxyNote(release.url));
+  if (hash.digest("hex") !== release.sha256) throw new BrowserInstallError("checksum", "sha256 differs", proxyNote(release.url));
 }
 
 /**
@@ -369,7 +372,7 @@ export async function unpackBrowser(archive, destination, chrome) {
  * totalBytes })`: `downloading` with bytes, then `unpacking`. Resolves `{ path, version, bytes, ms,
  * already }`; throws a BrowserInstallError (its `reason` a key of BROWSER_FAILURES).
  */
-export async function installBrowser({ paths, release = browserRelease(), fetchImpl = globalThis.fetch, onProgress = () => {}, signal, stallMs = STALL_MS, now = Date.now } = {}) {
+export async function installBrowser({ paths, release = browserRelease(), fetchImpl = downloadFetch, onProgress = () => {}, signal, stallMs = STALL_MS, now = Date.now } = {}) {
   const started = now();
   if (release === null) throw new BrowserInstallError("platform", `${process.platform}-${process.arch}`);
   const done = installedBrowser(paths, release);
@@ -413,7 +416,7 @@ export async function installBrowser({ paths, release = browserRelease(), fetchI
  * downloading | unpacking | ready | failed, receivedBytes, totalBytes, failure }`, failure
  * `{ reason, message, next }`. A start while one runs joins it. `onReady(result)` after a success.
  */
-export function createBrowserInstaller({ paths, release = browserRelease(), fetchImpl = globalThis.fetch, onReady = () => {}, log = () => {}, install = installBrowser }) {
+export function createBrowserInstaller({ paths, release = browserRelease(), fetchImpl = downloadFetch, onReady = () => {}, log = () => {}, install = installBrowser }) {
   let state = { phase: "idle", receivedBytes: 0, totalBytes: release?.bytes ?? null, failure: null };
   let running = null;
   const set = (next) => {

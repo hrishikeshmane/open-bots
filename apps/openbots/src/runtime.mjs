@@ -15,6 +15,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { cacheDir, glibcInCache, PATCHELF_VERSION, patchelfInCache } from "./compatFetch.mjs";
+import { downloadFetch } from "./downloadFetch.mjs";
 import { setTreeWritable } from "./install.mjs";
 import { APP_DIR, ensureServerHome } from "./paths.mjs";
 import { cachedArchive, ensureServerArchive, privateServerCache, extractArchive, PIN_FILE, platformKey, readPin, serverArchivePin, serverVersion } from "./serverFetch.mjs";
@@ -290,7 +291,7 @@ function installFromArchive(layout, file, want, { compat, glibc, patchelf, log }
  * is given; glibc and patchelf fetched on an old glibc), checked by its `--version` trial.
  * `{ dir, binary, version, installed }`; `installed` false when it was there already.
  */
-export async function installServerRuntime(layout, { pin = readPin(), offline = null, cache = cacheDir(), log = () => {}, fetchImpl = fetch, onProgress = () => {}, quiet = false } = {}) {
+export async function installServerRuntime(layout, { pin = readPin(), offline = null, cache = cacheDir(), log = () => {}, fetchImpl = downloadFetch, onProgress = () => {}, quiet = false } = {}) {
   const want = requireArchivePin(pin);
   const compat = glibcTooOld();
   const glibc = compat ? ensureGlibc(layout, log, { quiet }) : null;
