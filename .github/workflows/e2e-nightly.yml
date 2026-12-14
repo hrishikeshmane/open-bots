@@ -10,9 +10,6 @@
 name: e2e-nightly
 
 on:
-  # MEASURING ONLY (removed before review): this branch's own pushes, to time the suite on a runner.
-  push:
-    branches: [takeover/e2e-green-2-workflow]
   schedule:
     - cron: "29 4 * * *"
   workflow_dispatch:
