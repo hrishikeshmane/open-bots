@@ -350,7 +350,10 @@ and shoots about forty screens at 1440 and 390, dark and light: chats in every s
 panel and its pages, Tasks, every Settings page, the palette, the menus and the sheets. Build the
 web app first; run it on the old build and the new one and the file names line up. `counts.json`
 holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
-desktop) and text under WCAG AA contrast against the background behind it.
+desktop) and text under WCAG AA contrast against the background behind it. `rules.json` lists
+the shots that break a taste rule: more than one primary (filled) button in view, a Settings group
+whose rows disagree about the icon tile (their titles start at two places), or a page wider than
+its window. `--strict` exits 1 when any is broken.
 
 ## Phone audit (safe areas, targets, zoom)
 
