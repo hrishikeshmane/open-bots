@@ -282,10 +282,12 @@ const USERNS_REFUSED = /uid map: Permission denied|RTM_NEWADDR|Operation not per
  * the cause. Offered only on Linux x64 (the pinned tools), with the rule on, when the sandbox is not
  * available because bwrap is missing or fails its trial with a refusal the rule causes, and while
  * the step's own folder is absent or not as the step leaves it (`rootTools`: checkRootToolsDir).
- * `script`: the path the command names (a person-facing spelling of APPARMOR_SETUP_SCRIPT).
+ * `script`: the path the command names (a person-facing spelling of `file`, APPARMOR_SETUP_SCRIPT,
+ * which must exist: a copy without it offers nothing it can't run).
  */
-export function sandboxFix(support, { platform = process.platform, arch = process.arch, restricted = appArmorRestrictsUserns(), pins = PREBUILT_SANDBOX_TOOLS, script = APPARMOR_SETUP_SCRIPT, rootTools, exists = fs.existsSync } = {}) {
-  if (platform !== "linux" || !restricted || support?.available !== false || !pins[arch] || !exists(script)) return null;
+export function sandboxFix(support, { platform = process.platform, arch = process.arch, restricted = appArmorRestrictsUserns(), pins = PREBUILT_SANDBOX_TOOLS, script = APPARMOR_SETUP_SCRIPT, file = APPARMOR_SETUP_SCRIPT, rootTools, exists = fs.existsSync } = {}) {
+  // `file` is the script itself; `script` only how the command spells it (`~/…`, through `current`).
+  if (platform !== "linux" || !restricted || support?.available !== false || !pins[arch] || !exists(file)) return null;
   const missing = support.missing ?? [];
   const bwrapEntry = missing.find((entry) => entry === "bwrap" || entry.startsWith("bwrap (fails the sandbox trial: "));
   if (!bwrapEntry) return null;

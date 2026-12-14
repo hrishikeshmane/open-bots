@@ -60,6 +60,11 @@ describe("AppArmor's user-namespace rule: detection", () => {
     assert.equal(fixFor(blocked([REFUSED]), { platform: "darwin" }), null);
     assert.equal(fixFor(blocked([REFUSED]), { arch: "arm64" }), null, "no pinned tools for arm64: the build guide");
     assert.equal(fixFor(blocked([REFUSED]), { exists: () => false }), null, "a copy without the script offers nothing it can't run");
+    // The command may spell the script `~/…` (appArmorScriptPath): it is the real file that must exist.
+    const checked = [];
+    const tilde = sandboxFix(blocked(["bwrap", "socat"]), { platform: "linux", arch: "x64", restricted: true, script: "~/.openbots/app/current/x.sh", file: "/real/x.sh", exists: (file) => (checked.push(file), file === "/real/x.sh") });
+    assert.equal(tilde?.command, "sudo sh ~/.openbots/app/current/x.sh");
+    assert.deepEqual(checked, ["/real/x.sh"]);
   });
 
   it("says when the step's folder holds another version's tools, and quotes a path with a space", () => {

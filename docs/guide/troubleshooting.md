@@ -111,7 +111,38 @@ in (they are Linux x64 only). Setup's line names the one command for your distro
 [the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's
 wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install:
 start OpenBots from a plain Terminal or its service, not from inside another sandbox
-([On a Mac](install.md#on-a-mac)).
+([On a Mac](install.md#on-a-mac)). On Ubuntu 23.10 or later, setup's line names one `sudo sh …`
+step instead: see the next section.
+
+### Ubuntu: AppArmor blocks the sandbox
+
+**Setup says Bots' commands "can't run safely here yet: this computer's AppArmor blocks their
+sandbox", or the app's first screen says the same.** Ubuntu 23.10 and later keep every program
+AppArmor has no profile for from setting up a sandbox (`kernel.apparmor_restrict_unprivileged_userns`
+is 1). That stops OpenBots' own bubblewrap and Ubuntu's alike, so installing Ubuntu's `bubblewrap`
+doesn't help (and the one in Ubuntu 24.04 lacks the fix for
+[CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)).
+
+Run the one command setup prints, once. It looks like this (the path is your install's):
+
+```sh
+sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh
+```
+
+Then run `openbots setup` again. OpenBots never runs `sudo` itself. What the step does:
+
+- It copies OpenBots' own pinned `bwrap` and `socat` into `/usr/local/libexec/openbots`, owned by
+  root, and checks each copy's sha256 against the one this release pins. A mismatch changes nothing.
+- It adds one AppArmor profile, `/etc/apparmor.d/openbots-bwrap`, for that one `bwrap` file. That
+  copy may set up the sandbox; every command it then starts for a Bot runs under Ubuntu's own
+  rule for such programs, with no special rights.
+- It changes no setting: the restriction stays on for every other program. A copy of `bwrap`
+  anywhere else, your own folders included, is still refused.
+
+To undo it, add `--remove`: `sudo sh <the same path> --remove`. After an update that changes the
+pinned tools, setup asks for the step again, because the copies in `/usr/local/libexec/openbots`
+are then another version's and OpenBots stops using them. `openbots tools status` shows which
+tools the Bots use. On arm64 there are no pinned tools yet, so setup offers no step there.
 
 **Connect Claude says Claude Code couldn't be downloaded, the download didn't match its checksum, it isn't signed by its publisher, or the publisher offered an older version.**
 Nothing was installed, so trying again is safe (`CLAUDE_INSTALL_FAILED`). OpenBots downloads
