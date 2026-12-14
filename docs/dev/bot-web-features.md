@@ -453,10 +453,11 @@ Rendering guide: `docs/research/14-t3-chat-implementation-guide.md`.
 A long chat renders only the rows near the view (`features/chat/feedWindow.ts`, the rules, pure;
 `useFeedWindow.ts`, the measuring; T3's web app virtualizes its timeline with LegendList, which
 reuses absolutely placed slots out of message order: our sibling rules, `[data-row-key]` lookups and
-the feed's own follow and glide need real order, so the feed keeps its own). Every loaded row keeps
-its wrapper, in order, with its key, data marks (`data-joined`, `data-joins-next`, `data-reacted`,
-`data-message-id`) and margins. A row more than 1.5 screens from the view keeps only the wrapper, at
-its measured height, marked `data-row-empty`, with no children; the window moves when the view
+the feed's own follow and glide need real order, so the feed keeps its own; from LegendList it takes
+the model-first lookup: the list, not the DOM, knows every row). A drawn row's wrapper carries its
+key, data marks (`data-joined`, `data-joins-next`, `data-reacted`, `data-message-id`) and margins. A
+row more than 1.5 screens from the view keeps only the wrapper, at its measured height, marked
+`data-row-empty`, with no children, or no element at all inside a spacer (below); the window moves when the view
 comes within half a screen of an end, and shrinks once it reaches 3 screens past the view. Always
 filled: the newest 4 rows (the streaming reply, the working line), the focused row, rows pressed or
 typed in (Enter, Space: their own state, Show more, an open step group, lives in the row), the rows
@@ -467,7 +468,8 @@ average) and corrects as they fill. When the window moves while you read, the fi
 held in place (scrollTop takes its shift; nothing where the browser's own scroll anchoring did it):
 the first row in view that has content. Rows that change height with no commit (a chat width
 change, a reply folding as it mounts) are held the same way, from the rows' ResizeObserver, before
-the frame paints. A 2,000-message chat holds about 40 filled rows and one empty wrapper per other row.
+the frame paints. A 2,000-message chat holds about 40 filled rows, a few boxes of empty wrappers
+near the view, and one spacer per other box.
 
 Rows older than the newest 64 sit in boxes of up to 64 (`assignChunks`, `data-feed-chunk`): the
 content root holds a few dozen children, so the layout pass each streamed token causes costs what it
@@ -478,10 +480,31 @@ there; `[data-row-key]` lookups are unaffected. A reply's fold (folded, opened) 
 hash of its text for 5,000 replies (bot-ui `AssistantBody`), so a row that empties and fills again
 is as it was.
 
-Code that finds a row by `[data-row-key]` gets the wrapper even when it is empty: its position is
-right, its content comes once it is in view. `lib/cards.ts` jumps straight to an empty row (no
-smooth travel from far away) and rings it once it has filled; the find counts an empty row's
-matches by its text (`find/domFind.ts` `matchIdsInFeed`). The browser's own find (from its menu)
+A box whose rows are all empty is drawn as ONE spacer (`data-feed-spacer`, feedWindow
+`spacerLayout`): an empty `div` of the box's measured height, its rows' keys in `data-row-keys` for
+QA scripts. The browser's own work on every frame of a streamed reply (paint, compositing inputs,
+hit testing) grows with the elements in the feed, about 70 ms a second at 2,000 empty wrappers
+(unit feed-4's trace), and a spacer is one element for 64 rows. The box is measured once (its height
+and each row's top in it, `getBoundingClientRect`, so fractional), the commit after it is drawn with
+every row empty, and becomes a spacer in a render before that frame paints, so nothing moves; the
+layout is used only while the same rows, in order, under the same row above, are all empty, and is
+forgotten when the box is drawn as rows again. The rows keep their keys in the window's model:
+`placeOf` (a row's top and height, from its element or its spacer and offset) is what the held row,
+the window's own span search and `holdAt` read, and the window gives `topOf(key)` and `shown()`
+(every row, in order, filled or not; FeedHandle `rows`).
+
+So code outside the window never finds a row by a `[data-row-key]` query alone: a far row may have
+no element. `lib/feedRows.ts` (`feedRow`, `whenRow`) looks in the page, and else asks the feed that
+has the row to draw it (it keeps its content for 3 s, `REVEAL_MS`), the way T3's list scrolls to an
+index and waits for the mount. Through it: `lib/cards.ts` (a quote's jump, a card link, a message
+link: it jumps straight to a row drawn that way, no smooth travel, and rings it), and the find's ring
+of an unpainted match. The find counts a far row's matches by its text from the window's rows
+(`find/domFind.ts` `matchIdsInFeed` takes FeedHandle `rows()`), never from the DOM. The "New" line is
+always drawn (Feed's and RoomChatPage's `keep`), so a chat opens at it however far up it is. The
+first-run card's "am I last" (`FirstRun.tsx` `lastInFeed`) counts a spacer as rows after it. Left on
+the DOM on purpose: the arrow keys (the focused row's neighbours and the oldest three rows are always
+drawn), the newest rows (never in a box: the pending row, the entrance motion, StarterOffer), and a
+quote's rendered text (`renderedText` falls back to the Markdown for a row that isn't drawn). The browser's own find (from its menu)
 only sees filled rows; ⌘F / Ctrl+F in a chat is the app's find, which reaches every message.
 Group chats (`RoomChatPage.tsx`) use the same window on their own scroller: each line's wrapper
 carries its `data-row-key`, and the page calls the window's `afterCommit` after its own scroll to the

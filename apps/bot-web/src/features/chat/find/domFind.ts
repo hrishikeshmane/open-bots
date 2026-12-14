@@ -67,12 +67,14 @@ export function findInFeed(root: HTMLElement, query: string): ReadonlyArray<Feed
 
 /**
  * Every match as the find's decisions count them (findDecision.ts), oldest first: the rendered ones,
- * and, for a row the feed has emptied because it is far from the view (Feed's window, a wrapper with
- * `data-row-empty`), the matches in its text, as the server counts them. They are counted, never
- * painted: the feed renders the active match's row (Feed `keep`), and a far row's matches are off screen.
+ * and, for a row the feed draws without its content because it is far from the view (Feed's window:
+ * an empty wrapper, or a row inside a spacer with no element at all), the matches in its text, as the
+ * server counts them. They are counted, never painted: the feed renders the active match's row (Feed
+ * `keep`), and a far row's matches are off screen. `rows`: the feed's rows in order, from the window's
+ * model (FeedHandle `rows`), never read from the DOM.
  */
-export function matchIdsInFeed(root: HTMLElement, found: ReadonlyArray<FeedMatch>, query: string, textOf: (rowKey: string) => string | null): ReadonlyArray<{ readonly rowKey: string; readonly occurrence: number }> {
-  if (query.trim() === "" || root.querySelector("[data-row-empty]") === null) return found.map(({ rowKey, occurrence }) => ({ rowKey, occurrence }));
+export function matchIdsInFeed(rows: ReadonlyArray<{ readonly key: string; readonly filled: boolean }>, found: ReadonlyArray<FeedMatch>, query: string, textOf: (rowKey: string) => string | null): ReadonlyArray<{ readonly rowKey: string; readonly occurrence: number }> {
+  if (query.trim() === "" || rows.every((row) => row.filled)) return found.map(({ rowKey, occurrence }) => ({ rowKey, occurrence }));
   const byRow = new Map<string, Array<FeedMatch>>();
   for (const match of found) {
     const list = byRow.get(match.rowKey);
@@ -80,9 +82,8 @@ export function matchIdsInFeed(root: HTMLElement, found: ReadonlyArray<FeedMatch
     else byRow.set(match.rowKey, [match]);
   }
   const ids: Array<{ readonly rowKey: string; readonly occurrence: number }> = [];
-  for (const row of root.querySelectorAll<HTMLElement>("[data-row-key]")) {
-    const rowKey = row.dataset.rowKey!;
-    if (!row.hasAttribute("data-row-empty")) {
+  for (const { key: rowKey, filled } of rows) {
+    if (filled) {
       for (const match of byRow.get(rowKey) ?? []) ids.push({ rowKey, occurrence: match.occurrence });
       continue;
     }

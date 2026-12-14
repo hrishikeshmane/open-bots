@@ -13,6 +13,7 @@ import type { ChatFindState } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { nextFindIndex, useChatFind as useServerFind } from "../../../lib/chatFind";
+import { whenRow } from "../../../lib/feedRows";
 import type { FeedHandle } from "../Feed";
 import { clearMatches, findInFeed, matchIdsInFeed, paintMatches, revealMatch, type FeedMatch } from "./domFind";
 import { decideFind, sameMatch as same, type MatchId, type Seek } from "./findDecision";
@@ -49,8 +50,11 @@ const idOf = (match: FeedMatch): MatchId => ({ rowKey: match.rowKey, occurrence:
 
 /** The amber ring on a row (theme.css `[data-attention]`), where no text highlight can show it. */
 function ring(scroller: HTMLElement, rowKey: string): void {
-  const row = scroller.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"]`);
-  if (!row) return;
+  // A row far up may sit in a spacer with no element: the window draws it first (lib/feedRows).
+  whenRow(rowKey, (row) => ringRow(row), { scope: scroller });
+}
+
+function ringRow(row: HTMLElement): void {
   row.scrollIntoView({ block: "center" });
   delete row.dataset.attention;
   void row.offsetWidth;
@@ -188,7 +192,7 @@ export function useChatFind(options: {
     const found = scroller === null || markQuery === "" ? [] : findInFeed(scroller, markQuery);
     setMatches(found);
     // Rows the feed emptied far from the view count by their text (domFind matchIdsInFeed).
-    decide.current(scroller === null ? [] : matchIdsInFeed(scroller, found, markQuery, (key) => textOfRow.current.get(key) ?? null));
+    decide.current(scroller === null ? [] : matchIdsInFeed(feed.current?.rows() ?? [], found, markQuery, (key) => textOfRow.current.get(key) ?? null));
   }, [feed, markQuery]);
 
   useLayoutEffect(() => {
