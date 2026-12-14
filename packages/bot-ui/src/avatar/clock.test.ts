@@ -193,3 +193,29 @@ describe("when a pixel avatar's drawing next changes", () => {
     expect(performer.nextChange(0, changes)).toBeNull();
   });
 });
+
+describe("one avatar that fails", () => {
+  it("stops only itself: the others are still woken on time, the clock keeps running, and the error is still thrown", () => {
+    const { host, advance } = fakeHost();
+    const clock = new AvatarClock(host);
+    const woke: Array<number> = [];
+    const broken: Sleeper = {
+      wake: () => {
+        throw new Error("draw failed");
+      },
+    };
+    const fine: Sleeper = {
+      wake: (now) => {
+        woke.push(now);
+        clock.at(fine, now + 100);
+      },
+    };
+    clock.at(broken, 10);
+    clock.at(fine, 12);
+    expect(() => advance(20)).toThrow("draw failed");
+    expect(woke).toEqual([12]);
+    advance(250);
+    expect(woke).toEqual([12, 112, 212]);
+    expect(clock.waiting).toBe(1);
+  });
+});

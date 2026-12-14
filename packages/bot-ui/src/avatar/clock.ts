@@ -96,11 +96,22 @@ export class AvatarClock {
       woken.push([sleeper, Math.max(now, time)]);
     }
     this.waking = true;
+    // One avatar whose draw throws stops only itself: the rest are still woken and the clock is
+    // armed again (every avatar shares this one timer, so a throw here used to freeze them all).
+    // The first error is still thrown, after that, so it is reported as before.
+    const failures: Array<unknown> = [];
     try {
-      for (const [sleeper, time] of woken) sleeper.wake(time);
+      for (const [sleeper, time] of woken) {
+        try {
+          sleeper.wake(time);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
     } finally {
       this.waking = false;
+      this.arm();
     }
-    this.arm();
+    if (failures.length > 0) throw failures[0];
   }
 }
