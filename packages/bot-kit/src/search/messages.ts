@@ -10,6 +10,7 @@
  *   locateMatchRow(rows, { source, snippet, messageId })   the feed row a match is: its message, else by text
  *   matchTime(iso, now)                              "2:14 PM" today, else "Yesterday", "Oct 12"
  */
+import { withoutSenderNoteSnippet } from "@open-bots/t3-adapter/copy";
 import type { MessageSearchMatch } from "@open-bots/t3-adapter/types";
 
 import { INTRO_HELLO_END, introAttemptOf } from "../bots/intro.ts";
@@ -93,9 +94,10 @@ export function messageResults<B extends SearchBot>(
     if (intro && findOccurrences(INTRO_HELLO_END, options.query?.trim() ?? "").length === 0) continue;
     const bot = byProject.get(match.projectId) ?? null;
     if (bot === null && !options.otherChats) continue;
-    // A person's message may end with the budget line OpenBots added for the Bot (limits/budgetLine.ts):
-    // never shown, and a match that was only in it is no match.
-    const snippet = match.source === "user" ? stripBudgetSnippet(match.snippet) : match.snippet;
+    // A person's message may end with the budget line OpenBots added for the Bot (limits/budgetLine.ts),
+    // and a reply may repeat the server's sender line (the adapter's copy.ts): never shown, and a
+    // match that was only in it is no match.
+    const snippet = match.source === "user" ? stripBudgetSnippet(match.snippet) : withoutSenderNoteSnippet(match.snippet);
     if (snippet !== match.snippet) {
       if (snippet.replace(/…/gu, "").trim() === "") continue;
       const query = options.query?.trim() ?? "";
