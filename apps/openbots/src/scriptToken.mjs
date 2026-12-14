@@ -132,19 +132,46 @@ export function pairedSessions(listJson) {
  * one of this product's Bots).
  */
 function deviceOf(session, text) {
-  if (session.method === "bearer-access-token" || session.method === "dpop-access-token") return "access token";
   const type = text(session.client?.deviceType);
-  return [type === "unknown" || type === "bot" ? null : type, text(session.client?.os), text(session.client?.browser)].filter(Boolean).join(", ") || null;
+  const seen = [type === "unknown" || type === "bot" ? null : type, text(session.client?.os), text(session.client?.browser)].filter(Boolean).join(", ") || null;
+  // A browser paired with a link holds an access token too: its device, OS and browser tell it apart (qa-2 g-18).
+  const browser = /^bot-web(?::|$)/.test(text(session.client?.label) ?? "");
+  if (session.method === "bearer-access-token" || session.method === "dpop-access-token") return browser ? seen : (seen ?? "access token");
+  return seen;
+}
+
+/**
+ * A session's time as a person reads it, in this computer's zone: "just now", "12 min ago", else
+ * "Dec 13, 9:26 PM" (a date alone for `dateOnly`, the year only when it isn't this one).
+ */
+export function sessionTime(iso, { now = Date.now(), timeZone, locale, dateOnly = false } = {}) {
+  const at = Date.parse(iso ?? "");
+  if (!Number.isFinite(at)) return null;
+  const ago = now - at;
+  if (!dateOnly && ago >= 0 && ago < 60_000) return "just now";
+  if (!dateOnly && ago >= 0 && ago < 3_600_000) return `${Math.floor(ago / 60_000)} min ago`;
+  const zone = timeZone ? { timeZone } : {};
+  const year = (ms) => new Intl.DateTimeFormat("en", { year: "numeric", ...zone }).format(ms);
+  return new Intl.DateTimeFormat(locale ?? "en-US", {
+    month: "short",
+    day: "numeric",
+    ...(year(at) === year(now) ? {} : { year: "numeric" }),
+    ...(dateOnly ? {} : { hour: "numeric", minute: "2-digit" }),
+    ...zone,
+  }).format(at);
 }
 
 /** `openbots sessions` as text: one block per session, or a line saying there are none. */
-export function formatPairedSessions(sessions, { cli = "openbots" } = {}) {
+export function formatPairedSessions(sessions, { cli = "openbots", now = Date.now(), timeZone, locale } = {}) {
   if (sessions.length === 0) return "No paired browsers.";
+  const when = (iso, options = {}) => sessionTime(iso, { now, timeZone, locale, ...options });
+  // "bot-web" is the app's package name: a browser is said as one, with its device, OS and browser (qa-2 g-18).
+  const what = (session) => (session.browser || session.label === "bot-web" ? "browser" : (session.label ?? "unlabeled"));
   const lines = sessions.map((session) =>
     [
       `${session.sessionId}${session.connected ? " (connected now)" : ""}`,
-      session.phone ? `  phone ${session.phone}: \`${cli} devices\` lists it and signs it out` : `  ${session.browser ? "bot-web" : (session.label ?? "unlabeled")}${session.device ? ` · ${session.device}` : ""}`,
-      `  paired ${session.issuedAt ?? "?"} · last seen ${session.lastSeenAt ?? "never"} · expires ${session.expiresAt ?? "?"}`,
+      session.phone ? `  phone ${session.phone}: \`${cli} devices\` lists it and signs it out` : `  ${what(session)}${session.device ? ` · ${session.device}` : ""}`,
+      `  paired ${when(session.issuedAt) ?? "?"} · last seen ${when(session.lastSeenAt) ?? "never"} · expires ${when(session.expiresAt, { dateOnly: true }) ?? "?"}`,
     ].join("\n"),
   );
   return `${lines.join("\n")}\nRevoke one: ${cli} sessions --revoke <id> (that browser is signed out; pair it again to use it).`;

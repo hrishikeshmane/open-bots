@@ -31,7 +31,7 @@ import { browserLauncher, openInBrowser } from "../src/browser.mjs";
 import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, readInstall, writeNodeShim } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
+import { fetchRelease, nothingToUpdateWords, RELEASE_REPO, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
 import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
@@ -188,25 +188,32 @@ Options:
                         browser already installed); --service-worker turns it on for a dev stack
   --dev                 the dev stack: ~/opne-bots-dev, the fake agent (contributors)
   --with-claude, --with-codex   dev: turn the real Bots instances on
-  -h, --help            this text
+  --verbose             say more: every step, a failure's whole text, status's full lists
+  -h, --help            this text (\`openbots <command> --help\`: that command's)
   -v, --version         the OpenBots release (${VERSION})
 
 Environment: OPEN_BOTS_HOME (state, default ~/.openbots), OPEN_BOTS_DEV_DIR (dev state),
 OPEN_BOTS_SERVER_PORT, OPEN_BOTS_WEB_PORT, OPEN_BOTS_CONTROL_PORT (the ports, as the flags),
 OPEN_BOTS_SERVER_HOME (the server's data, default inside the state dir),
-OPEN_BOTS_DEDICATED_HOME (1|0), OPEN_BOTS_GLIBC_DIR, OPEN_BOTS_PATCHELF, OPEN_BOTS_CACHE_DIR,
 OPEN_BOTS_SERVER_ARCHIVE (the chat server's archive file, as --server-archive),
 OPEN_BOTS_TAILSCALE (the tailscale command, when it isn't on PATH), OPEN_BOTS_BIN_DIR (where setup
-puts the openbots command, default ~/.local/bin).
+puts the openbots command, default ~/.local/bin); the rest are in the install guide.
 After a start, later commands use the ports it recorded; a flag that disagrees with a running
 install is refused, and a port variable that disagrees is not used (status says so).
-Docs: docs/guide/install.md in the OpenBots repository.`;
+\`openbots <command> --help\` shows one command. Docs: https://github.com/${RELEASE_REPO}/tree/main/docs/guide`;
 
 /** Set once the options are read: a `--json` command keeps stdout for its JSON, so progress lines go to stderr. */
 let progressToStderr = false;
 /** Set while `setup` runs a start or a service install for a person at a terminal: setup says its own few lines. */
 let hushed = false;
-const say = (message) => void (hushed || (progressToStderr ? process.stderr : process.stdout).write(`[openbots] ${message}\n`));
+/**
+ * The dev stack is run as `npm run openbots -- <command>` (no `openbots` on PATH in a checkout): every
+ * command a line names is spelled that way there, the status words' next steps too (qa-2 g-21).
+ * Known from the arguments until the layout is resolved.
+ */
+let devCli = process.env.OPEN_BOTS_DEV === "1" || process.argv.slice(2).includes("--dev");
+const cliWords = (text) => (devCli ? String(text).replaceAll("`openbots ", "`npm run openbots -- ") : text);
+const say = (message) => void (hushed || (progressToStderr ? process.stderr : process.stdout).write(cliWords(`[openbots] ${message}\n`)));
 /**
  * Run once before an error exits, newest first: a start puts back the ports it recorded, a restart
  * adds that the install it stopped is stopped. A hook may return the message to print instead.
@@ -234,7 +241,7 @@ function die(message, word = "INTERNAL") {
       // never in the way of the error itself
     }
   }
-  process.stderr.write(failureText(text, word, { verbose }).lines);
+  process.stderr.write(cliWords(failureText(text, word, { verbose }).lines));
   process.exit(1);
 }
 // An error nothing caught is a bug's, not the owner's: one line and INTERNAL (the stack with --verbose).
@@ -375,6 +382,37 @@ function firstPositionalIndex(args) {
   return -1;
 }
 
+/** The closest of `names` to `typed`: one it starts, or at most two letters off (a swap counts once); null when none is close. */
+function nearest(typed, names) {
+  const distance = (a, b) => {
+    const rows = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j += 1) rows[0][j] = j;
+    for (let i = 1; i <= a.length; i += 1) {
+      for (let j = 1; j <= b.length; j += 1) {
+        rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+      }
+    }
+    return rows[a.length][b.length];
+  };
+  const word = String(typed).toLowerCase();
+  if (word.length < 2) return null;
+  const ranked = names.map((name) => ({ name, far: name.startsWith(word) ? 0 : distance(word, name) })).filter((entry) => entry.far <= (word.length <= 5 ? 1 : 2));
+  return ranked.sort((a, b) => a.far - b.far)[0]?.name ?? null;
+}
+
+/** parseArgs' refusal as a person reads it: the option, and the one it was likely meant to be (qa-2 g-16). */
+function optionProblem(error) {
+  const option = /'([^' ]+)/.exec(error?.message ?? "")?.[1] ?? "";
+  if (error?.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+    if (/^-\d+$/.test(option)) return `unknown option ${option}: a number goes without the dash (\`openbots logs ${option.slice(1)}\`)`;
+    const guess = nearest(option.replace(/^-+/, ""), Object.keys(OPTIONS));
+    return `unknown option ${option}${guess ? `: did you mean --${guess}?` : ""}`;
+  }
+  if (error?.code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") return /does not take/.test(error.message) ? `${option} takes no value` : `${option} needs a value (${option} <value>)`;
+  return String(error?.message ?? error).split("\n")[0];
+}
+
 let parsed;
 try {
   parsed = parseArgs({
@@ -382,7 +420,8 @@ try {
     options: OPTIONS,
   });
 } catch (error) {
-  die(`${error.message.split("\n")[0]}\nRun \`openbots --help\` for the commands and options.`, "USAGE");
+  // The USAGE line under it already says to run `openbots --help`.
+  die(optionProblem(error), "USAGE");
 }
 const { values, positionals } = parsed;
 progressToStderr = values.json;
@@ -390,12 +429,44 @@ if (values.version || positionals[0] === "version") {
   process.stdout.write(`openbots ${VERSION}\n`);
   process.exit(0);
 }
-if (values.help || positionals[0] === "help") {
-  process.stdout.write(`${USAGE}\n`);
+const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "open", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign", "answer", "routines", "receipts", "skills"]);
+/** `unknown command "strat": did you mean `openbots start`?` (the USAGE line under it says `openbots --help`). */
+const unknownCommand = (name) => {
+  const guess = nearest(name, [...KNOWN_COMMANDS, "connect", "help", "version"]);
+  return `unknown command ${JSON.stringify(name)}${guess ? `: did you mean \`openbots ${guess}\`?` : ""}`;
+};
+
+/**
+ * `openbots <command> --help`, `openbots help <command>`, `openbots <command> help`: that command's
+ * own entries of USAGE (every one that starts with its name), not the whole text (qa-2 g-15).
+ */
+function commandHelp(name) {
+  const lines = USAGE.split("\n");
+  const from = lines.indexOf("Commands:") + 1;
+  const entries = [];
+  for (const line of lines.slice(from, lines.indexOf("", from))) {
+    if (/^ {2}\S/.test(line)) entries.push([line]);
+    else entries.at(-1)?.push(line);
+  }
+  const own = entries.filter((entry) => entry[0].trim().split(/[\s[]/)[0] === name);
+  if (own.length === 0) return null;
+  const text = own.flatMap(([first, ...rest]) => [`  openbots ${first.slice(2)}`, ...rest.map((line) => `         ${line}`)]);
+  return `${text.join("\n")}\n\nEvery command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.\n\`openbots --help\` lists every command.`;
+}
+
+const helpTopic = positionals[0] === "help" ? positionals[1] : positionals[0];
+if (values.help || positionals[0] === "help" || (KNOWN_COMMANDS.has(positionals[0]) && positionals[1] === "help")) {
+  if (helpTopic !== undefined && helpTopic !== "help" && !KNOWN_COMMANDS.has(helpTopic) && helpTopic !== "connect") die(unknownCommand(helpTopic), "USAGE");
+  process.stdout.write(`${(helpTopic === undefined || helpTopic === "help" ? null : commandHelp(helpTopic)) ?? USAGE}\n`);
   process.exit(0);
 }
-const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "open", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign", "answer", "routines", "receipts", "skills"]);
-if (positionals[0] !== undefined && !KNOWN_COMMANDS.has(positionals[0])) die(`unknown command ${JSON.stringify(positionals[0])}. Run \`openbots --help\` for the commands.`, "USAGE");
+if (positionals[0] !== undefined && !KNOWN_COMMANDS.has(positionals[0])) die(unknownCommand(positionals[0]), "USAGE");
+/** How many words each command takes after its name; more is a mistake said, never ignored (`openbots stop now`; qa-2 g-16). */
+const COMMAND_WORDS = { logs: 1, sign: 1, answer: 1, update: 1, executor: 1, tools: 1, remote: 1, url: 1, service: 1, skills: 1, routines: 2 };
+if (positionals[0] !== undefined && positionals.length - 1 > (COMMAND_WORDS[positionals[0]] ?? 0)) {
+  const extra = positionals.slice(1 + (COMMAND_WORDS[positionals[0]] ?? 0));
+  die(`\`openbots ${positionals[0]}\` doesn't take ${extra.map((word) => JSON.stringify(word)).join(" ")} (\`openbots ${positionals[0]} --help\` says what it takes)`, "USAGE");
+}
 
 let layout;
 try {
@@ -403,6 +474,7 @@ try {
 } catch (error) {
   die(error.message, wordOf(error, "NOT_ISOLATED"));
 }
+devCli = layout.dev;
 // `npx openbots` with nothing installed sets it up (install-v04 §3.1); otherwise a bare command is `status`.
 // "Nothing installed" is no installed launcher (an uninstall keeps the data, not the install).
 const command = positionals[0] ?? (PACKAGED && !layout.dev && !fs.existsSync(appPaths(layout).launcher) && process.stdin.isTTY && process.stdout.isTTY ? "setup" : "status");
@@ -461,7 +533,8 @@ let ports;
 try {
   ports = resolvePorts({ flags: values, env: process.env, recorded: recordedPorts });
 } catch (error) {
-  die(error.message, wordOf(error, "BAD_SETTING"));
+  // A flag's value is this command's mistake (USAGE); a variable's or a file's is a setting (qa-2 g-16).
+  die(error.message, error.message.startsWith("--") ? "USAGE" : wordOf(error, "BAD_SETTING"));
 }
 let t3Port = ports.t3.port;
 let webPort = ports.web.port;
@@ -892,7 +965,12 @@ async function verifyPairTargets() {
   // Never started (nothing recorded, no supervisor): what answers on the default ports is another install's.
   if (recordedPorts === null && liveSupervisor() === null && ports.t3.source === "default") die(`this install (${layout.root}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
   const env = await descriptor();
-  if (!env) die(`the server does not answer at ${t3Url}; start this install first (\`openbots start\`), or drop --port to use the ports it recorded`, "SERVER_NOT_RUNNING");
+  // "drop --port" only when a --port was given; stopped meanwhile (a `stop` after a restart): said as that (qa-2 g-16, g-20).
+  if (!env) {
+    const asked = ports.t3.source === "--port" && recordedPorts !== null && recordedPorts.t3 !== t3Port ? `, or drop --port (this install runs on :${recordedPorts.t3})` : "";
+    const down = recordedPorts === null ? "this install hasn't started yet" : "this install isn't running (it was stopped)";
+    die(liveSupervisor() === null ? `${down}; \`openbots start\` starts it${asked}` : `the server does not answer at ${t3Url}${asked}`, "SERVER_NOT_RUNNING");
+  }
   const own = ownEnvironmentId();
   if (own !== null && env.environmentId !== own) {
     die(`another server answers at ${t3Url} (environment ${env.environmentId}; this install's is ${own}). This install runs on :${recordedPorts?.t3 ?? "?"}; drop --port.`, "NOT_THIS_INSTALL");
@@ -959,9 +1037,16 @@ async function mintPairingLink() {
 async function printPairing({ qr = false } = {}) {
   await verifyPairTargets();
   const { token, link } = await mintPairingLink();
-  say(`pairing code (one-time, valid ${values.ttl ?? DEFAULT_PAIRING_TTL}): ${token}`);
-  say(`open: ${link}`);
-  if (link.includes("controlTicket=")) say("open the link within a minute (it works once); later, run this again for a fresh one");
+  const ttl = values.ttl ?? DEFAULT_PAIRING_TTL;
+  // The link carries a one-minute launcher ticket; the code alone lasts longer: each said as its own (qa-2 g-17).
+  if (!link.includes("controlTicket=")) {
+    say(`pairing code (one-time, valid ${ttl}): ${token}`);
+    say(`open: ${link}`);
+  } else {
+    say(`open: ${link}`);
+    say("open the link within a minute (it works once); `openbots pair` prints a fresh one");
+    say(`or type its pairing code: ${token} on the app's Connect page (one-time, valid ${ttl})`);
+  }
   if (qr) process.stdout.write(`${await terminalQr(link)}\n`);
 }
 
@@ -1002,7 +1087,7 @@ async function deliverPairing({ explicit = false } = {}) {
   await verifyPairTargets();
   const { link } = await mintPairingLink();
   if (await openInBrowser(link, launcher)) {
-    say(`opened a one-time pairing link in your ${launcher.windows ? "Windows " : ""}browser (valid ${values.ttl ?? DEFAULT_PAIRING_TTL}); another browser: \`${cli} pair\` prints one`);
+    say(`opened a one-time pairing link in your ${launcher.windows ? "Windows " : ""}browser; another browser: \`${cli} pair\` prints one`);
     return;
   }
   say(`could not start ${launcher.command}; open this link in a browser here:`);
@@ -1385,7 +1470,7 @@ async function status() {
   const aside = setAside.length > 0 ? `; not using ${setAside.map((entry) => `${entry.source}=${entry.port}`).join(", ")} while it runs on these (unset ${setAside.length === 1 ? "it" : "them"}, or \`${layout.dev ? "npm run openbots --" : "openbots"} restart --port N\` to move it)` : "";
   const portsLine = recordedPorts
     ? `server :${recordedPorts.t3}, web app :${recordedPorts.web}, launcher API :${recordedPorts.control} (as recorded by its last start)${asked.length > 0 ? `; asked for ${asked.map((entry) => `${entry.label} :${entry.port} (${entry.source})`).join(", ")}` : ""}${aside}`
-    : `server :${t3Port}, web app :${webPort}, launcher API :${ctlPort} (not started yet)`;
+    : `server :${t3Port}, web app :${webPort}, launcher API :${ctlPort}`;
   // Always on (install-v04 §3.6): what keeps it running, from the service manager, not only the pidfile.
   const service = layout.dev ? null : serviceCli().status();
   const install = layout.dev ? null : readInstall(layout);
@@ -1406,8 +1491,10 @@ async function status() {
       `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: layout.root, version: VERSION, installed: install?.version ?? null, ports: { t3: t3Port, web: webPort, control: ctlPort, recorded: recordedPorts }, service, hostSettings, nativeSettings, serverHome: { path: layout.serverHome, dedicated: layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
-    show(`running: server ${env.serverVersion} at ${t3Url}, environment ${env.environmentId}`);
-    show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
+    // Ids and pids are for --verbose, the dev stack (whose people stop it by pid) and --json (qa-2 g-19).
+    show(`running: server ${env.serverVersion} at ${t3Url}${values.verbose ? `, environment ${env.environmentId}` : ""}`);
+    if (values.verbose || layout.dev) show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
+    else if (state?.restarts > 0) show(`the server restarted by itself ${state.restarts === 1 ? "once" : `${state.restarts} times`} since the start (\`openbots logs\` says why)`);
     if (state?.webUrl) show(`OpenBots web app: ${state.webUrl}`);
     show(`ports: ${portsLine}`);
     show(stateLine());
@@ -1423,7 +1510,7 @@ async function status() {
     else show(`not working: the server ${down.restarts === 1 ? "exited" : "keeps exiting"} (${down.restarts} restart${down.restarts === 1 ? "" : "s"}${down.exit})${down.why}`);
     show(`ports: ${portsLine}`);
   } else {
-    show(`not running (${portsLine}; state ${layout.root})`);
+    show(recordedPorts === null ? `not running: this install hasn't started yet (it will use ${portsLine}; state ${layout.root})` : `not running (${portsLine}; state ${layout.root})`);
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): said plainly.
   const appsLine = managedAppsLine(layout);
@@ -1433,7 +1520,8 @@ async function status() {
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
     // Only when there are some: "host settings: 0" was a line nobody could use (release-check).
-    if (hostSettings.length > 0) show(`settings from ${short(hostEnvFile(layout))}: ${hostSettings.join(", ")}`);
+    // Their names only with --verbose: seven variable names were a line nobody could act on (qa-2 g-19).
+    if (hostSettings.length > 0) show(values.verbose ? `settings from ${short(hostEnvFile(layout))}: ${hostSettings.join(", ")}` : `${hostSettings.length === 1 ? "1 setting" : `${hostSettings.length} settings`} from ${short(hostEnvFile(layout))} (\`openbots status --verbose\` names them)`);
     for (const note of nativeSettings) show(note.found ? `  ${note.text}` : `  ! ${note.text}`);
     // One line for many (mac-pass: 15 on a real home made a wall); `--verbose` lists each and the host.env line.
     for (const line of credentialLines(credentialDirs, { short, hostEnv: hostEnvFile(layout), verbose: values.verbose === true, home, existing: process.env.OPEN_BOTS_SECRET_DIRS ?? "" })) show(`  ${line}`);
@@ -1483,8 +1571,13 @@ function logs() {
   const files = [["the launcher", supervisorLog, redactLog], ["the server", currentServerLog(), values.raw ? redactLog : serverLogText]];
   // --service: what the service manager (or cron) wrote: `openbots run`'s and the watchdog's lines.
   if (values.service) files.unshift(["the service", path.join(layout.logDir, "service.log"), redactLog]);
-  for (const [who, file, show] of files) {
-    if (!fs.existsSync(file)) continue;
+  const present = files.filter(([, file]) => fs.existsSync(file));
+  // Nothing written yet is said, never a blank (qa-2 g-04).
+  if (present.length === 0) {
+    say(neverStarted() ? "no logs yet: OpenBots hasn't started here (`openbots start` starts it)" : `no logs yet in ${homeShort(layout.logDir)}`);
+    return;
+  }
+  for (const [who, file, show] of present) {
     const content = fs.readFileSync(file, "utf8").split("\n");
     process.stdout.write(`${sharedText(`==> ${who}: ${file} <==\n${show(content.slice(-lines).join("\n"))}`)}\n`);
   }
@@ -1877,11 +1970,11 @@ switch (command) {
       const wasRunning = supervisorAlive(readPid());
       await stopUnlocked();
       // A restart that fails after the stop leaves the install stopped: its error says so.
-      if (wasRunning) {
-        const cli = layout.dev ? "npm run openbots --" : "openbots";
-        beforeDie.push((message) => `${message} This install was stopped by the restart and is not running now: \`${cli} start\` starts it again on the ports it had.`);
-      }
+      // Only for this start: once it is up, a later failure (another command's `stop` meanwhile) isn't the restart's (qa-2 g-20).
+      const stoppedByRestart = (message) => `${String(message).replace(/[\s.:;,]*$/, ".")} This install was stopped by the restart and is not running now: \`openbots start\` starts it again on the ports it had.`;
+      if (wasRunning) beforeDie.push(stoppedByRestart);
       await startUnlocked({ justStopped: true });
+      if (beforeDie.includes(stoppedByRestart)) beforeDie.splice(beforeDie.indexOf(stoppedByRestart), 1);
     });
     await remoteCli().resumeAfterStart();
     if (!values.quiet) await printPairing();

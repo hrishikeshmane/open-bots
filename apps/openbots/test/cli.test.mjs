@@ -113,19 +113,66 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
   const prod = () => path.join(scratchDir("openbots-cli-"), "state");
 
   it("prints usage for --help, -h and help, and a one-line error (no stack) for an unknown option or command", () => {
-    for (const args of [["--help"], ["-h"], ["help"], ["start", "--help"]]) {
+    for (const args of [["--help"], ["-h"], ["help"]]) {
       const result = cli(args, { OPEN_BOTS_HOME: prod() });
       assert.equal(result.status, 0, args.join(" "));
       assert.match(result.stdout, /^openbots: runs OpenBots/);
-      assert.match(result.stdout, /Commands:[\s\S]*pair[\s\S]*reset[\s\S]*Options:[\s\S]*--web-port/);
+      assert.match(result.stdout, /Commands:[\s\S]*pair[\s\S]*reset[\s\S]*Options:[\s\S]*--web-port[\s\S]*--verbose/);
+      assert.match(result.stdout, /Docs: https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/tree\/main\/docs\/guide\n$/);
     }
     const option = cli(["--bogus"]);
     assert.equal(option.status, 1);
-    assert.match(option.stderr, /Unknown option '--bogus'[\s\S]*openbots --help/);
+    assert.match(option.stderr, /error: unknown option --bogus\n[^\n]*USAGE: Run `openbots --help`/);
     assert.doesNotMatch(option.stderr, /at parseArgs|node:internal|ERR_PARSE_ARGS/);
     const command = cli(["frobnicate"], { OPEN_BOTS_HOME: prod() });
     assert.equal(command.status, 1);
-    assert.match(command.stderr, /unknown command "frobnicate"\. Run `openbots --help`/);
+    assert.match(command.stderr, /error: unknown command "frobnicate"\n[^\n]*USAGE: Run `openbots --help`/);
+  });
+
+  it("gives each command its own few lines of help, however it is asked (qa-2 g-15)", () => {
+    const env = { OPEN_BOTS_HOME: prod() };
+    for (const [args, own] of [
+      [["start", "--help"], /^ {2}openbots start {2,}start the server/],
+      [["help", "start"], /^ {2}openbots start {2,}start the server/],
+      [["token", "--help"], /^ {2}openbots token \[--json\] \[--ttl 15m\]/],
+      [["tools", "-h"], /^ {2}openbots tools status \| install/],
+      [["executor", "setup", "--help"], /^ {2}openbots executor setup/],
+      [["status", "--help"], /^ {2}openbots status \[--json\][\s\S]*\n {2}openbots status --bots/],
+      // A word after the command asks for help too: `uninstall help` never starts an uninstall.
+      [["uninstall", "help"], /^ {2}openbots uninstall \[--yes\] \[--purge\]/],
+    ]) {
+      const result = cli(args, env);
+      assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
+      assert.match(result.stdout, own, args.join(" "));
+      assert.doesNotMatch(result.stdout, /Commands:|Environment:/, `${args.join(" ")}: not the whole help`);
+      assert.match(result.stdout, /`openbots --help` lists every command\.\n$/, args.join(" "));
+      assert.ok(result.stdout.split("\n").length < 15, `${args.join(" ")}: a few lines`);
+    }
+    const unknown = cli(["help", "frobnicate"], env);
+    assert.equal(unknown.status, 1);
+    assert.match(unknown.stderr, /unknown command "frobnicate"/);
+  });
+
+  it("suggests the nearest command or option for a typo, and says what is wrong in its own words (qa-2 g-16)", () => {
+    const env = { OPEN_BOTS_HOME: prod() };
+    const said = (args) => {
+      const result = cli(args, env);
+      assert.equal(result.status, 1, `${args.join(" ")}: ${result.stdout}`);
+      assert.equal(result.stderr.split("\n").filter(Boolean).length, 2, `${args.join(" ")}: one error line and one word line: ${result.stderr}`);
+      return result.stderr;
+    };
+    assert.match(said(["strat"]), /unknown command "strat": did you mean `openbots start`\?\n.*USAGE: /);
+    assert.match(said(["statsu"]), /did you mean `openbots status`\?/);
+    assert.match(said(["status", "--prot", "4773"]), /error: unknown option --prot: did you mean --port\?\n/);
+    assert.doesNotMatch(said(["status", "--prot", "4773"]), /positional|place it at the end/);
+    assert.match(said(["logs", "-5"]), /unknown option -5: a number goes without the dash \(`openbots logs 5`\)/);
+    assert.match(said(["status", "--port"]), /--port needs a value/);
+    // A flag's bad value is the command's mistake, not a setting's.
+    for (const value of ["99999", "abc"]) assert.match(said(["status", "--port", value]), new RegExp(`--port is not a port: "${value}"\n.*USAGE: `));
+    // Words a command doesn't take are refused, never ignored.
+    for (const args of [["stop", "now"], ["status", "extra"], ["pair", "extra"], ["routines", "run", "r1", "r2"]]) {
+      assert.ok(said(args).includes(`\`openbots ${args[0]}\` doesn't take "${args.at(-1)}" (\`openbots ${args[0]} --help\``), args.join(" "));
+    }
   });
 
   it("finds connect after the launcher's own options (`npm run openbots -- connect` puts --dev first; qa-2 g-13)", () => {
@@ -382,6 +429,23 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
+  it("status names no environment id or pid a person can't act on, unless --verbose (qa-2 g-19)", { skip: !linux }, async () => {
+    const machine = await install(["t3", "control"], { control: "prove" });
+    try {
+      machine.record({ t3: machine.ports.t3, web: await freePort(), control: machine.ports.control });
+      fs.writeFileSync(path.join(machine.runDir, "state.json"), JSON.stringify({ restarts: 2, t3Pid: 1 }));
+      const plain = await cliAsync(["status"], machine.env);
+      assert.match(plain.stdout, /running: server fake at http:\/\/127\.0\.0\.1:\d+\n/);
+      assert.match(plain.stdout, /the server restarted by itself 2 times since the start/);
+      assert.doesNotMatch(plain.stdout, /env-ours|supervisor pid|server pid/);
+      const verbose = await cliAsync(["status", "--verbose"], machine.env);
+      assert.match(verbose.stdout, /running: server fake at http:\/\/127\.0\.0\.1:\d+, environment env-ours\n/);
+      assert.match(verbose.stdout, /supervisor pid \d+, server pid 1, restarts 2/);
+    } finally {
+      machine.done();
+    }
+  });
+
   it("status says a server that keeps exiting does, how often, and what holds its port, never 'not healthy yet' forever (qa-2 g-09)", { skip: !linux }, async () => {
     const machine = await install(["control"]);
     // Another program on the server's port that answers no HTTP: the supervisor's server can't bind it and exits.
@@ -605,7 +669,7 @@ describe("openbots status and logs can be pasted into a public bug report (beta 
     const env = { HOME: home, OPEN_BOTS_HOME: "", OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "", OPEN_BOTS_SERVER_PORT: "4891", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "5291", OPEN_BOTS_CONTROL_PORT: "4892" };
     const status = cli(["status"], env);
     assert.equal(status.status, 1, status.stderr);
-    assert.match(status.stdout, /not running \(.*; state ~\/\.openbots\)/);
+    assert.match(status.stdout, /not running: this install hasn.t started yet \(.*; state ~\/\.openbots\)/);
     assert.ok(!status.stdout.includes(home), status.stdout);
     const json = JSON.parse(cli(["status", "--json"], env).stdout);
     assert.equal(json.root, state, "--json is what scripts and connect read: exact");
@@ -1154,5 +1218,58 @@ describe("openbots start race (e2e)", { skip: process.env.OPEN_BOTS_E2E !== "1" 
       spawnSync(process.execPath, [BIN, "stop", "--dev", "--port", "4795"], { env });
       fs.rmSync(state, { recursive: true, force: true });
     }
+  });
+});
+
+describe("what pair, open and the dev stack's hints say when nothing runs (qa-2 g-16, g-20, g-21)", () => {
+  it("logs and status on an install that never started say so, never a blank or a port 'not started yet' (qa-2 g-04, g-19)", () => {
+    const state = path.join(scratchDir("openbots-cli-"), "state");
+    fs.mkdirSync(path.join(state, "config"), { recursive: true, mode: 0o700 });
+    fs.chmodSync(state, 0o700);
+    fs.writeFileSync(path.join(state, "config", "host.env"), "OPEN_BOTS_DEDICATED_HOME=0\n", { mode: 0o600 });
+    const env = { OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "", OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "" };
+    for (const args of [["logs"], ["logs", "5"], ["logs", "--raw"]]) {
+      const logs = cli(args, env);
+      assert.equal(logs.status, 0, logs.stderr);
+      assert.equal(logs.stdout, "[openbots] no logs yet: OpenBots hasn't started here (`openbots start` starts it)\n", args.join(" "));
+    }
+    const status = cli(["status"], env);
+    assert.match(status.stdout, /not running: this install hasn't started yet \(it will use server :\d+, web app :\d+, launcher API :\d+; state /);
+    assert.doesNotMatch(status.stdout, /not started yet\)/);
+    // The host's settings: how many, and where; their names with --verbose.
+    assert.match(status.stdout, /1 setting from .*host\.env \(`openbots status --verbose` names them\)/);
+    assert.doesNotMatch(status.stdout, /OPEN_BOTS_DEDICATED_HOME/);
+    assert.match(cli(["status", "--verbose"], env).stdout, /settings from .*host\.env: OPEN_BOTS_DEDICATED_HOME/);
+    fs.rmSync(path.dirname(state), { recursive: true, force: true });
+  });
+
+  const clearPorts = { OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "" };
+
+  it("a stopped install (a `stop` right after a restart, too) is said as stopped, and never asks to drop a --port nobody gave", async () => {
+    const state = path.join(scratchDir("openbots-cli-"), "state");
+    fs.mkdirSync(path.join(state, "run"), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(state, "run", "ports.json"), JSON.stringify({ t3: await freePort(), web: await freePort(), control: await freePort() }));
+    const env = { ...clearPorts, OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "" };
+    for (const args of [["pair"], ["open", "--print"]]) {
+      const result = cli(args, env);
+      assert.equal(result.status, 1, args.join(" "));
+      assert.match(result.stderr, /error: this install isn't running \(it was stopped\); `openbots start` starts it\n/, args.join(" "));
+      assert.doesNotMatch(result.stderr, /drop --port/, args.join(" "));
+    }
+    fs.rmSync(path.dirname(state), { recursive: true, force: true });
+  });
+
+  it("the dev stack's error and its word line both say `npm run openbots -- …`, never a bare `openbots …`", async () => {
+    const state = path.join(scratchDir("openbots-cli-"), "dev");
+    fs.mkdirSync(path.join(state, "run"), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(state, "run", "ports.json"), JSON.stringify({ t3: await freePort(), web: await freePort(), control: await freePort() }));
+    const env = { ...clearPorts, OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_DEV: "1" };
+    for (const args of [["pair"], ["executor", "status"], ["strat"]]) {
+      const result = cli(args, env);
+      const text = result.stdout + result.stderr;
+      assert.match(text, /`npm run openbots -- /, args.join(" "));
+      assert.doesNotMatch(text, /`openbots /, `${args.join(" ")}: ${text}`);
+    }
+    fs.rmSync(path.dirname(state), { recursive: true, force: true });
   });
 });

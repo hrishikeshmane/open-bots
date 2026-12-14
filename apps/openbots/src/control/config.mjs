@@ -194,7 +194,10 @@ export function credentialLookingDirs({ home = os.homedir(), env = process.env, 
 
 /** The hint for one of credentialLookingDirs (`short`: how to write a path; `hostEnv`: the file). */
 export const credentialHint = ({ dir, why }, { short = (p) => p, hostEnv }) =>
-  `${short(dir)} looks like credentials (${why}); add it to OPEN_BOTS_SECRET_DIRS in ${short(hostEnv)} so Bots can't read it`;
+  `${short(dir)} looks like credentials (${credentialReason({ dir, why })}); add it to OPEN_BOTS_SECRET_DIRS in ${short(hostEnv)} so Bots can't read it`;
+
+/** Why a folder looks like sign-ins, as a person reads it: its own name, or the file in it that matched (qa-2 g-19). */
+const credentialReason = ({ dir, why }) => (why === path.basename(dir) ? "its name" : `it holds "${why}"`);
 /**
  * What `openbots status` says about credentialLookingDirs: one hint for one folder; for more, one
  * summary line (how many, the first few, how to see each). `verbose` (`status --verbose`): the
@@ -215,7 +218,7 @@ export function credentialLines(found, { short = (p) => p, hostEnv, verbose = fa
   return [
     `! ${count} like sign-ins Bots could still read. To keep Bots out of ${found.length === 1 ? "it" : "all of them"}, put this line in ${short(hostEnv)} (in place of any OPEN_BOTS_SECRET_DIRS line there), then \`openbots restart\`:`,
     `    OPEN_BOTS_SECRET_DIRS=${value}`,
-    ...found.map(({ dir, why }) => `    ${short(dir)} (${why})`),
+    ...found.map(({ dir, why }) => `    ${short(dir)} (${credentialReason({ dir, why })})`),
   ];
 }
 /** `$OPEN_BOTS_DENY_MCP` as server names (letters, digits, `_`, `-`, `.`), in order, once each. */
