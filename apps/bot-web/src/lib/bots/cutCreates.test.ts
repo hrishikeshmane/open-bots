@@ -1,0 +1,198 @@
+import type { ControlResult } from "@open-bots/bot-kit/control";
+import type { CommandResult, EnvironmentId } from "@open-bots/t3-adapter";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { beginCreate, CREATE_NOTES_KEY, createsInProgress, cutCreateTitle, readCreateNotes, settleCutCreates, type CreateNote, type SettleDeps } from "./cutCreates";
+
+const env = "env-1" as EnvironmentId;
+const NOW = Date.parse("2026-12-14T10:00:00.000Z");
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+
+function memoryStorage(initial: ReadonlyArray<CreateNote> = []) {
+  const items = new Map<string, string>();
+  if (initial.length > 0) items.set(CREATE_NOTES_KEY, JSON.stringify(initial));
+  return { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value), removeItem: (key: string) => void items.delete(key), items };
+}
+
+/** Web Locks as far as cutCreates uses them: an exclusive lock per name, shared by every "tab" given it. */
+function fakeLocks() {
+  const held = new Set<string>();
+  const request = (name: string, ...rest: Array<unknown>) => {
+    const callback = rest.at(-1) as (lock: { name: string } | null) => unknown;
+    const ifAvailable = rest.length === 2 && (rest[0] as { ifAvailable?: boolean }).ifAvailable === true;
+    if (held.has(name)) return ifAvailable ? Promise.resolve(callback(null)) : new Promise(() => undefined);
+    held.add(name);
+    return Promise.resolve(callback({ name })).finally(() => held.delete(name));
+  };
+  return { locks: { request } as unknown as LockManager, held };
+}
+
+const note = (overrides: Partial<CreateNote> = {}): CreateNote => ({ environmentId: env, slug: "travel-planner", name: "Travel Planner", startedAt: ago(2_000), ...overrides });
+
+function fakeDeps(options: { storage: ReturnType<typeof memoryStorage>; locks?: LockManager | null; fail?: { remove?: string; folder?: string } }) {
+  const log: Array<string> = [];
+  const ok = <A>(value: A): ControlResult<A> => ({ ok: true, value, etag: null });
+  const deps: SettleDeps = {
+    control: {
+      removeBotFolder: async (slug: string) => {
+        log.push(`removeBotFolder ${slug}`);
+        return options.fail?.folder ? { ok: false, status: 409, error: options.fail.folder } : ok({ deleted: true });
+      },
+      removeBotState: async (slug: string) => {
+        log.push(`removeBotState ${slug}`);
+        return ok({ deleted: true });
+      },
+    } as unknown as SettleDeps["control"],
+    removeBot: async (input) => {
+      log.push(`removeBot ${input.projectId}`);
+      return (options.fail?.remove ? { ok: false, error: options.fail.remove, cause: null } : { ok: true, value: { routinesDeleted: 2 } }) as CommandResult<unknown>;
+    },
+    refresh: async () => void log.push("refresh"),
+    notify: (outcome) => void log.push(outcome.ok ? `notify ok ${outcome.name}` : `notify failed ${outcome.name}: ${outcome.error}`),
+    storage: options.storage,
+    locks: options.locks ?? null,
+    now: () => NOW,
+  };
+  return { deps, log };
+}
+
+const inProgress = [
+  { slug: "travel-planner", projectIds: ["p1"] },
+  { slug: "someone-else", projectIds: ["p2"] },
+];
+
+describe("beginCreate (QA h-09)", () => {
+  it("notes the create in this tab's storage, and ends the note when told", () => {
+    const storage = memoryStorage();
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", now: () => new Date(NOW) }, storage, null);
+    expect(readCreateNotes(storage)).toEqual([{ environmentId: env, slug: "travel-planner", name: "Travel Planner", startedAt: new Date(NOW).toISOString() }]);
+    end();
+    expect(readCreateNotes(storage)).toEqual([]);
+    expect(storage.items.has(CREATE_NOTES_KEY)).toBe(false);
+  });
+
+  it("holds the create's lock until it ends", async () => {
+    const { locks, held } = fakeLocks();
+    const end = beginCreate({ environmentId: env, slug: "held", name: "Held" }, memoryStorage(), locks);
+    await Promise.resolve();
+    expect([...held]).toEqual([`openbots.create:${env}:held`]);
+    end();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect([...held]).toEqual([]);
+  });
+});
+
+describe("settleCutCreates (QA h-09)", () => {
+  it("finishes the undo for its own slug only: the server's project, then the folder and the record, then a fresh listing", async () => {
+    const storage = memoryStorage([note()]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: inProgress }, deps);
+    expect(log).toEqual(["removeBot p1", "removeBotFolder travel-planner", "removeBotState travel-planner", "refresh", "notify ok Travel Planner"]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("with no server project (cut before it was made) removes only the folder and the record", async () => {
+    const storage = memoryStorage([note()]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: [{ slug: "travel-planner", projectIds: [] }] }, deps);
+    expect(log).toEqual(["removeBotFolder travel-planner", "removeBotState travel-planner", "refresh", "notify ok Travel Planner"]);
+  });
+
+  it("deletes nothing on a note older than 15 minutes, dated ahead or unreadable, and drops it", async () => {
+    for (const startedAt of [ago(15 * 60_000 + 1), ago(16 * 60_000), new Date(NOW + 60_000).toISOString(), "not a date"]) {
+      const storage = memoryStorage([note({ startedAt })]);
+      const { deps, log } = fakeDeps({ storage });
+      await settleCutCreates({ environmentId: env, device: false, creating: inProgress }, deps);
+      expect(log, startedAt).toEqual([]);
+      expect(readCreateNotes(storage), startedAt).toEqual([]);
+    }
+  });
+
+  it("a note just inside the window is still finished", async () => {
+    const storage = memoryStorage([note({ startedAt: ago(15 * 60_000) })]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: inProgress }, deps);
+    expect(log).toContain("removeBotFolder travel-planner");
+  });
+
+  it("deletes nothing for another server's note, and drops it", async () => {
+    const storage = memoryStorage([note({ environmentId: "env-2" })]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: inProgress }, deps);
+    expect(log).toEqual([]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("deletes nothing when the launcher doesn't list the folder as a create in progress (it finished, or the folder isn't the create's)", async () => {
+    const storage = memoryStorage([note()]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: [{ slug: "someone-else", projectIds: ["p2"] }] }, deps);
+    expect(log).toEqual([]);
+    expect(readCreateNotes(storage)).toEqual([]);
+  });
+
+  it("never acts from a phone's credential, and keeps the note", async () => {
+    const storage = memoryStorage([note()]);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: true, creating: inProgress }, deps);
+    expect(log).toEqual([]);
+    expect(readCreateNotes(storage)).toHaveLength(1);
+  });
+
+  it("never undoes a create still running in this page", async () => {
+    const storage = memoryStorage();
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", now: () => new Date(NOW - 1_000) }, storage, null);
+    const { deps, log } = fakeDeps({ storage });
+    await settleCutCreates({ environmentId: env, device: false, creating: inProgress }, deps);
+    expect(log).toEqual([]);
+    expect(readCreateNotes(storage)).toHaveLength(1);
+    end();
+  });
+
+  it("leaves a create running in another tab alone (a duplicated tab copies sessionStorage): its lock is held", async () => {
+    const { locks } = fakeLocks();
+    const storage = memoryStorage();
+    const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", now: () => new Date(NOW - 1_000) }, storage, locks);
+    await Promise.resolve();
+    // The duplicate: a page load of its own (a fresh module), with a copy of the storage.
+    vi.resetModules();
+    const duplicate = await import("./cutCreates");
+    const copy = memoryStorage(readCreateNotes(storage));
+    const { deps, log } = fakeDeps({ storage: copy, locks });
+    await duplicate.settleCutCreates({ environmentId: env, device: false, creating: inProgress }, deps);
+    expect(log).toEqual([]);
+    expect(duplicate.readCreateNotes(copy)).toHaveLength(1);
+    end();
+  });
+
+  it("stops at the first failure and keeps the note (Retry, or the next listing, tries again)", async () => {
+    const storage = memoryStorage([note()]);
+    const { deps, log } = fakeDeps({ storage, fail: { remove: "the server is busy" } });
+    await settleCutCreates({ environmentId: env, device: false, creating: inProgress }, deps);
+    expect(log).toEqual(["removeBot p1", "refresh", "notify failed Travel Planner: the server is busy"]);
+    expect(readCreateNotes(storage)).toHaveLength(1);
+  });
+});
+
+describe("createsInProgress", () => {
+  it("pairs each listed create with the server's projects on its folder, under any spelling of the root", () => {
+    const projects = [
+      { id: "p1", workspaceRoot: "/home/me/bots/travel-planner/" },
+      { id: "p2", workspaceRoot: "/real/bots/travel-planner" },
+      { id: "p3", workspaceRoot: "/home/me/bots/travel-planner/notes" },
+      { id: "p4", workspaceRoot: "/home/me/bots/other" },
+    ];
+    expect(createsInProgress({ root: "/home/me/bots", roots: ["/home/me/bots", "/real/bots"], creating: ["travel-planner", "new-one"] }, projects)).toEqual([
+      { slug: "travel-planner", projectIds: ["p1", "p2"] },
+      { slug: "new-one", projectIds: [] },
+    ]);
+    // An older launcher says nothing: no create to undo.
+    expect(createsInProgress({ root: "/home/me/bots", roots: ["/home/me/bots"] }, projects)).toEqual([]);
+  });
+});
+
+describe("the notice", () => {
+  it("says it plainly", () => {
+    expect(cutCreateTitle("Travel Planner")).toBe("Travel Planner wasn't made: the page reloaded while it was being made.");
+  });
+});

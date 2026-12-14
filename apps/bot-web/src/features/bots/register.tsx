@@ -27,6 +27,7 @@ import { ToolbarButton } from "../../app/shell/Toolbar";
 import { isPhoneCredential, launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { SessionRestarter, setHiddenBySlug, useBotDirectory } from "../../lib/bots";
 import { validateBotSettingsSearch } from "./botSettings";
+import { CutCreateFinisher } from "./CutCreateFinisher";
 import { hiddenBots, HiddenBotsFooter } from "./HiddenBots";
 import { OpenBotStarter } from "./OpenBotStarter";
 
@@ -168,5 +169,7 @@ export default defineFeature({
     // OpenBotStarter: an install with no Bots opens into OpenBot's chat (first-run UX).
     { id: "bots.openbot", component: OpenBotStarter },
     { id: "bots.session-restarter", component: SessionRestarter },
+    // CutCreateFinisher: undoes this tab's create that a reload cut off (QA h-09).
+    { id: "bots.cut-create", component: CutCreateFinisher },
   ],
 });
