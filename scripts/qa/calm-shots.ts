@@ -14,7 +14,7 @@
 //   (`/approve …`); Expense Manager asks a question (`/script question-other`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
-// Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, chat-question, handoff,
+// Shots, each at 1440x900 and 390x844, dark and light (and search, taste-3): home, chat, chat-approval, chat-question, handoff,
 // composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot. A shot whose marker
 // never shows is still taken once the app shell is up ("degraded" in the manifest); one that
 // can't be taken is "failed". Nothing aborts the run.
@@ -670,6 +670,8 @@ try {
     { name: "hidden-bots", path: "/bots/hidden", ready: () => ["[data-testid=main-pane]"] },
     { name: "new-room", path: "/rooms/new", ready: () => ["[data-testid=main-pane]"] },
     { name: "bring-in", path: "/bring-in", ready: () => ["[data-testid=main-pane]"] },
+    // Search with a word the seeded chats and the group chat both hold (taste-3).
+    { name: "search", path: "/bots/search?q=offsite", ready: () => ["[data-testid=search-page-bots]", "[data-testid=search-page-input]", "[data-testid=main-pane]"] },
     ...SETTINGS_PAGES.map((id): Surface => ({ name: `settings-${id}`, path: `/settings#${id}`, ready: () => [`[data-testid=settings][data-section=${id}]`, "[data-testid=settings]", "[data-testid=main-pane]"] })),
     {
       name: "palette",
