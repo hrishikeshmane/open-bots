@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // What a person can still reach in a long, fully loaded chat now that the feed renders only the
 // rows near the view (bot-web Feed.tsx + useFeedWindow.ts: a far row keeps its wrapper at its
-// measured height, marked `data-row-empty`, with no content). On a PRIVATE stack (this checkout's
+// measured height, marked `data-row-empty`, with no content, or, in a box of far rows drawn as one
+// spacer, no element at all: the script reads those rows from the spacer's `data-row-keys` and
+// learns their ids by drawing each once). On a PRIVATE stack (this checkout's
 // launcher, a scratch state dir, its own ports; 3773/3774 and the shared stack are never touched)
 // with the fake agent, in headless Chrome at 1440x900 against the built bot-web:
 //
@@ -265,7 +267,19 @@ try {
     r.inView = (el) => { const feed = r.feed(); if (!feed || !el) return false; const f = feed.getBoundingClientRect(); const b = el.getBoundingClientRect(); return b.height > 0 && b.bottom > f.top + 1 && b.top < f.bottom - 1; };
     r.frames = (n = 2) => new Promise((resolve) => { const step = () => (n-- <= 0 ? resolve() : requestAnimationFrame(step)); step(); });
     r.until = async (fn, ms = 5000) => { const t0 = performance.now(); for (;;) { const v = fn(); if (v) return v; if (performance.now() - t0 > ms) return null; await r.frames(1); } };
-    r.counts = () => { const rows = r.rows(); return { rows: rows.length, placeholders: rows.filter((row) => row.hasAttribute('data-row-empty')).length }; };
+    // A box of far rows is drawn as one spacer (useFeedWindow SPACER_ATTR): its rows have no element; their keys are in its data-row-keys.
+    r.spacerOf = (key) => [...(r.feed()?.querySelectorAll('[data-feed-spacer]') ?? [])].find((spacer) => (spacer.dataset.rowKeys || '').split(' ').includes(key)) ?? null;
+    r.inSpacer = (key) => r.spacerOf(key) !== null;
+    // What a row's element said while drawn (its kind, its message id), learned as rows are drawn (r.walk).
+    r.known = new Map();
+    r.learn = () => { for (const row of r.rows()) r.known.set(row.dataset.rowKey, { kind: row.dataset.row, id: row.dataset.messageId ?? null }); };
+    r.walk = async () => { const feed = r.feed(); const back = feed.scrollTop; for (let y = 0; y <= feed.scrollHeight; y += feed.clientHeight * 0.8) { feed.scrollTop = y; await r.frames(3); r.learn(); } feed.scrollTop = back; await r.frames(4); r.learn(); };
+    // Every loaded row in the chat's order: drawn, or held by a spacer.
+    r.model = () => { r.learn(); const out = []; for (const node of r.feed()?.querySelectorAll('[data-row-key], [data-feed-spacer]') ?? []) { if (node.hasAttribute('data-feed-spacer')) { for (const key of (node.dataset.rowKeys || '').split(' ').filter(Boolean)) out.push({ key, kind: r.known.get(key)?.kind ?? key.split(':')[0], id: r.known.get(key)?.id ?? null, placeholder: true, spacer: true }); } else out.push({ key: node.dataset.rowKey, kind: node.dataset.row, id: node.dataset.messageId ?? null, placeholder: node.hasAttribute('data-row-empty') || node.childElementCount === 0, spacer: false }); } return out; };
+    r.keyOfId = (id) => r.model().find((row) => row.id === id)?.key ?? null;
+    // Brings a row into the view: a row in a spacer by its place in the spacer, until the window draws it.
+    r.bring = async (key) => { if (!r.row(key)) { const spacer = r.spacerOf(key); if (!spacer) return false; const keys = spacer.dataset.rowKeys.split(' '); const feed = r.feed(); feed.scrollTop += spacer.getBoundingClientRect().top - feed.getBoundingClientRect().top + spacer.offsetHeight * (keys.indexOf(key) / keys.length) - feed.clientHeight / 2; await r.until(() => r.row(key), 3000); } return !!r.row(key); };
+    r.counts = () => { const rows = r.model(); return { rows: rows.length, placeholders: rows.filter((row) => row.placeholder).length, spacers: r.feed()?.querySelectorAll('[data-feed-spacer]').length ?? 0 }; };
     r.rings = [];
     const watch = () => new MutationObserver((records) => {
       for (const record of records) {
@@ -367,7 +381,7 @@ try {
   }
   const toBottom = (page: Page) => ev(page, `const feed = r.feed(); for (let i = 0; i < 20; i += 1) { feed.scrollTop = feed.scrollHeight; await r.frames(2); } await new Promise((s) => setTimeout(s, 300)); return 0;`);
   /** Every message row's key, its kind and its server id, in DOM order. */
-  const keysOf = (page: Page) => ev<Array<{ key: string; kind: string; id: string | null; placeholder: boolean }>>(page, `return r.rows().map((row) => ({ key: row.dataset.rowKey, kind: row.dataset.row, id: row.dataset.messageId ?? null, placeholder: row.hasAttribute('data-row-empty') || row.childElementCount === 0 }));`);
+  const keysOf = (page: Page) => ev<Array<{ key: string; kind: string; id: string | null; placeholder: boolean }>>(page, `return r.model();`);
   const rowOfReply = async (page: Page, index: number) => {
     const id = idOfReply(index);
     const rows = await keysOf(page);
@@ -375,18 +389,20 @@ try {
   };
   /** Scrolls the row into the middle of the view and waits for it to fill; its key. */
   const reach = (page: Page, rowKey: string) =>
-    ev<{ filled: boolean; ms: number }>(page, `const row = r.row(${JSON.stringify(rowKey)}); const t0 = performance.now(); row.scrollIntoView({ block: 'center' }); const ok = await r.until(() => r.filled(r.row(${JSON.stringify(rowKey)})), 3000); r.row(${JSON.stringify(rowKey)})?.scrollIntoView({ block: 'center' }); await r.frames(3); return { filled: !!ok, ms: Math.round(performance.now() - t0) };`);
+    ev<{ filled: boolean; ms: number }>(page, `const t0 = performance.now(); await r.bring(${JSON.stringify(rowKey)}); const row = r.row(${JSON.stringify(rowKey)}); row.scrollIntoView({ block: 'center' }); const ok = await r.until(() => r.filled(r.row(${JSON.stringify(rowKey)})), 3000); r.row(${JSON.stringify(rowKey)})?.scrollIntoView({ block: 'center' }); await r.frames(3); return { filled: !!ok, ms: Math.round(performance.now() - t0) };`);
 
   // The page that loads everything, reused by checks 3 to 9.
   let loadedPage: Page | null = null;
   let loadedInfo: { rows: number; ms: number; stuck: boolean } | null = null;
   /** The placeholders' heights and margins when they were empty (for 8 and 9). */
-  let firstSeen: Record<string, { height: number; margin: string; placeholder: boolean }> = {};
+  let firstSeen: Record<string, { height: number | null; margin: string | null; placeholder: boolean }> = {};
   const loaded = async () => {
     if (loadedPage !== null) return loadedPage;
     loadedPage = await openChat();
     loadedInfo = await loadAll(loadedPage);
-    firstSeen = await ev(loadedPage, `const seen = {}; for (const row of r.rows()) seen[row.dataset.rowKey] = { height: row.getBoundingClientRect().height, margin: getComputedStyle(row).marginTop, placeholder: row.hasAttribute('data-row-empty') }; return seen;`);
+    // The ids and kinds of rows that sit in spacers, learned by drawing each once.
+    await ev(loadedPage, `await r.walk(); return 0;`);
+    firstSeen = await ev(loadedPage, `const seen = {}; for (const key of r.model().filter((row) => row.spacer).map((row) => row.key)) seen[key] = { height: null, margin: null, placeholder: true }; for (const row of r.rows()) seen[row.dataset.rowKey] = { height: row.getBoundingClientRect().height, margin: getComputedStyle(row).marginTop, placeholder: row.hasAttribute('data-row-empty') }; return seen;`);
     const counts = await ev<{ rows: number; placeholders: number }>(loadedPage, `return r.counts();`);
     say(`loaded the whole chat: ${loadedInfo.rows} rows in ${loadedInfo.ms} ms${loadedInfo.stuck ? " (STALLED)" : ""}; ${counts.placeholders} of ${counts.rows} empty at the bottom`);
     check("setup: the whole chat loads and most of it is emptied far from the view", !loadedInfo.stuck && counts.rows > TURNS * 2 && counts.placeholders > counts.rows * 0.7, { ...loadedInfo, ...counts });
@@ -432,7 +448,7 @@ try {
 
     const full = await loaded();
     const inPlaceId = idOfReply(DEEP_IN_PLACE_AT)!;
-    const before = await ev<{ placeholder: boolean } | null>(full, `const row = r.byId(${JSON.stringify(inPlaceId)}); return row ? { placeholder: row.hasAttribute('data-row-empty') } : null;`);
+    const before = await ev<{ placeholder: boolean } | null>(full, `const key = r.keyOfId(${JSON.stringify(inPlaceId)}); const row = r.byId(${JSON.stringify(inPlaceId)}); return row ? { placeholder: row.hasAttribute('data-row-empty') } : key && r.inSpacer(key) ? { placeholder: true, spacer: true } : null;`);
     const inPlace = await ev<Record<string, unknown> | null>(
       full,
       `r.rings = []; location.hash = 'message=' + encodeURIComponent(${JSON.stringify(inPlaceId)});
@@ -459,7 +475,7 @@ try {
          const quoting = r.rows().filter((row) => row.dataset.row === 'user' && r.filled(row)).reverse().find((row) => [...row.querySelectorAll('[data-find-skip] button')].some((button) => button.textContent.includes(${JSON.stringify(quote.slice(0, 30))})));
          const button = quoting && [...quoting.querySelectorAll('[data-find-skip] button')].find((button) => button.textContent.includes(${JSON.stringify(quote.slice(0, 30))}));
          if (!button) return { noQuoteCard: true };
-         const wasPlaceholder = r.row(${JSON.stringify(target?.key ?? "")})?.hasAttribute('data-row-empty') ?? null;
+         const wasPlaceholder = r.row(${JSON.stringify(target?.key ?? "")}) ? r.row(${JSON.stringify(target?.key ?? "")}).hasAttribute('data-row-empty') : r.inSpacer(${JSON.stringify(target?.key ?? "")}) || null;
          button.click();
          const ok = await r.until(() => r.rings.find((ring) => ring.key === ${JSON.stringify(target?.key ?? "")}), 4000);
          await new Promise((s) => setTimeout(s, 900));
@@ -795,7 +811,7 @@ try {
     let joinedSeen = 0;
     for (const row of sample.rows as Array<{ key: string; kind: string; filled: boolean; joined: boolean; joinsNext: boolean; margin: string; radii: Record<string, string> | null }>) {
       const seen = firstSeen[row.key];
-      if (seen && seen.placeholder && seen.margin !== row.margin) wrong.push({ key: row.key, margin: [seen.margin, row.margin] });
+      if (seen && seen.placeholder && seen.margin !== null && seen.margin !== row.margin) wrong.push({ key: row.key, margin: [seen.margin, row.margin] });
       if (!row.filled || row.radii === null || (row.kind !== "assistant" && row.kind !== "user")) continue;
       compared += 1;
       if (row.joined || row.joinsNext) joinedSeen += 1;

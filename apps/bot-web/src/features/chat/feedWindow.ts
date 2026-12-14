@@ -175,3 +175,54 @@ export function assignChunks(input: {
   }
   return ids;
 }
+
+/** A box's layout, measured while every row in it was an empty wrapper: the box's height and each row's top in it (px). */
+export interface BoxLayout {
+  /** The key of the row above the box (its first row's margin depends on it; "" for none), then the box's rows' keys. */
+  readonly keys: ReadonlyArray<string>;
+  readonly height: number;
+  /** Per row of the box, in order: its top from the box's top. */
+  readonly offsets: ReadonlyArray<number>;
+}
+
+/**
+ * A box of rows far from the view is drawn as ONE spacer of the height it measured instead of its
+ * empty wrappers: the browser's own work on every frame of a streamed reply (paint, compositing,
+ * hit testing) grows with the elements in the feed, about 70 ms a second at 2,000 wrappers
+ * (measured by unit feed-4). The layout to draw it with, or null to draw the box's rows: only when
+ * every row in it is empty and its layout was measured with these rows, in this order, under the
+ * same row (`keyAt(0)` the row above, then the box's rows: BoxLayout `keys`; read, never copied).
+ */
+export function spacerLayout(layout: BoxLayout | undefined, empty: boolean, count: number, keyAt: (index: number) => string): BoxLayout | null {
+  if (!empty || layout === undefined || layout.keys.length !== count) return null;
+  for (let index = 0; index < count; index += 1) if (layout.keys[index] !== keyAt(index)) return null;
+  return layout;
+}
+
+/** A row drawn for code outside the feed (feedRows.ts: a message link, a quote's jump) keeps its content this long (ms). */
+export const REVEAL_MS = 3_000;
+
+/** A row's box as last measured with its content: its height and its margins (px). */
+export interface RowBox {
+  readonly height: number;
+  readonly marginTop: number;
+  readonly marginBottom: number;
+}
+
+/**
+ * A box's layout from its rows' measured boxes, with no layout read: the rows stack in a column
+ * (flex: margins never collapse), so the box is the sum of its rows' margin boxes and each row's top
+ * is the sum before it plus its own top margin. Null when any row's box is unknown. `keys` as
+ * BoxLayout's: the row above the box, then the box's rows.
+ */
+export function stackLayout(keys: ReadonlyArray<string>, boxes: ReadonlyArray<RowBox | null>): BoxLayout | null {
+  const offsets: Array<number> = [];
+  let y = 0;
+  for (const box of boxes) {
+    if (box === null) return null;
+    y += box.marginTop;
+    offsets.push(y);
+    y += box.height + box.marginBottom;
+  }
+  return { keys, height: y, offsets };
+}
