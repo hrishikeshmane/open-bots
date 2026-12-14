@@ -291,6 +291,16 @@ Once:
   an entry whose own header disagrees with the archive's index, entries that share bytes, and any
   file larger than the index says; no file keeps a setuid bit or write access for other users.
 
+Behind a proxy (`HTTPS_PROXY`), those one-time downloads and `openbots update` go through it. Your
+proxy sees each download's host name (github.com and release-assets.githubusercontent.com,
+deb.debian.org, files.pythonhosted.org, storage.googleapis.com, downloads.claude.ai) and encrypted
+bytes, as any network on the way would. The files are public and pinned, and each is checked by size
+and SHA-256 (Claude Code's by its signature) after it arrives: a proxy that changes one makes it
+fail, with a message that says a proxy may be in the way. OpenBots' calls to itself on this computer
+never go through a proxy, so no launcher key, pairing code or Bot data reaches one (measured with a
+recording proxy through a setup, a start, a pairing link and every download). Claude Code, Codex and
+Executor follow the proxy settings they are started with, as they do without OpenBots.
+
 When you import a signed Bot file that names a GitHub account: one request to GitHub for that
 account's public SSH signing keys. It tells GitHub your IP address and the name. The answer is kept
 for 5 minutes.

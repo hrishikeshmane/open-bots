@@ -92,13 +92,15 @@ export function downloadProxy(url, env = process.env) {
   const shown = redactProxy(value);
   // curl reads a bare host:port as an http:// proxy; so does this.
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `http://${value}`;
+  // Marked `proxied`, so a caller's "couldn't reach <host>" carries these words.
+  const refuse = (words) => Object.assign(new Error(`with ${name}=${shown}: ${words}`), { proxied: true });
   let proxy;
   try {
     proxy = new URL(withScheme);
   } catch {
-    throw new Error(`${name} isn't a proxy address OpenBots can use (${shown}): use http://host:port`);
+    throw refuse("that isn't a proxy address (use http://host:port)");
   }
-  if (proxy.protocol !== "http:" && proxy.protocol !== "https:") throw new Error(`${name} is a ${proxy.protocol.slice(0, -1)} proxy (${shown}); OpenBots' downloads use an http:// or https:// proxy`);
+  if (proxy.protocol !== "http:" && proxy.protocol !== "https:") throw refuse(`OpenBots' downloads use an http:// or https:// proxy, not ${proxy.protocol.slice(0, -1)}`);
   return { url: proxy.href, name, shown };
 }
 

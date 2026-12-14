@@ -112,6 +112,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `bots-screens.ts` | `node scripts/qa/bots-screens.ts --out DIR --port P --control-port C --web-port W` (stack up) | The Bot lifecycle screens at three widths | by hand | 78 s (load 20), 42 shots, after the repair (first run failed on a stale selector) |
 | `bots-lifecycle.ts` | `node scripts/qa/bots-lifecycle.ts --private --port … --control-port … --web-port … --shots DIR` | Create, edit, export, import, delete a Bot through the UI, checked on disk | by hand | 3 min (load 25), 91/91, --private |
 | `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
+| `proxy-record.mjs` | `node scripts/qa/proxy-record.mjs --port P --log F.jsonl` (stop it with `kill <pid>`), then `--summary F.jsonl` | What a person's proxy sees: each CONNECT host and bytes; nothing to this computer, no plain request ([Behind a proxy](#behind-a-proxy-proxy-recordmjs)) | by hand | setup + start + tools install: 30 s (load 11), 5 hosts |
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
 | `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
@@ -159,6 +160,20 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
+
+## Behind a proxy (`proxy-record.mjs`)
+
+What a person's proxy sees of OpenBots, on the real hosts (each download is public and pinned). Start
+the recording proxy on a port of your own, then, in a shell with `HTTPS_PROXY=http://127.0.0.1:P`,
+no `NO_PROXY` and no `NODE_USE_ENV_PROXY`, an empty `OPEN_BOTS_CACHE_DIR` and a fresh
+`OPEN_BOTS_DEV_DIR`: `npm run setup`, `npm run openbots -- executor setup --executor-port E`,
+`npm run openbots -- start --no-web`, `pair`, `token`, `tools install`, `stop`. Stop the proxy by
+its pid and read `--summary`: it lists each CONNECT host with its bytes and exits 1 on any connection
+to this computer or any plain (non-CONNECT) request. Measured on Linux x64 with an old glibc
+(2026-12-14): github.com, release-assets.githubusercontent.com (the server 180 MB, Executor 170 MB),
+deb.debian.org x4, files.pythonhosted.org, storage.googleapis.com (the browser 132 MB); the start,
+pairing link and token made no connection to it. Then run `verify:bots-offline` with the proxy set
+and `NO_PROXY=127.0.0.1,localhost,::1`, and compare its header and count with a plain run.
 
 ## Channels (Slack DM, M1)
 

@@ -85,7 +85,7 @@ describe("downloadProxy: which downloads go through a proxy", () => {
     assert.equal(downloadProxy("https://github.com/x", { HTTP_PROXY: "http://proxy.example:3128" }), null, "HTTP_PROXY is for http, as curl reads it");
     assert.equal(downloadProxy("https://github.com/x", { HTTPS_PROXY: "http://upper.example:1", https_proxy: "http://lower.example:2" }).url, "http://lower.example:2/");
     assert.equal(downloadProxy("https://github.com/x", { HTTPS_PROXY: "proxy.example:3128" }).url, "http://proxy.example:3128/", "a bare host:port is an http proxy, as curl reads it");
-    assert.throws(() => downloadProxy("https://github.com/x", { HTTPS_PROXY: "socks5://proxy.example:1080" }), /socks5 proxy .*http:\/\/ or https:\/\//);
+    assert.throws(() => downloadProxy("https://github.com/x", { HTTPS_PROXY: "socks5://proxy.example:1080" }), /^Error: with HTTPS_PROXY=socks5:\/\/proxy\.example:1080: OpenBots' downloads use an http:\/\/ or https:\/\/ proxy, not socks5$/);
   });
 
   it("never for this computer, whatever NO_PROXY says", () => {
@@ -192,6 +192,14 @@ describe("makeDownloadFetch: through the proxy, or straight", () => {
       await new Promise((resolve) => redirector.close(resolve));
       await hops.close();
     }
+  });
+
+  it("a proxy OpenBots can't use is named in the download's own words, never gone around", async () => {
+    const direct = [];
+    const fetchVia = makeDownloadFetch({ env: { HTTPS_PROXY: `socks5://alice:${SECRET}@proxy.example:1080` }, fetchImpl: async (url) => (direct.push(url), new Response("direct")) });
+    const error = await fetchVia("https://files.downloads.test/file").catch((caught) => caught);
+    assert.equal(unreachable("files.downloads.test", error, 1000), "couldn't reach files.downloads.test with HTTPS_PROXY=socks5://***@proxy.example:1080: OpenBots' downloads use an http:// or https:// proxy, not socks5");
+    assert.deepEqual(direct, []);
   });
 
   it("says which proxy failed (redacted), and that one asking for a sign-in wants it in HTTPS_PROXY", async () => {
