@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
-import { joinsAbove, rowJoins } from "./rowJoin";
+import { joinBelow, joinsAbove } from "./rowJoin";
 
 const reply = (id: string, continues = true) => ({ kind: "assistant", key: `assistant:${id}`, itemId: id, runId: "r1", text: id, streaming: false, attachments: [], header: null, continues }) as unknown as BotFeedRow;
 const mine = (id: string, reaction = false) => ({ kind: "user", key: `user:${id}`, messageId: id, text: id, local: null, ...(reaction ? { reaction: { emoji: "👍" } } : {}) }) as unknown as BotFeedRow;
@@ -32,20 +32,17 @@ describe("which bubbles join", () => {
     expect(joinsAbove(firstRun("bring-in"), firstRun("jobs"))).toBe(false);
   });
 
-  it("names the rows the next row joins, and asks for a reaction only there", () => {
+  it("says which rows the next row joins, and asks for a reaction only there", () => {
     const rows = [mine("a", true), reply("b", false), reply("c"), reply("d"), mine("e", true), mine("f")];
     const asked: Array<string> = [];
-    const joins = rowJoins(rows, (row) => {
-      asked.push(row.key);
-      return row.kind === "user" && row.reaction !== undefined;
-    });
-    expect([...joins.joinsNext]).toEqual(["assistant:b", "assistant:c", "user:e"]);
-    expect([...joins.reacted]).toEqual(["user:e"]);
+    const joins = rows.map((_, index) =>
+      joinBelow(rows, index, (row) => {
+        asked.push(row.key);
+        return row.kind === "user" && row.reaction !== undefined;
+      }),
+    );
+    expect(joins).toEqual([0, 1, 1, 0, 2, 0]);
     expect(asked).toEqual(["assistant:b", "assistant:c", "user:e"]);
-  });
-
-  it("is the same empty answer for a feed with no joined bubbles", () => {
-    expect(rowJoins([mine("a"), reply("b", false)], () => true)).toBe(rowJoins([], () => true));
   });
 });
 

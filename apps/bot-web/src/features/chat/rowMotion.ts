@@ -9,6 +9,8 @@ import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { readCssDuration } from "~/lib/cssTime";
 import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 
+import { firstChange } from "./feedTail";
+
 /** More new rows than this in one commit is a sync burst, not a live arrival. */
 export const MAX_ENTERING_ROWS = 4;
 
@@ -28,6 +30,8 @@ const POSITIVE: ReadonlySet<string> = new Set(["sent", "allowed", "secret-saved"
 /** The rows of one live commit, for the next one to compare against. */
 export interface RowSnapshot {
   readonly keys: ReadonlySet<string>;
+  /** A list whose every key is in `keys` (the one read): a later list is read only from where it changed from this one. */
+  readonly rows: ReadonlyArray<BotFeedRow>;
   /** The first row that is not a day caption: history paging moves it down. */
   readonly first: string | null;
   /** Keys of the waiting cards among them. */
@@ -44,8 +48,14 @@ const firstKey = (rows: ReadonlyArray<BotFeedRow>) => rows.find((row) => row.kin
 /** `previous` comes back as is when only the rows' contents changed (every streamed frame). */
 export function snapshotRows(rows: ReadonlyArray<BotFeedRow>, previous: RowSnapshot | null = null): RowSnapshot {
   const first = firstKey(rows);
-  if (previous !== null && previous.first === first && previous.keys.size === rows.length && rows.every((row) => previous.keys.has(row.key))) return previous;
-  return { keys: new Set(rows.map((row) => row.key)), first, cards: keysOf(rows, WAITING_CARDS), revealed: keysOf(rows, REVEALED) };
+  if (previous !== null && previous.first === first && previous.keys.size === rows.length && knownFrom(rows, previous, firstChange(previous.rows, rows))) return previous;
+  return { keys: new Set(rows.map((row) => row.key)), rows, first, cards: keysOf(rows, WAITING_CARDS), revealed: keysOf(rows, REVEALED) };
+}
+
+/** Every row from `from` on has a key in `snapshot` (the rows before it are the snapshot's own). */
+function knownFrom(rows: ReadonlyArray<BotFeedRow>, snapshot: RowSnapshot, from: number): boolean {
+  for (let index = from; index < rows.length; index += 1) if (!snapshot.keys.has(rows[index]!.key)) return false;
+  return true;
 }
 
 export interface Departures {
@@ -83,17 +93,26 @@ export function enteringRows(rows: ReadonlyArray<BotFeedRow>, previous: RowSnaps
   if (previous.first !== null && firstKey(rows) !== previous.first && rows.some((row) => row.key === previous.first)) return [];
   // Step lists a fold just opened don't count toward the burst cap: opening is your click, and
   // a run that interleaves text and tools opens five or more of them at once.
+  // The rows before where the list changed are the snapshot's own: known, none of them new (and
+  // every new row is after them, so after any anchor among them).
+  const from = firstChange(previous.rows, rows);
   let fresh = 0;
   let opened = 0;
   let anchor = -1;
-  rows.forEach((row, index) => {
+  for (let index = from; index < rows.length; index += 1) {
+    const row = rows[index]!;
     if (!previous.keys.has(row.key)) {
       if (row.kind === "steps") opened += 1;
       else fresh += 1;
     } else if (!LIVE_SLOTS.has(row.kind)) anchor = index;
-  });
+  }
   if ((fresh === 0 && opened === 0) || fresh > MAX_ENTERING_ROWS) return [];
-  return rows.filter((row, index) => !previous.keys.has(row.key) && (row.kind === "steps" || (atBottom && index > anchor)));
+  const entering: Array<BotFeedRow> = [];
+  for (let index = from; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    if (!previous.keys.has(row.key) && (row.kind === "steps" || (atBottom && index > anchor))) entering.push(row);
+  }
+  return entering;
 }
 
 /** Motion tokens (packages/bot-ui/src/styles/theme.css), read once per commit that animates. */

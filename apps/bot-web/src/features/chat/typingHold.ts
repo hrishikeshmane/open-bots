@@ -11,6 +11,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { readCssDuration } from "~/lib/cssTime";
 
+import { createLastMatch, firstChange } from "./feedTail";
+
 /** Replies that arrived while a chat was live, by row key (the newest few hundred). */
 const live = new Set<string>();
 
@@ -31,25 +33,37 @@ interface HoldState {
   gate: number | null;
   /** The pending row last seen: it stays while a reply it held waits, even once the run ended. */
   pending: BotFeedRow | null;
+  /** The rows last read: a new list is read from where it changed (a streamed chunk: its last rows). */
+  read: ReadonlyArray<BotFeedRow> | null;
+  /** Where the working line is in a list (-1: none), found among the rows that changed. */
+  readonly pendingAt: (rows: ReadonlyArray<BotFeedRow>) => number;
 }
 
 export function useTypingHold(rows: ReadonlyArray<BotFeedRow>, chatLive: boolean): ReadonlyArray<BotFeedRow> {
-  const held = useRef<HoldState>({ seen: null, release: new Map(), gate: null, pending: null });
+  const held = useRef<HoldState | null>(null);
+  held.current ??= { seen: null, release: new Map(), gate: null, pending: null, read: null, pendingAt: createLastMatch((row) => row.kind === "pending") };
   const [, wake] = useState(0);
   const holdMs = useRef<number | null>(null);
   const state = held.current;
   const now = performance.now();
+  const pendingAt = state.pendingAt(rows);
   if (!chatLive) {
     state.seen = null;
     state.release.clear();
     state.gate = null;
     state.pending = null;
+    state.read = null;
   } else if (state.seen === null) {
     state.seen = new Set(rows.map((row) => row.key));
-    state.pending = rows.find((row) => row.kind === "pending") ?? null;
+    state.pending = pendingAt === -1 ? null : rows[pendingAt]!;
+    state.read = rows;
   } else {
     holdMs.current ??= readCssDuration("--duration-typing-hold", 500);
-    for (const row of rows) {
+    // The rows before the change were read last time: every key there is already seen.
+    const from = firstChange(state.read, rows);
+    state.read = rows;
+    for (let index = from; index < rows.length; index += 1) {
+      const row = rows[index]!;
       if (row.kind === "pending") state.pending = row;
       if (state.seen.has(row.key)) continue;
       state.seen.add(row.key);
@@ -63,7 +77,7 @@ export function useTypingHold(rows: ReadonlyArray<BotFeedRow>, chatLive: boolean
       }
     }
     // The working line comes and goes with each run, always as `pending`: its next coming is new.
-    if (!rows.some((row) => row.kind === "pending")) state.seen.delete("pending");
+    if (pendingAt === -1) state.seen.delete("pending");
   }
   let cut = -1;
   let next = Number.POSITIVE_INFINITY;
@@ -83,9 +97,9 @@ export function useTypingHold(rows: ReadonlyArray<BotFeedRow>, chatLive: boolean
     return () => window.clearTimeout(timer);
   }, [next]);
   if (cut === -1) {
-    if (!rows.some((row) => row.kind === "pending")) state.pending = null;
+    if (pendingAt === -1) state.pending = null;
     return rows;
   }
-  const pending = rows.find((row) => row.kind === "pending") ?? state.pending;
+  const pending = pendingAt === -1 ? state.pending : rows[pendingAt]!;
   return pending === null ? rows.slice(0, cut) : [...rows.slice(0, cut), pending];
 }

@@ -1022,6 +1022,20 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
   // Permission forms shown without their remembering options (stable identity per request).
   const safeForms = new WeakMap<ChatPendingQuestion, ReturnType<typeof safePermissionForm>>();
   const safeRequests = new WeakMap<ChatPendingQuestion, ChatPendingQuestion>();
+  // What a reply's text says of itself (a plan limit's notice, a failure, a quiet token): read once
+  // per item object (its text never changes), not again for every reply on every full derive.
+  const markerCache = new WeakMap<ChatItem, Record<string, unknown>>();
+  const marker = <T>(item: ChatItem, key: string, read: () => T): T => {
+    let known = markerCache.get(item);
+    if (known === undefined) {
+      known = {};
+      markerCache.set(item, known);
+    }
+    if (key in known) return known[key] as T;
+    const value = read();
+    known[key] = value;
+    return value;
+  };
 
   const derive = (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
     const clockReads: Array<LastDerive["clockReads"][number]> = [];
@@ -1187,14 +1201,15 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     const failedReplies = new Map<string, NonNullable<ReturnType<typeof failureReply>>>();
     for (const [runId, reply] of finalReplies) {
       const status = runsById.get(runId)?.status;
-      if (!runSettled(runId) || planLimitReply(reply.text) !== null) continue;
-      const failure = failureReply(reply.text);
+      if (!runSettled(runId) || marker(reply, "limit", () => planLimitReply(reply.text)) !== null) continue;
+      const failure = marker(reply, "failure", () => failureReply(reply.text));
       if (failure) {
         failedReplies.set(reply.id, failure);
         continue;
       }
       // A lead-in then a closing token is quiet only in a routine's run (owner turns may quote it).
-      const quiet = quietReply(reply.text, { closing: routineOfRunId.has(runId) });
+      const closing = routineOfRunId.has(runId);
+      const quiet = marker(reply, closing ? "quiet-closing" : "quiet", () => quietReply(reply.text, { closing }));
       if (!quiet) continue;
       // Never fold away a failure: not a failed run, and not one with a failed step inside.
       const failedStep = (itemsByRun.get(runId) ?? []).some((item) => step(item)?.status === "fail" || (item.kind === "error" && item.status === "failed"));
@@ -1216,7 +1231,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       const run = itemsByRun.get(runId) ?? [];
       const after = run.slice(run.indexOf(reply) + 1);
       const lastWords = runsById.get(runId)?.status === "failed" && apiFailure(failure.code) !== null && after.every((item) => item.kind === "error");
-      if (lastWords || providerErrorReply(reply.text)) errorReplies.set(runId, reply);
+      if (lastWords || marker(reply, "provider-error", () => providerErrorReply(reply.text))) errorReplies.set(runId, reply);
     }
     const routineTitleOf = (runId: string | null, routineId: string | null) => {
       const title = (runId !== null ? options.runTitles?.[runId] : undefined) ?? (routineId !== null ? options.routineTitles?.get(routineId) : undefined);
@@ -1636,7 +1651,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           const streaming = item.streaming && !runSettled(runId);
           // A provider's plan-limit notice (Claude sends it as a successful reply): a neutral
           // notice, never the Bot's answer.
-          const limit = streaming ? null : planLimitReply(item.text, { at: item.completedAt ?? item.updatedAt });
+          const limit = streaming ? null : marker(item, "limit-at", () => planLimitReply(item.text, { at: item.completedAt ?? item.updatedAt }));
           if (limit) {
             // "Show reply" opens the reply as it came (the disclosure key `reply:<itemId>`).
             const revealKey = `reply:${item.id}`;

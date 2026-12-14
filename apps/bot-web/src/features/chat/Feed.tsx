@@ -37,7 +37,8 @@ import { HandoffAnswerRow, HandoffRow, PeerRow, type HandoffChatContext } from "
 import type { AppChatContext } from "./appChat";
 import { useReactions } from "./reactions";
 import { useRowElements } from "./rowElements";
-import { joinsAbove, rowJoins } from "./rowJoin";
+import { joinBelow, joinsAbove } from "./rowJoin";
+import { createLastMatch, createMatches } from "./feedTail";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
 import { LivePendingRow } from "./PendingRow";
 import { UnreadLine } from "./UnreadLine";
@@ -72,13 +73,28 @@ const DOCK_LEFT_MS = 500;
  * scrolled up (QA pass 2, B7); a steer typed on another device never moves this one.
  */
 export function ownSendKeys(rows: ReadonlyArray<BotFeedRow>, sentHere: ReadonlySet<string>): ReadonlySet<string> {
-  const keys = new Set<string>();
-  for (const row of rows) {
-    if (row.kind !== "user" || row.attribution !== null) continue;
-    if (row.local === "sending" || (row.steered && sentHere.has(row.messageId))) keys.add(row.key);
-  }
-  return keys;
+  return new Set(rows.filter((row) => isOwnSend(row, sentHere)).map((row) => row.key));
 }
+
+const isOwnSend = (row: BotFeedRow, sentHere: ReadonlySet<string>) => row.kind === "user" && row.attribution === null && (row.local === "sending" || (row.steered && sentHere.has(row.messageId)));
+
+/**
+ * `ownSendKeys`, re-reading only the rows from where the list changed: a message this tab sends
+ * joins `sentHere` before its row comes, so a row already read never turns into one (every row is
+ * read again for another chat's set).
+ */
+function createOwnSendKeys() {
+  let sentHere: ReadonlySet<string> | null = null;
+  const matches = createMatches<BotFeedRow>((row) => isOwnSend(row, sentHere ?? new Set()));
+  return (rows: ReadonlyArray<BotFeedRow>, sent: ReadonlySet<string>): ReadonlySet<string> => {
+    const reset = sent !== sentHere;
+    sentHere = sent;
+    return new Set(matches(rows, reset).map((index) => rows[index]!.key));
+  };
+}
+
+// The last row of a kind, found again only among the rows that changed (feedTail.ts).
+const useLastMatch = (test: (row: BotFeedRow) => boolean) => useState(() => createLastMatch(test))[0];
 
 /** How tall the rows are without any held min-height (layout values: entrances don't count). */
 function naturalHeight(root: HTMLElement): number {
@@ -563,8 +579,9 @@ export function Feed(props: {
   // and stays once shown: after Reconnect it says the app is signed in again.
   const apps = props.actions.apps ?? null;
   const shownAttention = useRef(new Set<string>());
+  const lastAttention = useLastMatch((row) => row.kind === "app-attention");
   const rows = useMemo(() => {
-    if (!sourceRows.some((row) => row.kind === "app-attention")) return sourceRows;
+    if (lastAttention(sourceRows) === -1) return sourceRows;
     return sourceRows.filter((row) => {
       if (row.kind !== "app-attention") return true;
       if (shownAttention.current.has(row.key)) return true;
@@ -572,6 +589,7 @@ export function Feed(props: {
       shownAttention.current.add(row.key);
       return true;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceRows, apps]);
   const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, undoFresh, ruleOffers } = controller;
   const handlers = useMemo(
@@ -579,16 +597,19 @@ export function Feed(props: {
     [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh],
   );
   const approvalInputs = useMemo(() => [fullFetch, ruleOffers] as const, [fullFetch, ruleOffers]);
-  // One element per row object (rowElements.ts): a streamed update makes only the changed row's.
+  // One element per row object, made only for rows drawn (rowElements.ts): a streamed update makes only the changed row's.
   const draftInputs = useMemo(() => [props.drafts, fullFetch, ruleOffers] as const, [props.drafts, fullFetch, ruleOffers]);
   // Your newest sent message (Edit): its row and the one before re-render when you send. A reply
   // that was the newest when it first showed never folds (decided once per row key, so a new reply
   // re-renders no other row).
-  const lastUserKey = rows.findLast((row) => row.kind === "user" && row.local === null)?.key ?? null;
-  const newestReplyKey = rows.findLast((row) => row.kind === "assistant")?.key ?? null;
+  const lastUserAt = useLastMatch((row) => row.kind === "user" && row.local === null)(rows);
+  const lastUserKey = lastUserAt === -1 ? null : rows[lastUserAt]!.key;
+  const newestReplyAt = useLastMatch((row) => row.kind === "assistant")(rows);
+  const newestReplyKey = newestReplyAt === -1 ? null : rows[newestReplyAt]!.key;
   // Try again resends your newest message: only the newest failure after it offers it (b-02).
-  const lastErrorAt = rows.findLastIndex((row) => row.kind === "error");
-  const retryErrorKey = lastErrorAt > rows.findLastIndex((row) => row.kind === "user") ? rows[lastErrorAt]!.key : null;
+  const lastErrorAt = useLastMatch((row) => row.kind === "error")(rows);
+  const lastAnyUserAt = useLastMatch((row) => row.kind === "user")(rows);
+  const retryErrorKey = lastErrorAt > lastAnyUserAt ? rows[lastErrorAt]!.key : null;
   const openReplies = useRef(new Map<string, boolean>());
   const openReply = (key: string) => {
     let open = openReplies.current.get(key);
@@ -602,12 +623,10 @@ export function Feed(props: {
   // them (rowJoin.ts): written on the row, so the stylesheet never asks a row what it has.
   const reactions = useReactions();
   const reactionThread = props.messageActions?.threadId ?? "";
-  const joins = useMemo(
-    () => rowJoins(rows, (row) => (row.kind === "user" && row.reaction !== undefined) || reactions[reactionKey(props.environmentId, reactionThread, row.key)] !== undefined),
-    [rows, reactions, props.environmentId, reactionThread],
-  );
+  const hasReaction = (row: BotFeedRow) => (row.kind === "user" && row.reaction !== undefined) || reactions[reactionKey(props.environmentId, reactionThread, row.key)] !== undefined;
   // 1: the row under it joins it. 2: and a reaction hangs under it. A row's element is made again when this changes.
-  const joinOf = (key: string) => (joins.joinsNext.has(key) ? (joins.reacted.has(key) ? 2 : 1) : 0);
+  // Read for the rows drawn only (a far row in a spacer is never asked).
+  const joinOf = (index: number) => joinBelow(rows, index, hasReaction);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -616,21 +635,21 @@ export function Feed(props: {
   const keep = useMemo(() => [...(props.keep ?? []), UNREAD_KEY], [props.keep]);
   const view = useFeedWindow({ rows, scroller, content, keep, anchored: () => atBottom.current, joinedAbove: (index) => joinsAbove(rows[index]!, index === 0 ? null : rows[index - 1]!) });
   // A row's wrapper: the same with its content or without it, so a row emptying or filling again is the same element.
-  const wrapperOf = (row: BotFeedRow, above: BotFeedRow | null) => ({
+  const wrapperOf = (row: BotFeedRow, above: BotFeedRow | null, join: number) => ({
     className: cn("flex flex-col", rowSpacing(row, above)),
     // A reply right under another of the same turn, your message under yours, a first-run line under one: the two bubbles join (theme.css, Grok's run).
     "data-joined": joinsAbove(row, above) || undefined,
-    "data-joins-next": joins.joinsNext.has(row.key) || undefined,
-    "data-reacted": joins.reacted.has(row.key) || undefined,
+    "data-joins-next": join > 0 || undefined,
+    "data-reacted": join === 2 || undefined,
     "data-message-id": linkIdOf(row) ?? undefined,
     "data-row": row.kind,
     "data-row-key": row.key,
     ref: view.rowRef,
   });
-  const rowElements = useRowElements(
+  const elementAt = useRowElements(
     rows,
     [props.actions, props.bot, handlers, props.environmentId],
-    (row) =>
+    (row, index) =>
       row.kind === "pending"
         ? row.unreachable === true ? null : sentAt
         : row.kind === "draft"
@@ -638,16 +657,16 @@ export function Feed(props: {
           : row.kind === "approval" || (row.kind === "outcome" && row.closedRequestId)
             ? approvalInputs
             : row.kind === "user"
-              ? (row.key === lastUserKey ? 4 : 0) + joinOf(row.key)
+              ? (row.key === lastUserKey ? 4 : 0) + joinOf(index)
               : row.kind === "assistant"
-                ? (openReply(row.key) ? 4 : 0) + joinOf(row.key)
+                ? (openReply(row.key) ? 4 : 0) + joinOf(index)
                 : row.kind === "first-run"
-                  ? joinOf(row.key)
+                  ? joinOf(index)
                   : row.kind === "error"
                     ? row.key === retryErrorKey
                     : null,
-    (row, above) => (
-      <div {...wrapperOf(row, above)} key={row.key}>
+    (row, above, index) => (
+      <div {...wrapperOf(row, above, joinOf(index))} key={row.key}>
         <FeedRowView
           actions={props.actions}
           bot={props.bot}
@@ -666,19 +685,20 @@ export function Feed(props: {
     ),
   );
   // Rows far from the view: the wrapper alone, at the row's height, made again only when that or its marks change.
-  // Compared field by field: no string made per far row on every streamed chunk (2,000 in a long chat).
+  // Compared field by field, and only for the empty rows drawn: a row inside a spacer is never asked for.
   const placeholders = useRef(new WeakMap<BotFeedRow, { readonly above: BotFeedRow | null; readonly join: number; readonly height: number; readonly element: ReactElement }>());
-  const shownRows = rows.map((row, index) => {
-    if (view.mounted[index] === 1) return rowElements[index]!;
+  const drawnAt = (index: number): ReactElement => {
+    if (view.mounted[index] === 1) return elementAt(index);
+    const row = rows[index]!;
     const above = index === 0 ? null : rows[index - 1]!;
     const height = view.heightOf(row.key);
-    const join = joinOf(row.key);
+    const join = joinOf(index);
     const kept = placeholders.current.get(row);
     if (kept !== undefined && kept.above === above && kept.join === join && kept.height === height) return kept.element;
-    const element = <div {...wrapperOf(row, above)} data-row-empty="" key={row.key} style={{ height }} />;
+    const element = <div {...wrapperOf(row, above, join)} data-row-empty="" key={row.key} style={{ height }} />;
     placeholders.current.set(row, { above, join, height, element });
     return element;
-  });
+  };
   const sentinel = useRef<HTMLDivElement>(null);
   // After the owner sends: until then (performance.now()), the way down to the latest is the bottom.
   const following = useRef(0);
@@ -946,8 +966,9 @@ export function Feed(props: {
   // there, so the reply and any card that follows show (a glide when close and motion is allowed,
   // else at once; the effect below then follows the new last row).
   const ownKeys = useRef<ReadonlySet<string> | null>(null);
+  const ownSends = useState(createOwnSendKeys)[0];
   useLayoutEffect(() => {
-    const keys = ownSendKeys(rows, sentHere);
+    const keys = ownSends(rows, sentHere);
     const before = ownKeys.current;
     ownKeys.current = keys;
     if (before === null || atBottom.current || ![...keys].some((key) => !before.has(key))) return;
@@ -1191,7 +1212,7 @@ export function Feed(props: {
             </div>
           ) : null}
           {rows.length === 0 ? props.empty : null}
-          {view.group(shownRows)}
+          {view.group(drawnAt)}
         </div>
       </div>
       {showJump && !firstRunOnly ? (

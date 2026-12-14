@@ -41,18 +41,17 @@ describe("nextSpan", () => {
 });
 
 describe("mountedRows", () => {
-  const keyAt = (index: number) => `row:${index}`;
   const count = (flags: Uint8Array) => flags.reduce((sum, flag) => sum + flag, 0);
   it("before the first measure, renders the newest rows and the oldest", () => {
-    expect(count(mountedRows({ count: 30, span: null, keyAt, pinned: () => false }))).toBe(30);
-    const long = mountedRows({ count: 2000, span: null, keyAt, pinned: () => false });
+    expect(count(mountedRows({ count: 30, span: null, pinned: [] }))).toBe(30);
+    const long = mountedRows({ count: 2000, span: null, pinned: [] });
     expect(count(long)).toBe(FIRST_ROWS + HEAD_ROWS);
     expect(long[1999]).toBe(1);
     expect(long[0]).toBe(1);
     expect(long[HEAD_ROWS]).toBe(0);
   });
   it("renders the window, the newest and oldest rows and pinned rows; the rest are empty", () => {
-    const flags = mountedRows({ count: 2000, span: { from: 100, to: 120 }, keyAt, pinned: (key) => key === "row:7" });
+    const flags = mountedRows({ count: 2000, span: { from: 100, to: 120 }, pinned: [7, 2000, -1] });
     expect(count(flags)).toBe(21 + TAIL_ROWS + HEAD_ROWS + 1);
     expect(flags[7]).toBe(1);
     expect(flags[99]).toBe(0);

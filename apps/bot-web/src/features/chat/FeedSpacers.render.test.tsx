@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { feedRow } from "../../lib/feedRows";
 import { matchIdsInFeed } from "./find/domFind";
 import { lastInFeed } from "./FirstRun";
+import { assignChunks, FLAT_TAIL } from "./feedWindow";
 import { CHUNK_ATTR, SPACER_ATTR, useFeedWindow, type FeedWindow } from "./useFeedWindow";
 
 const { Feed } = await import("./Feed");
@@ -155,6 +156,10 @@ const controller = {
   stop: noop,
   loadEarlier: async () => "noop",
 };
+
+/** Stable across renders, as ChatView's are: a new one would make every row's element again. */
+const FEED_ACTIONS = { onEditDraft: () => {}, onRetryRun: () => {} };
+const FEED_BOT = { name: "Chief", shape: "squircle", color: null };
 
 const frames = () => act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
 async function settle() {
@@ -396,5 +401,216 @@ describe("a streamed chunk in a long chat", () => {
     // adds one or two reads a row.
     const perRow = (long - short) / 800;
     expect(perRow).toBeLessThan(5.5);
+  });
+});
+
+describe("a streamed chunk in a long chat, through the whole feed", () => {
+  /** Rows whose every field read is counted: what the feed's passes read of the rows for one streamed chunk. */
+  const counting = (row: BotFeedRow, reads: { n: number }): BotFeedRow =>
+    new Proxy(row, {
+      get(target, name, receiver) {
+        reads.n += 1;
+        return Reflect.get(target, name, receiver);
+      },
+    });
+  const readsPerChunk = async (pairs: number) => {
+    scrolled = 0;
+    const reads = { n: 0 };
+    let rows = Array.from({ length: pairs }, (_, index) => [caption(index), user(index)]).flat().map((row) => counting(row, reads));
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = () =>
+      act(async () => root.render(createElement(Feed, { actions: FEED_ACTIONS, bot: FEED_BOT, bottomInset: 0, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never })));
+    await render();
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = rows.length * ROW_PX - VIEW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    // A streamed chunk: a new list, every row the same object but the last (bot-kit keeps the others).
+    const last = rows.length - 1;
+    rows = [...rows.slice(0, last), counting({ ...user(pairs - 1), text: "Message number, a few words longer" } as BotFeedRow, reads)];
+    reads.n = 0;
+    await render();
+    const n = reads.n;
+    expect(element.querySelectorAll(`[${SPACER_ATTR}]`).length).toBeGreaterThanOrEqual(2);
+    await act(async () => root.unmount());
+    element.remove();
+    return n;
+  };
+
+  it("reads only the rows it draws: a far row in a spacer costs the chunk nothing", async () => {
+    const short = await readsPerChunk(100);
+    const long = await readsPerChunk(500);
+    // Field reads per extra row loaded (800 more rows): 20.5 when every pass of the feed went over
+    // every row (its elements, placeholders, joins, the typing hold, the last-of-a-kind scans, the
+    // entrance snapshot, the window's arrivals, flags and boxes, the file links). Left: each
+    // spacer's check of its rows' keys (feedWindow `spacerLayout`), one read a far row.
+    const perRow = (long - short) / 800;
+    expect(perRow).toBeLessThan(1.25);
+  });
+});
+
+describe("the window's boxes after every change in generated chats", () => {
+  interface GenRow {
+    readonly key: string;
+    /** Drawn joined to the row above (a sibling rule): never split from it by a box edge. */
+    readonly joins: boolean;
+  }
+  /** The window with rows that may join, and beside it the same boxes from assignChunks called afresh on every render (the reference). */
+  function Boxes(props: { readonly rows: ReadonlyArray<GenRow>; readonly reference: { assigned: Map<string, string>; boxes: Array<ReadonlyArray<string>> } }) {
+    const scroller = useRef<HTMLDivElement>(null);
+    const content = useRef<HTMLDivElement>(null);
+    const { rows } = props;
+    const view = useFeedWindow({ rows, scroller, content, anchored: () => false, joinedAbove: (index) => rows[index]!.joins });
+    const ids = assignChunks({ count: rows.length, keyAt: (index) => rows[index]!.key, empty: (index) => view.mounted[index] === 0, joinedAbove: (index) => rows[index]!.joins, assigned: props.reference.assigned });
+    const boxes: Array<Array<string>> = [];
+    ids.forEach((id, index) => {
+      if (id === null) return;
+      if (index === 0 || ids[index - 1] !== id) boxes.push([]);
+      boxes.at(-1)!.push(rows[index]!.key);
+    });
+    props.reference.boxes = boxes;
+    const at = (index: number) => {
+      const key = rows[index]!.key;
+      return view.mounted[index] === 1
+        ? createElement("div", { key, "data-row-key": key, ref: view.rowRef }, createElement("span", null, key))
+        : createElement("div", { key, "data-row-key": key, "data-row-empty": "", ref: view.rowRef, style: { height: view.heightOf(key) } });
+    };
+    useLayoutEffect(() => view.afterCommit());
+    return createElement("div", { "data-testid": "chat-feed", ref: scroller, onScroll: view.onScroll }, createElement("div", { ref: content }, view.group(at)));
+  }
+  /** Each box as drawn: its rows' keys (a spacer's from `data-row-keys`). */
+  const drawnBoxes = (feed: HTMLElement) =>
+    [...feed.querySelectorAll<HTMLElement>(`[${CHUNK_ATTR}]`)].map((box) => (box.hasAttribute(SPACER_ATTR) ? (box.dataset.rowKeys ?? "").split(" ").filter(Boolean) : [...box.children].map((row) => (row as HTMLElement).dataset.rowKey!)));
+
+  function random(seed: number) {
+    let state = seed >>> 0;
+    return (below: number) => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4_294_967_296) * below);
+    };
+  }
+
+  it("undoes a box whose next row now joins it, after rows left the end (a box reaching into the flat tail)", async () => {
+    scrolled = 0;
+    let rows: Array<GenRow> = Array.from({ length: 300 }, (_, index) => ({ key: `t${index}`, joins: false }));
+    const reference = { assigned: new Map<string, string>(), boxes: [] as Array<ReadonlyArray<string>> };
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = () => act(async () => root.render(createElement(Boxes, { rows, reference })));
+    await render();
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = rows.length * ROW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    const lastBoxed = reference.boxes.at(-1)!.at(-1)!;
+    // Five rows leave the end: the last box now reaches past the flat tail's start.
+    rows = rows.slice(0, -5);
+    await render();
+    await settle();
+    expect(drawnBoxes(feed)).toEqual(reference.boxes);
+    // The row after that box now joins it: the box is undone (its edge would split the joined run).
+    const after = rows.findIndex((row) => row.key === lastBoxed) + 1;
+    expect(after).toBeGreaterThan(rows.length - FLAT_TAIL);
+    rows = rows.map((row, index) => (index === after ? { ...row, joins: true } : row));
+    await render();
+    await settle();
+    expect(drawnBoxes(feed)).toEqual(reference.boxes);
+    expect(drawnBoxes(feed).some((box) => box.includes(lastBoxed))).toBe(false);
+    await act(async () => root.unmount());
+    element.remove();
+  });
+
+  it("boxes far rows that a joined run kept out, once they no longer join (rows before the flat tail made again)", async () => {
+    scrolled = 0;
+    // Rows 100 to 235 each join the row above: no box can start among them.
+    let rows: Array<GenRow> = Array.from({ length: 300 }, (_, index) => ({ key: `j${index}`, joins: index >= 100 && index < 236 }));
+    const reference = { assigned: new Map<string, string>(), boxes: [] as Array<ReadonlyArray<string>> };
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = () => act(async () => root.render(createElement(Boxes, { rows, reference })));
+    await render();
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = rows.length * ROW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    expect(drawnBoxes(feed).some((box) => box.includes("j160"))).toBe(false);
+    // Twenty of them made again, no longer joined (one update, the same count): they form a box.
+    rows = rows.map((row, index) => (index >= 150 && index <= 170 ? { ...row, joins: false } : row));
+    await render();
+    await settle();
+    expect(drawnBoxes(feed)).toEqual(reference.boxes);
+    expect(drawnBoxes(feed).some((box) => box.includes("j160"))).toBe(true);
+    await act(async () => root.unmount());
+    element.remove();
+  });
+
+  it("are the boxes assignChunks makes when every row is read again, and each spacer holds its own rows", { timeout: 120_000 }, async () => {
+    let changes = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const int = random(seed);
+      let fresh = 0;
+      const make = (joins = int(4) === 0): GenRow => ({ key: `g${(fresh += 1)}`, joins });
+      let rows: Array<GenRow> = Array.from({ length: 300 }, () => make());
+      const reference = { assigned: new Map<string, string>(), boxes: [] as Array<ReadonlyArray<string>> };
+      scrolled = 0;
+      const element = document.createElement("div");
+      document.body.append(element);
+      const root = createRoot(element);
+      const render = () => act(async () => root.render(createElement(Boxes, { rows, reference })));
+      await render();
+      await settle();
+      const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+      const scrollTo = async (top: number) => {
+        feed.scrollTop = top;
+        await act(async () => feed.dispatchEvent(new Event("scroll")));
+        await settle();
+      };
+      await scrollTo(rows.length * ROW_PX);
+      for (let step = 0; step < 50; step += 1) {
+        const roll = int(10);
+        const last = rows.length - 1;
+        // A streamed chunk (the last row a new object); a row more at the end, or one fewer; a far
+        // row gone and a new one at the end in one update (the same count); a far row made again
+        // now joining the row above, or not; a page of older rows; the view moving.
+        if (roll < 3) rows = [...rows.slice(0, last), { ...rows[last]! }];
+        else if (roll === 3) rows = [...rows, make()];
+        else if (roll === 4) rows = rows.slice(0, -1 - int(3));
+        else if (roll === 5) {
+          const at = int(Math.max(1, rows.length - 80));
+          rows = [...rows.slice(0, at), ...rows.slice(at + 1), make()];
+        } else if (roll === 6) {
+          // Often a row at a box's edge (the first after a box, or a box's first): where a join decides the boxes.
+          const edges = reference.boxes.flatMap((box) => [box[0]!, rows[rows.findIndex((row) => row.key === box.at(-1)) + 1]?.key]).filter((key): key is string => key !== undefined);
+          const key = edges.length > 0 && int(3) > 0 ? edges[int(edges.length)]! : rows[int(rows.length)]!.key;
+          rows = rows.map((row) => (row.key === key ? { ...row, joins: !row.joins } : row));
+        } else if (roll === 7) rows = [...Array.from({ length: 20 + int(40) }, () => make()), ...rows];
+        else if (roll === 8 && int(2) === 0) {
+          // A row just inside the flat tail made again: after rows left the end, it may still sit in a box.
+          const key = rows[Math.max(0, rows.length - FLAT_TAIL + int(4))]!.key;
+          rows = rows.map((row) => (row.key === key ? { ...row, joins: !row.joins } : row));
+        } else {
+          await scrollTo(int(rows.length) * ROW_PX);
+          changes += 1;
+          continue;
+        }
+        await render();
+        await settle();
+        expect(drawnBoxes(feed), `seed ${seed} step ${step}`).toEqual(reference.boxes);
+        changes += 1;
+      }
+      await act(async () => root.unmount());
+      element.remove();
+    }
+    expect(changes).toBe(500);
   });
 });

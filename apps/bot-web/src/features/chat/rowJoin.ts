@@ -1,7 +1,7 @@
 /**
  * Which feed rows are bubbles that join their neighbour (theme.css rounds the corners between
  * them to 6px, as Grok's runs do): replies of one turn, your messages in a row, OpenBot's
- * first-run lines. Feed writes the answer on each row's wrapper (`data-joined`, `data-joins-next`,
+ * first-run lines. Feed writes the answer on each drawn row's wrapper (`data-joined`, `data-joins-next`,
  * `data-reacted`), so the stylesheet needs no `:has()`: a `:has()` rule on every row made each
  * added or removed element restyle the whole feed (scripts/qa/perf.ts: three quarters of the
  * style time of a streamed reply, two thirds of the long tasks of paging a long chat).
@@ -19,28 +19,14 @@ export function joinsAbove(row: BotFeedRow, above: BotFeedRow | null): boolean {
   return firstRunLine(row) && firstRunLine(above);
 }
 
-export interface RowJoins {
-  /** The row right under it joins it (by row key). */
-  readonly joinsNext: ReadonlySet<string>;
-  /** Of those, the ones with a reaction hanging under their bubble: the row under it leaves it room. */
-  readonly reacted: ReadonlySet<string>;
-}
-
-const NONE: ReadonlySet<string> = new Set();
-const NO_JOINS: RowJoins = { joinsNext: NONE, reacted: NONE };
-
 /**
- * The rows that the next row joins. `hasReaction` is asked only for those (a reaction matters to
- * the layout only between two joined bubbles).
+ * Whether the row under `rows[index]` joins it: 0 no, 1 yes, 2 yes and a reaction hangs under it
+ * (the row under it leaves it room). `hasReaction` is asked only for a joined row (a reaction
+ * matters to the layout only between two joined bubbles). Asked per drawn row, never for every row.
  */
-export function rowJoins(rows: ReadonlyArray<BotFeedRow>, hasReaction: (row: BotFeedRow) => boolean): RowJoins {
-  let joinsNext: Set<string> | null = null;
-  let reacted: Set<string> | null = null;
-  for (let index = 1; index < rows.length; index += 1) {
-    const above = rows[index - 1]!;
-    if (!joinsAbove(rows[index]!, above)) continue;
-    (joinsNext ??= new Set()).add(above.key);
-    if (hasReaction(above)) (reacted ??= new Set()).add(above.key);
-  }
-  return joinsNext === null ? NO_JOINS : { joinsNext, reacted: reacted ?? NONE };
+export function joinBelow(rows: ReadonlyArray<BotFeedRow>, index: number, hasReaction: (row: BotFeedRow) => boolean): 0 | 1 | 2 {
+  const below = rows[index + 1];
+  const row = rows[index];
+  if (below === undefined || row === undefined || !joinsAbove(below, row)) return 0;
+  return hasReaction(row) ? 2 : 1;
 }
