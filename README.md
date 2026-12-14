@@ -16,6 +16,10 @@ A desktop app for Mac and Linux, a web app that installs on your phone, and a CL
 
 ## Install
 
+**No release is published yet.** The downloads and the one-line installer below work from the first
+release on; until then they find nothing to install. To try OpenBots today, run it from a clone of
+this repository: [Run it from a clone](#run-it-from-a-clone).
+
 **Desktop app.** Download it and open it. It needs nothing else installed.
 
 | | |
@@ -36,6 +40,25 @@ Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude
 Use Codex and not Claude? The first screen shows the steps (**Use it instead?**): sign Codex in once for your Bots (`CODEX_HOME=~/.openbots/codex-bots codex login` in a terminal), press **Not now**, then make a Bot with **New Bot › Start blank** and pick **Bots (Codex)**. [Codex Bots](docs/guide/codex-bots.md)
 The Mac app isn't signed by Apple yet, so the first time macOS says "OpenBots" Not Opened: click **Done**, not Move to Trash, then **Open Anyway** in System Settings › Privacy & Security ([step by step](docs/guide/install.md#open-it-on-a-mac)). Or install the app from a terminal, which skips that: `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --app`.
 Everything else is in [Install in detail](docs/guide/install.md).
+
+### Run it from a clone
+
+Until the first release, this is the way in. You need git, Node 26.14.0 (the version in `.nvmrc`)
+and corepack, on Linux or a Mac:
+
+```sh
+git clone https://github.com/hrishikeshmane/open-bots && cd open-bots
+npm install -g corepack   # Node 26 doesn't include it; it brings pnpm
+npm run setup             # a few minutes the first time
+npm run build
+npm run install-cli       # puts `openbots` in ~/.local/bin, running this clone
+openbots setup            # downloads the chat server once, then opens OpenBots, signed in
+```
+
+It keeps its data in `~/.openbots`, as an installed copy does, and `openbots stop`, `start` and
+`status` work as below. `git pull`, then `npm run setup`, `npm run build` and `openbots setup` again,
+moves it to the newest code. To work on OpenBots itself, see
+[Contributing](CONTRIBUTING.md).
 
 OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges. Testing it? Start with [the beta guide](docs/beta.md).
 
