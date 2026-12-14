@@ -771,3 +771,7 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
 - Bots do **not** inherit user-scope MCP servers: a vendor wrapper `claude` may seed its own server into new config dirs. Only `t3-code` and `connectors` are allowed by default, with a configurable allowlist for opt-in.
 - The sandbox is **required by default** (`failIfUnavailable: true`). There is an explicit user-visible opt-out for hosts without bwrap/socat (like this AL2 dev host), and the UI shows sandbox availability.
 - On this host, Claude authenticates via inherited Bedrock (`CLAUDE_CODE_USE_BEDROCK`), so the bots instance needs no `/login`. Readiness is gated on T3's provider auth status, not on a credentials file. *2026-11-09: on every host, Claude Bots use the owner's own Claude Code login (sandbox.mjs `ownerLoginStore`), so they need no `/login` of their own.*
+
+## The record continues
+
+Decisions from 2026-12-11 on are in [decisions-2026-12.md](decisions-2026-12.md). Rules that came out of them are in [docs/dev/rules.md](../dev/rules.md), "Rules from the December 2026 work".
