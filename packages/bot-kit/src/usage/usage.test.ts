@@ -9,6 +9,7 @@ import {
   instancePlanMeter,
   historyCovers,
   lastDaysRange,
+  needsFullRecord,
   pathWithin,
   primaryWindow,
   provenModels,
@@ -255,6 +256,19 @@ describe("per-Bot usage (F3): real counts, estimated plan share", () => {
     expect(botWeekUsage([bounded], { week, plan: null, history: new Map([["t1", { ...history, complete: false }]]) }).runsComplete).toBe(false);
     expect(historyCovers(bounded, { complete: true, since: "2026-10-07T16:01:00.000Z" }, week)).toBe(false);
     expect(historyCovers(thread, null, week)).toBe(true);
+  });
+
+  it("reads the full record when the week reaches past the window, and when the chat paged older runs in without their tokens (RC-06)", () => {
+    const week = usageWeek(null, NOW);
+    const message = (id: string, requestedAt: string) => ({ id, status: "unknown", requestedAt, startedAt: null, completedAt: null, scheduledTaskId: null, model: null, turnsKnown: false });
+    // The window holds the week: nothing to read.
+    expect(needsFullRecord(thread, week)).toBe(false);
+    // Older history exists past the window's oldest run, inside the week.
+    expect(needsFullRecord({ ...thread, runs: thread.runs.slice(0, 1), history: { cursor: "c1", hasMore: true } }, week)).toBe(true);
+    // The chat paged the whole thread in: no more history, but a run of the week known only from its message.
+    expect(needsFullRecord({ ...thread, runs: [...thread.runs.slice(0, 1), message("h1", "2026-10-12T09:00:00.000Z")] }, week)).toBe(true);
+    // …and one older than the week asks for nothing.
+    expect(needsFullRecord({ ...thread, runs: [...thread.runs.slice(0, 1), message("h0", "2026-10-01T09:00:00.000Z")] }, week)).toBe(false);
   });
 
   it("says when the count and the tokens are lower bounds", () => {

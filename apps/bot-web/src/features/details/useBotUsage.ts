@@ -12,7 +12,7 @@
  *              a transcript scan on the server and refreshes its price list (`useUsageSummary`).
  */
 import { useAtomValue } from "@effect/atom-react";
-import { botWeekUsage, dayInTimeZone, summaryWeighted, usageWeek, type BotWeekUsage, type PlanMeter } from "@open-bots/bot-kit/usage";
+import { botWeekUsage, dayInTimeZone, needsFullRecord, summaryWeighted, usageWeek, type BotWeekUsage, type PlanMeter } from "@open-bots/bot-kit/usage";
 import type { EnvironmentId, ThreadRunHistoryView, ThreadUsageBackfillView, UsageRange } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef } from "react";
 
@@ -101,11 +101,8 @@ export function useBotUsage(environmentId: EnvironmentId, homeThreadId: string |
   const historyMap = useMemo(() => (thread && history ? new Map([[thread.threadId as string, history]]) : undefined), [thread, history]);
   // T3 keeps per-turn tokens only in its live window: when the week reaches past it, read the
   // thread's full record (every run and turn, cached 10 minutes) for the older turns' tokens.
-  const windowStart = thread?.runs.reduce<number | null>((oldest, run) => {
-    const at = run.turnsKnown && run.requestedAt ? Date.parse(run.requestedAt) : Number.NaN;
-    return Number.isFinite(at) && (oldest === null || at < oldest) ? at : oldest;
-  }, null);
-  const needsBackfill = thread?.history.hasMore === true && (windowStart === null || windowStart === undefined || windowStart > week.startMs);
+  // Also when the chat has paged the whole thread in (no more history, but runs without tokens): bot-kit needsFullRecord.
+  const needsBackfill = thread ? needsFullRecord(thread, week) : false;
   const remembered = useMemo(() => knownTooLarge(environmentId, homeThreadId), [environmentId, homeThreadId]);
   const full = useAtomValue(t3.usage.backfillAtom(environmentId, homeThreadId, needsBackfill && !remembered));
   useEffect(() => {
