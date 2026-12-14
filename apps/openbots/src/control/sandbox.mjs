@@ -219,7 +219,8 @@ export function checkToolsBin(toolsBin) {
  * bubblewrap 0.9.0-1ubuntu0.3 dropped its CVE-2026-87766 fix again, so it is no way out either.
  * The one step is the person's, with sudo (apparmor/apparmor-setup.sh): OpenBots' pinned bwrap and
  * socat in ROOT_TOOLS_DIR, a folder only root can write, and a profile for that bwrap alone that
- * stacks everything it starts with `unprivileged_userns` (no capabilities, as for any program).
+ * stacks everything it starts with `openbots-sandboxed` (no capabilities, as `unprivileged_userns`
+ * gives any program, but able to reach a socket bound in from outside, as Claude's proxy needs).
  * A profile for a bwrap in the person's own folders is never offered: anything they run could put
  * any program there, and that is the restriction turned off.
  */

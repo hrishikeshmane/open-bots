@@ -134,8 +134,8 @@ Then run `openbots setup` again. OpenBots never runs `sudo` itself. What the ste
 - It copies OpenBots' own pinned `bwrap` and `socat` into `/usr/local/libexec/openbots`, owned by
   root, and checks each copy's sha256 against the one this release pins. A mismatch changes nothing.
 - It adds one AppArmor profile, `/etc/apparmor.d/openbots-bwrap`, for that one `bwrap` file. That
-  copy may set up the sandbox; every command it then starts for a Bot runs under Ubuntu's own
-  rule for such programs, with no special rights.
+  copy may set up the sandbox; every command it then starts for a Bot runs with no special rights
+  (no capabilities), as Ubuntu's own rule gives any program.
 - It changes no setting: the restriction stays on for every other program. A copy of `bwrap`
   anywhere else, your own folders included, is still refused.
 

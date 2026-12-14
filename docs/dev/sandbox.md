@@ -43,11 +43,16 @@ denies every capability. bwrap then fails with "setting up uid map: Permission d
 | OpenBots' bwrap 0.13.1, Ubuntu's bwrap 0.9.0, no profile | fails |
 | a profile `flags=(unconfined) { userns, }` on the binary | passes, but a nested `unshare -Ur` inside the sandbox works: looser than any other program on Ubuntu |
 | the same plus `pix /** -> &unprivileged_userns` | the same: an unconfined profile ignores the transition |
-| an allow-all profile for bwrap with `allow pix /** -> &unprivileged_userns` | passes; inside, the label is `openbots-bwrap//&unprivileged_userns` and a nested `unshare -Ur` is refused |
+| an allow-all profile for bwrap with `allow pix /** -> &unprivileged_userns` | passes; inside, the label is `openbots-bwrap//&unprivileged_userns` and a nested `unshare -Ur` is refused, BUT a Unix socket bound in from outside refuses `connect` ("Failed name lookup - disconnected path": `unprivileged_userns` has no `attach_disconnected`), which is how Claude Code's sandbox reaches its network proxy |
+| children moved (not stacked) into a child profile | bwrap's own exec is refused: "no new privs" (bwrap sets it; only a stack may follow it) |
+| children stacked with `openbots-sandboxed`, our copy of `unprivileged_userns`'s rules plus `attach_disconnected` | passes; the socket relay works; a nested `unshare -Ur` is refused and the capability denial is logged |
 | any copy of a profiled binary at another path | fails: profiles attach by path |
 
+The launcher's own trial does not connect to a socket from inside, so only the workflow's relay
+check catches the fourth row (follow-up: a trial that does).
+
 So the step (`src/control/apparmor/apparmor-setup.sh`, run by the person with `sudo`) installs the
-last profile, for OpenBots' pinned bwrap copied into the root-owned `ROOT_TOOLS_DIR`. Rules it
+profile of the second-to-last row, for OpenBots' pinned bwrap copied into the root-owned `ROOT_TOOLS_DIR`. Rules it
 keeps:
 
 - OpenBots never runs `sudo`, never changes the sysctl and never writes `ROOT_TOOLS_DIR`.
@@ -69,5 +74,6 @@ provider info (`sandbox.fix`, read by bot-kit `sandboxFixOf` into the readiness 
 - `packages/bot-kit/src/readiness/sandboxFix.test.ts`: the Sandbox row and a refused run.
 - `.github/workflows/ubuntu-stock.yml`: on a stock Ubuntu 24.04 runner, setup from the package,
   run the printed step exactly, setup again (the sandbox passes, the sysctl is still 1), a nested
-  capable namespace inside the sandbox is refused, then `--remove` and setup names the step again.
+  capable namespace inside the sandbox is refused, socat relays bytes out over a bound Unix socket
+  with no network inside, then `--remove` and setup names the step again.
   It runs on PRs that touch these files, weekly, and by hand.

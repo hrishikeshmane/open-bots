@@ -6,7 +6,7 @@
 #      owned by root, and checks each copy against the sha256 pinned below (else nothing changes);
 #   2. writes the AppArmor profile openbots-bwrap into /etc/apparmor.d and loads it. That copy of
 #      bwrap, and no other program, may set up its sandbox; every command it starts (your Bots')
-#      runs under Ubuntu's own unprivileged_userns rule, with no capabilities, like any program.
+#      runs with no capabilities, as Ubuntu's own unprivileged_userns rule gives any program.
 # The restriction stays on for everything else; no setting changes. Undo: sudo sh <this file> --remove
 # The pins equal apps/openbots/src/prebuiltTools.mjs PREBUILT_SANDBOX_TOOLS.x64 (a test checks).
 set -eu
@@ -61,8 +61,10 @@ mv -f "$DIR/.socat.new" "$DIR/socat"
 umask 022
 cat > "$PROFILE.new" <<'PROFILE_END'
 # OpenBots' sandbox tool, written by OpenBots' apparmor-setup.sh (undo: sudo sh apparmor-setup.sh --remove).
-# bwrap in /usr/local/libexec/openbots (root's, pinned by sha256) may set up its sandbox; what it
-# starts is stacked with Ubuntu's unprivileged_userns profile, so it gets no capabilities.
+# bwrap in /usr/local/libexec/openbots (root's, pinned by sha256) may set up its sandbox. What it
+# starts is stacked with openbots-sandboxed: no capabilities, as Ubuntu's own unprivileged_userns
+# profile gives any program, and also a socket bound in from outside the sandbox can be reached
+# (bwrap's mounts make such paths look disconnected, which unprivileged_userns refuses).
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -80,9 +82,26 @@ profile openbots-bwrap /usr/local/libexec/openbots/bwrap flags=(attach_disconnec
   allow umount,
   allow pivot_root,
   allow dbus,
-  allow pix /** -> &unprivileged_userns,
+  allow pix /** -> &openbots-sandboxed,
 
   include if exists <local/openbots-bwrap>
+}
+
+profile openbots-sandboxed flags=(attach_disconnected,mediate_deleted) {
+  audit deny capability,
+  audit deny change_profile,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow dbus,
+  allow userns,
+  allow pix /** -> &openbots-sandboxed,
+
+  include if exists <local/openbots-sandboxed>
 }
 PROFILE_END
 chown root:root "$PROFILE.new"

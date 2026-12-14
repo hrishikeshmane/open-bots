@@ -89,11 +89,13 @@ jobs:
           ! grep -q "the sandbox isn't ready" "$dir/status-after.txt" || fails "status still says the sandbox isn't ready"
           ob stop || true
 
-          echo "--- 4. what the sandbox starts is held to Ubuntu's own rule"
+          echo "--- 4. what the sandbox starts gets no capabilities, as Ubuntu's own rule gives any program"
           /usr/local/libexec/openbots/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh -c '
             cat /proc/self/attr/current; echo
             if unshare -Ur true 2>/dev/null; then echo "LOOSE: a nested capable user namespace worked"; exit 1; fi
             echo "nested capable user namespace: refused, as for any program on Ubuntu"' || fails "the sandbox is looser than Ubuntu's own rule"
+          sudo dmesg | grep 'apparmor="DENIED"' | grep -q 'profile="openbots-bwrap//&openbots-sandboxed".*operation="capable"' || sudo dmesg | grep 'apparmor="DENIED"' | grep 'openbots-sandboxed' | grep -q 'operation="capable"' || fails "no capability denial was logged for the sandboxed profile"
+          echo "a capability asked for inside: denied by openbots-sandboxed (dmesg)"
           # The shape Claude Code's sandbox has: no network of its own, and its proxy reached through
           # socat over a Unix socket bound in from outside.
           relay="$(mktemp -d)"; nonce="relay-$RANDOM-$RANDOM"
@@ -117,46 +119,3 @@ jobs:
           grep -qF "$step" "$dir/undone.txt" || fails "after the undo, setup does not name the step again"
           ob stop || true
 
-  # TEMPORARY (unit ubuntu-sandbox): why a socket bound in from outside refuses a connect.
-  experiments:
-    name: Experiments, a Unix socket from outside the sandbox
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          submodules: false
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Try
-        run: |
-          d=/usr/local/libexec/openbots
-          sudo install -D -o root -g root -m 0755 apps/openbots/sandbox-tools/linux-x64/bwrap "$d/bwrap"
-          sudo install -o root -g root -m 0755 apps/openbots/sandbox-tools/linux-x64/socat "$d/socat"
-          relay() {
-            r="$(mktemp -d)"; rm -f "$r/got"
-            timeout 15 "$d/socat" -u -T 8 UNIX-LISTEN:"$r/s" CREATE:"$r/got" & l=$!
-            for _ in $(seq 50); do [ -S "$r/s" ] && break; sleep 0.1; done
-            timeout 10 "$d/bwrap" --new-session --die-with-parent $2 --ro-bind / / --dev /dev --proc /proc --bind "$r" "$r" -- /bin/sh -c 'cat /proc/self/attr/current; echo; printf hello | '"$d"'/socat -u STDIN UNIX-CONNECT:"$1/s"; echo "connect exit $?"; unshare -Ur true 2>&1 && echo "nested capable userns: WORKS" || echo "nested capable userns: refused"' sh "$r" || echo "bwrap exit $?"
-            wait $l 2>/dev/null || true
-            echo "[$1] got: $(cat "$r/got" 2>/dev/null || echo NOTHING)"
-          }
-          load() { sudo tee /etc/apparmor.d/openbots-bwrap >/dev/null; sudo apparmor_parser -r /etc/apparmor.d/openbots-bwrap && echo loaded || echo "parser refused"; }
-          base='allow capability, allow file rwlkm /{**,}, allow network, allow unix, allow ptrace, allow signal, allow mqueue, allow io_uring, allow userns, allow mount, allow umount, allow pivot_root, allow dbus,'
-          echo "=== baseline: restriction off, no profile"
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          relay off-all "--unshare-all"
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          echo "=== C3: children stacked with unprivileged_userns"
-          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile openbots-bwrap $d/bwrap flags=(attach_disconnected,mediate_deleted) {" "$base" '  allow pix /** -> &unprivileged_userns,' '}' | load
-          relay c3-all "--unshare-all"
-          relay c3-nonet "--unshare-user --unshare-pid --unshare-ipc"
-          sudo dmesg | grep -i 'apparmor="DENIED"' | tail -6 | cut -c1-400
-          echo "=== C4: children in a profile of our own: no capabilities, disconnected paths attached"
-          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile openbots-bwrap $d/bwrap flags=(attach_disconnected,mediate_deleted) {" "$base" '  allow pix /** -> openbots-bwrap//sandboxed,' '  profile sandboxed flags=(attach_disconnected,mediate_deleted) {' '    audit deny capability,' '    audit deny change_profile,' '    allow file rwlkm /{**,},' '    allow network,' '    allow unix,' '    allow ptrace,' '    allow signal,' '    allow mqueue,' '    allow io_uring,' '    allow dbus,' '    allow userns,' '    allow pix /** -> openbots-bwrap//sandboxed,' '  }' '}' | load
-          relay c4-all "--unshare-all"
-          node --input-type=module -e "const m = await import('./apps/openbots/src/control/sandbox.mjs'); console.log('launcher trial C4:', m.bwrapTrial(process.argv[1]) ?? 'PASSES')" "$d/bwrap"
-          sudo dmesg | grep -i 'apparmor="DENIED"' | tail -6 | cut -c1-400
-          echo "=== C5: stacked, plus the child profile allows disconnected paths via the stack's other half"
-          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile openbots-bwrap $d/bwrap flags=(attach_disconnected,mediate_deleted) {" "$base" '  allow pix /** -> openbots-bwrap//sandboxed//&unprivileged_userns,' '  profile sandboxed flags=(attach_disconnected,mediate_deleted) {' "    $base" '    allow pix /** -> openbots-bwrap//sandboxed//&unprivileged_userns,' '  }' '}' | load
-          relay c5-all "--unshare-all"
