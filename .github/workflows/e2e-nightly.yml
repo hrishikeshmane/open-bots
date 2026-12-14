@@ -50,6 +50,13 @@ jobs:
       - run: npm install -g corepack@0.36.0 && corepack enable
       - name: Setup (submodule, overlay install, launcher)
         run: npm run setup
+      # Bots run their commands in bubblewrap. On this throwaway runner, as in release.yml: the
+      # distribution's bwrap and socat, and Ubuntu's restriction on unprivileged user namespaces off.
+      - name: Sandbox tools
+        run: |
+          sudo apt-get update -qq || echo "::warning::apt-get update failed; using the package lists the runner has"
+          sudo apt-get install -y -qq bubblewrap socat
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
       - name: Build the web app
         run: node scripts/ws.mjs build @open-bots/bot-web
       - name: End-to-end suite, part ${{ matrix.shard }} of 4
