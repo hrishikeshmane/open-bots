@@ -1,0 +1,8 @@
+$ openbots run --help
+exit 0
+--- stdout
+  openbots run                   OpenBots in the foreground: what a service runs
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

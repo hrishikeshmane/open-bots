@@ -1,0 +1,9 @@
+$ openbots devices --help
+exit 0
+--- stdout
+  openbots devices [--json] | --revoke <id> | --revoke-all
+                                 the phones paired over remote access; sign one (or all) out
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

@@ -1,0 +1,6 @@
+$ openbots receipts
+exit 1
+--- stdout
+--- stderr
+[openbots] error: receipts takes --bot <name> (`openbots status --bots` lists them)
+[openbots] USAGE: Run `openbots --help` for the commands and options.

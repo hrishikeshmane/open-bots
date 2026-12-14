@@ -1,0 +1,11 @@
+$ openbots pair --help
+exit 0
+--- stdout
+  openbots pair [--json]         print a new one-time pairing link for this install's web app (--json: its
+                                 parts as one line, for `openbots connect`)
+  openbots pair --forget-origin <port|origin>...   stop allowing a web app origin (--force for the launcher's own)
+  openbots pair --phone [--label L]   a one-time code, link and QR code that pair a phone over remote access
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

@@ -1,0 +1,11 @@
+$ openbots skills --help
+exit 0
+--- stdout
+  openbots skills install --to <dir> [--dry-run] [--force]
+                                 put the openbots skills (status, waiting, approve, routines, receipts) in an
+                                 agent's skills folder (~/.claude/skills, ~/.agents/skills); keeps files you
+                                 edited unless --force (backed up first)
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

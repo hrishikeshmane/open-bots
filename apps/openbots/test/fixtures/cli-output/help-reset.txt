@@ -1,0 +1,9 @@
+$ openbots reset --help
+exit 0
+--- stdout
+  openbots reset [--confirm <server data dir>]
+                                 delete this install's server data (every chat and server setting); asks first
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

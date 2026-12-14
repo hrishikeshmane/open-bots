@@ -1,0 +1,5 @@
+$ OPEN_BOTS_DEV=1 openbots stop
+exit 0
+--- stdout
+[openbots] not running
+--- stderr

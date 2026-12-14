@@ -1,0 +1,5 @@
+$ openbots connect
+exit 2
+--- stdout
+--- stderr
+[openbots] error: say which computer: user@host, or a Host from ~/.ssh/config (`openbots connect --help` for the options)

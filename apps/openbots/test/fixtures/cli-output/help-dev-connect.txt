@@ -1,0 +1,18 @@
+$ openbots --dev connect --help
+exit 0
+--- stdout
+Usage: openbots connect [user@]host [--remote-home DIR] [--print]
+
+From this computer, reach OpenBots on another one over SSH: it starts OpenBots there if it's
+stopped, forwards its three ports to the same ports here (127.0.0.1 only) and opens a one-time
+pairing link in your browser. It stays in the foreground; Ctrl-C disconnects (OpenBots keeps
+running there). Needs Node and the system ssh here, OpenBots installed there.
+
+  host                  anything ssh takes: user@host, or a Host from ~/.ssh/config
+  --remote-home DIR     the install's state folder there, when it isn't the default (~/.openbots)
+                        and the remote's `openbots` command doesn't already point at it; quote a
+                        ~ path so this shell leaves it alone: --remote-home '~/my-openbots'
+  --print               print the link and a QR code instead of opening a browser (the link is a
+                        secret: one use, within a minute)
+  -h, --help            this text
+--- stderr

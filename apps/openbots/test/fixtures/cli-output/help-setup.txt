@@ -1,0 +1,20 @@
+$ openbots setup --help
+exit 0
+--- stdout
+  openbots setup [--check] [--verbose] [--service | --cron | --no-service] [--url tailscale] [--no-apps] [--yes]
+                 [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE] [--executor-port N]
+                                 install this copy, set it up and open it in your browser, signed in. It
+                                 asks nothing: the server is downloaded once (checked against this release's
+                                 sha256), the sandbox and Claude Code are found, and what is missing is
+                                 offered on the first screen. Run it again to repair; --check only reports;
+                                 --verbose says every step. It keeps OpenBots running after a restart (a
+                                 user service, or your crontab where there is none; --no-service: not;
+                                 --service also asks to keep an API key for it; --cron: with your crontab).
+                                 Off unless asked for: --url tailscale turns on your phone URL.
+                                 --tools-from: another copy of OpenBots' prebuilt sandbox
+                                 tools than the package's; --forget-env drops a variable the service kept;
+                                 --server-archive: the server's release archive from a file, not a download
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

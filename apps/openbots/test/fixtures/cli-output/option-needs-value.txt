@@ -1,0 +1,6 @@
+$ openbots status --port
+exit 1
+--- stdout
+--- stderr
+[openbots] error: --port needs a value (--port <value>)
+[openbots] USAGE: Run `openbots --help` for the commands and options.
