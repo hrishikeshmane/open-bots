@@ -84,7 +84,8 @@ Commands:
   tools status | install [--from <dir | file:// URL | https:// URL>] [--force] | record --bwrap <file> --socat <file>
                         the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
                         takes OpenBots' prebuilt ones (Linux x64, carried in this package, sha256-pinned;
-                        --from another copy) when the system has none; record takes your own builds
+                        --from another copy) when the system has none, then the browser a Bot's computer
+                        runs (a pinned, sha256-checked download); record takes your own builds
   connect [user@]host [--remote-home DIR] [--print]
                         from your laptop: reach OpenBots on another computer over SSH (the system
                         ssh, one tunnel on the same port numbers) and open a paired link in your

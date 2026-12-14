@@ -57,8 +57,8 @@ openbots setup            # downloads the chat server once, then opens OpenBots,
 
 It keeps its data in `~/.openbots`, as an installed copy does, and `openbots stop`, `start` and
 `status` work as below. `git pull`, then `npm run setup`, `npm run build` and `openbots setup` again,
-moves it to the newest code. To work on OpenBots itself, see
-[Contributing](CONTRIBUTING.md).
+moves it to the newest code. More in [From a checkout](docs/guide/install.md#from-a-checkout); to
+work on OpenBots itself, see [Contributing](CONTRIBUTING.md).
 
 OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges. Testing it? Start with [the beta guide](docs/beta.md).
 
