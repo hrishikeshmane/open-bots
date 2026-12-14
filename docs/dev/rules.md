@@ -278,3 +278,128 @@ the socket.
 
 Effect language-service rules from T3's tsconfig apply (e.g. no `new Date()` in Effect code).
 bot-web relaxes the browser-global ones like T3's apps/web does.
+
+## Rules from the December 2026 work
+
+Each rule came out of a review or a defect found between 2026-12-11 and 2026-12-14
+([the decision record](../build/decisions-2026-12.md)). Each is stated once, here, with why and
+where the code holds it today.
+
+### Safety
+
+- **Safety is only ever tightened, and a platform never ships by weakening it.** Where a platform
+  has no equivalent of a protection, the feature is off there or refused with a sentence (a Bot's
+  computer is Linux only, `computer/box.mjs` `computerRunsHere`; WSL 1 is refused, `NEEDS_WSL_TWO`).
+  Why: a port that works by loosening the sandbox is a weaker product under the same name.
+- **Never remove a pause, a deny, a confirmation or a limit because it surprised someone.** Propose
+  the change instead. Why: Tasks' Stop pauses handoffs on purpose (bot-web `features/tasks/actions.ts`
+  `pauseHandoffs`), so a chat a Stop made quiet does not take a queued handoff the next moment.
+- **A fix never narrows what a privacy or safety pattern matches.** Change what prints instead, and
+  probe any change to such a pattern against the old one on hostile shapes (other mount roots,
+  flags glued to a path, redirections, braces). Why: a tidier home-path pattern once let a login name
+  through in 11 shapes (`apps/openbots/test/logRedact.test.mjs`, "hides another account's home").
+- **A rate limit on a credential never refuses the computer's own correct key.** Why: a signed-out
+  tab or any local process sending junk could otherwise lock out the CLI and the guard's hook,
+  which fails closed and would stop every Bot's tools (`control/server.mjs`, `own` before
+  `limiter.retryAfter`; `control/bearerLimit.mjs`).
+- **Nothing deletes a person's data on a mark, flag or cache older than 15 minutes.** Ask again.
+  Why: a confirmation is consent for now, not for whenever a reload happens
+  (`control/bots.mjs` `DELETE_FINISH_WINDOW_MS`).
+- **An approval offered outside the chat's own card shows the whole thing approved, untruncated.**
+  Otherwise the surface opens the card. A tap or key acts only on a row that has not moved for
+  400 ms. Why: a long command in a one-line box was approvable unseen with one key (bot-kit
+  `tasks/tasks.ts` `ALLOW_IN_PLACE_MAX`, bot-web `features/tasks/keys.ts` `ACT_SETTLE_MS`).
+- **An answer that did not reach the computer is never sent again by itself.** The card says the
+  press did not arrive and the person presses again. Why: an Allow applies only to what is on screen
+  now (bot-web `connection/pressedAnswers.ts`).
+- **Anything a browser keeps is deleted on sign-out, forget or refusal, aged out, and named in the
+  safety guide.** Why: a copy on disk outlives the session that made it (bot-web
+  `connection/keptData.ts` `KEEP_DAYS`, docs/guide/safety.md "What a paired browser keeps").
+- **A race whose loser is a message answered twice or money spent twice is closed, or the feature
+  stays off.** It is never an "accepted race". Why: the person pays for it (the fallback's Try again
+  reuses the switch's own message and command ids, bot-kit `fallback` `fallbackFailedMessage`).
+- **When a provider's API answered with a status, the status decides whether another model may
+  answer.** Words decide only when there is no status. A 4xx other than 401, 403 and 429 never
+  switches, except the API's own "credit balance is too low"; an unnamed failure never switches.
+  Why: a failure that happens every time would walk every fallback model (bot-kit
+  `chat/providerErrors.ts` `fallbackCause`).
+- **`tightened` in `templateHistory.json` is filled only by a person who has read both lines.** A
+  reworded red line is otherwise kept beside the new one. Why: a rewording once dropped "ask first"
+  from a Bot's red line on update (bot-kit `bots/templateUpdate.test.ts`).
+- **Every safety boundary and template red line in what Bots read is pinned by a test on the
+  rendered files.** A prompt never names the word it forbids; it says what to call things instead.
+  Why: prompt rewrites are read on every turn, and the copy guard scans those strings
+  (bot-kit `bots/safety.test.ts`).
+- **Anything the launcher downloads is pinned, https only (after redirects too), checked by size and
+  sha256 before it is opened, and fetched only on a person's tap or command.** Why: the launcher
+  runs what it fetches (`computer/browserInstall.mjs`, `providerInstall.mjs`).
+- **Every listener binds loopback, the offline safety suite included.** Why: a developer's machine
+  must not get an open port for the length of a run (`scripts/verify-bots-offline.mjs`, listener
+  hosts).
+- **A dev stack, CI and a test install never get the always-on service, as a rule in code.** Tests
+  never read or write the real crontab or the user's systemd folder. Why: a test must not change
+  how a contributor's own computer starts (`service.mjs`, `defaultServiceRefusal`).
+- **A new default reaches an existing Bot only through the product's own path, on the person's
+  tap.** Never by rewriting their data. Why: their choice wins (the default model, `RECOMMENDED_BOT_MODEL`
+  in bot-kit `prefs`, moves other Bots only from Settings).
+
+### App and launcher
+
+- **Hiding a control because the computer is away never changes what the send path believes about
+  the turn.** Why: a failed steer or queue once lost its words because the composer was told no
+  reply was under way (bot-web `features/chat/ChatView.tsx` `composerTurn`).
+- **A refusal with several causes carries a `code`, and the app picks its words by the code.** Never
+  by the status alone. Why: one 409 can mean "already made in another window" or "transcripts kept"
+  (`bot_exists`, `transcripts_kept` in bot-web `lib/bots/lifecycleCore.ts`).
+- **The app decodes every launcher answer strictly before it reads it.** A field is loosened only
+  when a real version gap shows up, with a test. Why: a cast answer fails later, far from its cause
+  (bot-kit `control/decode.ts` `shape`).
+- **Work on the launcher's event loop gives it back.** No synchronous pass over a few milliseconds;
+  measure the longest block, not the total. Why: every Bot's permission check waits on that loop
+  (`control/roomStore.mjs` `ROOM_SEARCH.sliceMs`: 893 ms blocked before, 18 ms after).
+- **A file another process reads is replaced whole, by rename.** Why: a file rewritten in place can be
+  read empty (`pidFile.mjs`).
+- **A guard's exception names the smallest file that needs it.** A move that would widen an exception
+  to a whole module moves the excepted code out instead. Why: an exception hides everything beside
+  it (`apps/openbots/test/kit.test.mjs` names `cli/devFakeAgent.mjs`, not all of `cli/`).
+- **A drawing path that replaces another turns on only where identity is proven** (engine, raster
+  path, density); elsewhere it is off, and a test fails if that gate is removed. Why: headless Chrome
+  with the GPU off proves nothing about a GPU, Safari or the desktop app.
+- **A control that does nothing is not shown.** Why: clutter is the commonest complaint about the app,
+  and a row that says "not active yet" is clutter.
+
+### Testing and review
+
+- **One guard, one test.** For a change that adds a route, changes what is sent, or changes what is
+  drawn, remove each guard in turn and show which test fails; a guard no test holds gets one. A cache
+  of a trust decision is accepted only when removing each of its comparisons fails a test. Why:
+  reviews found guards nothing held (a body-shape check, a no-double-send rule, painter rules, a
+  folder trust check).
+- **A test never depends on what the host has installed** (a browser, sandbox tools, a display, a
+  cache, the real home, a live port): inject what it reads. Why: it passes on one machine and fails
+  on CI (`apps/openbots/test/standInPath.mjs`, `scripts/test/hostIsolation.test.mjs`).
+- **A test never waits a fixed count of fake milliseconds for real I/O** (a module load, a file
+  read). Wait for the thing itself and fail by name if it never comes. Why: it fails on a busy
+  runner (`packages/bot-ui/src/avatar/player.test.ts`).
+- **A test helper's failure reaches its caller as a readable reason**, never a throw past the report.
+  Why: a Chrome that did not start once failed four CI runs with nothing to read
+  (`scripts/qa/browser.mjs`, `scripts/test/browserStart.test.mjs`).
+- **A fix for lost words or data is checked live both ways**, with the fix and with it taken out, on
+  the same build. A walk that depends on timing waits for the page's own signal, never a sleep.
+- **A change to where focus starts, what a key does, a page's first paint or a test id is finished
+  only after the `scripts/qa` scripts that walk that page ran on the merged tree.** Find them with
+  `grep -l <test id or route> scripts/qa/*`. Why: CI runs only a sample of them (`.github/workflows/ci.yml`,
+  "End-to-end sample"), and a stale step once sat unseen and failed 14 checks.
+- **A failing script is compared with `main` before anyone calls it a regression or pre-existing.**
+  A guess about load is checked by a re-run at low load before it is written down.
+- **A slow test's coverage is not cut without something else running the rest.** Why: CI sets
+  `OPEN_BOTS_FEED_SEEDS: all` for the feed's generated cases; run bot-kit with it before pushing a
+  feed change.
+- **One long check at a time in a checkout.** An e2e, perf or pixel run owns its checkout until it
+  exits; nothing edits or checks out files under it. A run that shared its checkout with an edit is
+  void. A stopped perf or e2e run can leave its headless Chrome: find it by its working folder and
+  stop it by PID.
+- **Phone app checks run only in a checkout set up for it** (`npm run setup:mobile`). Why: the cache
+  they leave makes a typecheck elsewhere report hundreds of false errors.
+- **Every image committed is looked at by a person first.** None shows a host name, a home path, a
+  real name, an email or a real account. Why: the private-word scan does not read pixels.

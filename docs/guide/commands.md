@@ -1,18 +1,21 @@
 # Commands
 
-The commands you use day to day. `openbots help` lists every command and option.
+The commands you use day to day, then the rarer options. `openbots help` lists every command, and
+`openbots <command> --help` shows one.
 
 | Command | What it does |
 | --- | --- |
 | `openbots setup` | Install, set up and open OpenBots in your browser, asking nothing; run it again to repair (`--check` only reports, `--verbose` says every step, it keeps OpenBots running after a restart unless `--no-service`, `--service` also asks to keep an API key for it, `--url tailscale` turns on your phone URL). |
-| `openbots start` | Start OpenBots and open it in this computer's browser, signed in, or print the link where there is no browser: over SSH, no desktop, or not at a terminal (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
+| `openbots start` | Start OpenBots and open it in this computer's browser, signed in, or print the link where there is no browser: over SSH, no desktop, not at a terminal, or with `--print` (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. Claude Code and Codex need no restart: OpenBots picks them up within a minute. Open chats say **Restarting…** until it's back; a reply that was being written stops where it was, marked **Cut short by a restart** with **Try again**. |
 | `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
 | `openbots status --bots` | One line per Bot: its health in one word (failing, paused, waiting, working, ok), its last run and how it went, today's automatic runs against the cap, its next routine; then what waits on you (approvals and questions in any of its chats, held Slack or Telegram messages, handoffs, or a last reply that asks you something). `--json` for scripts. |
-| `openbots answer <card> --decision allow\|decline [--user-approved]` | Answer an approval card from the terminal (its id as `openbots status --bots` shows it, `…5f0664aba0dc`, with or without the `…`). Decline needs nothing; allow sends only with `--user-approved`, your yes for that card, else `NEEDS_USER_APPROVAL` and nothing is sent; then you type `allow` on your terminal (no terminal: `REFUSED`, allow it in the app). Allow is Allow once. |
+| `openbots answer <card> --preview` | Show exactly what an approval card asks for, and its hash, sending nothing. The card is its id as `openbots status --bots` shows it (`…5f0664aba0dc`, with or without the `…`). |
+| `openbots answer <card> --decision decline` | Decline the card. |
+| `openbots answer <card> --decision allow --user-approved --expect <hash>` | Allow it once. It sends only with `--user-approved` (your yes for that card, else `NEEDS_USER_APPROVAL` and nothing is sent) and the hash `--preview` printed (a card that changed since is refused); then you type `allow` on your terminal (no terminal: `REFUSED`, allow it in the app). `--bot <name>` picks the Bot when two cards look alike. |
 | `openbots routines [--bot <name>]` | Your Bots' routines and when each runs next; `openbots routines run <id>` runs one now. |
-| `openbots receipts --bot <name>` | What a Bot did through your connected apps, newest first, and whether that record is intact. `--bot` takes a Bot's name as `openbots status --bots` shows it (any case) or its slug; two Bots with one name: pass the slug the error lists. |
+| `openbots receipts --bot <name>` | What a Bot did through your connected apps, newest first, and whether that record is intact (`--limit N` for fewer, `--json` for scripts). `--bot` takes a Bot's name as `openbots status --bots` shows it (any case) or its slug; two Bots with one name: pass the slug the error lists. |
 | `openbots skills install --to <dir>` | The openbots skills for Claude Code or Codex ([the skills](skills.md)); `--dry-run` first, `--force` replaces files you edited after a backup. |
 | `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (setup does it by default; Settings › Computer turns it off and on). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
 | `openbots update` | Move to the newest release: it is checked against the release's `SHA256SUMS`, installed beside this one and switched to, and OpenBots goes back by itself if it doesn't come up within 2 minutes. It says the version it moved from and to. |
@@ -31,8 +34,33 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots remote enable \| status \| check \| off` | The same phone address as `url`, without a pairing code: turn it on, show it, re-test it or turn it off. |
 | `openbots devices` | List paired phones; `--revoke <id>` or `--revoke-all` signs them out. |
 | `openbots sign <file>.openbots.json --github <you>` | Add your SSH signature to an exported Bot (OpenSSH 8.0 or newer). The import preview then says who signed it. `--key` picks the key (default `~/.ssh/id_ed25519`). |
-| `openbots token` | A short-lived, scoped key for your own scripts (`--scope read` or `--scope operate`; `--ttl` a duration like `15m` or `1h`, 15 minutes by default; `--revoke <id>` ends one). |
+| `openbots token` | A short-lived, scoped key for your own scripts (`--scope read` or `--scope operate`; `--ttl` a duration like `15m` or `1h`, 15 minutes by default). It hands back the same key while it is still good; `--fresh` makes a new one. `--revoke <id>` ends one, `--prune` ends every script key but the current one. |
 | `openbots reset` | Delete every chat, routine and paired browser, keeping the Bots' folders, their apps and the Codex Bots' sign-in. It asks first. |
 | `openbots help` | Every command and option. `openbots --version` prints the release. |
+
+## Less common
+
+| Command or option | What it does |
+| --- | --- |
+| `openbots setup --no-service` | Set up without keeping OpenBots running after a restart (remembered); `--cron` keeps it running with your crontab instead of a user service. |
+| `openbots setup --no-apps` | Set up without connected apps (no Executor). `--executor-port N` gives Executor another port. |
+| `openbots setup --bin-dir DIR` | Put the `openbots` command in `DIR` instead of `~/.local/bin` (`uninstall --bin-dir DIR` removes it from there). |
+| `openbots setup --tools-from DIR\|URL` | Take OpenBots' prebuilt sandbox tools from another copy than the package's. |
+| `openbots setup --server-archive FILE` | The chat server's release archive from a file you have, not a download (`update` takes it too). |
+| `openbots setup --forget-env NAME` | Drop a variable the always-on service kept (for example an API key). |
+| `openbots setup --yes`, `update --yes`, `uninstall --yes` | Answer yes to the question it would ask (setup asks nothing on a healthy computer). |
+| `openbots open --no-browser` | The same as `open --print`. |
+| `openbots run` | OpenBots in the foreground, in this terminal: what the always-on service runs. |
+| `openbots pair --forget-origin <port\|origin>` | Stop allowing a web app address you paired once (`--force` for OpenBots' own). |
+| `openbots url --https-port N --label L --no-qr --no-apply` | Another HTTPS port for the phone address, a label for the phone it pairs, no QR code, or print the `tailscale serve` line instead of running it. |
+| `openbots executor setup --external --url U --key-file F` | Use an Executor you run yourself; `--catalog-url U` reads the app list from another feed, `--executor-port N` moves OpenBots' own Executor to another port. |
+| `--port N`, `--web-port N`, `--control-port N` | Any command: the server's, the web app's and OpenBots' own API's port (4773, 5174 and 4779 by default, or what the last start used). |
+| `--no-web` | `start` without serving the web app. |
+| `--no-service-worker` | Serve the web app without its offline copy, and remove one a browser already installed. |
+| `--verbose` | Any command: every step, a failure's whole text, status's full lists. |
+| `-v`, `--version` | The OpenBots release. |
+
+`--dev`, `--with-claude` and `--with-codex` are for working on OpenBots itself
+([Contributing](../../CONTRIBUTING.md)).
 
 Updating, removing and other ports: [Install in detail](install.md).

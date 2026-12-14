@@ -321,3 +321,24 @@ sentence: both halves are needed (the failed query keeps t3 from checking): `{ r
 sentence: cp-05: bot-web calls it before a send to a claude bot's chat whose newest claude run failed (bot-kit `claudesessionmaybestale`).
 sentence: for each claude-bots session of the quiet chat with no `<id>.jsonl` in any `<claude-bots>/projects/*/`, the launcher writes an empty one (0600, the bot folder's project dir) and restarts the chat's session: t3's own recovery (claudeadapterv2 `hasemptyclaudetranscript`: the resume is refused, a fresh session starts with a context handoff) then runs.
 sentence: `node scripts/qa/claude-stale-session-e2e.ts` proves it on a private t3, native claude and a stub model
+
+# The repo layout's rows were short of the tree: bot-web's lib/ holds more than two helpers,
+# bot-kit has 27 areas (no `attention` folder: it is connectors/attention.ts), scripts/ has every
+# check-*.mjs, lib/, qa/, release/, sandbox-tools/ and test/, and docs/ has guide/ and dev/.
+# Now: docs/dev/repo-layout.md, rewritten against `git ls-files`.
+block: src/lib/ tiny app helpers (atom registry, runcommand)
+block: packages/bot-kit/ pure ts domain logic (no react/dom): botspec/botstate/room, roster, attention,
+block: control (typed client for the launcher control api), bots (lifecycle: templates,
+block: verify-bots-permissions, qa/browser, qa/control-sidecar
+block: docs/ research, hld, mockup, build plan, foundation.md
+
+# `npm run check` runs more than that list: the layer rules, the copy, status-word, npx and
+# environment-page checks, the avatars, and the launcher's, desktop app's and scripts' tests.
+# Now: docs/dev/commands.md, `npm run check` (in scripts/check.mjs's order).
+sentence: the pre-handoff gate: vendor clean, every package mounted, lockstep, the t3 import boundary, bot-ui copies, the private-word scan, typecheck, tests (`-- --build --smoke` for more)
+
+# The pin is a stable tag, so a bump names its tag; and the canary runs typecheck and tests daily
+# against T3 main plus the bump to the newest nightly on Mondays, not only a compile.
+# Now: docs/dev/t3-bump.md and docs/dev/commands.md, `npm run t3:bump` and CI.
+sentence: move the t3 pin to the newest nightly and rerun everything (see bumping t3)
+sentence: ci runs a daily compile canary against t3 main (`.github/workflows/t3-canary.yml`).
