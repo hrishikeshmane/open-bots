@@ -4,7 +4,7 @@
  * every control is a native input or a radio row with arrow keys, ⌘↩ saves (the page binds it).
  */
 import type { BotDraft, DraftIssues } from "@open-bots/bot-kit/bots";
-import { SECTION_MAX, TAG_MAX } from "@open-bots/bot-kit/domain";
+import { DESCRIPTION_MAX, NAME_MAX, PERSONA_MAX, SECTION_MAX, TAG_MAX } from "@open-bots/bot-kit/domain";
 import { modelCostHints, movedBotModel, withDefaultEffort } from "@open-bots/bot-kit/prefs";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Input } from "@open-bots/bot-ui/components/input";
@@ -82,6 +82,13 @@ export function Field(props: {
   );
 }
 
+/**
+ * A quiet "20 / 24" by a field's label once its text passes 80% of the limit, as Describe a Bot
+ * counts: an input's maxLength cuts silently and a long paste fails only on save (qa-2 a-05, a-11).
+ */
+function nearLimit(text: string, max: number, testId: string): ReactNode {
+  return text.length > max * 0.8 ? <span data-testid={testId}>{`${text.length.toLocaleString("en-US")} / ${max.toLocaleString("en-US")}`}</span> : undefined;
+}
 
 export function BotForm(props: {
   readonly draft: BotDraft;
@@ -128,7 +135,7 @@ export function BotForm(props: {
   ];
 
   const nameField = (
-    <Field error={issues.name} hint={draft.name.length >= 80 ? "Names stop at 80 characters." : props.nameHint} label="Name">
+    <Field error={issues.name} hint={draft.name.length >= NAME_MAX ? `Names stop at ${NAME_MAX} characters.` : props.nameHint} label="Name" trailing={nearLimit(draft.name, NAME_MAX, "bot-name-count")}>
       {(id) => (
         <Input
           aria-invalid={issues.name ? true : undefined}
@@ -136,7 +143,7 @@ export function BotForm(props: {
           className={PHONE_INPUT}
           data-testid="bot-name"
           id={id}
-          maxLength={80}
+          maxLength={NAME_MAX}
           onChange={(event) => onChange({ name: event.currentTarget.value })}
           placeholder="Give it a name"
           value={draft.name}
@@ -145,14 +152,14 @@ export function BotForm(props: {
     </Field>
   );
   const roleField = (
-    <Field error={issues.role} label="Role">
+    <Field error={issues.role} hint={draft.role.length >= TAG_MAX ? `Roles stop at ${TAG_MAX} characters.` : undefined} label="Role" trailing={nearLimit(draft.role, TAG_MAX, "bot-role-count")}>
       {(id) => (
         <Input
           aria-invalid={issues.role ? true : undefined}
           className={PHONE_INPUT}
           data-testid="bot-role"
           id={id}
-          maxLength={24}
+          maxLength={TAG_MAX}
           onChange={(event) => onChange({ role: event.currentTarget.value })}
           placeholder="Its job, in a few words"
           value={draft.role}
@@ -161,13 +168,13 @@ export function BotForm(props: {
     </Field>
   );
   const descriptionField = (
-    <Field error={issues.description} label="What it does">
+    <Field error={issues.description} hint={draft.description.length >= DESCRIPTION_MAX ? `This stops at ${DESCRIPTION_MAX} characters.` : undefined} label="What it does" trailing={nearLimit(draft.description, DESCRIPTION_MAX, "bot-description-count")}>
       {(id) => (
         <Textarea
           aria-invalid={issues.description ? true : undefined}
           data-testid="bot-description"
           id={id}
-          maxLength={400}
+          maxLength={DESCRIPTION_MAX}
           onChange={(event) => onChange({ description: event.currentTarget.value })}
           placeholder="What should it do for you?"
           rows={2}
@@ -262,7 +269,7 @@ export function BotForm(props: {
     // review r2, 2). Save says when a change applies ("Saved · applies from its next turn").
     <FormSection hideTitle={props.part !== undefined} title="Instructions">
       <FormBlock>
-      <Field error={issues.rules} label="Rules">
+      <Field error={issues.rules} label="Rules" trailing={nearLimit(draft.rules, PERSONA_MAX, "bot-rules-count")}>
         {(id) => (
           <Textarea
             aria-invalid={issues.rules ? true : undefined}
@@ -277,7 +284,7 @@ export function BotForm(props: {
           />
         )}
       </Field>
-      <Field error={issues.soul} label="Personality">
+      <Field error={issues.soul} label="Personality" trailing={nearLimit(draft.soul, PERSONA_MAX, "bot-soul-count")}>
         {(id) => (
           <Textarea
             aria-invalid={issues.soul ? true : undefined}
@@ -297,7 +304,7 @@ export function BotForm(props: {
   const roster = (
     <FormSection hideTitle={props.part !== undefined} title="Sidebar">
       <FormBlock className="sm:grid-cols-2">
-        <Field error={issues.section} hint={props.sectionHint ?? "Groups Bots in the sidebar."} label="Section">
+        <Field error={issues.section} hint={props.sectionHint ?? "Groups Bots in the sidebar."} label="Section" trailing={nearLimit(draft.section, SECTION_MAX, "bot-section-count")}>
           {(id) => (
             <>
               <Input
@@ -319,7 +326,7 @@ export function BotForm(props: {
             </>
           )}
         </Field>
-        <Field error={issues.tag} hint="A chip by the name. Never exported." label="Tag">
+        <Field error={issues.tag} hint="A chip by the name. Never exported." label="Tag" trailing={nearLimit(draft.tag, TAG_MAX, "bot-tag-count")}>
           {(id) => (
             <Input
               aria-invalid={issues.tag ? true : undefined}

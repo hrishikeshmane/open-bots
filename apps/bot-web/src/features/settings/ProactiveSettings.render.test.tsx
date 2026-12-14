@@ -13,12 +13,18 @@ import { ProactiveRows } from "./ProactiveSettings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const state = vi.hoisted(() => ({ primary: null as null | { slug: string }, brief: false, checkIns: false }));
+const state = vi.hoisted(() => ({ primary: null as null | { slug: string }, brief: false, checkIns: false, quietHoursOn: false }));
 vi.mock("../../lib/proactive", () => ({
   saveProactive: vi.fn(async () => ({ ok: true })),
   useProactive: () => ({
     status: "ready",
-    view: { primary: state.primary, settings: { brief: state.brief, checkIns: state.checkIns, checkInHours: 2 }, window: { start: "22:00", end: "07:00" }, today: { runsAtMost: 6 } },
+    view: {
+      primary: state.primary,
+      settings: { brief: state.brief, checkIns: state.checkIns, checkInHours: 2 },
+      window: { start: "22:00", end: "07:00", quietHoursOn: state.quietHoursOn },
+      // The launcher's count: the brief (1) and the daily cap of check-ins (3).
+      today: { runsAtMost: (state.brief ? 1 : 0) + (state.checkIns ? 3 : 0), maxCheckIns: 3 },
+    },
   }),
 }));
 vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => false }));
@@ -34,7 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  Object.assign(state, { primary: null, brief: false, checkIns: false });
+  Object.assign(state, { primary: null, brief: false, checkIns: false, quietHoursOn: false });
 });
 
 const text = () => host.textContent ?? "";
@@ -44,12 +50,29 @@ describe("ProactiveRows", () => {
   it("says how to get a brief and check-ins once when no Bot is primary", () => {
     act(() => root.render(createElement(ProactiveRows)));
     expect(count(PROACTIVE_COPY.noPrimary)).toBe(1);
-    expect(text()).toContain(PROACTIVE_COPY.checkInsDetail);
+    expect(text()).toContain("a message only when something can't wait");
   });
 
   it("tells it on the check-ins row when the brief is already on", () => {
     state.brief = true;
     act(() => root.render(createElement(ProactiveRows)));
     expect(count(PROACTIVE_COPY.noPrimary)).toBe(1);
+  });
+
+  it("says when the brief comes with quiet hours off, and the check-ins' numbers agree (qa-2 d-09, d-10, e-07)", () => {
+    Object.assign(state, { primary: { slug: "openbot" }, brief: true, checkIns: true });
+    act(() => root.render(createElement(ProactiveRows)));
+    expect(text()).not.toContain("When quiet hours end");
+    expect(text()).toContain("Each morning at 7:00 AM");
+    expect(text()).toContain("at most 3 a day, at least 2 hours apart, only between 7:00 AM and 10:00 PM.");
+    expect(text()).toContain("With the brief, at most 4 runs a day of its 48.");
+    expect(text()).not.toContain("How often your primary Bot looks");
+  });
+
+  it("hangs the brief off quiet hours when they are on", () => {
+    Object.assign(state, { primary: { slug: "openbot" }, brief: true, checkIns: true, quietHoursOn: true });
+    act(() => root.render(createElement(ProactiveRows)));
+    expect(text()).toContain("When quiet hours end (7:00 AM)");
+    expect(text()).toContain("never in quiet hours.");
   });
 });

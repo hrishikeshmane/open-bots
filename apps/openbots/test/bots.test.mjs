@@ -864,15 +864,134 @@ describe("bots API", () => {
       assert.ok(fs.existsSync(projects()));
     });
 
-    it("leaves the stored state alone (bot-web removes it separately)", async () => {
+    it("takes the rest of the delete with the folder: its state, connector settings and level, in the same request", async () => {
       botFolder("keeper");
       assert.equal((await put("keeper", botState("keeper"))).status, 200);
+      fs.mkdirSync(path.join(machine.paths.connectorsDir, "keeper"), { recursive: true });
+      fs.writeFileSync(path.join(machine.paths.connectorsDir, "keeper", "allowlist.json"), "{}");
+      assert.equal((await request(port, { method: "PUT", url: "/v1/permissions", ...json({ bot: "keeper", level: "everything" }) })).status, 200);
       assert.equal((await del("/v1/bots/keeper/folder")).json.deleted, true);
-      assert.equal((await get("/v1/bots/keeper/state")).status, 200);
-      const listed = (await get("/v1/bots")).json.bots.find((bot) => bot.botId === "keeper");
-      assert.equal(listed.folder, false);
-      assert.deepEqual((await del("/v1/bots/keeper/state")).json, { deleted: true });
+      assert.equal((await get("/v1/bots/keeper/state")).status, 404);
+      assert.equal(fs.existsSync(path.join(machine.paths.botsStateDir, "keeper")), false);
+      assert.equal(fs.existsSync(path.join(machine.paths.connectorsDir, "keeper")), false);
+      assert.equal(Object.hasOwn((await get("/v1/permissions")).json.bots, "keeper"), false);
+      assert.equal((await get("/v1/bots")).json.bots.some((bot) => bot.botId === "keeper"), false);
+      // bot-web's own next steps find nothing left, and say so without failing.
+      assert.equal((await del("/v1/connectors/keeper")).status, 200);
+      assert.equal((await del("/v1/bots/keeper/limits")).status, 200);
+      assert.deepEqual((await del("/v1/bots/keeper/state")).json, { deleted: false });
     });
+  });
+
+  describe("a delete cut off between its steps (QA a-01)", () => {
+    const stateDir = (botId) => path.join(machine.paths.botsStateDir, botId);
+    const listed = async (botId) => (await get("/v1/bots")).json.bots.find((bot) => bot.botId === botId) ?? null;
+    /** What is left of a Bot at the launcher (its folder, stored state dir, connector settings). */
+    const leftOf = (botId) => ({
+      folder: fs.existsSync(path.join(projects(), botId)),
+      state: fs.existsSync(stateDir(botId)),
+      connectors: fs.existsSync(path.join(machine.paths.connectorsDir, botId)),
+    });
+    const NOTHING = { folder: false, state: false, connectors: false };
+    /** A whole Bot: folder, stored state, connector settings. */
+    async function wholeBot(botId) {
+      botFolder(botId, { "MEMORY.md": "m" });
+      assert.equal((await put(botId, botState(botId))).status, 200);
+      fs.mkdirSync(path.join(machine.paths.connectorsDir, botId), { recursive: true });
+      fs.writeFileSync(path.join(machine.paths.connectorsDir, botId, "allowlist.json"), "{}");
+    }
+    // bot-web's delete (lifecycleCore deleteBot), as the launcher sees it. The server's own step
+    // (removing the project) happens between the capture and the folder: nothing here.
+    const steps = [
+      // No server session in this test: the capture answers 503 after recording the delete.
+      ["capture", (botId) => request(port, { method: "POST", url: `/v1/bots/${botId}/chats/capture`, ...json({}) })],
+      ["folder", (botId) => del(`/v1/bots/${botId}/folder`)],
+      ["connectors", (botId) => del(`/v1/connectors/${botId}`)],
+      ["limits", (botId) => del(`/v1/bots/${botId}/limits`)],
+      ["state", (botId) => del(`/v1/bots/${botId}/state`)],
+    ];
+
+    it("a Bot left with only its stored state and capture (no folder) is never listed: the listing finishes its delete", async () => {
+      // Exactly what QA found on disk: bots-state/<slug>/{state.json,threads.json}, no folder.
+      assert.equal((await put("gone-1500", botState("gone-1500"))).status, 200);
+      fs.writeFileSync(path.join(stateDir("gone-1500"), "threads.json"), JSON.stringify({ projectId: "project-1", threadIds: ["thread-1"], capturedAt: new Date().toISOString() }));
+      fs.mkdirSync(path.join(machine.paths.connectorsDir, "gone-1500"), { recursive: true });
+      fs.mkdirSync(projects(), { recursive: true });
+      assert.equal(await listed("gone-1500"), null);
+      assert.deepEqual(leftOf("gone-1500"), NOTHING);
+      assert.equal((await get("/v1/bots")).json.taken.includes("gone-1500"), false);
+      // The name is free again for a new Bot.
+      const made = await request(port, { method: "POST", url: "/v1/bots/gone-1500/folder", ...json({}) });
+      assert.equal(made.status, 200, JSON.stringify(made.json));
+      fs.rmSync(path.join(projects(), "gone-1500"), { recursive: true });
+      await del("/v1/bots/gone-1500/state");
+    });
+
+    it("an empty sandbox placeholder where the folder was counts as no folder", async () => {
+      assert.equal((await put("placeheld", botState("placeheld"))).status, 200);
+      fs.writeFileSync(path.join(stateDir("placeheld"), "deleting.json"), "{}");
+      fs.mkdirSync(projects(), { recursive: true });
+      fs.writeFileSync(path.join(projects(), "placeheld"), "");
+      fs.chmodSync(path.join(projects(), "placeheld"), 0o444);
+      assert.equal(await listed("placeheld"), null);
+      assert.equal(fs.existsSync(stateDir("placeheld")), false);
+      fs.rmSync(path.join(projects(), "placeheld"), { force: true });
+    });
+
+    it("keeps listing a stored state with no folder whose delete never started, and never guesses a missing projects dir", async () => {
+      assert.equal((await put("unstarted", botState("unstarted"))).status, 200);
+      fs.mkdirSync(projects(), { recursive: true });
+      assert.equal((await listed("unstarted"))?.folder, false);
+      assert.equal(fs.existsSync(stateDir("unstarted")), true);
+      await del("/v1/bots/unstarted/state");
+    });
+
+    it("a delete that started long ago and never got to the folder is a stale confirmation: the Bot is listed whole, never as being deleted", async () => {
+      // A delete that failed on the server (or a capture taken while it was down) leaves the mark and
+      // the folder. Weeks later nothing may delete that folder by itself, whatever the server says then.
+      for (const [botId, file, body] of [
+        ["stale-mark", "deleting.json", { startedAt: new Date(Date.now() - 16 * 60_000).toISOString() }],
+        ["stale-capture", "threads.json", { projectId: "project-1", threadIds: ["thread-1"], capturedAt: new Date(Date.now() - 30 * 24 * 3_600_000).toISOString() }],
+        ["no-time", "deleting.json", {}],
+        ["future", "deleting.json", { startedAt: new Date(Date.now() + 3_600_000).toISOString() }],
+      ]) {
+        await wholeBot(botId);
+        fs.writeFileSync(path.join(stateDir(botId), file), JSON.stringify(body));
+        const row = await listed(botId);
+        assert.equal(row?.folder, true, `${botId}: listed with its folder`);
+        assert.equal(row.deleting === true, false, `${botId}: not marked as being deleted`);
+        assert.equal(fs.existsSync(path.join(projects(), botId)), true, `${botId}: its folder is still there`);
+        for (const [, run] of steps) await run(botId);
+      }
+    });
+
+    it("a delete that started moments ago is still marked, so the page can finish it", async () => {
+      await wholeBot("fresh-mark");
+      fs.writeFileSync(path.join(stateDir("fresh-mark"), "deleting.json"), JSON.stringify({ startedAt: new Date(Date.now() - 60_000).toISOString() }));
+      assert.equal((await listed("fresh-mark"))?.deleting, true);
+      for (const [, run] of steps) await run("fresh-mark");
+    });
+
+    for (let cut = 0; cut <= steps.length; cut += 1) {
+      const done = steps.slice(0, cut).map(([name]) => name);
+      it(`cut after [${done.join(", ") || "nothing"}]: the Bot is whole or gone, never a row without a folder; a second delete finishes it`, async () => {
+        const botId = `cut-${cut}`;
+        await wholeBot(botId);
+        for (const [, run] of steps.slice(0, cut)) await run(botId);
+        const row = await listed(botId);
+        if (row === null) {
+          assert.deepEqual(leftOf(botId), NOTHING, "not listed: nothing of it is left");
+        } else {
+          assert.equal(row.folder, true, "listed: with its folder");
+          assert.deepEqual(row.state, botState(botId), "listed: with its state");
+          assert.equal(row.deleting === true, cut > 0, "listed after the delete started: marked as being deleted");
+        }
+        // The second Delete: the whole chain again.
+        for (const [, run] of steps) await run(botId);
+        assert.equal(await listed(botId), null);
+        assert.deepEqual(leftOf(botId), NOTHING);
+      });
+    }
   });
 });
 

@@ -64,8 +64,9 @@ edit it.
 
 A daily routine has a **Catch up on start** switch in its dialog, off by default.
 
-- **Off:** if the computer was off at its time, that run is skipped. The Routines block says so
-  quietly ("Morning brief · Missed", and why in its tooltip), with **Run now** if you want it anyway.
+- **Off:** if the computer was off at its time, that run is skipped, unless OpenBots is back within
+  10 minutes: then it runs late. The Routines block shows a skipped run quietly ("Morning brief ·
+  Missed", and why in its tooltip), with **Run now** if you want it anyway.
 - **On:** if the computer was off at its time and the routine hasn't run for more than 12 hours, it
   runs once when OpenBots starts (not when its next time is under 2 hours away: that run comes soon). It runs at most once per routine each time OpenBots starts, however
   many runs it missed, and counts toward the Bot's automatic runs for the day: a Bot at its cap, or
@@ -90,8 +91,8 @@ Bots know these markers from their working rules; you don't need to write them i
 
 ## The morning brief and check-ins
 
-Your primary Bot can send a brief when your quiet hours end, and check in during the day only when
-something can't wait. They are two routines in its panel, **Morning brief** and **Check-ins**, that
+Your primary Bot can send a brief each morning (07:00, the end of your quiet hours' times, unless you
+change them), and check in during the day only when something can't wait. They are two routines in its panel, **Morning brief** and **Check-ins**, that
 OpenBots starts for you when something is worth saying. Turn them on in **Settings ›
 Notifications › Morning brief**. Pause or delete them here like any routine. See
 [Your morning brief and check-ins](brief.md).

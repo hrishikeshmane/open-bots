@@ -144,6 +144,15 @@ describe("planNewBot", () => {
     expect(() => planNewBot({ draft: blank({ name: "\u200b\u202e" }), context: context() })).toThrow(PlanError);
   });
 
+  it("says a too-long field's limit and its length in words, never the validator's (qa-2 a-05)", () => {
+    const issues = validateDraft(blank({ rules: "r".repeat(20_030), soul: "s".repeat(20_001), name: "n".repeat(81), description: "d".repeat(401) }));
+    expect(issues.rules).toBe("Rules can be 20,000 characters at most; this is 20,030.");
+    expect(issues.soul).toBe("Personality can be 20,000 characters at most; this is 20,001.");
+    expect(issues.name).toBe("A name can be 80 characters at most; this is 81.");
+    expect(issues.description).toBe("What it does can be 400 characters at most; this is 401.");
+    expect(validateDraft(blank({ rules: "r".repeat(20_000), soul: "s".repeat(20_000) }))).toEqual({});
+  });
+
   it("produces a BotState that decodes, with paused routine bindings and the install receipt", () => {
     const template = findTemplate("inbox-triage")!;
     const plan = planNewBot({ draft: draftFromTemplate(template, { model, avatar: template.avatar }), template, context: context() });

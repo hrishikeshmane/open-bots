@@ -13,7 +13,7 @@ import {
   clockMismatch,
   draftFromRoutine,
   draftFromWhen,
-  isTimeZone,
+  canonicalTimeZone,
   localAt,
   nextOccurrence,
   whenOfSchedule,
@@ -76,6 +76,9 @@ import { EventsReceived } from "./EventsReceived";
 import { RoutineEventFields } from "./RoutineEventFields";
 import { modelLabel, type DetailsBot } from "./useDetailsBot";
 import { browserZone } from "./ui";
+
+/** How late the server still runs a fixed-time slot it was down for (T3's MISSED_FIXED_TIME_GRACE_MS; docs/guide/routines.md). */
+const MISSED_GRACE_MINUTES = 10;
 
 /** Markers the status box explains (the run line alone would hide them). */
 const HONEST_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["missed", "overdue", "failed", "limit", "limit-paused"]);
@@ -148,6 +151,8 @@ export function RoutineDialog(props: {
   readonly clockInfo?: RoutineClockInfo | null;
   /** A new routine filled in (a proposal card's Edit first): its draft, the card, its zone. */
   readonly prefill?: { readonly draft: RoutineDraft; readonly source: string | null; readonly zone: string | null } | null;
+  /** The Bot's cap on automatic runs a day and its other routines' runs: past it, the interval's hint warns (never refuses). */
+  readonly capLimit?: { readonly cap: number; readonly others: number } | undefined;
   /** When the launcher last caught this routine up at its start (the Bot's limits `caughtUp`). */
   readonly caughtUpAt?: string | null;
   /** What its runs cost (the Bot's limits `routineCosts`): the last settled run, the 7-day average. */
@@ -199,8 +204,10 @@ export function RoutineDialog(props: {
     if (eventDraft.appId === "" && first !== undefined) setEventDraft((current) => ({ ...current, appId: first.appId, app: first.app }));
   }, [sources, eventDraft.appId]);
   const [zoneText, setZoneText] = useState(defaultZone);
-  const zoneValid = isTimeZone(zoneText);
-  const routineZone = zoneValid ? zoneText : defaultZone;
+  // Saved and shown by its canonical name, whatever case it was typed in (qa-2 d-05).
+  const typedZone = canonicalTimeZone(zoneText);
+  const zoneValid = typedZone !== null;
+  const routineZone = typedZone ?? defaultZone;
   const zones = useMemo(() => (typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []), []);
   /** A once reminder that ran or missed its time: no Resume, a new time instead. */
   const onceOver = entry?.when.kind === "once" && entry.state !== "pending" ? entry.state : null;
@@ -676,7 +683,7 @@ export function RoutineDialog(props: {
                         </Select>
                       </div>
                       <p className={cn("text-xs max-md:text-[13px]", errors.every ? "text-error-foreground" : "text-muted-foreground")} role={errors.every ? "alert" : undefined}>
-                        {errors.every ?? intervalHint(draft) ?? "Counted from when it last ran."}
+                        {errors.every ?? intervalHint(draft, props.capLimit) ?? "Counted from when it last ran."}
                       </p>
                     </>
                   )}
@@ -693,6 +700,9 @@ export function RoutineDialog(props: {
                       data-testid="routine-zone-input"
                       id={ids.zone}
                       list={ids.zones}
+                      onBlur={() => {
+                        if (typedZone !== null && typedZone !== zoneText) setZoneText(typedZone);
+                      }}
                       onChange={(event) => setZoneText(event.target.value.trim())}
                       spellCheck={false}
                       value={zoneText}
@@ -709,7 +719,7 @@ export function RoutineDialog(props: {
                     <span className="grid gap-0.5">
                       <span className="text-[13px] text-strong max-md:text-sm">Catch up on start</span>
                       <span className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="routine-catch-up-hint">
-                        {catchUp ? "If the computer was off at its time, it runs once when OpenBots starts. Counts toward the day's automatic runs." : "If the computer is off at its time, that run is skipped."}
+                        {catchUp ? "If the computer was off at its time, it runs once when OpenBots starts. Counts toward the day's automatic runs." : `If the computer is off at its time, that run is skipped, unless OpenBots is back within ${MISSED_GRACE_MINUTES} minutes: then it runs late.`}
                       </span>
                     </span>
                     <Switch checked={catchUp} data-testid="routine-catch-up" onCheckedChange={setCatchUp} />

@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import * as statusKit from "../../../packages/bot-kit/src/status/index.ts";
 import { PassThrough, Readable } from "node:stream";
 
-import { allowRefusal, answerRefusal, createBotsCli, openCards, pickCard, receiptsText, targetHash, ttyConfirm, typedConfirm } from "../src/botsCli.mjs";
+import { allowRefusal, answerRefusal, createBotsCli, openCards, pickBot, pickCard, receiptsText, targetHash, ttyConfirm, typedConfirm } from "../src/botsCli.mjs";
 
 // A card's target as the digest reads it from the chat (bot-kit status `cardTarget`), for a command's text.
 const NATIVE = "toolu_01HXa9QeZr3vYk2mN8pL4sT6";
@@ -209,6 +209,46 @@ describe("openbots answer", () => {
     assert.equal(pickCard(cards, "1111").word, "NO_SUCH_CARD", "under 6 characters is no suffix");
     assert.equal(pickCard(cards, "nope-nope").word, "NO_SUCH_CARD");
     assert.equal(pickCard(openCards(digest, "ana"), "111111").card.requestId, "req-aaaa-111111");
+  });
+});
+
+describe("a card and a Bot as `status --bots` shows them (qa-2 g-11, g-12)", () => {
+  const LONG = `runtime-request:provider:acpRegistry:${"provider-turn%3A".repeat(12)}native-request:fake-1-tool-1:9d5ebbe8-5f0664aba0dc`;
+  const cards = [{ chat: "Ana", chatId: "t-ana", requestId: LONG, kind: "approval", label: "Wants to run a command", since: null, target: null }];
+
+  it("answer accepts the …id status --bots prints, and says only that short form when it is done", async () => {
+    for (const query of ["…5f0664aba0dc", "5f0664aba0dc", "...5f0664aba0dc"]) {
+      const declined = harness({ decision: "decline" }, ["answer", query], { cards });
+      await declined.cli.answer();
+      assert.deepEqual(declined.calls.sent.map((call) => call.slice(0, 3)), [["t-ana", LONG, "decline"]], query);
+      assert.deepEqual(declined.calls.said, ["declining: Ana's card …5f0664aba0dc (Wants to run a command)", "declined: Ana's card …5f0664aba0dc (Wants to run a command)"], query);
+      assert.ok(!declined.calls.said.join("\n").includes("runtime-request"), "never the internal id");
+    }
+  });
+
+  it("--bot takes the name status --bots shows, in any case, as well as the slug", async () => {
+    for (const name of ["Ana", "ana", "ANA", " ana "]) {
+      const receipts = harness({ bot: name }, ["receipts"]);
+      await receipts.cli.receipts();
+      assert.deepEqual(receipts.calls.api, ["GET /v1/status/bots", "GET /v1/connectors/ana/audit?limit=20"], name);
+      const list = harness({ bot: name }, ["routines"]);
+      await list.cli.routines();
+      assert.match(list.calls.said.join(""), /^Ana \(ana\)\n  Morning brief/u, name);
+      assert.doesNotMatch(list.calls.said.join(""), /Ops/u, name);
+    }
+    const declined = harness({ decision: "decline", bot: "Ops" }, ["answer", "111111"]);
+    await declined.cli.answer();
+    assert.deepEqual(declined.calls.sent.map((call) => call.slice(0, 2)), [["t-ops", "req-bbbb-111111"]], "--bot narrows the cards by name too");
+  });
+
+  it("refuses a name two Bots share, listing their slugs, and a name no Bot has", () => {
+    const twins = { bots: [{ slug: "ana", name: "Ana" }, { slug: "ana-2", name: "ana" }, { slug: "ops", name: "Ops" }] };
+    assert.deepEqual(pickBot(twins, "ana"), { slug: "ana" }, "a slug wins over a name");
+    const ambiguous = pickBot(twins, "ANA");
+    assert.equal(ambiguous.word, "AMBIGUOUS_BOT");
+    assert.match(ambiguous.message, /more than one Bot is called "ANA": pass its slug, ana \(Ana\) or ana-2 \(ana\)/);
+    assert.deepEqual(pickBot(twins, "OPS"), { slug: "ops" });
+    assert.equal(pickBot(twins, "nobody").word, "NO_SUCH_BOT");
   });
 });
 

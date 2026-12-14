@@ -282,7 +282,7 @@ function DraftRow(props: {
 /** A step group's one summary line, T3's (`summarizeWorkSteps` through the adapter). */
 function stepSummary(steps: Extract<BotFeedRow, { kind: "steps" }>["steps"]): string | null {
   if (steps.length < 2) return null;
-  return summarizeWorkSteps(steps.map((step) => ({ id: step.key, kind: step.icon, label: step.label, mono: step.mono, failed: step.status === "fail", app: step.app ? { slug: step.app.slug, label: step.app.label } : null, ...(step.files ? { files: step.files } : {}) }))).summary;
+  return summarizeWorkSteps(steps.map((step) => ({ id: step.key, kind: step.icon, label: step.label, mono: step.mono, failed: step.status === "fail", app: step.app ? { slug: step.app.slug, label: step.app.label } : null, ...(step.files ? { files: step.files } : {}), declined: step.declined ?? null }))).summary;
 }
 
 /**
@@ -321,6 +321,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
   readonly lastUser?: boolean | undefined;
   /** Only reply rows get it: the newest reply (never folded). */
   readonly newestReply?: boolean | undefined;
+  /** Only error rows get it: a later failure or message came, so it offers no Try again. */
+  readonly settled?: boolean | undefined;
   /** In the decisions dock (DecisionDock): its place among the waiting decisions, and no Bot gutter. */
   readonly docked?: { readonly index: number; readonly count: number } | undefined;
 }) {
@@ -488,7 +490,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
         />,
       );
     case "error":
-      return inBot(<FailureCard modelSwitch={props.actions.modelSwitch} onRetry={props.actions.onRetryRun} row={row} />);
+      return inBot(<FailureCard modelSwitch={props.actions.modelSwitch} onRetry={props.actions.onRetryRun} row={row} settled={props.settled} />);
     case "artifact":
       return inBot(<HtmlArtifact environmentId={props.environmentId} html={row.html} />);
     case "chat-link":
@@ -581,6 +583,9 @@ export function Feed(props: {
   // re-renders no other row).
   const lastUserKey = rows.findLast((row) => row.kind === "user" && row.local === null)?.key ?? null;
   const newestReplyKey = rows.findLast((row) => row.kind === "assistant")?.key ?? null;
+  // Try again resends your newest message: only the newest failure after it offers it (b-02).
+  const lastErrorAt = rows.findLastIndex((row) => row.kind === "error");
+  const retryErrorKey = lastErrorAt > rows.findLastIndex((row) => row.kind === "user") ? rows[lastErrorAt]!.key : null;
   const openReplies = useRef(new Map<string, boolean>());
   const openReply = (key: string) => {
     let open = openReplies.current.get(key);
@@ -633,7 +638,9 @@ export function Feed(props: {
                 ? (openReply(row.key) ? 4 : 0) + joinOf(row.key)
                 : row.kind === "first-run"
                   ? joinOf(row.key)
-                  : null,
+                  : row.kind === "error"
+                    ? row.key === retryErrorKey
+                    : null,
     (row, above) => (
       <div {...wrapperOf(row, above)} key={row.key}>
         <FeedRowView
@@ -646,6 +653,7 @@ export function Feed(props: {
           row={row}
           lastUser={row.kind === "user" ? row.key === lastUserKey : undefined}
           newestReply={row.kind === "assistant" ? openReply(row.key) : undefined}
+          settled={row.kind === "error" ? row.key !== retryErrorKey : undefined}
           ruleOffers={row.kind === "approval" || row.kind === "draft" || (row.kind === "outcome" && row.closedRequestId) ? ruleOffers : undefined}
           sentAt={row.kind === "pending" ? sentAt : null}
         />

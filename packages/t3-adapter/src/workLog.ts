@@ -19,6 +19,8 @@ export interface WorkStepInput {
   readonly app: { readonly slug: string; readonly label: string } | null;
   /** An edit's files: each one counts ("changed 2 files"); else the code part is the one file. */
   readonly files?: ReadonlyArray<string>;
+  /** The person said no to it ("declined"), or a Stop cancelled it while it asked ("stopped"): it never ran. */
+  readonly declined?: "declined" | "stopped" | null;
 }
 
 const EPOCH = "1970-01-01T00:00:00.000Z";
@@ -52,7 +54,40 @@ function toEntry(step: WorkStepInput): WorkLogPresentationEntry {
   }
 }
 
+/** What a step that never ran was ("a command", "an edit", "an action"), counted. */
+function notRunNoun(kind: string, count: number): string {
+  const [one, many] = kind === "command" ? ["a command", "commands"] : kind === "edit" ? ["an edit", "edits"] : ["an action", "actions"];
+  return count === 1 ? one : `${count} ${many}`;
+}
+
+/**
+ * Steps that never ran, as clauses ("declined a command", "didn't run 2 edits"). T3 would count a
+ * declined command as one it ran ("ran 1 command"): on a refused `rm -rf` that line is the one a
+ * person reads to know whether it ran.
+ */
+function notRunClauses(steps: ReadonlyArray<WorkStepInput>): string[] {
+  const counts = new Map<string, number>();
+  for (const step of steps) {
+    if (!step.declined) continue;
+    const noun = step.kind === "command" || step.kind === "edit" ? step.kind : "other";
+    const key = `${step.declined}:${noun}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].map(([key, count]) => {
+    const [how, noun] = key.split(":") as [string, string];
+    return `${how === "declined" ? "declined" : "didn't run"} ${notRunNoun(noun, count)}`;
+  });
+}
+
 /** T3's one line for consecutive steps ("Read 3 files and ran 2 commands"), and whether one failed. */
 export function summarizeWorkSteps(steps: ReadonlyArray<WorkStepInput>): { readonly summary: string; readonly hasFailure: boolean } {
-  return summarizeToolGroup(steps.map(toEntry));
+  const ran = steps.filter((step) => !step.declined);
+  const notRun = notRunClauses(steps);
+  if (notRun.length === 0) return summarizeToolGroup(steps.map(toEntry));
+  // A no is the person's choice, never a failure.
+  const done = ran.length === 0 ? { summary: "", hasFailure: false } : summarizeToolGroup(ran.map(toEntry));
+  const clauses = done.summary === "" ? notRun : [done.summary, ...notRun];
+  const last = clauses.at(-1)!;
+  const joined = clauses.length === 1 ? last : `${clauses.slice(0, -1).join(", ")}${clauses.length > 2 || / and /.test(clauses[0]!) ? "," : ""} and ${last}`;
+  return { summary: `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`, hasFailure: done.hasFailure };
 }

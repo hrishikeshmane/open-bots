@@ -17,7 +17,7 @@ describe("scanMentions", () => {
   it("leaves emails and unknown names alone, saying who wasn't found", () => {
     const scan = scanMentions("mail a@writer.com, ask @Wrtier", members);
     expect(scan.mentions).toEqual([]);
-    expect(scan.unknown).toEqual([{ name: "Wrtier", reason: "No one here is called @Wrtier." }]);
+    expect(scan.unknown).toEqual([{ name: "Wrtier", reason: "@Wrtier isn't in this group chat." }]);
   });
   it("refuses lookalikes and hidden characters", () => {
     expect(scanMentions("@Wrіter", members).mentions).toEqual([]);
@@ -51,6 +51,18 @@ describe("scanMentions", () => {
     expect(roomWakes("> hi\n\n@Writer you take it", members, { replyTo: "researcher" })).toMatchObject({ mentions: ["writer"], replyTo: null });
     // Not a member (left the room): the lead, as with no mention.
     expect(roomWakes("ok", members, { replyTo: "gone" }).mentions).toEqual([]);
+  });
+  it("roomWakes: a name that matches nobody says so, and who answers instead when nobody named does", () => {
+    const team = [
+      { slug: "researcher", mentionName: "Researcher" },
+      { slug: "expense-manager", mentionName: "ExpenseManager", lead: true },
+    ];
+    // Writer is a Bot, but not in this room: the lead answers, and the reason says both.
+    expect(roomWakes("@Writer draft the invite", team)).toMatchObject({ mentions: [], unknown: [{ name: "Writer", reason: "@Writer isn't in this group chat. @ExpenseManager answers instead." }] });
+    // A Reply's Bot answers instead of the lead.
+    expect(roomWakes("@Writer draft it", team, { replyTo: "researcher" })).toMatchObject({ mentions: ["researcher"], unknown: [{ reason: "@Writer isn't in this group chat. @Researcher answers instead." }] });
+    // Someone named does answer: the reason says only who wasn't there.
+    expect(roomWakes("@Writer @Researcher draft it", team)).toMatchObject({ mentions: ["researcher"], unknown: [{ reason: "@Writer isn't in this group chat." }] });
   });
   it("makes mention names", () => {
     expect(defaultMentionName("Inbox Concierge", "inbox-concierge")).toBe("InboxConcierge");

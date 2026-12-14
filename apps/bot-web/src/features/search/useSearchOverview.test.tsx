@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The search boxes' data (⌘K's Messages group, the search page, and G1's sidebar search): Bots by
- * name, then message hits that hold their places when a late answer ranks others first (T3 #24343).
+ * name, group chats by name, then message hits that hold their places when a late answer ranks others first (T3 #24343).
  * `useMessageSearch` is stubbed: what T3 answers is the adapter's and bot-kit's to test.
  */
 import type { MessageResult } from "@open-bots/bot-kit/search";
@@ -19,6 +19,11 @@ const BOTS = [bot("inbox", "Inbox Triage"), bot("chief", "Chief of Staff"), bot(
 const result = (key: string): MessageResult<SearchBotEntry> => ({ key, threadId: key, projectId: "p-inbox", bot: BOTS[0]!, home: false, projectTitle: null, source: "user", snippet: "the zephyr invoice", at: null, messageId: `m-${key}`, quality: 1 });
 
 let answer: MessageSearch = { environmentId: null, status: "idle", query: "", results: [], error: null };
+const ROOMS = [
+  { slug: "offsite", name: "Lisbon offsite", purpose: null },
+  { slug: "launch", name: "Launch crew", purpose: "Ship the inbox" },
+];
+vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ status: "ready", rooms: ROOMS }) }));
 vi.mock("./useMessageSearch", () => ({
   useMessageSearch: () => answer,
   useSearchBots: () => BOTS,
@@ -73,5 +78,14 @@ describe("useSearchOverview", () => {
     expect(mount('"inbox"').seen.current).toMatchObject({ messagesOnly: true, bots: [] });
     answer = { environmentId: "env" as never, status: "idle", query: "", results: [], error: null };
     expect(mount("").seen.current).toMatchObject({ bots: [], messages: [], seeAll: null });
+  });
+
+  it("lists the group chats the query names (name, then purpose); none for a quoted query or for ⌘K (bots: false)", () => {
+    answer = { environmentId: "env" as never, status: "ready", query: "lisbon", results: [], error: null };
+    expect(mount("Lisbon").seen.current?.rooms.map((room) => room.slug)).toEqual(["offsite"]);
+    expect(mount("Off").seen.current?.rooms.map((room) => room.slug)).toEqual(["offsite"]);
+    expect(mount("inbox").seen.current?.rooms.map((room) => room.slug)).toEqual(["launch"]);
+    expect(mount('"Lisbon"').seen.current?.rooms).toEqual([]);
+    expect(mount("Lisbon", { bots: false }).seen.current?.rooms).toEqual([]);
   });
 });

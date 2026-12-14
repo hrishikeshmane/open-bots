@@ -208,7 +208,8 @@ export type KeyTarget = "page" | "empty-field" | "field";
 
 export type ShortcutOutcome<T> = { readonly kind: "run"; readonly value: T } | { readonly kind: "pending" } | null;
 
-const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS"]);
+/** Keys that only modify the next one: they never start, break or finish a sequence. */
+export const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS"]);
 
 /**
  * The key → shortcut state machine (pure, so tests drive it with plain events). Single chords

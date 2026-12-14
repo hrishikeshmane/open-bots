@@ -56,6 +56,8 @@ export interface DirectoryListing {
     readonly state: unknown;
     readonly problem: string | null;
     readonly revision?: string | null;
+    /** The Bot's delete started (the launcher's listing says so while its folder is still there). */
+    readonly deleting?: boolean;
   }>;
 }
 
@@ -387,6 +389,20 @@ export function botFolderProjectKey(projects: ReadonlyArray<Pick<ProjectSummary,
 export function dropVanished(records: ReadonlyArray<BotRecord>, withProject: Set<string>): ReadonlyArray<BotRecord> {
   for (const record of records) if (record.project) withProject.add(record.slug);
   return records.some((record) => !record.project && withProject.has(record.slug)) ? records.filter((record) => record.project || !withProject.has(record.slug)) : records;
+}
+
+/**
+ * The Bots whose delete was cut off after the server's part (QA a-01: the page reloaded or closed
+ * between the delete's steps): the launcher lists them as `deleting`, and the server has no
+ * project for them, so only their folder and the launcher's records are left. They are no Bots to
+ * show (`shown` drops them) and their delete is to be finished (`finish`, by slug). A Bot marked
+ * `deleting` that still has a project is whole (its delete failed on the server): shown as it is.
+ */
+export function splitUnfinishedDeletes(listing: DirectoryListing, records: ReadonlyArray<BotRecord>): { readonly shown: ReadonlyArray<BotRecord>; readonly finish: ReadonlyArray<string> } {
+  const deleting = new Set(listing.bots.filter((entry) => entry.deleting === true).map((entry) => entry.botId));
+  if (deleting.size === 0) return { shown: records, finish: [] };
+  const finish = records.filter((record) => record.project === null && deleting.has(record.slug)).map((record) => record.slug);
+  return finish.length === 0 ? { shown: records, finish } : { shown: records.filter((record) => !finish.includes(record.slug)), finish };
 }
 
 /**

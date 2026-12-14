@@ -76,4 +76,11 @@ describe("foldSummary with a collapsed group", () => {
     // An edit that didn't finish says so with the file's name.
     expect(foldSummary([step("a", { icon: "edit", label: "Couldn't edit", mono: "USER.md", files: ["USER.md"] })])).toBe("Couldn't edit USER.md");
   });
+
+  it("never says a command the person denied was run", () => {
+    // `/script approval`: Allow once on the note, Deny on the `rm -rf`.
+    const note = step("a", { icon: "app", label: "Created a note", mono: null, app: { slug: "notes", label: "Notes" } as StepRow["app"] });
+    const denied = step("b", { label: "Declined", mono: "rm -rf ./tmp/exports", status: "neutral", declined: "declined" });
+    expect(foldSummary([note, denied])).toBe("Used Notes integration and declined a command");
+  });
 });
