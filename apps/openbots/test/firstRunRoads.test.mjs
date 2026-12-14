@@ -147,3 +147,32 @@ describe("setup's command folder", () => {
     fs.chmodSync(bin, 0o755);
   });
 });
+
+describe("the command a person is told to run next", () => {
+  it("is `openbots` on every layout but the dev stack, a clone run through its shim too (never chosen by PACKAGED)", async () => {
+    const { cliSpelling } = await import("../src/setup.mjs");
+    // These tests run from a checkout (PACKAGED is false), which is exactly a clone's `openbots setup`.
+    assert.equal(cliSpelling({ dev: false }), "openbots");
+    assert.equal(cliSpelling({ dev: true }), "npm run openbots --");
+    const src = path.join(import.meta.dirname, "..", "src");
+    const files = fs.readdirSync(src, { recursive: true }).filter((name) => String(name).endsWith(".mjs"));
+    const spelledByPackaged = files.filter((name) => /PACKAGED\s*\?\s*["'`]openbots|PACKAGED\s*\?\s*["'`]npm run openbots/.test(fs.readFileSync(path.join(src, String(name)), "utf8")));
+    assert.deepEqual(spelledByPackaged, [], "a checkout's shim runs on the install's layout: spell by layout.dev");
+  });
+});
+
+describe("a clone's `openbots start` before its `openbots setup`", () => {
+  it("names `openbots setup`, not the dev stack's `npm run setup` (which fills another state folder)", async () => {
+    const { setupHint } = await import("../src/runtime.mjs");
+    // A checkout's launcher folder has no pin file (a package's has): injected, so the suite run
+    // against a packed launcher reads the same.
+    const checkout = scratchDir("hint-checkout");
+    // With the install's layout (a clone's shim) it is `openbots setup`; only the dev stack's is `npm run setup`.
+    assert.match(setupHint({ dev: false }, checkout), /^run `openbots setup`/);
+    assert.equal(setupHint({ dev: true }, checkout), "in a checkout run `npm run setup`");
+    // A package is always `openbots setup`, whatever the layout says.
+    const packaged = scratchDir("hint-pkg");
+    fs.writeFileSync(path.join(packaged, "t3-pin.json"), "{}");
+    assert.match(setupHint({ dev: true }, packaged), /^run `openbots setup`/);
+  });
+});

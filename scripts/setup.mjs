@@ -15,6 +15,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { CHECKOUT_NEXT_LINE } from "./lib/checkoutSteps.mjs";
 import { compatEnv, needsGlibcCompat } from "./lib/compat.mjs";
 import {
   capture,
@@ -127,5 +128,5 @@ else {
 await runOrFail(process.execPath, [path.join(repoRoot, "scripts", "check-lockstep.mjs")]);
 fs.mkdirSync(path.join(repoRoot, ".cache"), { recursive: true });
 log(`setup finished in ${Math.round((Date.now() - started) / 1000)}s`);
-log("next, to use OpenBots: `npm run build`, then `npm run install-cli` (puts `openbots` in ~/.local/bin), then `openbots start` (README.md)");
+log(CHECKOUT_NEXT_LINE);
 log("to work on OpenBots: `npm run dev` (a dev server on :4773 with the fake agent + the web app on :5174; AGENTS.md)");

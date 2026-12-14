@@ -18,13 +18,23 @@ export const SHIM_MARKER = "# openbots shim, written by `npm run install-cli`";
 /** A word for sh, single-quoted (a path with $, ` or quotes stays literal). */
 const shQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 
+/**
+ * The Node a checkout needs, in words, from the one place that names it: the root package.json's
+ * `engines` (`.nvmrc` names the same version; a test keeps them equal).
+ */
+export function nodeNeeded(root = repoRoot) {
+  const range = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).engines?.node ?? "";
+  const version = /\d+(?:\.\d+){0,2}/.exec(range)?.[0];
+  return version === undefined ? "a newer Node" : `Node ${version} or newer`;
+}
+
 /** The shim's text for a launcher at `launcher`. */
-export function shimText(launcher) {
+export function shimText(launcher, need = nodeNeeded()) {
   return [
     "#!/bin/sh",
     SHIM_MARKER,
     `# runs ${launcher}; remove with \`npm run install-cli -- --uninstall\``,
-    'command -v node >/dev/null 2>&1 || { echo "openbots: node is not on PATH (OpenBots needs Node 24)" >&2; exit 127; }',
+    `command -v node >/dev/null 2>&1 || { echo "openbots: node is not on PATH (OpenBots needs ${need})" >&2; exit 127; }`,
     `exec node ${shQuote(launcher)} "$@"`,
     "",
   ].join("\n");

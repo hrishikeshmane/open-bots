@@ -22,7 +22,7 @@ export const STATUS_WORDS = Object.freeze({
   SERVER_UNHEALTHY: "Read `openbots logs`, then `openbots restart`.",
   SERVER_COMMAND_FAILED: "Run the command again with `--verbose`, and read `openbots logs`.",
   DISK_FULL: "Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left).",
-  SERVER_MISSING: "Run `openbots setup` (in a checkout: `npm run setup`).",
+  SERVER_MISSING: "Run `openbots setup` (on the dev stack: `npm run setup`).",
   WEB_APP_MISSING: "Run `openbots setup` again (in a checkout: `npm run build`).",
   PORT_BUSY: "Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`).",
   PORT_CONFLICT: "Drop the port flags: a running install keeps the ports it started on (`openbots status` shows them).",
