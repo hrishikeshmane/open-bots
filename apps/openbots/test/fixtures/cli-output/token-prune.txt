@@ -1,0 +1,5 @@
+$ openbots token --prune
+exit 0
+--- stdout
+[openbots] revoked 0 openbots-scripts session(s): this install hasn't started yet
+--- stderr

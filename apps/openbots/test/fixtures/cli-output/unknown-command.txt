@@ -1,0 +1,6 @@
+$ openbots frobnicate
+exit 1
+--- stdout
+--- stderr
+[openbots] error: unknown command "frobnicate"
+[openbots] USAGE: Run `openbots --help` for the commands and options.
