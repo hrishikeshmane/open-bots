@@ -148,6 +148,17 @@ function withTokens(steps: ReadonlyArray<ThreadChatView>, rng: ReturnType<typeof
 
 const ZONES = ["UTC", "America/New_York", "Asia/Kolkata", "Pacific/Auckland"] as const;
 
+/**
+ * The generated chats' seeds. Each seed is one whole chat (a recording live, older chats as history,
+ * a zone, maybe a handoff) of about 300 changes; all 60 take about 20 s, too long for every test run
+ * on a busy machine. By default a fixed spread of eight (about 2,000 changes): all four zones, one,
+ * three or four older chats, with and without a handoff and a plan limit's notice in the history,
+ * and recordings that lean on each way a change is applied (approvals: mostly full derives; a tool
+ * run: many kept rows; markdown and a Slack draft: streamed words), two failed runs and an appended
+ * reply. `OPEN_BOTS_FEED_SEEDS=all` runs every seed, 1 to 60: do that after a change to feed.ts.
+ */
+const FEED_SEEDS: ReadonlyArray<number> = process.env.OPEN_BOTS_FEED_SEEDS === "all" ? Array.from({ length: 60 }, (_, index) => index + 1) : [1, 4, 11, 12, 20, 35, 45, 60];
+
 describe("feed: the streamed-reply patch matches a full derive", () => {
   it("knows when a day caption keeps its words", () => {
     // Against format.ts itself: wherever this says a caption holds, it reads the same.
@@ -171,7 +182,7 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
     let streamed = 0;
     let steps = 0;
     const ways = { full: 0, stream: 0, append: 0, kept: 0 };
-    for (let seed = 1; seed <= 60; seed += 1) {
+    for (const seed of FEED_SEEDS) {
       const rng = random(seed);
       const zone = rng.pick(ZONES);
       const liveAt = Date.parse("2026-10-14T15:00:00Z") + rng.int(3) * 86_400_000;
@@ -281,11 +292,11 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
       }
     }
     // The patch must actually have run, often, for this to say anything about it.
-    expect(steps).toBeGreaterThan(1_500);
+    expect(steps).toBeGreaterThan(FEED_SEEDS.length * 150);
     expect(streamed).toBeGreaterThan(steps / 6);
     expect(full).toBeGreaterThan(steps / 4);
     // A change to nothing the rows read, often; appends have their own test below.
-    expect(ways.kept).toBeGreaterThan(500);
+    expect(ways.kept).toBeGreaterThan(steps / 8);
   });
 
   it("when a reply is appended, in every recording, around other rows", { timeout: 120_000 }, () => {

@@ -5,16 +5,30 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { ReplyMessage } from "./MessageRows";
+
+// The switch read through a getter, so each test flips it on the one loaded MessageRows: a fresh
+// import per test re-evaluated the whole message graph inside the test's time (15 to 30 s on a
+// loaded machine, past the limit).
+const fade = vi.hoisted(() => ({ on: true }));
+vi.mock("./pacedReply", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./pacedReply")>();
+  return {
+    ...actual,
+    get WORD_FADE() {
+      return fade.on;
+    },
+  };
+});
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
 
 const reply = (text: string): Extract<BotFeedRow, { kind: "assistant" }> =>
   ({ kind: "assistant", key: "assistant:r", itemId: "r", runId: "run", text, streaming: true, attachments: [], header: { at: null }, continues: false }) as never;
 
-async function mountReply(fade: boolean) {
-  vi.resetModules();
-  vi.doMock("./pacedReply", async (importOriginal) => ({ ...(await importOriginal<typeof import("./pacedReply")>()), WORD_FADE: fade }));
-  const { ReplyMessage } = await import("./MessageRows");
+async function mountReply(on: boolean) {
+  fade.on = on;
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
@@ -24,7 +38,6 @@ async function mountReply(fade: boolean) {
 
 describe("the word fade switch", () => {
   afterEach(() => {
-    vi.doUnmock("./pacedReply");
     document.body.innerHTML = "";
   });
 
@@ -33,12 +46,12 @@ describe("the word fade switch", () => {
     expect(view.element.querySelector("[data-find-text]")?.textContent).toContain("The review");
     expect(view.element.querySelectorAll("[data-message-target] > span[aria-hidden]").length).toBe(0);
     await view.unmount();
-  }, 30_000);
+  });
 
   it("on: a streaming reply carries its five reused veils", async () => {
     const view = await mountReply(true);
     expect(view.element.querySelector("[data-find-text]")?.textContent).toContain("The review");
     expect(view.element.querySelector("[data-message-target] > span[aria-hidden]")?.children.length).toBe(5);
     await view.unmount();
-  }, 30_000);
+  });
 });

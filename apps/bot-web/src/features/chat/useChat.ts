@@ -24,6 +24,7 @@ import {
   type LocalMessage,
 } from "@open-bots/bot-kit/chat";
 import type { ChatLink } from "@open-bots/bot-kit/bots";
+import { fallbackAnswering, type BotFallback } from "@open-bots/bot-kit/fallback";
 import { appendBudgetLine, stripBudgetLine } from "@open-bots/bot-kit/limits";
 import { proactiveWhenOf } from "@open-bots/bot-kit/proactive";
 import { visitWatermark } from "@open-bots/bot-kit/roster";
@@ -83,6 +84,8 @@ export interface SendOptions {
   readonly dispatch?: "start" | "steer" | "queue";
   /** The note is an Edit of the draft whose approval is this request (bot-kit `draftEditMessageId`). */
   readonly editOf?: string;
+  /** Fixed ids (a Try again a fallback may also send: bot-kit fallback `fallbackTryAgainIds`), so the server keeps one. */
+  readonly ids?: { readonly messageId: string; readonly commandId: string };
 }
 
 /** A new message that failed: what its Retry sends (the same message and, unless refused, the same command). */
@@ -159,6 +162,8 @@ export function useChat(
     readonly handoffs?: { readonly ledger: BotHandoffs; readonly nameOf: (botId: string) => string } | null;
     /** A Bot's channel chat (features/channels `useChannelFeed`): the owner's words "via Slack". */
     readonly channel?: FeedOptions["channel"];
+    /** The Bot's fallback (BotState.fallback): while its switch is due, the failure card waits (docs/design/fallback.md). */
+    readonly fallback?: BotFallback | null;
   } = {},
 ) {
   const connectorCatalog = options.connectorCatalog ?? null;
@@ -310,6 +315,15 @@ export function useChat(
     return lastEvents.current;
   }, [chipSources, threadId, routineZone, extraEvents, chatCreatedAt, chat]);
   const runTitles = routineLog.runTitles;
+  const fallback = options.fallback ?? null;
+  // The fallback's wait ends on a clock, not on a change in the chat: derive once more when it does.
+  const [fallbackTick, bumpFallbackTick] = useReducer((n: number) => n + 1, 0);
+  const fallbackDueUntil = chat === null ? null : (fallbackAnswering(chat, fallback, Date.now())?.until ?? null);
+  useEffect(() => {
+    if (fallbackDueUntil === null) return;
+    const timer = setTimeout(bumpFallbackTick, Math.max(0, fallbackDueUntil - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [fallbackDueUntil]);
   const rows: ReadonlyArray<BotFeedRow> = useMemo(
     () =>
       chat === null
@@ -346,8 +360,10 @@ export function useChat(
             computerPendingSummary,
             computerOffSince,
             modelNames,
+            fallback,
           }),
-    [modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    // fallbackTick: only there to derive again when the fallback's wait ends.
+    [fallback, fallbackTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
@@ -447,7 +463,7 @@ export function useChat(
         const resumed = await runCommand(t3.thread.resumeQueue, { environmentId, threadId });
         if (resumed.ok) dispatch = "queue";
       }
-      const messageId = options.editOf ? draftEditMessageId(options.editOf, newId()) : newId();
+      const messageId = options.ids?.messageId ?? (options.editOf ? draftEditMessageId(options.editOf, newId()) : newId());
       sentHere.current.add(messageId);
       const optimistic = dispatch === "start";
       if (optimistic) {
@@ -480,7 +496,7 @@ export function useChat(
           ...(options.files?.length ? { files: options.files } : {}),
           ...(fresh ? { freshContext: true } : {}),
         });
-      const commandId = newId();
+      const commandId = options.ids?.commandId ?? newId();
       const result = await dispatchAs(dispatch, messageId, commandId);
       if (result.ok) return true;
       if (optimistic) {

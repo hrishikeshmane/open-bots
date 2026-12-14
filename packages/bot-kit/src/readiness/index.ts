@@ -14,6 +14,7 @@ import { codexReadinessChecks, codexReadinessWarnings, type CodexReadinessInput 
 import type { BotsProviderStatus, ModelRef, ProviderView, ServerConnectionView, VersionSkew } from "@open-bots/t3-adapter/types";
 
 import { CODEX_BOTS_INSTANCE_ID, MCP_SERVER_NAME, UNSANDBOXED_CONNECTORS_WARNING, type BotsProviderInfo, type ControlResult, type ExecutorStatus } from "../control/index.ts";
+import { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 import type { ReadinessAction, RunBlocker } from "./runFailure.ts";
 import { NTFY_HONEST_COPY, type NotificationsInfo } from "../notify/config.ts";
 import type { PlanNotice } from "../limits/index.ts";
@@ -1134,9 +1135,6 @@ export function planWarning(plan: PlanNotice | null | undefined): ReadinessWarni
   };
 }
 
-/** The checks whose warning is a safety cue: Bash running unsandboxed, apps acting unconfined, the server reachable from elsewhere. */
-export const SAFETY_CHECK_IDS: ReadonlySet<string> = new Set(["sandbox", "executor", "server-links"]);
-
 /**
  * The first safety check that warns or fails, or null (design review of M1): while one does, the
  * account menu keeps its Readiness row even when Bots can run, so "Bash runs unsandboxed" never
@@ -1320,6 +1318,7 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Computer › Sandbox and tools" : "Models and usage"}.`, action: blocked.action, since: from };
 }
 
+export { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
 export { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine, USAGE_NOT_REPORTED, type ProviderDot, type ProviderRow, type ProviderRowAction, type ProviderRowId } from "./providers.ts";

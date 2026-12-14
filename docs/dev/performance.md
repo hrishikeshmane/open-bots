@@ -117,22 +117,24 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
 
 ## Where OpenBots is still behind, and why
 
-- **Idle page main-thread time (4x).** The cause is the avatars. Every roster row asks its
-  avatar for the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`, `AVATAR_STATE`), and
-  an asked-for `idle` gets a live player that plays beats (blinks, glances). With 30 rows that is
-  31 players on a chat page.
-  - While any of them is mid-clip, the shared loop (`packages/bot-ui/src/avatar/player.ts`,
-    `tick` and `schedule`) asks for a frame on every refresh.
-  - Each frame that changes the drawing repaints, and Chrome then runs
-    `PaintArtifactCompositor::Update` over the whole page: about 20 ms a second.
-  - With `prefers-reduced-motion` the same page draws no frames at all. In one traced pair, total
-    main-thread time was 117 ms/s with motion and 58 to 64 with reduced motion (the profiler was
-    on, so both numbers are inflated).
+- **Idle page main-thread time.** The cause is the avatars. Every roster row asks its avatar for
+  the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`, `AVATAR_STATE`), so each row on
+  screen has a live player that plays beats (blinks, glances). With 30 rows about 17 are on screen.
+  - Until 2026-12-14 a shared loop asked for a frame on every refresh while any of them was
+    mid-beat: 474 frames in 10 s for about 70 that changed anything. Now every avatar sleeps on one
+    clock (`packages/bot-ui/src/avatar/clock.ts`) with one timer, set for the next frame whose
+    drawing differs (`Performer.nextChange`) or the next beat. Beats start on the 24 fps grid, so
+    avatars that move in the same frame share one paint, and a playing avatar draws on its own
+    layer (`will-change: transform` on its stage). The pixels and the frames are the same.
+  - Measured (`perf-vs-t3.ts --only idle`, 3 interleaved runs, load about 31): the reference 3.8
+    ms/s, the old loop 40.5, now 22.2. With reduced motion (no players) the same page is 3.9.
+  - What is left is the real repaints, about 8 a second. Each one that moves or reshapes the
+    drawing (a transform or a path) makes Chrome redo the whole page's compositor update
+    (`PaintArtifactCompositor::Update`), about 2.5 ms, or 0.9 ms on the avatar's own layer. A
+    change of fill alone costs none (traced: 120 frames of each kind). Getting to the reference
+    needs one of two things: an avatar drawn so a frame changes only paint (a canvas, or frames
+    shown by fill), or resting rows that hold still, which changes the look the owner accepted.
   - The reference has no animated avatars.
-  - Two ways out, neither made yet. The first changes the look the owner accepted for the
-    avatars: resting rows hold still and only the open chat's avatar idles. The second leaves
-    the look alone: the loop wakes only when a pixel character's 24 fps frame is due, instead of
-    on every refresh. That saves the per-frame overhead, but not the repaints.
 - **The launcher's CPU with a tab open (3.7x, about 10 ms a second).** The chat page's
   `/v1/stream` watches 13 topics. The launcher reads each topic again on its own interval
   (`apps/openbots/src/control/launcherEvents.mjs`, `WATCHABLE`): the two handoffs topics every

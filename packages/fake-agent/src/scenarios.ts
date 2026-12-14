@@ -9,7 +9,7 @@
  *   /slow <text>     stream slowly (about 10s) so Stop and steering can be tested
  *   /think <text>    emit a reasoning chunk before the reply
  *   /fail [cause]    fail the turn with an error, as a real provider words that cause
- *                    (auth, model, usage, network; plain without one: select.ts FAILURES)
+ *                    (auth, model, usage, network, overloaded; plain without one: select.ts FAILURES)
  *   /recall          reply with this conversation's earlier messages (what a resumed session carries over)
  *   /persona         reply with the instruction files this session loaded when it started
  *                    (CLAUDE.md and its @imports, or AGENTS.md: instructions.ts)
@@ -28,8 +28,8 @@ export type FakeScenario =
   | { readonly kind: "inline"; readonly json: string }
   | { readonly kind: "list" };
 
-/** What `/fail <cause>` imitates: a sign-in, a model, a usage limit, the network; plain otherwise. */
-export const FAIL_CAUSES = ["plain", "auth", "model", "usage", "network"] as const;
+/** What `/fail <cause>` imitates: a sign-in, a model, a usage limit, the network, an overload; plain otherwise. */
+export const FAIL_CAUSES = ["plain", "auth", "model", "usage", "network", "overloaded"] as const;
 export type FailCause = (typeof FAIL_CAUSES)[number];
 
 export function parseScenario(prompt: string): FakeScenario {
