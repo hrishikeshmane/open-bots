@@ -29,6 +29,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { foldName } from "../paths.mjs";
+import { setAsideCut } from "../pidFile.mjs";
 import { botFolderTempDirs, projectsTempDir } from "./botTempDirs.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
@@ -301,11 +302,27 @@ export function destinationSalt(paths) {
   const existing = read();
   if (existing !== null) return existing;
   fs.mkdirSync(paths.controlDir, { recursive: true, mode: 0o700 });
+  const file = path.join(paths.controlDir, DESTINATION_SALT_FILE);
+  // Something there that isn't a salt (one cut off mid-write): kept beside it as `.cut-<time>`, and
+  // a new salt made. Every destination then counts as new, so a first send is flagged again: the safe side.
+  if (lstatOrNull(file) !== null) setAsideCut(file);
+  // Written whole under a temp name, then linked in: a link refuses any existing name (a symlink
+  // included) the way O_EXCL does, so two first requests agree on one salt, and no half-written
+  // salt is ever under the name.
+  const temp = path.join(paths.controlDir, `.${DESTINATION_SALT_FILE}.${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`);
   try {
-    // O_EXCL refuses any existing name, a symlink included, so nothing is written through one.
-    fs.writeFileSync(path.join(paths.controlDir, DESTINATION_SALT_FILE), `${crypto.randomBytes(32).toString("hex")}\n`, { flag: "wx", mode: 0o600 });
+    fs.writeFileSync(temp, `${crypto.randomBytes(32).toString("hex")}\n`, { flag: "wx", mode: 0o600 });
+    try {
+      fs.linkSync(temp, file);
+    } catch (error) {
+      // A filesystem without hard links: an exclusive copy (only the copy's own bytes can be cut).
+      if (error.code !== "EPERM" && error.code !== "ENOTSUP" && error.code !== "EOPNOTSUPP") throw error;
+      fs.copyFileSync(temp, file, fs.constants.COPYFILE_EXCL);
+    }
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
+  } finally {
+    fs.rmSync(temp, { force: true });
   }
   const made = read();
   if (made === null) throw new GuardError(500, `${DESTINATION_SALT_FILE} is not a salt; remove it to make a new one (known destinations are then forgotten)`);
