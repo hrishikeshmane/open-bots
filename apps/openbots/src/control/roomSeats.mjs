@@ -15,7 +15,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
-import { botFolderTempDirs } from "./bots.mjs";
+import { botFolderTempDirs } from "./botTempDirs.mjs";
 import { assertSegment, ensureRoot, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;

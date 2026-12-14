@@ -81,6 +81,7 @@ export {
   restartIntro,
   saveBot,
   setHiddenBySlug,
+  setFallbackBySlug,
   setPlacementBySlug,
   storeFirstRun,
   updateBotState,

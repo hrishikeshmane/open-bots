@@ -59,7 +59,7 @@ import {
 import { rememberDestinations } from "@open-bots/bot-kit/chat";
 import { appsListedHere } from "@open-bots/bot-kit/connectors";
 import type { BotsModels, BotTranscriptsRemoval, ControlClient } from "@open-bots/bot-kit/control";
-import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotFirstRun, type BotIntro, type BotOfferMark, type BotState } from "@open-bots/bot-kit/domain";
+import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotFallbackSetting, type BotFirstRun, type BotIntro, type BotOfferMark, type BotState } from "@open-bots/bot-kit/domain";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, sendFailure, type BotWorkspace, type ChatSendInput, type CommandResult, type CreateBotWorkspaceInput, type EnvironmentId, type ModelRef, type UpdateBotInput } from "@open-bots/t3-adapter";
 
@@ -628,6 +628,22 @@ export function makeLifecycle(deps: LifecycleDeps) {
   }
 
   /**
+   * Sets the fallback models the owner picked (BotState.fallback; null: none, the key left out), over
+   * the stored state's revision (docs/design/fallback.md). The computer's own write: a phone can't.
+   */
+  async function setFallbackBySlug(control: ControlClient, slug: string, fallback: BotFallbackSetting | null): Promise<ActionResult> {
+    const same = (state: BotState) => JSON.stringify(state.fallback ?? null) === JSON.stringify(fallback);
+    const written = await updateStateBySlug(control, slug, (state) => {
+      if (same(state)) return null;
+      const { fallback: _old, ...rest } = state;
+      return fallback === null ? { ...rest, updatedAt: deps.now() } : { ...rest, fallback, updatedAt: deps.now() };
+    });
+    await deps.refresh(control);
+    if (!written.ok) return failed(written.error === "missing" ? "This Bot has no stored state yet: pin or edit it once, then try again." : written.error);
+    return { ok: true, value: undefined };
+  }
+
+  /**
    * Adds where a draft just went (chat `DestinationView.keys`) to the Bot's known destinations
    * (BotState, hashes only), so the next draft to the same place doesn't flag a first send. Reads
    * the stored state and writes it back over that revision, once more if something else wrote in
@@ -790,7 +806,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return { ok: true, value: undefined };
   }
 
-  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, deleteBot, rememberDestinationsBySlug, restartIntro, storeFirstRun };
+  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, setFallbackBySlug, deleteBot, rememberDestinationsBySlug, restartIntro, storeFirstRun };
 }
 
 export interface DeleteReport {

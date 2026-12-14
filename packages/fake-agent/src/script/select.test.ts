@@ -78,10 +78,11 @@ describe("selectScript", () => {
     expect(selectScript("/fail", { dirs: bundled }).ops).toEqual([{ op: "fail", message: "Fake agent: scripted failure" }]);
     // Each cause as a real provider's agent words it (FAILURES), for the chat's classifier.
     expect(selectScript("/fail auth", { dirs: bundled }).ops).toEqual([{ op: "fail", message: "Authentication required", code: -32000 }]);
-    expect(["model", "usage", "network"].map((cause) => selectScript(`/fail ${cause}`, { dirs: bundled }).ops)).toEqual([
+    expect(["model", "usage", "network", "overloaded"].map((cause) => selectScript(`/fail ${cause}`, { dirs: bundled }).ops)).toEqual([
       [{ op: "fail", message: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid." }],
       [{ op: "fail", message: "Claude AI usage limit reached." }],
       [{ op: "fail", message: "API Error: Connection error." }],
+      [{ op: "fail", message: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}' }],
     ]);
     expect(selectScript("/think hi", { dirs: bundled }).ops.map((op) => op.op)).toEqual(["think", "say"]);
     expect(selectScript("/slow hi", { dirs: bundled }).ops).toMatchObject([{ op: "say", chunkMs: 300 }]);

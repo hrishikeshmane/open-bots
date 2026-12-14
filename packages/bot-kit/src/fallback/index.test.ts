@@ -12,13 +12,19 @@ import {
   fallbackCandidates,
   fallbackLabel,
   fallbackNotice,
+  fallbackRetryCommandId,
+  fallbackRetryId,
+  isFallbackRetry,
+  MAX_FALLBACK_HOPS,
   MAX_FALLBACK_MODELS,
+  MAX_SWITCHES_PER_HOUR,
+  planFallback,
   type ReadyInstance,
   shouldFallBack,
   shouldGoBack,
   signInKeyOf,
+  SWITCH_WINDOW_MS,
   turnDidWork,
-  USAGE_PROBE_MS,
   type FallbackEpisode,
 } from "./index.ts";
 
@@ -47,12 +53,11 @@ const CLAUDE_KEY: ReadyInstance = { ...CLAUDE, instanceId: "claude-key", signInK
 const NOW = 1_800_000_000_000;
 
 describe("decode and encode", () => {
-  it("reads anything that isn't a fallback as Automatic", () => {
-    for (const raw of [undefined, null, 3, "none", [], {}, { kind: "list" }, { kind: "list", models: "x" }, { kind: "list", models: [{ instanceId: "", model: "m" }] }, { kind: "other" }]) {
-      expect(decodeBotFallback(raw), JSON.stringify(raw)).toEqual({ kind: "automatic" });
+  it("reads anything that isn't a list the owner picked as None (off)", () => {
+    for (const raw of [undefined, null, 3, "none", [], {}, { kind: "list" }, { kind: "list", models: "x" }, { kind: "list", models: [{ instanceId: "", model: "m" }] }, { kind: "other" }, { kind: "automatic" }]) {
+      expect(decodeBotFallback(raw), JSON.stringify(raw)).toEqual({ kind: "none" });
     }
     expect(decodeBotFallback({ kind: "none" })).toEqual({ kind: "none" });
-    expect(decodeBotFallback({ kind: "automatic" })).toEqual({ kind: "automatic" });
   });
 
   it("keeps a list's good entries: distinct, at most five, never the Bot's own model", () => {
@@ -77,14 +82,13 @@ describe("decode and encode", () => {
     });
     expect(decoded.kind === "list" && decoded.models.length).toBe(MAX_FALLBACK_MODELS);
     // A list whose only entry is the Bot's own model is no list.
-    expect(decodeBotFallback({ kind: "list", models: [PRIMARY] }, PRIMARY)).toEqual({ kind: "automatic" });
+    expect(decodeBotFallback({ kind: "list", models: [PRIMARY] }, PRIMARY)).toEqual({ kind: "none" });
   });
 
-  it("writes nothing for Automatic, and an emptied list as None", () => {
-    expect(encodeBotFallback({ kind: "automatic" })).toBeUndefined();
-    expect(encodeBotFallback({ kind: "none" })).toEqual({ kind: "none" });
-    expect(encodeBotFallback({ kind: "list", models: [] })).toEqual({ kind: "none" });
-    expect(encodeBotFallback({ kind: "list", models: [PRIMARY] }, PRIMARY)).toEqual({ kind: "none" });
+  it("writes nothing for None, or for an emptied list", () => {
+    expect(encodeBotFallback({ kind: "none" })).toBeUndefined();
+    expect(encodeBotFallback({ kind: "list", models: [] })).toBeUndefined();
+    expect(encodeBotFallback({ kind: "list", models: [PRIMARY] }, PRIMARY)).toBeUndefined();
     const list = { kind: "list", models: [GPT, GPT, SONNET] } as const;
     expect(encodeBotFallback(list)).toEqual({ kind: "list", models: [GPT, SONNET] });
     // What it writes reads back the same.
@@ -95,10 +99,12 @@ describe("decode and encode", () => {
     for (const raw of [undefined, null, {}, { kind: "same-as-bot" }, { kind: "list", models: [] }]) {
       expect(decodeChatFallback(raw), JSON.stringify(raw)).toEqual({ kind: "same-as-bot" });
     }
-    expect(decodeChatFallback({ kind: "automatic" })).toEqual({ kind: "automatic" });
+    expect(decodeChatFallback({ kind: "automatic" })).toEqual({ kind: "none" });
     expect(decodeChatFallback({ kind: "none" })).toEqual({ kind: "none" });
     expect(encodeChatFallback({ kind: "same-as-bot" })).toBeUndefined();
-    expect(encodeChatFallback({ kind: "automatic" })).toEqual({ kind: "automatic" });
+    // A chat that turned it off says so (absent would follow the Bot).
+    expect(encodeChatFallback({ kind: "none" })).toEqual({ kind: "none" });
+    expect(encodeChatFallback({ kind: "list", models: [] })).toEqual({ kind: "none" });
     expect(encodeChatFallback({ kind: "list", models: [GPT] })).toEqual({ kind: "list", models: [GPT] });
 
     const bot = { kind: "list", models: [GPT] } as const;
@@ -113,7 +119,6 @@ describe("fallbackLabel", () => {
   const nameOf = (model: ModelRef) => names[model.model] ?? model.model;
 
   it("says each kind in a few words", () => {
-    expect(fallbackLabel({ kind: "automatic" }, nameOf)).toBe("Automatic");
     expect(fallbackLabel({ kind: "none" }, nameOf)).toBe("None");
     expect(fallbackLabel({ kind: "same-as-bot" }, nameOf, "Scout")).toBe("Same as Scout");
     expect(fallbackLabel({ kind: "same-as-bot" }, nameOf)).toBe("Same as the Bot");
@@ -127,23 +132,22 @@ describe("fallbackLabel", () => {
 describe("shouldFallBack", () => {
   const quiet = { didWork: false, cancelled: false };
 
-  it("switches on a usage limit, a sign-out or a provider failure before any work", () => {
-    expect(shouldFallBack({ action: "see-usage", ...quiet })).toEqual({ switch: true, reason: "usage-limit" });
-    expect(shouldFallBack({ action: "sign-in", ...quiet })).toEqual({ switch: true, reason: "signed-out" });
-    expect(shouldFallBack({ action: "check-connection", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
-    expect(shouldFallBack({ action: "retry", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
+  it("switches on a usage limit, a sign-out, an overload or the network before any work", () => {
+    expect(shouldFallBack({ cause: "usage-limit", ...quiet })).toEqual({ switch: true, reason: "usage-limit" });
+    expect(shouldFallBack({ cause: "signed-out", ...quiet })).toEqual({ switch: true, reason: "signed-out" });
+    expect(shouldFallBack({ cause: "overloaded", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
+    expect(shouldFallBack({ cause: "network", ...quiet })).toEqual({ switch: true, reason: "provider-down" });
   });
 
-  it("leaves a refused model to its card, and a failure nothing helps alone", () => {
-    expect(shouldFallBack({ action: "switch-model", ...quiet })).toEqual({ switch: false, reason: null });
-    expect(shouldFallBack({ action: null, ...quiet })).toEqual({ switch: false, reason: null });
-    // An action a newer chat-feel adds (or a typo from the launcher's JS) never switches.
-    expect(shouldFallBack({ action: "toString" as never, ...quiet })).toEqual({ switch: false, reason: null });
+  it("never switches for a failure nothing names (D128)", () => {
+    expect(shouldFallBack({ cause: null, ...quiet })).toEqual({ switch: false, reason: null });
+    // A cause a newer classifier adds, an old card action, or a typo from the launcher's JS never switches.
+    for (const cause of ["toString", "retry", "switch-model", "see-usage"]) expect(shouldFallBack({ cause: cause as never, ...quiet })).toEqual({ switch: false, reason: null });
   });
 
   it("never switches after work or a Stop", () => {
-    expect(shouldFallBack({ action: "see-usage", didWork: true, cancelled: false })).toEqual({ switch: false, reason: null });
-    expect(shouldFallBack({ action: "retry", didWork: false, cancelled: true })).toEqual({ switch: false, reason: null });
+    expect(shouldFallBack({ cause: "usage-limit", didWork: true, cancelled: false })).toEqual({ switch: false, reason: null });
+    expect(shouldFallBack({ cause: "network", didWork: false, cancelled: true })).toEqual({ switch: false, reason: null });
   });
 });
 
@@ -184,9 +188,11 @@ describe("fallbackCandidates", () => {
     expect(fallbackCandidates({ ...base, fallback: { kind: "list", models: [MINI, SONNET, GPT] }, reason: "provider-down", ready: [CLAUDE, CODEX] })).toEqual([MINI, SONNET, GPT]);
   });
 
-  it("Automatic takes the other instances' default models, another provider first", () => {
-    const got = fallbackCandidates({ ...base, fallback: { kind: "automatic" }, reason: "provider-down", ready: [CLAUDE, CLAUDE_KEY, CODEX] });
-    expect(got).toEqual([GPT, { instanceId: "claude-key", model: "claude-haiku-5" }]);
+  it("never picks a model the owner did not pick", () => {
+    // A draft's "automatic" kind, if it ever reached here, tries nothing.
+    expect(fallbackCandidates({ ...base, fallback: { kind: "automatic" } as never, reason: "provider-down", ready: [CLAUDE, CLAUDE_KEY, CODEX] })).toEqual([]);
+    // A list on a provider nobody signed in to (not ready) tries nothing.
+    expect(fallbackCandidates({ ...base, fallback: { kind: "list", models: [GPT] }, reason: "usage-limit", ready: [CLAUDE] })).toEqual([]);
   });
 
   it("never moves to the same sign-in after a usage limit or a sign-out", () => {
@@ -202,7 +208,7 @@ describe("fallbackCandidates", () => {
   it("knows a signed-out instance's sign-in even when it isn't ready", () => {
     const got = fallbackCandidates({
       ...base,
-      fallback: { kind: "automatic" },
+      fallback: { kind: "list", models: [{ instanceId: "claude-twin", model: "claude-haiku-5" }, GPT] },
       reason: "signed-out",
       ready: [CLAUDE_TWIN, CODEX],
       primaryInstance: { driver: CLAUDE.driver, signInKey: CLAUDE.signInKey },
@@ -219,46 +225,133 @@ describe("fallbackCandidates", () => {
   it("allows any model on an instance that lists none (an ACP agent)", () => {
     const acp: ReadyInstance = { instanceId: "fake", driver: "acp", signInKey: "instance|fake", models: [] };
     expect(fallbackCandidates({ ...base, fallback: { kind: "list", models: [{ instanceId: "fake", model: "any" }] }, reason: "usage-limit", ready: [acp] })).toEqual([{ instanceId: "fake", model: "any" }]);
-    // Automatic can't name a model there.
-    expect(fallbackCandidates({ ...base, fallback: { kind: "automatic" }, reason: "usage-limit", ready: [acp] })).toEqual([]);
+  });
+});
+
+describe("planFallback", () => {
+  const failure = (message: string, code = "-32603") => ({ failureClass: "provider_error", code, message, retryable: null });
+  const USAGE = failure("Claude AI usage limit reached.");
+  const failedRun = [{ kind: "user", text: "hi" }, { kind: "error" }];
+  const base = {
+    threadId: "t1",
+    messageId: "m1",
+    runStatus: "failed",
+    failure: USAGE,
+    items: failedRun,
+    fallback: { kind: "list", models: [SONNET, GPT] },
+    primary: PRIMARY,
+    ready: [CLAUDE, CODEX],
+    switches: [],
+    now: NOW,
+  } as const;
+
+  it("switches one hop to the first picked model that is signed in, with a fixed retry id", () => {
+    // A usage limit never stays on the same sign-in, so Sonnet (same Claude login) is skipped.
+    expect(planFallback(base)).toEqual({ switch: true, to: GPT, reason: "usage-limit", cause: "usage-limit", until: null, retryMessageId: "fallback:m1", retryCommandId: "fallback-command:m1" });
+    // An overload may try a sibling on the same sign-in.
+    const overload = planFallback({ ...base, failure: failure('API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}') });
+    expect(overload).toMatchObject({ switch: true, to: SONNET, reason: "provider-down", cause: "overloaded" });
+    expect(MAX_FALLBACK_HOPS).toBe(1);
+  });
+
+  it("carries a usage limit's reset, and only a future one", () => {
+    expect(planFallback({ ...base, resetAt: NOW + 60_000 })).toMatchObject({ switch: true, until: NOW + 60_000 });
+    expect(planFallback({ ...base, resetAt: NOW - 1 })).toMatchObject({ switch: true, until: null });
+    expect(planFallback({ ...base, failure: failure("API Error: Connection error."), resetAt: NOW + 60_000 })).toMatchObject({ switch: true, until: null });
+  });
+
+  it("is off unless the owner picked a fallback", () => {
+    expect(planFallback({ ...base, fallback: { kind: "none" } })).toEqual({ switch: false, why: "off" });
+  });
+
+  it("never switches for an unnamed failure or a refused model (D128)", () => {
+    expect(planFallback({ ...base, failure: failure("Fake agent: scripted failure") })).toEqual({ switch: false, why: "unnamed" });
+    expect(planFallback({ ...base, failure: failure("API Error (claude-haiku-4-5): 400 The provided model identifier is invalid.") })).toEqual({ switch: false, why: "unnamed" });
+    expect(planFallback({ ...base, failure: null })).toEqual({ switch: false, why: "unnamed" });
+  });
+
+  it("never switches after any work: a tool or text already ran, and a retry would repeat it", () => {
+    for (const item of [{ kind: "assistant", text: "Half an answer" }, { kind: "dynamic_tool" }, { kind: "command" }, { kind: "file_change" }, { kind: "approval" }]) {
+      expect(planFallback({ ...base, items: [{ kind: "user", text: "hi" }, item, { kind: "error" }] }), item.kind).toEqual({ switch: false, why: "did-work" });
+    }
+  });
+
+  it("never switches after a tool or text, whatever words the error carries (coordinator review)", () => {
+    // Two no longer read as a cause at all; two still do, and the work before them is what stops them.
+    const shaped = [
+      ["ENOENT: no such file overloaded.txt", "unnamed"],
+      ["psql: could not authenticate to the database", "unnamed"],
+      ['Tool failed: user asked "why did I hit my usage limit?"', "did-work"],
+      ["Claude AI usage limit reached.", "did-work"],
+    ] as const;
+    for (const [message, why] of shaped) {
+      for (const work of [{ kind: "dynamic_tool" }, { kind: "command" }, { kind: "assistant", text: "Let me check." }]) {
+        expect(planFallback({ ...base, failure: failure(message), items: [{ kind: "user", text: "hi" }, work, { kind: "error" }] }), `${message} after ${work.kind}`).toEqual({ switch: false, why });
+      }
+    }
+    // The one of them still named with no work before it (a usage limit asked about in words) is stopped by the work only.
+    expect(planFallback({ ...base, failure: failure('Tool failed: user asked "why did I hit my usage limit?"'), items: [{ kind: "user", text: "hi" }, { kind: "dynamic_tool" }, { kind: "error" }] })).toEqual({ switch: false, why: "did-work" });
+  });
+
+  it("never switches a run that answered, still works, or was stopped", () => {
+    expect(planFallback({ ...base, runStatus: "completed" })).toEqual({ switch: false, why: "not-failed" });
+    expect(planFallback({ ...base, runStatus: "running" })).toEqual({ switch: false, why: "not-failed" });
+    expect(planFallback({ ...base, runStatus: "interrupted" })).toEqual({ switch: false, why: "stopped" });
+    expect(planFallback({ ...base, runStatus: "cancelled" })).toEqual({ switch: false, why: "stopped" });
+  });
+
+  it("one hop per message: the retry's own failure never switches, and a message never switches twice", () => {
+    expect(fallbackRetryId("m1")).toBe("fallback:m1");
+    expect(fallbackRetryCommandId("m1")).toBe("fallback-command:m1");
+    expect(isFallbackRetry("fallback:m1")).toBe(true);
+    expect(isFallbackRetry("m1")).toBe(false);
+    expect(planFallback({ ...base, messageId: "fallback:m1" })).toEqual({ switch: false, why: "is-retry" });
+    // A second look at the same failed run (a launcher restart) finds the ledger's record.
+    expect(planFallback({ ...base, switches: [{ threadId: "t1", messageId: "m1", at: NOW - 5_000 }] })).toEqual({ switch: false, why: "already-switched" });
+  });
+
+  it("caps switches per chat per hour", () => {
+    const full = Array.from({ length: MAX_SWITCHES_PER_HOUR }, (_, index) => ({ threadId: "t1", messageId: `old${index}`, at: NOW - SWITCH_WINDOW_MS + 1 + index }));
+    expect(planFallback({ ...base, switches: full })).toEqual({ switch: false, why: "cap" });
+    // Another chat's switches, or ones an hour old, don't count.
+    expect(planFallback({ ...base, switches: full.map((entry) => ({ ...entry, threadId: "t2" })) })).toMatchObject({ switch: true });
+    expect(planFallback({ ...base, switches: full.map((entry) => ({ ...entry, at: NOW - SWITCH_WINDOW_MS })) })).toMatchObject({ switch: true });
+  });
+
+  it("says when no picked model is usable", () => {
+    expect(planFallback({ ...base, ready: [CLAUDE] })).toEqual({ switch: false, why: "no-candidate" });
+    expect(planFallback({ ...base, failedAt: [{ instanceId: "codex-bots", model: "gpt-5.5", at: NOW - 1 }] })).toEqual({ switch: false, why: "no-candidate" });
   });
 });
 
 describe("shouldGoBack", () => {
   const episode = (reason: FallbackEpisode["reason"], until: number | null = null): FallbackEpisode => ({ reason, from: PRIMARY, to: GPT, at: NOW, until });
 
-  it("waits for the provider to be ready again", () => {
-    expect(shouldGoBack({ episode: episode("signed-out"), now: NOW + 1, primaryReady: false })).toBe(false);
-    expect(shouldGoBack({ episode: episode("signed-out"), now: NOW + 1, primaryReady: true })).toBe(true);
+  it("goes back for the next message once the own model's provider is ready", () => {
+    for (const reason of ["provider-down", "signed-out", "usage-limit"] as const) {
+      expect(shouldGoBack({ episode: episode(reason), now: NOW + 1, primaryReady: true }), reason).toBe(true);
+      expect(shouldGoBack({ episode: episode(reason), now: NOW + 1, primaryReady: false }), reason).toBe(false);
+    }
   });
 
-  it("goes back after a usage limit's reset, or a probe when none came", () => {
+  it("stays on the fallback until a usage limit's named reset", () => {
     expect(shouldGoBack({ episode: episode("usage-limit", NOW + 5_000), now: NOW + 4_999, primaryReady: true })).toBe(false);
     expect(shouldGoBack({ episode: episode("usage-limit", NOW + 5_000), now: NOW + 5_000, primaryReady: true })).toBe(true);
-    expect(shouldGoBack({ episode: episode("usage-limit"), now: NOW + USAGE_PROBE_MS - 1, primaryReady: true })).toBe(false);
-    expect(shouldGoBack({ episode: episode("usage-limit"), now: NOW + USAGE_PROBE_MS, primaryReady: true })).toBe(true);
-  });
-
-  it("goes back after a provider failure once the skip is over", () => {
-    expect(shouldGoBack({ episode: episode("provider-down"), now: NOW + FAILED_SKIP_MS - 1, primaryReady: true })).toBe(false);
-    expect(shouldGoBack({ episode: episode("provider-down"), now: NOW + FAILED_SKIP_MS, primaryReady: true })).toBe(true);
   });
 });
 
 describe("fallbackNotice", () => {
-  const claude = { provider: "Claude", model: "Claude Opus 5" };
-  const codex = { provider: "Codex", model: "GPT-5.5" };
-
-  it("says who stopped, why, and who answered", () => {
-    expect(fallbackNotice({ kind: "switch", reason: "usage-limit", from: claude, to: codex, until: "Thu 9:00 AM" })).toBe("Claude reached its usage limit until Thu 9:00 AM, so Codex (GPT-5.5) answered.");
-    expect(fallbackNotice({ kind: "switch", reason: "usage-limit", from: claude, to: codex })).toBe("Claude reached its usage limit, so Codex (GPT-5.5) answered.");
-    expect(fallbackNotice({ kind: "switch", reason: "signed-out", from: claude, to: codex })).toBe("Claude is signed out, so Codex (GPT-5.5) answered. Sign in again to switch back.");
-    expect(fallbackNotice({ kind: "switch", reason: "provider-down", from: claude, to: codex })).toBe("Claude couldn't answer just now, so Codex (GPT-5.5) answered.");
+  it("says, once, who could not answer, why, and who answered this one", () => {
+    expect(fallbackNotice({ cause: "usage-limit", from: "Sonnet", to: "Opus", until: "3:40 PM" })).toBe("Sonnet could not answer (usage limit until 3:40 PM). Opus answered this one.");
+    expect(fallbackNotice({ cause: "usage-limit", from: "Sonnet", to: "Opus" })).toBe("Sonnet could not answer (usage limit). Opus answered this one.");
+    expect(fallbackNotice({ cause: "signed-out", from: "Claude Sonnet 5.5", to: "GPT-5.5" })).toBe("Claude Sonnet 5.5 could not answer (signed out). GPT-5.5 answered this one.");
+    expect(fallbackNotice({ cause: "overloaded", from: "Sonnet", to: "Opus", until: "3:40 PM" })).toBe("Sonnet could not answer (overloaded). Opus answered this one.");
+    expect(fallbackNotice({ cause: "network", from: "Sonnet", to: "GPT-5.5" })).toBe("Sonnet could not answer (no connection). GPT-5.5 answered this one.");
   });
 
-  it("names models within one provider, and says when it is back", () => {
-    expect(fallbackNotice({ kind: "switch", reason: "provider-down", from: claude, to: { provider: "Claude", model: "Claude Sonnet 5" } })).toBe("Claude Opus 5 couldn't answer just now, so Claude Sonnet 5 answered.");
-    expect(fallbackNotice({ kind: "back", to: claude })).toBe("Back on Claude (Claude Opus 5).");
-    expect(fallbackNotice({ kind: "back", to: { provider: "Fake", model: "" } })).toBe("Back on Fake.");
+  it("never uses the words people must not read", () => {
+    for (const cause of ["usage-limit", "signed-out", "overloaded", "network"] as const) {
+      expect(fallbackNotice({ cause, from: "A", to: "B", until: "9 AM" })).not.toMatch(/\bT3\b|\bthread\b|\brun\b|error|fail/i);
+    }
   });
 });

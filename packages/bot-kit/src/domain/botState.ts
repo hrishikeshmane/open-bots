@@ -230,6 +230,26 @@ export type BotOfferMark = typeof BotOfferMark.Type;
 export const BotVoiceChoice = Schema.Struct({ name: Line(200), lang: Line(35) });
 export type BotVoiceChoice = typeof BotVoiceChoice.Type;
 
+/** One model of a Bot's fallback list (bot-kit fallback `ModelRef`): an instance, a model, its effort options. */
+export const BotFallbackModel = Schema.Struct({
+  instanceId: Line(128),
+  model: Line(200),
+  options: Schema.optional(Schema.Array(Schema.Struct({ id: Line(64), value: Schema.Union([Line(64), Schema.Boolean]) })).check(Schema.isMaxLength(8))),
+});
+/**
+ * The fallback models the owner picked for a Bot, in order (docs/design/fallback.md): 1 to 5,
+ * distinct by instance and model. Absent: None, no fallback. bot-kit fallback decodes it leniently.
+ */
+export const BotFallbackSetting = Schema.Struct({
+  kind: Schema.Literal("list"),
+  models: Schema.Array(BotFallbackModel).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(5),
+    uniqueBy((entry: typeof BotFallbackModel.Type) => `${entry.instanceId} ${entry.model}`, "model"),
+  ),
+});
+export type BotFallbackSetting = typeof BotFallbackSetting.Type;
+
 export const FIRST_RUN_STEPS = ["name", "bot-name", "done"] as const;
 
 /**
@@ -370,6 +390,11 @@ const BotStateFields = Schema.Struct({
   voice: Schema.optional(BotVoiceChoice),
   /** The last template update, for its Undo (TemplateUpdateRecord). Optional, never defaulted. */
   templateUpdate: Schema.optional(TemplateUpdateRecord),
+  /**
+   * The fallback models the owner picked (BotFallbackSetting). Optional, never defaulted: absent
+   * means None (off), and a state without it encodes without it.
+   */
+  fallback: Schema.optional(BotFallbackSetting),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

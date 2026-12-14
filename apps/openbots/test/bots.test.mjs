@@ -118,6 +118,9 @@ describe("validateBotState", () => {
     // The Bot's reading voice for Read aloud (bot-kit voice/voices.ts).
     const voiced = botState("chief", { voice: { name: "Samantha", lang: "en-US" } });
     assert.equal(validateBotState(voiced), voiced);
+    // The fallback models the owner picked (docs/design/fallback.md).
+    const fallback = botState("chief", { fallback: { kind: "list", models: [{ instanceId: "codex-bots", model: "gpt-5.5", options: [{ id: "reasoningEffort", value: "medium" }, { id: "fast", value: true }] }] } });
+    assert.equal(validateBotState(fallback), fallback);
     // A template Bot's revision and its last template update, kept for Undo (bot-kit bots/templateUpdate.ts).
     const updated = botState("chief", {
       install: { ...botState("chief").install, source: { kind: "template", uri: "template:chief-of-staff" }, templateRevision: 4 },
@@ -175,6 +178,11 @@ describe("validateBotState", () => {
     ["an over-long voice name", () => botState("a", { voice: { name: "x".repeat(201), lang: "en-US" } }), /voice\.name: must be at most 200 characters/],
     ["an over-long voice language", () => botState("a", { voice: { name: "Samantha", lang: "x".repeat(36) } }), /voice\.lang: must be at most 35 characters/],
     ["an unknown voice key", () => botState("a", { voice: { name: "Samantha", lang: "en-US", rate: 2 } }), /voice\.rate: unknown key/],
+    ["an empty fallback list", () => botState("a", { fallback: { kind: "list", models: [] } }), /fallback\.models: must name at least one model/],
+    ["a fallback that repeats a model", () => botState("a", { fallback: { kind: "list", models: [{ instanceId: "claude-bots", model: "m" }, { instanceId: "claude-bots", model: "m" }] } }), /fallback\.models: must not repeat a model/],
+    ["six fallback models", () => botState("a", { fallback: { kind: "list", models: Array.from({ length: 6 }, (_, index) => ({ instanceId: "claude-bots", model: `m${index}` })) } }), /fallback\.models: must have at most 5 items/],
+    ["an automatic fallback", () => botState("a", { fallback: { kind: "automatic" } }), /fallback\.kind: must be one of list/],
+    ["a fallback model with an unknown key", () => botState("a", { fallback: { kind: "list", models: [{ instanceId: "claude-bots", model: "m", effort: "high" }] } }), /fallback\.models\[0\]\.effort: unknown key/],
     ["a voice that isn't an object", () => botState("a", { voice: "Samantha" }), /voice: /],
     ["a template revision that is no whole number from 1", () => botState("a", { install: { ...botState("a").install, templateRevision: 0 } }), /install\.templateRevision: must be a whole number from 1 to 10000/],
     ["a template update with an unknown key", () => botState("a", { templateUpdate: { ...{ at: T, from: null, to: 4, previous: {}, applied: {} }, extra: 1 } }), /templateUpdate\.extra: unknown key/],
@@ -583,6 +591,14 @@ describe("bots API", () => {
       assert.throws(() => validateBotState(on(FAKE_INSTANCE_ID), { write: { dev: false } }), (error) => error.status === 409 && error.code === PROVIDER_NOT_ALLOWED);
       assert.doesNotThrow(() => validateBotState(on(BOTS_INSTANCE_ID), { write: { dev: false } }));
       assert.doesNotThrow(() => validateBotState(on(null), { write: { dev: false } }));
+      // A fallback model runs the Bot too: the same instances only, the owner's own Claude or Codex never.
+      const withFallback = (instanceId) => botState("prov", { providerInstanceId: BOTS_INSTANCE_ID, model: "m", fallback: { kind: "list", models: [{ instanceId, model: "m2" }] } });
+      for (const instance of ["codex", "claudeAgent"]) {
+        assert.throws(() => validateBotState(withFallback(instance), { write: { dev: true } }), (error) => error.status === 409 && error.code === PROVIDER_NOT_ALLOWED && /fallback\.models\[0\]\.instanceId/.test(error.message), instance);
+      }
+      assert.doesNotThrow(() => validateBotState(withFallback(CODEX_BOTS_INSTANCE_ID), { write: { dev: false } }));
+      assert.throws(() => validateBotState(withFallback(FAKE_INSTANCE_ID), { write: { dev: false } }), (error) => error.status === 409);
+      assert.doesNotThrow(() => validateBotState(withFallback(FAKE_INSTANCE_ID), { write: { dev: true } }));
       // A worktree's own fake agent counts as the fake agent: dev only, and only the tooling's exact ids.
       assert.ok(adapter.includes(`WORKTREE_FAKE_INSTANCE = ${WORKTREE_FAKE_INSTANCE}`), "the adapter's worktree pattern is the launcher's");
       for (const instance of ["fake-wt-f4c5260a", "fake-wt-f4c5260a-4242"]) {
@@ -763,6 +779,17 @@ describe("bots API", () => {
       assert.deepEqual(await creating(), ["halfway"]);
       // A folder someone made by hand, with a bot.json, is never a create in progress.
       botFolder("by-hand");
+      assert.deepEqual(await creating(), ["halfway"]);
+      // The real folder moved aside and a link left in its place: a link is never a create in
+      // progress, though it leads to the very folder this API made (same inode, same marker), so a
+      // page can't be led to undo whatever a link points at.
+      const real = path.join(projects(), "halfway");
+      const aside = path.join(path.dirname(projects()), "halfway-aside");
+      fs.renameSync(real, aside);
+      fs.symlinkSync(aside, real);
+      assert.deepEqual(await creating(), [], "a link in the folder's place");
+      fs.rmSync(real);
+      fs.renameSync(aside, real);
       assert.deepEqual(await creating(), ["halfway"]);
       // The record left over beside a stored state (written by an older launcher) doesn't count.
       fs.writeFileSync(stored("halfway"), JSON.stringify(botState("halfway")));
