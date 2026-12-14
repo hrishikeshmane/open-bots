@@ -64,7 +64,7 @@ jobs:
         run: |
           probes='unshare -Ur true 2>/dev/null && echo "userns: WORKS" || echo "userns: refused"
             unshare -Urm sh -c "mount -t tmpfs probe /mnt" 2>/dev/null && echo "mount: WORKS" || echo "mount: refused"
-            unshare -Urm sh -c "cd / && pivot_root . ." 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
+            unshare -Urm sh -c "mount -t tmpfs probe /mnt && mkdir /mnt/old && cd /mnt && pivot_root . old" 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
           printf '%s\n' "$probes" > "$RUNNER_TEMP/control.sh"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           timeout 20 apps/openbots/sandbox-tools/linux-x64/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh "$RUNNER_TEMP/control.sh" | tee "$RUNNER_TEMP/control.txt" || true
@@ -114,7 +114,7 @@ jobs:
           probes='cat /proc/self/attr/current; echo
             unshare -Ur true 2>/dev/null && echo "userns: WORKS" || echo "userns: refused"
             unshare -Urm sh -c "mount -t tmpfs probe /mnt" 2>/dev/null && echo "mount: WORKS" || echo "mount: refused"
-            unshare -Urm sh -c "cd / && pivot_root . ." 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
+            unshare -Urm sh -c "mount -t tmpfs probe /mnt && mkdir /mnt/old && cd /mnt && pivot_root . old" 2>/dev/null && echo "pivot_root: WORKS" || echo "pivot_root: refused"'
           printf '%s\n' "$probes" > "$RUNNER_TEMP/probes.sh"
           timeout 20 /usr/local/libexec/openbots/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh "$RUNNER_TEMP/probes.sh" | tee "$dir/inside.txt"
           grep -qx "openbots-bwrap//&openbots-sandboxed (enforce)" "$dir/inside.txt" || fails "the sandbox does not run under openbots-sandboxed"
