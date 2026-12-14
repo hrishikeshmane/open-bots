@@ -286,6 +286,12 @@ export function fallbackCandidates(input: {
 
 /** The retry's message id for a failed message: fixed, so a second look (a restart) sends nothing new. */
 export const fallbackRetryId = (messageId: string): string => `${FALLBACK_RETRY_PREFIX}${messageId}`;
+/**
+ * The retry's command id: fixed too. T3 replays a command it already accepted by its command id
+ * only; a new command with the same message id is a second run (fallback-mechanics-probe,
+ * measured), so a restart that rebuilt the command would answer the message twice.
+ */
+export const fallbackRetryCommandId = (messageId: string): string => `fallback-command:${messageId}`;
 /** Whether a message is a fallback's retry (so its own failure never switches again: one hop per message). */
 export const isFallbackRetry = (messageId: string | null | undefined): boolean => typeof messageId === "string" && messageId.startsWith(FALLBACK_RETRY_PREFIX);
 
@@ -317,8 +323,9 @@ export type FallbackPlan =
       readonly cause: FallbackCause;
       /** The usage limit's reset (epoch ms) when the error carried one. */
       readonly until: number | null;
-      /** The id to send the failed message again with (`fallbackRetryId`). */
+      /** The ids to send the failed message again with (`fallbackRetryId`, `fallbackRetryCommandId`). */
       readonly retryMessageId: string;
+      readonly retryCommandId: string;
     }
   | { readonly switch: false; readonly why: FallbackStay };
 
@@ -377,7 +384,7 @@ export function planFallback(input: {
   });
   if (to === undefined) return stay("no-candidate");
   const until = decision.reason === "usage-limit" && typeof input.resetAt === "number" && Number.isFinite(input.resetAt) && input.resetAt > input.now ? input.resetAt : null;
-  return { switch: true, to, reason: decision.reason, cause, until, retryMessageId: fallbackRetryId(input.messageId) };
+  return { switch: true, to, reason: decision.reason, cause, until, retryMessageId: fallbackRetryId(input.messageId), retryCommandId: fallbackRetryCommandId(input.messageId) };
 }
 
 // ---------------------------------------------------------------- going back

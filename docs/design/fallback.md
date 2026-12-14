@@ -154,8 +154,15 @@ For one finished run of a chat, in this order; the first that fails says why it 
 7. the chat switched fewer than `MAX_SWITCHES_PER_HOUR` (3) times in the last hour (`cap`);
 8. a picked model is usable (`no-candidate`; `fallbackCandidates`).
 
-Then it switches to the first candidate and sends the failed message again with the fixed id
-`fallback:<failed message id>` (`fallbackRetryId`).
+Then it switches to the first candidate and sends the failed message again with two fixed ids:
+message `fallback:<failed message id>` (`fallbackRetryId`) and command
+`fallback-command:<failed message id>` (`fallbackRetryCommandId`). Both matter. Measured on two fake
+instances (`scripts/qa/fallback-mechanics-probe.ts`, 5/5, 2026-12-14): T3 replays a command it
+already accepted by its command id only. The same command sent again adds no run, but a NEW command
+with the same message id is a second run, so the message would be answered twice. The same run
+also showed the rest of the mechanics working: `setThreadModel` to the other instance, then the
+retry, ran on it and answered (T3 adds its context `handoff` item), and moving back sent the next
+message to the first instance.
 
 It never switches mid-turn after any work: repeating it could send an email twice or say half an
 answer twice. Proven on the fake agent (`fallback-probe`, measured): text then a usage limit, and a
@@ -258,9 +265,8 @@ Each step below is NOT built.
    → `planFallback` with the ledger's records. Ready instances come from the server's providers, with
    `signInKeyOf`. On a switch: `recordFallbackSwitch` FIRST, then `setThreadModel`, then `deliver`
    the failed message (text and attachments) with id `fallback:<id>`. When the retry settles and the
-   chat is idle, `shouldGoBack` → `setThreadModel` back. Unproven and to check first: that T3 treats
-   a second dispatch with the same message id as the same message (the crash-between-record-and-send
-   case). Script client: a provider read if missing (`packages/t3-adapter/src/script.ts`). Channel
+   chat is idle, `shouldGoBack` → `setThreadModel` back. Send with both fixed ids (above): with
+   them, a restart between the record and the send replays the command and adds nothing. Script client: a provider read if missing (`packages/t3-adapter/src/script.ts`). Channel
    chats, handoff chats and group chat seats are skipped by this worker until step 9 (above).
 5. **M · The cap.** `packages/t3-adapter/src/routineRuns.ts` (`scheduledTaskIdOfMessageId` reads
    through the `fallback:` prefix), `packages/bot-kit/src/limits/index.ts` `observeBot` (same fire

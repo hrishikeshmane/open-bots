@@ -283,6 +283,11 @@ message and reset time) and checks the fallback design's decision on it (bot-kit
 failure, which names nothing, never switches. Two more chats fail with a named cause after text and after a command:
 the plan says `did-work`, so no tool call is ever replayed. Nothing switches. About 1 min.
 
+`node scripts/qa/fallback-mechanics-probe.ts [--state-root DIR] [--t3-port 5185 --control-port 5186 --web-port 5187] [--keep]`
+measures what a switch relies on, on a private stack with two fake-agent instances: a failed chat moved to the other
+instance answers the retry there; the same command sent again adds no run, a new command with the same message id
+does (so the retry fixes both ids); moving back sends the next message to the first instance. About 1 min.
+
 ## The model picker
 
 `node scripts/qa/model-picker-e2e.ts --out DIR [--state-root DIR] [--t3-port 5165 --control-port 5166 --web-port

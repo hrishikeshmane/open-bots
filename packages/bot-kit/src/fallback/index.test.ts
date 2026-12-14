@@ -12,6 +12,7 @@ import {
   fallbackCandidates,
   fallbackLabel,
   fallbackNotice,
+  fallbackRetryCommandId,
   fallbackRetryId,
   isFallbackRetry,
   MAX_FALLBACK_HOPS,
@@ -246,7 +247,7 @@ describe("planFallback", () => {
 
   it("switches one hop to the first picked model that is signed in, with a fixed retry id", () => {
     // A usage limit never stays on the same sign-in, so Sonnet (same Claude login) is skipped.
-    expect(planFallback(base)).toEqual({ switch: true, to: GPT, reason: "usage-limit", cause: "usage-limit", until: null, retryMessageId: "fallback:m1" });
+    expect(planFallback(base)).toEqual({ switch: true, to: GPT, reason: "usage-limit", cause: "usage-limit", until: null, retryMessageId: "fallback:m1", retryCommandId: "fallback-command:m1" });
     // An overload may try a sibling on the same sign-in.
     const overload = planFallback({ ...base, failure: failure('API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}') });
     expect(overload).toMatchObject({ switch: true, to: SONNET, reason: "provider-down", cause: "overloaded" });
@@ -284,6 +285,7 @@ describe("planFallback", () => {
 
   it("one hop per message: the retry's own failure never switches, and a message never switches twice", () => {
     expect(fallbackRetryId("m1")).toBe("fallback:m1");
+    expect(fallbackRetryCommandId("m1")).toBe("fallback-command:m1");
     expect(isFallbackRetry("fallback:m1")).toBe(true);
     expect(isFallbackRetry("m1")).toBe(false);
     expect(planFallback({ ...base, messageId: "fallback:m1" })).toEqual({ switch: false, why: "is-retry" });
