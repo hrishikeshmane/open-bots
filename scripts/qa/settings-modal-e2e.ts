@@ -34,7 +34,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { searchSettings, SETTINGS_ROWS, settingsTarget } from "../../apps/bot-web/src/features/settings/sections.ts";
 // @ts-ignore: plain JS helpers
-import { launchChrome } from "./cdp.mjs";
+import { launchChrome, socketCensus } from "./cdp.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -590,7 +590,7 @@ try {
     const ELSEWHERE = new Set(["slack-messages", "slack-pairing", "telegram-messages", "telegram-pairing", "launcher"]);
     const missing: Array<string> = [];
     // What the first missing row's page showed, and the requests still open then.
-    let firstMissing: { row: string; shown: unknown; open: Array<string> } | null = null;
+    let firstMissing: { row: string; shown: unknown; open: Array<string>; sockets: Array<string> } | null = null;
     for (const entry of SETTINGS_ROWS) {
       if (ELSEWHERE.has(entry.id)) continue;
       await page.goto(`${web}/settings?row=${entry.id}#${entry.section}`);
@@ -604,7 +604,7 @@ try {
       if (!found) missing.push(`${entry.section}#${entry.id}`);
       if (!found && firstMissing === null) {
         const shown = await page.evaluate(`(() => { const el = document.querySelector("[data-testid=settings]"); return { section: el?.getAttribute("data-section") ?? null, text: (el?.innerText ?? "").slice(0, 300) }; })()`).catch(() => null);
-        firstMissing = { row: `${entry.section}#${entry.id}`, shown, open: page.openRequests() };
+        firstMissing = { row: `${entry.section}#${entry.id}`, shown, open: page.openRequests(), sockets: socketCensus() };
       }
       // Limits with no plan windows here (the fake provider): the link lands on the Usage card, which says why.
       if (entry.id === "plan-limits") await shots(page, "plan-limits-1440");

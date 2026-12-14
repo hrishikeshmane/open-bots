@@ -14,7 +14,7 @@
 //   const worker = await chrome.attach(targetId);   // e.g. a service worker from Target.getTargets
 //   await chrome.close();
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -25,6 +25,28 @@ import { findChrome } from "./findChrome.mjs";
 export { findChrome };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The sockets as the kernel has them, for a wait that times out: each browser connection to this
+ * machine by state and port (six to one port is Chrome's cap), and any listener with connections
+ * waiting to be accepted (a server that stopped accepting).
+ */
+export function socketCensus() {
+  try {
+    const out = execFileSync("ss", ["-tanpH"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] });
+    const counts = new Map();
+    for (const line of out.split("\n")) {
+      const [state, recvQ, , local, peer] = line.trim().split(/\s+/);
+      if (peer === undefined) continue;
+      const owner = /users:\(\("([^"]+)"/.exec(line)?.[1] ?? "?";
+      const key = state === "LISTEN" ? (Number(recvQ) > 0 ? `${owner} listening on ${local}, ${recvQ} not accepted` : null) : /^127\.0\.0\.1:/.test(peer) && /chrom/i.test(owner) ? `${owner} ${state} to ${peer}` : null;
+      if (key !== null) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts.size === 0 ? ["none"] : [...counts].map(([key, count]) => `${key} x${count}`);
+  } catch (error) {
+    return [`ss: ${error.message}`];
+  }
+}
 
 /** `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux. */
 export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true } = {}) {
@@ -198,7 +220,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
         await sleep(150);
       }
       const open = openRequests();
-      throw new Error(`timed out waiting for ${typeof selectorOrFn === "function" ? "a condition" : selectorOrFn}${lastError ? ` (${lastError.message})` : ""}; this is page ${pageNumber}, requests open: ${open.length === 0 ? "none" : open.join("; ")}`);
+      throw new Error(`timed out waiting for ${typeof selectorOrFn === "function" ? "a condition" : selectorOrFn}${lastError ? ` (${lastError.message})` : ""}; this is page ${pageNumber}, requests open: ${open.length === 0 ? "none" : open.join("; ")}; sockets: ${socketCensus().join("; ")}`);
     }
     async function goto(target, { wait = true } = {}) {
       const loaded = new Promise((resolve) => {
