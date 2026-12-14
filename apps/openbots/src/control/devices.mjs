@@ -222,7 +222,8 @@ export function createDevices({ controlDir, now = () => Date.now(), random = (n)
       if (match === null) return null;
       const [, id, secret] = match;
       const record = read().find((entry) => entry.id === id);
-      if (!record) {
+      // Unseen for 60 days: refused at once, not only after the next prune (up to 6 hours later).
+      if (!record || Date.parse(record.lastSeenAt ?? record.createdAt) < now() - UNSEEN_DROP_MS) {
         sha256(secret);
         return null;
       }

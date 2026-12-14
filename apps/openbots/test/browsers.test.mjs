@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { createBearerLimiter } from "../src/control/bearerLimit.mjs";
-import { BROWSERS_FILE, browserLabel, createBrowsers, LEGACY_MS } from "../src/control/browsers.mjs";
+import { BROWSERS_FILE, browserLabel, createBrowsers, LEGACY_MS, UNSEEN_DROP_MS } from "../src/control/browsers.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { guardBearer, readGuardToken } from "../src/control/t3Guard/api.mjs";
@@ -198,6 +198,28 @@ describe("each browser's own launcher token", () => {
       req.end();
     });
     await ended;
+  });
+
+  // Last in this block: it moves the shared clock two months on.
+  it("a key lasts while its browser is used; one unseen for 60 days opens nothing, though no write has dropped it yet", async () => {
+    const DAY = 24 * 3_600_000;
+    const used = await pairBrowser();
+    const idleShort = await pairBrowser({ agent: FIREFOX });
+    const idleLong = await pairBrowser({ agent: FIREFOX });
+    clock += 29 * DAY;
+    assert.equal((await as(used, { url: "/v1/health" })).status, 200, "29 days old");
+    clock += 2 * DAY;
+    assert.equal((await as(used, { url: "/v1/health" })).status, 200, "31 days old: the server's 30-day session is not this key's");
+    clock += 28 * DAY;
+    assert.equal((await as(idleShort, { url: "/v1/health" })).status, 200, "59 days unseen still opens");
+    clock += UNSEEN_DROP_MS - 59 * DAY + 60_000;
+    assert.equal((await as(used, { url: "/v1/health" })).status, 200, "used on day 31: still in");
+    assert.equal((await as(idleLong, { url: "/v1/health" })).status, 401, "60 days unseen: refused");
+    assert.equal((await as(idleLong, { url: "/v1/browsers" })).status, 401, "on every route");
+    const listed = await as(used, { url: "/v1/browsers" });
+    assert.ok(!listed.json.browsers.some((entry) => entry.id === idleLong.browser.id), "and no longer listed");
+    clock += 90 * DAY;
+    assert.equal((await as(idleShort, { url: "/v1/health" })).status, 401, "a year on, the same");
   });
 });
 

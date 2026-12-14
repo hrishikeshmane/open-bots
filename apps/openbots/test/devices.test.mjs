@@ -128,6 +128,7 @@ describe("device registry", () => {
     assert.equal(devices.authenticate(again), null);
     const second = devices.claim({ code: devices.mintCode().code, origin: WEB });
     clock += UNSEEN_DROP_MS + 1;
+    assert.equal(devices.authenticate(second.token), null, "unseen for 60 days opens nothing before the next prune (every 6 hours)");
     assert.deepEqual(devices.prune().map((entry) => entry.id), [second.device.id]);
     assert.equal(devices.authenticate(second.token), null);
   });
