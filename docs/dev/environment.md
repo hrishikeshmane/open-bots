@@ -101,6 +101,7 @@ A dev launcher only (QA):
 - `OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW`: how many room turns in a row may carry no token counts before the room pauses. The fake agent's ACP turns report none ([Bots](bots.md), Rooms).
 - `OPEN_BOTS_DEV_TAILNET_ADDRESS`, `OPEN_BOTS_DEV_TAILNET_CA`: where remote access's self-test resolves the tailnet name, and a PEM file it trusts (remoteCli.mjs; remote-e2e's fake Serve).
 - `OPEN_BOTS_TEST_IMPORT_HOME`: an absolute folder that Bring in from Claude Code and Codex reads as the home instead of the owner's, ignoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME` (control/importReader.mjs `importHomes`). Tests and QA point it at a fixture home (`node scripts/lib/importFixtures.mjs <dir>`, outside the state dir: a home inside it is refused). A prod launcher ignores it.
+- `OPEN_BOTS_TEST_DEFAULT_PORTS=<server>,<web>,<control>`: tests only. The ports an install uses when nothing else names them, instead of 4773, 5174 and 4779 (ports.mjs `defaultPorts`), so a test of a first start on a machine whose usual ports are taken holds ports of its own, never another stack's (`apps/openbots/test/firstStartPorts.test.mjs`). They are still defaults: a first start moves a taken one, and 3773 and 3774 are refused as every port is (NOT_ISOLATED). A value that isn't three ports is BAD_SETTING.
 - `OPEN_BOTS_COMPUTER_TEST_ALLOW`: lets a test's fixture servers on loopback through a Bot computer's proxy (computer/proxy.mjs `effectiveTestAllow`).
 
 Processes the launcher starts:
