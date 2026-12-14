@@ -131,6 +131,6 @@ const styles = StyleSheet.create({
   input: { minHeight: 52, borderRadius: RADIUS.xl, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14 },
   error: { fontSize: 14, lineHeight: 20 },
   buttons: { flexDirection: "row", gap: 10 },
-  button: { flex: 1, height: 46, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
+  button: { flex: 1, minHeight: 46, paddingVertical: 8, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
   buttonText: { fontSize: 16, fontWeight: "600" },
 });

@@ -57,4 +57,30 @@ describe("theme.css and the T3 copies", () => {
     }
     expect(css).not.toMatch(/transition:\s*all\b/);
   });
+
+  it("opens and closes every overlay instantly from the keyboard (design-2)", () => {
+    // Each popup and backdrop a copy defines, but the ones that come on their own or on hover
+    // (toasts, tooltips, preview cards: Base UI's own timing), is in the data-modality rule. The
+    // command palette's two slots were missing, so ⌘K scaled in for 200 ms.
+    const OWN_TIMING = new Set(["toast-popup", "tooltip-popup", "preview-card-popup"]);
+    const slots = new Set(files.filter(({ file }) => file.startsWith("components/")).flatMap(({ text }) => [...text.matchAll(/data-slot="([a-z-]+-(?:popup|backdrop))"/g)].map((match) => match[1]!)));
+    const rule = /:root:not\(\[data-modality="pointer"\]\)\s*:is\(([^)]*)\)\s*\{\s*transition:\s*none;/.exec(css)?.[1] ?? "";
+    expect(rule).not.toBe("");
+    const missing = [...slots].filter((slot) => !OWN_TIMING.has(slot) && !rule.includes(`[data-slot="${slot}"]`));
+    expect(missing).toEqual([]);
+    expect(slots.has("command-dialog-popup")).toBe(true);
+  });
+});
+
+describe("touch screens", () => {
+  it("floors every field at 16px over its own size utility, so iOS never zooms into it", () => {
+    // A later-layer utility on the field (Connect apps' `[&_input]:text-[14px]`) beat a plain floor.
+    const coarse = /@media \(pointer: coarse\) \{\s*input,\s*textarea,\s*select \{\s*font-size: ([^;]+);/.exec(css);
+    expect(coarse?.[1]).toBe("max(16px, 1em) !important");
+  });
+
+  it("keeps the home indicator's inset on every touch screen, not only below 768px", () => {
+    // A phone on its side gets the tablet layout and still has a 21px home indicator.
+    expect(css).toMatch(/@media \(max-width: 767px\), \(pointer: coarse\) \{\s*:root \{\s*--safe-bottom: env\(safe-area-inset-bottom, 0px\);/);
+  });
 });

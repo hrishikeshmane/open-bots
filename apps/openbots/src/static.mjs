@@ -16,12 +16,19 @@
 // request) and the answers carry an enforced Content-Security-Policy and HSTS. Loopback answers
 // carry their own CSP (loopbackCsp: it holds the launcher token), and nothing may frame either.
 //
+// The bundle's text files (scripts, styles, the page) go out brotli- or gzip-compressed when the
+// browser asks for it, each compressed once per file version and kept in memory (compressedBody):
+// a phone on a remote link would otherwise download the whole 6 MB of script raw. Only files from
+// the bundle on disk are compressed, never /openbots.json: they hold no secret and nothing from
+// the request, so compression reveals nothing about either.
+//
 // It runs inside the supervisor, so a request must never be able to crash the
 // process: every handler error becomes a 4xx/5xx response (see guard()).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
+import * as zlib from "node:zlib";
 
 import { remoteUrls } from "./remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "./remote/requests.mjs";
@@ -40,6 +47,63 @@ const TYPES = {
   ".wasm": "application/wasm",
   ".map": "application/json; charset=utf-8",
 };
+
+/** What compresses well; images, fonts and WebAssembly are compressed already or hardly shrink. */
+const COMPRESSIBLE = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".webmanifest", ".map"]);
+/** Below this a compressed answer saves less than its own overhead. */
+const MIN_COMPRESS_BYTES = 1024;
+/** The memory the compressed copies may take; past it a file goes out raw (the bundle is about 6 MB compressed). */
+const COMPRESSED_CACHE_BYTES = 64 * 1024 * 1024;
+
+/** The encoding to answer with for an Accept-Encoding header: brotli, else gzip, else none (q=0 refuses). */
+export function pickEncoding(header) {
+  const offered = new Map();
+  for (const part of String(header ?? "").toLowerCase().split(",")) {
+    const [name, ...params] = part.trim().split(";");
+    if (!name) continue;
+    const q = params.map((param) => /^\s*q=([0-9.]+)\s*$/.exec(param)).find(Boolean);
+    offered.set(name.trim(), q ? Number(q[1]) : 1);
+  }
+  const accepts = (name) => (offered.get(name) ?? offered.get("*") ?? 0) > 0;
+  if (accepts("br")) return "br";
+  if (accepts("gzip")) return "gzip";
+  return null;
+}
+
+/**
+ * The compressed bytes of `file` in `encoding`, made once per (file, size, mtime) on the thread pool
+ * (the event loop never waits on it) and kept while they fit COMPRESSED_CACHE_BYTES. Brotli at
+ * quality 5: about gzip's speed, a smaller file than gzip's best.
+ */
+function makeCompressedBodies() {
+  const cache = new Map();
+  let bytes = 0;
+  return (file, stat, encoding) => {
+    const key = `${encoding}\0${file}\0${stat.size}\0${stat.mtimeMs}`;
+    const kept = cache.get(key);
+    if (kept) return kept;
+    const made = fs.promises.readFile(file).then(
+      (data) =>
+        new Promise((resolve, reject) => {
+          const done = (error, out) => (error ? reject(error) : resolve(out));
+          if (encoding === "br") zlib.brotliCompress(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } }, done);
+          else zlib.gzip(data, { level: 6 }, done);
+        }),
+    );
+    cache.set(key, made);
+    made.then(
+      (out) => {
+        bytes += out.length;
+        if (bytes > COMPRESSED_CACHE_BYTES) {
+          cache.delete(key);
+          bytes -= out.length;
+        }
+      },
+      () => cache.delete(key),
+    );
+    return made;
+  };
+}
 
 /**
  * On every answer: no MIME sniffing, no Referer (pairing links carry `?host=` and `?control=`), and
@@ -207,6 +271,7 @@ export function guard(handler, onError = () => {}) {
 export function createStaticHandler({ root, config, serviceWorker = false, remote = () => ({ record: null, state: "off" }), allowedHosts = () => null }) {
   const resolvedRoot = path.resolve(root);
   const scriptHashes = inlineScriptHashes(resolvedRoot);
+  const compressedBody = makeCompressedBodies();
   return (request, response) => {
     const hosts = allowedHosts();
     const host = String(request.headers.host ?? "").toLowerCase();
@@ -283,15 +348,35 @@ export function createStaticHandler({ root, config, serviceWorker = false, remot
         return;
       }
       file = path.join(resolvedRoot, "index.html");
+      try {
+        stat = fs.statSync(file);
+      } catch {
+        stat = null;
+      }
     }
     const immutable = url.pathname.startsWith("/assets/");
+    const type = TYPES[path.extname(file)] ?? "application/octet-stream";
+    const cacheControl = immutable ? "public, max-age=31536000, immutable" : "no-cache";
+    const compressible = COMPRESSIBLE.has(path.extname(file));
+    const encoding = compressible && stat !== null && stat.size >= MIN_COMPRESS_BYTES ? pickEncoding(request.headers["accept-encoding"]) : null;
+    if (encoding !== null) {
+      compressedBody(file, stat, encoding).then(
+        (body) => {
+          response.writeHead(200, { ...BASE_HEADERS, ...extra, "content-type": type, "cache-control": cacheControl, "content-encoding": encoding, "content-length": body.length, vary: "Accept-Encoding" });
+          response.end(request.method === "HEAD" ? undefined : body);
+        },
+        () => send(response, 404, "Not found", extra),
+      );
+      return;
+    }
     const stream = fs.createReadStream(file);
     stream.once("open", () => {
       response.writeHead(200, {
         ...BASE_HEADERS,
         ...extra,
-        "content-type": TYPES[path.extname(file)] ?? "application/octet-stream",
-        "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+        "content-type": type,
+        "cache-control": cacheControl,
+        ...(compressible ? { vary: "Accept-Encoding" } : {}),
       });
       if (request.method === "HEAD") {
         stream.destroy();

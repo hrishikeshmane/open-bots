@@ -64,7 +64,9 @@ specs as T3's apps/web uses). Two pnpm 11 defaults had to be handled:
   byte for byte `build/player/esm/lottie_light.min.js` of the npm tarball; a test pins its sha256
   and `NOTICES.md` carries its licence. To update it, replace the file from a newer tarball and the
   hash in `packages/bot-ui/src/avatar/lottie.test.ts`. `npm run setup` is unchanged. The phone app
-  still draws the characters still (`lottie-react-native` is approved but not added: follow-up).
+  plays the same Lottie files without a player (`lottie-react-native` is approved but not added,
+  and not needed): its sync script compiles their few moving properties and react-native-svg draws
+  them (docs/dev/avatars.md "On the phone").
 - Supply-chain verification fetches registry metadata for all 2,231 lockfile entries on the
   first install (3-4 min) and fails on registry 502s; `overlay install` retries 3 times.
   Later installs use pnpm's cached verdict.

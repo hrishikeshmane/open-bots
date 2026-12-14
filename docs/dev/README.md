@@ -8,6 +8,7 @@ beside a live T3. Each guide below holds the detail for one area. The user guide
 | Guide | What it covers |
 | --- | --- |
 | [repo-layout.md](repo-layout.md) | Every folder of the repo and what lives in it |
+| [architecture.md](architecture.md) | The layers, what may import what, where a new feature's parts go, what is wrong today |
 | [commands.md](commands.md) | Every root command and its options |
 | [verify-suites.md](verify-suites.md) | The `verify:*` sandbox and permission checks |
 | [rules.md](rules.md) | The full text of each rule in AGENTS.md |
@@ -20,6 +21,7 @@ beside a live T3. Each guide below holds the detail for one area. The user guide
 | [routines.md](routines.md) | Routines, outcomes, event triggers and the cap on automatic work |
 | [connectors.md](connectors.md) | Connected apps through Executor |
 | [qa.md](qa.md) | Unit tests, the fake provider, browser QA and the e2e scripts |
+| [performance.md](performance.md) | OpenBots against T3 Code's own web app: the measured table, the gaps and how to re-run it |
 | [worktrees.md](worktrees.md) | Several checkouts against one shared dev server |
 | [t3-bump.md](t3-bump.md) | Moving the T3 pin |
 | [release.md](release.md) | Cutting a release, the release workflow, the installer, the desktop builds, signing |

@@ -79,7 +79,7 @@ const createThreadOnce = (input: Parameters<typeof createThread>[0]) =>
         ),
     ),
   );
-import { toUpsertInput, withModel } from "./routineMapping.ts";
+import { toUpsertInput, withModel, withPrompt } from "./routineMapping.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { isoOrNull } from "./time.ts";
 import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
@@ -521,6 +521,10 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
     setRoutineModel: async (id, model) => {
       const task = await step(registry, storedTask, { environmentId, input: { id } });
       return task.ok ? step(registry, server.upsertScheduledTask, { environmentId, input: withModel(task.value, model) }) : task;
+    },
+    setRoutinePrompt: async (id, prompt) => {
+      const task = await step(registry, storedTask, { environmentId, input: { id } });
+      return task.ok ? step(registry, server.upsertScheduledTask, { environmentId, input: withPrompt(task.value, prompt) }) : task;
     },
   });
 

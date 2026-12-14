@@ -127,6 +127,9 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
   `pnpm-lock.yaml` after installing. `npm run check` fails if the submodule is dirty.
 - **Only `packages/t3-adapter` imports `@t3tools/*`.** Everything else uses the adapter's plain
   types (`scripts/check-t3-imports.mjs`). See [docs/dev/t3-adapter.md](docs/dev/t3-adapter.md).
+- **Each layer imports only the layers under it** (bot-kit no React or Node, bot-ui never the
+  adapter's client, the launcher only its own files): `scripts/check-layers.mjs`, the table in
+  [docs/dev/architecture.md](docs/dev/architecture.md).
 - **Never import T3's `apps/web`.** Copy a component into `packages/bot-ui` with
   `npm run sync-ui -- add <path under apps/web/src>`, and wrap the copy instead of editing it.
 - **Dependencies must already exist in T3's lockfile or catalog**, at the version range T3 uses
@@ -201,6 +204,7 @@ to a section of AGENTS.md by name point here.
 | Section | Guide |
 | --- | --- |
 | Repo layout | [docs/dev/repo-layout.md](docs/dev/repo-layout.md) |
+| Architecture: the layers, what may import what, where a feature's parts go | [docs/dev/architecture.md](docs/dev/architecture.md) |
 | Commands; the verify suites | [docs/dev/commands.md](docs/dev/commands.md); [docs/dev/verify-suites.md](docs/dev/verify-suites.md) |
 | Rules; environment variables | [docs/dev/rules.md](docs/dev/rules.md); [docs/dev/environment.md](docs/dev/environment.md) |
 | The T3 adapter | [docs/dev/t3-adapter.md](docs/dev/t3-adapter.md) |

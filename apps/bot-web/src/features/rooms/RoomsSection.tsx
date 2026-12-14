@@ -14,7 +14,7 @@ import { SidebarGroup } from "@open-bots/bot-ui/components/sidebar";
 
 import { SidebarSectionHeading } from "../../app/shell/SidebarSectionHeading";
 import { useShell } from "../../app/shell/ShellContext";
-import { useBotDirectory } from "../../lib/bots";
+import { useBotDirectory, type BotRecord } from "../../lib/bots";
 import { botName } from "../../lib/bots/knownNames";
 import { useRooms, useRoomsLive, type RoomView } from "../../lib/rooms";
 import { RAIL_ITEM, railItemTone } from "../roster/RailRow";
@@ -22,6 +22,31 @@ import { ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_IDLE, ROW_LINE, ROW_NAME } from "../
 import { useSidebarQuery } from "../search/sidebarSearchState";
 import { RoomFaces, type RoomFace } from "./RoomFaces";
 import { roomRowView } from "./roomRow";
+
+/**
+ * How a room's row names and draws it: each member as its own row names it (bot-load `botName`; a
+ * Bot this browser never saw named takes the room's own record of its name, never its folder's id),
+ * its members' faces, and its time. The sidebar's rows and its search results share it.
+ */
+export function roomLook(rooms: ReadonlyArray<RoomView>, records: ReadonlyArray<BotRecord>, now: number) {
+  const specOf = (slug: string) => records.find((record) => record.slug === slug)?.spec ?? null;
+  const memberNames = new Map(rooms.flatMap((room) => room.members.map((member) => [member.slug, member.name] as const)));
+  const nameOf = (slug: string) => {
+    const record = records.find((candidate) => candidate.slug === slug) ?? null;
+    const name = botName(record, slug);
+    return record?.spec || name !== slug ? name : memberNames.get(slug) || "A Bot";
+  };
+  const facesOf = (room: RoomView): ReadonlyArray<RoomFace> =>
+    room.members.map((member) => {
+      const spec = specOf(member.slug);
+      return { slug: member.slug, color: spec?.avatar.color ?? null, shape: spec?.avatar.shape ?? null };
+    });
+  const timeOf = (room: RoomView) => {
+    const updated = room.updatedAt ? Date.parse(room.updatedAt) : Number.NaN;
+    return Number.isFinite(updated) ? rowTime(updated, now) : null;
+  };
+  return { nameOf, facesOf, timeOf };
+}
 
 export function RoomsSection() {
   const { rooms } = useRooms();
@@ -40,25 +65,7 @@ export function RoomsSection() {
   const [botsListed, setBotsListed] = useState(directory.status === "ready" || directory.status === "error");
   if (!botsListed && (directory.status === "ready" || directory.status === "error")) setBotsListed(true);
   if (!botsListed || rooms.length === 0 || (searching && !phone && !rail)) return null;
-  const specOf = (slug: string) => directory.records.find((record) => record.slug === slug)?.spec ?? null;
-  // As its own row names it (bot-load `botName`); a Bot this browser never saw named takes the
-  // room's own record of its name, never its folder's id.
-  const memberNames = new Map(rooms.flatMap((room) => room.members.map((member) => [member.slug, member.name] as const)));
-  const nameOf = (slug: string) => {
-    const record = directory.records.find((candidate) => candidate.slug === slug) ?? null;
-    const name = botName(record, slug);
-    return record?.spec || name !== slug ? name : memberNames.get(slug) || "A Bot";
-  };
-  const facesOf = (room: RoomView): ReadonlyArray<RoomFace> =>
-    room.members.map((member) => {
-      const spec = specOf(member.slug);
-      return { slug: member.slug, color: spec?.avatar.color ?? null, shape: spec?.avatar.shape ?? null };
-    });
-  const now = Date.now();
-  const timeOf = (room: RoomView) => {
-    const updated = room.updatedAt ? Date.parse(room.updatedAt) : Number.NaN;
-    return Number.isFinite(updated) ? rowTime(updated, now) : null;
-  };
+  const { nameOf, facesOf, timeOf } = roomLook(rooms, directory.records, Date.now());
   if (rail) {
     // The rail (shell design §4): each room as its stacked faces, a treeitem of the sidebar's tree.
     return (

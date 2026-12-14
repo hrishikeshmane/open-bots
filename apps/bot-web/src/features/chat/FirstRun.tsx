@@ -355,8 +355,10 @@ function JobsCard(props: { readonly bubble: Extract<FirstRunBubble, { id: "jobs"
       node.querySelectorAll<HTMLElement>("[data-testid=first-run-job]")[index]?.focus({ preventScroll: true });
       choose.current(index);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // On document, not window: the app's shortcuts (useGlobalShortcuts, on window) hand a letter
+    // typed on the page to the message box, and they must hear it after this card took it (QA a-02).
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [choices.length]);
   return (
     // The chat's question card, as the shell design draws it (bot-ui Cards QUESTION_*): full column width.

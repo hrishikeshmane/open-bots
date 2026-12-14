@@ -27,6 +27,3 @@ export const isInside = (child: string, parent: string): boolean => {
   const rel = relative(parent, child);
   return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
 };
-
-/** Whether two paths name the same location once symlinks are resolved. */
-export const samePath = (a: string, b: string): boolean => realPath(a) === realPath(b);

@@ -15,15 +15,6 @@ import { Row, Section } from "../settings/rows";
 import { forecastWords, formatPercent, formatReset, formatTokens, formatUsd, ringWindows, windowPeriod } from "./format";
 import { usePlan, useRecentUsage, useUsageForecast, type UsageForecastState } from "./usePlan";
 
-/** The mockup's small bar (account row): 36×4, muted fill. */
-export function MiniMeter(props: { readonly percent: number; readonly className?: string }) {
-  return (
-    <span aria-hidden="true" className={cn("inline-block h-1 w-9 shrink-0 overflow-hidden rounded-xs bg-border", props.className)}>
-      <span className="block h-full rounded-xs bg-muted-foreground" style={{ width: `${Math.min(100, Math.max(0, props.percent))}%` }} />
-    </span>
-  );
-}
-
 /**
  * The Bots' model usage over 7 days: T3's summary, only the buckets under the bots CLAUDE_CONFIG_DIR,
  * or (`provider` codex) under codex-bots' CODEX_HOME, whose sessions T3's Codex reader scans too.

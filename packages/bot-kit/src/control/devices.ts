@@ -30,6 +30,22 @@ export interface DeviceView {
   readonly codeId?: string | null;
 }
 
+/** A browser on this computer with its own launcher token (`GET /v1/browsers`; never the token). */
+export interface BrowserView {
+  readonly id: string;
+  /** "Chrome on Linux", from its user agent. */
+  readonly label: string;
+  readonly createdAt: string;
+  /** Updated at most every 5 minutes. */
+  readonly lastSeenAt: string;
+  readonly origin: string | null;
+  /** The browser that asked. */
+  readonly current: boolean;
+}
+
+/** A browser's own launcher token (`obb_<id>.<secret>`); a phone's is `obd_…`. Anything else is from before per-browser tokens. */
+export const isOwnBrowserToken = (token: string): boolean => token.startsWith("obb_");
+
 export interface RemoteUrls {
   readonly web: string;
   readonly server: string;
@@ -231,6 +247,29 @@ export async function redeemPairingTicket(
   if (!response.ok || typeof body?.controlToken !== "string") {
     return { ok: false, status: response.status, error: body?.error ?? `OpenBots refused the link (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
   }
+  return { ok: true, token: body.controlToken };
+}
+
+/**
+ * Swaps a launcher token from before per-browser tokens (the one every browser on this computer
+ * shared) for this browser's own (`POST /v1/browsers/upgrade`, the old token as the bearer). 401
+ * `upgrade_refused`: it was ended (Sign out others, or two weeks passed); 404: a launcher from before.
+ */
+export async function upgradeBrowserToken(
+  launcherUrl: string,
+  token: string,
+  // A plain fetch on purpose, as redeemPairingTicket.
+  // @effect-diagnostics-next-line globalFetch:off
+  fetchImpl: typeof globalThis.fetch = (url, init) => globalThis.fetch(url, init),
+): Promise<{ readonly ok: true; readonly token: string } | { readonly ok: false; readonly status: number; readonly code?: string }> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${launcherUrl.replace(/\/+$/, "")}/v1/browsers/upgrade`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" });
+  } catch {
+    return { ok: false, status: 0 };
+  }
+  const body = (await response.json().catch(() => null)) as { controlToken?: unknown; code?: string } | null;
+  if (!response.ok || typeof body?.controlToken !== "string" || !isOwnBrowserToken(body.controlToken)) return { ok: false, status: response.status, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
   return { ok: true, token: body.controlToken };
 }
 

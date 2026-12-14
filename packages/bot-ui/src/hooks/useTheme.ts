@@ -135,10 +135,18 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/**
+ * The snapshot is the preference and what the system shows: a system switch leaves the stored
+ * preference as it was, so with the preference alone React kept every "system" reader on its old
+ * look ("Now Dark" in Settings after the computer turned light).
+ */
+const snapshot = (): string => `${readThemePreference()}:${systemPrefersDark() ? "dark" : "light"}`;
+
 export function useTheme() {
-  const preference = useSyncExternalStore(subscribe, readThemePreference, () => "system" as const);
-  const resolved = resolveTheme(preference);
-  const palette = resolvePalette(preference);
+  const [preference, system] = useSyncExternalStore(subscribe, snapshot, () => "system:light").split(":") as [ThemePreference, ResolvedTheme];
+  // From the snapshot, never read again here: a memoizing compiler would keep a live read's first answer.
+  const resolved = resolveTheme(preference, system === "dark");
+  const palette = resolvePalette(preference, system === "dark");
   const toggle = useCallback(() => {
     setThemePreference(toggledPreference(readThemePreference()));
   }, []);

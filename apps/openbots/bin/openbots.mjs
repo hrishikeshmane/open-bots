@@ -22,6 +22,7 @@ import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from
 import { channelsStatusText, channelsSummaries } from "../src/channels/statusLine.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
+import { browserSessionLabel, createBrowsers } from "../src/control/browsers.mjs";
 import { botsLauncherPlan, findOnPath, readOwnerProviderNames, sandboxToolsBin, writeOwnerProviderNames } from "../src/control/sandbox.mjs";
 import { executorCommand, managedAppsLine, stopManagedExecutor } from "../src/executorCli.mjs";
 import { statusBlockers } from "../src/statusBlockers.mjs";
@@ -75,6 +76,7 @@ import {
   scriptSessionsToPrune,
   writeCachedSession,
 } from "../src/scriptToken.mjs";
+import { wslInfo, wslRefusal } from "../src/wsl.mjs";
 
 // Everything the launcher and the T3 it starts write is owner-only (fresh-install QA FI-15).
 process.umask(0o077);
@@ -726,8 +728,9 @@ function t3Cli(args, { throws = false } = {}) {
   return result.stdout.trim();
 }
 
-function mintPairing() {
-  const raw = t3Cli(["auth", "pairing", "create", "--json", "--ttl", values.ttl ?? DEFAULT_PAIRING_TTL, "--label", "bot-web"]);
+/** `browserId`: the launcher token the link's ticket will make (control/browsers.mjs), named in the server pairing's label. */
+function mintPairing(browserId = null) {
+  const raw = t3Cli(["auth", "pairing", "create", "--json", "--ttl", values.ttl ?? DEFAULT_PAIRING_TTL, "--label", browserId === null ? "bot-web" : browserSessionLabel(browserId)]);
   const parsed = JSON.parse(raw.slice(raw.indexOf("{")));
   const token = parsed.credential ?? parsed.token ?? parsed.pairingToken;
   if (typeof token !== "string") die(`unexpected pairing output: ${raw}`, "SERVER_COMMAND_FAILED");
@@ -887,8 +890,8 @@ async function mintPairingLink() {
   // A launcher API from before the challenge predates pairing tickets too: asking it for one would
   // send it the token (FI-03: nothing goes to a listener that hasn't proved itself), so stop here.
   if (controlPredatesTickets) die("this install's launcher API predates pairing tickets, so a link can't carry one: `openbots restart` updates it, then pair again", "SERVER_UNHEALTHY");
-  const token = mintPairing();
   const control = await pairingControlParams(layout, { port: ctlPort, webPort, addOrigins: !values["no-origins"] }).catch((error) => die(error.message, "SERVER_UNHEALTHY"));
+  const token = mintPairing(control.browserId);
   return { token, link: `${webUrl}/pair?host=${encodeURIComponent(t3Url)}${control.query}#token=${token}${control.fragment}` };
 }
 
@@ -937,8 +940,8 @@ async function deliverPairing({ explicit = false } = {}) {
   }
   await verifyPairTargets();
   const { link } = await mintPairingLink();
-  if (await openInBrowser(link, launcher.command)) {
-    say(`opened a one-time pairing link in your browser (valid ${values.ttl ?? DEFAULT_PAIRING_TTL}); another browser: \`${cli} pair\` prints one`);
+  if (await openInBrowser(link, launcher)) {
+    say(`opened a one-time pairing link in your ${launcher.windows ? "Windows " : ""}browser (valid ${values.ttl ?? DEFAULT_PAIRING_TTL}); another browser: \`${cli} pair\` prints one`);
     return;
   }
   say(`could not start ${launcher.command}; open this link in a browser here:`);
@@ -954,7 +957,7 @@ async function setupPairing() {
   const launcher = values.print || values["no-browser"] ? { command: null, reason: null } : browserLauncher();
   await verifyPairTargets();
   const { link } = await mintPairingLink();
-  if (launcher.command !== null && process.stdout.isTTY && (await openInBrowser(link, launcher.command))) return { opened: true };
+  if (launcher.command !== null && process.stdout.isTTY && (await openInBrowser(link, launcher))) return { opened: true };
   return { opened: false, link, reason: launcher.reason ?? null };
 }
 
@@ -1000,6 +1003,9 @@ async function checkPortsFree(keys, { justStopped, quiet = false }) {
  * supervisor of this install was already running.
  */
 async function startUnlocked({ justStopped = false, foreground = false } = {}) {
+  // WSL 1 (no sandbox for a Bot's commands) or a state folder on a Windows drive: refused before anything is made.
+  const wslProblem = wslRefusal(wslInfo(), { stateDir: layout.root });
+  if (wslProblem !== null) die(wslProblem.message, wslProblem.word);
   ensureDirs(layout);
   const existing = readPid();
   if (supervisorAlive(existing)) {
@@ -1494,7 +1500,10 @@ function sessions() {
     if (!listed().some((session) => session.sessionId === values.revoke)) {
       die(`no paired browser has session ${values.revoke}: \`${cli} sessions\` lists them (the launcher's own sessions are never revoked here)`, "NO_SUCH_SESSION");
     }
+    const browser = listed().find((session) => session.sessionId === values.revoke)?.browser ?? null;
     revokeSession(values.revoke);
+    // Its own launcher token too (control/browsers.mjs; the running launcher reads the file on every call).
+    if (browser !== null) createBrowsers({ controlDir: controlPaths(layout).controlDir }).revoke(browser);
     say(`revoked session ${values.revoke}: that browser is signed out (pair it again to use it)`);
     return;
   }
@@ -1630,6 +1639,9 @@ switch (command) {
     break;
   case "setup": {
     if (layout.dev) die("setup is for an install; contributors use `npm run setup` and `npm run dev`", "WRONG_INSTALL");
+    // Before the copy installs itself: WSL 1, or a state folder on a Windows drive (wsl.mjs).
+    const wslProblem = wslRefusal(wslInfo(), { stateDir: layout.root });
+    if (wslProblem !== null) die(wslProblem.message, wslProblem.word);
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
@@ -1695,6 +1707,7 @@ switch (command) {
       verifyTargets: verifyPairTargets,
       t3Cli,
       pairing: setupPairing,
+      wsl: wslInfo(),
       service: {
         status: () => serviceCli().status(),
         install: async (options) => {

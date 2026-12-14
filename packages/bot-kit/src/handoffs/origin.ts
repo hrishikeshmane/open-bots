@@ -64,6 +64,31 @@ export function runOrigin(chat: OriginChat | null, runId: string | null | undefi
   return "owner";
 }
 
+/**
+ * The parts of a chat `runOrigin` reads: its runs (each one's message and routine), your messages
+ * and its id and parent. `previous` itself while those are the same, so whatever is built on it
+ * keeps its identity through a streamed word, a run's status or the queue.
+ */
+export function originView(chat: OriginChat | null, previous: OriginChat | null): OriginChat | null {
+  if (chat === null) return null;
+  const items = chat.items.filter((item) => item.kind === "user");
+  if (
+    previous !== null &&
+    previous.threadId === chat.threadId &&
+    previous.helperOf === chat.helperOf &&
+    previous.runs.length === chat.runs.length &&
+    previous.runs.every((run, index) => {
+      const next = chat.runs[index]!;
+      return run.id === next.id && run.userMessageId === next.userMessageId && run.scheduledTaskId === next.scheduledTaskId;
+    }) &&
+    previous.items.length === items.length &&
+    previous.items.every((item, index) => item === items[index])
+  ) {
+    return previous;
+  }
+  return { runs: chat.runs, items, ...(chat.threadId === undefined ? {} : { threadId: chat.threadId }), helperOf: chat.helperOf ?? null };
+}
+
 /** The message T3's `delegate_task` starts a helper with: the agent's, through T3's MCP, sent from the chat the helper belongs to. */
 function isHelperTask(chat: OriginChat, message: { readonly createdBy: string | null; readonly creationSource: string | null; readonly senderThreadId: string | null }): boolean {
   return typeof chat.helperOf === "string" && chat.helperOf !== "" && message.createdBy === "agent" && message.creationSource === "mcp" && message.senderThreadId === chat.helperOf;
