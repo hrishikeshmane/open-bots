@@ -32,10 +32,11 @@ describe("kit.mjs", () => {
 
   it("is the only launcher source that reaches into the checkout's packages", () => {
     // A loader, an import or a read of its own would use the checkout's files in the package too,
-    // where they aren't. executorCli.mjs's fake-Executor fixture is a dev-only (`--fake`) path.
+    // where they aren't. executorCli.mjs's fake-Executor fixture is a dev-only (`--fake`) path, and
+    // so is cli/lifecycle.mjs's fake agent (fakeAgentPath: a dev stack's provider, a checkout's only).
     const code = (file) => fs.readFileSync(file, "utf8").split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
     const offenders = sources(SRC)
-      .filter((file) => !["kit.mjs", "executorCli.mjs"].includes(path.basename(file)))
+      .filter((file) => !["kit.mjs", "executorCli.mjs", path.join("cli", "lifecycle.mjs")].includes(path.relative(SRC, file)))
       .filter((file) => /["']packages["']|\.\.\/\.\.\/\.\.\/|packages\/(bot-kit|t3-adapter|connectors-mcp)\/src/.test(code(file)));
     assert.deepEqual(offenders.map((file) => path.relative(SRC, file)), []);
   });

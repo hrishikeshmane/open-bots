@@ -9,6 +9,8 @@ apps/bot-web/          our web app (React 19, TanStack Router, Tailwind 4, Effec
   src/features/<id>/   one folder per feature; register.ts plugs it in (see bot-web-features.md)
   src/lib/             tiny app helpers (atom registry, runCommand)
 apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server (serverFetch.mjs, runtime.mjs), serves bot-web
+  src/cli/             the `openbots` command's groups (bin/openbots.mjs reads the options and picks one):
+                       context.mjs (the state they share), lifecycle, pairing, install, delegations
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
                        ledger, handoffWorker.mjs, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
