@@ -9,6 +9,7 @@ import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { UsersIcon } from "lucide-react";
 
 import { defineFeature, type CommandContext } from "../../app/registry/types";
+import { ROOM_PARAMS, roomPath } from "../../app/shell/selection";
 import { isPhoneCredential } from "../../connection/control";
 import { stopRoom } from "../../lib/rooms";
 import { RoomPanelSection } from "./RoomPanel";
@@ -31,8 +32,9 @@ export default defineFeature({
     createRoute({
       getParentRoute: () => shell,
       path: "/rooms/$slug/settings",
+      params: ROOM_PARAMS,
       component: lazyRouteComponent(() => import("./RoomSettingsPage"), "RoomSettingsPage"),
-      staticData: { modal: { behind: (params) => ({ path: "/rooms/$slug", params: { slug: params.slug ?? "" } }) } },
+      staticData: { modal: { behind: (params) => ({ path: "/rooms/$slug", params: { slug: params.slug ?? "" }, pathname: roomPath(params.slug ?? "") }) } },
       validateSearch: validateRoomSettingsSearch,
     }),
   ],
