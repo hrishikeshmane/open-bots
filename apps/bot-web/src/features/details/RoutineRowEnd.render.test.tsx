@@ -44,9 +44,15 @@ describe("a panel routine row's end", () => {
     expect(end(null, true)).toEqual({ when: null, marker: null, unavailable: true });
   });
 
-  it("gives a marked row a fourth column so the marker is never cut", () => {
-    expect(panelRowColumns(true, false)).toMatch(/_auto\]$/);
-    expect(panelRowColumns(true, false).split("_")).toHaveLength(4);
-    expect(panelRowColumns(false, false).split("_")).toHaveLength(3);
+  it("gives a marked row's end column room for its marker, never less (so the marker is never cut)", () => {
+    expect(panelRowColumns(true, false)).toMatch(/minmax\(auto,1fr\)\]$/);
+    expect(panelRowColumns(false, false)).toMatch(/minmax\(4\.5rem,1fr\)\]$/);
+  });
+
+  it("says today with the check alone beside the when, its word kept for a screen reader", () => {
+    end({ kind: "today", label: "Today", tone: "ok", title: "Ran today" });
+    const marker = host!.querySelector("[data-testid=routine-marker]")!;
+    expect(marker.querySelector("svg")).not.toBeNull();
+    expect(marker.querySelector(".sr-only")?.textContent).toBe("Today");
   });
 });

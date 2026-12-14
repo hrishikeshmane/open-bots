@@ -79,18 +79,21 @@ const DOT_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "mis
 
 /**
  * A panel row's columns. The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"):
- * its column grows to the whole name; the when keeps a little room and is cut instead (the row's
- * title says it in full); a marker or "Model unavailable" is short and never cut.
+ * its column grows to the whole name; the when keeps at least 4.5rem (with a marker, 3.5rem and the
+ * marker) and is cut instead (the row's title says it in full); a marker is short and never cut.
  */
 export function panelRowColumns(marked: boolean, modelMissing: boolean): string {
   if (modelMissing) return "grid-cols-[1rem_minmax(0,1fr)_auto]";
-  return marked ? "grid-cols-[1rem_minmax(0,max-content)_minmax(2.5rem,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]";
+  return marked ? "grid-cols-[1rem_minmax(0,max-content)_minmax(auto,1fr)]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]";
 }
+
+const WHEN = "truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums";
 
 /**
  * A panel row's end: when it runs, always, and today's marker after it while one applies
- * ("Weekdays 9:00 AM ✓ Today", the mockup's row). The marker used to take the when's place, so a
- * routine that had run read "Morning scan · Today" and hid its schedule (QA d-15).
+ * ("Weekdays 9:00 AM ✓", the mockup's row; "✓ Today" is the check alone here, its word for a
+ * screen reader). The marker used to take the when's place, so a routine that had run read
+ * "Morning scan · Today" and hid its schedule (QA d-15).
  */
 export function RoutineRowEnd(props: { readonly line: string; readonly marker: RoutineMarker | null; readonly modelMissing: boolean }) {
   if (props.modelMissing) {
@@ -100,18 +103,28 @@ export function RoutineRowEnd(props: { readonly line: string; readonly marker: R
       </span>
     );
   }
-  return (
-    <>
-      <span className="min-w-0 max-w-full justify-self-end truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums" data-testid="routine-when">
-        {props.line.replace(/ · /g, " ")}
+  const when = props.line.replace(/ · /g, " ");
+  if (props.marker === null) {
+    return (
+      <span className={cn("min-w-0 max-w-full justify-self-end", WHEN)} data-testid="routine-when">
+        {when}
       </span>
-      {props.marker !== null ? <Marker key={props.marker.kind} marker={props.marker} /> : null}
-    </>
+    );
+  }
+  return (
+    // No min-w-0: the column's auto minimum is this cell's min-content, the when's 3.5rem and the marker.
+    <span className="flex items-center justify-end gap-1.5">
+      <span className={cn("min-w-14 text-end", WHEN)} data-testid="routine-when">
+        {when}
+      </span>
+      <Marker compact key={props.marker.kind} marker={props.marker} />
+    </span>
   );
 }
 
-function Marker(props: { readonly marker: RoutineMarker }) {
+function Marker(props: { readonly marker: RoutineMarker; readonly compact?: boolean }) {
   const { marker } = props;
+  const label = props.compact && marker.kind === "today" ? <span className="sr-only">{marker.label}</span> : marker.label;
   return (
     // Keyed by kind (the row passes `key={marker.kind}`), so a new state ("Needs you", "Failed", "✓ Today") fades in
     // once; its ticking label never replays it.
@@ -119,7 +132,7 @@ function Marker(props: { readonly marker: RoutineMarker }) {
       {marker.kind === "today" ? <CheckIcon aria-hidden="true" className="size-3 text-success" /> : null}
       {DOT_KINDS.has(marker.kind) && marker.tone !== "muted" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" /> : null}
       {marker.kind === "failed" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" /> : null}
-      {marker.label}
+      {label}
     </span>
   );
 }
