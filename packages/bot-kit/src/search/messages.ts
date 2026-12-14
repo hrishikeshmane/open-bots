@@ -340,10 +340,11 @@ const jsonValue = (body: string, key: string): string | null => {
 function withHandoffFences(snippet: string): string {
   if (/`{3,}|~{3,}/.test(snippet)) return snippet;
   let out = snippet;
-  // A block cut at the start: its body runs to the first "}" that closes a JSON value.
+  // A block cut at the start: its body runs to the first "}" that closes a JSON value (whether it
+  // holds a handoff key is the fenced reading's own check, below).
   if (out.startsWith("…")) {
     const close = /(?:"|true|false|null|\]|\d)\s*\}/.exec(out);
-    if (close !== null && !out.slice(0, close.index).includes("{") && HANDOFF_KEY.test(out.slice(0, close.index))) {
+    if (close !== null && !out.slice(0, close.index).includes("{")) {
       const end = close.index + close[0].length;
       out = `${out.slice(0, end)} \`\`\`${out.slice(end)}`;
     }
