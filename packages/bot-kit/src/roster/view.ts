@@ -56,6 +56,8 @@ export interface RosterPlacementInput {
 export interface RosterHandoffs {
   readonly waiting: string | null;
   readonly awaiting: string | null;
+  /** When what `waiting` says came (epoch ms; its record's last change): the row's time while it waits (qa-2 c-10). */
+  readonly waitingAt?: number | null;
 }
 
 export interface RosterBotInput {
@@ -194,6 +196,7 @@ const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: tr
 const byName = (a: RosterRow, b: RosterRow) => collator.compare(a.name, b.name) || a.slug.localeCompare(b.slug);
 /** A Bot that is working right now is the most recent activity there is (a chat list's live row). */
 const live = (row: RosterRow) => (row.status === "working" ? 1 : 0);
+const newest = (times: ReadonlyArray<number | null>): number | null => times.reduce<number | null>((max, time) => (time !== null && (max === null || time > max) ? time : max), null);
 const byActivity = (a: RosterRow, b: RosterRow) => live(b) - live(a) || (b.activityAt ?? 0) - (a.activityAt ?? 0) || byName(a, b);
 
 /** A section name as stored: trimmed, inner whitespace collapsed; blank means none. */
@@ -245,7 +248,8 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     statusWord: waiting !== null ? "Handoff" : statusWord(status, homeCard?.kind ?? side?.request.kind),
     statusLine: waiting ?? sideLine ?? awaiting ?? statusLine(bot.thread, attention, blocked, options.signInNames?.[bot.thread?.model?.instanceId ?? ""] ?? null),
     unread: attention.unread || waiting !== null || side !== null,
-    activityAt: sideAt !== null && (homeAt === null || sideAt > homeAt) ? sideAt : homeAt,
+    // The newest of its home chat, a card in another chat and a handoff that waits on you (qa-2 c-10: never the row's creation time while an answer waits).
+    activityAt: newest([homeAt, sideAt, waiting !== null ? (handoffs?.waitingAt ?? null) : null]),
     threadId: bot.thread?.id ?? null,
     latestRunCompletedAt: Number.isFinite(completed) ? completed : null,
     canMarkUnread: Number.isFinite(completed) && !attention.unread,

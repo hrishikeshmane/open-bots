@@ -65,13 +65,16 @@ export function rosterHandoffs(
 ): RosterHandoffs | null {
   const mine = records.filter((record) => record.source.botId === botId || record.target.botId === botId).toSorted(byCreated);
   const owed = mine.flatMap((record) => tapsOf(record, botId));
-  const cards = mine.flatMap((record): ReadonlyArray<{ readonly kind: "handoff" | "answer"; readonly other: string }> => {
+  const cardOf = (record: HandoffRecord): ReadonlyArray<{ readonly kind: "handoff" | "answer"; readonly other: string }> => {
     const delivered = record.delivery?.threadId;
     if (record.target.botId === botId && typeof delivered === "string" && cardIn(delivered)) return [{ kind: "handoff", other: record.source.botId }];
     const answered = record.answer?.delivery?.threadId;
     if (record.source.botId === botId && typeof answered === "string" && answered !== record.source.threadId && cardIn(answered)) return [{ kind: "answer", other: record.target.botId }];
     return [];
-  });
+  };
+  const cards = mine.flatMap(cardOf);
+  // When the newest thing that waits on the owner came: its record's last change.
+  const waitingTimes = mine.filter((record) => tapsOf(record, botId).length > 0 || cardOf(record).length > 0).map((record) => Date.parse(record.updatedAt)).filter(Number.isFinite);
   const name = (id: string) => nameOf(id).trim() || id;
   // A card in a handoff's own chat says who it came from; the row's word already says "Handoff" (v0.5 review).
   const count = owed.length + cards.length;
@@ -92,7 +95,7 @@ export function rosterHandoffs(
   // An answer that arrived waits on the owner, not on the other Bot: the line above says so.
   const from = mine.find((record) => record.source.botId === botId && record.target.botId !== botId && record.reply && ANSWER_PENDING.has(record.state) && tapsOf(record, botId).length === 0);
   const awaiting = from === undefined ? null : `Waiting for ${name(from.target.botId)}'s answer`;
-  return waiting === null && awaiting === null ? null : { waiting, awaiting };
+  return waiting === null && awaiting === null ? null : { waiting, awaiting, waitingAt: waiting === null || waitingTimes.length === 0 ? null : Math.max(...waitingTimes) };
 }
 
 /** Every Bot (id) whose chat holds a tap the owner owes: a waiting handoff it wrote, or a waiting answer it gave. */
