@@ -14,7 +14,6 @@
  */
 export {
   VoiceInputController,
-  VOICE_RECORDING_LIMIT_SECONDS,
   voiceInputBlocksSubmission,
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
@@ -22,7 +21,6 @@ export {
   type VoiceInputControllerDependencies,
   type VoiceInputPhase,
   type VoiceInputState,
-  type VoiceRecorder,
   type VoiceRecorderStatus,
   type PreparedVoiceTranscription,
   type VoiceStreamingSession,
@@ -31,6 +29,7 @@ export {
   type VoiceTranscriptionOptions,
 } from "@t3tools/client-runtime/voice-input";
 
+import * as voiceInput from "@t3tools/client-runtime/voice-input";
 import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -51,6 +50,37 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { wrapCommand } from "./commands.ts";
 import type { T3Runtime } from "./runtime.ts";
+
+/**
+ * The longest one recording runs, in seconds, or null when T3 sets no limit. T3's controller hands
+ * its recorder this cap at v0.1.15 (five minutes, `VOICE_RECORDING_LIMIT_SECONDS`); T3 main dropped
+ * the cap and the export (upstream "remove the five-minute voice recording cap"). Read from the module
+ * so the adapter compiles against both and the clock follows whichever T3 is pinned.
+ */
+export const VOICE_RECORDING_LIMIT_SECONDS: number | null = recordingLimitOf(voiceInput);
+
+/** T3's recording cap from its voice-input module: a positive number of seconds, else null. */
+export function recordingLimitOf(module: object): number | null {
+  const value: unknown = (module as Record<string, unknown>)["VOICE_RECORDING_LIMIT_SECONDS"];
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** What the controller passes `record`: the cap at v0.1.15; nothing where T3 has no cap. */
+export interface VoiceRecordOptions {
+  readonly forDuration?: number;
+}
+
+/**
+ * The recorder T3's controller drives. T3's own type at v0.1.15 is `record({ forDuration })`; T3
+ * main's is `record()`. This one takes the options when they come, so a recorder bot-web or bot-ui
+ * writes fits both: stop at `forDuration` when it is given, else run until `stop`.
+ */
+export interface VoiceRecorder {
+  readonly uri: string | null;
+  prepareToRecordAsync(signal?: AbortSignal): Promise<void>;
+  record(options?: VoiceRecordOptions): void;
+  stop(): Promise<void>;
+}
 
 /**
  * The field is read-only while dictation is busy. T3 dropped this alias (it was

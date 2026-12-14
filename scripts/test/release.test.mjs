@@ -55,7 +55,7 @@ describe("a release's files", () => {
     assert.ok(notes.indexOf("Click Done") < notes.indexOf("Open Anyway"), "Done comes before Open Anyway");
     // What nobody has tried on the real thing is said, not left out.
     assert.match(notes, /## What this alpha hasn't been tried on/);
-    for (const untried of [/Always on, across a restart, on Linux/, /Linux desktop app on a real desktop/, /An iPhone/, /Windows/]) assert.match(notes, untried);
+    for (const untried of [/Always on across a real reboot on Linux/, /Linux desktop app on a real desktop/, /An iPhone/, /Windows/]) assert.match(notes, untried);
     assert.match(notes, /On Linux it has no network at all/);
     assert.doesNotMatch(notes, /\brooms?\b/i);
     // A Mac person is told what is missing there, rather than left to look for it.
@@ -110,10 +110,23 @@ describe("the release workflow", () => {
     assert.doesNotMatch(workflow, /OPEN_BOTS_PRIVATE_SCAN/);
   });
 
-  it("hands signing secrets to a tag or manual run only, never to a pull request", () => {
-    for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"]) {
-      assert.ok(workflow.includes(`github.event_name != 'pull_request' && secrets.${name} || ''`), name);
+  it("hands signing secrets to a tag or manual run only, never to a pull request or the weekly run", () => {
+    const names = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"];
+    for (const name of names) {
+      assert.ok(workflow.includes(`(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.${name} || ''`), name);
     }
+    assert.equal([...workflow.matchAll(/secrets\./g)].length, names.length, "no other secret is read");
     assert.doesNotMatch(workflow, /pull_request_target/);
+  });
+
+  it("runs a dry run every week, which cannot draft, plus the package stages a tag skips", () => {
+    const on = workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:\n"));
+    assert.match(on, /^  schedule:\n    - cron: "[\d* ]+"$/m);
+    assert.deepEqual([...on.matchAll(/^  (\w+):/gm)].map((match) => match[1]), ["push", "pull_request", "workflow_dispatch", "schedule"]);
+    assert.match(on, /^  push:\n    tags: \["v\*"\]$/m, "a push runs on a version tag only");
+    const more = workflow.slice(workflow.indexOf("\n  package-more:\n"), workflow.indexOf("\n  assemble:\n"));
+    assert.match(more, /^    if: github\.event_name != 'push'$/m, "a tag's path stays as it was");
+    for (const stage of ["suite", "lifecycle", "setup", "run", "uninstall", "cron"]) assert.match(more, new RegExp(`\\b${stage}\\b`), stage);
+    assert.doesNotMatch(more, /permissions:/);
   });
 });

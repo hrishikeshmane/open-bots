@@ -122,17 +122,6 @@ export function retryCanHelp(failure: { readonly failureClass: string; readonly 
 }
 
 /**
- * Whether a send to this chat should first ask the launcher to repair its Claude session (control
- * `repairClaudeSession`, CP-05): the newest run on claude-bots failed, and nothing runs now. A run
- * that failed before Claude saved its first prompt leaves T3 resuming a session Claude never made,
- * a move to Codex and back included. Pure.
- */
-export function claudeSessionMayBeStale(chat: { readonly runs: ReadonlyArray<{ readonly status: string; readonly instanceId?: string | null }>; readonly activity: { readonly working: boolean } }, claudeInstanceId: string): boolean {
-  if (chat.activity.working) return false;
-  return chat.runs.findLast((run) => run.instanceId === claudeInstanceId)?.status === "failed";
-}
-
-/**
  * The one thing a failed reply's card asks the person to do (chat-feel item 3):
  *   sign-in           the provider's sign-in expired or was refused
  *   switch-model      the model isn't offered to this account here
