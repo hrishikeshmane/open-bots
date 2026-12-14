@@ -279,6 +279,57 @@ describe("the decisions dock", () => {
   });
 });
 
+describe("the focus a card takes with it (qa-4 a11y)", () => {
+  /** The dock over a composer, as the chat lays them out. */
+  async function renderOverComposer(rows: ReadonlyArray<ApprovalRow>) {
+    host = document.createElement("div");
+    document.body.append(host);
+    const slot = document.createElement("div");
+    const field = document.createElement("textarea");
+    field.dataset.testid = "composer-input";
+    host.append(slot, field);
+    root = createRoot(slot);
+    const props = (next: ReadonlyArray<ApprovalRow>) => ({ actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: controller as never, drafts: null, environmentId: "env" as never, note: null, phone: false, rows: next, threadId: "t1" });
+    await act(async () => root!.render(createElement(DecisionDock, props(rows))));
+    return { field, again: (next: ReadonlyArray<ApprovalRow>) => act(async () => root!.render(createElement(DecisionDock, props(next)))) };
+  }
+  const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("[data-testid=decision-dock] button")].find((element) => element.textContent?.trim() === label)!;
+
+  it("an answered card with the next behind it: the focus goes to the dock, not to the page and not onto the next card's buttons", async () => {
+    vi.useFakeTimers();
+    const { again } = await renderOverComposer([approval("a", "Run a command?"), approval("b", "Edit notes.md?")]);
+    button("Allow once").focus();
+    await again([approval("b", "Edit notes.md?")]);
+    const dock = document.querySelector<HTMLElement>("[data-testid=decision-dock]")!;
+    expect(document.activeElement).toBe(dock);
+    await act(async () => vi.advanceTimersByTime(DOCK_SETTLE_MS + 10));
+    expect(document.activeElement).toBe(dock);
+  });
+
+  it("the last card answered: the focus goes to the composer", async () => {
+    vi.useFakeTimers();
+    const { field, again } = await renderOverComposer([approval("a", "Run a command?")]);
+    button("Deny").focus();
+    await again([]);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("a card that leaves while the focus is elsewhere moves nothing", async () => {
+    vi.useFakeTimers();
+    const { field, again } = await renderOverComposer([approval("a", "Run a command?"), approval("b", "Edit notes.md?")]);
+    const other = document.createElement("button");
+    document.body.append(other);
+    button("Allow once").focus();
+    other.focus();
+    await again([approval("b", "Edit notes.md?")]);
+    expect(document.activeElement).toBe(other);
+    await again([]);
+    expect(document.activeElement).toBe(other);
+    expect(document.activeElement).not.toBe(field);
+    other.remove();
+  });
+});
+
 describe("typing while a card has the focus (QA Q-10)", () => {
   it("a question that comes while you watch takes the focus back once it settles, so its letters pick (QA b-06)", async () => {
     vi.useFakeTimers();
