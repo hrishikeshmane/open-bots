@@ -262,16 +262,19 @@ describe("openbots routines and receipts", () => {
     await run.cli.routines();
     assert.deepEqual(run.calls.ran, ["r1"]);
     const unknown = harness({}, ["routines", "run", "r9"]);
-    await assert.rejects(unknown.cli.routines(), (error) => error.word === "NOT_FOUND");
+    // Its own word and next step (`openbots routines`), never NOT_FOUND's "reload the app" (qa-2 g-16).
+    await assert.rejects(unknown.cli.routines(), (error) => error.word === "NO_SUCH_ROUTINE" && /no routine has the id "r9"/.test(error.message));
     assert.deepEqual(unknown.calls.ran, []);
+    const none = harness({}, ["routines", "run"]);
+    await assert.rejects(none.cli.routines(), (error) => error.word === "USAGE" && /routines run takes a routine's id/.test(error.message));
   });
 
   it("reads receipts through the launcher API and says whether the record is intact", async () => {
     const receipts = harness({ bot: "ana", limit: "5" }, ["receipts"]);
     await receipts.cli.receipts();
     assert.deepEqual(receipts.calls.api, ["GET /v1/status/bots", "GET /v1/connectors/ana/audit?limit=5"]);
-    assert.match(receipts.calls.said.join(""), /ana: no receipts yet\nthe record's chain: verified/);
-    assert.equal(receiptsText({ entries: [{ ts: "2026-10-28T09:00:00Z", app: "Gmail", appTool: "send", class: "outbound", phase: "intent" }], total: 1, chain: { status: "altered" } }, { bot: "ana" }), "ana: 1 of 1 receipts, newest first\n2026-10-28T09:00:00Z  Gmail · send  outbound  may have been sent\nthe record's chain: altered");
+    assert.match(receipts.calls.said.join(""), /ana: no receipts yet\nthe record is intact: no receipt was changed/);
+    assert.equal(receiptsText({ entries: [{ ts: "2026-10-28T09:00:00Z", app: "Gmail", appTool: "send", class: "outbound", phase: "intent" }], total: 1, chain: { status: "altered" } }, { bot: "ana" }), "ana: 1 of 1 receipts, newest first\n2026-10-28T09:00:00Z  Gmail · send  outbound  may have been sent\nthe record was changed after it was written (`--json` shows where)");
     await assert.rejects(harness({}, ["receipts"]).cli.receipts(), (error) => error.word === "USAGE");
   });
 

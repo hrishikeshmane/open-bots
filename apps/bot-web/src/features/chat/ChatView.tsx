@@ -30,6 +30,7 @@ import { t3 } from "../../connection/client";
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { useConnectionStatus, useServerInfo } from "../../connection/hooks";
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
+import { decodeBotFallback, fallbackTryAgainIds } from "@open-bots/bot-kit/fallback";
 import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, startBotChat, switchBotModel, canTidyUp, tidyUpUnavailable, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
 import { uploadToInbox } from "../../lib/files";
 import { usePrefs } from "../../lib/prefs";
@@ -252,7 +253,10 @@ export function ChatView(props: {
   const ruleOfferInstances = launcherInfo(useLauncher())?.devRuleOfferInstances;
   // A Bot's Slack chat (docs/hld/channels.md §5.2): the owner's own words, "via Slack", from the launcher.
   const channel = useChannelFeed(props.isBot ? slugOfBot : null, threadId, handoffLedger.chats);
-  const controller = useChat(environmentId, threadId, { connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption, channel });
+  const { record: botRecord } = useBotRecord(props.isBot ? (props.botSlug ?? "") : "");
+  // The fallback the owner picked (docs/design/fallback.md): its failure card waits while the switch is due.
+  const botFallback = useMemo(() => (botRecord?.state?.fallback === undefined ? null : decodeBotFallback(botRecord.state.fallback)), [botRecord?.state?.fallback]);
+  const controller = useChat(environmentId, threadId, { connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption, channel, fallback: botFallback });
   const { chat, rows: chatRows, running } = controller;
   const level = useBotPermissionLevel(props.isBot ? slugOfBot : null);
   // A card the Bot's level answers by itself waits out of sight a moment (bot-kit selfAnswer.ts):
@@ -380,12 +384,16 @@ export function ChatView(props: {
   // elements, so a streamed frame re-creates only what changed.
   const sendRef = useRef(controller.send);
   const userTextsRef = useRef(controller.userTexts);
+  // Try again on a failure the fallback may answer sends with the switch's own ids: one message, whichever comes first.
+  const tryAgainIdsRef = useRef<ReturnType<typeof fallbackTryAgainIds>>(null);
   const latestUserTexts = controller.userTexts;
   const latestSend = modelBlocked ? refuseSend : controller.send;
+  const latestTryAgainIds = chat === null ? null : fallbackTryAgainIds(chat, botFallback);
   useLayoutEffect(() => {
     sendRef.current = latestSend;
     userTextsRef.current = latestUserTexts;
-  }, [latestSend, latestUserTexts]);
+    tryAgainIdsRef.current = latestTryAgainIds;
+  }, [latestSend, latestUserTexts, latestTryAgainIds]);
   const actions: FeedActions = useMemo(
     () => ({
       onEditDraft: (row: Extract<BotFeedRow, { kind: "draft" }>) => {
@@ -395,7 +403,8 @@ export function ChatView(props: {
       },
       onRetryRun: () => {
         const last = userTextsRef.current.at(-1);
-        if (last) void sendRef.current(last);
+        const ids = tryAgainIdsRef.current;
+        if (last) void sendRef.current(last, ids === null ? {} : { ids });
       },
     }),
     [],
@@ -469,7 +478,6 @@ export function ChatView(props: {
   const queue = chat?.queue;
   // A Bot on an instance Bots may not use (any but claude-bots, codex-bots and, in dev, the fake agent): no sends. The
   // thread's model is what runs; its BotState's says where it was put (either one counts).
-  const { record: botRecord } = useBotRecord(props.isBot ? (props.botSlug ?? "") : "");
   const threadInstance = chat?.model.instanceId ?? summary?.model.instanceId ?? null;
   const stateInstance = botRecord ? (modelOf(botRecord)?.instanceId ?? null) : null;
   const botInstance = botProviderProblem(threadInstance) !== null ? threadInstance : botProviderProblem(stateInstance) !== null ? stateInstance : threadInstance;

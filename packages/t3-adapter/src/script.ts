@@ -888,6 +888,14 @@ export interface RoutinesSession {
   readonly draftTurn: (input: DraftTurnInput) => Promise<DraftTurnResult>;
   /** A thread's chat read model (is it busy, what it asks), pinning one, and its auto-settle. */
   readonly threadChat: (threadId: string) => Promise<ThreadChatView>;
+  /**
+   * The launcher's fallback switch (docs/design/fallback.md): the server's providers (who is
+   * signed in and ready), a chat moved to another model, and the failed message sent again with
+   * fixed ids (T3 replays an accepted command by its command id, so a second send adds nothing).
+   */
+  readonly providers: () => Promise<ReadonlyArray<ProviderView>>;
+  readonly setThreadModel: (threadId: string, model: ModelRef) => Promise<void>;
+  readonly resend: (threadId: string, text: string, ids: { readonly messageId: string; readonly commandId: string }) => Promise<void>;
   readonly pinThread: (threadId: string) => Promise<void>;
   readonly setAutoSettle: (threadId: string, enabled: boolean) => Promise<void>;
   /**
@@ -1030,6 +1038,9 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
               input,
             ),
           threadChat: (threadId) => Effect.runPromise(client.threadChat(threadId)),
+          providers: () => Effect.runPromise(client.providers),
+          setThreadModel: (threadId, model) => Effect.runPromise(client.setThreadModel(threadId, model).pipe(Effect.asVoid)),
+          resend: (threadId, text, ids) => Effect.runPromise(client.send(threadId, text, { messageId: ids.messageId, commandId: ids.commandId }).pipe(Effect.asVoid)),
           pinThread: (threadId) => Effect.runPromise(client.pinThread(threadId)),
           setAutoSettle: (threadId, enabled) => Effect.runPromise(client.setAutoSettle(threadId, enabled)),
           listRoutineWebhooks: () => Effect.runPromise(client.listRoutineWebhooks),

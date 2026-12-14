@@ -204,7 +204,8 @@ function LiveAvatar(props: BotAvatarProps) {
             <StillArt still={still} />
           </svg>
         )}
-        {plays ? <span className="absolute block" data-avatar-stage="" ref={stage} style={{ inset: reach }} /> : null}
+        {/* Its own layer: a frame that moves the drawing then updates that layer, not the whole page's (perf-2). */}
+        {plays ? <span className="absolute block" data-avatar-stage="" ref={stage} style={{ inset: reach, willChange: "transform" }} /> : null}
       </span>
     </span>
   );

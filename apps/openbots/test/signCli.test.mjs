@@ -53,6 +53,20 @@ const io = () => {
 };
 
 describe("openbots sign", () => {
+  it("says a file that isn't an exported Bot is the mistake, never the key (qa-2 g-16)", async () => {
+    const dir = scratch();
+    const file = path.join(dir, "notes.txt");
+    fs.writeFileSync(file, "not json");
+    const words = [];
+    const die = (message, word) => {
+      words.push(word);
+      throw new Error(message);
+    };
+    await assert.rejects(signCommand(file, {}, { say: () => {}, die }), /can't be signed/);
+    await assert.rejects(signCommand(path.join(dir, "missing.openbots.json"), {}, { say: () => {}, die }), /can't read/);
+    assert.deepEqual(words, ["NOT_A_BOT_FILE", "NOT_A_BOT_FILE"]);
+  });
+
   it("adds a verified SSH signature naming the GitHub account", async () => {
     const dir = scratch();
     const key = path.join(dir, "id_ed25519");

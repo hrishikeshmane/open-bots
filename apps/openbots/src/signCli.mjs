@@ -28,10 +28,11 @@ export async function signCommand(file, values, { say, die, sshKeygen = "ssh-key
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (cause) {
-    die(`can't read ${file}: ${cause.code ?? cause.message}`, "SIGN_FAILED");
+    die(`can't read ${file}: ${cause.code ?? cause.message}`, "NOT_A_BOT_FILE");
   }
   const ready = kit.signableShareFile(text);
-  if (typeof ready === "string") die(`${file} can't be signed: ${ready}`, "SIGN_FAILED");
+  // The file is the mistake (not JSON, not an exported Bot), never the key (qa-2 g-16).
+  if (typeof ready === "string") die(`${file} can't be signed: ${ready}`, "NOT_A_BOT_FILE");
   const github = values.github ?? null;
   if (github !== null && kit.githubHandle(`github:${github}`) === null) die(`--github takes a GitHub user name, not ${JSON.stringify(github)}`, "USAGE");
   const key = signingKey(values.key);

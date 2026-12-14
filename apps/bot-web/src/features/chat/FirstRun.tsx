@@ -5,8 +5,10 @@
  * sees on this install, then a card of starter jobs, each with the feed's entrance motion
  * (rowMotion.ts), paced by FIRST_RUN_PACE. Picking a job sends its message through the chat's own
  * send, as the owner's first message; the last choice puts the cursor in the composer. A message
- * typed first ends the script too. Progress is BotState.firstRun: once the card has shown, a
- * reload shows everything at once, and a finished script never plays again.
+ * typed first ends the script too; an offer under the card that wasn't answered (bring in from
+ * Claude Code and Codex) stays until it is. Progress is BotState.firstRun: once the card has shown,
+ * a reload shows everything at once, a finished script never plays again, and what the Bot said it
+ * saw keeps the words it first showed (`noticed`).
  */
 import {
   finishFirstRun,
@@ -16,6 +18,7 @@ import {
   firstRunPhase,
   firstRunSeen,
   introHello,
+  keepFirstRunNoticed,
   type BotRecord,
   type FirstRunApp,
   type FirstRunBubble,
@@ -123,7 +126,8 @@ export function useFirstRun(input: {
   const [local, setLocal] = useState<BotFirstRun | null>(null);
   const current = local ?? stored;
   useEffect(() => {
-    if (local !== null && stored !== null && (stored.step === local.step || stored.step === "done")) setLocal(null);
+    // Caught up: the same step (and the line kept, when this tab kept it), or done elsewhere.
+    if (local !== null && stored !== null && ((stored.step === local.step && (local.noticed === undefined || stored.noticed !== undefined)) || stored.step === "done")) setLocal(null);
   }, [local, stored]);
   const phase = firstRunPhase(current);
 
@@ -165,7 +169,11 @@ export function useFirstRun(input: {
   const helloState = onHome && record.spec !== null ? record.state : null;
   const bubbles = useMemo(
     (): ReadonlyArray<FirstRunBubble> =>
-      phase === null ? introHello(helloState, botName) : phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary, bringIn }),
+      phase === null
+        ? introHello(helloState, botName)
+        : phase !== "fresh" && facts === null && !(phase === "done" && current?.noticed !== undefined)
+          ? []
+          : firstRunBubbles(current, { botName, facts, imported: summary, bringIn }),
     [phase, helloState, current, botName, facts, summary, bringIn],
   );
   // A script at its start plays from the top, one bubble at a time; one whose card has shown (or
@@ -209,10 +217,20 @@ export function useFirstRun(input: {
     });
   }, []);
 
-  // Once the card is on screen, a reload shows the script at once instead of playing it again.
+  // Once the card is on screen, a reload shows the script at once instead of playing it again, and
+  // the second line keeps the words it showed (a script stored before it kept them keeps today's).
+  const noticedShown = bubbles.slice(0, visible).find((bubble) => bubble.id === "noticed");
+  const noticedText = noticedShown?.id === "noticed" ? noticedShown.text : null;
+  const noticedKept = current?.noticed !== undefined;
+  // Tried once per Bot in this view: a write that fails is not retried in a loop (the line then shows today's words).
+  const keepTried = useRef<string | null>(null);
   useEffect(() => {
-    if (cardShown && phase === "fresh") store(firstRunSeen);
-  }, [cardShown, phase, store]);
+    if (cardShown && phase === "fresh") store((saved) => (noticedText === null ? firstRunSeen(saved) : keepFirstRunNoticed(firstRunSeen(saved), noticedText)));
+    else if (phase !== null && phase !== "fresh" && !noticedKept && noticedText !== null && slug !== null && keepTried.current !== slug) {
+      keepTried.current = slug;
+      store((saved) => keepFirstRunNoticed(saved, noticedText));
+    }
+  }, [cardShown, phase, noticedKept, noticedText, slug, store]);
 
   // A pick goes out through the chat's send; the send ends the script (`end` below) as any first message does.
   const [sending, setSending] = useState<FirstRunJob["id"] | null>(null);

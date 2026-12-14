@@ -109,13 +109,18 @@ describe("pairedSessions (openbots sessions)", () => {
   it("marks a browser paired with a link with its launcher token, so `--revoke` ends that token too", () => {
     const [browser] = pairedSessions([{ sessionId: "s-b", method: "browser-session-cookie", client: { label: "bot-web:brw_0123456789abcdef", deviceType: "desktop", os: "Linux", browser: "Chrome" }, issuedAt: "2026-12-13T09:00:00.000Z", connected: true }]);
     assert.equal(browser.browser, "brw_0123456789abcdef");
-    assert.match(formatPairedSessions([browser]), /s-b \(connected now\)\n {2}bot-web · desktop, Linux, Chrome/);
+    assert.match(formatPairedSessions([browser]), /s-b \(connected now\)\n {2}browser · desktop, Linux, Chrome/);
+    // A link's browser holds an access token: still said by its device, never "access token" (qa-2 g-18).
+    const [linked] = pairedSessions([{ sessionId: "s-t", method: "bearer-access-token", client: { label: "bot-web:brw_0123456789abcdef", deviceType: "mobile", os: "iOS", browser: "Safari" }, issuedAt: "2026-12-13T09:00:00.000Z" }]);
+    assert.equal(linked.device, "mobile, iOS, Safari");
   });
 
   it("prints them with how to revoke one, in the CLI's own name", () => {
-    const text = formatPairedSessions(pairedSessions(listed), { cli: "openbots" });
-    assert.match(text, /^s-new\n {2}unlabeled\n {2}paired 2026-10-16T09:40:00\.000Z · last seen never/);
-    assert.match(text, /s-laptop \(connected now\)\n {2}bot-web · desktop, Linux, Chrome\n {2}paired 2026-10-16T05:00:00\.000Z · last seen 2026-10-16T09:30:00\.000Z · expires 2026-11-15T05:00:00\.000Z/);
+    // In this computer's zone, as a person reads it, never raw UTC (qa-2 g-18).
+    const text = formatPairedSessions(pairedSessions(listed), { cli: "openbots", now: Date.parse("2026-10-16T09:42:00.000Z"), timeZone: "UTC" });
+    assert.match(text, /^s-new\n {2}unlabeled\n {2}paired 2 min ago · last seen never · expires Nov 15\n/);
+    assert.match(text, /s-laptop \(connected now\)\n {2}browser · desktop, Linux, Chrome\n {2}paired Oct 16, 5:00\sAM · last seen 12 min ago · expires Nov 15\n/u);
+    assert.doesNotMatch(text, /\d{4}-\d\d-\d\dT/);
     assert.match(text, /Revoke one: openbots sessions --revoke <id>/);
     assert.doesNotMatch(text, /s-scripts|s-limits|s-push|s-gone/);
     assert.match(text, /s-device\n {2}phone dev_0123456789abcdef: `openbots devices` lists it and signs it out/);

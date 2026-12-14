@@ -5,7 +5,7 @@
  *   ComputerTab        S6, ./ComputerTab (the Computer tab, §4.1)
  *   PanelShare         S2, features/chat/ChatHeader `ChatShareMenu`, in the panel's top bar (§3)
  *
- * No Fallback row until `SHOW_FALLBACK_ROW`: the switch isn't built yet, and a row that does nothing is clutter.
+ * The Fallback row (`SHOW_FALLBACK_ROW`): features/bots/BotFallbackPicker, saved to BotState.fallback.
  */
 import { MenuItem } from "@open-bots/bot-ui/components/menu";
 import type { ModelRef } from "@open-bots/t3-adapter";
@@ -13,10 +13,13 @@ import { CopyIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
-import { lastBotRecord, modelOf, switchBotModel, useBotRecord } from "../../lib/bots";
+import { decodeBotFallback, type BotFallback } from "@open-bots/bot-kit/fallback";
+
+import { lastBotRecord, modelOf, setFallbackBySlug, switchBotModel, useBotRecord } from "../../lib/bots";
 import { toast } from "../../lib/toast";
 import { useShell } from "../../app/shell/ShellContext";
 import { botChatOfPath } from "../../lib/presence";
+import { BotFallbackPicker } from "../bots/BotFallbackPicker";
 import { BotModelPicker as RealBotModelPicker } from "../bots/BotModelPicker";
 import { ChatShareMenu } from "../chat/ChatHeader";
 import { useBotProviderChoices } from "../bots/providers";
@@ -41,7 +44,19 @@ function PanelModelPicker(props: { readonly bot: DetailsBot; readonly role?: "mo
       if (!result.ok) toast({ type: "error", title: "Couldn't change its model", description: result.error });
     });
   };
-  return <RealBotModelPicker botName={bot.name} disabled={phone} role={props.role ?? "model"} environmentId={bot.environmentId} onChange={onChange} slug={bot.slug} value={record === null ? bot.model : (modelOf(record) ?? bot.model)} />;
+  const own = record === null ? bot.model : (modelOf(record) ?? bot.model);
+  if (props.role === "fallback") {
+    const fallback = decodeBotFallback(record?.state?.fallback, own);
+    const onFallback = (next: BotFallback) => {
+      const control = launcherControlClient();
+      if (control === null) return;
+      void setFallbackBySlug(control, bot.slug, next.kind === "list" ? { kind: "list", models: next.models } : null).then((result) => {
+        if (!result.ok) toast({ type: "error", title: "Couldn't change its fallback", description: result.error });
+      });
+    };
+    return <BotFallbackPicker botName={bot.name} disabled={phone} environmentId={bot.environmentId} onChange={onFallback} own={own} value={fallback} />;
+  }
+  return <RealBotModelPicker botName={bot.name} disabled={phone} environmentId={bot.environmentId} onChange={onChange} slug={bot.slug} value={own} />;
 }
 
 export const BotModelPicker: ComponentType<{ readonly bot: DetailsBot; readonly role?: "model" | "fallback" }> = PanelModelPicker;

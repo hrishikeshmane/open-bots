@@ -26,7 +26,7 @@ import { runtimeConfig } from "../../connection/runtimeConfig";
 import { useBotDirectory } from "../../lib/bots";
 import { disconnectAccount, renameAccount, setAppToolsOff, useConnectorsOverview } from "../../lib/connectors";
 import { connectCard } from "./AppCard";
-import { RemoveAppDialog } from "./ConnectAppsPage";
+import { RemoveAppDialog } from "./RemoveAppDialog";
 import { closeConnectApps } from "./dialogStore";
 import { AppMark, Crossfade, PHONE_TAP, SmallButton } from "./parts";
 import { ToolSwitches } from "./ToolSwitches";

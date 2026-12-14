@@ -75,4 +75,10 @@ describe("New group chat", () => {
     expect(body.querySelector("[data-testid=new-room-why]")).toBeNull();
     expect(body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.disabled).toBe(false);
   });
+
+  it("gives the Usage toggle a finger's 44px on a phone (qa-2 c-14)", async () => {
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
+    const body = await render();
+    expect(body.querySelector("[data-testid=new-room-usage]")?.className).toMatch(/(^| )max-md:min-h-11( |$)/);
+  });
 });

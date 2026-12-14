@@ -65,7 +65,7 @@ apps/bot-mobile/         the OpenBots app for iPhone/Android (Expo 58, RN 0.88: 
                          SYNC.md); installed only by `npm run setup:mobile` (`openBots.overlay: "opt-in"`)
 apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 server, serves bot-web
   src/control/           the launcher control API (loopback, bearer)
-  src/limits/            the cap on automatic work
+  src/limits/            the cap on automatic work, and the fallback switch
   src/events/            event triggers for routines
   src/proactive/         the morning brief and check-ins (webhook routines on the primary Bot)
   src/channels/          a Bot in a Slack DM or a Telegram chat
