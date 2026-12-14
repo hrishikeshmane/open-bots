@@ -286,6 +286,21 @@ const withinWeek = (iso: string | null, week: UsageWeek) => {
   return Number.isFinite(at) && at >= week.startMs && at <= week.endMs;
 };
 
+/**
+ * Whether the week's tokens need the thread's full record (T3's live window keeps per-turn tokens for
+ * its newest runs only; RC-06): older history the window doesn't hold reaches into the week, or a
+ * run of the week is known only from its message. The second happens once the chat behind has paged
+ * the whole thread in: `history.hasMore` is false then, yet those older runs still carry no tokens.
+ */
+export function needsFullRecord(thread: Pick<ThreadUsageView, "runs" | "history">, week: UsageWeek): boolean {
+  const windowStart = thread.runs.reduce<number | null>((oldest, run) => {
+    const at = run.turnsKnown && run.requestedAt ? Date.parse(run.requestedAt) : Number.NaN;
+    return Number.isFinite(at) && (oldest === null || at < oldest) ? at : oldest;
+  }, null);
+  if (thread.history.hasMore && (windowStart === null || windowStart > week.startMs)) return true;
+  return thread.runs.some((run) => !run.turnsKnown && !neverRan(run) && withinWeek(run.requestedAt ?? run.startedAt, week));
+}
+
 /** A run that never ran: a queued message cancelled before its turn (T3's history drops these too). */
 const neverRan = (run: RunUsageView) => (run.status === "cancelled" || run.status === "rolled_back") && run.startedAt === null;
 
