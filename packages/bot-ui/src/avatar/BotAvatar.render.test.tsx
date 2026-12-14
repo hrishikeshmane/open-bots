@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const made: Array<{ shape: string; tier: string; states: Array<readonly [string | null, boolean]>; reactions: Array<string>; visible: Array<boolean>; destroyed: boolean; ready: () => void }> = [];
+const made: Array<{ shape: string; tier: string; fixedColor: boolean; recolors: number; states: Array<readonly [string | null, boolean]>; reactions: Array<string>; visible: Array<boolean>; destroyed: boolean; ready: () => void }> = [];
 let seen: Array<(visible: boolean) => void> = [];
 let inView = true;
 
