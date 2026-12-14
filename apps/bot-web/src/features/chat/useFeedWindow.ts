@@ -117,6 +117,8 @@ export function topIn(element: HTMLElement, scroller: HTMLElement): number {
 /** The window's indexes in `rows`: by its end rows' keys, or, where one left the chat, its last indexes. */
 function resolveSpan(span: { readonly from: string; readonly to: string; readonly fromIndex: number; readonly toIndex: number } | null, rows: ReadonlyArray<KeyedRow>): Span | null {
   if (span === null || rows.length === 0) return null;
+  // Where they were (a streamed chunk moves no row): no walk over every row.
+  if (rows[span.fromIndex]?.key === span.from && rows[span.toIndex]?.key === span.to) return { from: span.fromIndex, to: span.toIndex };
   let from = -1;
   let to = -1;
   for (let index = 0; index < rows.length; index += 1) {
@@ -236,8 +238,10 @@ export function useFeedWindow(options: {
     }
     return ref;
   };
-  // The rows inside spacers (row key: its box and its top in it): as this render draws them, and as committed.
-  const drawnSpacers = useRef(new Map<string, { readonly id: string; readonly offset: number }>());
+  // The boxes drawn as spacers (box id: its layout), as this render draws them, and as committed. A row's
+  // box is found by its key (chunkOf), its top in the box by its place in the layout: nothing per row is
+  // made on a render.
+  const drawnSpacers = useRef(new Map<string, BoxLayout>());
   const shownSpacers = useRef(drawnSpacers.current);
   // Boxes this render draws with every row empty: measured once committed, then drawn as spacers.
   const unmeasured = useRef<ReadonlyArray<{ readonly id: string; readonly keys: ReadonlyArray<string> }>>([]);
@@ -245,7 +249,7 @@ export function useFeedWindow(options: {
     const out: Array<ReactElement> = [];
     const made = new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>();
     const madeSpacers = new Map<string, { readonly layout: BoxLayout; readonly element: ReactElement }>();
-    const spacers = new Map<string, { readonly id: string; readonly offset: number }>();
+    const spacers = new Map<string, BoxLayout>();
     const measure: Array<{ readonly id: string; readonly keys: ReadonlyArray<string> }> = [];
     for (let index = 0; index < elements.length; ) {
       const id = chunks[index] ?? null;
@@ -258,8 +262,9 @@ export function useFeedWindow(options: {
       while (end < elements.length && chunks[end] === id) end += 1;
       let empty = true;
       for (let at = index; at < end && empty; at += 1) if (mounted[at] === 1) empty = false;
-      const keys = [index === 0 ? "" : rows[index - 1]!.key, ...rows.slice(index, end).map((row) => row.key)];
-      let layout = spacerLayout(keys, empty, layouts.current.get(id));
+      const from = index;
+      const keyAt = (at: number) => (at === 0 ? (from === 0 ? "" : rows[from - 1]!.key) : rows[from + at - 1]!.key);
+      let layout = spacerLayout(layouts.current.get(id), empty, end - index + 1, keyAt);
       // Every row measured with its content (a page of history just measured, rows the view left):
       // the box's layout from those measurements, so it is a spacer at once, with no layout read
       // and no render of its empty rows first.
@@ -271,21 +276,21 @@ export function useFeedWindow(options: {
           boxes.push(known !== undefined && known.key === marginKeyOf(elements[at], elements[at - 1]) ? { height: heightOf(key), marginTop: known.top, marginBottom: known.bottom } : null);
           if (boxes[boxes.length - 1] === null) break;
         }
-        layout = boxes.length === end - index ? stackLayout(keys, boxes) : null;
+        layout = boxes.length === end - index ? stackLayout(Array.from({ length: end - index + 1 }, (_, at) => keyAt(at)), boxes) : null;
         if (layout !== null) layouts.current.set(id, layout);
       }
       if (layout !== null) {
         const kept = spacerElements.current.get(id);
         const element = kept !== undefined && kept.layout === layout ? kept.element : createElement("div", { "aria-hidden": true, className: "flex flex-col", [CHUNK_ATTR]: "", [SPACER_ATTR]: "", "data-row-keys": layout.keys.slice(1).join(" "), key: `chunk:${id}`, ref: boxRef(id), style: { height: layout.height } });
         madeSpacers.set(id, { layout, element });
-        for (let at = index; at < end; at += 1) spacers.set(rows[at]!.key, { id, offset: layout.offsets[at - index]! });
+        spacers.set(id, layout);
         out.push(element);
         index = end;
         continue;
       }
       // Drawn as rows: a layout from before is stale once any row in it had content (heights change).
       layouts.current.delete(id);
-      if (empty) measure.push({ id, keys });
+      if (empty) measure.push({ id, keys: Array.from({ length: end - index + 1 }, (_, at) => keyAt(at)) });
       const children = elements.slice(index, end);
       const kept = chunkElements.current.get(id);
       // The same rows' elements: the same box element, which React skips whole.
@@ -323,10 +328,12 @@ export function useFeedWindow(options: {
   function placeOf(key: string, scrollerElement: HTMLElement): { readonly top: number; readonly height: number; readonly empty: boolean } | null {
     const row = elements.current.get(key);
     if (row !== undefined) return { top: topIn(row, scrollerElement), height: row.offsetHeight, empty: row.hasAttribute(EMPTY_ATTR) };
-    const at = shownSpacers.current.get(key);
-    const box = at === undefined ? undefined : boxes.current.get(at.id);
-    if (at === undefined || box === undefined) return null;
-    return { top: topIn(box, scrollerElement) + at.offset, height: heightOf(key), empty: true };
+    const id = chunkOf.current.get(key);
+    const layout = id === undefined ? undefined : shownSpacers.current.get(id);
+    const box = id === undefined ? undefined : boxes.current.get(id);
+    const at = layout === undefined ? -1 : layout.keys.indexOf(key);
+    if (layout === undefined || box === undefined || at < 1) return null;
+    return { top: topIn(box, scrollerElement) + layout.offsets[at - 1]!, height: heightOf(key), empty: true };
   }
 
   /** The first row in view and how far its top sits from the view's top, to hold it there. */
@@ -525,13 +532,18 @@ export function useFeedWindow(options: {
     [watch],
   );
   // After each commit: rows that filled are watched, rows that emptied are not.
-  const wasMounted = useRef(new Map<string, number>());
+  // The rows with content as last committed: a few dozen keys, not a map of every row per commit.
+  const wasMounted = useRef(new Set<string>());
   useLayoutEffect(() => {
-    const next = new Map<string, number>();
-    for (let index = 0; index < rows.length; index += 1) {
-      const key = rows[index]!.key;
-      next.set(key, mounted[index]!);
-      if (wasMounted.current.get(key) === mounted[index]) continue;
+    const next = new Set<string>();
+    for (let index = 0; index < rows.length; index += 1) if (mounted[index] === 1) next.add(rows[index]!.key);
+    for (const key of next) {
+      if (wasMounted.current.has(key)) continue;
+      const node = elements.current.get(key);
+      if (node !== undefined) watch(node);
+    }
+    for (const key of wasMounted.current) {
+      if (next.has(key)) continue;
       const node = elements.current.get(key);
       if (node !== undefined) watch(node);
     }
@@ -588,7 +600,7 @@ export function useFeedWindow(options: {
       }),
     [scroller],
   );
-  const shown = useCallback(() => committed.current.map((row) => ({ key: row.key, filled: wasMounted.current.get(row.key) === 1 })), []);
+  const shown = useCallback(() => committed.current.map((row) => ({ key: row.key, filled: wasMounted.current.has(row.key) })), []);
 
   // Rows that left the chat (a deleted message, another chat's rows) are forgotten.
   const count = rows.length;

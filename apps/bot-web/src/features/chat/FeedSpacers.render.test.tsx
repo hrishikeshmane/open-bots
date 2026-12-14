@@ -282,17 +282,18 @@ describe("far rows drawn as spacers", () => {
 });
 
 /** The window alone, to read its model: `topOf` for a row with no element. */
-function Harness(props: { readonly view: RefObject<FeedWindow | null>; readonly rows?: ReadonlyArray<BotFeedRow> }) {
+function Harness(props: { readonly view: RefObject<FeedWindow | null>; readonly rows?: ReadonlyArray<BotFeedRow>; readonly keyed?: ReadonlyArray<{ readonly key: string }> }) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const keyed = (props.rows ?? ROWS).map((row) => ({ key: row.key }));
+  const keyed = props.keyed ?? (props.rows ?? ROWS).map((row) => ({ key: row.key }));
   const view = useFeedWindow({ rows: keyed, scroller, content, anchored: () => false });
   useImperativeHandle(props.view, () => view);
-  const elements = keyed.map((row, index) =>
-    view.mounted[index] === 1
-      ? createElement("div", { key: row.key, "data-row-key": row.key, ref: view.rowRef }, createElement("span", null, row.key))
-      : createElement("div", { key: row.key, "data-row-key": row.key, "data-row-empty": "", ref: view.rowRef, style: { height: view.heightOf(row.key) } }),
-  );
+  const elements = keyed.map((row, index) => {
+    const key = row.key;
+    return view.mounted[index] === 1
+      ? createElement("div", { key, "data-row-key": key, ref: view.rowRef }, createElement("span", null, key))
+      : createElement("div", { key, "data-row-key": key, "data-row-empty": "", ref: view.rowRef, style: { height: view.heightOf(key) } });
+  });
   useLayoutEffect(() => view.afterCommit());
   return createElement("div", { "data-testid": "chat-feed", ref: scroller, onScroll: view.onScroll }, createElement("div", { ref: content }, view.group(elements)));
 }
@@ -350,5 +351,50 @@ describe("a page of older rows", () => {
     // Where they are, by the model: exactly where the rows stood.
     expect(view.current!.topOf("user:50")).toBe(101 * ROW_PX);
     await act(async () => root.unmount());
+  });
+});
+
+describe("a streamed chunk in a long chat", () => {
+  /** Rows whose keys count their reads: what the window walks for one streamed chunk. */
+  const counted = (count: number, reads: { n: number }) =>
+    Array.from({ length: count }, (_, index) => {
+      const key = index % 2 === 0 ? `caption:${index}` : `user:${index}`;
+      return { get key() {
+        reads.n += 1;
+        return key;
+      } };
+    });
+  const readsPerChunk = async (count: number) => {
+    scrolled = 0;
+    const reads = { n: 0 };
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const view = { current: null } as RefObject<FeedWindow | null>;
+    let rows = counted(count, reads);
+    await act(async () => root.render(createElement(Harness, { view, keyed: rows })));
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = count * ROW_PX - VIEW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    // A streamed chunk: a new list, every row the same but the last (bot-kit keeps the others).
+    rows = [...rows.slice(0, -1), counted(1, reads).map(() => ({ get key() { reads.n += 1; return `user:${count - 1}`; } }))[0]!];
+    reads.n = 0;
+    await act(async () => root.render(createElement(Harness, { view, keyed: rows })));
+    const n = reads.n;
+    await act(async () => root.unmount());
+    return n;
+  };
+
+  it("reads each row's key a bounded number of times: no pass of the window walks the rows twice over", async () => {
+    const short = await readsPerChunk(200);
+    const long = await readsPerChunk(1000);
+    // What grows with the rows per chunk: the new-row check, which rows have content, the boxes,
+    // and the harness's own map (5 reads a row, measured). A pass over every row coming back (the
+    // window's span by key, a map of every row's content per commit, a copy of each box's keys)
+    // adds one or two reads a row.
+    const perRow = (long - short) / 800;
+    expect(perRow).toBeLessThan(5.5);
   });
 });

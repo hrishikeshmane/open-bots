@@ -191,11 +191,11 @@ export interface BoxLayout {
  * hit testing) grows with the elements in the feed, about 70 ms a second at 2,000 wrappers
  * (measured by unit feed-4). The layout to draw it with, or null to draw the box's rows: only when
  * every row in it is empty and its layout was measured with these rows, in this order, under the
- * same row (`keys`, BoxLayout).
+ * same row (`keyAt(0)` the row above, then the box's rows: BoxLayout `keys`; read, never copied).
  */
-export function spacerLayout(keys: ReadonlyArray<string>, empty: boolean, layout: BoxLayout | undefined): BoxLayout | null {
-  if (!empty || layout === undefined || layout.keys.length !== keys.length) return null;
-  for (let index = 0; index < keys.length; index += 1) if (layout.keys[index] !== keys[index]) return null;
+export function spacerLayout(layout: BoxLayout | undefined, empty: boolean, count: number, keyAt: (index: number) => string): BoxLayout | null {
+  if (!empty || layout === undefined || layout.keys.length !== count) return null;
+  for (let index = 0; index < count; index += 1) if (layout.keys[index] !== keyAt(index)) return null;
   return layout;
 }
 

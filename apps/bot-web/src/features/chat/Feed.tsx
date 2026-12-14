@@ -665,16 +665,17 @@ export function Feed(props: {
     ),
   );
   // Rows far from the view: the wrapper alone, at the row's height, made again only when that or its marks change.
-  const placeholders = useRef(new WeakMap<BotFeedRow, { readonly above: BotFeedRow | null; readonly marks: string; readonly element: ReactElement }>());
+  // Compared field by field: no string made per far row on every streamed chunk (2,000 in a long chat).
+  const placeholders = useRef(new WeakMap<BotFeedRow, { readonly above: BotFeedRow | null; readonly join: number; readonly height: number; readonly element: ReactElement }>());
   const shownRows = rows.map((row, index) => {
     if (view.mounted[index] === 1) return rowElements[index]!;
     const above = index === 0 ? null : rows[index - 1]!;
     const height = view.heightOf(row.key);
-    const marks = `${joinOf(row.key)}|${height}`;
+    const join = joinOf(row.key);
     const kept = placeholders.current.get(row);
-    if (kept !== undefined && kept.above === above && kept.marks === marks) return kept.element;
+    if (kept !== undefined && kept.above === above && kept.join === join && kept.height === height) return kept.element;
     const element = <div {...wrapperOf(row, above)} data-row-empty="" key={row.key} style={{ height }} />;
-    placeholders.current.set(row, { above, marks, element });
+    placeholders.current.set(row, { above, join, height, element });
     return element;
   });
   const sentinel = useRef<HTMLDivElement>(null);
