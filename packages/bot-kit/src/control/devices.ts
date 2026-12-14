@@ -4,8 +4,9 @@
  * `admin` and `device:mint`; a route it may not use answers 403 `local_only` ("Change this on your
  * computer.").
  */
+import { arrayOf, bool, decodeWith, type Guard, int, literal, nullable, optional, or, shape, str } from "./decode.ts";
 import { text } from "./shape.ts";
-import type { Transport } from "./transport.ts";
+import { type Transport, UNREADABLE } from "./transport.ts";
 
 export type ControlScope = "read" | "approve" | "state" | "memory" | "limits" | "push:self" | "presence" | "device:self" | "files" | "upload" | "computer" | "admin" | "device:mint";
 
@@ -157,11 +158,102 @@ export interface BrowserRequestAsk {
 /** Why the launcher refused an ask or a collect (control/pairingRequests.mjs). */
 export type BrowserRequestRefusal = "rate_limited" | "too_many" | "request_unknown" | "request_expired" | "request_declined" | "browser_only" | "local_only";
 
+// ---------------------------------------------------------------- decoders (Transport.decoded)
+
+const scope = literal("read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "computer", "admin", "device:mint");
+const isDeviceView = shape<DeviceView>()({
+  id: str,
+  label: str,
+  createdAt: str,
+  lastSeenAt: str,
+  kind: optional(literal("web", "native")),
+  origin: nullable(str),
+  scopes: arrayOf(scope),
+  renewedAt: nullable(str),
+  codeId: optional(nullable(str)),
+});
+const isRemoteUrls = shape<RemoteUrls>()({ web: str, server: str, launcher: str });
+const deviceRevokedFields = { revoked: bool, sessionsRevoked: optional(int), sessionsProblem: optional(nullable(str)) };
+const isDeviceRevoked = shape<DeviceRevoked>()(deviceRevokedFields);
+const isDeviceClaim = shape<DeviceClaim>()({ device: optional(isDeviceView), controlToken: str, server: shape<DeviceClaim["server"]>()({ url: str, pairingCode: str }) });
+const isBrowserRequest = shape<BrowserRequest>()({ id: str, origin: str, agent: str, createdAt: str, expiresAt: str });
+type Listener = NonNullable<RemoteStatus["gate"]>;
+const isListener = shape<Listener>()({ listening: bool, port: nullable(int), error: nullable(shape<NonNullable<Listener["error"]>>()({ port: int, code: str })) });
+const isRemoteStatus = shape<RemoteStatus>()({
+  state: literal("on", "pending", "off"),
+  host: nullable(str),
+  ports: nullable(shape<NonNullable<RemoteStatus["ports"]>>()({ web: int, server: int, launcher: int })),
+  owner: nullable(str),
+  urls: nullable(isRemoteUrls),
+  verifiedAt: nullable(str),
+  off: nullable(shape<NonNullable<RemoteStatus["off"]>>()({ at: nullable(str), reason: str })),
+  problem: nullable(str),
+  devices: int,
+  gate: optional(nullable(isListener)),
+  router: optional(nullable(isListener)),
+  layout: optional(nullable(literal("one-origin", "three-origin"))),
+  turnOn: optional(
+    nullable(
+      shape<RemoteTurnOn>()({
+        state: literal("idle", "running", "done", "failed"),
+        phase: nullable(literal("tailscale", "serve", "check")),
+        startedAt: nullable(str),
+        endedAt: nullable(str),
+        error: nullable(shape<NonNullable<RemoteTurnOn["error"]>>()({ message: str, word: str })),
+        warning: nullable(str),
+      }),
+    ),
+  ),
+});
+
+const devices = {
+  self: decodeWith(shape<DeviceSelf>()({ device: nullable(isDeviceView), scopes: arrayOf(scope), local: bool, remote: nullable(isRemoteUrls), renewDueAt: optional(str) })),
+  revoked: decodeWith(isDeviceRevoked),
+  claim: decodeWith(isDeviceClaim),
+  renewed: decodeWith(shape<{ readonly revoked: number }>()({ revoked: int })),
+  list: decodeWith(shape<{ readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>()({ devices: arrayOf(isDeviceView), openCodes: int })),
+  code: decodeWith(shape<DeviceCode>()({ id: optional(str), code: str, expiresAt: str, link: str })),
+  revokedAll: decodeWith(
+    shape<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>()({ revoked: arrayOf(shape<{ readonly id: string } & DeviceRevoked>()({ id: str, ...deviceRevokedFields })) }),
+  ),
+  browsers: decodeWith(
+    shape<{ readonly browsers: ReadonlyArray<BrowserView>; readonly legacyUntil: string | null }>()({
+      browsers: arrayOf(shape<BrowserView>()({ id: str, label: str, createdAt: str, lastSeenAt: str, origin: nullable(str), current: bool })),
+      legacyUntil: nullable(str),
+    }),
+  ),
+  othersOut: decodeWith(shape<{ readonly revoked: number; readonly legacyEnded: boolean }>()({ revoked: int, legacyEnded: bool })),
+  browserOut: decodeWith(shape<{ readonly revoked: boolean }>()({ revoked: bool })),
+  requests: decodeWith(shape<{ readonly requests: ReadonlyArray<BrowserRequest> }>()({ requests: arrayOf(isBrowserRequest) })),
+  approved: decodeWith(shape<{ readonly approved: BrowserRequest }>()({ approved: isBrowserRequest })),
+  declined: decodeWith(shape<{ readonly declined: number }>()({ declined: int })),
+  remote: decodeWith(isRemoteStatus),
+  setup: decodeWith(
+    shape<RemoteSetup>()({
+      ready: bool,
+      code: nullable(literal("not_installed", "not_running", "logged_out", "no_magicdns", "no_https", "tagged", "no_owner", "serve_denied", "serve_unreadable", "no_json")),
+      problem: nullable(str),
+      host: nullable(str),
+      owner: nullable(str),
+      others: int,
+    }),
+  ),
+};
+
+type BrowserCollect = { readonly state: "waiting"; readonly expiresAt: string } | { readonly state: "approved"; readonly link: string };
+const isBrowserCollect: Guard<BrowserCollect> = or(
+  shape<Extract<BrowserCollect, { readonly state: "waiting" }>>()({ state: literal("waiting"), expiresAt: str }),
+  shape<Extract<BrowserCollect, { readonly state: "approved" }>>()({ state: literal("approved"), link: str }),
+);
+const isBrowserAsk = shape<BrowserRequestAsk>()({ id: str, secret: str, code: str, expiresAt: str });
+const isWithdrawn = shape<{ readonly withdrawn: boolean }>()({ withdrawn: bool });
+
 type NoBearerResult<A> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly status: number; readonly error: string; readonly code?: string };
 
 async function noBearerPost<A>(
   url: string,
   body: unknown,
+  guard: Guard<A>,
   // A plain fetch on purpose, as redeemPairingTicket.
   // @effect-diagnostics-next-line globalFetch:off
   fetchImpl: typeof globalThis.fetch = (input, init) => globalThis.fetch(input, init),
@@ -172,9 +264,9 @@ async function noBearerPost<A>(
   } catch (error) {
     return { ok: false, status: 0, error: `OpenBots on this computer didn't answer (${String(error)}).` };
   }
-  const json = (await response.json().catch(() => null)) as (A & { error?: string; code?: string }) | null;
+  const json = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
   if (!response.ok || json === null) return { ok: false, status: response.status, error: json?.error ?? `OpenBots refused (${response.status})`, ...(typeof json?.code === "string" ? { code: json.code } : {}) };
-  return { ok: true, value: json };
+  return guard(json) ? { ok: true, value: json } : UNREADABLE;
 }
 
 /**
@@ -182,7 +274,7 @@ async function noBearerPost<A>(
  * show, which the owner types where OpenBots is signed in on this computer.
  */
 export function askToConnectBrowser(launcherUrl: string, fetchImpl?: typeof globalThis.fetch): Promise<NoBearerResult<BrowserRequestAsk>> {
-  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests`, {}, fetchImpl);
+  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests`, {}, isBrowserAsk, fetchImpl);
 }
 
 /**
@@ -194,7 +286,7 @@ export function collectBrowserLink(
   ask: Pick<BrowserRequestAsk, "id" | "secret">,
   fetchImpl?: typeof globalThis.fetch,
 ): Promise<NoBearerResult<{ readonly state: "waiting"; readonly expiresAt: string } | { readonly state: "approved"; readonly link: string }>> {
-  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests/collect`, { id: ask.id, secret: ask.secret }, fetchImpl);
+  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests/collect`, { id: ask.id, secret: ask.secret }, isBrowserCollect, fetchImpl);
 }
 
 /**
@@ -207,7 +299,7 @@ export function withdrawBrowserRequest(
   ask: Pick<BrowserRequestAsk, "id" | "secret">,
   fetchImpl?: typeof globalThis.fetch,
 ): Promise<NoBearerResult<{ readonly withdrawn: boolean }>> {
-  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests/withdraw`, { id: ask.id, secret: ask.secret }, fetchImpl);
+  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests/withdraw`, { id: ask.id, secret: ask.secret }, isWithdrawn, fetchImpl);
 }
 
 /** A label for this phone from its browser ("iPhone", "Android phone"), without asking. */
@@ -293,57 +385,57 @@ export async function claimDevice(
   } catch (error) {
     return { ok: false, status: 0, error: `Your computer isn't reachable (${String(error)}).` };
   }
-  const body = (await response.json().catch(() => null)) as (DeviceClaim & { error?: string; code?: string }) | null;
+  const body = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
   if (!response.ok || body === null) return { ok: false, status: response.status, error: body?.error ?? `couldn't connect (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
-  return { ok: true, value: body };
+  return isDeviceClaim(body) ? { ok: true, value: body } : UNREADABLE;
 }
 
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function devicesCalls({ segment, call, cast }: Transport) {
+export function devicesCalls({ segment, call, decoded }: Transport) {
   return {
     /** Phones over remote access (./devices.ts; docs/hld/phone-loop.md §7.6). */
     devices: {
       /** This credential: its scopes, and its device when it is a phone's. */
-      self: () => cast<DeviceSelf>("GET", "/v1/devices/self"),
+      self: () => decoded(call("GET", "/v1/devices/self"), devices.self),
       /** Sign out this phone: its launcher token, server session and pushes go. */
-      signOut: () => cast<DeviceRevoked>("DELETE", "/v1/devices/self"),
+      signOut: () => decoded(call("DELETE", "/v1/devices/self"), devices.revoked),
       /** A fresh 2-minute server pairing and a rotated launcher token (the phone renews before its session ends). */
-      renew: () => cast<DeviceClaim>("POST", "/v1/devices/self/renew", { json: {} }),
+      renew: () => decoded(call("POST", "/v1/devices/self/renew", { json: {} }), devices.claim),
       /** After the new pairing was exchanged: the server sessions from before go. */
-      renewed: () => cast<{ readonly revoked: number }>("POST", "/v1/devices/self/renewed", { json: {} }),
+      renewed: () => decoded(call("POST", "/v1/devices/self/renewed", { json: {} }), devices.renewed),
       /** The computer only: every paired phone. */
-      list: () => cast<{ readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>("GET", "/v1/devices"),
+      list: () => decoded(call("GET", "/v1/devices"), devices.list),
       /** The computer only: a one-time code and link for Add a phone (409 `remote_off` while remote access is off). */
-      code: (label?: string) => cast<DeviceCode>("POST", "/v1/devices/codes", { json: label === undefined ? {} : { label } }),
-      revoke: (id: string) => cast<DeviceRevoked>("DELETE", `/v1/devices/${segment(id)}`),
-      revokeAll: () => cast<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>("DELETE", "/v1/devices"),
+      code: (label?: string) => decoded(call("POST", "/v1/devices/codes", { json: label === undefined ? {} : { label } }), devices.code),
+      revoke: (id: string) => decoded(call("DELETE", `/v1/devices/${segment(id)}`), devices.revoked),
+      revokeAll: () => decoded(call("DELETE", "/v1/devices"), devices.revokedAll),
     },
     /** This computer's browsers, each with its own launcher token (the computer only; ./devices.ts `BrowserView`). */
     browsers: {
       /** Every one (`current`: this browser); `legacyUntil`: until when a token from before per-browser tokens may still be swapped. */
-      list: () => cast<{ readonly browsers: ReadonlyArray<BrowserView>; readonly legacyUntil: string | null }>("GET", "/v1/browsers"),
+      list: () => decoded(call("GET", "/v1/browsers"), devices.browsers),
       /** Sign out others: every browser but this one, and the token every browser shared before, for good. */
-      signOutOthers: () => cast<{ readonly revoked: number; readonly legacyEnded: boolean }>("DELETE", "/v1/browsers"),
+      signOutOthers: () => decoded(call("DELETE", "/v1/browsers"), devices.othersOut),
       /** This browser's own token (Forget this computer). */
-      signOut: () => cast<{ readonly revoked: boolean }>("DELETE", "/v1/browsers/self"),
-      revoke: (id: string) => cast<{ readonly revoked: boolean }>("DELETE", `/v1/browsers/${segment(id)}`),
+      signOut: () => decoded(call("DELETE", "/v1/browsers/self"), devices.browserOut),
+      revoke: (id: string) => decoded(call("DELETE", `/v1/browsers/${segment(id)}`), devices.browserOut),
     },
     /** Browsers on this computer asking to connect (the computer only; ./devices.ts `askToConnectBrowser`). */
     browserRequests: {
-      list: () => cast<{ readonly requests: ReadonlyArray<BrowserRequest> }>("GET", "/v1/pairing/browser-requests"),
+      list: () => decoded(call("GET", "/v1/pairing/browser-requests"), devices.requests),
       /** The code the asking browser shows, typed here: 409 `bad_code`, `codes_voided` after five wrong ones. */
-      approve: (code: string) => cast<{ readonly approved: BrowserRequest }>("POST", "/v1/pairing/browser-requests/approve", { json: { code } }),
+      approve: (code: string) => decoded(call("POST", "/v1/pairing/browser-requests/approve", { json: { code } }), devices.approved),
       /** Not now: every waiting browser is told no. */
-      declineAll: () => cast<{ readonly declined: number }>("DELETE", "/v1/pairing/browser-requests"),
+      declineAll: () => decoded(call("DELETE", "/v1/pairing/browser-requests"), devices.declined),
     },
     /** Remote access (the computer only): status, what Tailscale still needs, a check now, on, off. */
     remote: {
-      status: () => cast<RemoteStatus>("GET", "/v1/remote"),
-      setup: () => cast<RemoteSetup>("GET", "/v1/remote/setup"),
+      status: () => decoded(call("GET", "/v1/remote"), devices.remote),
+      setup: () => decoded(call("GET", "/v1/remote/setup"), devices.setup),
       /** Starts the launcher's own turn-on (`turnOn` in the status follows it); 409 `turning_on` while one runs. */
-      on: () => cast<RemoteStatus>("POST", "/v1/remote/on", { json: {} }),
-      check: () => cast<RemoteStatus>("POST", "/v1/remote/check", { json: {} }),
-      off: () => cast<RemoteStatus>("POST", "/v1/remote/off", { json: {} }),
+      on: () => decoded(call("POST", "/v1/remote/on", { json: {} }), devices.remote),
+      check: () => decoded(call("POST", "/v1/remote/check", { json: {} }), devices.remote),
+      off: () => decoded(call("POST", "/v1/remote/off", { json: {} }), devices.remote),
     },
   };
 }
