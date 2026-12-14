@@ -6,6 +6,8 @@
  */
 import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 
+import { feedRow, whenRow } from "./feedRows";
+
 /** The amber "here it is" ring (theme.css `[data-attention]`); a second jump to the card replays it. */
 function flash(card: HTMLElement): void {
   // The chat's window keeps a ringed row's content while it rings (Feed.tsx, `data-kept`).
@@ -70,12 +72,15 @@ function whenFilled(row: HTMLElement, then: () => void): void {
   check();
 }
 
-/** Scrolls `row` into the middle of the chat and rings `target()` once it stops. */
-function reveal(row: HTMLElement, target: () => HTMLElement): void {
+/**
+ * Scrolls `row` into the middle of the chat and rings `target()` once it stops. `far`: the row was
+ * drawn for this (the chat's window held it in a spacer, far from the view: feedRows.ts).
+ */
+function reveal(row: HTMLElement, target: () => HTMLElement, far = false): void {
   const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
   // No travel under reduced motion, or from far away (a row emptied far from the view): jump
   // straight there, and ring it at once.
-  if (prefersReducedMotion() || scroller === null || row.hasAttribute("data-row-empty")) {
+  if (prefersReducedMotion() || scroller === null || far || row.hasAttribute("data-row-empty")) {
     row.scrollIntoView({ block: "center", behavior: "auto" });
     whenFilled(row, () => flash(target()));
   } else {
@@ -87,12 +92,12 @@ function reveal(row: HTMLElement, target: () => HTMLElement): void {
 /** The decisions dock brings the card with this row key (the event's detail) to the front. */
 export const DOCK_FRONT_EVENT = "openbots:dock-front";
 
-/** Scrolls the chat to a loaded message (its feed row key) and rings it: false when it isn't loaded. */
+/**
+ * Scrolls the chat to a loaded message (its feed row key) and rings it: false when it isn't loaded.
+ * A message far from the view may have no element (the window draws it first: feedRows.ts).
+ */
 export function scrollToMessage(rowKey: string): boolean {
-  const row = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"]`);
-  if (row === null) return false;
-  reveal(row, () => row.querySelector<HTMLElement>("[data-message-target]") ?? row);
-  return true;
+  return whenRow(rowKey, (row, far) => reveal(row, () => row.querySelector<HTMLElement>("[data-message-target]") ?? row, far));
 }
 
 /**
@@ -102,13 +107,16 @@ export function scrollToMessage(rowKey: string): boolean {
 export function scrollToRequest(requestId: string): Promise<boolean> {
   // A waiting card sits in the decisions dock (features/chat/DecisionDock): in front first.
   window.dispatchEvent(new CustomEvent(DOCK_FRONT_EVENT, { detail: `request:${requestId}` }));
-  const selector = `[data-row-key="request:${CSS.escape(requestId)}"]`;
   return new Promise((resolve) => {
     const started = performance.now();
+    let far = false;
     const tick = () => {
-      const row = document.querySelector<HTMLElement>(selector);
+      // A card far up in a long chat may sit in a spacer: the chat's window draws it (feedRows.ts).
+      const found = feedRow(`request:${requestId}`);
+      const row = found.element;
+      far ||= found.drawing;
       if (row) {
-        reveal(row, () => row.querySelector<HTMLElement>("[data-testid$='-card']") ?? row);
+        reveal(row, () => row.querySelector<HTMLElement>("[data-testid$='-card']") ?? row, far);
         resolve(true);
         return;
       }
@@ -154,7 +162,8 @@ export function scrollToLinkedMessage(rowKey: string): Promise<boolean> {
   return new Promise((resolve) => {
     const started = performance.now();
     const tick = () => {
-      const row = document.querySelector<HTMLElement>(selector);
+      // A message far up in a long chat may sit in a spacer: the chat's window draws it (feedRows.ts).
+      const row = feedRow(rowKey).element;
       if (row) {
         for (const other of document.querySelectorAll<HTMLElement>("[data-linked]")) if (other !== row) delete other.dataset.linked;
         row.dataset.linked = "";

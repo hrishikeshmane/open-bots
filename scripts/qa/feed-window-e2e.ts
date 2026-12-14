@@ -18,7 +18,11 @@
 //            row is noted, the messages are let through, and that row is followed every frame until
 //            the page has landed: it must stay at its viewport top within 2 px. Home on a focused
 //            message reaches the first loaded message.
-//   window   with every page loaded: rows = the server's messages, mounted rows bounded; steps of
+//   window   with every page loaded: rows = the server's messages (drawn, or held by a spacer: its
+//            data-row-keys), mounted rows bounded, far rows drawn as empty spacers (row elements
+//            bounded); a scroll up from the bottom to the top, 0.75 and 0.33 of a screen a step:
+//            the first message in view, followed in every painted frame, moves by exactly the
+//            scroll (no jump over 1 px), spacers turning into rows above the fold on the way; steps of
 //            0.3 to 2 screens through the middle, down and up: the row first in view moved by exactly
 //            the step 2 frames later (2 px), and the new first row holds still; a fast flick (big
 //            wheel deltas): some row with content is in the view in every frame.
@@ -277,18 +281,26 @@ const PROBE = String.raw`(() => {
   };
   fw.row = (key) => fw.feed().querySelector('[data-row-key="' + CSS.escape(key) + '"]');
   fw.topOf = (key) => { const row = fw.row(key); return row ? row.getBoundingClientRect().top - fw.view(fw.feed()).top : null; };
+  /** The keys of the rows a box drawn as one spacer holds (no element each: useFeedWindow SPACER_ATTR). */
+  fw.spacerKeys = (feed) => [...feed.querySelectorAll("[data-feed-spacer]")].flatMap((spacer) => (spacer.dataset.rowKeys || "").split(" ").filter(Boolean));
   fw.stats = () => {
     const feed = fw.feed();
     const all = [...fw.rows(feed)];
     const placeholders = all.filter((row) => row.hasAttribute("data-row-empty"));
+    const held = fw.spacerKeys(feed);
+    const spacers = [...feed.querySelectorAll("[data-feed-spacer]")];
     return {
-      wrappers: all.length,
-      unique: new Set(all.map((row) => row.dataset.rowKey)).size,
+      // Every loaded row: an element, or a row a spacer holds.
+      wrappers: all.length + held.length,
+      elements: all.length,
+      spacers: spacers.length,
+      spacersWithChildren: spacers.filter((spacer) => spacer.childElementCount > 0).length,
+      unique: new Set([...all.map((row) => row.dataset.rowKey), ...held]).size,
       mounted: all.length - placeholders.length,
       placeholders: placeholders.length,
       placeholdersWithChildren: placeholders.filter((row) => row.childElementCount > 0).length,
       placeholdersFlat: placeholders.filter((row) => row.offsetHeight <= 0).length,
-      messages: feed.querySelectorAll('[data-row-key][data-row="user"], [data-row-key][data-row="assistant"]').length,
+      messages: feed.querySelectorAll('[data-row-key][data-row="user"], [data-row-key][data-row="assistant"]').length + held.filter((key) => /^(user|assistant):/.test(key)).length,
       busy: feed.getAttribute("aria-busy") === "true",
       more: feed.getAttribute("aria-busy") === "true" || [...feed.querySelectorAll("button")].some((button) => /earlier/i.test(button.textContent)),
       st: feed.scrollTop, sh: feed.scrollHeight, ch: feed.clientHeight, gap: feed.scrollHeight - feed.scrollTop - feed.clientHeight,
@@ -345,6 +357,48 @@ const PROBE = String.raw`(() => {
     return { released, rows0, rows1: fw.rows(feed).length, landed: landedAt !== null, landedMs: landedAt === null ? null : Math.round(performance.now() - t0), atCommit: atCommit === null ? null : atCommit - anchor.top, maxDev: devs.length ? Math.max(...devs) : null, worstFrame: worst, endDev: devs.length ? devs[devs.length - 1] : null, frames: tops.length, lost: tops.some((top) => top === null), lostFrames: tops.filter((top) => top === null).length, lostAtEnd: tops.length > 0 && tops[tops.length - 1] === null, keysNow: fw.row(anchor.key) ? null : [...fw.rows(feed)].map((row) => row.dataset.rowKey).filter((key) => key.includes(anchor.key.split(":").slice(1).join(":").slice(0, 12))) };
   };
   /** In-page window steps: each step of s screens (direction 1 down, -1 up), the first row in view checked 2 frames later. */
+  /**
+   * From the bottom of the loaded chat to its top, screens of a screen per step: before each step
+   * the first fully visible message (its top in the view), the scroll set at once, then that row's
+   * top in every painted frame of the next three (fw.everyFrame). A jump is the row moving by other
+   * than the scroll: a spacer turning into rows above the fold, a row's height changing, a hold.
+   */
+  fw.scrollUp = async (screens) => {
+    const feed = fw.feed();
+    feed.scrollTop = feed.scrollHeight;
+    await fw.settle(2000, 5);
+    let worst = 0, at = null, steps = 0, frames = 0, missing = 0, over1 = 0, expanded = 0;
+    const spacersAt = () => feed.querySelectorAll("[data-feed-spacer]").length;
+    let spacersBefore = spacersAt();
+    for (let guard = 0; guard < 8000 && feed.scrollTop > 0; guard += 1) {
+      await fw.frame();
+      const before = fw.anchor();
+      if (before === null) { missing += 1; feed.scrollTop -= 200; continue; }
+      const from = feed.scrollTop;
+      feed.scrollTop = Math.max(0, from - Math.round(screens * feed.clientHeight));
+      const applied = feed.scrollTop - from;
+      const want = before.top - applied;
+      const seen = [];
+      await new Promise((resolve) => {
+        const stop = fw.everyFrame(() => {
+          seen.push(fw.topOf(before.key));
+          if (seen.length >= 3) { stop(); resolve(0); }
+        });
+      });
+      steps += 1;
+      for (const top of seen) {
+        frames += 1;
+        if (top === null) { missing += 1; continue; }
+        const off = Math.abs(top - want);
+        if (off > 1) over1 += 1;
+        if (off > worst) { worst = off; at = { key: before.key.slice(0, 24), step: steps, scrollTop: Math.round(from), applied, want: Math.round(want * 10) / 10, top: Math.round(top * 10) / 10 }; }
+      }
+      const spacersNow = spacersAt();
+      if (spacersNow < spacersBefore) expanded += spacersBefore - spacersNow;
+      spacersBefore = spacersNow;
+    }
+    return { steps, frames, missing, over1, worst: Math.round(worst * 100) / 100, at, spacersTurnedIntoRows: expanded, reachedTop: feed.scrollTop === 0 };
+  };
   fw.steps = async (list, direction) => {
     const feed = fw.feed();
     const result = [];
@@ -467,7 +521,7 @@ async function typeMessage(page: Page, text: string) {
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
   await page.send("Input.insertText", { text });
 }
-type Stats = { wrappers: number; unique: number; mounted: number; placeholders: number; placeholdersWithChildren: number; placeholdersFlat: number; messages: number; busy: boolean; more: boolean; st: number; sh: number; ch: number; gap: number };
+type Stats = { wrappers: number; elements: number; spacers: number; spacersWithChildren: number; unique: number; mounted: number; placeholders: number; placeholdersWithChildren: number; placeholdersFlat: number; messages: number; busy: boolean; more: boolean; st: number; sh: number; ch: number; gap: number };
 type Anchor = { key: string; index: number; top: number; height: number; placeholder: boolean; partial?: boolean } | null;
 const ev = <T = any>(page: Page, expression: string): Promise<T> => page.evaluate(expression) as Promise<T>;
 const stats = (page: Page) => ev<Stats>(page, "__fw.stats()");
@@ -928,6 +982,23 @@ try {
       stuck: paged.stuck,
     });
     check("every page in: mounted rows bounded", fullyLoaded.mounted <= 80 && fullyLoaded.mounted < fullyLoaded.wrappers / 4, { mounted: fullyLoaded.mounted, wrappers: fullyLoaded.wrappers, scrollHeight: fullyLoaded.sh });
+    // Far rows are boxes of 64 drawn as one spacer each: a few hundred row elements for 2,000 rows, never one each.
+    check("every page in: far rows drawn as spacers (row elements bounded, spacers empty)", fullyLoaded.spacers > 0 && fullyLoaded.spacersWithChildren === 0 && fullyLoaded.elements <= 400 && fullyLoaded.elements < fullyLoaded.wrappers / 4, { elements: fullyLoaded.elements, rows: fullyLoaded.wrappers, spacers: fullyLoaded.spacers });
+    // Up through every loaded message from the bottom: the first row in view moves by exactly the scroll in every frame (no jump over 1 px), spacers turning into rows above the fold included.
+    for (const screens of [0.75, 0.33]) {
+      // Longer than one call may take: run in the page, read back when done.
+      await ev(desk, `(__fw.up = null, __fw.scrollUp(${screens}).then((result) => (__fw.up = result), (error) => (__fw.up = { error: String(error) })), 0)`);
+      let up: { steps: number; frames: number; missing: number; over1: number; worst: number; spacersTurnedIntoRows: number; reachedTop: boolean } | null = null;
+      for (const started = Date.now(); up === null && Date.now() - started < 600_000; ) {
+        await sleep(2000);
+        up = await ev(desk, "__fw.up");
+      }
+      if (up === null) {
+        check(`a scroll up through every loaded message, ${screens} of a screen a step: ran to the top`, false, { error: "still scrolling after 10 minutes" });
+        continue;
+      }
+      check(`a scroll up through every loaded message, ${screens} of a screen a step: the first row in view moves by exactly the scroll in every frame (no jump over 1 px)`, up.reachedTop && up.steps > 50 && up.missing === 0 && up.over1 === 0 && up.spacersTurnedIntoRows > 0, up);
+    }
     // Steps through the middle, down then up.
     await ev(desk, `(async () => { const feed = __fw.feed(); feed.scrollTop = Math.round((feed.scrollHeight - feed.clientHeight) * 0.3); await __fw.settle(2000, 5); return 0; })()`);
     const list = [0.3, 0.5, 0.8, 1, 1.3, 1.7, 2, 0.4, 1.1, 0.6, 1.5, 0.3, 2, 0.9];

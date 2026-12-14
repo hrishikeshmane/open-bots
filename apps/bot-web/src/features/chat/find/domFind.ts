@@ -67,12 +67,14 @@ export function findInFeed(root: HTMLElement, query: string): ReadonlyArray<Feed
 
 /**
  * Every match as the find's decisions count them (findDecision.ts), oldest first: the rendered ones,
- * and, for a row the feed has emptied because it is far from the view (Feed's window, a wrapper with
- * `data-row-empty`), the matches in its text, as the server counts them. They are counted, never
- * painted: the feed renders the active match's row (Feed `keep`), and a far row's matches are off screen.
+ * and, for a row the feed draws without its content because it is far from the view (Feed's window:
+ * an empty wrapper, or a row inside a spacer with no element at all), the matches in its text, as the
+ * server counts them. They are counted, never painted: the feed renders the active match's row (Feed
+ * `keep`), and a far row's matches are off screen. `rows`: the feed's rows in order, from the window's
+ * model (FeedHandle `rows`), never read from the DOM.
  */
-export function matchIdsInFeed(root: HTMLElement, found: ReadonlyArray<FeedMatch>, query: string, textOf: (rowKey: string) => string | null): ReadonlyArray<{ readonly rowKey: string; readonly occurrence: number }> {
-  if (query.trim() === "" || root.querySelector("[data-row-empty]") === null) return found.map(({ rowKey, occurrence }) => ({ rowKey, occurrence }));
+export function matchIdsInFeed(rows: ReadonlyArray<{ readonly key: string; readonly filled: boolean }>, found: ReadonlyArray<FeedMatch>, query: string, textOf: (rowKey: string) => string | null): ReadonlyArray<{ readonly rowKey: string; readonly occurrence: number }> {
+  if (query.trim() === "" || rows.every((row) => row.filled)) return found.map(({ rowKey, occurrence }) => ({ rowKey, occurrence }));
   const byRow = new Map<string, Array<FeedMatch>>();
   for (const match of found) {
     const list = byRow.get(match.rowKey);
@@ -80,9 +82,8 @@ export function matchIdsInFeed(root: HTMLElement, found: ReadonlyArray<FeedMatch
     else byRow.set(match.rowKey, [match]);
   }
   const ids: Array<{ readonly rowKey: string; readonly occurrence: number }> = [];
-  for (const row of root.querySelectorAll<HTMLElement>("[data-row-key]")) {
-    const rowKey = row.dataset.rowKey!;
-    if (!row.hasAttribute("data-row-empty")) {
+  for (const { key: rowKey, filled } of rows) {
+    if (filled) {
       for (const match of byRow.get(rowKey) ?? []) ids.push({ rowKey, occurrence: match.occurrence });
       continue;
     }
@@ -116,17 +117,40 @@ export function clearMatches(): void {
   highlights?.delete("chat-find-active");
 }
 
-/** Scrolls the feed so the match sits a third of the way down (clear of the floating header and find bar). */
+/** The find bar, which floats over the feed's top. */
+const FIND_BAR = "[data-testid=chat-find]";
+
+/**
+ * The part of the feed a person sees (viewport px): below the floating header (the scroller's top
+ * padding) and the find bar over it, above the composer and whatever is docked on it (the
+ * scroller's bottom padding: ChatView's `bottomInset`). On a phone with a card docked that is a
+ * strip a fraction of the scroller's height (qa-2 b-14: 148 to 268 of 844).
+ */
+export function visibleBand(scroller: HTMLElement): { readonly top: number; readonly bottom: number } {
+  const box = scroller.getBoundingClientRect();
+  const style = getComputedStyle(scroller);
+  let top = box.top + (Number.parseFloat(style.paddingTop) || 0);
+  const bottom = box.bottom - (Number.parseFloat(style.paddingBottom) || 0);
+  const bar = scroller.ownerDocument.querySelector<HTMLElement>(FIND_BAR)?.getBoundingClientRect();
+  if (bar && bar.height > 0 && bar.bottom > top && bar.top < bottom) top = bar.bottom;
+  // A band too thin to read anything in (a tall dock on a short screen) is the scroller's own.
+  return bottom - top >= 24 ? { top, bottom } : { top: box.top, bottom: box.bottom };
+}
+
+/** Scrolls the feed so the match sits a third of the way down the part a person sees (clear of the header, find bar and dock). */
 export function revealMatch(scroller: HTMLElement, match: FeedMatch): void {
   // A folded long reply opens first, so the match is on screen (bot-ui AssistantBody).
   const start = match.range.startContainer;
   (start instanceof Element ? start : start.parentElement)?.closest("[data-folded]")?.dispatchEvent(new CustomEvent(EXPAND_EVENT));
   const rect = match.range.getBoundingClientRect();
-  const box = scroller.getBoundingClientRect();
   if (rect.height === 0 && rect.width === 0) {
     scroller.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(match.rowKey)}"]`)?.scrollIntoView({ block: "center" });
     return;
   }
-  const visible = rect.top >= box.top + box.height * 0.18 && rect.bottom <= box.bottom - box.height * 0.3;
-  if (!visible) scroller.scrollTop += rect.top - box.top - box.height / 3;
+  const band = visibleBand(scroller);
+  const height = band.bottom - band.top;
+  const margin = Math.min(8, height * 0.1);
+  const visible = rect.top >= band.top + margin && rect.bottom <= band.bottom - margin;
+  // A third of the way down the band (a tall match: as far down as still shows it whole).
+  if (!visible) scroller.scrollTop += rect.top - band.top - Math.min(height / 3, Math.max(0, height - rect.height));
 }

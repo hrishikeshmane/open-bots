@@ -41,15 +41,26 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+/** A turn of the real event loop (only `setTimeout` is faked): what a module load needs to finish. */
+const realTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 /** `count` row avatars at rest (the roster's `idle`), loaded and drawn once. */
 async function roster(count: number) {
+  let ready = 0;
   const players = Array.from({ length: count }, (_, index) => {
-    const player = new AvatarPlayer(document.createElement("span"), "bubble", "row", `bot-${index}`, { grain: false, glint: false }, () => undefined);
+    const player = new AvatarPlayer(document.createElement("span"), "bubble", "row", `bot-${index}`, { grain: false, glint: false }, () => void (ready += 1));
     player.setState("idle", true);
     return player;
   });
-  // The script and each animation load, then mount a few per frame.
-  for (let index = 0; index < 20; index += 1) await vi.advanceTimersByTimeAsync(20);
+  // The script and each animation load (real I/O: on a busy machine that outlasts any count of
+  // fake ms), then mount a few per frame. Waits until every avatar has drawn, however long it takes.
+  for (let turn = 0; ready < count && turn < 5_000; turn += 1) {
+    await vi.advanceTimersByTimeAsync(20);
+    await realTurn();
+  }
+  expect(ready).toBe(count);
+  // The frames the mounts asked for have run.
+  await vi.advanceTimersByTimeAsync(20);
   return players;
 }
 
