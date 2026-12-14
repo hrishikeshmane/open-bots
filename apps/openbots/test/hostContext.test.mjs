@@ -26,7 +26,8 @@ function hostMachine() {
   fs.symlinkSync(realHome, linkHome);
   const state = path.join(linkHome, "opne-bots-dev");
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
-  const paths = controlPaths(layout, { home: linkHome });
+  // The walks up from the Bots root stop at this machine's root: above it is the host's (D113).
+  const paths = controlPaths(layout, { home: linkHome, ancestorsTop: root });
   write(path.join(realHome, ".claude", "rules", "company-context.md"), "# Company development systems\n");
   write(path.join(realHome, ".claude", "skills", "deploy-it", "SKILL.md"), "---\nname: deploy-it-now\ndescription: d\n---\nbody\n");
   write(path.join(realHome, ".claude", "skills", "shared", "SKILL.md"), "---\nname: shared\n---\n");
@@ -55,13 +56,21 @@ describe("host context kept out of Bot sessions", () => {
   after(() => machine.cleanup());
 
   it("walks from the Bots root up to /, in both spellings of $HOME", () => {
-    const dirs = inheritedDirs(machine.paths);
+    const { ancestorsTop, ...launcher } = machine.paths;
+    assert.equal(ancestorsTop, machine.root);
+    const dirs = inheritedDirs(launcher);
     for (const dir of [machine.layout.projectsDir, machine.linkHome, machine.realHome, path.join(machine.realHome, "opne-bots-dev"), "/"]) assert.ok(dirs.includes(dir), dir);
     assert.ok(!dirs.includes(machine.bot), "never a Bot folder itself");
+    // A test's walk ends at its machine's root: nothing above it is read (D113).
+    const inTest = inheritedDirs(machine.paths);
+    assert.deepEqual(inTest, dirs.filter((dir) => dir === machine.root || dir.startsWith(`${machine.root}/`)));
+    assert.ok(inTest.includes(machine.root));
   });
 
   it("excludes the host's memory and the bots dir's own, never the Bot folder's", () => {
-    const { globs, unsafe } = hostMemoryExcludes(machine.paths);
+    // The globs read nothing, so they are the launcher's (up to /); the files are read, inside this machine only.
+    const { ancestorsTop: _top, ...launcher } = machine.paths;
+    const { globs, unsafe } = hostMemoryExcludes(launcher);
     assert.deepEqual(unsafe, []);
     for (const glob of [
       `${machine.realHome}/.claude/rules/**`,
