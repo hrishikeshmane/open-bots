@@ -40,6 +40,10 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-gpu",
+      // The test browser's own calls home (component updates, time and variations fetches: a full
+      // Chrome like a CI runner's makes them, the headless shell doesn't): none, so what a run sees is the page's.
+      "--disable-background-networking",
+      "--disable-component-update",
       ...(hideScrollbars ? ["--hide-scrollbars"] : []),
       "--password-store=basic",
       ...args,
