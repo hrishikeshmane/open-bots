@@ -17,6 +17,7 @@ import type { BotTranscriptsRemoval, ControlClient } from "@open-bots/bot-kit/co
 import { decodeBotState } from "@open-bots/bot-kit/domain";
 import type { CommandResult, EnvironmentId, ModelRef } from "@open-bots/t3-adapter";
 
+import { failedSentence } from "../errorSentence";
 import type { ActionResult } from "./lifecycleCore";
 
 export interface ChatDeps {
@@ -51,8 +52,9 @@ export function makeChatActions(deps: ChatDeps) {
       let state;
       try {
         state = decodeBotState(read.value);
-      } catch (cause) {
-        return failed(`Its stored state is invalid: ${String(cause)}`);
+      } catch {
+        // A decode error's own text is a schema path: never shown.
+        return failed("this Bot's saved state on your computer can't be read");
       }
       const next = edit(state.chatThreadIds as ReadonlyArray<string>);
       if (typeof next === "string") return failed(next);
@@ -92,7 +94,7 @@ export function makeChatActions(deps: ChatDeps) {
       await deps.refresh(control);
       return { ok: true, value: { threadId: created.value.threadId } };
     } catch (cause) {
-      return failed(`Couldn't start a chat: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return failed(failedSentence("Couldn't start a chat", cause));
     }
   }
 
@@ -105,7 +107,7 @@ export function makeChatActions(deps: ChatDeps) {
       const renamed = await deps.renameChat({ environmentId: input.environmentId, threadId: input.threadId, title: Array.from(title).slice(0, MAX_CHAT_TITLE).join("") });
       return renamed.ok ? { ok: true, value: undefined } : failed(`Couldn't rename it: ${renamed.error}`);
     } catch (cause) {
-      return failed(`Couldn't rename it: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return failed(failedSentence("Couldn't rename it", cause));
     }
   }
 
@@ -115,7 +117,7 @@ export function makeChatActions(deps: ChatDeps) {
       const done = await deps.archiveChat({ environmentId: input.environmentId, threadId: input.threadId, archived: input.archived });
       return done.ok ? { ok: true, value: undefined } : failed(`Couldn't ${input.archived ? "archive" : "unarchive"} it: ${done.error}`);
     } catch (cause) {
-      return failed(`Couldn't ${input.archived ? "archive" : "unarchive"} it: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return failed(failedSentence(`Couldn't ${input.archived ? "archive" : "unarchive"} it`, cause));
     }
   }
 
@@ -131,7 +133,7 @@ export function makeChatActions(deps: ChatDeps) {
       await deps.refresh(control);
       return { ok: true, value: deleted.value.transcripts };
     } catch (cause) {
-      return failed(`Couldn't delete it: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return failed(failedSentence("Couldn't delete it", cause));
     }
   }
 
