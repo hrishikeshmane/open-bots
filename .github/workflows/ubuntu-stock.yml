@@ -94,6 +94,16 @@ jobs:
             cat /proc/self/attr/current; echo
             if unshare -Ur true 2>/dev/null; then echo "LOOSE: a nested capable user namespace worked"; exit 1; fi
             echo "nested capable user namespace: refused, as for any program on Ubuntu"' || fails "the sandbox is looser than Ubuntu's own rule"
+          # The shape Claude Code's sandbox has: no network of its own, and its proxy reached through
+          # socat over a Unix socket bound in from outside.
+          relay="$(mktemp -d)"; nonce="relay-$RANDOM-$RANDOM"
+          /usr/local/libexec/openbots/socat -u UNIX-LISTEN:"$relay/s" CREATE:"$relay/got" & listener=$!
+          for _ in $(seq 50); do [ -S "$relay/s" ] && break; sleep 0.1; done
+          /usr/local/libexec/openbots/bwrap --new-session --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc --bind "$relay" "$relay" -- \
+            /bin/sh -c 'printf %s "$1" | /usr/local/libexec/openbots/socat -u STDIN UNIX-CONNECT:"$2/s"; if getent hosts example.com >/dev/null 2>&1; then echo "LOOSE: name lookups work"; exit 1; fi' sh "$nonce" "$relay" || fails "a relay through the sandbox failed"
+          wait "$listener" || true
+          [ "$(cat "$relay/got")" = "$nonce" ] || fails "the bytes did not come out of the sandbox"
+          echo "socat relay out of the sandbox over a Unix socket: works; no network inside"
           cp /usr/local/libexec/openbots/bwrap "$RUNNER_TEMP/copy-of-bwrap"
           ! "$RUNNER_TEMP/copy-of-bwrap" --unshare-all --ro-bind / / /bin/true 2>/dev/null || fails "a copy outside the root folder got through"
           echo "a copy anywhere else: refused (the profile is for that one root-owned file)"
