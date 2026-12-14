@@ -122,6 +122,10 @@ mounted. Every option of every command: [docs/dev/commands.md](docs/dev/commands
 The Direction note above wins where a rule here says approval-first. The full text of each rule,
 with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
 
+- **Rules from the December 2026 work** (safety only tightens, one guard one test, no data deleted
+  on a mark older than 15 minutes, approvals shown whole, tests independent of the host, and more):
+  [docs/dev/rules.md](docs/dev/rules.md#rules-from-the-december-2026-work). The decisions behind
+  them are in [docs/build/decisions-2026-12.md](docs/build/decisions-2026-12.md).
 - **Reuse T3 first.** Before building anything, find what T3 Code already has in `vendor/t3code`
   and use it unmodified. A custom parallel needs a written reason in the design note.
 - **Never edit, commit or `pnpm install` inside `vendor/`.** Our scripts restore T3's
