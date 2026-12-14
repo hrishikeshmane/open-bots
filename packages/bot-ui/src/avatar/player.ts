@@ -155,10 +155,8 @@ export class AvatarPlayer implements Sleeper {
           dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain));
           this.animation = animation;
           this.changes = (animationData as { readonly changes?: ReadonlyArray<number> }).changes ?? null;
-          const svg = stage.querySelector("svg");
-          // Only a fixed colour can be copied into a sheet: an inherited one (var(--bot)) changes under it.
-          const host = this.changes === null || svg === null || !fixedColor ? null : paintHost(window.devicePixelRatio);
-          this.painter = host === null || svg === null ? null : new Painter(stage, svg, animation, host, window.devicePixelRatio);
+          this.fixedColor = fixedColor;
+          this.makePainter();
           probe?.players.add(this);
           this.prepare();
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
@@ -169,6 +167,16 @@ export class AvatarPlayer implements Sleeper {
         }),
       () => undefined,
     );
+  }
+
+  private fixedColor = true;
+
+  /** A painter for an avatar in view (./painter.ts), where one is proven: else the svg draws every frame. */
+  private makePainter() {
+    const svg = this.stage.querySelector("svg");
+    // Only a fixed colour can be copied into a sheet: an inherited one (var(--bot)) changes under it.
+    const host = this.animation === null || this.changes === null || svg === null || !this.fixedColor ? null : paintHost(window.devicePixelRatio);
+    this.painter = host === null || svg === null || this.animation === null ? null : new Painter(this.stage, svg, this.animation, host, window.devicePixelRatio);
   }
 
   setState(state: AvatarState | null, first: boolean) {
@@ -194,7 +202,7 @@ export class AvatarPlayer implements Sleeper {
   /** The identity check's view (see `probe`). */
   inspect() {
     const box = this.stage.getBoundingClientRect();
-    return { shape: this.shape, frame: this.shown, painted: this.painter?.painting ?? false, box: [box.left, box.top, box.width, box.height] };
+    return { shape: this.shape, frame: this.shown, painted: this.painter?.painting ?? false, sheetBytes: this.painter?.sheetBytes ?? 0, box: [box.left, box.top, box.width, box.height] };
   }
 
   /** The identity check's way to the svg, for the frame on screen. */
@@ -217,14 +225,17 @@ export class AvatarPlayer implements Sleeper {
     if (visible === this.visible) return;
     this.visible = visible;
     if (visible) {
+      if (this.painter === null) this.makePainter();
+      this.shown = -1;
       this.prepare();
       return this.rouse();
     }
     clock().cancel(this);
     this.resting = false;
     this.performer.settle();
-    // Its sheets go too, so a long roster holds sheets only for the rows on screen.
-    this.painter?.forget();
+    // Its canvas and sheets go too, so a long roster holds them only for the rows in view.
+    this.painter?.destroy();
+    this.painter = null;
   }
 
   destroy() {

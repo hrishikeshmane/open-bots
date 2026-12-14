@@ -241,8 +241,17 @@ export class Painter {
     this.unlisten();
     this.host.post({ type: "drop", id: this.id });
     this.canvas.remove();
+    // The svg takes over showing what the canvas showed (it lags while the canvas draws).
+    if (this.drawnByCanvas && this.frame >= 0) this.source.goToAndStop(this.frame, true);
     this.svg.style.display = "";
   }
+
+  /** Bytes of the sheets the worker holds for this avatar (4 a pixel). */
+  get sheetBytes(): number {
+    return this.held;
+  }
+
+  private held = 0;
 
   /** Whether the canvas shows the frame (else the svg does). */
   get painting(): boolean {
@@ -303,6 +312,7 @@ export class Painter {
     // Drawings already waiting stay waiting: they rasterise as things are now.
     this.sprites.clear();
     this.byDrawing.clear();
+    this.held = 0;
     // The worker lets go of the old sheets (and sizes its canvas).
     if (this.size !== null) this.host.post({ type: "size", id: this.id, width: this.size.width, height: this.size.height });
   }
@@ -344,6 +354,7 @@ export class Painter {
     const bitmap = await this.host.rasterize(markup).catch(() => null);
     if (bitmap === null) return;
     if (this.destroyed || this.retired || made !== this.sheetsMade) return bitmap.close();
+    this.held += bitmap.width * bitmap.height * 4;
     this.host.post({ type: "sheet", id: this.id, sheet, bitmap }, [bitmap]);
     drawings.forEach(([drawing, frames], row) => {
       const sprite = { sheet, row };

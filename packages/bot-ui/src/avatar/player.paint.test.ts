@@ -60,15 +60,18 @@ async function mounted(fixedColor: boolean) {
 }
 
 describe("the player and its painter", () => {
-  it("asks for a painter at the screen's own density, and lets go of its sheets on a new colour and off screen", async () => {
+  it("asks for a painter at the screen's own density, lets go of its sheets on a new colour, and of its canvas off screen", async () => {
     const player = await mounted(true);
     expect([asked, made.length]).toEqual([[window.devicePixelRatio], 1]);
     player.recolor();
     expect(made[0]!.forgets).toBe(1);
+    // Out of view its painter goes (canvas and sheets); back in view it gets a new one.
     player.setVisible(false);
-    expect(made[0]!.forgets).toBe(2);
-    player.destroy();
     expect(made[0]!.destroyed).toBe(true);
+    player.setVisible(true);
+    expect(made).toHaveLength(2);
+    player.destroy();
+    expect(made[1]!.destroyed).toBe(true);
   });
 
   it("never paints an avatar whose colour it inherits (var(--bot)): its sheets would go stale under it", async () => {

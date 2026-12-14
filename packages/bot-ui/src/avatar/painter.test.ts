@@ -254,6 +254,18 @@ describe("where the painter may not use what it copied", () => {
     expect(posted.at(-1)).toMatchObject({ type: "drop" });
     expect(svg.style.display).toBe("");
   });
+
+  it("hands the svg the frame the canvas showed when it goes (the svg lags while the canvas draws)", async () => {
+    const { painter, shows, ack, drawn } = setup();
+    painter.prepare([1, 4]);
+    await vi.advanceTimersByTimeAsync(400);
+    painter.show(1);
+    ack(shows().at(-1)!.ack);
+    painter.show(4);
+    expect(drawn.at(-1)).not.toBe(4);
+    painter.destroy();
+    expect(drawn.at(-1)).toBe(4);
+  });
 });
 
 describe("where the painter runs at all", () => {
