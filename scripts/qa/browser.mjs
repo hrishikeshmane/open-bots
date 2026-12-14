@@ -152,19 +152,39 @@ function cleanup() {
 process.on("exit", cleanup);
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(128 + os.constants.signals[signal]));
 
-const devtoolsUrl = await new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error("Chrome did not start")), 15000);
-  let buffer = "";
-  chrome.stderr.on("data", (chunk) => {
-    buffer += chunk;
-    const match = /DevTools listening on (ws:\/\/\S+)/.exec(buffer);
-    if (match) {
+// How long Chrome gets to print its DevTools address. A loaded machine (a CI runner starting two
+// lanes at once) has taken longer than 15 s; the run then died before it wrote a report.
+const startMs = Number(process.env.OPEN_BOTS_QA_CHROME_START_MS) || 60_000;
+let devtoolsUrl;
+try {
+  devtoolsUrl = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Chrome did not start within ${startMs} ms`)), startMs);
+    let buffer = "";
+    chrome.stderr.on("data", (chunk) => {
+      buffer += chunk;
+      const match = /DevTools listening on (ws:\/\/\S+)/.exec(buffer);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[1]);
+      }
+    });
+    chrome.on("error", (error) => {
       clearTimeout(timer);
-      resolve(match[1]);
-    }
+      reject(new Error(`Chrome could not be started: ${error.message}`));
+    });
+    chrome.on("exit", () => {
+      clearTimeout(timer);
+      reject(new Error(`Chrome exited early: ${buffer.slice(-500)}`));
+    });
   });
-  chrome.on("exit", () => reject(new Error(`Chrome exited early: ${buffer.slice(-500)}`)));
-});
+} catch (error) {
+  // A report, like every other way out: the caller reads stdout as one, and showed an empty
+  // "unreadable browser report" when this was an uncaught error instead.
+  cleanup();
+  report.error = error.message;
+  await new Promise((done) => process.stdout.write(`${JSON.stringify(report, null, 2)}\n`, done));
+  process.exit(1);
+}
 
 socket = new WebSocket(devtoolsUrl);
 await new Promise((resolve, reject) => {
