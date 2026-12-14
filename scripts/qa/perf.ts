@@ -15,6 +15,8 @@
 //     --css "label=<rules>" adds a stylesheet to that build's pages: an A/B of a CSS change without
 //     a build (the same DIR under two labels, one with --css).
 //   node scripts/qa/perf.ts --compare before.json --compare after.json   (one row per metric: before → after)
+//   --heap-snapshot DIR writes a V8 heap snapshot (after a GC) of the fully loaded 2,000-message chat
+//     (`<label>-2000-message-chat-fully-loaded-<n>.heapsnapshot`), for a diff of what a build holds.
 //   --cpu-profile DIR writes a V8 CPU profile of every measured stream (`<label>-<chat>-<n>.cpuprofile`;
 //     read it with scripts/qa/perf-profile.mjs). The profiler costs time: numbers from that run are not results.
 //
@@ -88,6 +90,7 @@ const { values } = parseArgs({
     fresh: { type: "boolean", default: false },
     "keep-running": { type: "boolean", default: false },
     "cpu-profile": { type: "string" },
+    "heap-snapshot": { type: "string" },
     trace: { type: "string" },
     compare: { type: "string", multiple: true },
     ab: { type: "string", multiple: true },
@@ -503,6 +506,22 @@ const afterGc = async (page: Page) => {
   const heap = (await page.send("Runtime.getHeapUsage")) as { usedSize: number };
   return { nodes: dom.nodes, heapMB: heap.usedSize / 1048576 };
 };
+/** --heap-snapshot DIR: a V8 heap snapshot of the page (after a GC), `<label>-<what>-<n>.heapsnapshot`, for Chrome DevTools' Memory panel. */
+const heapSnapshot = async (page: Page, what: string) => {
+  const dir = path.resolve(values["heap-snapshot"]!);
+  fs.mkdirSync(dir, { recursive: true });
+  let n = 1;
+  while (fs.existsSync(path.join(dir, `${currentLabel}-${what}-${n}.heapsnapshot`))) n += 1;
+  const file = path.join(dir, `${currentLabel}-${what}-${n}.heapsnapshot`);
+  const chunks: Array<string> = [];
+  const off = page.on((message: { method?: string; params?: { chunk?: string } }) => {
+    if (message.method === "HeapProfiler.addHeapSnapshotChunk") chunks.push(message.params!.chunk!);
+  });
+  await page.send("HeapProfiler.collectGarbage");
+  await page.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+  off();
+  fs.writeFileSync(file, chunks.join(""));
+};
 const openChat = async (page: Page, bot: Seeded, quietMs = 300) => {
   const done = await arm(page, { shown: lastMessageShown(bot.marker) }, quietMs, `${rowLink(bot.slug)}.click()`);
   return done();
@@ -609,6 +628,7 @@ async function scrollScenario(page: Page, seeded: Seed): Promise<Flat> {
   out["2000-message chat fully loaded: rows in the DOM (count)"] = await page.evaluate(`${FEED}.querySelectorAll('[data-row-key]').length`);
   out["2000-message chat fully loaded: mounted rows (count)"] = await page.evaluate(MOUNTED_ROWS);
   out["2000-message chat fully loaded: DOM nodes (count)"] = (await afterGc(page)).nodes;
+  if (values["heap-snapshot"] !== undefined) await heapSnapshot(page, "2000-message-chat-fully-loaded");
   did("rows paged in", paged.rows);
   const beforeWheel = await taskMs(page);
   const loaded = await frames(page, () => wheel(page, 2000));

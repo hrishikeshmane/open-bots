@@ -12,7 +12,7 @@
 import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 
-import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, REVEAL_MS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spacerLayout, spanAt, toMeasure, type BoxLayout, type Span } from "./feedWindow";
+import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, REVEAL_MS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spacerLayout, spanAt, stackLayout, toMeasure, type BoxLayout, type RowBox, type Span } from "./feedWindow";
 import { registerFeedRows } from "../../lib/feedRows";
 
 interface KeyedRow {
@@ -51,6 +51,18 @@ export interface FeedWindow {
 export const CHUNK_ATTR = "data-feed-chunk";
 /** The attribute on a box drawn as one spacer: every row in it empty, none with an element (feedWindow `spacerLayout`); its rows' keys are in `data-row-keys`, space-separated, for a reader of the page (QA scripts). */
 export const SPACER_ATTR = "data-feed-spacer";
+/**
+ * What a row's margins depend on: its classes and, when it joins the row above, whether that one has
+ * a reaction hanging under it (theme.css `[data-reacted] + [data-joined]`). Read from the row's
+ * element when it is measured, and from its React element when its box is drawn: equal, the margins
+ * read then hold.
+ */
+const marginKey = (className: string | undefined, joined: boolean, aboveReacted: boolean) => `${className ?? ""}|${joined ? (aboveReacted ? 2 : 1) : 0}`;
+const marginKeyOf = (element: ReactElement | undefined, above: ReactElement | undefined) => {
+  const props = (element?.props ?? {}) as Record<string, unknown>;
+  const joined = props["data-joined"] !== undefined && props["data-joined"] !== false;
+  return marginKey(props.className as string | undefined, joined, joined && Boolean((above?.props as Record<string, unknown> | undefined)?.["data-reacted"]));
+};
 const sameElements = (a: ReadonlyArray<ReactElement>, b: ReadonlyArray<ReactElement>) => a.length === b.length && a.every((element, index) => element === b[index]);
 
 const keyOf = (target: EventTarget | null): string | null => (target instanceof Node ? ((target instanceof Element ? target : target.parentElement)?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null) : null);
@@ -134,6 +146,8 @@ export function useFeedWindow(options: {
   const anchored = useRef(options.anchored);
   anchored.current = options.anchored;
   const heights = useRef(new Map<string, number>());
+  // Each row's margins as last measured with its content, and what they depend on (marginKey).
+  const margins = useRef(new Map<string, { readonly key: string; readonly top: number; readonly bottom: number }>());
   const total = useRef({ sum: 0, count: 0 });
   const elements = useRef(new Map<string, HTMLElement>());
   const pressed = useRef(new Set<string>());
@@ -237,7 +251,21 @@ export function useFeedWindow(options: {
       let empty = true;
       for (let at = index; at < end && empty; at += 1) if (mounted[at] === 1) empty = false;
       const keys = [index === 0 ? "" : rows[index - 1]!.key, ...rows.slice(index, end).map((row) => row.key)];
-      const layout = spacerLayout(keys, empty, layouts.current.get(id));
+      let layout = spacerLayout(keys, empty, layouts.current.get(id));
+      // Every row measured with its content (a page of history just measured, rows the view left):
+      // the box's layout from those measurements, so it is a spacer at once, with no layout read
+      // and no render of its empty rows first.
+      if (layout === null && empty) {
+        const boxes: Array<RowBox | null> = [];
+        for (let at = index; at < end; at += 1) {
+          const key = rows[at]!.key;
+          const known = margins.current.get(key);
+          boxes.push(known !== undefined && known.key === marginKeyOf(elements[at], elements[at - 1]) ? { height: heightOf(key), marginTop: known.top, marginBottom: known.bottom } : null);
+          if (boxes[boxes.length - 1] === null) break;
+        }
+        layout = boxes.length === end - index ? stackLayout(keys, boxes) : null;
+        if (layout !== null) layouts.current.set(id, layout);
+      }
       if (layout !== null) {
         const kept = spacerElements.current.get(id);
         const element = kept !== undefined && kept.layout === layout ? kept.element : createElement("div", { "aria-hidden": true, className: "flex flex-col", [CHUNK_ATTR]: "", [SPACER_ATTR]: "", "data-row-keys": layout.keys.slice(1).join(" "), key: `chunk:${id}`, ref: boxRef(id), style: { height: layout.height } });
@@ -439,6 +467,13 @@ export function useFeedWindow(options: {
           total.current = { sum: total.current.sum + height, count: total.current.count + 1 };
         } else total.current = { sum: total.current.sum + height - before, count: total.current.count };
         heights.current.set(key, height);
+        // Its margins, read again only when what they depend on changed (not on every streamed chunk).
+        const joined = row.hasAttribute("data-joined");
+        const marks = marginKey(row.className, joined, joined && row.previousElementSibling?.hasAttribute("data-reacted") === true);
+        if (margins.current.get(key)?.key !== marks) {
+          const style = getComputedStyle(row);
+          margins.current.set(key, { key: marks, top: Number.parseFloat(style.marginTop) || 0, bottom: Number.parseFloat(style.marginBottom) || 0 });
+        }
       }
       // Rows measured for the first time may empty now.
       if (fresh) setVersion((value) => value + 1);
@@ -558,6 +593,7 @@ export function useFeedWindow(options: {
     for (const key of measuring.current) if (!keys.has(key)) measuring.current.delete(key);
     for (const key of chunkOf.current.keys()) if (!keys.has(key)) chunkOf.current.delete(key);
     for (const id of layouts.current.keys()) if (!keys.has(id)) layouts.current.delete(id);
+    for (const key of margins.current.keys()) if (!keys.has(key)) margins.current.delete(key);
     for (const id of boxRefs.current.keys()) if (!keys.has(id)) boxRefs.current.delete(id);
     for (const [key, height] of heights.current) {
       if (keys.has(key)) continue;

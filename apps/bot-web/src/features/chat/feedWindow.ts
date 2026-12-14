@@ -201,3 +201,28 @@ export function spacerLayout(keys: ReadonlyArray<string>, empty: boolean, layout
 
 /** A row drawn for code outside the feed (feedRows.ts: a message link, a quote's jump) keeps its content this long (ms). */
 export const REVEAL_MS = 3_000;
+
+/** A row's box as last measured with its content: its height and its margins (px). */
+export interface RowBox {
+  readonly height: number;
+  readonly marginTop: number;
+  readonly marginBottom: number;
+}
+
+/**
+ * A box's layout from its rows' measured boxes, with no layout read: the rows stack in a column
+ * (flex: margins never collapse), so the box is the sum of its rows' margin boxes and each row's top
+ * is the sum before it plus its own top margin. Null when any row's box is unknown. `keys` as
+ * BoxLayout's: the row above the box, then the box's rows.
+ */
+export function stackLayout(keys: ReadonlyArray<string>, boxes: ReadonlyArray<RowBox | null>): BoxLayout | null {
+  const offsets: Array<number> = [];
+  let y = 0;
+  for (const box of boxes) {
+    if (box === null) return null;
+    y += box.marginTop;
+    offsets.push(y);
+    y += box.height + box.marginBottom;
+  }
+  return { keys, height: y, offsets };
+}

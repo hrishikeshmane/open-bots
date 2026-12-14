@@ -65,6 +65,8 @@ const topOf = (element: Element): number => {
   return top;
 };
 let scrolled = 0;
+/** Layout reads of a box (a measure of its rows): counted. */
+let boxReads = 0;
 const descriptors: Array<[object, string, PropertyDescriptor | undefined]> = [];
 const stub = (target: object, name: string, descriptor: PropertyDescriptor) => {
   descriptors.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
@@ -95,6 +97,7 @@ beforeAll(() => {
   });
   stub(Element.prototype, "getBoundingClientRect", {
     value(this: Element) {
+      if (isBox(this)) boxReads += 1;
       const top = laidOut(this) ? topOf(this) - scrolled : 0;
       const height = laidOut(this) ? heightOf(this) : (this as HTMLElement).dataset?.testid === "chat-feed" ? VIEW_PX : 0;
       return { top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON() {} };
@@ -279,10 +282,10 @@ describe("far rows drawn as spacers", () => {
 });
 
 /** The window alone, to read its model: `topOf` for a row with no element. */
-function Harness(props: { readonly view: RefObject<FeedWindow | null> }) {
+function Harness(props: { readonly view: RefObject<FeedWindow | null>; readonly rows?: ReadonlyArray<BotFeedRow> }) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const keyed = ROWS.map((row) => ({ key: row.key }));
+  const keyed = (props.rows ?? ROWS).map((row) => ({ key: row.key }));
   const view = useFeedWindow({ rows: keyed, scroller, content, anchored: () => false });
   useImperativeHandle(props.view, () => view);
   const elements = keyed.map((row, index) =>
@@ -311,6 +314,41 @@ describe("the window's model", () => {
     expect(feed.querySelector(`[${SPACER_ATTR}]`)).not.toBeNull();
     expect(view.current!.topOf("user:80")).toBe(161 * ROW_PX);
     expect(view.current!.topOf("user:199")).toBe(399 * ROW_PX);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("a page of older rows", () => {
+  it("turns into spacers from its rows' own measurements: no layout read of a box, never drawn as empty rows first", async () => {
+    scrolled = 0;
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const view = { current: null } as RefObject<FeedWindow | null>;
+    const newest = ROWS.slice(300);
+    await act(async () => root.render(createElement(Harness, { view, rows: newest })));
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = newest.length * ROW_PX - VIEW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    // A page of 300 older rows lands above (the view held where it was).
+    const page = new Set(ROWS.slice(0, 300).map((row) => row.key));
+    const drawnEmpty: Array<string> = [];
+    const watch = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) if (node instanceof HTMLElement && node.hasAttribute("data-row-empty") && page.has(node.dataset.rowKey!)) drawnEmpty.push(node.dataset.rowKey!);
+    });
+    watch.observe(feed, { subtree: true, childList: true });
+    boxReads = 0;
+    feed.scrollTop += 300 * ROW_PX;
+    await act(async () => root.render(createElement(Harness, { view, rows: ROWS })));
+    await settle();
+    watch.disconnect();
+    expect(feed.querySelectorAll(`[${SPACER_ATTR}]`).length).toBeGreaterThanOrEqual(3);
+    expect(boxReads).toBe(0);
+    expect(drawnEmpty).toEqual([]);
+    // Where they are, by the model: exactly where the rows stood.
+    expect(view.current!.topOf("user:50")).toBe(101 * ROW_PX);
     await act(async () => root.unmount());
   });
 });
