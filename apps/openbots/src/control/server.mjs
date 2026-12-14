@@ -132,6 +132,7 @@ import * as Grants from "./grants.mjs";
 import { connectorsRoutes } from "./connectorsApi.mjs";
 import { notifyRoutes } from "./notifyApi.mjs";
 import { botsRoutes } from "./botsApi.mjs";
+import { assertComputer, pairingRoutes } from "./pairingApi.mjs";
 import { fdChecksAvailable, fdWritesAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
 import { createPages, PAGE_VIEW_PREFIX } from "./pages.mjs";
@@ -179,10 +180,6 @@ import { httpWord } from "../statusWords.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-/** A phone renews its server session this long after pairing or its last renewal (sessions last 30 days; < 7 left). */
-export const DEVICE_RENEW_AFTER_MS = 23 * 24 * 3_600_000;
-/** Renewals a device may make in a day (a due one, plus retries of a lost answer). */
-const RENEWS_PER_DAY = 3;
 /** After a revoke: orphaned device sessions and pairings are looked for again at these delays. */
 export const RECONCILE_AFTER_REVOKE_MS = Object.freeze([5_000, 30_000, 120_000, 300_000]);
 /** Devices unseen for 60 days are dropped at start and this often. */
@@ -191,10 +188,6 @@ const PRUNE_EVERY_MS = 6 * 3_600_000;
 const BROWSER_REQUESTS = "/v1/pairing/browser-requests";
 /** A refused collect's HTTP status, by code (pairingRequests.mjs). */
 const COLLECT_STATUS = Object.freeze({ request_unknown: 401, request_expired: 410, request_declined: 403 });
-/** The pairing family's routes, and turning remote access on: the computer's own master token only, never a phone or a remote request. */
-function assertComputer(context) {
-  if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-}
 /** POST /v1/devices/claim, in total (every remote peer is loopback). */
 const NO_FD_CHECKS_FOR_PHONES = "This computer can't check files inside a Bot's folder safely for a phone: open them on the computer.";
 const NO_FD_WRITES_FOR_PHONES = "This computer can't add files to a Bot's folder safely for a phone: add them on the computer.";
@@ -474,14 +467,6 @@ export async function startControlServer({
   const browserRegistry = browsers ?? createBrowsers({ controlDir: paths.controlDir });
   const limiter = bearerLimiter ?? createBearerLimiter();
   const bucketOf = (presented) => bearerBucket(presented, (kind, id) => (kind === "obb" ? browserRegistry.knows(id) : registry.get(id) !== null));
-  /** The browser routes: the computer's own, never a phone or a remote request. */
-  const assertLocalBrowser = (context) => {
-    if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-  };
-  /** When each device last asked to renew (memory): `renewed` revokes its sessions from before then. */
-  const renewals = new Map();
-  /** Each device's renewals in the last day (memory). */
-  const renewTimes = new Map();
   /** POST /v1/devices/claim: the one call without a bearer, at most this many a minute in total. */
   const claimTimes = [];
   /**
@@ -759,6 +744,16 @@ export async function startControlServer({
   // The room host rewrites the bots settings after it makes or changes a seat (its denies come first).
   roomHost?.bindEnsure(() => ensure());
 
+  /** The narrowed server pairing a phone exchanges at /oauth/token through the gate (2 minutes). */
+  const mintDevicePairing = (deviceId) => {
+    if (deviceSessions === null) throw new GuardError(503, "this launcher can't pair a phone with its server", "no_server_cli");
+    try {
+      return deviceSessions.mintPairing(deviceId);
+    } catch (error) {
+      onError(error);
+      throw new GuardError(503, "the server didn't make a pairing for the phone; try again", "pairing_failed");
+    }
+  };
   const routes = [
     // One stream of watched GET paths (launcherEvents.mjs): a snapshot, then each change.
     ["GET", ["v1", "stream"], (request, _params, context) => {
@@ -816,112 +811,7 @@ export async function startControlServer({
     ...proactiveRoutes({ service: proactive, readJson, dev: paths.dev === true }),
     ...channelsRoutes({ paths, service: channels, readJson, log: (message) => onError(new Error(message)), onChange: () => notifier?.reload() }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
-    // A pairing link's one-time ticket (tickets.mjs): `openbots pair`/`open` mint one with the
-    // master token; the web app redeems it (no bearer) before the bearer check, below. `browserId`
-    // names the browser it will sign in: the server pairing minted beside it carries that name.
-    ["POST", ["v1", "pairing", "tickets"], async (request, _params, context) => {
-      await readJson(request);
-      if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-      return tickets.mint();
-    }],
-    // Browsers on this computer asking to connect (pairingRequests.mjs): the computer's prompt reads
-    // them, and the owner types the code one of them shows. The ask and its collect (no bearer) are
-    // answered before the bearer check, below.
-    ["GET", ["v1", "pairing", "browser-requests"], (_request, _params, context) => {
-      assertComputer(context);
-      return { requests: browserRequests.waiting() };
-    }],
-    ["POST", ["v1", "pairing", "browser-requests", "approve"], async (request, _params, context) => {
-      const body = await readJson(request, 1024);
-      assertComputer(context);
-      const approved = browserRequests.approve(body?.code);
-      if (!approved.ok) throw new GuardError(409, REQUEST_REFUSALS[approved.code], approved.code);
-      return { approved: approved.request };
-    }],
-    ["DELETE", ["v1", "pairing", "browser-requests"], (_request, _params, context) => {
-      assertComputer(context);
-      return { declined: browserRequests.declineAll() };
-    }],
-    // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
-    // answered before the bearer check, below.
-    ["POST", ["v1", "devices", "codes"], async (request, _params, context) => {
-      const body = await readJson(request);
-      if (context.remote) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
-      const { record } = activeRemote(paths.controlDir);
-      if (record === null || record.state !== "on") throw new GuardError(409, "Turn on remote access first: run `openbots remote enable` on this computer.", "remote_off");
-      const minted = registry.mintCode(body?.label === undefined ? {} : { label: body.label });
-      return { ...minted, link: `${remoteUrls(record).web}/pair/phone#code=${minted.code}` };
-    }],
-    ["GET", ["v1", "devices"], () => ({ devices: registry.list(), openCodes: registry.openCodes() })],
-    // Browsers on this computer (browsers.mjs): each its own token from a pairing link. The list
-    // (`current`: the caller), "Sign out others" (every browser but the caller, and the old shared
-    // token for good), this browser's own sign-out, and one browser's.
-    ["GET", ["v1", "browsers"], (_request, _params, context) => {
-      assertLocalBrowser(context);
-      return { browsers: browserRegistry.list(context.browser?.id ?? null), legacyUntil: browserRegistry.legacyUntil() };
-    }],
-    ["DELETE", ["v1", "browsers"], (_request, _params, context) => {
-      assertLocalBrowser(context);
-      return browserRegistry.revokeOthers(context.browser?.id ?? null);
-    }],
-    ["DELETE", ["v1", "browsers", "self"], (_request, _params, context) => {
-      assertLocalBrowser(context);
-      if (context.browser === null) throw new GuardError(400, "the computer's own token is not a browser's", "not_a_browser");
-      return { revoked: browserRegistry.revoke(context.browser.id) !== null };
-    }],
-    ["DELETE", ["v1", "browsers", ":id"], (_request, params, context) => {
-      assertLocalBrowser(context);
-      if (browserRegistry.revoke(params.id) === null) throw new GuardError(404, "no such browser");
-      return { revoked: true };
-    }],
-    ["DELETE", ["v1", "devices"], () => {
-      const revoked = registry.revokeAll();
-      const results = revoked.map((device) => ({ id: device.id, ...forgetDevice(device) }));
-      return { revoked: results };
-    }],
-    ["GET", ["v1", "devices", "self"], (_request, _params, context) => {
-      const { record } = activeRemote(paths.controlDir);
-      if (context.device === null) return { device: null, scopes: [...MASTER_SCOPES], local: !context.remote, remote: record === null ? null : remoteUrls(record) };
-      const since = Date.parse(context.device.renewedAt ?? context.device.createdAt);
-      return { device: context.device, scopes: context.device.scopes, local: false, remote: record === null ? null : remoteUrls(record), renewDueAt: new Date(since + DEVICE_RENEW_AFTER_MS).toISOString() };
-    }],
-    ["DELETE", ["v1", "devices", "self"], (_request, _params, context) => {
-      if (context.device === null) throw new GuardError(400, "the computer's own token is not a device", "not_a_device");
-      const revoked = registry.revoke(context.device.id);
-      return { revoked: revoked !== null, ...(revoked === null ? {} : forgetDevice(revoked)) };
-    }],
-    ["POST", ["v1", "devices", "self", "renew"], async (request, _params, context) => {
-      await readJson(request);
-      if (context.device === null) throw new GuardError(400, "the computer's own token is not a device", "not_a_device");
-      const { record } = activeRemote(paths.controlDir);
-      if (record === null) throw new GuardError(409, "remote access is off", "remote_off");
-      // Security review: only when due (or a retry with the token a lost answer left), a few a day,
-      // so a stolen phone can't keep a fresh 2-minute pairing in hand to use after a revoke.
-      const due = Date.now() >= Date.parse(context.device.renewedAt ?? context.device.createdAt) + DEVICE_RENEW_AFTER_MS;
-      if (!due && context.device.via !== "previous") throw new GuardError(409, "not due yet", "not_due");
-      const recent = (renewTimes.get(context.device.id) ?? []).filter((at) => Date.now() - at < 86_400_000);
-      if (recent.length >= RENEWS_PER_DAY) throw new GuardError(429, "too many renewals today", "rate_limited");
-      renewTimes.set(context.device.id, [...recent, Date.now()]);
-      const pairing = mintDevicePairing(context.device.id);
-      renewals.set(context.device.id, Date.now());
-      const controlToken = registry.rotate(context.device.id);
-      return { controlToken, server: { url: remoteUrls(record).server, pairingCode: pairing.credential } };
-    }],
-    ["POST", ["v1", "devices", "self", "renewed"], async (request, _params, context) => {
-      await readJson(request);
-      if (context.device === null) throw new GuardError(400, "the computer's own token is not a device", "not_a_device");
-      const since = renewals.get(context.device.id);
-      if (since === undefined) throw new GuardError(409, "no renewal is waiting", "no_renewal");
-      if (deviceSessions === null) throw new GuardError(503, "the launcher's server CLI isn't connected");
-      const revoked = deviceSessions.revokeSessions(context.device.id, { before: since });
-      renewals.delete(context.device.id);
-      return { revoked };
-    }],
-    ["DELETE", ["v1", "devices", ":id"], (_request, params) => {
-      const revoked = registry.revoke(params.id);
-      if (revoked === null) throw new GuardError(404, "no such phone");
-      return { revoked: true, ...forgetDevice(revoked) };
-    }],
+    ...pairingRoutes({ paths, readJson, tickets, browserRequests, registry, browserRegistry, forgetDevice, mintDevicePairing, deviceSessions }),
     // Remote access (../remote/): the status, what Tailscale still needs, a check now, off, and on:
     // the CLI's own flow, started by the computer's master token only (never a phone).
     ["GET", ["v1", "remote"], () => remoteStatus()],
@@ -951,16 +841,6 @@ export async function startControlServer({
       return remoteStatus();
     }],
   ];
-  /** The narrowed server pairing a phone exchanges at /oauth/token through the gate (2 minutes). */
-  const mintDevicePairing = (deviceId) => {
-    if (deviceSessions === null) throw new GuardError(503, "this launcher can't pair a phone with its server", "no_server_cli");
-    try {
-      return deviceSessions.mintPairing(deviceId);
-    } catch (error) {
-      onError(error);
-      throw new GuardError(503, "the server didn't make a pairing for the phone; try again", "pairing_failed");
-    }
-  };
   /** The web app's switch turning remote access on (../remote/turnOn.mjs); every step re-reads the remote topic. */
   const remoteTurnOn = remoteEnable === null ? null : createTurnOnJob({ enable: remoteEnable, onChange: () => launcherStream.invalidate(["v1", "remote"]) });
   /**
