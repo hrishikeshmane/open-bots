@@ -103,10 +103,7 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
     return value === null ? UNREADABLE : { ...result, value };
   };
 
-  /** Being removed: the old unchecked cast, for the routes not decoded yet (one area per commit). */
-  const cast = async <A>(...args: Parameters<typeof call>): Promise<ControlResult<A>> => (await call(...args)) as ControlResult<A>;
-
-  return { base, token, doFetch, segment, call, failure, mapped, decoded, cast };
+  return { base, token, doFetch, segment, call, failure, mapped, decoded };
 }
 
 export type Transport = ReturnType<typeof makeTransport>;
