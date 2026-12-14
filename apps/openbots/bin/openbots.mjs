@@ -47,6 +47,7 @@ import { busyPorts, busyPortsMessage, describeConflicts, firstStartPorts, listen
 import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
 import { offlineArchive } from "../src/serverFetch.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
+import { diskFullText, diskProblem } from "../src/diskSpace.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../src/t3Settings.mjs";
 import { clearRestartIntent, markRestartIntent } from "../src/restartIntent.mjs";
 import { createControlCall } from "../src/controlCall.mjs";
@@ -854,7 +855,15 @@ function t3Cli(args, { throws = false } = {}) {
     env: cleanEnv({ ...t3.env, T3CODE_TELEMETRY_ENABLED: "false" }),
   });
   if (result.status !== 0) {
-    const message = `the server's \`${args.join(" ")}\` failed:\n${result.stderr || result.stdout || result.error?.message}`;
+    const output = result.stderr || result.stdout || result.error?.message;
+    // A full disk is said as one, not as the server's stack (qa-3 h-05): running it again can't help.
+    const full = diskFullText(output) ? diskProblem(layout.t3Home, { shown: homeShort(layout.t3Home), failed: true }) : null;
+    if (full !== null) {
+      const text = `${full.text}, so the server couldn't save anything: free up some space on it, then run this again`;
+      if (throws) throw Object.assign(new Error(text), { word: "DISK_FULL" });
+      die(text, "DISK_FULL");
+    }
+    const message = `the server's \`${args.join(" ")}\` failed:\n${output}`;
     // A caller that cleans up after it (operateSession.mjs's revoke) gets an error, not an exit.
     if (throws) throw new Error(message);
     die(message, "SERVER_COMMAND_FAILED");
@@ -1501,6 +1510,9 @@ async function status() {
     if (state?.webUrl) show(`OpenBots web app: ${state.webUrl}`);
     show(`ports: ${portsLine}`);
     show(stateLine());
+    // A full disk: every message and sign-in fails to save until there is room (qa-3 h-05).
+    const disk = diskProblem(layout.t3Home, { shown: homeShort(layout.t3Home) });
+    if (disk !== null) show(`! ${disk.text}: Bots' messages and new sign-ins can't be saved until you free up some space on it`);
     const remote = readRemote(controlPaths(layout).controlDir);
     const remoteNow = remoteState(remote);
     show(remote === null ? "remote access: off" : remoteNow === "on" ? `remote access: on, ${remoteUrls(remote).web}` : `remote access: ${remoteNow}${remote.off ? ` (${remote.off.reason})` : ""}`);
