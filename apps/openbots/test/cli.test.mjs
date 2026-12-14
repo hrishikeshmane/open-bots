@@ -803,7 +803,8 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
       setTimeout(() => standIn.kill(), 1_000);
       const result = await started;
       assert.doesNotMatch(result.stderr, /PORT_CONFLICT/);
-      assert.match(result.stderr, new RegExp(`supervisor ${standIn.pid} is running but the server is not healthy`));
+      assert.match(result.stderr, new RegExp(`error: OpenBots is already running here \\(supervisor pid ${standIn.pid}\\), but its server doesn't answer; its log is ~/`));
+      assert.match(result.stderr, /SERVER_UNHEALTHY: Read `npm run openbots -- logs`/, "the next step names the command this checkout has");
     } finally {
       standIn.kill();
     }

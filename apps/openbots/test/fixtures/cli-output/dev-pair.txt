@@ -2,5 +2,5 @@ $ OPEN_BOTS_DEV=1 openbots pair
 exit 1
 --- stdout
 --- stderr
-[openbots] error: this install (<state>) hasn't started yet; start it first (`npm run openbots -- start`)
+[openbots] error: this install (~/openbots-state) hasn't started yet; start it first (`npm run openbots -- start`)
 [openbots] SERVER_NOT_RUNNING: Start OpenBots: `npm run openbots -- start` (`npm run openbots -- status` says what is up).

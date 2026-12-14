@@ -298,6 +298,9 @@ function splitPath(rawUrl) {
  */
 export const RESWEEP_MS = Object.freeze([3_000, 10_000, 60_000, 180_000, 600_000]);
 
+/** What a person reads for a launcher API failure nobody planned for: what to do, and where the log is. */
+export const UNEXPECTED_FAILURE = (dev) => `Something went wrong in OpenBots on your computer. Try again; if it keeps happening, \`${dev ? "npm run openbots --" : "openbots"} logs\` says why.`;
+
 export async function startControlServer({
   host = "127.0.0.1",
   port,
@@ -880,7 +883,7 @@ export async function startControlServer({
       return { ok: true, value: result };
     } catch (error) {
       if (error instanceof GuardError) return { ok: false, status: error.status, error: error.message, ...(typeof error.code === "string" ? { code: error.code } : {}), ...(typeof error.reason === "string" ? { reason: error.reason } : {}) };
-      if (error?.code === "EACCES" || error?.code === "EPERM") return { ok: false, status: 403, error: "permission denied: the launcher can't read a file it manages" };
+      if (error?.code === "EACCES" || error?.code === "EPERM") return { ok: false, status: 403, error: "OpenBots isn't allowed to read a file it manages (its permissions were changed). Make it readable by your user again, then try again." };
       throw error;
     }
   };
@@ -1125,10 +1128,12 @@ export async function startControlServer({
       }
       // A file or folder the launcher may not read (a Bot folder chmod'ed by hand): say so.
       if (error?.code === "EACCES" || error?.code === "EPERM") {
-        return send(response, 403, { error: `permission denied: the launcher can't read or change ${error.path ? `“${String(error.path).split(/[\\/]/).slice(-2).join("/")}”` : "a file it manages"}` }, cors);
+        return send(response, 403, { error: `OpenBots isn't allowed to read or change ${error.path ? `“${String(error.path).split(/[\\/]/).slice(-2).join("/")}”` : "a file it manages"} (its permissions were changed). Make it readable and writable by your user again, then try again.` }, cors);
       }
       onError(error);
-      return send(response, 500, { error: "internal error" });
+      // With CORS headers too (the same allowed origin only): without them the web app can't read
+      // the answer, and a launcher bug reads to a person as "Can't reach your computer" (qa-4 words).
+      return send(response, 500, { error: UNEXPECTED_FAILURE(dev), word: "INTERNAL" }, cors);
     }
   });
   server.requestTimeout = 30_000;

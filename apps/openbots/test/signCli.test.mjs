@@ -63,8 +63,9 @@ describe("openbots sign", () => {
       throw new Error(message);
     };
     await assert.rejects(signCommand(file, {}, { say: () => {}, die }), /can't be signed/);
-    await assert.rejects(signCommand(path.join(dir, "missing.openbots.json"), {}, { say: () => {}, die }), /can't read/);
-    assert.deepEqual(words, ["NOT_A_BOT_FILE", "NOT_A_BOT_FILE"]);
+    await assert.rejects(signCommand(path.join(dir, "missing.openbots.json"), {}, { say: () => {}, die }), (error) => error.message === `there is no file ${path.join(dir, "missing.openbots.json")}` && !/ENOENT/.test(error.message));
+    await assert.rejects(signCommand(dir, {}, { say: () => {}, die }), /is a folder: pass the \.openbots\.json file the app exported$/);
+    assert.deepEqual(words, ["NOT_A_BOT_FILE", "NOT_A_BOT_FILE", "NOT_A_BOT_FILE"]);
   });
 
   it("adds a verified SSH signature naming the GitHub account", async () => {
