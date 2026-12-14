@@ -23,6 +23,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 
 import { t3 } from "../../connection/client";
+import { COARSE_TAP } from "../connection/ui";
 import { allowInPlaceLines, answerInPlace } from "@open-bots/bot-kit/tasks";
 
 import { allowOnce, answerOption, setTasksEnvironment, stopWork, taskPath, type TaskAction } from "./actions";
@@ -344,7 +345,8 @@ function TaskRow(props: {
             </div>
           </div>
           {task.group === "working" && task.runId !== null ? (
-            <button className="press -mt-1 h-7 rounded-full bg-pill px-3 text-[13px] text-muted-foreground hover:bg-pill-hover hover:text-strong" data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
+            // 28px to the eye, 44px under a finger (QA d-08): an invisible ::after, so the desktop row stays light.
+            <button className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-[13px] text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
               Stop{keys ? <Kbd className="ms-1.5">S</Kbd> : null}
             </button>
           ) : time && task.group !== "working" ? (

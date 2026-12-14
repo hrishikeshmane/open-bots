@@ -21,6 +21,13 @@ export const PHONE_SELECT = "max-md:min-h-11";
 export const PHONE_HIT = "relative max-md:after:absolute max-md:after:-inset-3.5";
 
 /**
+ * A short pill (a 28px Stop) keeps its look; under a finger an invisible ::after, centred on it,
+ * makes what a finger hits 44px tall (QA d-08). Gated on the pointer, so a mouse's row stays light.
+ */
+export const COARSE_TAP =
+  "relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-1/2 pointer-coarse:after:h-full pointer-coarse:after:min-h-11 pointer-coarse:after:-translate-y-1/2";
+
+/**
  * On a DialogPopup: its corner close button (36px) becomes 44px on phones, and as a bottom sheet
  * (under 640px) its footer clears the home indicator (the viewport is `viewport-fit=cover`).
  */

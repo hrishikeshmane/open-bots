@@ -71,7 +71,7 @@ import { removeEventTrigger, saveEventRoutine, useEventSources } from "../../lib
 import { recordRoutineCreated } from "../../lib/routineLog";
 import { forgetRoutineClock, installZone, saveRoutine } from "../../lib/routineClock";
 import { useHostModels } from "../connection/launcher";
-import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { PHONE_DIALOG, PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { EventsReceived } from "./EventsReceived";
 import { RoutineEventFields } from "./RoutineEventFields";
 import { modelLabel, type DetailsBot } from "./useDetailsBot";
@@ -411,7 +411,8 @@ export function RoutineDialog(props: {
     <>
       <Dialog onOpenChange={props.onOpenChange} open={props.open}>
         <DialogPopup
-          className="max-w-md"
+          // Its Close 44px on a phone (QA d-12), as the other sheets' are.
+          className={cn("max-w-md", PHONE_DIALOG)}
           data-testid="routine-dialog"
           // Back on its row in the panel (or the panel's +), never lost on the page: opened from the
           // palette there is no trigger to return to.
@@ -568,7 +569,8 @@ export function RoutineDialog(props: {
                       <div className="flex flex-wrap items-center gap-2">
                         <Input
                           aria-label="Time of day"
-                          className={cn("w-32", PHONE_INPUT)}
+                          // 16px type on a phone: 128px clipped "AM" under the clock icon (QA d-12).
+                          className={cn("w-32 max-md:w-38", PHONE_INPUT)}
                           data-testid="routine-time"
                           id={ids.time}
                           onChange={(event) => set({ time: event.target.value })}
@@ -722,7 +724,7 @@ export function RoutineDialog(props: {
                         {catchUp ? "If the computer was off at its time, it runs once when OpenBots starts. Counts toward the day's automatic runs." : `If the computer is off at its time, that run is skipped, unless OpenBots is back within ${MISSED_GRACE_MINUTES} minutes: then it runs late.`}
                       </span>
                     </span>
-                    <Switch checked={catchUp} data-testid="routine-catch-up" onCheckedChange={setCatchUp} />
+                    <Switch className={PHONE_HIT} checked={catchUp} data-testid="routine-catch-up" onCheckedChange={setCatchUp} />
                   </label>
                 ) : null}
                 <label className="flex items-center justify-between gap-3 max-md:min-h-11">
@@ -732,7 +734,7 @@ export function RoutineDialog(props: {
                       {draft.runsIn === "fresh-chat" ? "Each run starts its own chat, with a link in the home chat. Costs less than a long chat." : "Runs in the home chat, with everything said there so far."}
                     </span>
                   </span>
-                  <Switch checked={draft.runsIn === "fresh-chat"} data-testid="routine-fresh-chat" onCheckedChange={(checked) => set({ runsIn: checked ? "fresh-chat" : "home" })} />
+                  <Switch className={PHONE_HIT} checked={draft.runsIn === "fresh-chat"} data-testid="routine-fresh-chat" onCheckedChange={(checked) => set({ runsIn: checked ? "fresh-chat" : "home" })} />
                 </label>
                 {routine === null ? (
                   <label className="flex items-center justify-between gap-3 max-md:min-h-11">
@@ -740,7 +742,7 @@ export function RoutineDialog(props: {
                       <span className="text-[13px] text-strong max-md:text-sm">Active from the start</span>
                       <span className="text-xs text-muted-foreground max-md:text-[13px]">Off creates it paused</span>
                     </span>
-                    <Switch checked={draft.enabled} data-testid="routine-enabled" onCheckedChange={(checked) => set({ enabled: checked })} />
+                    <Switch className={PHONE_HIT} checked={draft.enabled} data-testid="routine-enabled" onCheckedChange={(checked) => set({ enabled: checked })} />
                   </label>
                 ) : null}
               </>
