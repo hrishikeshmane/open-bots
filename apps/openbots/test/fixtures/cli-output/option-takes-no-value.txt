@@ -1,0 +1,6 @@
+$ openbots status --json=yes
+exit 1
+--- stdout
+--- stderr
+[openbots] error: --json takes no value
+[openbots] USAGE: Run `openbots --help` for the commands and options.

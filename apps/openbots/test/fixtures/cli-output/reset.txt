@@ -1,0 +1,8 @@
+$ openbots reset
+exit 1
+--- stdout
+[openbots] reset deletes <state>/t3: every chat, the server's own settings, the paired browsers and sessions, and the routines (the server runs them).
+[openbots] it keeps the rest of <state>: the Bot folders (projects/), Bot state, the Bots' Claude and Codex config dirs and logins, connectors, Executor, push settings and logs. The Bots stay as folders without their chats; pair the web app again afterwards.
+--- stderr
+[openbots] error: nothing deleted: pass --confirm <state>/t3 (no terminal to ask on)
+[openbots] NOT_CONFIRMED: Nothing changed: pass the confirmation the message asks for.

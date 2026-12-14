@@ -1,0 +1,14 @@
+$ openbots update --help
+exit 0
+--- stdout
+  openbots update [<version>] [--yes] [--server-archive FILE]
+                                 the newest release from GitHub (stable ones only while this one is stable),
+                                 or exactly <version> (an older one goes back), checked against the release's
+                                 SHA256SUMS: installed beside this one with the chat server it pins, switched
+                                 to, and back to this one if it doesn't come up within 2 minutes
+  openbots update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]
+                                 the same from a release file you have
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

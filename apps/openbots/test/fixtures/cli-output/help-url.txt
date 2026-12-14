@@ -1,0 +1,11 @@
+$ openbots url --help
+exit 0
+--- stdout
+  openbots url [--https-port N] [--label L] [--no-qr] [--no-apply] | --plain | off | check | status
+                                 your phone's URL over Tailscale Serve (your tailnet only): turns it on if it's
+                                 off (one origin, one `tailscale serve` line run for you), then prints the URL,
+                                 a QR code and a one-use pairing code; --plain prints only the URL
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

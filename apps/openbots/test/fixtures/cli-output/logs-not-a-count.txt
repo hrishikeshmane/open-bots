@@ -1,0 +1,6 @@
+$ openbots logs many
+exit 1
+--- stdout
+--- stderr
+[openbots] error: logs takes a line count, not "many"
+[openbots] USAGE: Run `openbots --help` for the commands and options.

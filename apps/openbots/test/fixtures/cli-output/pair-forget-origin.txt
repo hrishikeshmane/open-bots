@@ -1,0 +1,6 @@
+$ openbots pair --forget-origin 5187
+exit 0
+--- stdout
+[openbots] none of those origins were allowed
+[openbots] allowed bot-web origins: none
+--- stderr

@@ -1,0 +1,5 @@
+$ openbots url status
+exit 0
+--- stdout
+[openbots] remote access is off (never turned on). `openbots url` sets it up with Tailscale Serve.
+--- stderr

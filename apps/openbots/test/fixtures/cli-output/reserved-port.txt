@@ -1,0 +1,6 @@
+$ openbots status --port 3773
+exit 1
+--- stdout
+--- stderr
+[openbots] error: port 3773 is reserved for another app's server on this machine
+[openbots] NOT_ISOLATED: OpenBots keeps its own state folder and ports: pick another folder (OPEN_BOTS_HOME) or port, never another install's.

@@ -1,0 +1,5 @@
+$ openbots devices
+exit 0
+--- stdout
+[openbots] no phones paired. `openbots pair --phone` adds one (remote access must be on).
+--- stderr

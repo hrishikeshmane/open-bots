@@ -1,0 +1,5 @@
+$ openbots logs --service
+exit 0
+--- stdout
+[openbots] no logs yet: OpenBots hasn't started here (`openbots start` starts it)
+--- stderr
