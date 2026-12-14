@@ -1,0 +1,9 @@
+$ openbots token --help
+exit 0
+--- stdout
+  openbots token [--json] [--ttl 15m] [--fresh] [--scope S]... | --revoke <id> | --prune
+                                 a scoped server bearer for scripts (--scope read, or operate: read and act)
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

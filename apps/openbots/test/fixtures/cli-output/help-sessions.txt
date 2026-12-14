@@ -1,0 +1,9 @@
+$ openbots sessions --help
+exit 0
+--- stdout
+  openbots sessions [--json] | --revoke <id>
+                                 the browsers paired with this install (label, paired, last seen, id); sign one out
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

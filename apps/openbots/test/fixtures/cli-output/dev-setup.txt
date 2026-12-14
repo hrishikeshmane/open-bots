@@ -1,0 +1,6 @@
+$ OPEN_BOTS_DEV=1 openbots setup
+exit 1
+--- stdout
+--- stderr
+[openbots] error: setup is for an install; contributors use `npm run setup` and `npm run dev`
+[openbots] WRONG_INSTALL: That command is for the other kind of install (a release or the dev stack): see `npm run openbots -- --help`.

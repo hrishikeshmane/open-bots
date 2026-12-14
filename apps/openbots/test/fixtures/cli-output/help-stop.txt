@@ -1,0 +1,8 @@
+$ openbots stop --help
+exit 0
+--- stdout
+  openbots stop                  stop them (and a managed Executor); with a service, it stays stopped
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

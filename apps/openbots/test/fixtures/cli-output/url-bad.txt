@@ -1,0 +1,6 @@
+$ openbots url on
+exit 1
+--- stdout
+--- stderr
+[openbots] error: url takes off, check or status (or nothing), not "on"
+[openbots] USAGE: Run `openbots --help` for the commands and options.

@@ -1,0 +1,6 @@
+$ openbots token --ttl forever
+exit 1
+--- stdout
+--- stderr
+[openbots] error: --ttl takes a duration like 15m or 1h, not "forever"
+[openbots] USAGE: Run `openbots --help` for the commands and options.

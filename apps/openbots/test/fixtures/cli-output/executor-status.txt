@@ -1,0 +1,5 @@
+$ openbots executor status
+exit 0
+--- stdout
+[openbots] not set up: `openbots executor setup`
+--- stderr

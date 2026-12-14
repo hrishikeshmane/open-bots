@@ -1,0 +1,5 @@
+$ openbots sessions
+exit 0
+--- stdout
+No paired browsers.
+--- stderr

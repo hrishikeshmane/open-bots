@@ -1,0 +1,5 @@
+$ openbots service status
+exit 0
+--- stdout
+[openbots] always on: off (it stops at a reboot; `openbots service install` keeps it running)
+--- stderr

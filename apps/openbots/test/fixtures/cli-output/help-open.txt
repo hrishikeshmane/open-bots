@@ -1,0 +1,10 @@
+$ openbots open --help
+exit 0
+--- stdout
+  openbots open [--print] [--no-browser]
+                                 open a new one-time pairing link in this computer's browser (prints it, with
+                                 a QR code, where there is no browser: over SSH, no desktop, --print)
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr
