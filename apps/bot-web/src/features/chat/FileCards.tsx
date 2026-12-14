@@ -97,7 +97,11 @@ function thumbOf(slug: string, path: string): Promise<string | null> {
   const known = thumbs.get(key);
   if (known !== undefined) return known;
   const made = fetchBotFile(slug, path).then((fetched) => {
-    if (!fetched.ok) return null;
+    // Not read (the computer out of reach, the file gone): the next mount asks again.
+    if (!fetched.ok) {
+      if (thumbs.get(key) === made) thumbs.delete(key);
+      return null;
+    }
     // Only what the launcher sniffed as a raster image becomes an <img> (never SVG or HTML).
     const preview = previewOf(fetched, path);
     return preview.kind === "image" ? preview.url : null;
