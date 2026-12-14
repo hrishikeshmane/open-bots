@@ -321,7 +321,8 @@ export function usedToday(spent: number, limit: number): string {
  */
 export function lowerBudgetNote(text: string, budget: { readonly spent: number; readonly limit: number }): string | null {
   const tokens = parseBudget(text);
-  if (tokens === null || tokens === budget.limit || tokens > budget.spent) return null;
+  // One Save would refuse (outside 10k–10M) gets Save's own error, not this.
+  if (tokens === null || tokens < MIN_ROOM_BUDGET || tokens > MAX_ROOM_BUDGET || tokens === budget.limit || tokens > budget.spent) return null;
   return `It used ${shortTokens(budget.spent)} today, so the next message pauses it until tomorrow or until you raise it.`;
 }
 

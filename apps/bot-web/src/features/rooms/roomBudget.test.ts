@@ -45,6 +45,7 @@ describe("the room budget field", () => {
     expect(lowerBudgetNote("500k", budget)).toBeNull();
     expect(lowerBudgetNote("1M", budget)).toBeNull();
     expect(lowerBudgetNote("lots", budget)).toBeNull();
+    expect(lowerBudgetNote("5k", budget)).toBeNull();
   });
 
   it("says when what it used is counted at a guess, so Usage agrees with a usage pause (QA automation-08)", () => {
