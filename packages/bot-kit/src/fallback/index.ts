@@ -430,3 +430,72 @@ export function fallbackNotice(input: { readonly cause: FallbackCause; readonly 
   const why = input.cause === "usage-limit" && input.until ? `${WHY[input.cause]} until ${input.until}` : WHY[input.cause];
   return `${input.from} could not answer (${why}). ${input.to} answered this one.`;
 }
+
+// ---------------------------------------------------------------- feed
+
+/** What the feed needs to know about the chat's fallback switches (`fallbackFeedMarks`). */
+export interface FallbackFeedMarks {
+  /** Failed runs a fallback answered again: their error card goes (the retry's own card shows if it fails). */
+  readonly retriedRuns: ReadonlySet<string>;
+  /** A retry's user message id → the one note shown in its place ("… could not answer (…). … answered this one."). */
+  readonly notices: ReadonlyMap<string, string>;
+  /** The server's "Switched to" items a switch and its way back made: the note says it, once. */
+  readonly quietItems: ReadonlySet<string>;
+}
+
+const NO_MARKS: FallbackFeedMarks = { retriedRuns: new Set(), notices: new Map(), quietItems: new Set() };
+
+/**
+ * The chat's fallback switches as the feed shows them (docs/design/fallback.md "What the chat
+ * shows"), read from the chat alone: a retry is a user message with a `fallback:` id, its failed
+ * message is the one it names, and why is that run's error (`fallbackCause`). `nameOf` names a
+ * model as the picker does. Pure.
+ */
+export function fallbackFeedMarks(chat: {
+  readonly runs: ReadonlyArray<{ readonly id: string; readonly userMessageId: string; readonly instanceId?: string | null; readonly model?: string | null }>;
+  readonly items: ReadonlyArray<
+    { readonly id: string; readonly kind: string; readonly runId?: string | null; readonly messageId?: string; readonly toProviderInstanceId?: string } & Partial<ProviderFailure> & { readonly resetAt?: string | null; readonly retry?: unknown }
+  >;
+}, nameOf: (instanceId: string, model: string) => string, untilOf: (resetAt: string) => string | null = () => null): FallbackFeedMarks {
+  const retries = chat.runs.filter((run) => isFallbackRetry(run.userMessageId));
+  if (retries.length === 0) return NO_MARKS;
+  const retriedRuns = new Set<string>();
+  const notices = new Map<string, string>();
+  const quietItems = new Set<string>();
+  for (const retry of retries) {
+    const failedMessageId = retry.userMessageId.slice(FALLBACK_RETRY_PREFIX.length);
+    const failed = chat.runs.find((run) => run.userMessageId === failedMessageId);
+    if (failed === undefined) continue;
+    retriedRuns.add(failed.id);
+    const error = chat.items.findLast((item) => item.kind === "error" && item.runId === failed.id && (item.retry === null || item.retry === undefined));
+    const cause =
+      error === undefined ? null : fallbackCause({ failureClass: error.failureClass ?? "unknown", code: error.code ?? null, message: error.message ?? null, retryable: error.retryable ?? null });
+    const name = (run: typeof failed) => (run.instanceId && run.model ? nameOf(run.instanceId, run.model) : (run.model ?? "Its model"));
+    const until = cause === "usage-limit" && typeof error?.resetAt === "string" ? untilOf(error.resetAt) : null;
+    notices.set(
+      retry.userMessageId,
+      cause === null ? `${name(failed)} could not answer. ${name(retry)} answered this one.` : fallbackNotice({ cause, from: name(failed), to: name(retry), until }),
+    );
+    // The server's own "Switched to" items around it: the one just before the retry, and the way back after it.
+    const retryAt = chat.items.findIndex((item) => item.kind === "user" && item.messageId === retry.userMessageId);
+    if (retryAt < 0) continue;
+    for (let index = retryAt - 1; index >= 0; index -= 1) {
+      const item = chat.items[index]!;
+      if (item.kind === "user") break;
+      if (item.kind === "handoff") {
+        quietItems.add(item.id);
+        break;
+      }
+    }
+    for (let index = retryAt + 1; index < chat.items.length; index += 1) {
+      const item = chat.items[index]!;
+      if (item.kind === "handoff") {
+        if (item.toProviderInstanceId === failed.instanceId) quietItems.add(item.id);
+        break;
+      }
+      // The way back's handoff comes before the next message; a message with none before it ends the look.
+      if (item.kind === "user") break;
+    }
+  }
+  return { retriedRuns, notices, quietItems };
+}

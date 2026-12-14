@@ -9,10 +9,8 @@
  * menu changes this Bot only. Sign in and Set up start today's flows
  * (`signInTarget`): Claude's is setup's Connect Claude card; Codex's is Terminal or Settings' Codex row.
  *
- * `role="fallback"` is the Fallback row: its value and the "not active yet" pill only, until the
- * fallback switch exists (docs/design/fallback.md).
+ * The Fallback row has its own picker: BotFallbackPicker.tsx.
  */
-import { fallbackLabel, type BotFallback } from "@open-bots/bot-kit/fallback";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { toastManager } from "@open-bots/bot-ui/components/toast";
 import { ModelPicker, type ModelPickerGroup, type ModelPickerScope } from "@open-bots/bot-ui/chat/ModelPicker";
@@ -40,8 +38,6 @@ export interface BotModelPickerProps {
   readonly value: ModelRef | null;
   /** This Bot's new model, with its effort: the host writes it. */
   readonly onChange: (model: ModelRef) => void;
-  /** "model" (default): the Model row. "fallback": the Fallback row, not active yet. */
-  readonly role?: "model" | "fallback";
   /** Offer This Bot / Every Bot (default: true for an existing Bot's Model row). */
   readonly scopes?: boolean;
   /** Replaces the value pill (the panel's row may render its own). */
@@ -52,8 +48,6 @@ export interface BotModelPickerProps {
   readonly className?: string;
 }
 
-/** Nothing stores a fallback yet, so every Bot reads None (off). */
-const NO_FALLBACK: BotFallback = { kind: "none" };
 
 const PILL =
   "inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-pill px-3 text-[13px] text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64 max-md:h-11";
@@ -73,18 +67,6 @@ export function BotModelPicker(props: BotModelPickerProps) {
   const model = value ? choice?.models.find((candidate) => candidate.slug === value.model) : undefined;
   const modelName = model?.name ?? value?.model ?? null;
   const effort = model?.effort ?? null;
-
-  if (props.role === "fallback") {
-    return (
-      <span className={cn("inline-flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground", props.className)} data-testid="bot-fallback">
-        {/* A fallback is off until the owner picks one; nothing stores a choice yet. */}
-        <span className="truncate">{fallbackLabel(NO_FALLBACK, (ref) => ref.model)}</span>
-        <span className="shrink-0 rounded-full bg-pill px-2 py-0.5 text-xs text-faint" title="The fallback model is designed but doesn't switch yet.">
-          Not active yet
-        </span>
-      </span>
-    );
-  }
 
   const scopes = props.scopes ?? (props.slug != null);
   const bots = directory.records.map((record) => ({ slug: record.slug, model: modelOf(record) }));
@@ -204,8 +186,8 @@ export function BotModelPicker(props: BotModelPickerProps) {
 }
 
 /**
- * Whether the Fallback row shows. Off until the fallback switch exists (docs/design/fallback.md):
- * a row that does nothing is clutter. The unit that builds the switch turns this on; the Bot panel's
- * Details › Works with then shows it (features/details/BotPanel).
+ * Whether the Fallback row shows in the Bot panel's Details › Works with (features/details/BotPanel,
+ * its picker features/bots/BotFallbackPicker). On since the launcher's switch is built and tested
+ * end to end (docs/design/fallback.md, scripts/qa/fallback-e2e.ts).
  */
-export const SHOW_FALLBACK_ROW = false;
+export const SHOW_FALLBACK_ROW = true;

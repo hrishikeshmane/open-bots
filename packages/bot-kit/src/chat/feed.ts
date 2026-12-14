@@ -67,6 +67,7 @@ import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
+import { fallbackFeedMarks } from "../fallback/index.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
 import { dayCaption, isoAt } from "./format.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
@@ -1061,6 +1062,12 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     const requestById = new Map(chat.requests.map((request) => [request.id, request]));
     // Steer item id → the reply it cut (`steerCutReplies` is keyed the other way round).
     const steerCuts = new Set(steerCutReplies(items).values());
+    // The fallback switch (docs/design/fallback.md): its retry reads as one note, the failed card goes.
+    const fallbackMarks = fallbackFeedMarks(
+      { runs: chat.runs, items },
+      (instanceId, model) => options.modelNames?.get(modelNameKey(instanceId, model)) ?? model,
+      (resetAt) => clockRead((now) => formatResetTime(resetAt, now, options.locale, options.timeZone)),
+    );
     const editKeys = new Set<string>();
     for (const item of items) {
       const key = item.kind === "user" ? draftEditKeyOfMessageId(item.messageId) : null;
@@ -1470,6 +1477,12 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       switch (item.kind) {
         case "user": {
           if (item.messageId.startsWith("async-answer:") || item.id.startsWith("async-answer:")) break;
+          // A fallback's retry of the message above: the one note in its place, never the words twice.
+          const fallbackNote = fallbackMarks.notices.get(item.messageId);
+          if (fallbackNote !== undefined) {
+            center(item, { kind: "chip", key: `chip:fallback:${item.id}`, icon: "switch", text: fallbackNote, strong: null, detail: null, tone: "default", more: null, tag: "fallback" });
+            break;
+          }
           // The reply this message cut while it was being written: the mark a Stop leaves, under its words.
           if (steerCuts.has(item.id)) center(item, { kind: "chip", key: `chip:cut:${item.id}`, icon: "stopped", text: "Stopped", strong: null, detail: null, tone: "default", more: null });
           // A message the ledger names as a handoff's delivery: a peer bubble (or, for an attempt that
@@ -1909,6 +1922,8 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           // "Retrying (n/10)" first); the same item's card stays when the retries end in failure.
           const signingIn = liveSignInRetry(item, isLiveItem(item));
           if (item.retry && isLiveItem(item) && !signingIn) break;
+          // A failure a fallback model answered again: the note says so; its card would ask for a fix nobody needs now.
+          if (item.runId !== null && fallbackMarks.retriedRuns.has(item.runId)) break;
           if (item.code === "workspace_preparation_failed" && item.status === "cancelled") break;
           if (item.status !== "failed" && !signingIn) {
             pushStep(item);
@@ -2016,6 +2031,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           if (!isLiveItem(item)) pushStep(item);
           break;
         case "handoff":
+          if (fallbackMarks.quietItems.has(item.id)) break;
           center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: (item.toModel ? (options.modelNames?.get(modelNameKey(item.toProviderInstanceId, item.toModel)) ?? item.toModel) : null) ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
           break;
         case "fork":

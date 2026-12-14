@@ -1,0 +1,90 @@
+/**
+ * The fallback switch in the feed (docs/design/fallback.md "What the chat shows"): the failed
+ * message shows once, its error card goes, the server's "Switched to" chips around the switch go,
+ * and one note says who could not answer, why, and who answered this one.
+ */
+import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createBotFeedDeriver, modelNameKey, type BotFeedRow, type FeedOptions } from "./feed.ts";
+
+const T0 = "2026-12-14T15:00:00.000Z";
+const at = (seconds: number) => `2026-12-14T15:${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}.000Z`;
+let position = 0;
+function item(kind: ChatItem["kind"], runId: string | null, fields: Record<string, unknown> = {}): ChatItem {
+  position += 1;
+  return { id: `i${position}`, type: kind, status: "completed", title: null, runId, providerTurnId: null, nativeId: null, parentItemId: null, position, visibility: "local", startedAt: at(position), completedAt: at(position + 1), updatedAt: at(position + 1), kind, ...fields } as unknown as ChatItem;
+}
+const user = (runId: string, messageId: string, text: string) => item("user", runId, { messageId, text, attachments: [], inputIntent: "turn_start", createdBy: "user", creationSource: "web", scheduledTaskId: null, senderThreadId: null });
+const say = (runId: string, text: string) => item("assistant", runId, { messageId: `a-${position}`, text, streaming: false, attachments: [] });
+const failure = (runId: string, message: string, resetAt: string | null = null) => item("error", runId, { status: "failed", failureClass: "provider_error", code: "-32603", message, retryable: null, resetAt, retry: null });
+const handoff = (toProviderInstanceId: string, toModel: string) => item("handoff", null, { toProviderInstanceId, toModel });
+
+const run = (id: string, userMessageId: string, status: string, instanceId: string, model: string) => ({ id, ordinal: 1, status, userMessageId, requestedAt: T0, startedAt: T0, completedAt: at(60), workStartedAt: T0, queueHeld: false, instanceId, model });
+function chat(runs: ReadonlyArray<ReturnType<typeof run>>, items: ReadonlyArray<ChatItem>): ThreadChatView {
+  return {
+    threadId: "t1",
+    projectId: "p1",
+    title: "Scout",
+    model: { instanceId: "claude-bots", model: "claude-sonnet-5-5" },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    sync: { status: "live", error: null },
+    history: { hasMore: false, loading: false, error: null },
+    runs,
+    activity: { working: false, workStartedAt: null, runStatus: "completed", activeRunId: null, interruptibleRunId: null, lastError: null },
+    items,
+    pending: { approvals: [], questions: [] },
+    requests: [],
+    queue: { messages: [], held: false, canPromoteToSteer: false },
+    capabilities: { steer: false, queue: true },
+  } as unknown as ThreadChatView;
+}
+const modelNames = new Map([
+  [modelNameKey("claude-bots", "claude-sonnet-5-5"), "Claude Sonnet 5.5"],
+  [modelNameKey("claude-bots", "claude-opus-5-5"), "Claude Opus 5.5"],
+  [modelNameKey("codex-bots", "gpt-5.5"), "GPT-5.5"],
+]);
+const derive = (view: ThreadChatView, overrides: Partial<FeedOptions> = {}) => createBotFeedDeriver()(view, { expandedRunIds: new Set(), now: Date.parse(T0), locale: "en-US", timeZone: "UTC", modelNames, ...overrides });
+const kinds = (rows: ReadonlyArray<BotFeedRow>) => rows.map((row) => (row.kind === "chip" ? `chip:${row.text}${row.strong ? ` ${row.strong}` : ""}` : row.kind === "user" ? `user:${row.text}` : row.kind === "assistant" ? `assistant:${(row as { text?: string }).text ?? ""}` : row.kind));
+
+describe("a fallback's switch in the feed", () => {
+  it("shows the message once, one note, and the answer: no error card, no switch chips", () => {
+    const view = chat(
+      [run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5"), run("r2", "fallback:m1", "completed", "codex-bots", "gpt-5.5"), run("r3", "m2", "completed", "claude-bots", "claude-sonnet-5-5")],
+      [user("r1", "m1", "Summarise my inbox"), failure("r1", "Claude AI usage limit reached."), handoff("codex-bots", "gpt-5.5"), user("r2", "fallback:m1", "Summarise my inbox"), say("r2", "Three new threads."), handoff("claude-bots", "claude-sonnet-5-5"), user("r3", "m2", "Thanks"), say("r3", "Any time.")],
+    );
+    const rows = kinds(derive(view));
+    expect(rows.filter((row) => row === "user:Summarise my inbox")).toHaveLength(1);
+    expect(rows).toContain("chip:Claude Sonnet 5.5 could not answer (usage limit). GPT-5.5 answered this one.");
+    expect(rows.some((row) => row.startsWith("chip:Switched to"))).toBe(false);
+    expect(rows).not.toContain("error");
+    expect(rows.indexOf("user:Summarise my inbox")).toBeLessThan(rows.indexOf("chip:Claude Sonnet 5.5 could not answer (usage limit). GPT-5.5 answered this one."));
+    expect(rows).toContain("user:Thanks");
+  });
+
+  it("says until when a usage limit named its reset, as the usage card words it", () => {
+    const view = chat(
+      [run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5"), run("r2", "fallback:m1", "completed", "claude-bots", "claude-opus-5-5")],
+      [user("r1", "m1", "Hi"), failure("r1", "You've hit your limit", "2026-12-14T15:40:00.000Z"), user("r2", "fallback:m1", "Hi"), say("r2", "Hello.")],
+    );
+    expect(kinds(derive(view)).find((row) => row.startsWith("chip:Claude Sonnet"))).toBe("chip:Claude Sonnet 5.5 could not answer (usage limit until Mon 3:40 PM). Claude Opus 5.5 answered this one.");
+  });
+
+  it("shows the retry's own card when the fallback failed too, and never the first one's", () => {
+    const view = chat(
+      [run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5"), run("r2", "fallback:m1", "failed", "codex-bots", "gpt-5.5")],
+      [user("r1", "m1", "Hi"), failure("r1", "API Error: Connection error."), user("r2", "fallback:m1", "Hi"), failure("r2", "API Error: Connection error.")],
+    );
+    const rows = derive(view);
+    expect(rows.filter((row) => row.kind === "error")).toHaveLength(1);
+    expect(rows.find((row) => row.kind === "error")).toMatchObject({ runId: "r2" });
+  });
+
+  it("leaves a chat with no switch exactly as it was", () => {
+    const view = chat([run("r1", "m1", "failed", "claude-bots", "claude-sonnet-5-5")], [user("r1", "m1", "Hi"), failure("r1", "Claude AI usage limit reached."), handoff("codex-bots", "gpt-5.5")]);
+    const rows = kinds(derive(view));
+    expect(rows).toContain("error");
+    expect(rows.some((row) => row.startsWith("chip:Switched to"))).toBe(true);
+  });
+});
