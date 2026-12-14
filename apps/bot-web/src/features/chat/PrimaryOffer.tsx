@@ -51,8 +51,8 @@ const NO_ROWS: ReadonlyArray<BotFeedRow> = [];
 
 
 /** The offer's row and what it needs, for the Bot's home chat (null record: not one). */
-export function usePrimaryOffer(input: { readonly record: BotRecord | null; readonly threadId: string; readonly environmentId: EnvironmentId }) {
-  const { record, threadId, environmentId } = input;
+export function usePrimaryOffer(input: { readonly record: BotRecord | null; readonly threadId: string; readonly environmentId: EnvironmentId; readonly replyFailed: boolean }) {
+  const { record, threadId, environmentId, replyFailed } = input;
   const directory = useBotDirectory();
   const clock = useRoutineClock();
   const routines = useAtomValue(t3.routines.listAtom(environmentId));
@@ -71,7 +71,7 @@ export function usePrimaryOffer(input: { readonly record: BotRecord | null; read
   const routine: LookAheadRoutine = existing === null ? "none" : existing.enabled ? "on" : "off";
   const hasRoutine = routine === "on";
   const phone = useIsPhoneCredential();
-  const { kind, eligible, fresh } = primaryOfferPlan({ primary, state: record?.state ?? null, answered, proactiveReady: proactive.status === "ready", briefOn, phone, known, routine });
+  const { kind, eligible, fresh } = primaryOfferPlan({ primary, state: record?.state ?? null, answered, proactiveReady: proactive.status === "ready", briefOn, phone, known, routine, replyFailed });
   // Once shown, it stays while this chat is open: Create routine turns it into "Created", not gone.
   const [shown, setShown] = useState(false);
   useEffect(() => {
