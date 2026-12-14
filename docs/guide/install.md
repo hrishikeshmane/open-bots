@@ -7,6 +7,11 @@ older hosts, other ports, other state dirs, paired browsers, and a full removal.
 
 ## Two ways to install
 
+**Not released yet.** OpenBots has no published release so far. The desktop app downloads, the
+one-line installer and `openbots update` start working with the first release. Until then the
+installer stops with "there is no OpenBots release yet" and changes nothing. To use OpenBots
+today, run it from a clone: [From a checkout](#from-a-checkout).
+
 | | Desktop app | In a terminal |
 | --- | --- | --- |
 | **For** | Your own Mac or Linux desktop | A server, a computer without a desktop, or if you prefer a command |
@@ -148,7 +153,8 @@ downloads anything and names the program holding it), or sandbox tools that can'
 What it does, in order:
 
 1. Works out your system (Linux or macOS, x64 or arm64) and finds the newest release. While there
-   is no stable release yet it takes the newest prerelease.
+   is no stable release yet it takes the newest prerelease; with no release at all it stops there
+   and writes nothing.
 2. Downloads the release's `openbots-<version>.tgz` and its `SHA256SUMS` over https into a
    private folder inside `~/.openbots`, and checks the file's sha256 against that list. If they
    differ it stops there: nothing is unpacked, nothing runs, and the download is removed.
@@ -158,6 +164,7 @@ What it does, in order:
 4. Hands over to `openbots setup`, which asks nothing. Setup also turns on the always-on service,
    so OpenBots comes back after a restart ([Always on](#always-on)): a user service on Linux, a
    login item on a Mac, two crontab lines where there is neither. Add `-- --no-service` to skip it.
+   With `OPEN_BOTS_HOME` set to a folder of your own it stays off unless you add `-- --service`.
 
 It never uses `sudo` and never edits your shell's startup files: when `~/.local/bin` isn't on your
 `PATH` it prints the one line to add. Everything it writes is inside your home folder, with one
@@ -199,7 +206,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | **Codex** (optional) | For Codex Bots: the Codex CLI and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
 | **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it). Another architecture: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`, or see [the sandbox without root](sandbox-without-root.md). Ubuntu 23.10 and later: one `sudo` step, which setup prints ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)). |
-| **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
+| **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 1.8 GB. |
 | **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup says so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)). |
 
 ### Get Node
@@ -283,9 +290,9 @@ It asks nothing, takes about half a minute plus the download, and ends with Open
 browser, signed in, on your first Bot. This is all of it on a healthy computer:
 
 ```
-OpenBots 0.6.0
+OpenBots 0.6.0-alpha.13
   ✓ Installed       the openbots command is in ~/.local/bin
-  ✓ Server          downloaded (175 MB)
+  ✓ Server          downloaded (172 MB)
   ✓ Claude Code     2.1.335 found, signed in
   ✓ Running         http://127.0.0.1:5174, on this computer only, and it starts by itself after a restart
 
@@ -293,9 +300,9 @@ OpenBots is open in your browser, signed in. Say hello to your first Bot.
 Next time: openbots open
 ```
 
-While the server downloads, its line counts up (`downloading 92 of 175 MB`). Each step checks first,
-so running setup again repairs what's off. A second run that changes nothing prints one line,
-"Already set up and running: nothing changed.", and opens nothing.
+While the server downloads, its line counts up (`downloading 92 of 172 MB`). Each step checks first,
+so running setup again repairs what's off. A second run that changes nothing says "Already set up
+and running: nothing changed." and `Open it: openbots open`, and opens nothing.
 
 What it does, in order:
 
@@ -313,8 +320,8 @@ What it does, in order:
    never runs `sudo`. If the sandbox still can't work, one line says the one command that fixes it:
    on Ubuntu 23.10 and later, whose AppArmor blocks every sandbox tool it has no profile for, that
    is a `sudo sh …` step you run once ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
-   A Bot's own browser isn't part of setup: the Computer tab installs the browser when a Bot
-   needs one ([A Bot's own browser](computer.md)).
+   A Bot's own browser waits until a Bot needs one: the Computer tab installs it then, and setup
+   fetches it only when a Bot already has its computer on ([A Bot's own browser](computer.md)).
 4. **Claude Code and Codex.** It looks for both and says in one line what it found, and whether
    Claude Code is signed in when the server already knows. It installs neither. With no Claude
    Code, the line says "the first screen installs it for you", and it does: **Connect Claude**
@@ -366,6 +373,8 @@ The only two questions setup can ask, both only with `--service` (or `--cron`) a
 | `--tools-from DIR\|URL` | Another copy of OpenBots' prebuilt sandbox tools than the package's own, as `openbots tools install --from`. |
 | `--bin-dir DIR` | Put the command in DIR. |
 | `--forget-env NAME` | Stop keeping a variable for the service. Setup never drops a saved one otherwise: a shell without `AWS_PROFILE` or the API key leaves them as they are. |
+| `--server-archive FILE` | The chat server's release archive from a file instead of a download, checked against the same sha256 ([What you install](#what-you-install)). |
+| `--executor-port N` | The port of Executor, the connected apps' vault (default 4312). |
 
 Without a terminal (a script, CI, the desktop app) setup asks nothing either and prints every row,
 as `--verbose` does.
@@ -389,16 +398,18 @@ itself, and `openbots open` opens it. With the service off, `openbots start` sta
 opens it in your browser, signed in.
 
 OpenBots' chat server listens on 127.0.0.1:4773, the web app on http://127.0.0.1:5174 and the
-launcher that manages them on 127.0.0.1:4779: on this computer only. On an older Linux, the first
-start also downloads a compatible glibc (about 3.5 MB, pinned by checksum).
+launcher that manages them on 127.0.0.1:4779: on this computer only. On an older Linux, setup
+also downloads a compatible glibc (about 3.5 MB, pinned by checksum).
 
 ### Open it, signed in
 
 Setup and `openbots start` open a signed-in link in your browser when you run them at a desktop
 (`xdg-open` on Linux). Over SSH, on a machine with no desktop, or from a script, they print it
-instead. It opens OpenBot's chat, or **Set up** if something still needs you. The link works once
-and expires after 15 minutes. `openbots open` opens a new one; `openbots open --print` (or
-`openbots pair`) prints it with a QR code, for a machine with no browser. Treat it as a password.
+instead. It opens OpenBot's chat, or **Set up** if something still needs you. Open the link
+within a minute: it works once. The pairing code printed beside it can be typed on the app's
+Connect page instead, once, for 15 minutes. `openbots open` opens a new link; `openbots open
+--print` prints it with a QR code, for a machine with no browser, and `openbots pair` prints it
+without one. Treat both as a password.
 
 Another browser on the same computer needs no command: it shows **Connect this browser** with a
 short code. Type that code where OpenBots is already signed in on this computer (the OpenBots app,
@@ -415,7 +426,7 @@ No browser on that machine (a cloud desktop, a server)? From your Mac or Linux l
 and ssh:
 
 ```sh
-node openbots-connect.mjs you@your-server     # the one file that came with the release
+node openbots-connect.mjs you@your-server     # one file, inside the release's package (below)
 ```
 
 It runs `openbots start` there (nothing happens if it's running), reads the install's real ports
@@ -479,7 +490,7 @@ an API key only after a yes):
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-…                                         # an API key, or:
 export CLAUDE_CODE_USE_BEDROCK=1 AWS_REGION=us-east-1 AWS_PROFILE=<profile>   # Bedrock
-openbots setup && openbots restart
+openbots setup --service && openbots restart
 ```
 
 The Bots see your real `~/.aws/config` and `~/.aws/credentials` (see
@@ -529,15 +540,17 @@ now** hides the offer; the same thing stays in **Settings › General**.
 <img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot dialog: Import, a search, categories, the model the Bots run on, then the templates, starting with Chief of Staff, Inbox Triage, Expense Manager and Research Analyst">
 
 1. Press **+** (New Bot), next to Search at the top of the sidebar.
-2. Tap a template (12 of them, like Chief of Staff, Inbox Triage or Travel Planner; search or pick
-   a category): that creates it. **Customize**, in a template's **⋯**, opens a short form first
+2. Tap a template (14 of them, like Chief of Staff, Inbox Triage or Travel Planner; search or pick
+   a category) to see what it makes, then **Create** makes it. **Customize**, in the same preview,
+   opens a short form first
    (name, what it does, avatar, model; the rest under **More options**). **Start blank** starts
    from nothing. Either form keeps what you typed if the page reloads, until the Bot is made or
    you close the tab. **Describe the Bot you want** drafts one from a sentence (one model call); you
    check the draft before it's made, and it arrives paused, with no apps.
 3. The Bot's chat opens with a short hello: what it does and one way to start. It asks you
    nothing and makes no model call, so just write to it when you're ready. **Skip intro** (in
-   **More options**, or for every new Bot in **Settings › New Bots**) opens the chat empty instead.
+   **More options**, or for every new Bot by turning off **Intro chat** in **Settings › General ›
+   New Bots**) opens the chat empty instead.
 
 A template's routines start paused, so nothing runs until you say so. With Bots, OpenBots opens
 on a Bot's chat (your starred one, else the first in the sidebar), and **Tasks**, at the top of the
@@ -552,8 +565,9 @@ service to your computer (one of the three below), as your user, never as root. 
 --no-service` doesn't, and `openbots service install` (or `openbots setup --service`) adds it later.
 `openbots service show` prints what it writes. The service runs `openbots run`, OpenBots in the
 foreground, so the service manager sees it stop. When OpenBots is already running, the service's
-`openbots run` watches that one instead of starting a second, so turning it on restarts nothing; a
-crash after that is restarted by the service.
+`openbots run` watches that one instead of starting a second, so turning it on from setup or
+Settings restarts nothing; a crash after that is restarted by the service. `openbots service
+install` hands a running OpenBots over to the service instead, with a pause of a few seconds.
 
 **Settings › Computer › Keeps running after a restart** is the switch. Off disables the service
 for the next restart (`systemctl --user disable`; on a Mac the plist moves out of
@@ -570,7 +584,7 @@ is gone after a restart, so the row says to move it instead of turning on.
   `Restart=always`, and lingering turned on for your user (so it runs after you log out and starts
   at boot). Lingering needs an administrator on some distros: setup and Settings then say
   `sudo loginctl enable-linger <you>` in one line (until then it starts when you log in), and only
-  `--service` at a terminal offers to run it.
+  `openbots setup --service` or `openbots service install` at a terminal offers to run it.
 - **macOS:** a login item (launchd) that runs while you're logged in at the Mac, wrapped in
   `caffeinate` so the Mac doesn't idle-sleep while OpenBots runs. OpenBots doesn't use
   `launchctl disable` or `launchctl enable` (each leaves an entry in macOS's own list that outlives
@@ -670,16 +684,27 @@ you want to keep into **Instructions** and save there first.
 
 ## From a checkout
 
-Contributors run OpenBots from a clone. It needs Node 26.14.0 exactly (the version the chat
-server's own workspace builds with), its `corepack` (Node 26 doesn't bring one: `npm install -g
-corepack`), and git. With mise: `mise install node@26.14.0`, then `mise exec node@26.14.0 -- npm run setup`.
-`npm run setup` downloads the pinned server's archive
-into the shared cache once (every other worktree reuses it) and installs it for the dev stack,
-`npm run build` builds the web app, and `npm run install-cli` puts a small
-`openbots` shim in `~/.local/bin` that runs that checkout's launcher (`--dir DIR` for another
-folder; run it again after moving the checkout). It never replaces a file it didn't write, and
-setup never replaces it either. `openbots setup` works from a checkout too: it skips the install
-step and runs the rest. The checkout with its installs is about 1.8 GB.
+Until the first release, this is the way to run OpenBots, and contributors run it this way too. It
+needs git, Node 26.14.0 (the version the chat server's own workspace builds with; `.nvmrc` names
+it) and its `corepack`, which Node 26 doesn't bring. With mise: `mise install node@26.14.0`, then
+run the steps below under `mise exec node@26.14.0 --`.
+
+```sh
+git clone https://github.com/hrishikeshmane/open-bots.git && cd open-bots
+npm install -g corepack   # once
+npm run setup             # the installs and the pinned chat server
+npm run build             # the web app
+npm run install-cli       # the openbots command, in ~/.local/bin
+openbots setup            # starts OpenBots and opens it, signed in
+```
+
+`npm run setup` downloads the pinned server's archive into the shared cache once (every other
+worktree reuses it). `npm run install-cli` puts a small `openbots` shim in `~/.local/bin` that
+runs that checkout's launcher (`--dir DIR` for another folder; run it again after moving the
+checkout). It never replaces a file it didn't write, and setup never replaces it either.
+`openbots setup` from a checkout skips the install step and runs the rest. It doesn't turn on the
+always-on service by itself: `openbots service install` does, or Settings › Computer › **Keeps
+running after a restart**. The checkout with its installs is about 1.8 GB.
 
 ## Older Linux (glibc older than 2.28)
 
@@ -767,9 +792,10 @@ prints one. Open it in a browser on the same
 machine (or through `openbots connect`): it pairs that browser with your server and the launcher, then strips
 the secrets from the address bar.
 
-Treat the link as a secret. Its pairing code works once and expires after 15 minutes, but it also
-carries the launcher's token, which lasts until you rotate it: delete `~/.openbots/control/token`
-and run `openbots restart`.
+Treat the link as a secret. It works once, within a minute (a restart voids it); its pairing
+code works once, for 15 minutes. The link never holds the launcher's own token, only a one-time
+ticket for a key of that browser's own. The token stays on this computer until you rotate it:
+delete `~/.openbots/control/token` and run `openbots restart`.
 
 ## Paired browsers
 
@@ -788,6 +814,8 @@ computer. [Safety](safety.md#what-a-paired-browser-keeps) has the sizes and the 
 
 `OPEN_BOTS_HOME=/path/to/state openbots …` keeps everything there instead of `~/.openbots`. Read
 `~/.openbots` in these docs as your state dir. The state dir is owner-only (0700 dirs, 0600 files).
+Setup leaves the always-on service off for a state dir of its own: `openbots setup --service`
+turns it on.
 
 ## The server's own `HOME`
 
@@ -837,8 +865,8 @@ chmod 600 ~/.openbots/config/host.env
 ```
 
 The launcher reads it on every command, before it works out the Bots' settings, and its values win
-over the shell's. It refuses to run while the file belongs to another user or others can read or
-write it. It takes any of the variables on this page and the others OpenBots reads
+over the shell's. It refuses to run while the file or its folder belongs to another user or is open to anyone else
+(`chmod 600` the file, `700` the folder). It takes any of the variables on this page and the others OpenBots reads
 (`OPEN_BOTS_DEDICATED_HOME`, `OPEN_BOTS_SERVER_HOME`, the provider variables, …), except the two
 that pick the folder it lives in: `OPEN_BOTS_HOME` and `OPEN_BOTS_DEV_DIR` in it are ignored. With
 `OPEN_BOTS_DEDICATED_HOME` or `OPEN_BOTS_SERVER_HOME` in it, the launcher works out its folders
@@ -852,7 +880,7 @@ Bots can never read the usual credential folders (`~/.ssh`, `~/.aws`, `~/.config
 of your own may keep its login somewhere else. `openbots setup` and `openbots status` list the
 folders in your home that look like credentials but that Bots could still read: a cloud CLI's
 folder, or a folder whose name or contents say cookie, token, credential, secret, auth or sso. For
-example, `~/.corp-login looks like credentials (cookie)`. When there are several, `status` says how
+example, `~/.corp-login looks like credentials (it holds "cookie")`. When there are several, `status` says how
 many in one line; `openbots status --verbose` lists each with the name that matched, and prints the
 one `OPEN_BOTS_SECRET_DIRS=…` line for `config/host.env` that keeps Bots out of all of them (with
 what the line already had). Add the ones that are credentials to `OPEN_BOTS_SECRET_DIRS` in
@@ -882,8 +910,9 @@ elsewhere is yours to delete by hand).
    OpenBots' access at each service you connected. Executor's tokens live in
    `~/.openbots/executor/`, and deleting them doesn't revoke them.
 2. `openbots uninstall` lists what it removes and asks (`--yes` for scripts): it stops
-   OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote and
-   every installed version. Your Bots, chats, the Codex Bots' sign-in and logs stay in `~/.openbots`,
+   OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote,
+   every installed version and the Node the installer brought. Your Bots, chats, the Bots' sign-ins,
+   settings and logs stay in `~/.openbots`,
    and the installer sets it up again. `openbots uninstall --purge` removes those too, and the
    download cache. It deletes only what OpenBots made: a state dir carrying its marker
    (`.openbots-state`) and exactly `~/.cache/openbots` (or `$XDG_CACHE_HOME/openbots`). A cache
@@ -896,13 +925,13 @@ rm -rf ~/openbots-tools                # the no-root sandbox tools' build dir, i
 rm -rf ~/.npm/_npx                     # optional: npm's cache of npx packages (shared with other npx use)
 ```
 
-At a terminal, `openbots uninstall` without `--purge` asks a second question, "no" by default:
+At a terminal, `openbots uninstall` without `--purge` or `--yes` asks a second question, "no" by default:
 whether to delete `~/.openbots` and the download cache too, with their size (about 1 GB after a
 while, most of it the chat server). Kept them, and want them gone later? The `openbots` command, and
 the Node the installer brought, are gone by then, so uninstall's last lines say what stayed, its
-size, and the one line that deletes it, which needs nothing of OpenBots:
+size, and the one line that deletes it, which needs nothing of OpenBots, with your full paths:
 `chmod -R u+w ~/.openbots ~/.cache/openbots && rm -rf ~/.openbots ~/.cache/openbots` (the sandbox
-tools dir is read-only on purpose).
+tools dir is read-only on purpose; the cache is in the line only when it exists).
 
 From a checkout instead: `openbots stop` (and `openbots service uninstall` if setup installed the
 service), then `npm run install-cli -- --uninstall`. It removes its command, refuses while OpenBots

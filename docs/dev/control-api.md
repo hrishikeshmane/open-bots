@@ -125,6 +125,13 @@ handler makes itself (a phone's quieter-only patch, the computer-only pairing ro
 `test/controlRouteAreas.test.mjs` proves each area's routes still refuse no bearer (401) and the
 wrong scope (403).
 
+The complete list of routes, each with its scope, is `control/scopes.mjs` and the `*_ROUTE_SCOPES`
+tables it imports (`test/devices.test.mjs` fails when a route the server answers has no entry, or
+an entry names no route). The endpoints below are the ones with rules worth explaining; a route
+missing here (a room's members, a channel's test message, the computer's frames) is listed with
+its body and answer in the header comment of its area's file (`roomsApi.mjs`, `channels/api.mjs`,
+`computerApi.mjs`, …).
+
 ## Endpoints
 
 ### `GET /v1/stream?topic=<GET path>&topic=…`
