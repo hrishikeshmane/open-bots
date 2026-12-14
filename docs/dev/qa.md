@@ -45,6 +45,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `dock-e2e.ts` | `--only dock` | The decisions dock and folded turns | the suite | 4 min (load 4), 103 checks |
 | `edited-draft-e2e.ts` | `--only edited-draft` | Drafts edited in place | the suite | 88 s (load 10-8, suite) |
 | `env-pointers-e2e.ts` | `--only env-pointers` | Set up registers the instances a launcher start writes | the suite | 29 s (load 11-11, suite) |
+| `failed-first-reply-e2e.ts` | `--only failed-first-reply` | A first reply that fails: the primary Bot's offer waits for one that goes through (PR #148) | the suite | 38 s (load 3-7), 13 checks |
 | `failure-cards-e2e.ts` | `--only failure-cards` | A failed reply names the one thing to tap | CI (every PR) and the suite | 54 s (load 11-8, suite) |
 | `feed-reach-e2e.ts` | `--only feed-reach` | Search, find, keys and selection reach every row of a long chat | the suite | 3 min (load 8-6, suite) |
 | `feed-window-e2e.ts` | `--only feed-window` | The windowed feed scrolls, pages and streams without jumps | the suite | 6 min (load 8-5, suite) |
@@ -52,6 +53,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `fresh-install-app-e2e.ts` | `--only fresh-install-app` | Fresh-install app items (dev Vite) | the suite | 2 min (load 5-8, suite) |
 | `fresh-start-e2e.ts` | `--only fresh-start` | Fresh start and the context ring | CI (every PR) and the suite | 50 s (load 5-7, suite) |
 | `ftux-e2e.ts` | `--only ftux` | OpenBot's first run | the suite | 62 s (load 6) |
+| `full-disk-e2e.ts` | `--only full-disk` | A real full disk under the server's data (a tmpfs in a user namespace): said once, picked up again by itself (PR #158) | the suite (skips without unprivileged user namespaces) | 2 min (load 3-9), 8 checks |
 | `handoffs-e2e.ts` | `--only handoffs` | Handoffs phase 1 | the suite | 6 min (load 7-4, suite) |
 | `hold-tap-e2e.ts` | `--only hold-tap` | Taps and long presses on a phone, production build | CI (every PR) and the suite | 48 s (load 7-8, suite) |
 | `honest-routines-e2e.ts` | `--only honest-routines` | Honest routines and the cap on automatic work | the suite | 4 min (load 8-4, suite) |
@@ -92,6 +94,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `tasks-e2e.ts` | `--only tasks` | The Tasks page | the suite | 69 s (load 8), 44 checks |
 | `tiles-signed-out-e2e.ts` | `--only tiles-signed-out` | New Bot's tiles while signed out | CI (every PR) and the suite | 27 s (load 3-4, suite) |
 | `ui-catchup-e2e.ts` | `--only ui-catchup` | Small UI packages on the production build | the suite | 2 min (load 4-4, suite) |
+| `upload-restart-e2e.ts` | `--only upload-restart` | A restart of OpenBots while a file is part way up: Retry, nothing sent by itself, nothing twice (PR #180) | the suite | 50 s (load 3-9), 15 checks |
 | `usage-backfill-e2e.ts` | `--only usage-backfill` | Usage counts every run of the week | the suite | 37 s (load 4-5, suite) |
 | `voice-e2e.ts` | `--only voice` | Dictate, Read aloud, a Bot's voice | the suite | 2 min (load 5-4, suite) |
 | `work-behind-card-e2e.ts` | `--only work-behind-card` | Automatic work behind an unanswered card | CI (every PR) and the suite | 41 s (load 5-5, suite) |
@@ -753,6 +756,31 @@ queue: the server holds B (the tray says "Paused after an error · 1 queued"). C
 (useChat resumes a held queue, then queues behind it) is answered after B. A control sends C plainly
 and prints the pinned server's own order (it starts C ahead of the held B, which is why the app
 resumes first). The app's half is `useChat.test.tsx` "resumes a held queue before a new message".
+
+## Three things proven live: a full disk, a restart mid-upload, a failed first reply
+
+Each runs a private stack with the fake agent, its launcher seeing none of the host's own CLIs or
+home (`hostFreeEnv`), and is in the suite (`--only full-disk`, `--only upload-restart`,
+`--only failed-first-reply`).
+
+- `full-disk-e2e.ts` (PR #158): a real full disk with no sudo. The script runs itself again in an
+  unprivileged user and mount namespace (`unshare -Urm`) and mounts a 160 MB tmpfs over the stack's
+  server data folder, so a filled one gives the kernel's own ENOSPC and `statfs` 0 blocks free, as a
+  real full disk does, to the server's SQLite, the server's CLI and the launcher's free-space probe.
+  Stopped, filled to its last 150 KB and started again, the server starts and fills the rest, so the
+  launcher's new server session meets the full disk: the log says so once, `status` says the disk is
+  full, and after the filler goes the log says the session is back with no restart. (Filled to the
+  last byte the server can't start at all.) It skips (exit 2) where unprivileged user namespaces are
+  refused (Ubuntu 24.04's AppArmor default, macOS). A quota'd loop file needs root (`losetup`).
+- `upload-restart-e2e.ts` (PR #180): `openbots restart` while a file's upload is part way over the
+  wire. Chrome runs through a loopback proxy of the script (`--proxy-port`) that sends the CSV's body
+  on at 64 KB/s; DevTools' own upload throttle (`Network.emulateNetworkConditions`) holds the whole
+  request back instead, so a restart then meets a refused connection, never a cut body. The cut file
+  says "…didn't answer." with Retry, nothing is sent again by itself, and one Retry sends the words
+  and both files, the one already up not uploaded twice.
+- `failed-first-reply-e2e.ts` (PR #148): OpenBot, the primary Bot, its first run open; the person's
+  first message fails (`/fail`). No offer while that reply runs or under its error card; it shows
+  after the next reply that goes through, and stays after a reload.
 
 ## A Claude chat after a failed first run
 
