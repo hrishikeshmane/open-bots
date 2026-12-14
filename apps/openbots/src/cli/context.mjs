@@ -55,7 +55,7 @@ export function createCliContext(argv, env, { version }) {
     controlPredatesTickets: false,
     /** The supervisor pid the last stop here said "stopped" for (so `stop` says it once, never "not running" after). */
     saidStopped: null,
-    // Filled in by bin as it reads them: the options, the layout, the command, the ports and URLs, the run files.
+    // Filled in by bin as it reads them: the options, the layout, the command, the ports, the run files.
     values: undefined,
     positionals: undefined,
     layout: undefined,
@@ -63,12 +63,24 @@ export function createCliContext(argv, env, { version }) {
     handedArgs: undefined,
     hostSettings: [],
     recordedPorts: undefined,
+    /** The ports this command uses (ports.mjs resolvePorts); a first start or a set-aside variable replaces them. */
     ports: undefined,
-    t3Port: undefined,
-    webPort: undefined,
-    ctlPort: undefined,
-    t3Url: undefined,
-    webUrl: undefined,
+    // Read from `ports` each time, so they never disagree with it.
+    get t3Port() {
+      return cli.ports.t3.port;
+    },
+    get webPort() {
+      return cli.ports.web.port;
+    },
+    get ctlPort() {
+      return cli.ports.control.port;
+    },
+    get t3Url() {
+      return `http://127.0.0.1:${cli.ports.t3.port}`;
+    },
+    get webUrl() {
+      return `http://127.0.0.1:${cli.ports.web.port}`;
+    },
   };
   cli.cliWords = (text) => (cli.devCli ? String(text).replaceAll("`openbots ", "`npm run openbots -- ") : text);
   cli.say = (message) => void (cli.hushed || (cli.progressToStderr ? process.stderr : process.stdout).write(cli.cliWords(`[openbots] ${message}\n`)));
@@ -133,11 +145,6 @@ export async function chooseFirstStartPorts(cli) {
   const label = { t3: "server", web: "web app", control: "launcher API" };
   cli.say(`the usual ports are taken here, so this install uses ${moved.map((key) => `${label[key]} :${chosen[key].port}`).join(", ")} (remembered)`);
   cli.ports = chosen;
-  cli.t3Port = cli.ports.t3.port;
-  cli.webPort = cli.ports.web.port;
-  cli.ctlPort = cli.ports.control.port;
-  cli.t3Url = `http://127.0.0.1:${cli.t3Port}`;
-  cli.webUrl = `http://127.0.0.1:${cli.webPort}`;
 }
 
 /**
@@ -152,11 +159,6 @@ export function setAsideVariables(cli, { keys, whileRunning = true }) {
   if (fromVariables.length === 0) return;
   for (const entry of fromVariables) cli.ports = { ...cli.ports, [entry.key]: { port: entry.recorded, source: "recorded" } };
   cli.setAside = [...cli.setAside, ...fromVariables];
-  cli.t3Port = cli.ports.t3.port;
-  cli.webPort = cli.ports.web.port;
-  cli.ctlPort = cli.ports.control.port;
-  cli.t3Url = `http://127.0.0.1:${cli.t3Port}`;
-  cli.webUrl = `http://127.0.0.1:${cli.webPort}`;
   // The recorded ports pass the same isolation check (never the owner's reserved ports).
   try {
     assertIsolated(cli.layout, [cli.t3Port, cli.webPort, cli.ctlPort]);

@@ -442,11 +442,6 @@ try {
   // A flag's value is this command's mistake (USAGE); a variable's or a file's is a setting (qa-2 g-16).
   cli.die(error.message, error.message.startsWith("--") ? "USAGE" : wordOf(error, "BAD_SETTING"));
 }
-cli.t3Port = cli.ports.t3.port;
-cli.webPort = cli.ports.web.port;
-cli.ctlPort = cli.ports.control.port;
-cli.t3Url = `http://127.0.0.1:${cli.t3Port}`;
-cli.webUrl = `http://127.0.0.1:${cli.webPort}`;
 
 // Every command checks isolation before touching files or the network. Then
 // make sure the run directory exists: the lock lives there, and a fresh state
