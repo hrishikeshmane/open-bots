@@ -23,7 +23,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { GaugeIcon, UsersIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
@@ -47,6 +47,7 @@ import { MessageActionsProvider, type MessageActions } from "./MessageRows";
 import { typingSwapMs } from "./PendingRow";
 import { RoomBotMessage, RoomOwnerMessage } from "./RoomMessages";
 import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
+import { roomSendLine, roomWaitLine } from "./roomSendLine";
 import { readRowMotion } from "./rowMotion";
 import { UnreadLine } from "./UnreadLine";
 import { useOpenAtLine } from "./useUnreadLine";
@@ -217,6 +218,35 @@ interface RoomQuote {
   readonly slug: string | null;
 }
 
+/** The composer's text as it is typed, outside React state: the line under the composer reads it, the page doesn't re-render per key. */
+function draftStore() {
+  let text = "";
+  const listeners = new Set<() => void>();
+  return {
+    set: (next: string) => {
+      if (next === text) return;
+      text = next;
+      for (const listener of listeners) listener();
+    },
+    read: () => text,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
+/** Under the composer: who a message goes to and what today comes to with it (roomSendLine), or what it waits for. One quiet line. */
+function SendLine(props: { readonly room: RoomView; readonly draft: ReturnType<typeof draftStore>; readonly replyTo: string | null; readonly workingName: string | null; readonly nameOf: (slug: string) => string }) {
+  const text = useSyncExternalStore(props.draft.subscribe, props.draft.read, props.draft.read);
+  const line = props.workingName !== null ? roomWaitLine(props.room, props.workingName) : roomSendLine(props.room, text, { replyTo: props.replyTo, nameOf: props.nameOf });
+  return (
+    <p className="mt-2 px-3 text-center text-xs leading-4 text-balance [overflow-wrap:anywhere] text-muted-foreground tabular-nums" data-testid="room-send-line">
+      {line}
+    </p>
+  );
+}
+
 export function RoomChatPage(props: { readonly slug: string }) {
   const { slug } = props;
   const page = useRoom(slug);
@@ -238,6 +268,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
     [room?.members, faces],
   );
   const composer = useRef<ComposerHandle>(null);
+  const [draft] = useState(draftStore);
   const feed = useRef<HTMLDivElement>(null);
   const [quote, setQuote] = useState<RoomQuote | null>(null);
   const quoteRef = useRef<RoomQuote | null>(null);
@@ -474,6 +505,11 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const queuedTexts = [...page.lines.filter((line) => line.kind === "owner" && queuedIds.has(line.id)), ...pendingOut.filter((entry) => entry.queued).map((entry) => entry.line)].map((line) => line.text);
   const queue = queuedTexts.length > 0 ? <RoomQueue room={room} texts={queuedTexts} /> : null;
   const nameOf = (member: string) => botName(directory.records.find((record) => record.slug === member) ?? null, member);
+  // A member by its Bot's name; one the directory doesn't have yet by the room's name for it, never its folder.
+  const memberName = (member: string) => {
+    const record = directory.records.find((candidate) => candidate.slug === member) ?? null;
+    return record?.spec ? botName(record) : room.members.find((candidate) => candidate.slug === member)?.name || botName(null, member);
+  };
   const lead = faces.get(room.members.find((member) => member.role === "lead")?.slug ?? "")?.name || "The lead";
   // Who wrote a line: a member's face; a Bot that has since left keeps its own (the directory's), never its slug.
   const authorFace = (member: string): ChatIdentity => {
@@ -617,6 +653,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
               }),
             ]}
             onSend={(text) => onSend(text)}
+            onTextChange={draft.set}
             onStop={onStop}
             onQuoteRemove={() => setQuote(null)}
             phone={phone}
@@ -629,6 +666,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
             runtimeMode="approval-required"
             userTexts={owners}
           />
+          {pauseCard === null && disabledReason === null ? <SendLine draft={draft} nameOf={memberName} replyTo={quote?.slug ?? null} room={room} workingName={working ? memberName(working.slug) : null} /> : null}
         </div>
       </div>
     </div>

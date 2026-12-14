@@ -11,6 +11,9 @@ import { useSyncExternalStore } from "react";
 import { EXPECTED_T3_VERSION } from "../../app/version";
 import { useActiveEnvironment, useConnectionState, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
 import { isSignedOut, subscribeKept } from "../../connection/keptData";
+import { shortHostLabel } from "../../lib/hostLabel";
+
+export { shortHostLabel };
 
 function subscribeOnline(listener: () => void) {
   window.addEventListener("online", listener);
@@ -46,12 +49,6 @@ export function useActiveServer() {
   const info = useServerInfo(environment?.environmentId ?? null);
   const skew: VersionSkew | null = resolveVersionSkew(info?.serverVersion, EXPECTED_T3_VERSION);
   return { environment, health, info, skew, expectedVersion: EXPECTED_T3_VERSION };
-}
-
-/** "my-laptop.tail1234.ts.net" → "my-laptop"; IPs and short names stay. */
-export function shortHostLabel(label: string): string {
-  if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(label) || !label.includes(".")) return label;
-  return label.split(".")[0] || label;
 }
 
 /**

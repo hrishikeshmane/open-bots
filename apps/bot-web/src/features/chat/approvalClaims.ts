@@ -6,6 +6,8 @@
  * marks the card as the user's so no tab's grant takes it. The adapter keeps it to one answer at a
  * time within a tab (`answering`), and T3 takes only the first answer of a request.
  */
+import type { SharedClaim } from "@open-bots/bot-kit/chat";
+
 const CLAIM_PREFIX = "openbots.approvalClaim.";
 const CLAIM_MS = 2 * 60_000;
 
@@ -85,13 +87,6 @@ export function heldByGrant(environmentId: string, requestId: string, nowMs: num
 export function resetApprovalClaims(): void {
   claimed.clear();
 }
-
-/**
- * The launcher's claim registry (saved rules, Fable round 1 change 5): the one every answerer
- * shares, its rules answerer included, so a card the user holds is never answered by a rule or by
- * any tab's edit grant. `null` without a paired launcher (then only this browser's claims hold).
- */
-export type SharedClaim = (card: { readonly threadId: string; readonly requestId: string }, owner: "user" | "grant") => Promise<boolean>;
 
 /** This browser's claim, then the launcher's: true only when both give the card to this tab's grant. */
 export async function claimForGrantEverywhere(environmentId: string, threadId: string, requestId: string, shared: SharedClaim | null): Promise<boolean> {
