@@ -330,7 +330,7 @@ function nativeBinaryFiles(env, home, userHome) {
 }
 
 /** Every path the control API writes to, or names in the bots' deny rules. */
-export function controlPaths(layout, { home = os.homedir(), env = process.env } = {}) {
+export function controlPaths(layout, { home = os.homedir(), env = process.env, ancestorsTop = null } = {}) {
   // OpenBots' own Claude Code folder and app sign-in join the CLI search and the login store (sandbox.mjs).
   useOwnedStateRoot(layout.root);
   const codexHome = codexHomeSecretDir(env, { home, root: layout.root, projectsDir: layout.projectsDir });
@@ -491,6 +491,12 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
     // The running launcher (a checkout's apps/openbots or a package's version dir) and the installed versions (`<root>/app`).
     launcherDirs: [...new Set([path.join(REPO_ROOT, "apps", "openbots"), APP_DIR, path.join(layout.root, "app")])].concat(layout.runtimeDir, path.join(home, ".local", "bin", "t3")),
     homes,
+    /**
+     * Tests only: where the walks up from the Bots root stop (hostContext inheritedDirs, mcpPolicy
+     * ancestorDirs), a scratch machine's root, so a test never reads the folders above its temp dir.
+     * Absent in the launcher: the walks go to `/`, as Claude's do.
+     */
+    ...(ancestorsTop === null ? {} : { ancestorsTop: path.resolve(ancestorsTop) }),
   };
 }
 

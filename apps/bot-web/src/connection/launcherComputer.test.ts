@@ -131,6 +131,30 @@ describe("the launcher's computer stream", () => {
     stream.stop();
   });
 
+  // H16 (e2e-green, 1 run in 6): a frame poll answered with "you" from before a Give back arrived
+  // after the Give back's own answer ("agent"), and with a still page no newer frame came to fix it.
+  it("a frame from before a Give back never puts control back to you", async () => {
+    let answerOld: (() => void) | null = null;
+    const launcher = fakeLauncher([
+      () => frameResponse(1, "you"),
+      () => new Promise<Response>((resolve) => void (answerOld = () => resolve(frameResponse(2, "you")))) as never,
+    ]);
+    const seen = recorder();
+    const stream = connectLauncherStream(launcher.client, "scout", seen.handlers, { canOperate: true, visibility: visibilityStub(), sleep: async () => {} });
+    for (let index = 0; index < 5; index += 1) await tick();
+    expect(seen.controls.at(-1)?.controller).toBe("you");
+    // Give back while the second poll is still out.
+    stream.send({ type: "releaseControl" });
+    for (let index = 0; index < 5; index += 1) await tick();
+    expect(seen.controls.at(-1)?.controller).toBe("agent");
+    // The poll that left before it comes back with the old controller: its frame paints, its word doesn't count.
+    answerOld!();
+    for (let index = 0; index < 10; index += 1) await tick();
+    expect(seen.frames).toEqual([1, 2]);
+    expect(seen.controls.at(-1)?.controller).toBe("agent");
+    stream.stop();
+  });
+
   it("a credential without the computer scope can't take over", () => {
     const launcher = fakeLauncher([]);
     const stream = connectLauncherStream(launcher.client, "scout", recorder().handlers, { canOperate: false, visibility: visibilityStub(false), sleep: async () => {} });
