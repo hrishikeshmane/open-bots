@@ -60,7 +60,7 @@
 //   GET    /v1/connectors/:botId/allowlist|manifest    (PUT manifest / PUT bundle: 405, the launcher generates them)
 //   GET|DELETE /v1/connectors/:botId/bundle/:file      raw bytes
 //   POST|DELETE /v1/connectors/:botId/edits {tool,input,fields}  an owner's edit before its Allow (draftEdits.mjs)
-//   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem, deleting? }] };
+//   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem, deleting? }], creating };
 //                                                      first finishes a delete cut off after its folder went
 //   GET|PUT|DELETE /v1/bots/:botId/state               BotState (<state>/bots-state/<botId>/state.json), ETag;
 //                                                      PUT honours If-Match / If-None-Match: *

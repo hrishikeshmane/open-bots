@@ -1083,6 +1083,12 @@ export interface BotsListing {
   /** Every name directly under `root`, every stored botId and every connector botId: a new slug must avoid these. */
   readonly taken: ReadonlyArray<string>;
   readonly bots: ReadonlyArray<BotFolderEntry>;
+  /**
+   * The slugs whose Bot folder is a create still in progress (the launcher made it, its creation
+   * record matches, no state is saved): the only folders a create cut off by a reload may undo
+   * (bot-web `lib/bots/cutCreates.ts`). Absent from an older launcher: none.
+   */
+  readonly creating?: ReadonlyArray<string>;
   /** This install's salt for known-destination ids (64 hex), made once by the launcher; absent from an older one. */
   readonly destinationSalt?: string;
 }

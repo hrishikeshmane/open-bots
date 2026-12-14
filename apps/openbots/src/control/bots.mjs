@@ -387,6 +387,8 @@ export function starOpenBotOnce(paths, { now = () => new Date().toISOString() } 
  * and the Bot is listed whole). A Bot whose delete got past its folder is not listed.
  * `taken` is every name a new Bot must not use: folders in the projects dir, stored states and
  * connector state (a new Bot must never inherit an old allowlist).
+ * `creating`: the folders whose create is still in progress (`createsInProgress`), sorted: what a
+ * page whose create was cut off (a reload) may undo, and nothing else.
  */
 export function listBots(paths, { now = Date.now() } = {}) {
   const rootPath = path.resolve(paths.projectsDir);
@@ -418,7 +420,32 @@ export function listBots(paths, { now = Date.now() } = {}) {
     bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision, ...(deleting ? { deleting: true } : {}) });
   }
   const salt = destinationSalt(paths);
-  return { root: rootPath, roots: rootSpellings(paths), taken, bots, ...(salt === null ? {} : { destinationSalt: salt }) };
+  const creating = createsInProgress(paths, root, entries);
+  return { root: rootPath, roots: rootSpellings(paths), taken, bots, creating, ...(salt === null ? {} : { destinationSalt: salt }) };
+}
+
+/**
+ * The Bot folders (of `entries`, the names in the projects dir) whose create is still in progress:
+ * this API made the folder (its creation record matches the folder's inode and the marker's
+ * nonce, `createdHere`) and no state was saved for it. Only these may a cut-off create undo
+ * (h-09: the page reloaded between the folder, the server's project and the state); a folder
+ * someone made, or a Bot whose state was saved, is never one.
+ */
+function createsInProgress(paths, root, entries) {
+  if (root === null) return [];
+  const creating = [];
+  for (const botId of entries) {
+    if (!BOT_SLUG.test(botId) || creating.length >= MAX_BOTS) continue;
+    try {
+      const folder = lstatOrNull(path.join(root, botId));
+      if (folder === null || folder.isSymbolicLink() || !folder.isDirectory()) continue;
+      if (readManaged(paths.botsStateDir, [botId, STATE_FILE], { maxBytes: MAX_STORED_BYTES }) !== null) continue;
+      if (createdHere(paths, root, botId, folder)) creating.push(botId);
+    } catch {
+      // Unreadable or refused: not shown to be a create in progress, so never undone.
+    }
+  }
+  return creating.sort();
 }
 
 /** GET /v1/bots/:botId/state: the stored BotState with its revision as ETag; 404 when there is none. */
