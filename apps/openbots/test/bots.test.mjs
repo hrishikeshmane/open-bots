@@ -903,7 +903,7 @@ describe("bots API", () => {
         fs.chmodSync(dir, 0o000);
         const closed = await get("/v1/bots/locked/folder");
         assert.equal(closed.status, 403);
-        assert.match(closed.json.error, /permission denied/);
+        assert.match(closed.json.error, /^OpenBots isn't allowed to read or change “locked\/bot\.json” \(its permissions were changed\)\. Make it readable and writable by your user again, then try again\.$/);
       } finally {
         fs.chmodSync(dir, 0o755);
         fs.chmodSync(path.join(dir, "private"), 0o755);
