@@ -487,6 +487,11 @@ The scripts' Chrome (`scripts/qa/findChrome.mjs`, used by `browser.mjs` and `cdp
 Chromium. With none, a script stops with "no Chrome found" and says how to give one: set
 `OPEN_BOTS_CHROME`, or `npx playwright install chromium-headless-shell`.
 
+`browser.mjs` gives Chrome 60 seconds to print its DevTools address
+(`OPEN_BOTS_QA_CHROME_START_MS` changes it). A Chrome that is missing, exits at once or never
+answers ends the run with a report whose `error` says which, never with empty output: an e2e that
+shows "unreadable browser report" with nothing after it is reading something other than that.
+
 **Driving the app in a browser** (QA agents):
 1. `npm run openbots -- status` (start it with `npm run dev` if needed) and make sure
    http://127.0.0.1:5174 answers.
