@@ -154,6 +154,9 @@ describe("message actions", () => {
     const said = (key: string) => within(key).querySelector("[data-message-target] [data-testid=message-speaker]");
     expect(said("user:1")?.textContent).toBe("You: ");
     expect(said("assistant:2")?.textContent).toBe("Chief of Staff: ");
+    // Heard first, before the words.
+    expect(within("user:1").querySelector("[data-message-target]")?.textContent).toMatch(/^You: First/u);
+    expect(within("assistant:2").querySelector("[data-message-target]")?.textContent).toMatch(/^Chief of Staff: Answer one/u);
     // Heard, not seen, and never found or copied.
     expect(said("user:1")?.className).toContain("sr-only");
     expect(said("user:1")?.hasAttribute("data-find-skip")).toBe(true);

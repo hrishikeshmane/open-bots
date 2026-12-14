@@ -312,8 +312,8 @@ export const UserBubble = memo(function UserBubble(props: {
         className={cn("relative min-w-0 max-w-[75%] rounded-[20px] bubble-accent max-md:max-w-[82%]", ROW_RING, open && "w-full")}
         data-message-target=""
       >
-        {props.badge}
         <SpeakerLabel speaker={props.speaker} />
+        {props.badge}
         <FoldedMessageHeader controls={foldId} expanded={open} holdProps={props.holdProps as HTMLAttributes<HTMLButtonElement> | undefined} icon={MessagesSquareIcon} label={props.folded.label} onToggle={() => setOpen((value) => !value)} prefix={props.folded.prefix} summary={props.folded.summary} />
         {/* Mounted while closed, so the chat's find reads it (and opens it on a match). */}
         <div
@@ -353,9 +353,9 @@ export const UserBubble = memo(function UserBubble(props: {
         data-message-target=""
         id={bodyId}
       >
+        <SpeakerLabel speaker={props.speaker} />
         {body}
         {props.badge}
-        <SpeakerLabel speaker={props.speaker} />
       </div>
       </div>
       )}
