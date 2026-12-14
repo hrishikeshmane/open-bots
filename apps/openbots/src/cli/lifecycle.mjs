@@ -35,7 +35,7 @@ import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3S
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, neverStarted, ownEnvironmentId, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sharedText, sleep, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
 import { fakeAgentPath } from "./devFakeAgent.mjs";
-import { deliverPairing, printPairing } from "./pairing.mjs";
+import { deliverPairing, printPairing, verifyPairTargets } from "./pairing.mjs";
 
 export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
@@ -618,6 +618,26 @@ export const serviceCli = (cli, { throwing = false } = {}) =>
     },
   });
 
+/**
+ * A restart's last line. Open tabs reconnect by themselves (their sessions outlive it), so it mints
+ * no fresh pairing link: it says so, and that `openbots pair` gives one for a new browser (qa-3
+ * owner question 3, decided by the coordinator). A restart that moved the install to other ports
+ * prints the link as before: the open tabs are on the old ports and can't follow. The same checks
+ * as before a link (verifyPairTargets: the server answers and is this install's), so a restart
+ * whose server isn't back still fails; nothing secret is minted or sent for them.
+ */
+async function afterRestart(cli) {
+  if (cli.values.quiet) return;
+  const before = cli.recordedPorts;
+  const now = [["t3", cli.t3Port], ["control", cli.ctlPort], ...(cli.values["no-web"] ? [] : [["web", cli.webPort]])];
+  if (before !== null && now.some(([key, port]) => port !== before[key])) {
+    await printPairing(cli);
+    return;
+  }
+  await verifyPairTargets(cli);
+  cli.say("open tabs reconnect by themselves; for a new browser, `openbots pair` gives a link");
+}
+
 export async function runLifecycle(cli, command) {
   switch (command) {
     case "start":
@@ -675,7 +695,7 @@ export async function runLifecycle(cli, command) {
         await remoteCli(cli).releaseForStop();
         await serviceCli(cli).through("restart");
         await remoteCli(cli).resumeAfterStart();
-        if (!cli.values.quiet) await printPairing(cli);
+        await afterRestart(cli);
         break;
       }
       markStopped(cli.layout.runDir, false);
@@ -693,7 +713,7 @@ export async function runLifecycle(cli, command) {
         if (cli.beforeDie.includes(stoppedByRestart)) cli.beforeDie.splice(cli.beforeDie.indexOf(stoppedByRestart), 1);
       });
       await remoteCli(cli).resumeAfterStart();
-      if (!cli.values.quiet) await printPairing(cli);
+      await afterRestart(cli);
       break;
     case "status":
       refuseConflictingPorts(cli, { keys: cli.layout.dev ? ["t3"] : ["t3", "web", "control"] });
