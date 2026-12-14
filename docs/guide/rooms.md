@@ -42,6 +42,9 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
 - **Reply** on a Bot's message wakes only that Bot.
 - `@Name` for a Bot that isn't in the group chat wakes nobody: OpenBots says so, and who answers
   instead.
+- Under the box you type in, one line says who your message goes to and about what the group chat
+  will have used today with it: "Goes to Writer · about 60k of 1M tokens today". While a Bot works it
+  says your message sends after it finishes.
 - A message sent while a Bot works waits its turn. The feed says how many wait.
 - A Bot with nothing new to add stays quiet.
 - A Bot can pass part of the task to another Bot in the group chat, without a tap. Each message gets
