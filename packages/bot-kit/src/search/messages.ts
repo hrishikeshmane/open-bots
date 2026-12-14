@@ -332,13 +332,64 @@ const jsonValue = (body: string, key: string): string | null => {
 };
 
 /**
+ * The pinned server hides a message's code marks in its search snippets ("```py\nf()\n```" reads
+ * "py f()", ThreadSearch `sliceWithoutMarks`), so a handoff block reaches us as
+ * `openbots-handoff {"to": …}` with no fence, or, cut at its start, as `…email to Ana", "reply":
+ * true}`. Put the fences back so the block reads as its card (taste-3: the raw JSON showed in Search).
+ */
+function withHandoffFences(snippet: string): string {
+  if (/`{3,}|~{3,}/.test(snippet)) return snippet;
+  let out = snippet;
+  // A block cut at the start: its body runs to the first "}" that closes a JSON value.
+  if (out.startsWith("…")) {
+    const close = /(?:"|true|false|null|\]|\d)\s*\}/.exec(out);
+    if (close !== null && !out.slice(0, close.index).includes("{") && HANDOFF_KEY.test(out.slice(0, close.index))) {
+      const end = close.index + close[0].length;
+      out = `${out.slice(0, end)} \`\`\`${out.slice(end)}`;
+    }
+  }
+  const opener = new RegExp(`(^|\\s)${HANDOFF_FENCE}(?=\\s*\\{)`, "g");
+  let result = "";
+  let from = 0;
+  for (let found = opener.exec(out); found !== null; found = opener.exec(out)) {
+    const at = found.index + found[1]!.length;
+    const end = jsonEnd(out, out.indexOf("{", at));
+    const closed = out[end - 1] === "}";
+    result += `${out.slice(from, at)}\`\`\`${out.slice(at, end)}${closed ? " \`\`\`" : ""}`;
+    from = end;
+    opener.lastIndex = end;
+  }
+  return result + out.slice(from);
+}
+
+/** Where the JSON object opening at `brace` ends (after its "}"), or the text's end when it was cut. */
+function jsonEnd(text: string, brace: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let index = brace; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (inString) {
+      if (char === "\\") index += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return text.length;
+}
+
+/**
  * A Bot reply's snippet with each handoff block (`openbots-handoff`, chat/fenced.ts) as the
  * sender's chat shows it, a card titled "Hand off to <Bot>" with the task: "Hand off to Inbox
  * Concierge: Draft it", never the raw JSON. `nameOf` turns the block's `to` into a Bot's name
  * (as written when it names none). A block T3's "…" cut keeps what is left of it. Null for a
  * snippet with no handoff block in it.
  */
-export function handoffBlockSnippet(snippet: string, nameOf: (to: string) => string): string | null {
+export function handoffBlockSnippet(raw: string, nameOf: (to: string) => string): string | null {
+  const snippet = withHandoffFences(raw);
   const marks = [...snippet.matchAll(FENCE_MARK)].map((found) => ({ at: found.index, end: found.index + found[0].length }));
   const blocks: Array<{ readonly at: number; readonly end: number; readonly body: string; readonly cut: boolean }> = [];
   let index = 0;
@@ -364,8 +415,10 @@ export function handoffBlockSnippet(snippet: string, nameOf: (to: string) => str
     const words = [jsonValue(block.body, "task"), jsonValue(block.body, "context")].filter((value) => value !== null);
     const title = to === null || to.endsWith("…") ? "Hand off" : `Hand off to ${nameOf(to)}`;
     const card = `${title}${words.length > 0 ? `: ${words.join(" · ")}` : ""}`;
-    const lead = block.at === 0 && block.cut && snippet.startsWith("…") ? "…" : "";
-    const tail = block.cut && block.end === snippet.length && !card.endsWith("…") ? "…" : "";
+    // A block cut at the start ends at its own fence: only a block with no closing fence was cut at the end.
+    const leading = block.at === 0 && block.cut && snippet.startsWith("…");
+    const lead = leading ? "…" : "";
+    const tail = block.cut && !leading && block.end === snippet.length && !card.endsWith("…") ? "…" : "";
     out += `${snippet.slice(from, block.at)} ${lead}${card}${tail} `;
     from = block.end;
   }
