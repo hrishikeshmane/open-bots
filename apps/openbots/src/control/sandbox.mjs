@@ -27,7 +27,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { inAHome } from "../homeRoots.mjs";
+import { hideHomes } from "../homeRoots.mjs";
 import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot, envPairs } from "../paths.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
@@ -1121,10 +1121,12 @@ export function botsSandboxSupport(paths, options = {}) {
 /**
  * How the AppArmor step's command names its script: through `<state>/app/current` when that is
  * the copy running (an installed OpenBots: the same line after an update), else this file's own
- * path. `~` for the home folder, as people type it. A state folder in ANOTHER account's home
- * (`$OPEN_BOTS_HOME=/home/svc/openbots`) is spelled through the variable that put it there
- * (`$OPEN_BOTS_HOME/app/...`, quoted by sandboxFix): `status` hides that home as `/home/<user>`
- * (logRedact.mjs redactShared, never loosened), which would print a command nobody can type.
+ * path. `~` for the home folder, as people type it. When the paste-safe cleaning `status` applies
+ * (homeRoots.mjs hideHomes, the cleaner's own step, never loosened) would rewrite that spelling (a
+ * state folder in another account's home, or under a folder named `home` or `Users`: D106), the
+ * state folder is named through the variable that put it there (`$OPEN_BOTS_HOME/app/...`, quoted
+ * by sandboxFix), which the cleaning leaves whole and which names no account. With no such
+ * variable the path is printed as it is (and `status` shows it cleaned).
  */
 export function appArmorScriptPath(paths, { script = APPARMOR_SETUP_SCRIPT, home = os.homedir(), env = process.env } = {}) {
   let shown = script;
@@ -1137,12 +1139,13 @@ export function appArmorScriptPath(paths, { script = APPARMOR_SETUP_SCRIPT, home
       // not an installed copy: its own path
     }
   }
-  if (home && (shown === home || shown.startsWith(`${home}${path.sep}`))) return `~${shown.slice(home.length)}`;
-  if (root && inAHome(shown) && shown.startsWith(`${root}${path.sep}`)) {
+  const typed = home && (shown === home || shown.startsWith(`${home}${path.sep}`)) ? `~${shown.slice(home.length)}` : shown;
+  if (hideHomes(typed, home ? [home] : []) === typed) return typed;
+  if (root && shown.startsWith(`${root}${path.sep}`)) {
     const variable = ["OPEN_BOTS_HOME", "OPEN_BOTS_DEV_DIR"].find((name) => typeof env[name] === "string" && env[name] !== "" && path.resolve(env[name]) === path.resolve(root));
     if (variable) return `$${variable}${shown.slice(root.length)}`;
   }
-  return shown;
+  return typed;
 }
 
 // ------------------------------------------------- verify: did a Bash command run in bwrap?

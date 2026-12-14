@@ -3,7 +3,7 @@
 // T3CODE_NO_BROWSER says (fresh-install QA FI-14). The files stay as T3 wrote them (0600); what
 // `logs` shows is redacted.
 
-import { OTHER_HOME } from "./homeRoots.mjs";
+import { hideHomes } from "./homeRoots.mjs";
 import { importKit } from "./kit.mjs";
 
 // Every credential pattern (bot-kit `secrets`, the one list).
@@ -239,11 +239,7 @@ const TAILNET_NAME = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]
  * tailnet names placeholders, and secrets `[redacted]` (redactLog).
  */
 export function redactShared(text, { homes = [], hostnames = [] } = {}) {
-  let out = redactLog(text);
-  for (const home of [...new Set(homes.filter((dir) => typeof dir === "string" && dir.length > 1))].sort((a, b) => b.length - a.length)) {
-    out = out.replace(new RegExp(`${escape(home.replace(/\/+$/, ""))}(?=$|[/\\s'"\`:;,)])`, "gmu"), "~");
-  }
-  out = out.replace(OTHER_HOME, "$1/<user>").replace(TAILNET_NAME, "<tailnet name>");
+  let out = hideHomes(redactLog(text), homes).replace(TAILNET_NAME, "<tailnet name>");
   const names = new Set();
   for (const name of hostnames) {
     if (typeof name !== "string") continue;

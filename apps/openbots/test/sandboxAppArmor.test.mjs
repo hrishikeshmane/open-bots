@@ -247,7 +247,7 @@ describe("what setup, status and the tools command say", () => {
     assert.equal(appArmorScriptPath({ toolsDir: path.join(os.tmpdir(), "elsewhere", "tools") }, { script: real, home: "/nonexistent-home" }), real, "a checkout: its own path");
   });
 
-  it("names a state folder in another account's home through the variable, so `status` prints a command that still types", async () => {
+  it("names the state folder through its variable wherever `status`'s cleaning would rewrite the path, so the command still types", async () => {
     const { redactShared } = await import("../src/logRedact.mjs");
     // Made-up paths: nothing is read from them (no install there, so the script is its own path).
     const state = "/home/openbots-svc-test/openbots";
@@ -267,8 +267,20 @@ describe("what setup, status and the tools command say", () => {
     // Only then: no variable naming that folder, a folder in no home, or the person's own home: as before.
     assert.equal(appArmorScriptPath(paths, { script, home, env: {} }), script);
     assert.equal(appArmorScriptPath(paths, { script, home, env: { OPEN_BOTS_HOME: "/home/openbots-svc-test/other" } }), script);
-    assert.equal(appArmorScriptPath({ toolsDir: "/srv/state/home/tools" }, { script: "/srv/state/home/app/current/x.sh", home, env: { OPEN_BOTS_HOME: "/srv/state/home" } }), "/srv/state/home/app/current/x.sh", "a folder named home is not a home");
+    // D106: a state folder named `home` inside another path. The cleaning hides `home/app` (it never
+    // narrows); the variable spelling survives it whole.
+    const d106 = appArmorScriptPath({ toolsDir: "/srv/state/home/tools" }, { script: "/srv/state/home/app/current/src/control/apparmor/apparmor-setup.sh", home, env: { OPEN_BOTS_HOME: "/srv/state/home" } });
+    assert.equal(d106, "$OPEN_BOTS_HOME/app/current/src/control/apparmor/apparmor-setup.sh");
+    const d106Command = fixFor(blocked(["bwrap"]), { script: d106 }).command;
+    assert.equal(redactShared(d106Command, shared), d106Command);
+    // The same inside the person's own home (the ubuntu-sandbox proof's shape: ~/work/x/home).
+    const inOwn = appArmorScriptPath({ toolsDir: `${home}/work/x/home/tools` }, { script: `${home}/work/x/home/app/current/x.sh`, home, env: { OPEN_BOTS_HOME: `${home}/work/x/home` } });
+    assert.equal(inOwn, "$OPEN_BOTS_HOME/app/current/x.sh");
+    // No variable names it: the path as it is (status then shows it cleaned: `~/work/x/home/<user>/current/x.sh`).
+    assert.equal(appArmorScriptPath({ toolsDir: `${home}/work/x/home/tools` }, { script: `${home}/work/x/home/app/current/x.sh`, home, env: {} }), "~/work/x/home/app/current/x.sh");
+    // The person's own home, nothing the cleaning touches: ~ as before, never the variable.
     assert.equal(appArmorScriptPath({ toolsDir: `${home}/.openbots/tools` }, { script: `${home}/.openbots/app/current/x.sh`, home, env: { OPEN_BOTS_HOME: `${home}/.openbots` } }), "~/.openbots/app/current/x.sh");
+    assert.equal(appArmorScriptPath({ toolsDir: "/opt/openbots/tools" }, { script: "/opt/openbots/app/current/x.sh", home, env: { OPEN_BOTS_HOME: "/opt/openbots" } }), "/opt/openbots/app/current/x.sh", "a path the cleaning leaves alone");
     // The rest of a variable spelling is quoted when a shell would read it differently; the variable still expands.
     assert.equal(fixFor(blocked(["bwrap"]), { script: "$OPEN_BOTS_HOME/a b's.sh" }).command, `sudo sh "$OPEN_BOTS_HOME"'/a b'\\''s.sh'`);
     assert.equal(fixFor(blocked(["bwrap"]), { script: "/opt/a b.sh" }).command, "sudo sh '/opt/a b.sh'", "a plain path: quoted whole, as before");
