@@ -166,6 +166,33 @@ listing either); an answer that is neither a
 listing nor "out of reach" stops showing it. Tests: `lib/bots/directorySnapshot.test.tsx`; end to
 end, `scripts/qa/cold-cache-e2e.ts` with the computer stopped.
 
+## Create, and a create a reload cut off (QA h-09)
+
+`createBot` (`lib/bots/lifecycleCore.ts`) is a chain the page runs: the launcher makes the folder
+exclusively (`POST /v1/bots/:slug/folder`: a creation record of its inode and a nonce, the nonce in
+`.openbots-creation`), then the server's project, home thread and paused routines
+(`t3.bots.createWorkspace`), then the state (`PUT …/state`, create-only, which ends the creation
+record). A failure undoes exactly what this attempt made, in the same page: the project (its
+routines and threads), the folder, the record.
+
+A reload in between used to leave the folder, its record and often a project with the template's
+routines, with the name taken ("travel-planner-2" next time) and no Bot to show. So the tab that
+presses Create notes `{ environmentId, slug, name, startedAt }` in its own sessionStorage
+(`openbots.createsInProgress.v1`, `lib/bots/cutCreates.ts` `beginCreate`) before the folder, holds
+a Web Lock for the create meanwhile, and ends both once the create finished or undid itself. A
+reload keeps sessionStorage, so on its next load that tab (the `bots.cut-create` overlay,
+`features/bots/CutCreateFinisher.tsx`), once the directory is `confirmed`, finishes the undo for
+that slug only: the server's project on that folder, if there is one, then the folder and the
+record through the routes the create's own undo uses, then a fresh listing, and says so once:
+"<name> wasn't made: the page reloaded while it was being made." with New Bot. It touches nothing
+unless the launcher lists the folder in `creating` (`GET /v1/bots`: the record matches the folder's
+inode and marker, and no state is stored), and nothing on a note older than 15 minutes (D131),
+dated ahead, or for another server: those are dropped untouched. Other tabs never see the note; a
+duplicated tab (which copies sessionStorage) finds the original's create lock held and leaves it.
+A phone's credential never acts. A failed step keeps the note and offers Retry. Tests:
+`lib/bots/cutCreates.test.ts`, `lifecycle.test.ts` ("createBot notes the create…"), and the
+launcher's `bots.test.mjs` ("lists a folder as a create in progress…").
+
 ## Routes (feature `bots`)
 
 `/bots/new`, `/bots/new/<template|blank>`, `/bots/import`,
