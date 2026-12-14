@@ -31,7 +31,7 @@ import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { readHandoffSettings } from "./handoffs.mjs";
 import { handoffBots } from "./handoffWorker.mjs";
-import { appendRoomLog, installId, listRoomSlugs, loadRoomKit, newRoomMessageId, readRoom, readRoomLog, removeRoomFiles, writeRoomSpec, writeRoomState } from "./roomStore.mjs";
+import { appendRoomLog, installId, listRoomSlugs, loadRoomKit, newRoomMessageId, readRoom, readRoomLog, removeRoomFiles, searchRoomLogs, writeRoomSpec, writeRoomState } from "./roomStore.mjs";
 import { MAX_ROOM_BOTS, MAX_ROOMS, MAX_SEAT_NOTES_BYTES, readSeatNotes, removeRoomDir, removeSeatFolder, roomDirs, roomSeatFolders, seatFolder, seatLinks, seatNotesSize, seatOf, seatShellName, seatSourceDigest, strangersIn, writeSeatFolder } from "./roomSeats.mjs";
 import { folderSpellings, removeBotTranscripts } from "./transcripts.mjs";
 import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
@@ -1094,6 +1094,11 @@ export function createRoomHost({
     return { lines, skipped };
   }
 
+  /** Every room's messages holding `query` (roomStore `searchRoomLogs`: bounded, plain text). */
+  async function search(query, { limit } = {}) {
+    return searchRoomLogs(paths, query, { limit });
+  }
+
   /**
    * The room runs that are a Bot's automatic work (for the limits worker): its handoff turns (round 2)
    * and runs from messages outside the room (unattributed: R5a). `[{ key, runId, at }]`, two days back.
@@ -1156,6 +1161,7 @@ export function createRoomHost({
     view,
     list,
     log: logOf,
+    search,
     automaticRuns,
     seatOfThread,
     status: () => ({ connected: lookups !== null, problems: Object.fromEntries(problems), inflight: inflight.size }),
