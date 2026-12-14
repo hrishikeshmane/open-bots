@@ -81,3 +81,21 @@ jobs:
           /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc /bin/true && echo "system bwrap with B: works" || echo "system bwrap with B: fails"
           node --input-type=module -e "const m = await import('./apps/openbots/src/control/sandbox.mjs'); console.log('launcher trial, system with B:', m.bwrapTrial('/usr/bin/bwrap') ?? 'PASSES')"
           sudo dmesg | grep -i apparmor | tail -5 || true
+      - name: Experiment C, OpenBots' pinned bwrap in a root-owned folder, two profiles
+        run: |
+          d=/usr/local/libexec/openbots
+          sudo install -D -o root -g root -m 0755 apps/openbots/sandbox-tools/linux-x64/bwrap "$d/bwrap"
+          sudo install -o root -g root -m 0755 apps/openbots/sandbox-tools/linux-x64/socat "$d/socat"
+          ls -ld "$d" "$d"/*
+          trial() { node --input-type=module -e "const m = await import('./apps/openbots/src/control/sandbox.mjs'); console.log('launcher trial [$1]:', m.bwrapTrial(process.argv[1]) ?? 'PASSES')" "$d/bwrap"; }
+          inside() { echo "-- inside [$1]"; "$d/bwrap" --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/sh -c 'grep -E "^Cap(Eff|Prm|Bnd)" /proc/self/status; cat /proc/self/attr/current 2>/dev/null; unshare -Ur true && echo "nested userns with caps: works" || echo "nested userns with caps: refused"; unshare -U true && echo "nested bare userns: works" || echo "nested bare userns: refused"' || echo "bwrap failed ($?)"; }
+          load() { sudo tee /etc/apparmor.d/openbots-bwrap >/dev/null; cat /etc/apparmor.d/openbots-bwrap; sudo apparmor_parser -r /etc/apparmor.d/openbots-bwrap && echo loaded || echo "parser refused it"; }
+          trial none; inside none
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile openbots-bwrap $d/bwrap flags=(unconfined) {" '  userns,' '}' | load
+          trial C1; inside C1
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile openbots-bwrap $d/bwrap flags=(unconfined) {" '  userns,' '  pix /** -> &unprivileged_userns,' '}' | load
+          trial C2; inside C2
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile openbots-bwrap $d/bwrap flags=(attach_disconnected,mediate_deleted) {" '  allow capability,' '  allow file rwlkm /{**,},' '  allow network,' '  allow unix,' '  allow ptrace,' '  allow signal,' '  allow mqueue,' '  allow io_uring,' '  allow userns,' '  allow mount,' '  allow umount,' '  allow pivot_root,' '  allow dbus,' '  allow pix /** -> &unprivileged_userns,' '}' | load
+          trial C3; inside C3
+          sudo dmesg | grep -i apparmor | grep -v -i 'profile_load\|profile_replace' | tail -12 || true
+          echo "-- a user-writable copy is not covered:"; cp "$d/bwrap" "$RUNNER_TEMP/b"; "$RUNNER_TEMP/b" --unshare-all --ro-bind / / /bin/true && echo "copy: works" || echo "copy: refused"
