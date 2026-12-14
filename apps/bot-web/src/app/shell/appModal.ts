@@ -16,6 +16,8 @@ import type { AnyRouter } from "@tanstack/react-router";
 export interface PageRef {
   readonly path: string;
   readonly params: Readonly<Record<string, string>>;
+  /** Its address when the params alone don't spell it (a route whose `params.stringify` changes them). */
+  readonly pathname?: string;
 }
 
 export interface AppModalRoute {
@@ -37,6 +39,7 @@ export function appModalOf(match: { readonly staticData?: { readonly modal?: App
 
 /** A route path with its params filled in: ("/bots/$slug", { slug: "ana" }) → "/bots/ana". */
 export function pathnameOf(page: PageRef): string {
+  if (page.pathname !== undefined) return page.pathname;
   return page.path.replace(/\$([A-Za-z0-9_]+)/g, (_whole, name: string) => encodeURIComponent(page.params[name] ?? ""));
 }
 
@@ -59,7 +62,8 @@ export function closeStep(back: ModalReturn | null, currentIndex: number | null,
 
 let modalReturn: ModalReturn | null = null;
 
-function historyIndex(router: AnyRouter): number | null {
+/** The current entry's history index (TanStack's `__TSR_index`), null when unknown. */
+export function historyIndex(router: AnyRouter): number | null {
   const index = (router.history.location.state as { __TSR_index?: unknown } | undefined)?.__TSR_index;
   return typeof index === "number" ? index : null;
 }

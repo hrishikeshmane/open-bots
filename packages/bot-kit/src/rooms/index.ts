@@ -8,6 +8,8 @@
  *   router    the RoomRouter: who wakes, rounds, handoffs, the budget, Stop
  */
 export * from "./block.ts";
+// The words a route owns under /rooms (and /bots): the launcher's room slugs skip them.
+export { isReservedSegment, RESERVED_SEGMENTS } from "../domain/slug.ts";
 export * from "./envelope.ts";
 export * from "./mentions.ts";
 export * from "./router.ts";

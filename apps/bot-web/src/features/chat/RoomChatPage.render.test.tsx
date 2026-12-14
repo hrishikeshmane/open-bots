@@ -199,23 +199,33 @@ describe("a group chat's page", () => {
     Element.prototype.scrollIntoView = function (this: HTMLElement) {
       scrolled.push(this.dataset.rowKey);
     };
+    // The link's own timers (lib/cards.ts: it puts the row back at 300 and 900 ms, and looks for an
+    // unloaded one for 3 s) run on the test's clock and end inside the test: on real timers they
+    // fired after the file's page was gone, into whatever ran next ("document is not defined").
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const drain = () => act(async () => void (await vi.advanceTimersByTimeAsync(3_100)));
     try {
       window.history.replaceState(null, "", "/rooms/crew#message=rm_2");
       await mount();
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(20)));
       expect(q("[data-row-key=rm_2]")?.hasAttribute("data-linked")).toBe(true);
       expect(scrolled).toContain("rm_2");
       expect(window.location.hash).toBe("");
+      await drain();
       act(() => root?.unmount());
       host?.remove();
       scrolled.length = 0;
       window.history.replaceState(null, "", "/rooms/crew#message=rm_older");
       await mount();
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(20)));
       expect(scrolled).toEqual([]);
       expect(host!.querySelector("[data-linked]")).toBeNull();
       expect(window.location.hash).toBe("");
+      await drain();
+      expect(scrolled).toEqual([]);
+      expect(vi.getTimerCount(), "a timer outlives the test").toBe(0);
     } finally {
+      vi.useRealTimers();
       Element.prototype.scrollIntoView = scrollIntoView;
       window.history.replaceState(null, "", "/");
     }
@@ -231,6 +241,32 @@ describe("a group chat's page", () => {
     expect(q('[data-row-key="rm_1"] [data-testid=user-message]')?.dataset.local).toBeUndefined();
     await act(async () => q('[data-row-key="rm_3"] [data-testid=user-message-retry]')!.click());
     expect(postToRoom).toHaveBeenLastCalledWith("crew", "rm_new", "Shorter, please.", null);
+  });
+
+  it("a post that failed gives its words back before what you typed meanwhile, saved for a reload (qa-3 h-04)", async () => {
+    const { postToRoom } = await import("../../lib/rooms");
+    let answer: (value: unknown) => void = () => undefined;
+    vi.mocked(postToRoom).mockImplementationOnce(() => new Promise((done) => (answer = done)) as never);
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => (callback(0), 0));
+    try {
+      sessionStorage.clear();
+      await mount();
+      const field = q("[data-testid=composer-input]") as HTMLTextAreaElement;
+      const type = (value: string) =>
+        act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      await type("Plan the offsite");
+      await key(field, "Enter");
+      expect(postToRoom).toHaveBeenLastCalledWith("crew", "rm_new", "Plan the offsite", null);
+      await type("and a half-written one");
+      await act(async () => answer({ ok: false, error: "Couldn't reach your computer." }));
+      expect(field.value).toBe("Plan the offsite\nand a half-written one");
+      expect(sessionStorage.getItem("room:crew")).toBe("Plan the offsite\nand a half-written one");
+    } finally {
+      frame.mockRestore();
+    }
   });
 
   it("draws the members your message woke as chips, the words as written (qa-2 c-09)", async () => {

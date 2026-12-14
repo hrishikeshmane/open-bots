@@ -161,6 +161,46 @@ describe("redactShared: what a tester pastes into a public bug report", () => {
     assert.equal(out, "state ~/.openbots (in it)\nstate ~/.openbots; server data /home/<user>/t3\n/Users/<user>/x and /home/<user>/y");
   });
 
+  it("hides another account's home: Linux, macOS, /local/home, /var/home, WSL", () => {
+    const cases = [
+      ["server data /home/bo/t3", "server data /home/<user>/t3"],
+      ["at /Users/cy/Library/x", "at /Users/<user>/Library/x"],
+      ["at /local/home/bo/.openbots", "at /local/home/<user>/.openbots"],
+      ["at /var/home/bo/.openbots", "at /var/home/<user>/.openbots"],
+      ["copied to /mnt/c/Users/Cy Doe/x", "copied to /mnt/c/Users/<user> Doe/x"],
+      ["copied to /mnt/d/Users/cy/x", "copied to /mnt/d/Users/<user>/x"],
+      ["on /System/Volumes/Data/Users/cy/x", "on /System/Volumes/Data/Users/<user>/x"],
+      // After every character a path can follow in a log or a command line.
+      ['OPEN_BOTS_HOME=/home/bo/x "/home/bo/y" \'/home/bo/z\' `/home/bo/q` (/home/bo/w) [/home/bo/v] </home/bo/u> a,/home/bo/t;/home/bo/s', 'OPEN_BOTS_HOME=/home/<user>/x "/home/<user>/y" \'/home/<user>/z\' `/home/<user>/q` (/home/<user>/w) [/home/<user>/v] </home/<user>/u> a,/home/<user>/t;/home/<user>/s'],
+      ["PATH=/usr/bin:/home/bo/bin file:///home/bo/a.html", "PATH=/usr/bin:/home/<user>/bin file:///home/<user>/a.html"],
+      ["/home/bo at the start\n/Users/cy on the next line", "/home/<user> at the start\n/Users/<user> on the next line"],
+    ];
+    for (const [text, want] of cases) assert.equal(redactShared(text, opts), want, text);
+  });
+
+  it("hides a home wherever it sits in the text, whatever comes before it: the name never gets through", () => {
+    // Each of these let a name through when the pattern matched only where a path starts.
+    const cases = [
+      ["/export/home/bo/notes", "/export/home/<user>/notes"],
+      ["/net/fileserver/home/bo/notes", "/net/fileserver/home/<user>/notes"],
+      ["/nfs/home/bo", "/nfs/home/<user>"],
+      ["/data/home/bo/x", "/data/home/<user>/x"],
+      ["/u/home/bo", "/u/home/<user>"],
+      ["/proc/4242/root/home/bo/x", "/proc/4242/root/home/<user>/x"],
+      ["/Volumes/Macintosh HD/Users/bo/x", "/Volumes/Macintosh HD/Users/<user>/x"],
+      ["cc -I/home/bo/include -L/home/bo/lib", "cc -I/home/<user>/include -L/home/<user>/lib"],
+      ["node x.js >/home/bo/out.log", "node x.js >/home/<user>/out.log"],
+      ["tar -C/home/bo -xf a.tgz", "tar -C/home/<user> -xf a.tgz"],
+      ["{/home/bo/a,/home/bo/b}", "{/home/<user>/a,/home/<user>/b}"],
+    ];
+    for (const [text, want] of cases) {
+      assert.equal(redactShared(text, opts), want, text);
+      assert.doesNotMatch(redactShared(text, opts), /\bbo\b/, text);
+    }
+    // A folder merely named home is hidden like a home (a garbled folder is not the harm; a name is).
+    assert.equal(redactShared("/srv/state/home/app/current", opts), "/srv/state/home/<user>/current");
+  });
+
   it("hides this computer's name, short or full, and any tailnet name", () => {
     const out = redactShared("host dev-box-7f3a.corp.example.com (dev-box-7f3a) remote access: on, https://box.tail1234.ts.net\nmy-dev-box-7f3a-2 stays", opts);
     assert.equal(out, "host <this computer> (<this computer>) remote access: on, https://<tailnet name>\nmy-dev-box-7f3a-2 stays");

@@ -64,6 +64,7 @@ apps/bot-web/            the web app (React 19, TanStack Router, Tailwind 4, Eff
 apps/bot-mobile/         the OpenBots app for iPhone/Android (Expo 58, RN 0.88: T3 mobile's versions; README.md,
                          SYNC.md); installed only by `npm run setup:mobile` (`openBots.overlay: "opt-in"`)
 apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 server, serves bot-web
+  src/cli/               the `openbots` command's groups (bin/openbots.mjs parses and dispatches)
   src/control/           the launcher control API (loopback, bearer)
   src/limits/            the cap on automatic work, and the fallback switch
   src/events/            event triggers for routines

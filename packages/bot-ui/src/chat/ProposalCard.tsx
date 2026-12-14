@@ -5,9 +5,10 @@
  * primary Bot's Look ahead) says what it does in one plain line instead, its exact prompt one tap
  * away. Nothing exists until Create routine. Props only; bot-web decides the state and does the work.
  */
-import { CalendarClockIcon, ChevronRightIcon, CircleCheckIcon, CircleSlashIcon, PencilIcon } from "lucide-react";
+import { CalendarClockIcon, ChevronRightIcon, CircleCheckIcon, CircleSlashIcon, EllipsisIcon, PencilIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { Spinner } from "../components/spinner";
 import { cn } from "../lib/utils";
 import { ChatCard, ChatCardBody, ChatCardButton, ChatCardFooter, ChatCardHeader } from "./ChatCard";
@@ -67,6 +68,8 @@ export function RoutineProposalCard(props: {
   readonly onOpen?: (() => void) | undefined;
   /** An offer OpenBots made (the primary Bot's Look ahead): the owner may say Not now. */
   readonly onNotNow?: (() => void) | undefined;
+  /** Its quieter way out, in the card's "⋯" (the draft card's pattern): "Don't offer again". */
+  readonly dontOffer?: { readonly label: string; readonly onSelect: () => void } | undefined;
 }) {
   const { view, state } = props;
   if (state.kind === "invalid" || view === null) {
@@ -155,6 +158,23 @@ export function RoutineProposalCard(props: {
             </ChatCardButton>
           ) : (
             <>
+              {props.dontOffer ? (
+                <Menu>
+                  <MenuTrigger
+                    disabled={state.kind === "creating"}
+                    render={
+                      <ChatCardButton aria-label="More options" className="me-auto" data-testid="proposal-more" icon tone="ghost">
+                        <EllipsisIcon aria-hidden="true" className="size-4" />
+                      </ChatCardButton>
+                    }
+                  />
+                  <MenuPopup align="start" side="top">
+                    <MenuItem className="max-md:min-h-11" data-testid="proposal-dont-offer" onClick={props.dontOffer.onSelect}>
+                      {props.dontOffer.label}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : null}
               {props.onNotNow ? (
                 <ChatCardButton className={cn(state.kind === "creating" && "pointer-events-none opacity-50")} data-testid="proposal-not-now" onClick={props.onNotNow} tone="ghost">
                   Not now

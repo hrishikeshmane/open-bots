@@ -1,5 +1,5 @@
 // The control API's areas whose handlers live in their own modules (botsProviderApi, executorApi,
-// connectorsApi, notifyApi, botsApi, pairingApi, remoteApi): every one of their routes is
+// connectorsApi, notifyApi, botsApi, pairingApi, remoteApi, ownerApi): every one of their routes is
 // still in server.mjs's table, refused without a bearer (401), refused to the T3 guard's token, whose
 // only scope is the guard's (403), and refused to a phone where its scopes don't reach (403
 // `local_only`). The checks run in server.mjs before any handler; a check inside a handler moved
@@ -118,6 +118,7 @@ const AREAS = {
     "DELETE /v1/devices/:id",
   ],
   remote: ["GET /v1/remote", "GET /v1/remote/setup", "POST /v1/remote/on", "POST /v1/remote/check", "POST /v1/remote/off"],
+  owner: ["GET /v1/owner", "PUT /v1/owner", "GET /v1/owner/bring-in", "PUT /v1/owner/bring-in"],
 };
 
 /** A route key's request: each `:param` a plain name, a `*rest` one file. */
@@ -225,6 +226,17 @@ describe("control route areas: who is refused", () => {
     const scripted = await call(port, { method: "PUT", url: "/v1/presence", headers: { authorization: `Bearer ${master}` }, body: {} });
     assert.equal(scripted.status, 403);
     assert.equal(scripted.json.code, "browser_only");
+  });
+
+  it("owner: a phone reads the name and the bring-in answer, and changes neither", async () => {
+    const phoneHeaders = { ...remote(), authorization: `Bearer ${phone}` };
+    const read = await call(port, { url: "/v1/owner/bring-in", headers: phoneHeaders });
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    assert.deepEqual(read.json, { answer: null });
+    const write = await call(port, { method: "PUT", url: "/v1/owner/bring-in", headers: phoneHeaders, body: { answer: "not_now" } });
+    assert.equal(write.status, 403);
+    assert.equal(write.json.code, "local_only");
+    assert.deepEqual((await call(port, { url: "/v1/owner/bring-in", headers: { authorization: `Bearer ${master}` } })).json, { answer: null });
   });
 
   it("pairing: the checks inside the handlers still answer (the computer's token is no phone and no browser)", async () => {

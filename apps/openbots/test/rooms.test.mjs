@@ -18,6 +18,7 @@ import { controlPaths } from "../src/control/config.mjs";
 import { createHandoffWorker } from "../src/control/handoffWorker.mjs";
 import { loadHandoffsKit, readLedger, writeHandoffSettings } from "../src/control/handoffs.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
+import { importKit } from "../src/kit.mjs";
 import { createRoomHost, roomSlugOf } from "../src/control/roomHost.mjs";
 import { ROOM_ROUTE_SCOPES, roomsRoutes } from "../src/control/roomsApi.mjs";
 import { seatFolder } from "../src/control/roomSeats.mjs";
@@ -289,11 +290,25 @@ const seatThread = async (m, slug, bot) => (await readRoom(m.paths, slug)).state
 const handoff = (to, task = "Tighten the intro.") => ["Draft is below.", "```openbots-handoff", JSON.stringify({ to, task }), "```"].join("\n");
 const say = (host, slug, text, extra = {}) => host.post(slug, { id: newRoomMessageId(), text, ...extra });
 
+describe("rooms: slugs never name a page", () => {
+  it("skips every word bot-kit reserves for a route (the list bot-web's route test keeps whole)", async () => {
+    const kit = await importKit("bot-kit/rooms");
+    assert.ok(kit.RESERVED_SEGMENTS.size > 0);
+    for (const word of kit.RESERVED_SEGMENTS) {
+      assert.equal(roomSlugOf(word, [], kit.isReservedSegment), `${word}-2`, word);
+      assert.equal(roomSlugOf(word.toUpperCase(), [`${word}-2`], kit.isReservedSegment), `${word}-3`, word);
+    }
+    assert.equal(roomSlugOf("Newsroom", [], kit.isReservedSegment), "newsroom");
+    assert.throws(() => roomSlugOf("New", []), /reserved/);
+  });
+});
+
 describe("rooms: making one", () => {
   it("names rooms, takes 2-4 Claude Bots, makes a seat each (folder, project, thread), and refuses a Codex Bot", async () => {
-    assert.equal(roomSlugOf("Launch crew!", []), "launch-crew");
-    assert.equal(roomSlugOf("Launch crew", ["launch-crew"]), "launch-crew-2");
-    assert.equal(roomSlugOf("研究", []), "room");
+    const none = () => false;
+    assert.equal(roomSlugOf("Launch crew!", [], none), "launch-crew");
+    assert.equal(roomSlugOf("Launch crew", ["launch-crew"], none), "launch-crew-2");
+    assert.equal(roomSlugOf("研究", [], none), "room");
     const m = machine();
     const t3 = fakeT3(m);
     const host = await hostOn(m, t3);
@@ -326,6 +341,9 @@ describe("rooms: making one", () => {
     const dev = await hostOn(m, t3, { fakeAgentAllowed: true });
     assert.equal((await dev.create({ name: "Dev", bots: ["chief", "editor"], lead: "chief" })).slug, "dev");
     await dev.remove("dev");
+    // A word a route owns under /rooms/ (bot-web's New group chat page is /rooms/new) is never a slug.
+    assert.equal((await dev.create({ name: "New", bots: ["chief", "editor"], lead: "chief" })).slug, "new-2");
+    await dev.remove("new-2");
     dev.stop();
     t3.threads.get("home-editor").instanceId = "claude-bots";
     host.stop();

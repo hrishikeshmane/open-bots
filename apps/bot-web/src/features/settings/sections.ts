@@ -35,8 +35,6 @@ export const SETTINGS_GROUPS = [
   { id: "app", title: "This app" },
 ] as const;
 
-export type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]["id"];
-
 /** A page's one line under its title when it has nothing live to say (settings-plus #13). */
 export const SECTION_SUBTITLES: Readonly<Record<SettingsSectionId, string>> = {
   general: "You, how the app looks, and how new Bots start.",
@@ -172,11 +170,6 @@ export const SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = rowsHere(ALL_SETTI
 export const PENDING_ROWS: ReadonlyArray<SettingsRowEntry> = ALL_SETTINGS_ROWS.filter((entry) => !live(entry));
 /** Live rows that don't apply on this device (the desktop app's, in a browser). */
 export const ELSEWHERE_ROWS: ReadonlyArray<SettingsRowEntry> = ALL_SETTINGS_ROWS.filter((entry) => live(entry) && !SETTINGS_ROWS.includes(entry));
-
-/** Is this row on screen today (its unit landed, or it never waited)? */
-export function rowIsLive(id: string): boolean {
-  return SETTINGS_ROWS.some((entry) => entry.id === id);
-}
 
 /** Names from before this layout: a page that moved into another, or a row that was renamed. */
 const OLD_NAMES: Readonly<Record<string, string>> = {

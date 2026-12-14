@@ -2,6 +2,7 @@ import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 
 import { defineFeature } from "../../app/registry/types";
 import { hostedPage } from "../../app/shell/mainHost";
+import { ROOM_PARAMS } from "../../app/shell/selection";
 import { chatFindAvailable, requestChatFind } from "./find/intent";
 import { CHAT_HOSTS, loadBotChatPage, loadRoomChatPage } from "./hosts";
 
@@ -32,7 +33,7 @@ export default defineFeature({
   routes: ({ shell }) => [
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug", component: hostedPage(loadBotChatPage) }),
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/chats/$threadId", component: hostedPage(loadBotChatPage) }),
-    createRoute({ getParentRoute: () => shell, path: "/rooms/$slug", component: hostedPage(loadRoomChatPage) }),
+    createRoute({ getParentRoute: () => shell, path: "/rooms/$slug", params: ROOM_PARAMS, component: hostedPage(loadRoomChatPage) }),
     ...(import.meta.env.DEV
       ? [
           createRoute({ getParentRoute: () => shell, path: "/dev/chat-cases", component: lazyRouteComponent(() => import("./dev/ChatCasesPage"), "ChatCasesPage") }),

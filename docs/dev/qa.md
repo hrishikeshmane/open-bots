@@ -19,9 +19,10 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | --- | --- | --- | --- | --- |
 | `appearance-e2e.ts` | `--only appearance` | Settings › Appearance: theme, accent, chat width, motion | the suite | 4 min (load 3-4, suite) |
 | `apps-v2-e2e.ts` | `--only apps-v2` | Connect apps against the fake Executor: catalog, sign-in, keys | the suite | 4 min (load 3-5, suite) |
+| `away-roster-e2e.ts` | `--only away-roster` | While the computer can't be reached, the sidebar and Tasks say no Bot is at work | the suite | 75 s (load 20), 9 checks |
 | `bot-load-e2e.ts` | `--only bot-load` | A Bot's chat opens on every load; an unreadable bot.json says so | the suite | 48 s (load 4), 15 checks |
 | `bot-panel-e2e.ts` | `--only bot-panel` | The Bot panel on the built app | the suite | 2 min (load 3-7, suite) |
-| `bots-intro-e2e.ts` | `--only bots-intro` | A new Bot's first words | the suite | 69 s (load 6-5, suite) |
+| `bots-intro-e2e.ts` | `--only bots-intro` | A new Bot's first words; Back on a template's preview closes the preview, then New Bot | the suite | 69 s (load 6-5, suite) |
 | `bring-in-e2e.ts` | `--only bring-in` | Bring in from Claude Code and Codex | the suite | 72 s (load 5-5, suite) |
 | `channels-e2e.ts` | `--only channels` | A Bot in a Slack DM against the stub Slack | the suite | 4 min (load 7-6, suite) |
 | `channels-telegram-e2e.ts` | `--only channels-telegram` | A Bot in Telegram and the router, stub Telegram | the suite | 2 min (load 5-5, suite) |
@@ -730,6 +731,15 @@ resumes first). The app's half is `useChat.test.tsx` "resumes a held queue befor
 local stub model, no credentials): a first turn that fails before Claude saved anything, then the
 next send just replies with the earlier message handed over, by the pinned server's own recovery
 (T3 #37610). It is the canary for a server bump: the launcher no longer repairs the session itself.
+
+## The sidebar and Tasks while the computer can't be reached
+
+`node scripts/qa/away-roster-e2e.ts [--t3-port 4971 --control-port 4972 --web-port 5371] [--out DIR] [--keep]`
+runs a private stack (scratch state, the fake agent's `/slow`, the built bot-web) and one headless
+Chrome. While `/slow` runs, the Bot's row says Working and Tasks lists it with Stop; then the stack
+stops, and once the page says it can't reach the computer the row says no Working (60 samples over
+15 s, through T3's reconnect attempts), never "No messages yet", and Tasks lists nothing under
+Working. Shots `sidebar-` and `tasks-<1440|390>-<light|dark>.png` in `--out`.
 
 ## An answer lost with the page
 
