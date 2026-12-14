@@ -1,0 +1,6 @@
+$ openbots --bogus
+exit 1
+--- stdout
+--- stderr
+[openbots] error: unknown option --bogus
+[openbots] USAGE: Run `openbots --help` for the commands and options.

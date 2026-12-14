@@ -1,7 +1,24 @@
-// What verify:bots-offline checks against on each platform's sandbox (pure; scripts/test/offlineSandbox.test.mjs).
-// Linux: Claude Code's bubblewrap and socat (the launcher's tools dir first on PATH). macOS: Apple's
+// What verify:bots-offline checks against on each platform's sandbox (scripts/test/offlineSandbox.test.mjs).
+// Linux: Claude Code's bubblewrap and socat (the launcher's tools dir, or the AppArmor step's root
+// folder, first on PATH: offlineSandboxTools). macOS: Apple's
 // Seatbelt (`sandbox-exec`, built in: nothing to install or put on PATH). Every value for "linux"
 // is what the script used before it knew about macOS, but for (n)'s listener (listenerHosts).
+import { checkRootToolsDir, checkToolsBin, ROOT_TOOLS_DIR } from "../../apps/openbots/src/control/sandbox.mjs";
+
+/**
+ * The bubblewrap and socat a Linux run's sandboxed checks use, taken by the launcher's own trust
+ * checks and nothing else (sandbox.mjs): `toolsBin` when checkToolsBin accepts it, and the AppArmor
+ * step's root-owned folder (ROOT_TOOLS_DIR; on Ubuntu 23.10+ the only bwrap AppArmor lets set up a
+ * sandbox) when checkRootToolsDir accepts it, which botsPath then puts first on the Bots' PATH.
+ * `rootTools`: `{ dir, ...checkRootToolsDir options }` (pass the same to botsPath), null for none.
+ * `{ toolsBin, rootDir, available, problems, rootTools }`: `available` when either was accepted;
+ * `problems` says why each one that exists was not.
+ */
+export function offlineSandboxTools(toolsBin, { rootTools = { dir: ROOT_TOOLS_DIR } } = {}) {
+  const root = rootTools === null ? { dir: null, problems: [] } : checkRootToolsDir(rootTools.dir, rootTools);
+  const tools = checkToolsBin(toolsBin);
+  return { toolsBin: tools.dir, rootDir: root.dir, available: root.dir !== null || tools.dir !== null, problems: [...root.problems, ...tools.problems], rootTools };
+}
 
 /** The sandbox the sandboxed checks run under: "bwrap" (Linux), "seatbelt" (macOS), or null. */
 export function sandboxKind(platform) {

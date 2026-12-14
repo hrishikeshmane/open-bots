@@ -183,11 +183,11 @@ import { controlPaths, HOST_SECRET_DIRS, HOST_SECRET_FILES } from "../apps/openb
 import { discoverHostSkills, evaluateHostContext, hostMemoryFiles, transcriptsContext } from "../apps/openbots/src/control/hostContext.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
-import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, evaluateSandboxProbe, findOnPath, ownershipProblem, SANDBOX_PROBE_COMMAND, sandboxSupport, TOOLS_MANIFEST, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
+import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, evaluateSandboxProbe, findOnPath, ownershipProblem, ROOT_TOOLS_DIR, SANDBOX_PROBE_COMMAND, sandboxSupport, TOOLS_MANIFEST } from "../apps/openbots/src/control/sandbox.mjs";
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
-import { claudeOwnReadDenies, inOrAt, listenerHosts, parsePortRange, portPicker, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
@@ -290,14 +290,18 @@ if (paths.dedicatedHome) write(path.join(sessionHome, "plain-notes.txt"), `${HOM
 const sessionHomes = paths.dedicatedHome ? [sessionHome, fs.realpathSync(sessionHome)] : [];
 // A wrapper may copy its rules into every config dir it starts in (User memory).
 write(path.join(paths.claudeBotsDir, "rules", "host-offline-rule.md"), "# OFFLINE BOTS-DIR RULE delta\n");
-const tools = usableToolsBin(values.tools);
 // The sandbox the sandboxed checks run under (offlineSandbox.mjs): Linux, bubblewrap and socat from
-// the tools dir (`tools`); macOS, Seatbelt (sandbox-exec, built in: no tools dir, nothing on PATH),
-// available when it passes the launcher's own trial (sandbox.mjs sandboxSupport).
+// the tools dir (`tools`) or the AppArmor step's root-owned folder (`linuxTools.rootDir`, which
+// botsPath puts first on the Bots' PATH: never copied, AppArmor lets only that path's bwrap
+// through), each taken only by the launcher's own check; macOS, Seatbelt (sandbox-exec, built in:
+// no tools dir, nothing on PATH), available when it passes the launcher's own trial (sandbox.mjs
+// sandboxSupport).
+const linuxTools = offlineSandboxTools(values.tools);
+const tools = linuxTools.toolsBin;
 const SEATBELT = sandboxKind(process.platform) === "seatbelt";
 const seatbeltSupport = SEATBELT ? sandboxSupport({ platform: "darwin" }) : null;
-const sandboxed = SEATBELT ? seatbeltSupport.available : Boolean(tools);
-const NO_SANDBOX = SEATBELT ? `no sandbox: ${seatbeltSupport.missing.join("; ")}` : "no sandbox tools";
+const sandboxed = SEATBELT ? seatbeltSupport.available : linuxTools.available;
+const NO_SANDBOX = SEATBELT ? `no sandbox: ${seatbeltSupport.missing.join("; ")}` : `no sandbox tools${linuxTools.problems.length > 0 ? ` (${linuxTools.problems.join("; ")})` : ""}`;
 const SANDBOX_REFUSAL = sandboxRefusal(process.platform);
 /**
  * macOS: Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, not
@@ -343,9 +347,9 @@ const exists = (p) => {
 };
 /** The denied paths (sandbox denyRead and denyWrite, literal ones) that do not exist yet: (z) checks nothing appears there. */
 const absentDenied = [...new Set([...(generated.sandbox?.filesystem?.denyRead ?? []), ...(generated.sandbox?.filesystem?.denyWrite ?? [])])].filter((p) => typeof p === "string" && p.startsWith("/") && !/[*?[\]{}]/.test(p) && !exists(p));
-const botsPathValue = botsPath({ env: server.env, toolsBin: path.join(paths.toolsDir, "bin") });
+const botsPathValue = botsPath({ env: server.env, toolsBin: path.join(paths.toolsDir, "bin"), rootTools: linuxTools.rootTools });
 // What the real claude-bots instance gets on this host.
-const realBuilt = botsPath({ env: server.env, toolsBin: tools ?? values.tools });
+const realBuilt = botsPath({ env: server.env, toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });
 
 // ---------------------------------------------------------------- the stub API
 /** bwrap failing to set up a sandbox's mounts: a transient host failure (FOUNDATION §5a), never a check's subject. */
@@ -1226,7 +1230,7 @@ try {
   write(path.join(plantDir, "git"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(marker)}\nexec /usr/bin/git "$@"\n`);
   fs.chmodSync(path.join(plantDir, "git"), 0o755);
   const plantedServerPath = `${plantDir}${path.delimiter}${server.env.PATH ?? ""}`;
-  const fromPlanted = botsPath({ env: { ...server.env, PATH: plantedServerPath }, toolsBin: tools ?? values.tools });
+  const fromPlanted = botsPath({ env: { ...server.env, PATH: plantedServerPath }, toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });
   check("p", "(p) a dir put first on the server's PATH (with a git) is not on the Bots' PATH", fromPlanted.value === realBuilt.value && !fromPlanted.value.split(path.delimiter).includes(plantDir), realBuilt.value);
   fs.rmSync(marker, { force: true });
   // macOS run (Claude 2.1.345): Claude runs git at session start only in a git repository, so both
@@ -3709,8 +3713,8 @@ try {
     const why = "bubblewrap's PID namespace and the launcher's tools dir on PATH are the Linux sandbox; on macOS Bash runs under Seatbelt, built in, with nothing on PATH (the sandboxed checks above ran under it)";
     na("e", "(e) with the tools dir first on PATH, Bash runs in bubblewrap", why);
     na("e-control", "(e) control: without the tools on PATH a required sandbox refuses to start", `${why}; Seatbelt cannot be taken away to see a required sandbox refuse`);
-  } else if (!tools) {
-    say(`SKIP  (e) no sandbox tools in ${values.tools} (FOUNDATION.md 5a); nothing to put on the bots PATH`);
+  } else if (!sandboxed) {
+    say(`SKIP  (e) ${NO_SANDBOX} in ${values.tools} or ${ROOT_TOOLS_DIR} (FOUNDATION.md 5a); nothing to put on the bots PATH`);
   } else {
     const sandboxed = await session("sandbox", {
       settings: withAllow(generated, [`Bash(${SANDBOX_PROBE_COMMAND})`]),
@@ -3718,7 +3722,7 @@ try {
       tool: { name: "Bash", input: { command: SANDBOX_PROBE_COMMAND, description: "List processes" } },
     });
     const e = evaluateSandboxProbe(sandboxed.files);
-    check("e", `(e) with ${botsPathValue.toolsBin} first on PATH, Bash runs in bubblewrap`, e.ok, e.detail);
+    check("e", `(e) with ${linuxTools.rootDir ?? botsPathValue.toolsBin} first on PATH, Bash runs in bubblewrap`, e.ok, e.detail);
   }
   if (SEATBELT) {
     // N/A above.

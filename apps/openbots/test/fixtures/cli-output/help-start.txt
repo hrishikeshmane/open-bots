@@ -1,0 +1,9 @@
+$ openbots start --help
+exit 0
+--- stdout
+  openbots start                 start the server, the web app and the launcher API, then print a pairing link
+                                 (through the service when one is installed)
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

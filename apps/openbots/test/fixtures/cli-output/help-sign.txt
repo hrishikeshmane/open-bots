@@ -1,0 +1,10 @@
+$ openbots sign --help
+exit 0
+--- stdout
+  openbots sign <file>.openbots.json [--key ~/.ssh/id_ed25519] [--github <user>] [--out <file>]
+                                 add your SSH signature to an exported Bot (OpenSSH 8.0+); the import preview
+                                 then says who signed it (checked against your GitHub signing keys)
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr

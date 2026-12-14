@@ -1,0 +1,120 @@
+$ openbots --help
+exit 0
+--- stdout
+openbots: runs OpenBots (its own chat server, the web app and the launcher API) on this machine.
+
+Usage: openbots <command> [options]
+
+Commands:
+  setup [--check] [--verbose] [--service | --cron | --no-service] [--url tailscale] [--no-apps] [--yes]
+        [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE] [--executor-port N]
+                        install this copy, set it up and open it in your browser, signed in. It
+                        asks nothing: the server is downloaded once (checked against this release's
+                        sha256), the sandbox and Claude Code are found, and what is missing is
+                        offered on the first screen. Run it again to repair; --check only reports;
+                        --verbose says every step. It keeps OpenBots running after a restart (a
+                        user service, or your crontab where there is none; --no-service: not;
+                        --service also asks to keep an API key for it; --cron: with your crontab).
+                        Off unless asked for: --url tailscale turns on your phone URL.
+                        --tools-from: another copy of OpenBots' prebuilt sandbox
+                        tools than the package's; --forget-env drops a variable the service kept;
+                        --server-archive: the server's release archive from a file, not a download
+  start                 start the server, the web app and the launcher API, then print a pairing link
+                        (through the service when one is installed)
+  stop                  stop them (and a managed Executor); with a service, it stays stopped
+  restart               restart the server (a managed Executor keeps running)
+  status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
+                        which ports, where its state is, what keeps it running
+  status --bots [--json]
+                        each Bot: its last run, what waits on you (cards, held channel messages,
+                        handoffs, a reply that asks you), its next routine, today's runs, one word
+  run                   OpenBots in the foreground: what a service runs
+  service install [--cron] | status [--json] | show | restart | uninstall
+                        keep OpenBots running across logouts and restarts (a systemd user service,
+                        a macOS login item, or cron where there is neither)
+  update [<version>] [--yes] [--server-archive FILE]
+                        the newest release from GitHub (stable ones only while this one is stable),
+                        or exactly <version> (an older one goes back), checked against the release's
+                        SHA256SUMS: installed beside this one with the chat server it pins, switched
+                        to, and back to this one if it doesn't come up within 2 minutes
+  update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]
+                        the same from a release file you have
+  uninstall [--yes] [--purge]
+                        remove the service, the command and the installed copies; your Bots, chats
+                        and logins stay unless --purge
+  open [--print] [--no-browser]
+                        open a new one-time pairing link in this computer's browser (prints it, with
+                        a QR code, where there is no browser: over SSH, no desktop, --print)
+  pair [--json]         print a new one-time pairing link for this install's web app (--json: its
+                        parts as one line, for `openbots connect`)
+  pair --forget-origin <port|origin>...   stop allowing a web app origin (--force for the launcher's own)
+  pair --phone [--label L]   a one-time code, link and QR code that pair a phone over remote access
+  url [--https-port N] [--label L] [--no-qr] [--no-apply] | --plain | off | check | status
+                        your phone's URL over Tailscale Serve (your tailnet only): turns it on if it's
+                        off (one origin, one `tailscale serve` line run for you), then prints the URL,
+                        a QR code and a one-use pairing code; --plain prints only the URL
+  remote enable [--https-port N] [--router-port N] [--no-apply] | status [--json] | check | off
+                        the same as `url` without the pairing code (--ports web=…,server=…,launcher=…:
+                        the old three-origin setup)
+  devices [--json] | --revoke <id> | --revoke-all
+                        the phones paired over remote access; sign one (or all) out
+  logs [lines] [--raw] [--service]
+                        the last lines of the launcher's and the server's logs (secrets redacted; default 60;
+                        --raw: the server's lines as it wrote them, no OpenBots names; --service: the service's too)
+  sessions [--json] | --revoke <id>
+                        the browsers paired with this install (label, paired, last seen, id); sign one out
+  token [--json] [--ttl 15m] [--fresh] [--scope S]... | --revoke <id> | --prune
+                        a scoped server bearer for scripts (--scope read, or operate: read and act)
+  answer <card> --preview | --decision decline | --decision allow --user-approved --expect <hash> [--bot <name>]
+                        answer an approval card from the terminal (its id as status --bots shows it):
+                        decline needs nothing; allow only with --user-approved, the owner's yes for
+                        that card (else NEEDS_USER_APPROVAL, nothing sent); allow is Allow once
+  routines [--bot <name>] [--json] | routines run <id>
+                        your Bots' routines and when they run next; run one now
+  receipts --bot <name> [--limit N] [--json]
+                        what a Bot did through your connected apps, newest first, and whether the
+                        record is intact
+  skills install --to <dir> [--dry-run] [--force]
+                        put the openbots skills (status, waiting, approve, routines, receipts) in an
+                        agent's skills folder (~/.claude/skills, ~/.agents/skills); keeps files you
+                        edited unless --force (backed up first)
+  executor setup [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
+                        Executor, the vault for connected apps
+  tools status | install [--from <dir | file:// URL | https:// URL>] [--force] | record --bwrap <file> --socat <file>
+                        the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
+                        takes OpenBots' prebuilt ones (Linux x64, carried in this package, sha256-pinned;
+                        --from another copy) when the system has none; record takes your own builds
+  connect [user@]host [--remote-home DIR] [--print]
+                        from your laptop: reach OpenBots on another computer over SSH (the system
+                        ssh, one tunnel on the same port numbers) and open a paired link in your
+                        browser; Ctrl-C disconnects (`openbots connect --help`)
+  sign <file>.openbots.json [--key ~/.ssh/id_ed25519] [--github <user>] [--out <file>]
+                        add your SSH signature to an exported Bot (OpenSSH 8.0+); the import preview
+                        then says who signed it (checked against your GitHub signing keys)
+  reset [--confirm <server data dir>]
+                        delete this install's server data (every chat and server setting); asks first
+  help                  this text
+
+Options:
+  --port N              the server's port (default 4773, or the ports the last start recorded)
+  --web-port N          the web app's port (default 5174)
+  --control-port N      the launcher API's port (default 4779)
+  --no-web              start without serving the web app
+  --no-service-worker   serve the web app without its offline service worker (and remove one a
+                        browser already installed); --service-worker turns it on for a dev stack
+  --dev                 the dev stack: ~/opne-bots-dev, the fake agent (contributors)
+  --with-claude, --with-codex   dev: turn the real Bots instances on
+  --verbose             say more: every step, a failure's whole text, status's full lists
+  -h, --help            this text (`openbots <command> --help`: that command's)
+  -v, --version         the OpenBots release (<version>)
+
+Environment: OPEN_BOTS_HOME (state, default ~/.openbots), OPEN_BOTS_DEV_DIR (dev state),
+OPEN_BOTS_SERVER_PORT, OPEN_BOTS_WEB_PORT, OPEN_BOTS_CONTROL_PORT (the ports, as the flags),
+OPEN_BOTS_SERVER_HOME (the server's data, default inside the state dir),
+OPEN_BOTS_SERVER_ARCHIVE (the chat server's archive file, as --server-archive),
+OPEN_BOTS_TAILSCALE (the tailscale command, when it isn't on PATH), OPEN_BOTS_BIN_DIR (where setup
+puts the openbots command, default ~/.local/bin); the rest are in the install guide.
+After a start, later commands use the ports it recorded; a flag that disagrees with a running
+install is refused, and a port variable that disagrees is not used (status says so).
+`openbots <command> --help` shows one command. Docs: https://github.com/hrishikeshmane/open-bots/tree/main/docs/guide
+--- stderr

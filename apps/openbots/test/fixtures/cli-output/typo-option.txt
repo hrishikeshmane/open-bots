@@ -1,0 +1,6 @@
+$ openbots status --prot 4773
+exit 1
+--- stdout
+--- stderr
+[openbots] error: unknown option --prot: did you mean --port?
+[openbots] USAGE: Run `openbots --help` for the commands and options.

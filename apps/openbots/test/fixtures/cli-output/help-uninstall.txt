@@ -1,0 +1,10 @@
+$ openbots uninstall --help
+exit 0
+--- stdout
+  openbots uninstall [--yes] [--purge]
+                                 remove the service, the command and the installed copies; your Bots, chats
+                                 and logins stay unless --purge
+
+Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
+`openbots --help` lists every command.
+--- stderr
