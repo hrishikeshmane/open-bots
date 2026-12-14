@@ -124,7 +124,7 @@ export interface PeerSender {
   readonly name: string;
 }
 
-export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "stopped" | "ok" | "fail" | "switch" | "thread" | "compaction" | "info" | "intro" | "quiet" | "limit";
+export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "stopped" | "redirected" | "ok" | "fail" | "switch" | "thread" | "compaction" | "info" | "intro" | "quiet" | "limit";
 
 export type BotFeedRow =
   | { readonly kind: "caption"; readonly key: string; readonly text: string }
@@ -774,6 +774,9 @@ export function isServerCutNotice(item: Pick<ChatItem, "id" | "kind">): boolean 
  * it (the fake agent: ~0.1 s). Longer, and the reply ran to its own end with the steer waiting.
  */
 const STEER_CUT_MS = 2_000;
+
+/** The chip under a reply a message sent while it was written cut short (a steer, a Deny that redirects). */
+export const STEER_CUT_CHIP = "Your message redirected it";
 
 /**
  * The replies a message sent while they were still being written cut short (qa-fresh Q-03): the
@@ -1470,8 +1473,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       switch (item.kind) {
         case "user": {
           if (item.messageId.startsWith("async-answer:") || item.id.startsWith("async-answer:")) break;
-          // The reply this message cut while it was being written: the mark a Stop leaves, under its words.
-          if (steerCuts.has(item.id)) center(item, { kind: "chip", key: `chip:cut:${item.id}`, icon: "stopped", text: "Stopped", strong: null, detail: null, tone: "default", more: null });
+          // The reply this message cut while it was being written (a steer, or a Deny that redirects):
+          // a mark under its words that says your message did it, never a Stop's "Stopped" (qa-2 b-03).
+          if (steerCuts.has(item.id)) center(item, { kind: "chip", key: `chip:cut:${item.id}`, icon: "redirected", text: STEER_CUT_CHIP, strong: null, detail: null, tone: "default", more: null });
           // A message the ledger names as a handoff's delivery: a peer bubble (or, for an attempt that
           // never started, a quiet chip). Only the ledger decides: text that looks like an envelope stays the owner's.
           const delivered = options.handoffs?.delivered.get(item.messageId);
