@@ -71,7 +71,7 @@ describe("the avatar painter", () => {
     const { painter, drawn, sheets, shows, onScreen, ack } = setup();
     painter.show(1);
     expect([drawn, onScreen()]).toEqual([[1], "svg"]);
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(400);
     // One sheet for the waiting drawing, the stage's exact size at 2x, in its own colour.
     expect(sheets).toHaveLength(1);
     expect(sheets[0]).toContain('width="96"');
@@ -101,7 +101,7 @@ describe("the avatar painter", () => {
   it("goes back to the svg at once for a drawing it has not copied, and ignores a late answer", async () => {
     const { painter, drawn, shows, onScreen, ack } = setup();
     painter.prepare([1]);
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(400);
     painter.show(1);
     const token = shows().at(-1)!.ack;
     ack(token);
@@ -113,13 +113,16 @@ describe("the avatar painter", () => {
     expect(onScreen()).toBe("svg");
   });
 
-  it("prepares a state's drawings without leaving the svg on one of them", async () => {
+  it("prepares a state's drawings when the page is idle, without leaving the svg on one of them", async () => {
     const { painter, drawn, sheets } = setup();
     painter.show(2);
     painter.prepare([1, 3, 4]);
+    // Later, when the page is idle: nothing yet.
+    expect(drawn).toEqual([2]);
+    await vi.advanceTimersByTimeAsync(100);
     // Each was drawn and copied, and the svg is back on the frame it shows.
     expect(drawn).toEqual([2, 1, 3, 4, 2]);
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(400);
     expect(sheets).toHaveLength(1);
     // Frames 1 and 3 share a drawing: three rows (2, 1, 4), not four.
     expect(sheets[0]!.match(/data-drawing/g)).toHaveLength(3);
@@ -128,7 +131,7 @@ describe("the avatar painter", () => {
   it("drops its sheets when the colour changes, and the svg draws until they are made again", async () => {
     const { painter, shows, onScreen, ack, sheets, posted } = setup();
     painter.prepare([1]);
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(400);
     painter.show(1);
     ack(shows().at(-1)!.ack);
     painter.forget();
@@ -137,7 +140,7 @@ describe("the avatar painter", () => {
     expect(posted.at(-1)).toMatchObject({ type: "size", width: 96, height: 96 });
     painter.show(1);
     expect(onScreen()).toBe("svg");
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(400);
     expect(sheets).toHaveLength(2);
   });
 

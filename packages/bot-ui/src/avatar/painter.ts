@@ -87,6 +87,27 @@ function heldIn(changes: ReadonlyArray<number>, frame: number): number {
   return held;
 }
 
+/**
+ * Copying drawings into sheets is work the page can do later: it runs when the page is idle, a
+ * piece at a time, so a load full of avatars is not held up by it (meanwhile the svg draws).
+ */
+const idle: Array<() => void> = [];
+let idleHandle = false;
+function whenIdle(task: () => void) {
+  idle.push(task);
+  if (idleHandle) return;
+  idleHandle = true;
+  const later = (run: (deadline: { timeRemaining: () => number }) => void) =>
+    typeof requestIdleCallback === "function" ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(() => run({ timeRemaining: () => 8 }), 50);
+  const drain = (deadline: { timeRemaining: () => number }) => {
+    do idle.shift()?.();
+    while (idle.length > 0 && deadline.timeRemaining() > 4);
+    if (idle.length > 0) later(drain);
+    else idleHandle = false;
+  };
+  later(drain);
+}
+
 let nextId = 1;
 
 export class Painter {
@@ -166,16 +187,20 @@ export class Painter {
 
   /**
    * Copies the drawings of `frames` into a sheet ahead of time (the beats an avatar is about to
-   * play). Lottie draws each into the svg and back within this one task, so the screen never shows them.
+   * play), when the page is idle. Lottie draws each into the svg and back within one task, so the
+   * screen never shows them.
    */
   prepare(frames: ReadonlyArray<number>) {
-    const todo = frames.filter((frame) => !this.sprites.has(frame)).slice(0, this.limit);
-    if (todo.length === 0) return;
-    for (const frame of todo) {
-      this.source.goToAndStop(frame, true);
-      this.keep(frame);
-    }
-    if (this.frame >= 0) this.source.goToAndStop(this.frame, true);
+    whenIdle(() => {
+      if (this.destroyed) return;
+      const todo = frames.filter((frame) => !this.sprites.has(frame)).slice(0, this.limit);
+      if (todo.length === 0) return;
+      for (const frame of todo) {
+        this.source.goToAndStop(frame, true);
+        this.keep(frame);
+      }
+      if (this.frame >= 0) this.source.goToAndStop(this.frame, true);
+    });
   }
 
   destroy() {
@@ -211,7 +236,7 @@ export class Painter {
     this.canvas.style.width = `${size.width / this.dpr}px`;
     this.canvas.style.height = `${size.height / this.dpr}px`;
     this.forget();
-    if (this.pending.size > 0) this.batch ??= setTimeout(() => this.rasterize(), BATCH_MS);
+    if (this.pending.size > 0) this.batch ??= setTimeout(() => whenIdle(() => this.rasterize()), BATCH_MS);
   }
 
   /** Drops every sheet (a new colour, a new size): the svg draws until they are made again. */
@@ -239,7 +264,7 @@ export class Painter {
     if (waiting !== undefined) return void waiting.push(frame);
     if (this.byDrawing.size + this.pending.size >= this.limit) return;
     this.pending.set(drawing, [frame]);
-    this.batch ??= setTimeout(() => this.rasterize(), BATCH_MS);
+    this.batch ??= setTimeout(() => whenIdle(() => this.rasterize()), BATCH_MS);
   }
 
   /** One sheet of every waiting drawing, a row each, drawn by the browser from the svg's own markup. */
