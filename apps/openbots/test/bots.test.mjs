@@ -7,7 +7,7 @@ import { after, before, describe, it } from "node:test";
 
 import { DESTINATION_SALT_FILE, listBots, MIGRATIONS_FILE, STAR_OPENBOT_MIGRATION } from "../src/control/bots.mjs";
 import { BOTS_INSTANCE_ID, FAKE_INSTANCE_ID, PROVIDER_NOT_ALLOWED, SECTION_MAX, TAG_MAX, validateBotState, WORKTREE_FAKE_INSTANCE, CODEX_BOTS_INSTANCE_ID } from "../src/control/botState.mjs";
-import { managedRules } from "../src/control/botsSettings.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
 import { assertManagedRoots, controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";

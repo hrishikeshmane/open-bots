@@ -35,7 +35,7 @@
 //   botsRules.mjs           managedRules: every rule, from paths and what the scans found (pure)
 //   botsSettingsMerge.mjs   buildBotsSettings: the rules written into the file found (pure)
 //   botsProviderInfo.mjs    botsProviderInfo: what the control API shows about the dir
-// This file keeps the writer (ensureBotsSettings) and re-exports every name it always exported.
+// This file keeps the writer (ensureBotsSettings).
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -62,52 +62,12 @@ import { allowedMcpServerNames, managedRules, spellings } from "./botsRules.mjs"
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
 
-export {
-  AGENT_TOOL_DENY,
-  ALWAYS_ALLOWED_MCP_SERVERS,
-  ASK_RULE,
-  BOT_ROOT_ONLY,
-  BOTS_OUTPUT_STYLE,
-  CLAUDE_SHARED_DATA_DIRS,
-  CLAUDE_SHARED_DATA_FILES,
-  COMPUTER_ALLOW_RULE,
-  CONNECTOR_ALLOW_RULE,
-  CWD_MOVING_TOOLS,
-  LOCAL_HOSTS,
-  MANAGED_ENV,
-  MAX_ASK_RULES,
-  PERSONA_FILES,
-  PROTECTED_DIRS,
-  RESERVED_MCP_SERVERS,
-  SELF_DRIVING_TOOLS,
-  SKILL_TOOL_DENY,
-  T3_ALLOWED_TOOLS,
-  T3_ASK_TOOLS,
-  T3_BROWSER_TOOLS,
-  T3_DENIED_TOOLS,
-  T3_GUARDED_TOOLS,
-  WEBFETCH_LOCAL_HOSTS,
-} from "./botsPolicy.mjs";
-export {
-  botsModelsInfo,
-  CLAUDE_STATE_FILE,
-  connectorEnsureState,
-  connectorSandboxPolicy,
-  DEFAULT_OPTIONS,
-  readBotsModels,
-  readOptions,
-  sandboxEscapes,
-  seatsNotIsolated,
-  SETTINGS_FILE,
-  uncoveredBotFolders,
-  UNSANDBOXED_CONNECTORS_CONFIRM,
-  UNSANDBOXED_CONNECTORS_WARNING,
-  validateAskRules,
-  validateOptions,
-} from "./botsSettingsState.mjs";
-export { allowedMcpServerNames, hostClaudeTempRules, managedRules, NO_CONNECTOR_RULES, NO_STDIO_SERVER, NO_T3_GUARD, shellStartupEnv, spellings } from "./botsRules.mjs";
+// Names the verify suites (scripts/verify-*.mjs), the T3 guard's late import (t3Guard/helpers.mjs)
+// and the handoff worker still take from here; everything else is imported from its part.
+export { CWD_MOVING_TOOLS, MANAGED_ENV, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
+export { DEFAULT_OPTIONS, readBotsModels, readOptions } from "./botsSettingsState.mjs";
+export { hostClaudeTempRules, managedRules, spellings } from "./botsRules.mjs";
 export { buildBotsSettings } from "./botsSettingsMerge.mjs";
-export { botsProviderInfo, currentUnexpected, lastProbeFailed, UNEXPECTED_WINDOW_MS, usesBedrock } from "./botsProviderInfo.mjs";
 
 const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);

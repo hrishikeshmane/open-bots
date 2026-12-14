@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { readOptions, SETTINGS_FILE } from "./control/botsSettings.mjs";
+import { readOptions, SETTINGS_FILE } from "./control/botsSettingsState.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { botsSandboxSupport, botTmpTooLong, ownerLoginStore } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { buildBotsSettings, managedRules, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
+import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
+import { buildBotsSettings } from "../src/control/botsSettingsMerge.mjs";
 import { T3_CODEX_APPROVED_TOOLS, T3_CODEX_DISABLED_TOOLS, T3_CODEX_ENABLED_TOOLS } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { GROUPS } from "../src/control/t3Guard/index.mjs";

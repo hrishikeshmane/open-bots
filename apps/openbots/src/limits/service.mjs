@@ -38,7 +38,7 @@ import { markChanged } from "../control/changed.mjs";
 import { GuardError } from "../control/fsguard.mjs";
 import * as path from "node:path";
 
-import { readBotsModels } from "../control/botsSettings.mjs";
+import { readBotsModels } from "../control/botsSettingsState.mjs";
 import { CODEX_BOTS_INSTANCE_ID, scanCodexFolders } from "../control/codexBotsConfig.mjs";
 import { applyClock, readClock } from "./clock.mjs";
 import { emitLimitEvent } from "./events.mjs";
