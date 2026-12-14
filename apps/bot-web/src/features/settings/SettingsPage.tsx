@@ -287,7 +287,7 @@ function UpdatesRow() {
   };
   const line = ready
     ? "An update is ready."
-    : { idle: "Looks for a newer build of this app.", checking: "Checking…", current: "Up to date.", "no-worker": "This build updates when its server does." }[state];
+    : { idle: "Looks for a newer version of this app.", checking: "Checking…", current: "Up to date.", "no-worker": "This page updates with OpenBots on your computer." }[state];
   return (
     <Row
       control={
