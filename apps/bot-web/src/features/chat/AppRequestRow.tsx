@@ -13,6 +13,7 @@ import type { ToolClassName } from "@open-bots/bot-kit/control";
 import { AppRequestCard, type AppRequestAction, type AppRequestCardProps } from "@open-bots/bot-ui/chat/AppRequestCard";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { botPath } from "../../app/shell/selection";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { refreshCatalogFresh, refreshConnectors, turnOnApps, useExecutor } from "../../lib/connectors";
@@ -165,7 +166,7 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
           tone: "ask",
           actions: [
             { label: `Give ${botName} ${tile.label}…`, onClick: () => setDialog(true), tone: "primary", testId: "app-request-give" },
-            { label: "Open its apps", onClick: () => void navigate({ to: `/bots/${context.slug}/apps` }), tone: "ghost", testId: "app-request-settings" },
+            { label: "Open its apps", onClick: () => void navigate({ to: botPath(context.slug, "apps") }), tone: "ghost", testId: "app-request-settings" },
           ],
         };
         break;

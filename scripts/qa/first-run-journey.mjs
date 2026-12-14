@@ -430,7 +430,7 @@ try {
   // typed in the folder the file was saved to.
   const command = releaseSite
     ? `curl -fsSL ${releaseSite.base}/releases/download/v${releaseSite.version}/install.sh | sh -s -- -- ${extra}`
-    : `npx --yes --package=./${path.basename(tarball)} openbots ${extra}`;
+    : `npx --no-update-notifier --yes --package=./${path.basename(tarball)} openbots ${extra}`;
   say(`$ ${command}`);
   const before = cacheBytes();
   const setup = await typeCommand(command, { cwd: downloads });

@@ -87,8 +87,12 @@ for (const port of [serverPort, webPort, controlPort, releasePort]) {
   if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
 }
 
-const scratch = path.resolve(values.scratch ?? fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pkg-")));
-fs.mkdirSync(scratch, { recursive: true });
+const scratchGiven = path.resolve(values.scratch ?? fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pkg-")));
+fs.mkdirSync(scratchGiven, { recursive: true });
+// Canonical once: install.sh and the launcher write real paths (the shim's `node='…'`, the
+// supervisor's command), so a --scratch through a symlink (a symlinked home, macOS's /var) would
+// fail the checks that compare them with a path spelled from here, with nothing wrong.
+const scratch = fs.realpathSync(scratchGiven);
 const say = (message) => process.stdout.write(`[package-e2e] ${message}\n`);
 const results = [];
 let failed = false;

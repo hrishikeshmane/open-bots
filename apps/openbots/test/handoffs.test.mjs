@@ -93,7 +93,7 @@ function fakeT3() {
   // `viewTurns`: like T3's window, the chat view holds only the items of the latest this many user messages (all runs).
   // `noHistory`: the older history pages can't be read (the worker's backstop finds nothing).
   // `bareHistory`: history rows without who made them. `held`: a Stop holds the queue. `chatReads`: chat views read.
-  const hooks = { afterSend: null, chatLags: new Set(), modelOf: {}, viewTurns: null, noHistory: false, bareHistory: false, held: false, chatReads: 0 };
+  const hooks = { afterSend: null, chatLags: new Set(), modelOf: {}, optionsOf: {}, viewTurns: null, noHistory: false, bareHistory: false, held: false, chatReads: 0 };
   let messageSerial = 0;
   const thread = (id) => {
     // `native`: the agent conversation a live session runs in (T3's native thread); a new session starts a new one.
@@ -200,7 +200,7 @@ function fakeT3() {
           const message = found?.bare ? undefined : found;
           return { runId: run.id, messageId: run.userMessageId, text: message?.text ?? "", scheduledTaskId: null, createdBy: message?.createdBy ?? null, creationSource: message?.creationSource ?? null, senderThreadId: message?.senderThreadId ?? null };
         });
-        return { model: { instanceId: "claude-bots", model: hooks.modelOf[id] ?? "claude-haiku-4-5" }, runs: t.runs.map((run) => ({ ...run, ...(lagging(run) ? { status: "running", completedAt: null } : {}), requestedAt: run.startedAt, workStartedAt: null })), items: items.map((item) => ({ ...item, ...(item.runId && hooks.chatLags.has(item.runId) && item.kind === "assistant" ? { streaming: true } : {}) })), pending: { approvals: [], questions: [] }, queue: { messages: queue, held: hooks.held, canPromoteToSteer: false } };
+        return { model: { instanceId: "claude-bots", model: hooks.modelOf[id] ?? "claude-haiku-4-5", ...(hooks.optionsOf[id] ? { options: hooks.optionsOf[id] } : {}) }, runs: t.runs.map((run) => ({ ...run, ...(lagging(run) ? { status: "running", completedAt: null } : {}), requestedAt: run.startedAt, workStartedAt: null })), items: items.map((item) => ({ ...item, ...(item.runId && hooks.chatLags.has(item.runId) && item.kind === "assistant" ? { streaming: true } : {}) })), pending: { approvals: [], questions: [] }, queue: { messages: queue, held: hooks.held, canPromoteToSteer: false } };
       },
       /** T3's older history pages: who made each of these messages (none with `noHistory`). */
       olderUserMessages: async (id, messageIds) => {
@@ -647,6 +647,26 @@ describe("the worker", () => {
       // The new chat knows why A asked: the context A wrote with its handoff (Fable side chats change 1).
       const answerText = t3.messageOf("chat-2", back.answer.delivery.messageId).text;
       assert.match(answerText, new RegExp(`<asked-${back.answer.delivery.nonce}>What you wrote with it: Lisbon, Nov 12–14</asked-${back.answer.delivery.nonce}>`));
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("a new chat for a delivery runs on the receiver's model with its effort, as its home chat does (models follow-up)", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    t3.hooks.optionsOf["thread-b"] = [{ id: "effort", value: "medium" }];
+    t3.ownerRun("thread-b", { reply: "ready" });
+    const launched = [];
+    const connect = async (body) => body({ launchThread: async (input) => (launched.push(input), `chat-${launched.length}`) });
+    const worker = await workerOn(m, t3, { connect });
+    try {
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      await worker.tick();
+      await worker.tapSend(records(m)[0].id);
+      await worker.tick();
+      assert.equal(records(m)[0].state, "working", records(m)[0].reason ?? "");
+      assert.deepEqual(launched[0].model, { instanceId: "claude-bots", model: "claude-haiku-4-5", options: [{ id: "effort", value: "medium" }] });
     } finally {
       worker.stop();
     }

@@ -5,12 +5,14 @@
  * (lib/feedRows, FeedHandle `rows`, the window's `topOf`), so each lookup here is made for a row
  * inside a spacer, and fails if the code still looks only in the DOM. jsdom has no layout, so it is
  * laid out here: a row is 100px tall (or its own style height), a box the sum of its rows, a spacer
- * its style height; the view is 500px.
+ * its style height; the view is 500px. The animation frames the feed asks for run when `settle`
+ * runs them, until the feed is quiet: no real-time wait (on a busy machine a 20 ms sleep is not a
+ * frame, and 500 of them were most of a test's time).
  */
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { act, createElement, useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { feedRow } from "../../lib/feedRows";
 import { matchIdsInFeed } from "./find/domFind";
@@ -20,6 +22,10 @@ import { CHUNK_ATTR, SPACER_ATTR, useFeedWindow, type FeedWindow } from "./useFe
 
 const { Feed } = await import("./Feed");
 const { scrollToLinkedMessage, scrollToMessage } = await import("../../lib/cards");
+
+// Nothing here waits on real time (the frames run in `settle`): each test is CPU work alone, slower
+// on a busy machine and never wrong there, so its ceiling is the work's, not the 5 s default.
+vi.setConfig({ testTimeout: 60_000 });
 
 const ROW_PX = 100;
 const VIEW_PX = 500;
@@ -66,6 +72,9 @@ const topOf = (element: Element): number => {
   return top;
 };
 let scrolled = 0;
+/** The animation frames the feed asked for, run by `settle`. */
+const frames = new Map<number, FrameRequestCallback>();
+let nextFrame = 1;
 /** Layout reads of a box (a measure of its rows): counted. */
 let boxReads = 0;
 const descriptors: Array<[object, string, PropertyDescriptor | undefined]> = [];
@@ -81,6 +90,15 @@ beforeAll(() => {
   globalThis.matchMedia ??= (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as never;
   globalThis.CSS ??= { escape: (value: string) => value, supports: () => false } as never;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  stub(globalThis, "requestAnimationFrame", {
+    writable: true,
+    value: (callback: FrameRequestCallback) => {
+      const id = nextFrame++;
+      frames.set(id, callback);
+      return id;
+    },
+  });
+  stub(globalThis, "cancelAnimationFrame", { writable: true, value: (id: number) => void frames.delete(id) });
   stub(HTMLElement.prototype, "offsetTop", {
     get(this: HTMLElement) {
       return laidOut(this) ? topOf(this) : 0;
@@ -161,17 +179,30 @@ const controller = {
 const FEED_ACTIONS = { onEditDraft: () => {}, onRetryRun: () => {} };
 const FEED_BOT = { name: "Chief", shape: "squircle", color: null };
 
-const frames = () => act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+/** What the page shows: where it is scrolled, its drawn rows (which with content) and its spacers. */
+const shape = () =>
+  `${scrolled}|${[...document.querySelectorAll<HTMLElement>("[data-row-key]")].map((row) => `${row.dataset.rowKey}${row.hasAttribute("data-row-empty") ? "-" : "+"}`).join(",")}|${document.querySelectorAll(`[${SPACER_ATTR}]`).length}`;
+/**
+ * Lets the window settle: measures every row with content and runs the frames it asked for, until a
+ * round asks for no frame and changes nothing on screen. A look that polls for a row (feedRows
+ * `whenRow`, lib/cards `whenFilled`: 30 frames at most) fits in the rounds; one that never gets
+ * quiet fails by name.
+ */
 async function settle() {
-  for (let round = 0; round < 4; round += 1) {
+  for (let round = 0; round < 40; round += 1) {
+    const before = shape();
     await act(async () => {
       for (const observer of observers) {
         const rows = [...observer.observed].filter((row) => isRow(row) && !row.hasAttribute("data-row-empty"));
         if (rows.length > 0) observer.callback(rows.map((target) => ({ target, borderBoxSize: [{ blockSize: ROW_PX }] })));
       }
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      const due = [...frames];
+      frames.clear();
+      for (const [, callback] of due) callback(performance.now());
     });
+    if (frames.size === 0 && shape() === before) return;
   }
+  throw new Error(`the feed never settled: still asking for ${frames.size} frame(s) after 40 rounds`);
 }
 
 /** The feed with ROWS, scrolled to the bottom: most older rows sit in spacers. */
@@ -232,7 +263,6 @@ describe("far rows drawn as spacers", () => {
     const feed = await mountFeed();
     expect(feed.row("user:60")).toBeNull();
     expect(scrollToMessage("user:60")).toBe(true);
-    await frames();
     await settle();
     const row = feed.row("user:60")!;
     expect(row).not.toBeNull();
@@ -246,10 +276,19 @@ describe("far rows drawn as spacers", () => {
   it("a message link (lib/cards scrollToLinkedMessage) finds a message in a spacer", async () => {
     const feed = await mountFeed();
     expect(feed.row("user:40")).toBeNull();
+    // It looks every 100 ms and gives up after 3 s: on the test's clock, so a busy machine's time is never its 3 s.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     let found: boolean | null = null;
-    void scrollToLinkedMessage("user:40").then((value) => (found = value));
-    for (let round = 0; round < 10 && found === null; round += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
-    expect(found).toBe(true);
+    try {
+      void scrollToLinkedMessage("user:40").then((value) => (found = value));
+      for (let waited = 0; found === null && waited <= 3_100; waited += 100) {
+        await settle();
+        await act(async () => void vi.advanceTimersByTime(100));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(found, "the link to user:40 gave its answer within its 3 s").toBe(true);
     const row = feed.row("user:40")!;
     expect(row.hasAttribute("data-linked")).toBe(true);
     expect(row.hasAttribute("data-row-empty")).toBe(false);
@@ -259,7 +298,7 @@ describe("far rows drawn as spacers", () => {
   it("feedRow says a row in a spacer is being drawn, and the feed draws it", async () => {
     const feed = await mountFeed();
     expect(feedRow("user:70")).toEqual({ element: null, drawing: true });
-    await frames();
+    await settle();
     expect(feedRow("user:70").element).not.toBeNull();
     expect(feedRow("user:nowhere")).toEqual({ element: null, drawing: false });
     await feed.unmount();
@@ -554,7 +593,8 @@ describe("the window's boxes after every change in generated chats", () => {
     element.remove();
   });
 
-  it("are the boxes assignChunks makes when every row is read again, and each spacer holds its own rows", { timeout: 120_000 }, async () => {
+  // 500 changes, about 21 s of CPU at rest and 97 to 113 s on a quarter of a core (measured): its ceiling is that work's.
+  it("are the boxes assignChunks makes when every row is read again, and each spacer holds its own rows", { timeout: 600_000 }, async () => {
     let changes = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
       const int = random(seed);
