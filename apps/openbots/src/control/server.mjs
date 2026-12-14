@@ -20,8 +20,6 @@
 //   GET /v1/bots, GET|PUT|DELETE /v1/bots/:botId/state, GET|POST|DELETE …/folder   the Bots, each one's stored state and folder:
 //                                                     botsApi.mjs
 //   DELETE /v1/bots/:botId/chats/:threadId              delete a side chat and what it left outside the folder (chatsApi.mjs)
-//   POST   /v1/bots/:botId/chats/:threadId/claude-session  before a send to a Claude chat with a failed run: an empty transcript for a
-//                                                     native session T3 resumes but Claude never saved, so T3 starts a fresh one (chatsApi.mjs, CP-05)
 //   POST   /v1/bots/:botId/chats/capture               right before a Bot's delete: every thread of its project, kept for the
 //                                                     folder delete's sweeps (chatsApi.mjs)
 //   POST   /v1/drafts {text}                           "Describe a Bot": one model turn on the server's text generation
