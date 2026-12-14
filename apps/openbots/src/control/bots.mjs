@@ -585,7 +585,8 @@ function createdHere(paths, root, botId, folder) {
  */
 export function createBotFolder(paths, botId) {
   assertBotId(botId);
-  if (readStored(paths, botId, { strict: false }) !== null) throw new GuardError(409, `a Bot named "${botId}" already exists`);
+  // `bot_exists`: the one refusal that means a Bot by this name is there now (another window made it a moment ago).
+  if (readStored(paths, botId, { strict: false }) !== null) throw new GuardError(409, `a Bot named "${botId}" already exists`, "bot_exists");
   // A new Bot must never inherit an old one's connector allowlist.
   if (paths.connectorsDir && lstatOrNull(path.join(paths.connectorsDir, botId)) !== null) {
     throw new GuardError(409, `connector settings named "${botId}" still exist (from a deleted Bot); pick another name`);
