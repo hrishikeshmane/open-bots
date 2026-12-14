@@ -6,9 +6,7 @@
  * dimmer line uses the dimmer tier, `text-faint`, which passes. (`text-foreground/70` stays well
  * over it.) An icon (a `…Icon` element) is not text: 1.4.11 asks 3:1 of it, and it may keep one.
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as fs from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
