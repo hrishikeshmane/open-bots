@@ -126,13 +126,15 @@ describe("the avatar painter", () => {
   });
 
   it("drops its sheets when the colour changes, and the svg draws until they are made again", async () => {
-    const { painter, shows, onScreen, ack, sheets } = setup();
+    const { painter, shows, onScreen, ack, sheets, posted } = setup();
     painter.prepare([1]);
     await vi.advanceTimersByTimeAsync(300);
     painter.show(1);
     ack(shows().at(-1)!.ack);
     painter.forget();
     expect(onScreen()).toBe("svg");
+    // The worker lets go of the old sheets.
+    expect(posted.at(-1)).toMatchObject({ type: "size", width: 96, height: 96 });
     painter.show(1);
     expect(onScreen()).toBe("svg");
     await vi.advanceTimersByTimeAsync(300);

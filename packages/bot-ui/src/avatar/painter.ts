@@ -106,7 +106,16 @@ export class Painter {
   private readonly byDrawing = new Map<string, Sprite>();
   private readonly pending = new Map<string, Array<number>>();
   private batch: ReturnType<typeof setTimeout> | null = null;
+  /** Bumped by `forget`: a sheet rasterised before it is not used. */
+  private sheetsMade = 0;
   private destroyed = false;
+  private readonly screen: MediaQueryList | null;
+  /** Set once the screen changed: the svg draws every frame from then on. */
+  private retired = false;
+  private readonly retire = () => {
+    this.forget();
+    this.retired = true;
+  };
 
   private readonly stage: HTMLElement;
   private readonly svg: SVGSVGElement;
@@ -135,14 +144,6 @@ export class Painter {
     this.screen = typeof matchMedia === "function" ? matchMedia(`(resolution: ${dpr}dppx)`) : null;
     this.screen?.addEventListener("change", this.retire);
   }
-
-  private readonly screen: MediaQueryList | null;
-  /** Set once the screen changed: the svg draws every frame from then on. */
-  private retired = false;
-  private readonly retire = () => {
-    this.forget();
-    this.retired = true;
-  };
 
   /** Shows `frame`: from a sheet when its drawing is in one, else in the svg (and copied for next time). */
   show(frame: number) {
@@ -210,7 +211,6 @@ export class Painter {
     this.canvas.style.width = `${size.width / this.dpr}px`;
     this.canvas.style.height = `${size.height / this.dpr}px`;
     this.forget();
-    this.host.post({ type: "size", id: this.id, width: size.width, height: size.height });
     if (this.pending.size > 0) this.batch ??= setTimeout(() => this.rasterize(), BATCH_MS);
   }
 
@@ -225,10 +225,9 @@ export class Painter {
     // Drawings already waiting stay waiting: they rasterise as things are now.
     this.sprites.clear();
     this.byDrawing.clear();
+    // The worker lets go of the old sheets (and sizes its canvas).
+    if (this.size !== null) this.host.post({ type: "size", id: this.id, width: this.size.width, height: this.size.height });
   }
-
-  /** Bumped by `forget`: a sheet rasterised before it is not used. */
-  private sheetsMade = 0;
 
   /** Remembers the drawing the svg shows now as `frame`'s, and puts it in the next sheet if it is new. */
   private keep(frame: number) {
