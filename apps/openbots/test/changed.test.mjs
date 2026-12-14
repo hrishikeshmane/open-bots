@@ -35,7 +35,13 @@ async function marksOf(write, topic) {
   const marks = [];
   const off = onChanged((segments) => marks.push(segments));
   try {
-    await write();
+    const steps = await write();
+    // [set up, then the write under test]: only the second one's marks count.
+    if (Array.isArray(steps)) {
+      await steps[0]();
+      marks.length = 0;
+      await steps[1]();
+    }
   } finally {
     off();
   }
@@ -48,8 +54,8 @@ describe("every writer of a watched topic's state marks it", () => {
     ["/v1/channels", "writeChannelsJson", (m) => writeChannelsJson(m.paths, ["chats.json"], {})],
     ["/v1/channels", "writeChannelsConfig", async (m) => writeChannelsConfig(m.paths, await readChannelsConfig(m.paths))],
     ["/v1/channels", "saveTelegramToken", (m) => saveTelegramToken(m.paths, { botToken: "123456:abcdefghijklmnopqrstuvwxyzABCDEFGHI", botId: "123456", username: "a_bot", name: "A" })],
-    ["/v1/channels", "removeChannelsEntry", (m) => (writeChannelsJson(m.paths, ["words.json"], {}), removeChannelsEntry(m.paths, ["words.json"]))],
-    ["/v1/channels", "removeSurfaceEntry", (m) => (writeChannelsJson(m.paths, ["session.json"], { telegram: {} }), removeSurfaceEntry(m.paths, "session.json", "telegram"))],
+    ["/v1/channels", "removeChannelsEntry", (m) => [() => writeChannelsJson(m.paths, ["words.json"], {}), () => removeChannelsEntry(m.paths, ["words.json"])]],
+    ["/v1/channels", "removeSurfaceEntry (the last surface in the file)", (m) => [() => writeChannelsJson(m.paths, ["session.json"], { telegram: {} }), () => removeSurfaceEntry(m.paths, "session.json", "telegram")]],
     ["/v1/channels", "armSession", (m) => armSession(m.paths, "telegram", OWNER)],
     ["/v1/channels", "startPairing", (m) => startPairing(m.paths, "telegram")],
     ["/v1/channels", "writeOwner", (m) => writeOwner(m.paths, "telegram", OWNER)],

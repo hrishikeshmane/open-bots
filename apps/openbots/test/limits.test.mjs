@@ -412,7 +412,11 @@ describe("the limits worker", () => {
     for (const contents of damaged) {
       fs.writeFileSync(file, contents, { mode: 0o600 });
       const calls = t3.calls.length;
+      const marks = [];
+      const offMarks = onChanged((segments) => marks.push(segments));
       await assert.rejects(service.cycle(), /ledger\.json is damaged/);
+      offMarks();
+      assert.ok(marks.some((segments) => touches(segments, "/v1/bots/ada/limits")), "a failed cycle marks the limits too (they say why)");
       assert.equal(fs.readFileSync(file, "utf8"), contents, "left as it is");
       assert.equal(t3.calls.length, calls, "nothing paused or resumed");
       assert.equal(service.status().state, "error");

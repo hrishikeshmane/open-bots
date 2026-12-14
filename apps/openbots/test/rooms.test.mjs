@@ -23,7 +23,7 @@ import { importKit } from "../src/kit.mjs";
 import { createRoomHost, roomSlugOf } from "../src/control/roomHost.mjs";
 import { ROOM_ROUTE_SCOPES, roomsRoutes } from "../src/control/roomsApi.mjs";
 import { seatFolder } from "../src/control/roomSeats.mjs";
-import { newRoomMessageId, readRoom, readRoomLog, ROOM_SEARCH, searchRoomLogs, snippetAround } from "../src/control/roomStore.mjs";
+import { newRoomMessageId, readRoom, readRoomLog, removeRoomFiles, ROOM_SEARCH, searchRoomLogs, snippetAround, writeRoomSpec, writeRoomState } from "../src/control/roomStore.mjs";
 import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
 import { addRule } from "../src/control/rules.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
@@ -1386,8 +1386,17 @@ describe("rooms: the list is marked changed for the stream (launcherEvents.mjs)"
       listen({ kind: "thread", thread: { ...card, pendingRuntimeRequest: null } });
       assert.deepEqual(marks, ["v1/rooms", "v1/rooms"], "the card went");
       marks.length = 0;
-      await host.remove(room.slug);
-      assert.ok(marks.includes("v1/rooms"), "removed");
+      listen({ kind: "thread-removed", threadId: "t-seat" });
+      assert.deepEqual(marks, ["v1/rooms"], "a seat's chat removed");
+      marks.length = 0;
+      listen({ kind: "snapshot", projects: [], threads: [card] });
+      assert.deepEqual(marks, ["v1/rooms"], "the server's whole list again (a reconnect)");
+      const { spec, state } = await readRoom(m.paths, room.slug);
+      for (const [what, write] of [["room.json", () => writeRoomSpec(m.paths, room.slug, spec)], ["state.json", () => writeRoomState(m.paths, room.slug, state)], ["the room's files removed", () => removeRoomFiles(m.paths, room.slug)]]) {
+        marks.length = 0;
+        await write();
+        assert.deepEqual(marks, ["v1/rooms"], what);
+      }
     } finally {
       off();
       host.stop();
