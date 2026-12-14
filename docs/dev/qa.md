@@ -816,7 +816,11 @@ and the owner's own sign-ins, so it runs only with `--with-real-home`.
 How long, on a 48-core host at load 5-15: the whole suite on 4 lanes is about 50 minutes (the longest
 scripts are routine-calendar ~16 min, handoffs and missed-run ~14 min, rooms ~11 min). CI runs a
 sample of eight fast scripts on two lanes (`.github/workflows/ci.yml` "End-to-end sample", about 3
-minutes). A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
+minutes). The whole suite runs nightly and by hand (Actions › e2e-nightly › Run workflow, with an optional
+`only` list) on four runners, each `--shard K/4` on two lanes; never on pull requests and never a
+required check. Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
+screenshots, through `scripts/qa/e2e-artifacts.mjs`, which masks every pairing link, bearer and
+credential shape and refuses to upload when one is left (the artifacts are public). A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
 2 with their reason, and a failure is a product defect to fix or to name in the release notes.
 
 `--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
