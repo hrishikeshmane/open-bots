@@ -38,9 +38,9 @@ describe("the room budget field", () => {
     expect(usedToday(998_000, 1_000_000)).toBe("99% used today");
   });
 
-  it("says before Save that a budget under today's use pauses the group chat at once (QA c-13)", () => {
+  it("says before Save that a budget under today's use pauses the group chat at its next message (QA c-13)", () => {
     const budget = { spent: 320_000, limit: 1_000_000 };
-    expect(lowerBudgetNote("50k", budget)).toBe("It used 320k today, so this pauses it until tomorrow or until you raise it.");
+    expect(lowerBudgetNote("50k", budget)).toBe("It used 320k today, so the next message pauses it until tomorrow or until you raise it.");
     expect(lowerBudgetNote("320k", budget)).toMatch(/pauses it/);
     expect(lowerBudgetNote("500k", budget)).toBeNull();
     expect(lowerBudgetNote("1M", budget)).toBeNull();

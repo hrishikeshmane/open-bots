@@ -317,12 +317,12 @@ export function usedToday(spent: number, limit: number): string {
 
 /**
  * The Budget row's line while you type: a budget under what today already used pauses the group
- * chat the moment it saves, so it says so before Save (QA c-13). Null: the usual line.
+ * chat at its next message, so it says so before Save (QA c-13). Null: the usual line.
  */
 export function lowerBudgetNote(text: string, budget: { readonly spent: number; readonly limit: number }): string | null {
   const tokens = parseBudget(text);
   if (tokens === null || tokens === budget.limit || tokens > budget.spent) return null;
-  return `It used ${shortTokens(budget.spent)} today, so this pauses it until tomorrow or until you raise it.`;
+  return `It used ${shortTokens(budget.spent)} today, so the next message pauses it until tomorrow or until you raise it.`;
 }
 
 /** The day's budget: what today used, and the limit, saved on Save; a room paused at it goes again. */
