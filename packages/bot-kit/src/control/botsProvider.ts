@@ -64,6 +64,12 @@ export interface BotsProviderInfo {
     readonly toolsBin?: string | null;
     /** What works but should change (a bwrap older than 0.12.0, CVE-2026-87766); empty from an older launcher. */
     readonly warnings?: ReadonlyArray<string>;
+    /**
+     * The one step that makes the sandbox work on the computer, when AppArmor's user-namespace rule
+     * (Ubuntu 23.10+) is what stops it: a command the person runs with sudo, its undo, and why.
+     * Null otherwise, and from an older launcher.
+     */
+    readonly fix?: SandboxFix | null;
   };
   /**
    * The bots T3 instance's launcher-managed variables: `PATH`, built by the launcher (its checked
@@ -228,6 +234,23 @@ export interface BotsTextGeneration {
  * The line every surface that offers an acting grant without the sandbox shows (the launcher
  * sends the same text; this is the fallback for an older one).
  */
+/** The launcher's one step for a sandbox AppArmor blocks (sandbox.mjs sandboxFix). */
+export interface SandboxFix {
+  readonly id: "apparmor";
+  /** Run once by the person, on the computer, with sudo (OpenBots never runs sudo). */
+  readonly command: string;
+  readonly undo: string;
+  readonly why: string;
+}
+
+/** A SandboxFix from the launcher's answer, or null for anything else (an older launcher sends none). */
+export function sandboxFixOf(value: unknown): SandboxFix | null {
+  if (value === null || typeof value !== "object") return null;
+  const fix = value as Record<string, unknown>;
+  if (fix.id !== "apparmor" || typeof fix.command !== "string" || !/^sudo sh \S/.test(fix.command) || /[\n\r]/.test(fix.command)) return null;
+  return { id: "apparmor", command: fix.command, undo: typeof fix.undo === "string" ? fix.undo : "", why: typeof fix.why === "string" ? fix.why : "" };
+}
+
 export const UNSANDBOXED_CONNECTORS_WARNING = "Without the sandbox, approving any shell command can give this Bot full access to every connected app.";
 
 /**
@@ -351,6 +374,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
       reported: typeof sandbox.available === "boolean",
       toolsBin: typeof sandbox.toolsBin === "string" ? sandbox.toolsBin : null,
       warnings: strings(sandbox.warnings),
+      fix: sandboxFixOf(sandbox.fix),
     },
     providerEnvironment: records(info.providerEnvironment)
       .filter((entry) => typeof entry.name === "string" && typeof entry.value === "string")

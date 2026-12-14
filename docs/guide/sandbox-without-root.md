@@ -12,7 +12,10 @@ own copies. This works wherever unprivileged user namespaces do. Check first:
 unshare -Urn true && echo userns-ok
 ```
 
-If that prints `userns-ok`, go on. If it doesn't, the sandbox can't run on this host. Bots then
+If that prints `userns-ok`, go on. On Ubuntu 23.10 and later it fails with "write failed
+/proc/self/uid_map" because AppArmor restricts user namespaces: that needs root once, and setup
+prints the step ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
+If it fails anywhere else, the sandbox can't run on this host. Bots then
 don't start until you opt out of the sandbox in **Settings › Computer › Bot's computer › Sandbox**, and connected apps stay
 read-only (see [Safety](safety.md)).
 

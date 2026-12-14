@@ -511,6 +511,9 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
   });
 }
 
+/** The sandbox row's summary when AppArmor blocks it (the launcher sent a SandboxFix). */
+export const SANDBOX_APPARMOR_SUMMARY = "Bots can't start: this computer's AppArmor blocks their sandbox.";
+
 export type SandboxState = "sandboxed" | "sandboxed-optional" | "blocked" | "unsandboxed" | "unknown";
 
 /** Where Claude's Bash sandbox stands for Bots. */
@@ -564,6 +567,17 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           summary: "Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
           hint: `Run this on the computer your Bots live on: it puts OpenBots' prebuilt bubblewrap (0.12 or newer) and socat in place, checked against their pinned sha256, no root needed. This moves on by itself once they work. ${missing}`,
           commands: [`${cli} tools install`],
+        });
+      }
+      if (info?.sandbox.fix) {
+        // AppArmor's user-namespace rule (Ubuntu 23.10+): the one step, run by the person with sudo.
+        return check({
+          ...base,
+          status: "error",
+          blocking: true,
+          summary: SANDBOX_APPARMOR_SUMMARY,
+          hint: `Run this once on the computer your Bots live on. It lets only OpenBots' own sandbox tool through; every other program stays as restricted as before. This moves on by itself after \`${cli} setup\`. To undo it: ${info.sandbox.fix.undo}`,
+          commands: [info.sandbox.fix.command, `${cli} setup`],
         });
       }
       if (seatbelt) {
@@ -1277,6 +1291,17 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
     // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the
     // dev checkout's). Anything else (macOS's sandbox failing its check) points at the check itself.
     const install = blocked.commands.find((command) => /\btools install$/u.test(command)) ?? null;
+    const appArmorStep = blocked.summary === SANDBOX_APPARMOR_SUMMARY ? (blocked.commands[0] ?? null) : null;
+    if (appArmorStep !== null) {
+      return {
+        checkId: "sandbox",
+        title: "The sandbox isn't ready",
+        message: `Bots can't start until the sandbox is ready: this computer's AppArmor blocks it. Run ${appArmorStep} once on the computer your Bots run on, then try again.`,
+        details: null,
+        action: blocked.action,
+        since: from,
+      };
+    }
     return {
       checkId: "sandbox",
       title: "The sandbox isn't ready",
