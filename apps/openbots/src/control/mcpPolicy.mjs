@@ -72,14 +72,19 @@ function readJsonFile(file) {
   }
 }
 
-/** `dir` and every ancestor up to the filesystem root (Claude's walk for project `.mcp.json`). */
-export function ancestorDirs(dir) {
+/**
+ * `dir` and every ancestor up to the filesystem root (Claude's walk for project `.mcp.json`).
+ * `top` (tests only: `paths.ancestorsTop`, a scratch machine's root) ends the walk there, so a test
+ * never reads the folders above its temp dir (D113: they can be the real home).
+ */
+export function ancestorDirs(dir, top = null) {
   const dirs = [];
   let current = path.resolve(dir);
+  const last = top === null ? null : path.resolve(top);
   for (;;) {
     dirs.push(current);
     const parent = path.dirname(current);
-    if (parent === current) return dirs;
+    if (parent === current || current === last) return dirs;
     current = parent;
   }
 }
@@ -112,14 +117,14 @@ function childDirs(dir) {
  * and as the source's `allowedNames`; pinning connectors by command is the v1.1 fix.
  * `allowed` is the set of names Bots may use; `names` are the others. Never throws.
  */
-export function discoverConfiguredMcpServers({ projectsDirs, allowed }) {
+export function discoverConfiguredMcpServers({ projectsDirs, allowed, top = null }) {
   const sources = [];
   const widening = [];
   const seenFiles = new Set();
   const note = (file, scope, servers, allowedNames = []) => {
     if (servers.length > 0) sources.push({ file, scope, servers: unique(servers), ...(allowedNames.length > 0 ? { allowedNames } : {}) });
   };
-  const ancestors = unique(projectsDirs.filter(Boolean).flatMap(ancestorDirs));
+  const ancestors = unique(projectsDirs.filter(Boolean).flatMap((dir) => ancestorDirs(dir, top)));
   for (const dir of ancestors) {
     const file = path.join(dir, ".mcp.json");
     if (seenFiles.has(file)) continue;
@@ -191,7 +196,7 @@ function remoteUrl(config) {
  * so these are pinned too (sources this does not read, such as plugins, then cannot start them).
  * `unpinned`: opted-in names configured nowhere we read.
  */
-export function configuredOptInServers({ configDir, projectsDirs, names }) {
+export function configuredOptInServers({ configDir, projectsDirs, names, top = null }) {
   const wanted = new Set(names ?? []);
   const commands = [];
   const urls = [];
@@ -210,7 +215,7 @@ export function configuredOptInServers({ configDir, projectsDirs, names }) {
   const state = configDir ? readJsonFile(path.join(configDir, ".claude.json")) : null;
   take(state?.mcpServers);
   if (isRecord(state?.projects)) for (const project of Object.values(state.projects)) take(project?.mcpServers);
-  for (const dir of unique(projectsDirs.filter(Boolean).flatMap(ancestorDirs))) take(readJsonFile(path.join(dir, ".mcp.json"))?.mcpServers);
+  for (const dir of unique(projectsDirs.filter(Boolean).flatMap((dir) => ancestorDirs(dir, top)))) take(readJsonFile(path.join(dir, ".mcp.json"))?.mcpServers);
   for (const bot of unique(projectsDirs.filter(Boolean).flatMap(childDirs))) take(readJsonFile(path.join(bot, ".mcp.json"))?.mcpServers);
   return { commands, urls: unique(urls), unpinned: [...wanted].filter((name) => !found.has(name)).sort() };
 }

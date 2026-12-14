@@ -38,9 +38,13 @@ The chat's approval policy in one place (pure, our plain types only): which card
 
 "Allow edits this session" for a Claude Bot: the per-session grant that answers that session's later file-change cards with Allow once (FOUNDATION.md §11k)
 
+### `@open-bots/t3-adapter/copy`
+
+The server's own words as OpenBots says them (pure, no imports): `serverCopy`, `serverSentence`, `serverNote`, and the one rule for the server's sender line a reply may repeat (`withoutSenderNote` for the feed, the sidebar, an export and everything the launcher relays; `withoutSenderNoteSnippet` for a search snippet, used by bot-kit `messageResults`)
+
 ### `@open-bots/t3-adapter/voice`
 
-Dictation: T3's voice-input controller unchanged, and `makeVoice`, the server's speech-to-text as plain types
+Dictation: T3's voice-input controller unchanged, and `makeVoice`, the server's speech-to-text as plain types. `VoiceRecorder` is ours: `record(options?)` fits T3 v0.1.15 (`record({ forDuration })`, a five-minute cap) and T3 main (`record()`, no cap); `VOICE_RECORDING_LIMIT_SECONDS` is T3's cap read from its module, or `null` where T3 has none
 
 ### `@open-bots/t3-adapter/fixtures`
 
