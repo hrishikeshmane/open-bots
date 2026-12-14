@@ -37,7 +37,8 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        for Telegram telegramGateway.mjs on telegram.mjs's Bot API long poll; egress.mjs, journal.mjs
                        journal-before-ack/offset and dedup, gatewayLock.mjs) holds only its platform's tokens; a host per
                        surface (host.mjs, in the launcher, its guarded T3 session) reads the journal, routes (`switch to`
-                       among the app's `reachable` Bots) and delivers into each Bot's "Slack"/"Telegram" chat; service.mjs
+                       among the app's `reachable` Bots) and delivers into each Bot's "Slack"/"Telegram" chat (hostFiles.mjs
+                       names its files, boundBots.mjs the Bots a channel may name); service.mjs
                        runs them (`createChannelsHub`: one service per surface); api.mjs the routes; pairing/principals/
                        session/config the state under <state>/channels/ (Bot-denied; every surface but Slack has its own
                        files, journal.mjs `surfaceFile`); pure halves in bot-kit `channels` (telegram.ts, router.ts)
