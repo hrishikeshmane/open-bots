@@ -966,17 +966,20 @@ async function verifyPairTargets() {
   if (recordedPorts === null && liveSupervisor() === null && ports.t3.source === "default") die(`this install (${layout.root}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
   const env = await descriptor();
   // "drop --port" only when a --port was given; stopped meanwhile (a `stop` after a restart): said as that (qa-2 g-16, g-20).
-  if (!env) {
+  const notRunning = () => {
     const asked = ports.t3.source === "--port" && recordedPorts !== null && recordedPorts.t3 !== t3Port ? `, or drop --port (this install runs on :${recordedPorts.t3})` : "";
     const down = recordedPorts === null ? "this install hasn't started yet" : "this install isn't running (it was stopped)";
     die(liveSupervisor() === null ? `${down}; \`openbots start\` starts it${asked}` : `the server does not answer at ${t3Url}${asked}`, "SERVER_NOT_RUNNING");
-  }
+  };
+  if (!env) notRunning();
   const own = ownEnvironmentId();
   if (own !== null && env.environmentId !== own) {
     die(`another server answers at ${t3Url} (environment ${env.environmentId}; this install's is ${own}). This install runs on :${recordedPorts?.t3 ?? "?"}; drop --port.`, "NOT_THIS_INSTALL");
   }
   const supervisorPid = liveSupervisor();
   const t3 = t3Listener();
+  // It answered, then nothing listens: stopped just now (a `stop` meanwhile), not another program (qa-2 g-20).
+  if (t3.supported && t3.listening === false) notRunning();
   if (t3.supported && !t3.ok) die(`${t3.reason}: not this install's server, and a link would hand it this install's pairing code. ${supervisorPid === null ? "Start this install first (`openbots start`)." : `This install's server runs under supervisor ${supervisorPid}.`}`, "NOT_THIS_INSTALL");
   const controlDir = controlPaths(layout).controlDir;
   const token = fs.existsSync(controlDir) ? readControlToken(controlDir) : null;
