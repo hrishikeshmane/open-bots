@@ -512,7 +512,7 @@ function AdvancedPage() {
         <SidebarOrderRow order={prefs.roster.sidebarOrder} />
         <SwitchRow
           checked={prefs.roster.showRawT3Projects}
-          description="List the server's chats that belong to no Bot."
+          description="Chats on your computer that belong to no Bot, in the sidebar."
           onCheckedChange={(checked) => writePrefs({ roster: { showRawT3Projects: checked } })}
           testId="show-raw-t3-projects"
           title="Show other chats"
