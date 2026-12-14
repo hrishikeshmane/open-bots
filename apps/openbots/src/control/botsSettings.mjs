@@ -1660,6 +1660,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
       /** Where Bot sessions find bwrap and socat (null: not found), and the launcher's tools dir when it is on their PATH. */
       binaries: sandbox.binaries,
       toolsBin: sandbox.toolsBin,
+      /** The one step that makes it work here, when that is AppArmor's user-namespace rule (sandbox.mjs sandboxFix), else null. */
+      fix: sandbox.fix ?? null,
     },
     /**
      * The claude-bots T3 instance `environment` the launcher manages (the adapter's
