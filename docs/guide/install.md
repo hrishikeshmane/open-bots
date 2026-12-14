@@ -792,8 +792,8 @@ prints one. Open it in a browser on the same
 machine (or through `openbots connect`): it pairs that browser with your server and the launcher, then strips
 the secrets from the address bar.
 
-Treat the link as a secret. It works once, within a minute; its pairing code works once, for 15
-minutes; and a restart voids both. The link never holds the launcher's own token, only a one-time
+Treat the link as a secret. It works once, within a minute (a restart voids it); its pairing
+code works once, for 15 minutes. The link never holds the launcher's own token, only a one-time
 ticket for a key of that browser's own. The token stays on this computer until you rotate it:
 delete `~/.openbots/control/token` and run `openbots restart`.
 
