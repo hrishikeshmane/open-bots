@@ -5,9 +5,10 @@
  * `/bots/new` layout route, so it stays mounted (no second open animation) while the step under it
  * changes:
  *
- *   /bots/new              the gallery: a search and category chips over the template rows (a tile
- *                          previews; 1–9 move to a row while the gallery has focus, / searches; New room
- *                          once there are two Bots)
+ *   /bots/new              the gallery: a search and category chips over the template rows (it opens
+ *                          in the search; ↓ moves to the rows, one Tab stop with ↑ ↓; a tile previews;
+ *                          1–9 move to a row while the gallery has focus, / searches; New room once
+ *                          there are two Bots)
  *   /bots/new/describe     Describe a Bot: one model turn drafts it into the import preview (bot-kit describe.ts)
  *   /bots/new/<template>   the form, from a template (chief-of-staff, inbox-triage…): short, the rest under More options
  *   /bots/new/blank        the form, blank (power users go straight here)
@@ -196,7 +197,7 @@ function TemplateGallery() {
               </Toggle>
             ))}
           </ToggleGroup>
-          <TemplateTiles autoFocus keys templates={shown} />
+          <TemplateTiles autoFocus entry={search} keys templates={shown} />
           {/* "Describe the Bot you want" is the row just below: no second link to it here. */}
           {shown.length === 0 ? <EmptyState data-testid="template-none" line={query.trim() ? `No templates match “${query.trim()}”.` : "No templates here yet."} variant="inline" /> : null}
         </div>

@@ -170,6 +170,47 @@ describe("New Bot's tiles", () => {
     expect(document.activeElement?.getAttribute("data-testid")).toBe(`template-create-${BOT_TEMPLATES[3]!.id}`);
   });
 
+  it("open in New Bot's search, the rows one Tab stop away with arrows among them, Start blank one more Tab (qa-2 a-14)", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    const { BOT_TEMPLATES } = await import("@open-bots/bot-kit/bots");
+    const { createRef } = await import("react");
+    const entry = createRef<HTMLInputElement>();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        createElement(
+          "div",
+          { "data-testid": "template-gallery" },
+          createElement("input", { "data-testid": "template-search", ref: entry }),
+          createElement(TemplateTiles, { autoFocus: true, entry, keys: true, templates: BOT_TEMPLATES }),
+          createElement("a", { "data-testid": "template-blank", href: "/bots/new/blank" }, "Start blank"),
+        ),
+      ),
+    );
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("template-search");
+    // One Tab stop for the 14 rows: Start blank is the second Tab from the search, not the fifteenth.
+    const stops = [...host.querySelectorAll<HTMLElement>("[data-testid^=template-create-]")].filter((row) => row.tabIndex === 0);
+    expect(stops.map((row) => row.dataset.testid)).toEqual(["template-create-chief-of-staff"]);
+    const key = (key: string) =>
+      act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+    key("ArrowDown");
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("template-create-chief-of-staff");
+    key("ArrowDown");
+    key("ArrowDown");
+    expect(document.activeElement?.getAttribute("data-testid")).toBe(`template-create-${BOT_TEMPLATES[2]!.id}`);
+    // The row last focused is the one Tab comes back to.
+    expect([...host.querySelectorAll<HTMLElement>("[data-testid^=template-create-]")].filter((row) => row.tabIndex === 0).map((row) => row.dataset.testid)).toEqual([`template-create-${BOT_TEMPLATES[2]!.id}`]);
+    key("End");
+    expect(document.activeElement?.getAttribute("data-testid")).toBe(`template-create-${BOT_TEMPLATES.at(-1)!.id}`);
+    key("Home");
+    key("ArrowUp");
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("template-search");
+  });
+
   it("say in a row's tooltip when it runs, its apps and the key that moves to it, never a bare number", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
     const keyed = (await render({ keys: true })).querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!;
