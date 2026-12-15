@@ -20,6 +20,8 @@ I love it. And the screenshot I sent of the Grok Bot desktop app: look at how si
 1. **Where Grok and T3 differ, T3's feel with Grok's restraint.** T3 gives the type, colours, radius,
    spacing and components (`bg-message` bubbles, ghost `ComposerControl`, `Empty`, `Dialog`, `Menu`,
    `Tooltip`, the 8px control radius, `text-sm` rows). Grok decides how much is on screen.
+   One primary shape: every filled button (primary or red) is a pill, as Grok's and the chat cards'
+   are, set once in bot-ui's theme.css, never by a screen (D142.3).
 2. **At rest, a surface shows who and what, never how.** Names, faces, one preview line, the words
    of the conversation. Model, mode, "Asks first", apps, budget, times, tags and status words move
    one tap (or hover) away. Nothing a person needs disappears.
