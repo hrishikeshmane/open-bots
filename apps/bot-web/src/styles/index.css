@@ -36,3 +36,62 @@
     transition-property: opacity !important;
   }
 }
+
+/* Forced colours (Windows contrast themes): the system paints every fill away, so a bubble with no
+   border showed no edge and who said what was only left or right (qa-4 a11y). An outline the
+   system paints in its own text colour draws each bubble's edge; it takes no room, so nothing
+   moves. Your bubble, a reply's, a reaction's pill, and the "New" line's rule. */
+@media (forced-colors: active) {
+  .bubble-accent,
+  .bg-bot-bubble {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  /* The line's rule is a 1 px fill: as a border the system paints it. */
+  [data-testid="unread-line"] > span:first-child {
+    border-top: 1px solid CanvasText;
+  }
+}
+
+/* Printing a chat (qa-4 a11y): the conversation as a document, whole, in dark ink on the page.
+   Every box that holds the feed stops clipping and scrolling and grows to its rows; everything
+   beside it on the way down (the sidebar, the header, the find bar, the composer and its dock, the
+   jump pill, toasts) is left out. The feed draws every loaded row while printing (useFeedWindow).
+   Fills are dropped on paper, so text takes the page's ink and each bubble a grey edge. Any other
+   page prints as the browser prints it. */
+@media print {
+  html:has([data-testid="chat-feed"]) {
+    color-scheme: light;
+  }
+  html:has([data-testid="chat-feed"]),
+  html:has([data-testid="chat-feed"]) body,
+  body :has([data-testid="chat-feed"]),
+  [data-testid="chat-feed"] {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding-bottom: 0 !important;
+    mask-image: none !important;
+    background: none !important;
+  }
+  body:has([data-testid="chat-feed"]) > :not(:has([data-testid="chat-feed"])),
+  body :has([data-testid="chat-feed"]) > :not(:has([data-testid="chat-feed"]), [data-testid="chat-feed"]) {
+    display: none !important;
+  }
+  [data-testid="chat-feed"],
+  [data-testid="chat-feed"] * {
+    color-scheme: light !important;
+    color: CanvasText !important;
+  }
+  [data-testid="chat-feed"] .bubble-accent,
+  [data-testid="chat-feed"] .bg-bot-bubble {
+    border: 1px solid GrayText;
+  }
+  /* A message is never cut across two sheets when it fits on one. */
+  [data-testid="chat-feed"] [data-row-key] {
+    break-inside: avoid;
+  }
+}

@@ -45,7 +45,8 @@ import { UnreadLine } from "./UnreadLine";
 import { onlyFirstRun, useFirstRunTop } from "./firstRunTop";
 import { useOpenAtLine } from "./useUnreadLine";
 import { useTypingHold } from "./typingHold";
-import { holdAt, useFeedWindow, type HeldRow } from "./useFeedWindow";
+import { holdAt, isPrinting, useFeedWindow, type HeldRow } from "./useFeedWindow";
+import { copyWithSpeakers } from "./copyTranscript";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
@@ -1148,7 +1149,7 @@ export function Feed(props: {
     if (!target || !root || !hasMore) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting) || loadingEarlier.current) return;
+        if (!entries.some((entry) => entry.isIntersecting) || loadingEarlier.current || isPrinting()) return;
         loadingEarlier.current = true;
         prepend.current = { height: root.scrollHeight, top: root.scrollTop, firstKey };
         void controller.loadEarlier().finally(() => {
@@ -1178,6 +1179,8 @@ export function Feed(props: {
         className="relative h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)] md:in-data-[reach-banner]:[mask-image:linear-gradient(to_bottom,transparent,black_24px)]"
         data-testid="chat-feed"
         onBlurCapture={view.onBlur}
+        // A copy across messages says who said what (copyTranscript.ts).
+        onCopyCapture={copyWithSpeakers}
         onFocusCapture={view.onFocus}
         onClickCapture={view.onPress}
         onKeyDownCapture={view.onPress}
