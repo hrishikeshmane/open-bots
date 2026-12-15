@@ -447,6 +447,11 @@ card's stacked buttons on a phone, a button label of three words or fewer broken
 or a page wider than its window. `--strict` exits 1 when any is broken; with no `--widths` it shoots
 1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
 insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
+The nightly workflow's `calm-audit` job runs `--strict --audit --dialogs` at the four shapes on a
+GitHub runner (about 25 minutes there, measured; too long for every push) and uploads only the
+failing shots and the masked rules, manifest and log (`calm-shots-artifacts.mjs`). A runner shows
+what this host may not: no sandbox tools (the sidebar's "Finish setting up" row), Chrome's own
+voices (Settings › Voice), no Claude (Settings › Models and usage).
 
 Larger text: `--text-size 20` sets the browser's default text size (as Chrome's Font size setting
 does, through `Page.setFontSizes`), which every rem size and the body follow; the file names stay
@@ -461,7 +466,7 @@ shots (a routine's dialog, removing an app, unsaved changes); with
 the notch on either side: phoneAudit's `safe-area`).
 
 "Phone targets" measures the hit area, not the box: from each control's centre it steps out 1 px at
-a time with `elementFromPoint` while the point still lands on the control, so a grown `::after`
+a time (up to 44 px a side) with `elementFromPoint` while the point still lands on the control, so a grown `::after`
 (bot-web's `PHONE_HIT`, bot-ui Button's `pointer-coarse` hit area) counts and a neighbour on top does
 not. A label or a clickable row around the control forwards the tap; a point inside the control's
 own box under something that takes no tap (a sticky composer, a scroller's clip) counts, since that
