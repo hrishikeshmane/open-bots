@@ -26,7 +26,7 @@ vi.mock("../../features", () => ({
 }));
 // The roster's "Keyboard shortcuts" command (features/roster/commands.tsx), registered beside the sources.
 const features = await import("../../features");
-(features.registry as { commands: Array<unknown> }).commands.push({ id: "roster.shortcuts", title: "Keyboard shortcuts", group: "Actions", rest: 40, shortcut: "mod+/", keyboardOnly: true, run: () => undefined });
+(features.registry as unknown as { commands: Array<unknown> }).commands.push({ id: "roster.shortcuts", title: "Keyboard shortcuts", group: "Actions", rest: 40, shortcut: "mod+/", keyboardOnly: true, run: () => undefined });
 const layout = { mode: "desktop" };
 vi.mock("./ShellContext", () => ({ useShell: () => ({ mode: layout.mode, paletteOpen: true, setPaletteOpen: () => undefined, commandContext: {} }) }));
 
