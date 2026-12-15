@@ -13,6 +13,7 @@
 import { PROACTIVE_COPY } from "@open-bots/bot-kit/proactive";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
@@ -64,11 +65,12 @@ export function BriefOffer(props: BriefOfferProps) {
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button className={PILL} data-testid="brief-offer-yes" disabled={step === "saving" || view === null || view.primary === null} onClick={() => void turnOn()}>
+        {/* An offer, not a decision: its yes is the quiet pill too, so a card waiting on the owner stays the one filled button (taste-3). */}
+        <Button className={SECONDARY} data-testid="brief-offer-yes" disabled={step === "saving" || view === null || view.primary === null} onClick={() => void turnOn()} variant="ghost">
           {step === "saving" ? <Spinner className="size-4" /> : null}
           {PROACTIVE_COPY.offerYes}
         </Button>
-        <Button className={SECONDARY} data-testid="brief-offer-not-now" disabled={step === "saving"} onClick={props.onDismiss} variant="ghost">
+        <Button className={cn(PILL, "text-muted-foreground")} data-testid="brief-offer-not-now" disabled={step === "saving"} onClick={props.onDismiss} variant="ghost">
           {PROACTIVE_COPY.offerNo}
         </Button>
       </div>
