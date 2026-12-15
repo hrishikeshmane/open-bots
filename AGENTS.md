@@ -137,7 +137,7 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
 - **Only `packages/t3-adapter` imports `@t3tools/*`.** Everything else uses the adapter's plain
   types (`scripts/check-t3-imports.mjs`). See [docs/dev/t3-adapter.md](docs/dev/t3-adapter.md).
 - **Each layer imports only the layers under it** (bot-kit no React or Node, bot-ui never the
-  adapter's client, the launcher only its own files): `scripts/check-layers.mjs`, the table in
+  adapter's client, the launcher only its own files): `scripts/check-layers.mjs`, the table and each package's seams in
   [docs/dev/architecture.md](docs/dev/architecture.md).
 - **Never import T3's `apps/web`.** Copy a component into `packages/bot-ui` with
   `npm run sync-ui -- add <path under apps/web/src>`, and wrap the copy instead of editing it.

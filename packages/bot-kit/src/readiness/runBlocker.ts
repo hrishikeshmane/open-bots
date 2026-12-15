@@ -1,0 +1,67 @@
+/**
+ * The readiness blocker that stops a Bot's sessions, in the chat's words (botRunBlocker), and the
+ * sandbox words the sandbox check and the blocker share.
+ */
+import type { RunBlocker } from "./runFailure.ts";
+import type { ReadinessReport } from "./reportTypes.ts";
+
+/** The sandbox row's summary when AppArmor blocks it (the launcher sent a SandboxFix). */
+export const SANDBOX_APPARMOR_SUMMARY = "Bots can't start: this computer's AppArmor blocks their sandbox.";
+
+// ---- run failures a readiness blocker explains (QA-045) ---------------------------------------
+// RunBlocker and explainRunFailure live in runFailure.ts (no imports), so the chat feed and the
+// roster can use them without pulling in the control client.
+
+/** Blockers of Bot sessions themselves (the server and launcher checks stop everything, not a run). */
+const RUN_BLOCKERS = ["sandbox", "bots-instance", "bots-login", "mcp"];
+
+/**
+ * The launcher's status word and next step for missing sandbox tools, as `openbots` prints them
+ * (`[openbots] TOOLS_MISSING: …`, apps/openbots/src/statusWords.mjs; docs/guide/troubleshooting.md
+ * "Status words"): the chat says the same thing as the launcher (H7). A test holds it to the launcher's.
+ */
+export const SANDBOX_TOOLS_STATUS = "TOOLS_MISSING: Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md).";
+
+/**
+ * The readiness blocker that stops Bot sessions on the bots instance, if any; the sandbox first:
+ * with it required and missing, Claude refuses to start a session, and T3 reports that as a
+ * login failure ("Claude could not authenticate… run claude auth login"), or since 0.1.15 as its
+ * own "The provider could not start this turn…" (runFailure.ts). The sandbox's words are the
+ * launcher's: `openbots status` says "the sandbox isn't ready", and missing tools are TOOLS_MISSING.
+ */
+export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, since: Readonly<Record<string, string>> = {}): RunBlocker | null {
+  if (report === null) return null;
+  const blocked = RUN_BLOCKERS.map((id) => report.blocked.find((item) => item.id === id)).find((item) => item !== undefined);
+  if (!blocked) return null;
+  // When readiness first reported it (`trackBlockerSince`): only failures from then on are its (R3-013).
+  const from = since[blocked.id] ?? null;
+  if (blocked.id === "sandbox") {
+    // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the
+    // dev checkout's). Anything else (macOS's sandbox failing its check) points at the check itself.
+    const install = blocked.commands.find((command) => /\btools install$/u.test(command)) ?? null;
+    const appArmorStep = blocked.summary === SANDBOX_APPARMOR_SUMMARY ? (blocked.commands[0] ?? null) : null;
+    if (appArmorStep !== null) {
+      return {
+        checkId: "sandbox",
+        title: "The sandbox isn't ready",
+        message: `Bots can't start until the sandbox is ready: this computer's AppArmor blocks it. Run ${appArmorStep} once on the computer your Bots run on, then try again.`,
+        details: null,
+        action: blocked.action,
+        since: from,
+      };
+    }
+    return {
+      checkId: "sandbox",
+      title: "The sandbox isn't ready",
+      message:
+        install !== null
+          ? `Bots can't start until the sandbox is ready. Install bubblewrap and socat, or run ${install} on the computer your Bots run on, then try again.`
+          : "Bots can't start until the sandbox is ready. See Settings › Computer › Sandbox and tools.",
+      details: install !== null ? SANDBOX_TOOLS_STATUS : null,
+      action: blocked.action,
+      since: from,
+    };
+  }
+  const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
+  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Computer › Sandbox and tools" : "Models and usage"}.`, action: blocked.action, since: from };
+}

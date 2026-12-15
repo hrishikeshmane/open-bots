@@ -24,7 +24,7 @@ import {
   pinSettingsTick,
   recordPinnedOff,
 } from "../src/t3Settings.mjs";
-import { botsModelsInfo } from "../src/control/botsSettings.mjs";
+import { botsModelsInfo } from "../src/control/botsSettingsState.mjs";
 
 const fakeAgent = { commandPath: "/usr/bin/node", commandArgs: ["/repo/packages/fake-agent/src/main.ts"] };
 const botsInstance = { driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: [{ name: "PATH", value: "/s/tools/bin:/usr/bin" }], config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" } };

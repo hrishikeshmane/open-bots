@@ -2,7 +2,7 @@
 // badge count them (bot-kit status `needsYou`). A host's records: `held` (the channel session was
 // off) and `stale` (older than 30 min when first seen, waiting for "go").
 import { readChannelsJson, SURFACES } from "./config.mjs";
-import { HOST_FILE } from "./host.mjs";
+import { HOST_FILE } from "./hostFiles.mjs";
 import { surfaceFile } from "./journal.mjs";
 
 /** Channel messages held for the owner (the session was off, or stale until "go"), per Bot, every surface. */

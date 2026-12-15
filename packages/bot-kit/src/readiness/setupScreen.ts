@@ -6,7 +6,7 @@
  * there is no screen: the first Bot's chat opens.
  */
 import type { ClaudeSetupState } from "../control/claudeSetup.ts";
-import type { ReadinessCheck, ReadinessReport } from "./index.ts";
+import type { ReadinessCheck, ReadinessReport } from "./reportTypes.ts";
 import type { BotsClaudeNeed } from "./openBotStart.ts";
 
 export type SetupScreen =

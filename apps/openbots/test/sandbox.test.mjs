@@ -19,7 +19,6 @@ import {
   botsPathWriteDenied,
   botsProviderEnvironment,
   homePointers,
-  MANAGED_BOTS_ENVIRONMENT,
   BWRAP_TRIAL_SCRIPT,
   bwrapTrial,
   runBwrapTrial,
@@ -31,10 +30,8 @@ import {
   SEATBELT_TRIAL_SCRIPT,
   seatbeltTrial,
   seatbeltTrialProfile,
-  evaluateSandboxProbe,
   findOnPath,
   ownershipProblem,
-  SANDBOX_PROBE_COMMAND,
   sandboxSupport,
   sandboxToolsBin,
   SOCAT_TRIAL_SCRIPT,
@@ -42,6 +39,8 @@ import {
   TRIAL_RETRY,
   usableToolsBin,
 } from "../src/control/sandbox.mjs";
+import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../src/control/sandboxProbe.mjs";
+import { MANAGED_BOTS_ENVIRONMENT } from "../src/control/sandboxProviderEnv.mjs";
 import { childrenOf, compareNamespaces, fdLink, namespaceLinks, pickAnswering, processTree, TRIAL_HOLD, TRIAL_READY, trialPipeHolders } from "../src/control/bwrapTrialRunner.mjs";
 import { BWRAP_PRINTING_STAND_IN, BWRAP_UNSHARE_STAND_IN, SOCAT_STAND_IN, unshareWorks } from "./sandboxStandIns.mjs";
 import { scratchDir } from "./scratch.mjs";

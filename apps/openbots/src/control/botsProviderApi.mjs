@@ -22,7 +22,7 @@ import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
 import * as Bots from "./bots.mjs";
-import { botsProviderInfo, lastProbeFailed } from "./botsSettings.mjs";
+import { botsProviderInfo, lastProbeFailed } from "./botsProviderInfo.mjs";
 import { codexBotsInfo, codexBotsVerify, ensureCodexBotsConfig, scanCodexFolders } from "./codexBotsConfig.mjs";
 import { codexApprovalCheck, codexCallResult, codexCallResults } from "./codexRollout.mjs";
 import { editGrantCheck } from "./editGrant.mjs";
