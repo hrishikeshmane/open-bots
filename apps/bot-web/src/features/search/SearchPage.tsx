@@ -165,6 +165,8 @@ export function SearchPage() {
             {search.messages.length > 0 ? <p className="mt-3 px-2.5 text-xs text-faint">Each Bot chat shows its best match. Open it to find the others there.</p> : null}
           </section>
         ) : null}
+        {/* The last result scrolls clear of a phone's home indicator (0 elsewhere). */}
+        <div aria-hidden="true" className="h-[env(safe-area-inset-bottom,0px)] shrink-0" data-testid="search-page-end" />
       </PageBody>
     </>
   );
