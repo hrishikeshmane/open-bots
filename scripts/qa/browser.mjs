@@ -95,6 +95,7 @@ function insideQaUserNamespace() {
 }
 
 const timeoutMs = Number(values.timeout);
+const callLimitMs = Math.max(timeoutMs * 4, 120_000);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-"));
 seedQuietProfile(profile);
 const launchMarker = randomUUID();
@@ -262,7 +263,16 @@ function countSentFrame(payload) {
 function send(method, params = {}, sessionId) {
   const id = ++nextId;
   socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  // A call the browser never answers fails with its name, after the longest any step may wait
+  // (a run that hangs silently until its script's limit says nothing about where).
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    setTimeout(() => {
+      if (!pending.has(id)) return;
+      pending.delete(id);
+      reject(new Error(`${method}: no answer from the browser within ${Math.round(callLimitMs / 1000)} s`));
+    }, callLimitMs).unref();
+  });
 }
 
 const { targetId } = await send("Target.createTarget", { url: "about:blank" });

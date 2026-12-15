@@ -415,7 +415,7 @@ try {
     { mouseClick: "[data-qa-click]" },
     { sleep: 2_500 },
     json("downloads", "return window.__downloads;"),
-    json("pdf-tab", "return { tabs: window.__tabs, blobs: window.__blobs };"),
+    json("pdf-tab", "return { tabs: window.__tabs, blobs: window.__blobs, visibility: document.visibilityState, focused: document.hasFocus() };"),
     // Light theme, the details pane, and the Files page.
     ...theme(false),
     { sleep: 500 },
