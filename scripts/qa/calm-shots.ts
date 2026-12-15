@@ -25,13 +25,20 @@
 //
 //   node scripts/qa/calm-shots.ts --out DIR [--t3-port 4615 --control-port 4616 --web-port 5015] [--keep]
 //     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface;
-//                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size)
+//                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size;
+//                 a touch tablet is WIDTHxHEIGHT-touch, e.g. 1024x768-touch: touch, a tablet's insets, the
+//                 layout its width gets. With --strict and no --widths: 1440, 390, 844x390 and 1024x768-touch)
+//     [--text-size 20]  the browser's default text size in px (16 by default), as a person sets it in the
+//                 browser's settings; the file names stay the same, so a run at 20 compares with one at 16
 //     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
 //     [--strict]  exit 1 when a shot breaks a taste rule (DIR/rules.json, always written): more than one
 //                 primary button in view, a filled button that is not a pill, a phone target a finger
 //                 hits in under 44 px (PHONE_TARGET_EXCEPTIONS names the few on purpose), a settings group
 //                 whose rows disagree about the icon tile, a line of words between a card's stacked
-//                 buttons, a short button label on two lines, or a page that scrolls sideways
+//                 buttons, a short button label on two lines, or a page that scrolls sideways; with
+//                 --baseline, also words cut off by a box (clipped) or a label cut short (an ellipsis,
+//                 a clamp) that the baseline's same shot did not have
+//     [--baseline DIR]  an earlier run's DIR (counts.json): its clipped and cut words are the ones allowed
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
 import { execFileSync } from "node:child_process";
@@ -61,7 +68,9 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "4616" },
     "web-port": { type: "string", default: "5015" },
     keep: { type: "boolean", default: false },
-    widths: { type: "string", default: "1440,390" },
+    widths: { type: "string" },
+    "text-size": { type: "string" },
+    baseline: { type: "string" },
     surfaces: { type: "string" },
     themes: { type: "string", default: "dark,light" },
     audit: { type: "boolean", default: false },
@@ -70,12 +79,18 @@ const { values } = parseArgs({
 });
 const THEMES = values.themes!.split(",").map((name) => name.trim());
 if (THEMES.some((name) => !["dark", "light", "black", "warm"].includes(name))) throw new Error(`--themes: dark, light, black or warm (got ${values.themes})`);
-// A plain width, or WIDTHxHEIGHT for a phone on its side (its label, e.g. "844x390", names the shots).
-const sizes = values.widths!.split(",").map((entry) => {
-  const [width, height] = entry.trim().split("x").map(Number);
-  return { width: width!, height: height ?? null, label: entry.trim() };
+// A plain width, WIDTHxHEIGHT for a phone on its side, or WIDTHxHEIGHT-touch for a touch tablet (its
+// label, e.g. "844x390", names the shots). --strict holds a finger's sizes too: both touch shapes.
+const widthList = values.widths ?? (values.strict ? "1440,390,844x390,1024x768-touch" : "1440,390");
+const sizes = widthList.split(",").map((entry) => {
+  const match = /^(\d+)(?:x(\d+))?(-touch)?$/.exec(entry.trim());
+  return { width: Number(match?.[1] ?? Number.NaN), height: match?.[2] ? Number(match[2]) : null, tablet: match?.[3] !== undefined && match[2] !== undefined, label: entry.trim() };
 });
-if (sizes.some((size) => !Number.isInteger(size.width) || size.width < 320 || (size.height !== null && !Number.isInteger(size.height)))) throw new Error(`--widths: whole pixel widths (or WIDTHxHEIGHT), comma-separated (got ${values.widths})`);
+if (sizes.some((size) => !Number.isInteger(size.width) || size.width < 320 || (size.height !== null && !Number.isInteger(size.height)))) throw new Error(`--widths: whole pixel widths (or WIDTHxHEIGHT, WIDTHxHEIGHT-touch), comma-separated (got ${widthList})`);
+const textSize = values["text-size"] === undefined ? null : Number(values["text-size"]);
+if (textSize !== null && !(Number.isInteger(textSize) && textSize >= 9 && textSize <= 72)) throw new Error(`--text-size: a whole px size from 9 to 72 (got ${values["text-size"]})`);
+/** An earlier run's clipped and cut words per shot (--baseline): only new ones break the rules. */
+const baseline = values.baseline ? (JSON.parse(fs.readFileSync(path.join(path.resolve(values.baseline), "counts.json"), "utf8")) as Record<string, { audit?: { clipped?: Array<string>; cut?: Array<string> } }>) : null;
 const widths = sizes.map((size) => size.width);
 const only = values.surfaces ? new Set(values.surfaces.split(",").map((name) => name.trim())) : null;
 if (!values.out) throw new Error("--out <dir> is required");
@@ -96,6 +111,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * Phone targets a finger hits in less than 44 px that are so on purpose, each with its reason. Kept
  * short: a new entry needs the reason a smaller target is right there, not that it is hard to fix.
  */
+/** A touch tablet's safe-area insets, held in landscape as a home screen app (status bar, home indicator). */
+const TABLET_INSETS = { top: 24, bottom: 20, left: 0, right: 0 };
+
 const PHONE_TARGET_EXCEPTIONS: ReadonlyArray<{ readonly shot: RegExp; readonly testid: RegExp; readonly reason: string }> = [
   // The composer's field is one 28 px line that grows as it wraps; a tap anywhere on the composer's
   // ≥50 px surface around it focuses it (bot-web Composer.tsx `focusField`), which no probe can see.
@@ -442,9 +460,55 @@ function auditPage(minTarget) {
     const line = Math.min(...rects.map((rect) => rect.height));
     if (tops.length > 1 && tops[tops.length - 1] - tops[0] >= line * 0.9) wrapped.push(text);
   }
+  // Words a box cuts off (type-scale): a text whose line boxes reach past an ancestor that hides its
+  // overflow (hidden or clip, not a scroller, which can be scrolled to), and labels cut short on
+  // purpose (an ellipsis, a line clamp). At a larger text size neither may appear where the same shot
+  // at the default had none (--baseline): boxes grow, words are never capped.
+  const clipped = [];
+  const cut = [];
+  const words = (element) => (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
+  for (const element of document.body.querySelectorAll("*")) {
+    if (!inView(element.getBoundingClientRect()) || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const style = getComputedStyle(element);
+    const clamped = style.webkitLineClamp !== "none" && style.webkitLineClamp !== "" && element.scrollHeight > element.clientHeight + 1;
+    const ellipsis = style.textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth + 1;
+    if ((clamped || ellipsis) && words(element) !== "") cut.push(words(element));
+  }
+  const seenClip = new Set();
+  const textWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = textWalker.nextNode(); node; node = textWalker.nextNode()) {
+    const owner = node.parentElement;
+    if (!node.nodeValue.trim() || !owner || seenClip.has(owner)) continue;
+    if (owner.closest(".sr-only,[aria-hidden=true],svg,[data-sonner-toaster]") || !owner.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rect = range.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1 || !inView(rect)) continue;
+    for (let up = owner; up && up !== document.body; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      const x = style.overflowX;
+      const y = style.overflowY;
+      if (x === "visible" && y === "visible") continue;
+      // A scroller shows the rest on a scroll; past it nothing clips this text that a person can't reach.
+      if (["auto", "scroll"].includes(x) || ["auto", "scroll"].includes(y)) break;
+      // Cut short on purpose (counted above), or a 1px visually-hidden box.
+      if (style.textOverflow === "ellipsis" || (style.webkitLineClamp !== "none" && style.webkitLineClamp !== "")) break;
+      const box = up.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1) break;
+      const left = box.left + up.clientLeft;
+      const top = box.top + up.clientTop;
+      const outX = x !== "visible" && (rect.left < left - 1 || rect.right > left + up.clientWidth + 1);
+      const outY = y !== "visible" && (rect.top < top - 1 || rect.bottom > top + up.clientHeight + 1);
+      if (outX || outY) {
+        seenClip.add(owner);
+        clipped.push(words(owner));
+        break;
+      }
+    }
+  }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, hitTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways };
+  return { smallTargets: small, hitTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)] };
 }
 
 // ---- the run -----------------------------------------------------------------------------------
@@ -632,6 +696,11 @@ try {
   // ---- shots ---------------------------------------------------------------------------------
   chrome = (await launchChrome()) as typeof chrome;
   const desk = await chrome!.newPage({ width: 1440, height: 900, dark: true });
+  /** The browser's default text size (--text-size), as its settings set it: what rem and the body follow. */
+  const textSized = async (page: Page) => {
+    if (textSize !== null) await page.send("Page.setFontSizes", { fontSizes: { standard: textSize } });
+  };
+  await textSized(desk);
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
   if (!link) throw new Error("no pairing link");
   await desk.goto(link);
@@ -641,10 +710,11 @@ try {
   const PHONE_HEIGHT: Record<number, number> = { 320: 568, 375: 667, 390: 844, 393: 852, 402: 874, 430: 932, 440: 956 };
   type Phone = { readonly insets: { top: number; bottom: number; left: number; right: number } } | null;
   const pages: Array<readonly [Page, number, string, Phone]> = [];
-  for (const { width, height, label } of sizes) {
+  for (const { width, height, label, tablet } of sizes) {
     const sideways = height !== null;
-    const phone: Phone = width < 768 ? { insets: IPHONE_INSETS.portrait } : sideways ? { insets: IPHONE_INSETS.landscape } : null;
+    const phone: Phone = tablet ? { insets: TABLET_INSETS } : width < 768 ? { insets: IPHONE_INSETS.portrait } : sideways ? { insets: IPHONE_INSETS.landscape } : null;
     const page = width === 1440 && !sideways ? desk : await chrome!.newPage({ width, height: height ?? (width < 768 ? (PHONE_HEIGHT[width] ?? 844) : 900), dark: true, mobile: phone !== null });
+    if (page !== desk) await textSized(page);
     if (values.audit && phone !== null) await page.send("Emulation.setSafeAreaInsetsOverride", { insets: phone.insets });
     pages.push([page, width, label, phone] as const);
   }
@@ -1138,7 +1208,7 @@ try {
   // The taste rules (taste-3), from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string> } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
     for (const text of found.squareFilled ?? []) broken.push({ shot, rule: "filled buttons are pills", what: text });
@@ -1150,6 +1220,14 @@ try {
     for (const text of found.splitActions ?? []) broken.push({ shot, rule: "actions together", what: `words between a card's buttons: ${text}` });
     for (const text of found.wrapped ?? []) broken.push({ shot, rule: "labels on one line", what: `a short button label wraps: ${text}` });
     if ((found.sideways ?? 0) > 0) broken.push({ shot, rule: "no sideways scroll", what: `${found.sideways} px wider than the window` });
+    if (baseline !== null) {
+      const before = baseline[shot]?.audit;
+      if (before === undefined) broken.push({ shot, rule: "no clipped words", what: "the baseline has no such shot" });
+      else {
+        for (const text of found.clipped ?? []) if (!(before.clipped ?? []).includes(text)) broken.push({ shot, rule: "no clipped words", what: `a box cuts off "${text}"` });
+        for (const text of found.cut ?? []) if (!(before.cut ?? []).includes(text)) broken.push({ shot, rule: "labels cut", what: `cut short where the baseline was whole: "${text}"` });
+      }
+    }
   }
   fs.writeFileSync(path.join(out, "rules.json"), `${JSON.stringify(broken, null, 2)}\n`);
   say(`taste rules: ${broken.length === 0 ? "all kept" : `${broken.length} broken (rules.json)`}`);
