@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { offerAnchor, placeOffers } from "./offerPlace";
+import { offerAnchor, offerAnchors, placeEachOffer, placeOffers } from "./offerPlace";
 
 const row = (key: string, kind = "assistant", runId: string | null = null) => ({ key, kind, runId });
 const keys = (rows: ReadonlyArray<{ readonly key: string }>) => rows.map((entry) => entry.key);
@@ -32,5 +32,26 @@ describe("offerPlace", () => {
     expect(keys(placeOffers(feed, [offer], offerAnchor([])))).toEqual(["offer:look-ahead", "a"]);
     expect(keys(placeOffers(feed, [offer], null))).toEqual(["a", "offer:look-ahead"]);
     expect(placeOffers(feed, [], offerAnchor(feed))).toBe(feed);
+  });
+
+  it("an offer that waited for another comes where the chat is when it comes, after the first one", () => {
+    const starter = row("offer:starter", "offer");
+    const before = [row("hello", "first-run"), row("u", "user"), row("r", "assistant", "r1")];
+    const first = offerAnchors(before, [starter], new Map());
+    expect(keys(placeEachOffer(before, [starter], first))).toEqual(["hello", "u", "r", "offer:starter"]);
+    // Answered; the brief comes later, after the next reply.
+    const later = [...before, row("u2", "user"), row("r2", "assistant", "r2")];
+    const both = offerAnchors(later, [starter, offer], first);
+    expect(both.get("offer:starter")).toBe(first.get("offer:starter"));
+    expect(keys(placeEachOffer(later, [starter, offer], both))).toEqual(["hello", "u", "r", "offer:starter", "u2", "r2", "offer:look-ahead"]);
+    // Coming with nothing new since, it still sits under the first offer, never above it.
+    const now = offerAnchors(before, [starter, offer], first);
+    expect(keys(placeEachOffer(before, [starter, offer], now))).toEqual(["hello", "u", "r", "offer:starter", "offer:look-ahead"]);
+  });
+
+  it("nothing new: the same anchors back (no render loop)", () => {
+    const feed = [row("a", "user")];
+    const known = offerAnchors(feed, [offer], new Map());
+    expect(offerAnchors([...feed, row("b", "user")], [offer], known)).toBe(known);
   });
 });
