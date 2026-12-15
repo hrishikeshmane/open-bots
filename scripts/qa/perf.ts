@@ -47,6 +47,14 @@
 //           server restart and a network drop (time to recover, duplicate subscriptions, a reply
 //           sent meanwhile shown exactly once).
 //   soak    --soak-ms of scripted use (switching, scrolling, streaming): heap and DOM nodes each minute.
+//   tasks   the Tasks page with many rows, at each count in --tasks-rows (20,517,2000; a tenth waiting
+//           on you, the rest done today, over 10 Bots): from a Bot's chat, a tap on the sidebar's
+//           Tasks row until its rows and the whole waiting count show (the longest main-thread task,
+//           long tasks, rows in the DOM, preview fetches started, DOM nodes after a GC), then End
+//           (the last row focused) and the wheel over the list. Runs only when named, alone
+//           (`--only tasks`), on a state dir of its own: its Bots would change every other
+//           scenario's numbers, so the others refuse a state dir that has them. Each count is seeded
+//           once (the seed only grows: about 2 s a chat), then measured over every --runs and build.
 //
 // The state dir (--state, default $OPEN_BOTS_DEV_DIR as perf-vs-t3.ts reads it, else
 // <tmp>/openbots-perf-state; never the shared dev stack's ~/opne-bots-dev) keeps the seeded Bots between runs, so
@@ -86,6 +94,7 @@ const { values } = parseArgs({
     runs: { type: "string", default: "5" },
     profiles: { type: "string", default: "fast,slow" },
     only: { type: "string", default: "bundle,load,open,scroll,stream,ws" },
+    "tasks-rows": { type: "string", default: "20,517,2000" },
     "soak-ms": { type: "string", default: "600000" },
     bots: { type: "string", default: "60" },
     fresh: { type: "boolean", default: false },
@@ -265,6 +274,7 @@ const seedFile = path.join(state, "perf-seed.json");
 const saveSeed = (seeded: Seed) => fs.writeFileSync(seedFile, `${JSON.stringify(seeded, null, 2)}\n`, { mode: 0o600 });
 
 async function seed(control: ReturnType<typeof makeControlClient>, environmentId: string): Promise<Seed> {
+  if (fs.existsSync(tasksSeedFile)) throw new Error(`${state} holds the tasks scenario's Bots, which change every other scenario's numbers: give these scenarios their own --state`);
   const file = seedFile;
   if (!values.fresh && fs.existsSync(file)) {
     const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Seed;
@@ -955,12 +965,115 @@ async function soakScenario(page: Page, seeded: Seed, scratch: Seeded, ms: numbe
   return out;
 }
 
+// ---- the Tasks page with many rows ---------------------------------------------------------------
+
+const tasksSeedFile = path.join(state, "perf-tasks-seed.json");
+const TASK_BOTS = 10;
+type TasksSeed = { readonly version: 1; readonly environmentId: string; readonly bots: Array<{ readonly slug: string; readonly projectId: string; readonly threadId: string }>; chats: Array<string> };
+/** Chat `index` waits on you (a command to allow) for one in ten, else it was answered today. */
+const taskWaits = (index: number) => index % 10 === 0;
+
+/** Grows the tasks seed to `rows` chats (it never shrinks), each with its turn over: answered, or waiting for an Allow. */
+async function seedTasks(control: ReturnType<typeof makeControlClient>, environmentId: string, rows: number): Promise<TasksSeed> {
+  let saved: TasksSeed | null = fs.existsSync(tasksSeedFile) ? (JSON.parse(fs.readFileSync(tasksSeedFile, "utf8")) as TasksSeed) : null;
+  if (saved !== null && saved.environmentId !== environmentId) throw new Error(`${tasksSeedFile} is another server's: give the tasks scenario a fresh --state`);
+  if (saved === null) {
+    const listing = await control.listBots();
+    if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+    const bots: TasksSeed["bots"] = [];
+    for (let index = 0; index < TASK_BOTS; index += 1) {
+      const slug = `perf-task-${String(index + 1).padStart(2, "0")}`;
+      bots.push({ slug, ...(await makeBot(control, listing.value.root, environmentId, slug, `Tasks ${String(index + 1).padStart(2, "0")}`, index)) });
+    }
+    saved = { version: 1, environmentId, bots, chats: [] };
+    fs.writeFileSync(tasksSeedFile, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
+  }
+  if (saved.chats.length >= rows) return saved;
+  const started = Date.now();
+  say(`seeding the Tasks page: ${saved.chats.length} → ${rows} chats`);
+  const seedState = saved;
+  const one = async (index: number) => {
+    const bot = seedState.bots[index % seedState.bots.length]!;
+    const waits = taskWaits(index);
+    const threadId = String(
+      await withT3Script(t3(), (client) => client.launchThread({ projectId: bot.projectId, title: `Task ${index + 1}`, model: FAKE, runtimeMode: waits ? "approval-required" : "full-access", text: waits ? "/approve run" : `Hello ${index + 1}` } as never)),
+    );
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+      if (waits ? chat.pending.approvals.length > 0 : !chat.activity.working && chat.runs.length > 0) break;
+      if (Date.now() > deadline) throw new Error(`seeded Tasks chat ${index + 1} never ${waits ? "asked" : "finished"}`);
+      await sleep(100);
+    }
+    return threadId;
+  };
+  // A few at a time; the seed is saved after each batch, so a stopped run resumes where it was.
+  for (let index = saved.chats.length; index < rows; index += 4) {
+    const batch = Array.from({ length: Math.min(4, rows - index) }, (_, offset) => index + offset);
+    saved.chats.push(...(await Promise.all(batch.map(one))));
+    fs.writeFileSync(tasksSeedFile, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
+    if (saved.chats.length % 100 < 4) say(`  ${saved.chats.length}/${rows} chats`);
+  }
+  say(`seeded in ${Math.round((Date.now() - started) / 1000)} s`);
+  return saved;
+}
+
+const TASK_ROWS = `document.querySelectorAll('[data-testid=tasks-list] [data-testid=task-row]').length`;
+/** Opens Tasks from a Bot's chat with the sidebar's row and measures it, then End and the wheel over the list. */
+async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
+  const out: Flat = {};
+  const rows = seeded.chats.length;
+  const waiting = seeded.chats.filter((_, index) => taskWaits(index)).length;
+  const name = `tasks ${rows} rows`;
+  const home = seeded.bots[0]!;
+  await loadBot(page, home.slug, { roster: ROSTER_SHOWN, tasksRow: `!!document.querySelector('[data-testid=tasks-nav]')` });
+  const net = new Net(page);
+  const before = (await page.send("Performance.getMetrics")) as { metrics: Array<{ name: string; value: number }> };
+  // Shown: its rows, and the whole count the page, the sidebar's row and the badge share.
+  const shown = `(() => { const count = document.querySelector('[data-testid=tasks-waiting-count]'); return !!count && count.textContent === ${JSON.stringify(String(waiting))} && ${TASK_ROWS} > 0; })()`;
+  const opened = await (await arm(page, { shown }, 1000, `document.querySelector('[data-testid=tasks-nav]').click()`))();
+  const after = (await page.send("Performance.getMetrics")) as { metrics: Array<{ name: string; value: number }> };
+  const traffic = net.stop();
+  const metric = (list: typeof before, key: string) => (list.metrics.find((entry) => entry.name === key)?.value ?? 0) * 1000;
+  out[`${name}: open, rows shown (ms)`] = opened.marks.shown ?? Number.NaN;
+  out[`${name}: open, longest main-thread task (ms)`] = opened.longestTask;
+  out[`${name}: open, long tasks (count)`] = opened.longTasks;
+  out[`${name}: open, long task time (ms)`] = opened.longTaskMs;
+  out[`${name}: open, main-thread busy (ms)`] = metric(after, "TaskDuration") - metric(before, "TaskDuration");
+  out[`${name}: open, chat subscriptions sent (count)`] = traffic.subscriptions;
+  out[`${name}: rows in the DOM (count)`] = Number(await page.evaluate(TASK_ROWS));
+  out[`${name}: DOM nodes after a GC (count)`] = (await afterGc(page)).nodes;
+  // End: the last row has the focus (the keys reach every row, drawn or not).
+  const lastKey = `[...document.querySelectorAll('[data-testid=tasks-done] [data-testid=task-row]')].at(-1)?.dataset.taskKey`;
+  await page.evaluate(`document.querySelector('[data-testid=tasks-list] [data-testid=task-row]').focus(), 0`);
+  const ended = await (await arm(page, { focused: `document.activeElement?.dataset?.testid === 'task-row' && document.activeElement.dataset.taskKey === ${lastKey} && document.activeElement.closest('[data-testid=tasks-done]') !== null && document.activeElement.getBoundingClientRect().bottom <= innerHeight` }, 300, `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`))();
+  out[`${name}: End, last row focused (ms)`] = ended.marks.focused ?? Number.NaN;
+  out[`${name}: End, longest main-thread task (ms)`] = ended.longestTask;
+  // The wheel over the list for 2 s, up from the end.
+  const at = JSON.parse(await page.evaluate(`(() => { const r = document.querySelector('[data-testid=tasks-page]').getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`)) as [number, number];
+  const scrolled = await frames(page, async () => {
+    for (let index = 0; index < 62; index += 1) {
+      await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at[0], y: at[1], deltaX: 0, deltaY: -240 });
+      await sleep(16);
+    }
+  });
+  out[`${name}: wheel, frame p95 (ms)`] = scrolled.p95;
+  out[`${name}: wheel, longest main-thread task (ms)`] = scrolled.longestTask;
+  out[`${name}: wheel, rows in the DOM after (count)`] = Number(await page.evaluate(TASK_ROWS));
+  did(`tasks scenario at ${rows} rows`);
+  return out;
+}
+
 // ---- run ---------------------------------------------------------------------------------------
 
 const loadNow = () => os.loadavg().map(round);
 const loadStart = loadNow();
 say(`load average at the start: ${loadStart.join(" / ")} (${os.cpus().length} cores)`);
 const only = new Set(values.only!.split(","));
+const tasksOnly = only.has("tasks");
+if (tasksOnly && only.size > 1) throw new Error("--only tasks runs alone, on a state dir of its own (its Bots change every other scenario's numbers)");
+const tasksRows = tasksOnly ? values["tasks-rows"]!.split(",").map(Number) : [];
+if (tasksRows.some((rows) => !Number.isInteger(rows) || rows < 1) || tasksRows.some((rows, index) => index > 0 && rows <= tasksRows[index - 1]!)) throw new Error("--tasks-rows: counts that grow, like 20,517,2000 (the seed only grows)");
 const runs = Number(values.runs);
 const needsStack = [...only].some((name) => name !== "bundle");
 type Collected = Map<string, Array<number>>;
@@ -982,7 +1095,8 @@ if (needsStack) {
       client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
     );
     const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
-    const seeded = await seed(control(), environmentId);
+    // The tasks scenario runs alone, on its own Bots (seeded per count in the run loop below).
+    const seeded = tasksOnly ? ({ version: SEED_VERSION, environmentId, bots: {}, fillers: 0 } as unknown as Seed) : await seed(control(), environmentId);
     // An earlier run's streamed replies moved a chat's last message: find the marker it ends with now.
     for (const bot of Object.values(seeded.bots)) {
       const last = (await withT3Script(t3(), (client) => client.thread(bot.threadId))).messages.at(-1);
@@ -993,7 +1107,7 @@ if (needsStack) {
         await turn(bot.threadId, scriptMessage(`Back to it. ${bot.marker}`, 0), bot.marker);
       }
     }
-    saveSeed(seeded);
+    if (!tasksOnly) saveSeed(seeded);
     // A chat of this run's own for the streamed replies in a short chat and the reconnects.
     const listing = await control().listBots();
     if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
@@ -1001,11 +1115,13 @@ if (needsStack) {
     for (const entry of listing.value.bots) {
       if (entry.botId.startsWith("perf-run-")) await removeBot(control(), entry.botId, (entry.state as { projectId?: string } | null)?.projectId ?? "");
     }
-    const slug = `perf-run-${Date.now().toString(36)}`;
-    const made = await makeBot(control(), listing.value.root, environmentId, slug, "Perf run", 3);
-    const marker = `last-run-${Date.now().toString(36)}`;
-    for (let index = 0; index < 3; index += 1) await turn(made.threadId, scriptMessage(replyText(index, index === 2 ? marker : `m${index}`), 0), index === 2 ? marker : `m${index}`);
-    scratch = { slug, ...made, marker, turns: 3 };
+    if (!tasksOnly) {
+      const slug = `perf-run-${Date.now().toString(36)}`;
+      const made = await makeBot(control(), listing.value.root, environmentId, slug, "Perf run", 3);
+      const marker = `last-run-${Date.now().toString(36)}`;
+      for (let index = 0; index < 3; index += 1) await turn(made.threadId, scriptMessage(replyText(index, index === 2 ? marker : `m${index}`), 0), index === 2 ? marker : `m${index}`);
+      scratch = { slug, ...made, marker, turns: 3 };
+    }
 
     for (const name of values.profiles!.split(",")) {
       const profile = PROFILES[name];
@@ -1030,38 +1146,43 @@ if (needsStack) {
           await page.goto("about:blank");
           if (profile.throttle > 1) await page.send("Emulation.setCPUThrottlingRate", { rate: profile.throttle });
         }
-        for (let run = 0; run < runs; run += 1) {
-          for (const { variant, page, collected } of browsers) {
-            const startLoad = loadNow();
-            say(`${name} · ${variant.label}: run ${run + 1}/${runs} (load average ${startLoad.join(" / ")})`);
-            web = variant.web;
-            currentLabel = variant.label;
-            const result = results.get(variant.label)!;
-            const errorsBefore = errors;
-            work = result.work;
-            const add = (flat: Flat) => {
-              for (const [key, value] of Object.entries(flat)) {
-                if (Number.isNaN(value)) fail(`${name} · ${variant.label}: no value for "${key}"`);
-                else collected.set(key, [...(collected.get(key) ?? []), value]);
+        // The tasks scenario: each count seeded once, then measured over every run and build.
+        for (const tier of tasksOnly ? tasksRows : [null]) {
+          const tasksSeed = tier === null ? null : await seedTasks(control(), environmentId, tier);
+          for (let run = 0; run < runs; run += 1) {
+            for (const { variant, page, collected } of browsers) {
+              const startLoad = loadNow();
+              say(`${name} · ${variant.label}: run ${run + 1}/${runs} (load average ${startLoad.join(" / ")})`);
+              web = variant.web;
+              currentLabel = variant.label;
+              const result = results.get(variant.label)!;
+              const errorsBefore = errors;
+              work = result.work;
+              const add = (flat: Flat) => {
+                for (const [key, value] of Object.entries(flat)) {
+                  if (Number.isNaN(value)) fail(`${name} · ${variant.label}: no value for "${key}"`);
+                  else collected.set(key, [...(collected.get(key) ?? []), value]);
+                }
+              };
+              if (only.has("load")) add(await loadScenario(page, seeded));
+              if (only.has("open")) add(await openScenario(page, seeded));
+              if (only.has("scroll")) add(await scrollScenario(page, seeded));
+              if (only.has("stream")) add(await streamScenario(page, seeded, scratch!, run === 0));
+              if (only.has("ws")) {
+                // While the server is down the page logs its refused requests: expected, not an error.
+                const logged = page.consoleErrors.length;
+                add(await wsScenario(page, scratch!));
+                page.consoleErrors.length = logged;
               }
-            };
-            if (only.has("load")) add(await loadScenario(page, seeded));
-            if (only.has("open")) add(await openScenario(page, seeded));
-            if (only.has("scroll")) add(await scrollScenario(page, seeded));
-            if (only.has("stream")) add(await streamScenario(page, seeded, scratch, run === 0));
-            if (only.has("ws")) {
-              // While the server is down the page logs its refused requests: expected, not an error.
-              const logged = page.consoleErrors.length;
-              add(await wsScenario(page, scratch));
-              page.consoleErrors.length = logged;
+              if (only.has("soak") && name === "fast" && run === 0) add(await soakScenario(page, seeded, scratch!, Number(values["soak-ms"])));
+              if (tasksSeed !== null) add(await tasksScenario(page, tasksSeed));
+              errors += await page.evaluate("window.__perf ? window.__perf.errors : 0").catch(() => 0);
+              await page.goto("about:blank");
+              result.errors += errors - errorsBefore;
+              const endLoad = loadNow();
+              result.runLoads.push({ profile: name, run: run + 1, start: startLoad, end: endLoad });
+              say(`${name} · ${variant.label}: run ${run + 1}/${runs} done (load average ${endLoad.join(" / ")})`);
             }
-            if (only.has("soak") && name === "fast" && run === 0) add(await soakScenario(page, seeded, scratch, Number(values["soak-ms"])));
-            errors += await page.evaluate("window.__perf ? window.__perf.errors : 0").catch(() => 0);
-            await page.goto("about:blank");
-            result.errors += errors - errorsBefore;
-            const endLoad = loadNow();
-            result.runLoads.push({ profile: name, run: run + 1, start: startLoad, end: endLoad });
-            say(`${name} · ${variant.label}: run ${run + 1}/${runs} done (load average ${endLoad.join(" / ")})`);
           }
         }
         for (const { variant, page } of browsers) {
