@@ -800,7 +800,7 @@ try {
         `TMPDIR sent: ${launcherTmp}; results ${fixed.results}, errors: ${fixed.errors.map((entry) => entry.replace(/\s+/g, " ").slice(0, 120)).join(" | ") || "none"}; f.txt written: ${fixed.wrote}`,
       );
       if (typedHome === realUserHome && SEATBELT) na("a-control", "(a) control: with the temp root in the typed $HOME spelling every command ends with exit 1", "$HOME is not a symlink here (a macOS home is a real folder under /Users), so the typed and resolved spellings are the same");
-      else if (typedHome === realUserHome) say("SKIP  (a) control: $HOME is not a symlink here, so the typed and resolved spellings are the same");
+      else if (typedHome === realUserHome) na("a-control", "(a) control: with the temp root in the typed $HOME spelling every command ends with exit 1", "$HOME is not a symlink here, so the typed and resolved spellings are the same");
       else {
         const typed = await aRun("a-cwd-typed", aTmp);
         check(
@@ -3728,7 +3728,7 @@ try {
   if (SEATBELT) {
     // N/A above.
   } else if (systemBwrap) {
-    say(`SKIP  (e) control: the system PATH has its own bwrap (${systemBwrap})`);
+    na("e-control", "(e) control: without the tools on PATH a required sandbox refuses to start", `the system PATH has its own bwrap (${systemBwrap})`);
   } else {
     const refused = await session("no-tools", { settings: generated, pathValue: SYSTEM_PATH });
     check("e-control", "(e) control: without the tools on PATH a required sandbox refuses to start", /sandbox required but unavailable/.test(refused.output), refused.output.trim().split("\n")[0]?.slice(0, 160));
