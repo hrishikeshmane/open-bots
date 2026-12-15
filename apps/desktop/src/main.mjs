@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
+import { botPath } from "./botPath.mjs";
 import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
 import { REPAIR_WORDS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
@@ -299,7 +300,7 @@ async function openApp() {
   }
   if (state.webUrl === null) return void pairAndOpen();
   state.phase = "open";
-  const start = state.pendingPath ?? (state.lastSlug ? `/bots/${encodeURIComponent(state.lastSlug)}` : "/");
+  const start = state.pendingPath ?? (state.lastSlug ? botPath(state.lastSlug) : "/");
   showPage(new URL(start, state.webUrl).href);
   state.pendingPath = null;
 }
@@ -392,7 +393,7 @@ function openPath(target) {
 }
 
 function popOut(target) {
-  const pathname = target ?? (state.report?.openSlug ? `/bots/${encodeURIComponent(state.report.openSlug)}` : null);
+  const pathname = target ?? (state.report?.openSlug ? botPath(state.report.openSlug) : null);
   if (pathname === null || state.webUrl === null) return;
   const parent = mainWindow?.getBounds();
   const window = new BrowserWindow({
@@ -435,7 +436,7 @@ function sendToBot(slug, text) {
 const notices = createNotices(
   { Notification, app },
   {
-    onClick: (slug) => openPath(`/bots/${encodeURIComponent(slug)}`),
+    onClick: (slug) => openPath(botPath(slug)),
     onReply: (slug, text) => void sendToBot(slug, text),
     log,
   },

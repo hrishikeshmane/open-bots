@@ -2,18 +2,20 @@
  * `openbots://` links: where each one opens in the web app.
  *
  *   openbots://                          Home
- *   openbots://bot/<slug>                the Bot's chat
+ *   openbots://bot/<slug>                the Bot's chat (a hand-made folder named like a page, `new`, opens `/bots/~new`; `bot/~new` too)
  *   openbots://chat/<slug>/<threadId>    one of its side chats
  *   openbots://settings[/<id>]           Settings, at a section or row (`/settings#<id>`)
  *   openbots://settings/<section>/<row>  a row in its section (`/settings?row=<row>#<section>`)
  *
  * A dev build answers `openbots-dev://` instead, so it never takes links from an installed app.
  */
+import { botPath, slugOfSegment } from "./botPath.mjs";
+
 const KINDS = {
   "": (parts) => (parts.length === 0 ? "/" : null),
   home: (parts) => (parts.length === 0 ? "/" : null),
-  bot: (parts) => (parts.length === 1 ? `/bots/${segment(parts[0])}` : null),
-  chat: (parts) => (parts.length === 2 ? `/bots/${segment(parts[0])}/chats/${segment(parts[1])}` : null),
+  bot: (parts) => (parts.length === 1 && slugOfSegment(parts[0]) !== "" ? botPath(slugOfSegment(parts[0])) : null),
+  chat: (parts) => (parts.length === 2 && slugOfSegment(parts[0]) !== "" ? botPath(slugOfSegment(parts[0]), `/chats/${segment(parts[1])}`) : null),
   settings: (parts) =>
     parts.length === 0 ? "/settings" : parts.length === 1 ? `/settings#${segment(parts[0])}` : parts.length === 2 ? `/settings?row=${segment(parts[1])}#${segment(parts[0])}` : null,
 };

@@ -19,6 +19,18 @@ test("a slug is one path segment, never a way out of it", () => {
   assert.equal(deepLinkPath("openbots://bot/..%2F..%2Fsettings", "openbots"), "/bots/..%2F..%2Fsettings");
 });
 
+test("a Bot folder named like a page (made by hand) opens its chat at /bots/~<name>, never the page", () => {
+  assert.equal(deepLinkPath("openbots://bot/new", "openbots"), "/bots/~new");
+  assert.equal(deepLinkPath("openbots://bot/Settings", "openbots"), "/bots/~Settings");
+  assert.equal(deepLinkPath("openbots://bot/~new", "openbots"), "/bots/~new", "the address's own spelling works too");
+  assert.equal(deepLinkPath("openbots://bot/%7Enew", "openbots"), "/bots/~new");
+  assert.equal(deepLinkPath("openbots://chat/settings/thread-1", "openbots"), "/bots/~settings/chats/thread-1");
+  assert.equal(deepLinkPath("openbots://bot/news", "openbots"), "/bots/news", "only whole page names");
+  assert.equal(deepLinkPath("openbots://bot/~ana", "openbots"), "/bots/ana");
+  assert.equal(deepLinkPath("openbots://bot/~", "openbots"), null);
+  assert.equal(deepLinkPath("openbots://chat/~/thread-1", "openbots"), null);
+});
+
 test("anything else opens nothing", () => {
   assert.equal(deepLinkPath("openbots://bot", "openbots"), null);
   assert.equal(deepLinkPath("openbots://bot/a/b", "openbots"), null);
