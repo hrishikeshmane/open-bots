@@ -124,6 +124,36 @@ describe("Tasks: Stop under a finger (QA d-08)", () => {
   });
 });
 
+describe("Tasks: a focused row's key hints are not in the buttons' names (qa-5)", () => {
+  it("names Stop \"Stop\" with its key as aria-keyshortcuts, not \"Stop S\"", async () => {
+    tasks.value = { ...tasks.value, working: [working] };
+    draw();
+    const row = host.querySelector<HTMLElement>("[data-testid=task-row]")!;
+    await act(async () => row.focus());
+    const stop = host.querySelector<HTMLElement>("[data-testid=task-stop]")!;
+    const kbd = stop.querySelector("kbd");
+    expect(kbd?.textContent).toBe("S");
+    expect(kbd?.getAttribute("aria-hidden")).toBe("true");
+    expect(stop.getAttribute("aria-keyshortcuts")).toBe("S");
+  });
+
+  it("names Allow once \"Allow once\" and an answer by its words, not \"Allow once Y\" or \"AKyoto\"", async () => {
+    const waitingRow = { ...base, key: "wait:a", requestId: "a", other: null, line: "Wants to run a command" };
+    const command = { requestId: "a", requestKind: "command", appName: null, tool: { kind: "command", id: "t", command: "npm test", program: null, exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false } };
+    const question = { requestId: "q", requestKind: "user_input", appName: null, tool: null, questions: [{ id: "venue", header: "Venue", question: "Which venue?", options: [{ label: "Kyoto", description: "", value: "Kyoto" }], multiSelect: false, allowCustomAnswer: true, required: true, initialAnswer: null }] };
+    tasks.value = { ...tasks.value, waiting: [{ ...waitingRow, kind: "approval", detail: command }, { ...waitingRow, key: "wait:q", requestId: "q", kind: "question", detail: question }], waitingCount: 2 } as never;
+    draw();
+    const [first] = host.querySelectorAll<HTMLElement>("[data-testid=task-row]");
+    await act(async () => first!.focus());
+    const allow = host.querySelector<HTMLElement>("[data-testid=task-allow]")!;
+    expect(allow.querySelector("kbd")?.getAttribute("aria-hidden")).toBe("true");
+    expect(allow.getAttribute("aria-keyshortcuts")).toBe("Y");
+    const letter = host.querySelector<HTMLElement>("[data-testid=task-option] > span");
+    expect(letter?.textContent).toBe("A");
+    expect(letter?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
 describe("Tasks while this page can't reach the computer", () => {
   // The page over the real derive (bot-kit buildTasks): a Bot at work, one with a question.
   const NOW = Date.parse("2026-12-13T10:30:00Z");

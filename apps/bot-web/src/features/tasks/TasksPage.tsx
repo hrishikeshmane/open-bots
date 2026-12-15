@@ -464,8 +464,9 @@ function TaskRow(props: {
           </div>
           {task.group === "working" && task.runId !== null ? (
             // 28px to the eye, 44px under a finger (QA d-08): an invisible ::after, so the desktop row stays light.
-            <button className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-[13px] text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
-              Stop{keys ? <Kbd className="ms-1.5">S</Kbd> : null}
+            <button aria-keyshortcuts={keys ? "S" : undefined} className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-[13px] text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
+              {/* The key is said by aria-keyshortcuts, so the name stays "Stop", not "Stop S" (qa-5). */}
+              Stop{keys ? <Kbd aria-hidden className="ms-1.5">S</Kbd> : null}
             </button>
           ) : time && task.group !== "working" ? (
             <span className="flex items-center gap-1 ps-2 text-xs leading-[18px] whitespace-nowrap text-faint tabular-nums">
@@ -501,7 +502,7 @@ function TaskRow(props: {
             <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
               {question?.options.map((option, index) => (
                 <Chip data-testid="task-option" key={option.value + index} onPress={(event) => press(event, { kind: "answer", index })} wraps>
-                  <span className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-[11px] font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
+                  <span aria-hidden className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-[11px] font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
                   {/* Read whole before it is picked: the label and its description wrap, nothing is cut. */}
                   <span className="min-w-0 break-words whitespace-normal">
                     {option.label}
@@ -516,8 +517,8 @@ function TaskRow(props: {
               ) : null}
               {allow ? (
                 <>
-                  <button className="press h-7 rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground max-md:h-11 max-md:px-4 max-md:text-[15px]" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
-                    Allow once{keys ? <Kbd className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
+                  <button aria-keyshortcuts={keys ? "Y" : undefined} className="press h-7 rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground max-md:h-11 max-md:px-4 max-md:text-[15px]" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
+                    Allow once{keys ? <Kbd aria-hidden className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
                   </button>
                   <Chip muted onPress={(event) => press(event, { kind: "open" })}>
                     Open
