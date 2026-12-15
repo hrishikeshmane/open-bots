@@ -100,7 +100,7 @@ export function Row(props: {
       >
         <div className={cn("flex min-w-0 items-center gap-3", beside && "col-start-1 row-start-1")}>
           {Icon ? (
-            <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground dark:bg-pill">
+            <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground dark:bg-pill" data-slot="settings-row-icon">
               <Icon className="size-4" strokeWidth={1.75} />
             </span>
           ) : null}
