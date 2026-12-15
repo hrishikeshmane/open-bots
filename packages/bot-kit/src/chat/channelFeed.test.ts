@@ -7,7 +7,9 @@ import type { ChatItem, ChatPendingApproval, ThreadChatView } from "@open-bots/t
 import { describe, expect, it } from "vite-plus/test";
 
 import { ledgerAttributionOf, runOrigin } from "../handoffs/index.ts";
-import { CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, createBotFeedDeriver, handoffCardNote, looksLikeChannelFrame, ONCE_ONLY_NOTE, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow, FeedOptions } from "./feedRows.ts";
+import { CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, handoffCardNote, looksLikeChannelFrame, ONCE_ONLY_NOTE } from "./feedRules.ts";
 
 const T0 = "2026-10-22T09:00:00.000Z";
 const at = (seconds: number) => `2026-10-22T09:${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}.000Z`;
