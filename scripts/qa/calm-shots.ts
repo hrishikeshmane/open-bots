@@ -418,7 +418,9 @@ function auditPage(minTarget) {
     const stops = [];
     const reach = (dx, dy) => {
       let steps = 0;
-      while (steps < 30 && hits(cx + dx * (steps + 1), cy + dy * (steps + 1))) steps += 1;
+      // Up to the whole target size each way: a large control with a small one near its centre (a voice
+      // tile's play button) is measured across, not cut at a fixed 30 px a side (touch-left).
+      while (steps < minTarget && hits(cx + dx * (steps + 1), cy + dy * (steps + 1))) steps += 1;
       if (steps < minTarget / 2 - 1) {
         const at = document.elementFromPoint(cx + dx * (steps + 1), cy + dy * (steps + 1));
         stops.push(`${dx < 0 ? "left" : dx > 0 ? "right" : dy < 0 ? "up" : "down"}: ${at ? `${at.tagName.toLowerCase()}${at.getAttribute("data-testid") ? `[${at.getAttribute("data-testid")}]` : ""}${at.getAttribute("data-slot") ? `[${at.getAttribute("data-slot")}]` : ""} "${label(at).slice(0, 24)}"` : "nothing"}`);
@@ -653,7 +655,8 @@ function auditPage(minTarget) {
  * scrolled under its scroller's sticky bar (each measured where a scroll brings it), one whose grown
  * hit area a fixed bar cuts at its edge. Not named: 44 px
  * buttons (one of them half scrolled out of its scroller, above another button: whole once scrolled),
- * a 24 px button whose ::after makes 44 px. Not a target now: a 24 px button with a 44 px ::after
+ * a 24 px button whose ::after makes 44 px, a 160 px tile with a play button 12 px right of its centre
+ * (as a voice tile has). Not a target now: a 24 px button with a 44 px ::after
  * under an open fixed sheet. Returns what came out wrong (empty: ok).
  */
 async function probeSelfCheck(): Promise<Array<string>> {
@@ -672,6 +675,8 @@ async function probeSelfCheck(): Promise<Array<string>> {
       <button data-testid="small-scrolled-away" style="left: 60px; top: 300px; width: 24px; height: 24px">i</button>
     </div>
   </div>
+  <button data-testid="tile" style="left: 120px; top: 380px; width: 160px; height: 120px">k</button>
+  <button class="grown" data-testid="tile-play" style="left: 212px; top: 425px; width: 30px; height: 30px">l</button>
   <button data-testid="below" style="left: 0; top: 220px; width: 300px; height: 44px">f</button>
   <div data-scrolled="140" style="position: absolute; left: 240px; top: 100px; width: 140px; height: 120px; overflow-y: auto">
     <div style="position: sticky; z-index: 1; top: 0; height: 40px; margin-bottom: -40px; background: #eee"></div>

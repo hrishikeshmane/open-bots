@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What a CI run of calm-shots.ts leaves for upload (ci.yml's `calm-audit` job; uploaded artifacts are
+// What a CI run of calm-shots.ts leaves for upload (e2e-nightly.yml's `calm-audit` job; uploaded artifacts are
 // public): rules.json, manifest.json and the run's log, masked as e2e-artifacts.mjs masks them, and
 // the pictures of the failing shots only: every shot that broke a taste rule, in each look it was
 // shot in, and none that passed. The pictures show the run's own seed data (six template Bots, the
