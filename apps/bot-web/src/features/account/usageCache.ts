@@ -14,6 +14,7 @@
 import { provenModels } from "@open-bots/bot-kit/usage";
 import type { UsageRange, UsageSummaryState, UsageSummaryView } from "@open-bots/t3-adapter";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 const KEY = "openbots.usageCache.v1";
 const DAY_MS = 24 * 3_600_000;
 /** The server's own price TTL: a copy older than this means its last fetch failed. */
@@ -74,7 +75,7 @@ export function provenFromCache(cache: UsageCache, environmentId: string, nowMs:
 export function heldState(cache: UsageCache, environmentId: string, range: UsageRange, until: number): UsageSummaryState {
   const kept = cache.summaries[rangeKey(environmentId, range)];
   if (kept) return { status: "ready", refreshing: false, error: null, summary: kept.summary };
-  const at = new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const at = new Date(until).toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
   return { status: "error", refreshing: false, error: `prices couldn't be fetched (offline?); OpenBots asks again after ${at}`, summary: null };
 }
 

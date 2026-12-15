@@ -13,6 +13,7 @@ import { dayKey, epochOf, formatClock, previousDayKey } from "../chat/format.ts"
 import type { RunOutcome } from "./outcome.ts";
 import type { MissedRun, OverdueRun } from "./timing.ts";
 
+import { appLocale } from "../locale/index.ts";
 export type RoutineMarkerKind = "needs-you" | "paused" | "limit-paused" | "running" | "failed" | "limit" | "missed" | "overdue" | "today" | "new" | "last" | "done";
 
 export interface RoutineMarker {
@@ -64,9 +65,9 @@ export function relativeDay(epoch: number, options: Pick<MarkerOptions, "nowMs" 
   // By the calendar, never 24 hours either way: a DST change makes a day 23 or 25 hours long.
   if (day === previousDayKey(today)) return "yesterday";
   if (previousDayKey(day) === today) return "tomorrow";
-  if (Math.abs(epoch - options.nowMs) < 6 * DAY_MS) return new Intl.DateTimeFormat(options.locale, { weekday: "short", ...zone }).format(epoch);
+  if (Math.abs(epoch - options.nowMs) < 6 * DAY_MS) return new Intl.DateTimeFormat(options.locale ?? appLocale(), { weekday: "short", ...zone }).format(epoch);
   const sameYear = day.slice(0, 4) === dayKey(options.nowMs, options.timeZone).slice(0, 4);
-  return new Intl.DateTimeFormat(options.locale, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), ...zone }).format(epoch);
+  return new Intl.DateTimeFormat(options.locale ?? appLocale(), { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), ...zone }).format(epoch);
 }
 
 /** "today at 7:30 AM", "yesterday at 9:00 PM", "Fri at 5:00 PM", "Oct 12 at 7:30 AM". */

@@ -3,6 +3,8 @@
  * agree.
  */
 
+import { appLocale } from "../locale/index.ts";
+
 /**
  * T3's `formatDuration` (packages/shared/src/orchestrationTiming.ts), ported so bot-kit stays
  * free of T3 imports: "4.2s", "48s", "1m 12s", "1h 3m".
@@ -71,7 +73,7 @@ function formatter(kind: string, locale: string | undefined, timeZone: string | 
   const key = `${kind}|${locale ?? ""}|${timeZone ?? ""}`;
   let value = formatters.get(key);
   if (value === undefined) {
-    value = new Intl.DateTimeFormat(locale, { ...options, ...(timeZone ? { timeZone } : {}) });
+    value = new Intl.DateTimeFormat(locale ?? appLocale(), { ...options, ...(timeZone ? { timeZone } : {}) });
     formatters.set(key, value);
   }
   return value;

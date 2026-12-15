@@ -21,6 +21,7 @@ import { failureAction, failureWords, modelUnavailable, providerErrorReply } fro
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
 
+import { appLocale } from "../locale/index.ts";
 /** A computer confirm (preview_confirm) on the sidebar and in pushes: never its summary or token. */
 const BROWSER_ASK = "Wants to use the browser";
 
@@ -332,7 +333,7 @@ function timeFormat(kind: string, locale: string | undefined, timeZone: string |
   const key = `${kind}|${locale ?? ""}|${timeZone ?? ""}`;
   let format = timeFormats.get(key);
   if (format === undefined) {
-    format = new Intl.DateTimeFormat(locale, { ...options, ...(timeZone ? { timeZone } : {}) });
+    format = new Intl.DateTimeFormat(locale ?? appLocale(), { ...options, ...(timeZone ? { timeZone } : {}) });
     timeFormats.set(key, format);
   }
   return format;

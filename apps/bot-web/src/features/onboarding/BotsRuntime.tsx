@@ -28,6 +28,7 @@ import { setBotsOptions } from "../connection/launcher";
 import { PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { itemTail } from "./readinessText";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 function Chip(props: { readonly children: string; readonly tone?: "allowed" | "denied" | "optin"; readonly onRemove?: () => void }) {
   return (
     <span
@@ -374,7 +375,7 @@ export function McpPanel(props: { readonly info: BotsProviderInfo | null }) {
       ) : null}
       <p className="flex items-center gap-1.5 text-[11.5px] text-faint">
         <CircleAlertIcon className="size-3" />
-        {info.mcpServers.auditedAt ? `Bots' chats last checked ${new Date(info.mcpServers.auditedAt).toLocaleString()}.` : "Not checked yet."} A chat
+        {info.mcpServers.auditedAt ? `Bots' chats last checked ${new Date(info.mcpServers.auditedAt).toLocaleString(appLocale())}.` : "Not checked yet."} A chat
         already running keeps what it connected until it restarts.
       </p>
     </div>

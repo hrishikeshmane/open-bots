@@ -4,6 +4,9 @@
  * T3 weekdays are 0 (Sunday) … 6 (Saturday). The pieces (`scheduleDays`, `scheduleClock`,
  * `scheduleEvery`) are shared with `@open-bots/bot-kit/routines` (details pane: "Weekdays · 7:30 AM").
  */
+
+import { appLocale } from "../locale/index.ts";
+
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
 /** "7:30 AM" for a 24-hour "HH:MM" wall-clock time (no zone conversion), or null when malformed. */
@@ -13,7 +16,7 @@ export function scheduleClock(timeOfDay: string, locale?: string): string | null
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
   if (hours > 23 || minutes > 59) return null;
-  return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(Date.UTC(2026, 0, 1, hours, minutes));
+  return new Intl.DateTimeFormat(locale ?? appLocale(), { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(Date.UTC(2026, 0, 1, hours, minutes));
 }
 
 /** "Every day", "Weekdays", "Weekends", "Fridays", "Mon, Wed, Fri". Empty or all seven = every day. */
@@ -58,12 +61,12 @@ export function describeSchedule(schedule: unknown, locale?: string): string | n
       if (typeof record.runAt === "string" && record.at === undefined) {
         const atMs = Date.parse(record.runAt);
         if (!Number.isFinite(atMs)) return null;
-        const runDay = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }).format(atMs);
-        return `Once, on ${runDay} at ${new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(atMs)}`;
+        const runDay = new Intl.DateTimeFormat(locale ?? appLocale(), { weekday: "short", month: "short", day: "numeric" }).format(atMs);
+        return `Once, on ${runDay} at ${new Intl.DateTimeFormat(locale ?? appLocale(), { hour: "numeric", minute: "2-digit" }).format(atMs)}`;
       }
       const at = typeof record.at === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(record.at) : null;
       if (!at) return null;
-      const day = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(Date.UTC(Number(at[1]), Number(at[2]) - 1, Number(at[3])));
+      const day = new Intl.DateTimeFormat(locale ?? appLocale(), { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(Date.UTC(Number(at[1]), Number(at[2]) - 1, Number(at[3])));
       return `Once, on ${day} at ${scheduleClock(`${at[4]}:${at[5]}`, locale) ?? `${at[4]}:${at[5]}`}`;
     }
     default:

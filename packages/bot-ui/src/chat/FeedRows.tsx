@@ -56,6 +56,7 @@ import { EXPAND_EVENT } from "./events";
 import { FoldedMessageHeader } from "./FoldedMessageHeader";
 import { WorkLogButton, WorkLogDetails, WorkLogList, WorkLogRow } from "./WorkLog";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 export interface BotIdentity {
   readonly name: string;
   readonly shape?: string | null | undefined;
@@ -778,7 +779,7 @@ export const StepList = memo(function StepList(props: {
  */
 function MoreStepsRow(props: { readonly anchorId: string; readonly count: number; readonly onLoad: (anchorId: string) => Promise<string | null> }) {
   const [state, setState] = useState<{ readonly loading: boolean; readonly error: string | null }>({ loading: false, error: null });
-  const steps = `${props.count.toLocaleString()} more ${props.count === 1 ? "step" : "steps"}`;
+  const steps = `${props.count.toLocaleString(appLocale())} more ${props.count === 1 ? "step" : "steps"}`;
   const load = () => {
     if (state.loading) return;
     setState({ loading: true, error: null });

@@ -49,6 +49,7 @@ import { holdAt, useFeedWindow, type HeldRow } from "./useFeedWindow";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 const BOTTOM_SLACK_PX = 48;
 /** Away from the bottom this long before the jump pill shows (T3's delay): a nudge never flashes it. */
 const JUMP_PILL_DELAY_MS = 150;
@@ -316,7 +317,7 @@ export function foldSummary(steps: Extract<BotFeedRow, { kind: "worked" }>["step
   // A long chat's collapsed group (#26240) shows only its first step until loaded: say the rest.
   const more = work.reduce((sum, step) => sum + (step.deferred?.more ?? 0), 0);
   if (more === 0) return said;
-  const rest = `${more.toLocaleString()} more ${more === 1 ? "step" : "steps"}`;
+  const rest = `${more.toLocaleString(appLocale())} more ${more === 1 ? "step" : "steps"}`;
   return said ? `${said} and ${rest}` : rest;
 }
 

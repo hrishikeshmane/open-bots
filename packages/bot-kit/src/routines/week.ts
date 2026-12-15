@@ -22,6 +22,7 @@ import { serverOffsetAt } from "./schedule.ts";
 import { T3_MISSED_GRACE_MS } from "./timing.ts";
 import { routineTitle } from "./titles.ts";
 
+import { appLocale } from "../locale/index.ts";
 const DAY_MS = 86_400_000;
 /** T3's floor for an interval (contracts MIN_SCHEDULED_TASK_INTERVAL_MS). */
 const MIN_INTERVAL_MS = 60_000;
@@ -191,7 +192,7 @@ export function routineWeek(routines: ReadonlyArray<UpcomingRoutine & Pick<Routi
       day.set(routine.id, list);
     }
   }
-  const time = new Intl.DateTimeFormat(options.locale, { hour: "numeric", minute: "2-digit", ...zone });
+  const time = new Intl.DateTimeFormat(options.locale ?? appLocale(), { hour: "numeric", minute: "2-digit", ...zone });
   const weekday = new Intl.DateTimeFormat(options.locale ?? "en-US", { weekday: "short", ...zone });
   const date = new Intl.DateTimeFormat(options.locale ?? "en-US", { month: "short", day: "numeric", ...zone });
   const byId = new Map(routines.map((routine) => [routine.id, routine] as const));
