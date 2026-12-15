@@ -426,6 +426,7 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
               aria-label={slug === null ? named : `${named}: ${shell.detailsOpen ? "hide" : "show"} panel`}
               aria-pressed={slug === null ? undefined : shell.detailsOpen}
               className="press inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-15 font-semibold text-strong"
+              data-one-line=""
               data-testid="chat-pill-toggle"
               disabled={slug === null}
               onClick={shell.toggleDetails}
