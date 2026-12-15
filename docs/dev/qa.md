@@ -13,7 +13,9 @@ owner only" needs a real model, a person, real tokens or the real home: never ru
 (`node scripts/ws.mjs build @open-bots/bot-web`). "Stack up" means this checkout's dev stack is
 running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`; stop it with
 `npm run openbots -- stop`). `stubs/` (Slack, Telegram) and `fixtures/` (a
-`claude` stand-in, a clip) are what the scripts run against.
+`claude` stand-in, a clip) are what the scripts run against. On a pull request the `ci` workflow
+runs only the eight marked "CI (every PR)". Some checks fail now and then on `main`: [Checks that sometimes
+fail](#checks-that-sometimes-fail).
 
 | Script | Command | What it proves | Runs in | Time here |
 | --- | --- | --- | --- | --- |
@@ -47,6 +49,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `env-pointers-e2e.ts` | `--only env-pointers` | Set up registers the instances a launcher start writes | the suite | 29 s (load 11-11, suite) |
 | `failed-first-reply-e2e.ts` | `--only failed-first-reply` | A first reply that fails: the primary Bot's offer waits for one that goes through (PR #148) | the suite | 38 s (load 3-7), 13 checks |
 | `failure-cards-e2e.ts` | `--only failure-cards` | A failed reply names the one thing to tap | CI (every PR) and the suite | 54 s (load 11-8, suite) |
+| `fallback-e2e.ts` | `--only fallback` | The fallback switch end to end on the fake provider: each cause switches or not, the way back, the cap, a launcher restart mid-switch; with `--out`, the chat's note and the Bot panel's Fallback row ([The fallback's input](#the-fallbacks-input)) | the suite | about 6 min (load 26-37), 36 checks |
 | `feed-reach-e2e.ts` | `--only feed-reach` | Search, find, keys and selection reach every row of a long chat | the suite | 3 min (load 8-6, suite) |
 | `feed-window-e2e.ts` | `--only feed-window` | The windowed feed scrolls, pages and streams without jumps | the suite | 6 min (load 8-5, suite) |
 | `files-e2e.ts` | `--only files` | Files in and out | the suite | 2 min (load 4), 74 checks |
@@ -69,6 +72,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `primary-e2e.ts` | `--only primary` | The primary Bot | the suite | 51 s (load 4-5, suite) |
 | `proactive-e2e.ts` | `--only proactive` | The proactive loop and morning brief | the suite | 74 s (load 6-3, suite) |
 | `push-e2e.ts` | `--only push` | Push notifications | the suite | 73 s (load 5-4, suite) |
+| `queue-order-e2e.ts` | `--only queue-order` | Messages answered in the order sent, around a failed reply; no browser ([H8](#messages-answered-in-the-order-sent-around-a-failed-reply-h8)) | the suite | 31 s (load 22-17) |
 | `quiet-e2e.ts` | `--only quiet` | Quiet at rest | the suite | 22 min (load 3-3, suite) |
 | `quiet-hours-e2e.ts` | `--only quiet-hours` | Settings › Notifications and quiet hours | the suite | 69 s (load 4-4, suite) |
 | `redirect-e2e.ts` | `--only redirect` | Deny and send | the suite | 48 s (load 4-4, suite) |
@@ -160,11 +164,14 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `fake-systemctl.mjs` | run by first-run-journey `--service-default` and the desktop launch check (release workflow) | A fake `systemctl --user` | used by other scripts | runs inside the scripts that use it |
 | `release-server.mjs` | `node scripts/qa/release-server.mjs --dir DIR --port N` | A local copy of the release site (package-e2e, first-run-journey) | used by other scripts | inside package-e2e and first-run-journey |
 | `fallback-probe.ts` | `node scripts/qa/fallback-probe.ts --t3-port … --control-port … --web-port …` | What a failed run records and whether the fallback would switch, per cause (no model call, nothing switches) | by hand | 27 s (load 6), 10/10 |
+| `fallback-mechanics-probe.ts` | `node scripts/qa/fallback-mechanics-probe.ts --t3-port … --control-port … --web-port …` | What the fallback switch relies on in the server: a moved chat answers the retry there, a replayed command adds no run; no browser | by hand | 42 s (load 19-24), 5/5 |
+| `card-race.ts` | `node scripts/qa/card-race.ts --web-port W --t3-port P --control-port C [--rounds 3] --out DIR` | Two tabs answer one question card at the same moment: the server takes one answer; the other tab says "Answered elsewhere first" ([Decisions dock](#decisions-dock-and-turn-folds-v04-m5-part-a)) | by hand | 70 s (load 24), `--rounds 1`, 7/7 |
 | `soak.mjs` | `node scripts/qa/soak.mjs --out DIR --state DIR [--minutes 30]` (ports 7083/7089/7094/7085 by default; give your own) | What grows over hours of ordinary use: processes, the launcher's thread, the page, the state folder, sockets; then a clean stop and a second start ([A soak](#a-soak-what-grows-over-hours)) | by hand | 30 min and 2 h runs, one stack and one Chrome |
 | `soak-heap.mjs` | `node --max-old-space-size=6000 scripts/qa/soak-heap.mjs detached FILE`, `diff A B`, `holders FILE REGEX [--skip REGEX]` | A soak's heap snapshots: detached DOM nodes by tag, what grew between two, and the shortest path that holds a node | by hand | 20 s a snapshot (100 MB) |
 | `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,…]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
+| `systemd-e2e.mjs` | `node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball T` | Always on under a real systemd user manager: install, restart, stop, uninstall ([Always on](#always-on-against-a-real-systemd-ci-runners-only)) | CI (the always-on workflow); in the suite it always skips (exit 2): it runs only with `--on-a-throwaway-runner` on a GitHub runner | about 4½ min on a runner; it makes a user, so never on a computer you use |
 | `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop | used by other scripts | runs inside the scripts that use it |
 | `soak-lib.mjs` | imported | The soak's readings and summary | used by other scripts | runs inside the scripts that use it |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
@@ -965,6 +972,12 @@ failed is a named one, its row reads `quarantined` and the night stays green, wh
 failure, a crash or a timeout still fails it. A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
 2 with their reason, and a failure is a product defect to fix or to name in the release notes.
 
+What CI runs: the `ci` workflow, the eight scripts above on every pull request, and the launcher's own
+tests inside `npm run check`; the release, always-on and Windows workflows run `package-e2e`,
+`systemd-e2e` and `wsl-e2e` when their files change (the first two weekly too). No workflow runs the rest of the suite: run the
+scripts that walk what you changed (`grep -l <test id or route> scripts/qa/*`) before you call a
+change to a page done.
+
 `--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
 window `focus` event every 2.5 s. Headless Chrome never fires one, and bot-web re-reads what a page
 load failed to read only on focus: a script that fails without the pulse and passes with it failed
@@ -975,6 +988,25 @@ the environment names, after pairing: `{"goto": "$PAIR"}` becomes a fresh one-ti
 printed) and `"$WEB/path"` this stack's web address. browser.mjs steps added for it:
 `{"network": {"latencyMs": 400}}`, `{"network": {"offline": true}}`, `{"network": "off"}`; a shifted
 character (`{"press": "?"}`) is typed with Shift held, as a keyboard does.
+
+### Checks that sometimes fail
+
+Each of these has failed on `main` now and then and passed when run again alone. None was traced
+to a change that landed. When one fails in your run, run its script alone, one run at a time,
+three times on your branch and three times on `main` before you call it a regression or blame the
+machine ([rules.md](rules.md) has the rules for comparing a failing browser script). "Guess" below
+means read from the code and not yet shown by a run.
+
+| Script | Check | Seen | What is known |
+| --- | --- | --- | --- |
+| `phone-loop-e2e.ts` | "Settings lists the device as This device" | 2 of 5 runs of the script alone on `main`; passed 3 of 3 in later comparisons | Guess: the check reads the first `[data-testid=device-row]` once, in the script's "This device" phase. Two lists draw rows with that test id (Settings' push list, `DevicePush.tsx`, and the devices list, `DevicesSettings.tsx`), and the "This device" label can come with a later read than the row. A fix belongs in the script: wait until the row says "This device". |
+| `phone-loop-e2e.ts` | "a reminder: the fixed words with since when…" | every run whose card is made before midnight and its reminder after | Measured: the reminder then says "waiting since yesterday, 11:59 PM", which is right, and the check's `/waiting since \d{1,2}:\d{2}/` does not allow "yesterday, ". The fix belongs in the script. |
+| `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (the run reads "Stopped before you answered") | about 1 run in 4 on `main` | Measured in a failing run: the stale turn ended, but no outcome line for its request came within the 20 s wait. Guess: the fake agent's `ask.leaveOpen` (`packages/fake-agent/src/script/engine.ts`) sends the request detached and yields once, so the turn's end can reach the server first and the request is never recorded as open. Proof would be the server's event order in a failing run. |
+| `computer-e2e.ts` | "panel: Give back in the tab hands it back to the Bot" | about 1 in 6 runs before a fix; since then once in four runs, and 3 of 3 alone both before and after the changes that run had | One cause was found and fixed: a frame reply that left before Give back could put "you" back as the controller (`launcherComputer.test.ts` "a frame from before a Give back never puts control back to you"). The cause of the later failure is not known. |
+| `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` (it saw one Try again) | Not known. Guess: the page can draw the failed reply's Try again for a moment before it learns a switch is due; if so a person can see it too, so treat a failure as a lead, not noise. |
+| `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |
+| `feed-window-e2e.ts` | "open (first load)" | 2 of 65 checks in one whole-suite run on a very busy machine; 3 of 3 alone at a lower load | Guess: the first load's wait runs out on a very busy machine. Not measured. |
+| launcher `test/computer-host.test.mjs` | "stops an idle browser, and keeps it while the owner holds it" | in whole launcher runs on a busy machine; 20 of 20 alone. It runs in `npm run check`, so in CI too | Guess from reading `apps/openbots/src/computer/host.mjs` `browserGone`: it clears the browser, then awaits two closes before it gives the run lock back, so a check that runs between them still finds `run.json`. |
 
 ## Phone loop QA (the installable app and Web Push)
 
