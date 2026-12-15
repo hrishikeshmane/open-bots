@@ -1,0 +1,8 @@
+(as on a Mac)
+$ openbots status
+exit 1
+--- stdout
+[openbots] not running: this install hasn't started yet (it will use server :4773, web app :5174, launcher API :4779; state ~/openbots-state)
+[openbots] channels: Slack not connected; Telegram not connected
+[openbots] always on: off (it stops at a reboot; `openbots service install` keeps it running)
+--- stderr
