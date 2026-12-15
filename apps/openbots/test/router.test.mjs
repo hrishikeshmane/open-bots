@@ -49,20 +49,41 @@ function startStub(name) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, seen, port: server.address().port })));
 }
 
-/** One raw HTTP exchange on a fresh socket (until the far end closes it or `waitMs`). */
-function raw(port, text, { waitMs = 400 } = {}) {
-  return new Promise((resolve) => {
+/** How long a raw exchange may take before it fails by name: far past any answer, even on a loaded machine. */
+const ANSWER_DEADLINE_MS = 20_000;
+
+/**
+ * One raw HTTP exchange on a fresh socket: `{ data, closed }` once the far end has closed it, or,
+ * with `until`, as soon as what came back satisfies it (an upgraded socket stays open). Never a
+ * fixed wait: a slow answer is waited for (a 400 ms window read a loaded machine's late refusal as
+ * "no answer", status 0), and nothing by the deadline fails the test by name. `closed: true` with
+ * no data is the far end closing without an answer.
+ */
+function raw(port, text, { until = null, deadlineMs = ANSWER_DEADLINE_MS } = {}) {
+  return new Promise((resolve, reject) => {
     const socket = net.connect(port, "127.0.0.1");
     let data = "";
-    socket.on("data", (chunk) => (data += chunk.toString("latin1")));
-    const done = () => resolve({ data, closed: socket.destroyed || socket.readableEnded });
-    socket.on("close", () => setImmediate(done));
+    let settled = false;
+    const finish = (closed) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ data, closed });
+      socket.destroy();
+    };
+    socket.on("data", (chunk) => {
+      data += chunk.toString("latin1");
+      if (until !== null && until(data)) finish(socket.destroyed || socket.readableEnded);
+    });
+    socket.on("close", () => setImmediate(() => finish(true)));
     socket.on("error", () => {});
     socket.write(Buffer.from(text, "latin1"));
-    setTimeout(() => {
-      done();
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       socket.destroy();
-    }, waitMs);
+      reject(new Error(`no answer within ${deadlineMs / 1000} s to ${JSON.stringify(text.split("\r\n")[0])} (got ${JSON.stringify(data.slice(0, 120))})`));
+    }, deadlineMs);
   });
 }
 
@@ -330,7 +351,7 @@ describe("the router in front of the real gate", () => {
     for (const target of corpus()) {
       if (/[\s#]/.test(target) || target === "") continue; // not sendable as one request line
       for (const stub of [upstream, launcher, web]) stub.seen.length = 0;
-      const answer = await raw(port(), head("GET", target), { waitMs: 300 });
+      const answer = await raw(port(), head("GET", target));
       const status = statusOf(answer.data);
       let canonical = null;
       try {
@@ -380,14 +401,14 @@ describe("the router in front of the real gate", () => {
     assert.equal(statusOf(smuggle.data), 400);
     assert.deepEqual(hits(), { server: 0, launcher: 0, web: 0 });
     const keep = head("GET", "/bots/chief", { authorization: null }).replace("Connection: close", "Connection: keep-alive");
-    const pipelined = await raw(port(), `${keep}${head("GET", "/v1/health")}`, { waitMs: 600 });
+    const pipelined = await raw(port(), `${keep}${head("GET", "/v1/health")}`);
     assert.equal((pipelined.data.match(/HTTP\/1\.1 200/g) ?? []).length, 2);
     assert.deepEqual(hits(), { server: 0, launcher: 1, web: 1 });
   });
 
   it("upgrades only through the gate's exact GET /ws; anything else is refused and closed", async () => {
     const upgrade = (target) => `GET ${target} HTTP/1.1\r\nHost: ${HOST}\r\nTailscale-User-Login: ${OWNER}\r\nOrigin: ${WEB_ORIGIN}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`;
-    const ws = await raw(port(), `${upgrade("/ws?wsTicket=t")}hello`, { waitMs: 500 });
+    const ws = await raw(port(), `${upgrade("/ws?wsTicket=t")}hello`, { until: (data) => /echo:hello/.test(data) });
     assert.equal(statusOf(ws.data), 101);
     assert.match(ws.data, /echo:hello/);
     for (const target of ["/v1/ws", "/", "/bots/x", "/WS", "/ws.", "/%77s", "/api/orchestration/shell", "/ws/", "/v1/../ws"]) {
@@ -447,26 +468,43 @@ describe("the router's limits (security review of M4)", () => {
     upstream.server.close();
     launcher.server.close();
   });
-  /** Opens a socket and sends a request head whose body never finishes; resolves to what came back by `waitMs`. */
-  const stalled = (target, waitMs) =>
-    new Promise((resolve) => {
-      const socket = net.connect(router.address().port, "127.0.0.1");
-      let data = "";
-      socket.on("data", (chunk) => (data += chunk.toString("latin1")));
-      socket.on("error", () => {});
-      socket.write(`POST ${target} HTTP/1.1\r\nHost: ${HOST}\r\nTailscale-User-Login: ${OWNER}\r\nOrigin: ${WEB_ORIGIN}\r\nAuthorization: Bearer t\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"a":`);
-      setTimeout(() => {
-        resolve({ data, closed: socket.destroyed || socket.readableEnded });
-        socket.destroy();
-      }, waitMs);
+  /**
+   * Opens a socket and sends a request head whose body never finishes: `closed` resolves to what
+   * came back once the far end closes it (failing by name past the deadline), `now()` is what came
+   * back so far. No fixed wait: a loaded machine's late 408 is waited for.
+   */
+  const stalled = (target) => {
+    const socket = net.connect(router.address().port, "127.0.0.1");
+    let data = "";
+    socket.on("data", (chunk) => (data += chunk.toString("latin1")));
+    socket.on("error", () => {});
+    socket.write(`POST ${target} HTTP/1.1\r\nHost: ${HOST}\r\nTailscale-User-Login: ${OWNER}\r\nOrigin: ${WEB_ORIGIN}\r\nAuthorization: Bearer t\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"a":`);
+    const closed = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${target}: not closed within ${ANSWER_DEADLINE_MS / 1000} s (got ${JSON.stringify(data.slice(0, 120))})`)), ANSWER_DEADLINE_MS);
+      socket.on("close", () => {
+        clearTimeout(timer);
+        resolve({ data, closed: true });
+      });
     });
+    return { closed, now: () => ({ data, closed: socket.destroyed || socket.readableEnded }), destroy: () => socket.destroy() };
+  };
 
   it("a launcher or web request must arrive whole within the launcher's own limit; the gate's uploads keep theirs", async () => {
-    const [toLauncher, toWeb, toGate] = await Promise.all([stalled("/v1/bots/x/memory/MEMORY.md", 900), stalled("/bots/x", 900), stalled("/api/attachments/upload/tok", 900)]);
-    assert.equal(statusOf(toLauncher.data), 408, toLauncher.data);
-    assert.equal(toLauncher.closed, true);
-    assert.equal(statusOf(toWeb.data), 408);
-    assert.equal(statusOf(toGate.data), 0, "the gate's upload is still being received");
+    const started = Date.now();
+    const [launcherCall, webCall, gateCall] = [stalled("/v1/bots/x/memory/MEMORY.md"), stalled("/bots/x"), stalled("/api/attachments/upload/tok")];
+    try {
+      const [toLauncher, toWeb] = await Promise.all([launcherCall.closed, webCall.closed]);
+      assert.ok(Date.now() - started >= 300, "not before the launcher's own limit");
+      assert.equal(statusOf(toLauncher.data), 408, toLauncher.data);
+      assert.equal(toLauncher.closed, true);
+      assert.equal(statusOf(toWeb.data), 408);
+      // Past the launcher's limit (both of those were cut by it), the gate's upload is still being received.
+      const toGate = gateCall.now();
+      assert.equal(statusOf(toGate.data), 0, "the gate's upload is still being received");
+      assert.equal(toGate.closed, false, "the gate's upload is still open");
+    } finally {
+      for (const call of [launcherCall, webCall, gateCall]) call.destroy();
+    }
   });
 
   it("caps connections at once", async () => {
