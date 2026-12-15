@@ -27,7 +27,8 @@ import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs"
 import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
-import { botsPath, findOnPath, homePointers, providerExtraEnvironment, sandboxToolsBin } from "./sandbox.mjs";
+import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
+import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
 

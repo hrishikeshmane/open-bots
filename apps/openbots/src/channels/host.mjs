@@ -46,27 +46,17 @@ import { modelChoiceOf } from "../limits/models.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked } from "../limits/models.mjs";
 import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
+import { channelBots, reachableHolds } from "./boundBots.mjs";
 import { channelsDirOf, orgWideEnterprise, readChannelsConfig, readChannelsJson, removeChannelsEntry, removeSurfaceEntry, SURFACE_NAMES, writeChannelsJson } from "./config.mjs";
 import { MAX_FILE_BYTES } from "./egress.mjs";
+import { CHATS_FILE, chatKeyOf, forgetChannelBot, HOST_FILE, OUTBOX_FILE, WORDS_FILE } from "./hostFiles.mjs";
 import { applyRedaction, readJournal, requestRedaction, surfaceFile } from "./journal.mjs";
 import { loadChannelsKit, loadDeliveryKit, loadNotifyKit } from "./kit.mjs";
 import { applyPairingLine } from "./pairing.mjs";
 import { isOwnerEnvelope, ownerOf, principalKeyOf } from "./principals.mjs";
 import { mintLink, readSession, sessionFor, touchSession, writeSession } from "./session.mjs";
 
-export const HOST_FILE = "host.json";
-export const OUTBOX_FILE = "outbox.json";
-export const CHATS_FILE = "chats.json";
-/**
- * The owner's words behind every delivered message id, by chat (`{ chats: { <threadId>: { botId,
- * surface } }, messages: { <messageId>: { threadId, text, at } } }`): what the app's "via Slack"
- * bubbles show. Never pruned with the records and kept through a Disconnect: the chat outlives
- * both, and without it the bubbles would show the raw frame. Newest MAX_WORDS kept.
- */
-export const WORDS_FILE = "words.json";
 const MAX_WORDS = 20_000;
-/** The chats.json key of a Bot's chat on a surface: the plain `<surface>` for the first, `<surface>:<botId>` for the router's others. */
-export const chatKeyOf = (surface, botId) => `${surface}:${botId}`;
 const HOURGLASS = "hourglass_flowing_sand";
 /** Records and deliveries kept this long after they finish. */
 const KEEP_MS = 7 * 24 * 60 * 60_000;
@@ -106,55 +96,7 @@ const nowIso = (ms) => new Date(ms).toISOString();
 const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
 const ENDED = new Set(["completed", "failed", "cancelled", "interrupted", "rolled_back"]);
 
-const boundable = (bot) => bot.state && typeof bot.state.projectId === "string" && typeof bot.state.homeThreadId === "string";
-const channelBot = (paths, bot) => ({ botId: bot.botId, projectId: bot.state.projectId, homeThreadId: bot.state.homeThreadId, identity: Bots.botIdentityOf(bot.state), name: Bots.botDisplayName(paths, bot.botId) });
 
-/** The Bots a channel may be bound to: a stored state with its project, home chat and identity. */
-export function channelBots(paths) {
-  return Bots.listBots(paths)
-    .bots.filter(boundable)
-    .map((bot) => channelBot(paths, bot))
-    .filter((bot) => bot.identity !== null);
-}
-
-const NAMES_PER_TURN = 8;
-/**
- * `channelBots`, giving the launcher's one thread back after the Bot list and after every few
- * names (each is a guarded read of a bot.json): what Settings shows, read whenever channels change.
- */
-export async function channelBotsInTurns(paths) {
-  const listed = (await Bots.listBotsInTurns(paths)).bots.filter(boundable);
-  const bots = [];
-  for (const [index, bot] of listed.entries()) {
-    if (index % NAMES_PER_TURN === 0) await new Promise((resolve) => setImmediate(resolve));
-    bots.push(channelBot(paths, bot));
-  }
-  return bots.filter((bot) => bot.identity !== null);
-}
-
-/** Whether a reachable entry still names the Bot the owner added (its identity then; an entry saved without one holds no Bot). */
-export const reachableHolds = (config, bot) => typeof config.reachableIdentity?.[bot.botId] === "string" && config.reachableIdentity[bot.botId] === bot.identity;
-
-/** Removes a deleted Bot's channel chat binding and the owner's words in its chats; what went: `{ chats, messages }`. */
-export function forgetChannelBot(paths, botId) {
-  const removed = { chats: 0, messages: 0 };
-  const chats = readChannelsJson(paths, [CHATS_FILE]);
-  if (chats !== null && typeof chats === "object") {
-    const kept = Object.fromEntries(Object.entries(chats).filter(([, chat]) => chat?.botId !== botId));
-    removed.chats = Object.keys(chats).length - Object.keys(kept).length;
-    if (removed.chats > 0) writeChannelsJson(paths, [CHATS_FILE], kept);
-  }
-  const words = readChannelsJson(paths, [WORDS_FILE]);
-  if (words !== null && typeof words === "object") {
-    const gone = new Set(Object.entries(words.chats ?? {}).filter(([, chat]) => chat?.botId === botId).map(([threadId]) => threadId));
-    if (gone.size > 0) {
-      const messages = Object.fromEntries(Object.entries(words.messages ?? {}).filter(([, entry]) => !gone.has(entry?.threadId)));
-      removed.messages = Object.keys(words.messages ?? {}).length - Object.keys(messages).length;
-      writeChannelsJson(paths, [WORDS_FILE], { version: 1, chats: Object.fromEntries(Object.entries(words.chats).filter(([threadId]) => !gone.has(threadId))), messages });
-    }
-  }
-  return removed;
-}
 
 /** The empty host state (`active`: the router's pointer, null = the bound Bot). */
 const EMPTY_HOST = (surface = "slack") => ({ version: 1, cursors: { [surface]: 0 }, records: [], deliveries: [], counts: { dropped: 0, ignored: 0, delivered: 0 }, notices: {}, lastGap: null, active: null });

@@ -18,11 +18,13 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        context.mjs (the state they share), lifecycle, status, pairing, install, delegations,
                        devFakeAgent.mjs (the dev stack's provider path)
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
-                       ledger, handoffWorker.mjs, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
+                       ledger, handoffWorker.mjs, handoffBots.mjs who a handoff can name, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
                        BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs);
                        the T3 guard (t3Guard/: the hook's route and the routines, helpers, pages and secrets groups)
-  src/computer/        a Bot's own browser (docs/hld/computer-use.md): the box, its proxy, the computer MCP server
+  src/computer/        a Bot's own browser (docs/hld/computer-use.md): the box, its proxy, the computer MCP server;
+                       host.mjs the browser host (hostArgs.mjs its refusals and argument checks, runLock.mjs one
+                       browser per profile, pageChecks.mjs what it reads of a page before an act)
   src/remote/          remote access over Tailscale Serve: the router, the gate, phones' device sessions
   src/skills/          the `openbots` skill pack that `openbots skills install` copies into an agent's skills folder
   src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
@@ -37,7 +39,8 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        for Telegram telegramGateway.mjs on telegram.mjs's Bot API long poll; egress.mjs, journal.mjs
                        journal-before-ack/offset and dedup, gatewayLock.mjs) holds only its platform's tokens; a host per
                        surface (host.mjs, in the launcher, its guarded T3 session) reads the journal, routes (`switch to`
-                       among the app's `reachable` Bots) and delivers into each Bot's "Slack"/"Telegram" chat; service.mjs
+                       among the app's `reachable` Bots) and delivers into each Bot's "Slack"/"Telegram" chat (hostFiles.mjs
+                       names its files, boundBots.mjs the Bots a channel may name); service.mjs
                        runs them (`createChannelsHub`: one service per surface); api.mjs the routes; pairing/principals/
                        session/config the state under <state>/channels/ (Bot-denied; every surface but Slack has its own
                        files, journal.mjs `surfaceFile`); pure halves in bot-kit `channels` (telegram.ts, router.ts)
