@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { ChatCardButton } from "../chat/ChatCard";
 import { Button } from "../components/button";
 import { Dialog, DialogTrigger } from "../components/dialog";
+import { Group } from "../components/group";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,6 +78,12 @@ describe("one primary button shape", () => {
     ["ghost-destructive", () => <Button variant="ghost-destructive">Remove</Button>],
     ["a filled Button a screen made quiet", () => <Button className="bg-control">Not now</Button>],
     ["a chat card's secondary", () => <ChatCardButton>Deny</ChatCardButton>],
+    ["filled one joined to its neighbour in a Group (keeps the Group's square inner edges)", () => (
+      <Group>
+        <Button>Run now</Button>
+        <Button>Schedule</Button>
+      </Group>
+    )],
   ];
 
   it.each(FILLED)("draws %s as a pill", (_name, make) => {
