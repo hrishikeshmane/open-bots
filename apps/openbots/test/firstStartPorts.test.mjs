@@ -12,7 +12,7 @@ import { describe, it } from "node:test";
 
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
-import { baseEnv, cli, plantStandInServer, processesNaming } from "./standInServer.mjs";
+import { baseEnv, cli, executorTraces, plantStandInServer, processesNaming } from "./standInServer.mjs";
 
 /** A listener of this test's on 127.0.0.1:`port` (another program on a usual port). */
 async function hold(port) {
@@ -65,6 +65,7 @@ describe("openbots start on a machine whose usual ports are taken", { skip: proc
     }
     assert.deepEqual(processesNaming(path.join(state, "run", "supervisor.json")), [], "no supervisor left");
     assert.deepEqual(processesNaming(path.join(base, "server-package", "stand-in.cjs")), [], "no server left");
+    assert.deepEqual(executorTraces(state), [], "apps stayed off: nothing of Executor was set up, downloaded or left running");
   });
 
   it("never takes the owner's ports 3773 and 3774 as defaults, and refuses a value that is not three ports", async () => {

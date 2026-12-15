@@ -382,12 +382,19 @@ describe("the host", () => {
     try {
       await host.listen("bot-1");
       const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
-      await bot.call("preview_snapshot");
-      assert.equal(host.status("bot-1").running, true);
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      assert.equal(host.status("bot-1").running, false);
-      assert.equal(fake.calls.close, 1);
-      assert.equal(fs.existsSync(computerPaths(paths, "bot-1").runJson), false);
+      assert.equal((await bot.call("preview_snapshot")).ok, true);
+      // The call started it (not "running now": with a 40 ms idle time a busy machine can be past it
+      // before the next line, and the stop below is the point).
+      assert.equal(fake.calls.open, 1);
+      // Past its idle time with nobody using it, it stops by itself: waited for (the stop awaits the
+      // cookies, the browser's close and the proxy's before it gives the run lock back), not a fixed
+      // sleep a busy machine outruns. Nothing else here stops it, so a host that never stops fails.
+      const runJson = computerPaths(paths, "bot-1").runJson;
+      const stopped = () => ({ running: host.status("bot-1").running, closes: fake.calls.close, runJson: fs.existsSync(runJson) });
+      for (const deadline = Date.now() + 10_000; JSON.stringify(stopped()) !== JSON.stringify({ running: false, closes: 1, runJson: false }); ) {
+        assert.ok(Date.now() < deadline, `an idle browser stops within 10 s: ${JSON.stringify(stopped())}`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
       // Take over starts it; the owner holding it keeps it past the idle time.
       assert.deepEqual(await host.input("bot-1", { type: "takeControl" }), { controller: "you" });
       await new Promise((resolve) => setTimeout(resolve, 150));
