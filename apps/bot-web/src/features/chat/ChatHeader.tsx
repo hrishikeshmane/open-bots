@@ -266,7 +266,7 @@ export function ChatShareMenu(props: { readonly slug: string; readonly name: str
               "press inline-flex shrink-0 items-center justify-center outline-none transition-colors duration-(--duration-color) focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-pill-hover",
               PANEL_CIRCLE,
               // The 36px circle keeps its look; on a phone an invisible ::after makes it 44px to a finger.
-              "relative max-md:after:absolute max-md:after:-inset-1",
+              "relative touch:after:absolute touch:after:-inset-1",
               props.className,
             )}
             data-testid="chat-share"

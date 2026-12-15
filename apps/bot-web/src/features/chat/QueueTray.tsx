@@ -82,7 +82,7 @@ export function QueueTray(props: {
             {props.heldAfter === "error" ? "Paused after an error" : "Paused after Stop"}
             {messages.length > 0 ? ` · ${messages.length} queued` : ""}
           </span>
-          <Button className="ms-auto max-md:h-11" onClick={props.onResume} size="xs" variant="outline">
+          <Button className="ms-auto touch:h-11" onClick={props.onResume} size="xs" variant="outline">
             Resume queue
           </Button>
         </div>
@@ -91,7 +91,7 @@ export function QueueTray(props: {
         <button
           aria-controls={listId}
           aria-expanded={expanded}
-          className="self-start rounded-md text-12.5 text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-sm"
+          className="self-start rounded-md text-12.5 text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-sm"
           data-testid="queue-more"
           onClick={() => setExpanded((value) => !value)}
           type="button"
@@ -139,11 +139,11 @@ export function QueueTray(props: {
                   </span>
                 )}
                 {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId && sender === null ? (
-                  <Button className="max-md:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
+                  <Button className="touch:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
                     Send now
                   </Button>
                 ) : null}
-                <Button aria-label="Cancel queued message" className="max-md:size-11" onClick={() => props.onCancel(message.runId)} size="icon-xs" variant="ghost-muted">
+                <Button aria-label="Cancel queued message" className="touch:size-11" onClick={() => props.onCancel(message.runId)} size="icon-xs" variant="ghost-muted">
                   <XIcon />
                 </Button>
               </div>

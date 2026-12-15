@@ -52,7 +52,7 @@ export function ChatLinkRow(props: { readonly row: ChatLinkFeedRow; readonly slu
   }
   return (
     <Link
-      className={cn(className, "group/chip press rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11")}
+      className={cn(className, "group/chip press rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none touch:min-h-11")}
       data-count={row.count}
       data-status={row.status}
       data-testid="chat-link"

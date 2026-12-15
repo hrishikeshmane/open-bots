@@ -85,7 +85,7 @@ export function RoomPanelSection(props: DetailsSectionProps) {
         </div>
       </div>
       <PanelGroup label="Members" testId="room-members">
-        <MemberRows className="flex min-h-9 items-center gap-3 px-3.5 py-1.5 max-md:min-h-11" identities={identities} room={room} />
+        <MemberRows className="flex min-h-9 items-center gap-3 px-3.5 py-1.5 touch:min-h-11" identities={identities} room={room} />
       </PanelGroup>
       <div className="grid gap-1.5">
         <div className="overflow-hidden rounded-[16px] bg-[var(--panel-card,var(--bot-bubble))] [--panel-row-hover:color-mix(in_srgb,var(--foreground)_6%,transparent)] [--panel-row-press:color-mix(in_srgb,var(--foreground)_10%,transparent)]">

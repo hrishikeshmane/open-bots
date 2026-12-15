@@ -54,7 +54,7 @@ export function EveryVoice(props: { readonly id?: string; readonly voices: Reado
                     <button
                       aria-label={playing ? `Stop ${voice.name}` : `Play a sample of ${voice.name}`}
                       aria-pressed={playing}
-                      className="press grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:size-11"
+                      className="press grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:size-11"
                       data-testid="voice-list-play"
                       onClick={() => props.onPlay(key)}
                       type="button"

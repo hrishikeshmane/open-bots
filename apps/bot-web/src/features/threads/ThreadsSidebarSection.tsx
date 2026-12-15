@@ -49,7 +49,7 @@ function RawThreads() {
                 return (
                   <Link
                     className={cn(
-                      "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left max-md:min-h-11",
+                      "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left touch:min-h-11",
                       active ? "bg-row-active shadow-row" : "hover:bg-row-hover",
                     )}
                     data-testid="thread-row"

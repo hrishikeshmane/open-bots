@@ -831,7 +831,7 @@ export function ChatView(props: {
         <div className={STATUS_BANNER} data-testid="side-chat-archived" role="status">
           <ArchiveRestoreIcon aria-hidden="true" className={STATUS_ICON} />
           <span className="min-w-0 flex-1">{unarchiving !== null && unarchiving !== "…" ? unarchiving : "This chat is archived. Unarchive it to continue."}</span>
-          <Button className="max-md:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
+          <Button className="touch:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
             <ArchiveRestoreIcon /> Unarchive
           </Button>
         </div>,
@@ -854,7 +854,7 @@ export function ChatView(props: {
         <div className={cn(STATUS_BANNER, "flex-nowrap py-2 pe-2")} data-testid="editing-chip">
           <PencilIcon aria-hidden="true" className={STATUS_ICON} />
           <span className="min-w-0 flex-1">{editing.label}</span>
-          <button aria-label="Cancel editing" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11" onClick={() => setEditing(null)} type="button">
+          <button aria-label="Cancel editing" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground touch:size-11" onClick={() => setEditing(null)} type="button">
             <XIcon className="size-3.5" />
           </button>
         </div>,

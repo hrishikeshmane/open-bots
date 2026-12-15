@@ -85,12 +85,12 @@ export function ConsentSheet(props: { readonly kind: ConsentKind | "server-setup
   );
   const body = copy?.body ?? "";
   const allow = (
-    <Button className="max-md:min-h-11" data-testid="voice-consent-allow" disabled={copy?.busy} onClick={props.onAllow} type="button">
+    <Button className="touch:min-h-11" data-testid="voice-consent-allow" disabled={copy?.busy} onClick={props.onAllow} type="button">
       {copy?.allow}
     </Button>
   );
   const notNow = (
-    <Button className="max-md:min-h-11" data-testid="voice-consent-not-now" onClick={props.onNotNow} type="button" variant="ghost">
+    <Button className="touch:min-h-11" data-testid="voice-consent-not-now" onClick={props.onNotNow} type="button" variant="ghost">
       Not now
     </Button>
   );

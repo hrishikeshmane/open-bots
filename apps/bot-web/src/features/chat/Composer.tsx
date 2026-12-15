@@ -341,7 +341,7 @@ function PendingFileTile(props: {
       </span>
       <button
         aria-label={`Remove ${doc.file.name}`}
-        className="press grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 max-md:size-11"
+        className="press grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 touch:size-11"
         disabled={props.locked}
         onClick={remove}
         type="button"

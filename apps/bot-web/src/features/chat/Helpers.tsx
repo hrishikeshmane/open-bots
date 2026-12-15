@@ -52,7 +52,7 @@ export function HelpersChip(props: { readonly environmentId: EnvironmentId; read
   return (
     <>
       <button
-        className="flex items-center gap-2 self-start rounded-full bg-control px-2.5 py-1 text-12.5 text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-sm in-data-[chat-ready]:enter-rise"
+        className="flex items-center gap-2 self-start rounded-full bg-control px-2.5 py-1 text-12.5 text-muted-foreground hover:bg-row-hover hover:text-foreground touch:min-h-11 max-md:text-sm in-data-[chat-ready]:enter-rise"
         data-testid="helpers-chip"
         onClick={() => setOpen(true)}
         type="button"
@@ -77,7 +77,7 @@ export function HelpersChip(props: { readonly environmentId: EnvironmentId; read
                   </span>
                   <span className={cn("shrink-0 text-xs", STATE_TONE[row.state])}>{HELPER_STATE_WORDS[row.state]}</span>
                   {helperLive(row.state) ? (
-                    <Button className="max-md:h-11" data-testid="helper-stop" disabled={stopping.has(row.threadId)} onClick={() => void stop(row.threadId)} size="xs" variant="outline">
+                    <Button className="touch:h-11" data-testid="helper-stop" disabled={stopping.has(row.threadId)} onClick={() => void stop(row.threadId)} size="xs" variant="outline">
                       Stop
                     </Button>
                   ) : null}
@@ -92,7 +92,7 @@ export function HelpersChip(props: { readonly environmentId: EnvironmentId; read
           </DialogPanel>
           {anyLive ? (
             <DialogFooter>
-              <Button className="max-md:h-11" data-testid="helpers-stop-all" disabled={stopping.has(props.threadId)} onClick={() => void stop(props.threadId)} variant="destructive-outline">
+              <Button className="touch:h-11" data-testid="helpers-stop-all" disabled={stopping.has(props.threadId)} onClick={() => void stop(props.threadId)} variant="destructive-outline">
                 Stop all
               </Button>
             </DialogFooter>

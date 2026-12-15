@@ -89,7 +89,7 @@ export function StatusSlot(props: { readonly entries: ReadonlyArray<StatusEntry>
       {entries.length > 1 ? (
         <button
           aria-expanded={open}
-          className="inline-flex items-center gap-1 self-start rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-13"
+          className="inline-flex items-center gap-1 self-start rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-row-hover hover:text-foreground touch:min-h-11 max-md:text-13"
           data-testid="status-slot-more"
           onClick={() => setOpen(!open)}
           type="button"

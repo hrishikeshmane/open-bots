@@ -157,7 +157,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
           ) : bots.length === 0 ? (
             <p className="flex flex-wrap items-center gap-x-1 text-14 text-muted-foreground">
               No Bots to add yet.
-              <Link className={cn("inline-flex items-center rounded-md font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:px-1")} data-testid="new-room-make-bot" onClick={props.onDone} to="/bots/new">
+              <Link className={cn("inline-flex items-center rounded-md font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:px-1")} data-testid="new-room-make-bot" onClick={props.onDone} to="/bots/new">
                 Make one
               </Link>
             </p>
@@ -218,7 +218,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
           <button
             aria-expanded={usage}
             // A finger's 44px on a phone (qa-2 c-14: it was 58x20 at 390).
-            className="flex w-fit items-center gap-1 text-13.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 pointer-coarse:min-h-11"
+            className="flex w-fit items-center gap-1 text-13.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 pointer-coarse:min-h-11"
             data-testid="new-room-usage"
             onClick={() => setUsage((value) => !value)}
             type="button"

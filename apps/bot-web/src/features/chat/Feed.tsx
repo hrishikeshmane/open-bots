@@ -1202,7 +1202,7 @@ export function Feed(props: {
           {hasMore || historyLoading || chat?.history.error ? (
             <div className="mb-4 flex justify-center text-xs text-faint">
               {chat?.history.error ? (
-                <button className="underline underline-offset-2 max-md:min-h-11" onClick={() => void controller.loadEarlier()} type="button">
+                <button className="underline underline-offset-2 touch:min-h-11" onClick={() => void controller.loadEarlier()} type="button">
                   Couldn't load earlier messages · Retry
                 </button>
               ) : historyLoading ? (
@@ -1210,7 +1210,7 @@ export function Feed(props: {
                   <Spinner className="size-3.5" /> Loading earlier messages
                 </span>
               ) : (
-                <button className="hover:text-muted-foreground max-md:min-h-11" onClick={() => void controller.loadEarlier()} type="button">
+                <button className="hover:text-muted-foreground touch:min-h-11" onClick={() => void controller.loadEarlier()} type="button">
                   Load earlier messages
                 </button>
               )}
@@ -1232,7 +1232,7 @@ export function Feed(props: {
         >
           <div className={cn("transition-opacity duration-(--duration-color) ease-(--ease-out)", jumpAside && "pointer-events-none opacity-0")}>
           <button
-            className="press inline-flex h-8 items-center gap-1.5 rounded-full bg-surface ps-2.5 pe-3 text-12.5 font-medium text-foreground shadow-float max-md:h-11 max-md:text-sm"
+            className="press inline-flex h-8 items-center gap-1.5 rounded-full bg-surface ps-2.5 pe-3 text-12.5 font-medium text-foreground shadow-float touch:h-11 max-md:text-sm"
             data-testid="jump-to-latest"
             tabIndex={jumpAside ? -1 : undefined}
             onClick={() => {

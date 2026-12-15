@@ -71,11 +71,11 @@ function PageRow(props: { readonly slug: string; readonly page: PageEntry; reado
   const updated = page.updatedAt ? `Updated ${relativeAt(page.updatedAt, { nowMs: props.now, timeZone: browserZone() })}` : null;
   const meta = [updated, page.versions > 1 ? `${page.versions} versions` : null].filter(Boolean).join(" · ");
   return (
-    <div className="grid grid-cols-[20px_minmax(0,1fr)] items-center gap-3 rounded-lg px-2 py-[6px] hover:bg-row-hover max-md:min-h-11" data-page-id={page.id} data-testid="page-row" role="listitem">
+    <div className="grid grid-cols-[20px_minmax(0,1fr)] items-center gap-3 rounded-lg px-2 py-[6px] hover:bg-row-hover touch:min-h-11" data-page-id={page.id} data-testid="page-row" role="listitem">
       <span aria-hidden="true" className="grid place-items-center text-muted-foreground [&_svg]:size-3.5 max-md:[&_svg]:size-4">
         <LayoutDashboardIcon />
       </span>
-      <button className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:flex max-md:min-h-11 max-md:flex-col max-md:justify-center" data-testid="page-row-open" onClick={() => void openPage(props.slug, page)} title={`Open ${page.title}`} type="button">
+      <button className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:flex touch:min-h-11 max-md:flex-col max-md:justify-center" data-testid="page-row-open" onClick={() => void openPage(props.slug, page)} title={`Open ${page.title}`} type="button">
         <span className="block truncate text-sm font-medium text-foreground max-md:text-15" dir="auto">
           {page.title}
         </span>

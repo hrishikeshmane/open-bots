@@ -89,7 +89,7 @@ function BotInvalid(props: { readonly slug: string; readonly problem: string }) 
             </Button>
             {/* What is wrong hangs below, out of the centring: opening it moves nothing above. */}
             <details className="group relative grid w-full justify-items-center" data-testid="chat-invalid-details">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 text-13 text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-14 [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 text-13 text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14 [&::-webkit-details-marker]:hidden">
                 Details
                 <ChevronRightIcon aria-hidden="true" className="size-3.5 transition-transform duration-(--duration-reveal) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
               </summary>
