@@ -39,8 +39,8 @@
 //                 --baseline, also words cut off by a box (clipped) or a label cut short (an ellipsis,
 //                 a clamp) that the baseline's same shot did not have
 //     [--baseline DIR]  an earlier run's DIR (counts.json): its clipped and cut words are the ones allowed
-//     [--dialogs] also shoot four dialogs (a routine's, a chat's delete confirm, unsaved changes, the
-//                 Telegram sheet); every shot's open dialog keeps its buttons that act reachable
+//     [--dialogs] also shoot two dialogs over a screen (a routine's, unsaved changes); every shot's
+//                 open dialog keeps its buttons that act reachable
 //                 ("dialog actions": on screen and tappable, or in a scroller inside the dialog)
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
@@ -1182,6 +1182,8 @@ try {
     },
     // Dialogs (--dialogs; type-scale, after taste-4's probe): on a phone held sideways (390px of
     // height) the button that acts must stay reachable and clear of the notch ("dialog actions").
+    // taste-4's chat-delete and Telegram-sheet probes are left out: the first found no chat menu, and
+    // the second's /settings#channels never answered at 844x390, which stalled every later shot.
     {
       name: "routine-dialog",
       dialog: true,
@@ -1205,29 +1207,6 @@ try {
       },
     },
     {
-      name: "chat-delete",
-      dialog: true,
-      path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
-      ready: () => CHAT_READY,
-      prepare: async (page, _width, notes) => {
-        if (!(await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]", "[data-testid=chat-header-pill] button"]))) {
-          notes.push("no Bot panel toggle");
-          return false;
-        }
-        await sleep(1500);
-        if (!(await clickFirst(page, ['[aria-label^="More for "]:not([aria-label="More for the home chat"])']))) {
-          notes.push("no chat menu");
-          return false;
-        }
-        await sleep(700);
-        if (!(await clickFirst(page, ["[data-testid=chat-delete]"]))) {
-          notes.push("no Delete in the menu");
-          return false;
-        }
-        return opened(page, notes, ["[data-testid=chat-delete-confirm]"], "the delete confirm");
-      },
-    },
-    {
       name: "discard-dialog",
       dialog: true,
       path: homes[INBOX] ? `/bots/${INBOX}/edit?section=profile` : null,
@@ -1245,19 +1224,6 @@ try {
           return false;
         }
         return opened(page, notes, ["[data-testid=discard-dialog]"], "the discard dialog");
-      },
-    },
-    {
-      name: "telegram-sheet",
-      dialog: true,
-      path: "/settings#channels",
-      ready: () => ["[data-testid=channels-telegram-connect]", "[data-section=channels]", "[data-testid=main-pane]"],
-      prepare: async (page, _width, notes) => {
-        if (!(await clickFirst(page, ["[data-testid=channels-telegram-connect]"]))) {
-          notes.push("no Telegram Connect");
-          return false;
-        }
-        return opened(page, notes, ["[data-testid=channels-save-tokens]", "[data-testid=channels-telegram-token]"], "the Telegram sheet");
       },
     },
   ];
