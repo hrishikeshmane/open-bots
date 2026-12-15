@@ -5,7 +5,8 @@
 //   - a word the launcher's code uses (a `die(…, "WORD")`, `wordOf(…, "WORD")`, `new
 //     StatusError("WORD", …)`, a `word: "WORD"` field) isn't in STATUS_WORDS,
 //   - a `die()` in the launcher's CLI has no word,
-//   - the guide's table differs from STATUS_WORDS (the same words, in order, with the same next step).
+//   - the guide's table differs from STATUS_WORDS (the same words, in order, with the same next step),
+//   - a row of the guide's table says nothing under "What happened".
 // Part of `npm run check`.
 //
 //   node scripts/check-status-words.mjs     exit 1 and list each problem
@@ -97,11 +98,11 @@ export function wordsIn(parser, source, file, { prefixes = false } = {}) {
   return { used: used.filter((entry) => !seen.has(`${entry.word}:${entry.line}`) && seen.add(`${entry.word}:${entry.line}`)), unworded };
 }
 
-/** The guide's table: `[{ word, next }]`, in order. */
+/** The guide's table (Word | What happened | What to do next): `[{ word, happened, next }]`, in order. */
 export function guideTable(text) {
   const section = text.split(/^## /mu).find((part) => part.startsWith("Status words"));
   if (section === undefined) return [];
-  return [...section.matchAll(/^\| `([A-Z0-9_]+)` \| (.+?) \|$/gmu)].map((match) => ({ word: match[1], next: match[2] }));
+  return [...section.matchAll(/^\| `([A-Z0-9_]+)` \|(.*?)\| (.+?) \|$/gmu)].map((match) => ({ word: match[1], happened: match[2].trim(), next: match[3] }));
 }
 
 export async function checkStatusWords({ root = REPO_ROOT, scanned = SCANNED, extra = EXTRA_FILES } = {}) {
@@ -124,7 +125,10 @@ export async function checkStatusWords({ root = REPO_ROOT, scanned = SCANNED, ex
     if (!listed.has(word)) problems.push(`${GUIDE}: ${word} is missing from the Status words table`);
     else if (listed.get(word) !== next) problems.push(`${GUIDE}: ${word}'s next step differs from statusWords.mjs`);
   }
-  for (const { word } of table) if (!Object.hasOwn(STATUS_WORDS, word)) problems.push(`${GUIDE}: ${word} is in the table but not in statusWords.mjs`);
+  for (const { word, happened } of table) {
+    if (!Object.hasOwn(STATUS_WORDS, word)) problems.push(`${GUIDE}: ${word} is in the table but not in statusWords.mjs`);
+    if (happened === "") problems.push(`${GUIDE}: ${word} doesn't say what happened`);
+  }
   if (problems.length === 0 && table.map((row) => row.word).join() !== expected.map((row) => row.word).join()) problems.push(`${GUIDE}: the Status words table isn't in statusWords.mjs's order`);
   return problems;
 }

@@ -76,7 +76,7 @@ Bot could be changing at the same moment. On Linux a phone has all of it.
 
 ### Keeping it safe
 
-- **A lost phone:** **Settings › Computer › Manage devices**, then **Sign out** beside it (**Sign
+- **A lost phone:** **Settings › Computer › Manage devices**, tap its row, then **Sign out** (**Sign
   out others** signs out every other phone and browser), or `openbots devices --revoke <id>`
   (`--revoke-all` for every phone). It's signed out of OpenBots and its server at once, and gets no
   more pushes. A phone holds its own credential, never this computer's. It can't change what a Bot
