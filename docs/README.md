@@ -66,5 +66,3 @@ dropped approval-first as the pitch, so read why-approval-first.md and compariso
 | [research/29-t3-ui-catchup.md](research/29-t3-ui-catchup.md) | **T3 UI/UX catch-up (2026-10-29):** 1,692 upstream commits since our pin; the top 25 for OpenBots, the 79-copy sync table (4 updates break the build), bump to latest now (R1-R12), 12 work packages, 6 arenas |
 | [research/30-grok-changelog-3.md](research/30-grok-changelog-3.md) | Grok changelog part 3 (2026-11-08): what to build next, what to reuse from T3, what we can't do |
 | [research/31-computer-use-drivers.md](research/31-computer-use-drivers.md) | Computer-use drivers (2026-11-08): vercel-labs/agent-desktop vs Cua Driver |
-
-Read-only source clones and reference screenshots (not committed): `~/.t3/scratch/opne-bots-src/{t3code,executor,openclaw,appstore,appstore-t3,mobbin}`.
