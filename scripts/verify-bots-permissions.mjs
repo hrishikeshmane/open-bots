@@ -42,7 +42,7 @@ import { ensureBotsSettings, readOptions, spellings } from "../apps/openbots/src
 import { controlPaths } from "../apps/openbots/src/control/config.mjs";
 import { discoverHostSkills, evaluateHostContext, hostMemoryFiles, transcriptsContext } from "../apps/openbots/src/control/hostContext.mjs";
 import { evaluateMcpServers, listTranscripts, serversToJson, transcriptsMcpServers } from "../apps/openbots/src/control/mcpPolicy.mjs";
-import { evaluateSandboxProbe } from "../apps/openbots/src/control/sandbox.mjs";
+import { evaluateSandboxProbe } from "../apps/openbots/src/control/sandboxProbe.mjs";
 import { assertIsolated, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { compatEnv } from "./lib/compat.mjs";
 import { fail, log, repoRoot, sanitizedEnv } from "./lib/common.mjs";

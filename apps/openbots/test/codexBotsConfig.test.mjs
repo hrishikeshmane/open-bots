@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { createBotFolder } from "../src/control/bots.mjs";
-import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
+import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
 import { codexVerifyStatus, nativeCodexBinary, writeCodexVerifyStamp } from "../src/control/codexVerify.mjs";
 import {
   codexProviderEnvironment,

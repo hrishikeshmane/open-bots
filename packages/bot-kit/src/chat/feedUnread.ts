@@ -13,7 +13,7 @@
  * never opened (`lastVisitedAt` null), and never above the very first row of a whole chat (it
  * would only say that everything is new).
  */
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 
 /** The line's words: short and plain (people never read "thread" or "run"). */
 export const UNREAD_TEXT = "New";

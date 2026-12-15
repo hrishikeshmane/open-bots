@@ -14,7 +14,7 @@
  * and never across chats or Bots (`scopeOf`).
  */
 import type { DockedRow } from "./dock.ts";
-import { FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL } from "./feed.ts";
+import { FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL } from "./feedRules.ts";
 
 /** The most items one batch card lists; more start a second batch. */
 export const BATCH_MAX = 20;

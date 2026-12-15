@@ -6,7 +6,9 @@ import type { ChatItem, ChatPendingApproval, ChatPendingQuestion, ThreadChatView
 import { describe, expect, it } from "vite-plus/test";
 
 import { INTRO_MARKER, introIds, introMessage } from "../bots/intro.ts";
-import { createBotFeedDeriver, foldsWithTurn, NO_DETAIL, NO_REPLY_TEXT, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow, FeedOptions } from "./feedRows.ts";
+import { foldsWithTurn, NO_DETAIL, NO_REPLY_TEXT } from "./feedRules.ts";
 import { answeredInChat } from "./questions.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE } from "./shellWrites.ts";
 
