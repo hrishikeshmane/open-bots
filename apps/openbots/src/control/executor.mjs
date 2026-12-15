@@ -69,17 +69,32 @@ const CONNECTION_TTL_MS = 30 * 60_000;
  */
 export const EXECUTOR_MIN_GLIBC = Object.freeze([2, 35]);
 
+/**
+ * What this process's diagnostic report says about the C library it runs on, read once:
+ * `process.report.getReport()` walks every handle the process holds, 60 to 180 ms on the
+ * launcher's thread in a soak (perf-4: 192 blocks over 50 ms in 2 hours, from Connect apps' status,
+ * twice a read), and a running process's glibc and loaded libraries do not change.
+ */
+let reportFacts = null;
+const libcFacts = () => {
+  if (reportFacts === null) {
+    const report = process.report?.getReport?.();
+    reportFacts = { glibc: report?.header?.glibcVersionRuntime, sharedObjects: report?.sharedObjects };
+  }
+  return reportFacts;
+};
+
 /** This process's glibc ("2.26"), or null (not Linux, musl, or Node can't tell). */
 export function hostGlibc() {
   if (process.platform !== "linux") return null;
-  const version = process.report?.getReport?.().header?.glibcVersionRuntime;
+  const version = libcFacts().glibc;
   return typeof version === "string" && /^\d+\.\d+/.test(version) ? version : null;
 }
 
 /** Whether this process runs on musl (Alpine and the like): Linux, no glibc, and musl's loader among its libraries. */
 export function hostMusl() {
   if (process.platform !== "linux" || hostGlibc() !== null) return false;
-  const objects = process.report?.getReport?.().sharedObjects;
+  const objects = libcFacts().sharedObjects;
   return Array.isArray(objects) && objects.some((file) => typeof file === "string" && /(?:^|\/)(?:ld-musl-[^/]*\.so|libc\.musl-[^/]*\.so)/.test(file));
 }
 

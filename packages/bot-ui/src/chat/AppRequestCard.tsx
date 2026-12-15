@@ -56,7 +56,7 @@ export function AppRequestCard(props: AppRequestCardProps) {
       <ChatCard data-state="invalid" data-testid="app-request-card" tone="error">
         <ChatCardHeader icon={<CircleSlashIcon />} subtitle="Nothing was changed" title="This app request can't be used" tone="error" />
         <ChatCardBody className="pb-3">
-          <p className="text-[13px] text-muted-foreground max-md:text-sm" data-testid="app-request-problem">
+          <p className="text-13 text-muted-foreground max-md:text-sm" data-testid="app-request-problem">
             {props.invalid}
           </p>
         </ChatCardBody>
@@ -75,28 +75,28 @@ export function AppRequestCard(props: AppRequestCardProps) {
       <ChatCardBody>
         {props.why ? (
           <figure className="grid gap-0.5">
-            <figcaption className="text-xs text-muted-foreground max-md:text-[13px]">{props.why.bot} says:</figcaption>
+            <figcaption className="text-xs text-muted-foreground max-md:text-13">{props.why.bot} says:</figcaption>
             {/* Plain text on purpose: the Bot's words, never Markdown or HTML. */}
-            <blockquote className="rounded-lg bg-control px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm" data-testid="app-request-why" dir="auto">
+            <blockquote className="rounded-lg bg-control px-3 py-2 text-13 leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm" data-testid="app-request-why" dir="auto">
               {props.why.text}
             </blockquote>
           </figure>
         ) : null}
         {props.asks ? (
-          <p className="mt-2 text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid="app-request-asks">
+          <p className="mt-2 text-12.5 text-muted-foreground max-md:text-13.5" data-testid="app-request-asks">
             {props.asks}
           </p>
         ) : null}
-        <p className="mt-2 text-[13px] text-foreground max-md:text-sm" data-testid="app-request-line" role="status">
+        <p className="mt-2 text-13 text-foreground max-md:text-sm" data-testid="app-request-line" role="status">
           {props.line}
         </p>
         {(props.notes ?? []).map((note) => (
-          <p className="mt-1 text-xs text-warning-foreground max-md:text-[13px]" data-testid="app-request-note" key={note}>
+          <p className="mt-1 text-xs text-warning-foreground max-md:text-13" data-testid="app-request-note" key={note}>
             {note}
           </p>
         ))}
         {props.error ? (
-          <p className="mt-2 text-xs text-error-foreground max-md:text-[13px]" data-testid="app-request-error" role="alert">
+          <p className="mt-2 text-xs text-error-foreground max-md:text-13" data-testid="app-request-error" role="alert">
             {props.error}
           </p>
         ) : null}
@@ -122,12 +122,12 @@ function AppCardHead(props: { readonly mark: ReactNode; readonly name: ReactNode
     <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3 px-4 pt-4">
       {props.mark}
       <div className="min-w-0">
-        <h3 className="flex min-w-0 items-center gap-1.5 text-[16px] leading-snug font-medium text-strong" dir="auto">
+        <h3 className="flex min-w-0 items-center gap-1.5 text-16 leading-snug font-medium text-strong" dir="auto">
           <span className="min-w-0 truncate">{props.name}</span>
           {props.verified ? <BadgeCheckIcon aria-label="From the apps catalog" className="size-4 shrink-0 fill-info text-surface" data-testid="app-verified" role="img" /> : null}
           {props.status}
         </h3>
-        <p className="truncate text-[14px] text-muted-foreground" data-testid="app-card-subtitle" dir="auto">
+        <p className="truncate text-14 text-muted-foreground" data-testid="app-card-subtitle" dir="auto">
           {props.subtitle}
         </p>
       </div>

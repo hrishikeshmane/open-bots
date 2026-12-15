@@ -101,7 +101,7 @@ function FileList(props: { readonly memory: MemorySnapshot; readonly selected: s
         return (
           <button
             aria-current={props.selected === file.path ? "page" : undefined}
-            className={cn("grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-start hover:bg-row-hover max-md:min-h-11", props.selected === file.path && "bg-row-active shadow-row")}
+            className={cn("grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-start hover:bg-row-hover touch:min-h-11", props.selected === file.path && "bg-row-active shadow-row")}
             data-path={file.path}
             data-testid="memory-file"
             key={file.path}
@@ -110,14 +110,14 @@ function FileList(props: { readonly memory: MemorySnapshot; readonly selected: s
             type="button"
           >
             <FileTextIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-            <span className="block min-w-0 truncate text-[13px] font-medium text-strong max-md:text-[15px]">{memoryFileLabel(file.path)}</span>
+            <span className="block min-w-0 truncate text-13 font-medium text-strong max-md:text-15">{memoryFileLabel(file.path)}</span>
             {count > 0 ? (
-              <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title={`${count} learned today`}>
+              <span className="inline-flex items-center gap-1 text-11 text-muted-foreground" title={`${count} learned today`}>
                 <span aria-hidden="true" className="size-[5px] rounded-full bg-warning" />
                 {count}
               </span>
             ) : file.access === "view" ? (
-              <span className="text-[11px] text-faint">view</span>
+              <span className="text-11 text-faint">view</span>
             ) : (
               <span />
             )}
@@ -158,7 +158,7 @@ function ImportList(props: { readonly contents: string; readonly canNeutralize: 
   const unsafe = imports.filter((found) => !found.safe).length;
   return (
     <div className="grid gap-1 rounded-xl border border-border-soft px-3 py-2" data-testid="memory-imports">
-      <div className="text-[11.5px] text-muted-foreground max-md:text-[12.5px]">
+      <div className="text-11.5 text-muted-foreground max-md:text-12.5">
         <span className="font-medium text-strong">@ imports</span> · Claude loads each of these with this file
         {unsafe > 0 ? (
           <span className="text-warning-foreground">
@@ -168,8 +168,8 @@ function ImportList(props: { readonly contents: string; readonly canNeutralize: 
         ) : null}
       </div>
       {imports.map((found) => (
-        <div className="flex min-h-7 items-center gap-2 text-[12.5px] max-md:min-h-11" data-safe={found.safe} data-testid="memory-import" key={found.site}>
-          <code className="min-w-0 truncate font-mono text-[12px] text-foreground">{found.token}</code>
+        <div className="flex min-h-7 items-center gap-2 text-12.5 touch:min-h-11" data-safe={found.safe} data-testid="memory-import" key={found.site}>
+          <code className="min-w-0 truncate font-mono text-12 text-foreground">{found.token}</code>
           <span className={cn("shrink-0", found.safe ? "text-muted-foreground" : "text-warning-foreground")}>{IMPORT_VERDICT[found.verdict]}</span>
           {props.canNeutralize ? (
             <Button className={cn("ms-auto", PHONE_TAP)} data-testid="memory-neutralize" disabled={props.busy} onClick={() => props.onNeutralize(found.site)} size="xs" variant="ghost">
@@ -178,7 +178,7 @@ function ImportList(props: { readonly contents: string; readonly canNeutralize: 
           ) : null}
         </div>
       ))}
-      {props.note ? <p className="text-[11.5px] text-muted-foreground">{props.note}</p> : null}
+      {props.note ? <p className="text-11.5 text-muted-foreground">{props.note}</p> : null}
     </div>
   );
 }
@@ -323,10 +323,10 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
     <div className="flex min-h-0 min-w-0 flex-col gap-3" data-path={file.path} data-testid="memory-view">
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-medium text-strong max-md:text-[16px]" data-testid="memory-path" title={file.path}>
+          <div className="truncate text-14 font-medium text-strong max-md:text-16" data-testid="memory-path" title={file.path}>
             {label}
           </div>
-          {subtitle ? <div className="text-[12px] text-muted-foreground max-md:text-[13px]">{subtitle}</div> : null}
+          {subtitle ? <div className="text-12 text-muted-foreground max-md:text-13">{subtitle}</div> : null}
         </div>
         {message ? (
           <span
@@ -346,7 +346,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
         ) : null}
         {editing && confirmDiscard ? (
           <div className="flex flex-wrap items-center gap-2" data-testid="memory-discard-confirm" role="group" aria-label="Discard your changes?">
-            <span className="text-[13px] text-strong">Discard your changes?</span>
+            <span className="text-13 text-strong">Discard your changes?</span>
             <Button autoFocus className={cn(PILL, "bg-control")} data-testid="memory-keep-editing" onClick={() => setConfirmDiscard(false)} size="sm" variant="ghost">
               Keep editing
             </Button>
@@ -373,7 +373,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
         ) : null}
       </div>
       {conflict ? (
-        <div className="grid gap-2 rounded-xl bg-warning-surface px-3.5 py-3 text-[13px] enter-drop" data-testid="memory-conflict" data-kind={conflict.kind} role="alert">
+        <div className="grid gap-2 rounded-xl bg-warning-surface px-3.5 py-3 text-13 enter-drop" data-testid="memory-conflict" data-kind={conflict.kind} role="alert">
           <p className="text-strong">
             {conflict.kind === "merged"
               ? `This file changed while you were editing: the Bot added ${linesWord(conflict.added.length)}. Your edits merge cleanly with it.`
@@ -384,7 +384,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
                   : "This file was removed while you were editing."}
           </p>
           {(conflict.kind === "merged" || conflict.kind === "merge-loaded") && conflict.added.length > 0 ? (
-            <ul className="grid gap-0.5 rounded-lg bg-surface/70 px-2.5 py-1.5 font-mono text-[12px] text-foreground" data-testid="memory-added">
+            <ul className="grid gap-0.5 rounded-lg bg-surface/70 px-2.5 py-1.5 font-mono text-12 text-foreground" data-testid="memory-added">
               {conflict.added.slice(0, 6).map((line, index) => (
                 <li className="truncate" key={`${index}:${line}`}>
                   + {line}
@@ -489,7 +489,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
             const learned = learnedLines.has(entry.line);
             return (
               <li
-                className={cn("relative px-4 py-2.5 text-[14px] leading-5 [overflow-wrap:anywhere] max-md:text-[15px]", focusedLine === entry.line && "bg-bot-tint")}
+                className={cn("relative px-4 py-2.5 text-14 leading-5 [overflow-wrap:anywhere] max-md:text-15", focusedLine === entry.line && "bg-bot-tint")}
                 data-focused={focusedLine === entry.line || undefined}
                 data-learned={learned || undefined}
                 data-line={entry.line}
@@ -509,8 +509,8 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
       ) : hasText(file.contents) ? (
         // Nothing in it reads as a fact (a code block, front matter): the file as written, so nothing hides.
         <div className="grid gap-2" data-testid="memory-as-written">
-          <p className="px-1 text-[13px] text-muted-foreground max-md:text-[14px]">This file isn't a list, so it shows as written.</p>
-          <pre className={cn(CARD, "px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] max-md:text-[13.5px]")}>{file.contents}</pre>
+          <p className="px-1 text-13 text-muted-foreground max-md:text-14">This file isn't a list, so it shows as written.</p>
+          <pre className={cn(CARD, "px-4 py-3 font-mono text-12.5 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] max-md:text-13.5")}>{file.contents}</pre>
         </div>
       ) : (
         <EmptyState data-testid="memory-empty-file" line="Nothing remembered yet." variant="inline" />
@@ -568,12 +568,12 @@ function MemoryBody(props: { readonly bot: DetailsBot }) {
         <div className="grid gap-3" data-testid="memory-results">
           {search.groups.map((group) => (
             <div className="grid gap-0.5" key={group.path}>
-              <div className="px-1 text-[11.5px] text-faint max-md:text-[12.5px]" title={group.path}>
+              <div className="px-1 text-11.5 text-faint max-md:text-12.5" title={group.path}>
                 {memoryFileLabel(group.path)}
               </div>
               {group.matches.map((match) => (
                 <button
-                  className="block truncate rounded-md px-1 py-1 text-start text-[12.5px] text-foreground hover:bg-row-hover max-md:min-h-11 max-md:text-[14px]"
+                  className="block truncate rounded-md px-1 py-1 text-start text-12.5 text-foreground hover:bg-row-hover touch:min-h-11 max-md:text-14"
                   data-line={match.line}
                   data-testid="memory-result"
                   key={`${match.path}:${match.line}`}
@@ -585,7 +585,7 @@ function MemoryBody(props: { readonly bot: DetailsBot }) {
               ))}
             </div>
           ))}
-          {search.truncated ? <p className="px-1 text-[11px] text-faint">More matches than shown; narrow the search.</p> : null}
+          {search.truncated ? <p className="px-1 text-11 text-faint">More matches than shown; narrow the search.</p> : null}
         </div>
       )}
     </div>

@@ -145,3 +145,55 @@ describe("provider pickup", () => {
     assert.equal(cliSignature("nothing-like-it", { pathValue: onPath, home, installDirs: [".local/bin"] }), null);
   });
 });
+
+describe("provider sync (the supervisor's)", () => {
+  const root = fs.realpathSync(scratchDir("openbots-pickup-sync-"));
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  it("runs the server's CLI for its session off the launcher's thread: mint, then revoke, each awaited", async () => {
+    // perf-4: each run of the server's CLI held the launcher's thread about 0.9 s (spawnSync).
+    // The stand-in waits for a mark this process writes from a timer: a run that holds the thread
+    // never sees it, gives up after 5 s and fails, so the sync rejects.
+    const t3Home = path.join(root, "t3home");
+    fs.mkdirSync(t3Home, { recursive: true });
+    const mark = path.join(root, "mark");
+    const calls = path.join(root, "calls");
+    const command = path.join(root, "t3");
+    executable(
+      command,
+      `#!/bin/sh
+echo "$1 $2 $3" >> '${calls}'
+i=0
+while [ ! -f '${mark}' ]; do i=$((i+1)); [ $i -gt 500 ] && { echo "no mark: the launcher's thread was held" >&2; exit 1; }; sleep 0.01; done
+rm -f '${mark}'
+[ "$3" = issue ] && echo '{"token":"tok","sessionId":"sess-1","expiresAt":"2099-01-01T00:00:00.000Z"}'
+exit 0
+`,
+    );
+    const { createProviderSync } = await import("../src/control/providerPickup.mjs");
+    const sync = createProviderSync({ url: "http://127.0.0.1:1", t3: { command, env: { PATH: process.env.PATH }, t3Home }, guard: { check: () => ({ ok: true }) } });
+    const timer = setInterval(() => {
+      if (!fs.existsSync(mark)) fs.writeFileSync(mark, "");
+    }, 20);
+    try {
+      await sync({ upserts: [], refresh: [] });
+    } finally {
+      clearInterval(timer);
+    }
+    assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), ["auth session issue", "auth session revoke"]);
+  });
+
+  it("refuses before any run of the CLI when this install's server does not hold the port", async () => {
+    const { createProviderSync } = await import("../src/control/providerPickup.mjs");
+    const sync = createProviderSync({ url: "http://127.0.0.1:1", t3: { command: path.join(root, "absent"), env: {}, t3Home: root }, guard: { check: () => ({ ok: false, reason: "another server" }) } });
+    await assert.rejects(sync({ upserts: [], refresh: [] }), /not now: another server/);
+  });
+
+  it("a failed mint is the same error as before (the CLI's last words)", async () => {
+    const command = path.join(root, "t3-fails");
+    executable(command, "#!/bin/sh\necho 'Error: the database is locked' >&2\nexit 3\n");
+    const { createProviderSync } = await import("../src/control/providerPickup.mjs");
+    const sync = createProviderSync({ url: "http://127.0.0.1:1", t3: { command, env: { PATH: process.env.PATH }, t3Home: root }, guard: { check: () => ({ ok: true }) } });
+    await assert.rejects(sync({ upserts: [], refresh: [] }), /the server's `auth session issue` failed: Error: the database is locked/);
+  });
+});

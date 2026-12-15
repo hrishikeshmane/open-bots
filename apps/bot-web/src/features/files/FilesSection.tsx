@@ -50,7 +50,7 @@ function Files(props: { readonly bot: DetailsBot }) {
       data-testid="details-files"
       headerAction={
         <Link
-          className="text-xs text-muted-foreground hover:text-foreground max-md:-my-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+          className="text-xs text-muted-foreground hover:text-foreground touch:-my-2 touch:inline-flex touch:min-h-11 touch:items-center"
           data-testid="files-view-all"
           onClick={closeSheet}
           params={{ slug }}

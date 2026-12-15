@@ -243,7 +243,7 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
           {request.dismissible && props.onDismiss ? (
             <button
               aria-label="Skip these questions"
-              className="relative z-10 -me-1 flex size-7 shrink-0 items-center justify-center rounded-full text-faint outline-none transition-[color,background-color,scale] duration-(--duration-press) ease-(--ease-out) hover:bg-pill-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94] disabled:opacity-50 max-md:size-11 dark:hover:bg-row-hover"
+              className="relative z-10 -me-1 flex size-7 shrink-0 items-center justify-center rounded-full text-faint outline-none transition-[color,background-color,scale] duration-(--duration-press) ease-(--ease-out) hover:bg-pill-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94] disabled:opacity-50 touch:size-11 dark:hover:bg-row-hover"
               data-testid="question-dismiss"
               disabled={disabled}
               onClick={() => void run("dismiss", () => props.onDismiss!().then((failure) => (failure === null ? (keepQuestion(request.requestId, null), failure) : failure)))}
@@ -263,7 +263,7 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
               <ComposerBanner.Scroll className="max-h-[max(4rem,calc(var(--dock-room,24rem)-6.5rem))]">
                 <ComposerBanner.Body
                   className={cn(
-                    "grid gap-2 ps-0 pe-0 pb-0.5 text-[15px] [overflow-wrap:anywhere] sm:ps-0",
+                    "grid gap-2 ps-0 pe-0 pb-0.5 text-15 [overflow-wrap:anywhere] sm:ps-0",
                     // Each step you move to by pointer enters from the side it came from (theme.css
                     // motion); the first one, there when the card opens, just appears, and from the
                     // keyboard it is just there (data-pointer-motion: the modality rule).

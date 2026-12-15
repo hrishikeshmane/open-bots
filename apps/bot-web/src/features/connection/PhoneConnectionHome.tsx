@@ -58,7 +58,7 @@ function PhoneFirstRun() {
   return (
     <EmptyState
       action={
-        <Button className="h-11 rounded-full px-5 text-[16px] touch-manipulation" data-testid="phone-connect" render={<Link to="/connect" />}>
+        <Button className="h-11 rounded-full px-5 text-16 touch-manipulation" data-testid="phone-connect" render={<Link to="/connect" />}>
           Connect a server
         </Button>
       }

@@ -18,7 +18,7 @@ import { pairThisPhone } from "../../lib/devices";
 import { usePush } from "../../lib/push";
 import { deviceSupport, enableDevicePush, testDevicePush, thisDevice } from "../../lib/webpush";
 
-const TAP = "h-12 w-full touch-manipulation text-[16px]";
+const TAP = "h-12 w-full touch-manipulation text-16";
 
 export function PairThisPhone(props: { readonly code?: string; readonly onPaired: (environmentId: string) => void }) {
   const [code, setCode] = useState(props.code ?? "");
@@ -56,8 +56,8 @@ export function PairThisPhone(props: { readonly code?: string; readonly onPaired
         <SmartphoneIcon />
       </span>
       <div className="grid gap-1.5">
-        <h1 className="text-[20px] font-semibold text-strong">Connect this phone</h1>
-        <p className="text-[15px] leading-relaxed text-muted-foreground">
+        <h1 className="text-20 font-semibold text-strong">Connect this phone</h1>
+        <p className="text-15 leading-relaxed text-muted-foreground">
           {name ? (
             <>
               With <span className="font-medium text-strong">{name}</span>. On that computer, open Settings › Computer › Add a phone, then enter its code.
@@ -73,7 +73,7 @@ export function PairThisPhone(props: { readonly code?: string; readonly onPaired
           autoCapitalize="characters"
           autoComplete="one-time-code"
           autoCorrect="off"
-          className="h-12 flex-1 font-mono text-[18px] tracking-[0.08em] [&_[data-slot=input]]:h-12 [&_[data-slot=input]]:text-center"
+          className="h-12 flex-1 font-mono text-18 tracking-[0.08em] [&_[data-slot=input]]:h-12 [&_[data-slot=input]]:text-center"
           data-testid="pair-phone-code"
           onChange={(event) => setCode(event.currentTarget.value)}
           placeholder="ABCD-EFGH-JKLM"
@@ -87,7 +87,7 @@ export function PairThisPhone(props: { readonly code?: string; readonly onPaired
         ) : null}
       </div>
       {error ? (
-        <p className="text-[14px] text-destructive-foreground" data-testid="pair-phone-error" role="alert">
+        <p className="text-14 text-destructive-foreground" data-testid="pair-phone-error" role="alert">
           {error}
         </p>
       ) : null}
@@ -125,13 +125,13 @@ export function PhonePushOptIn(props: { readonly onDone: () => void }) {
     <div className="grid w-full max-w-xs gap-4 text-center enter-rise" data-testid="phone-push-opt-in">
       <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-control text-muted-foreground [&_svg]:size-6">{mine ? <CheckIcon /> : <BellRingIcon />}</span>
       <div className="grid gap-1.5">
-        <h1 className="text-[20px] font-semibold text-strong">{mine ? "Pushes are on" : "This phone is connected"}</h1>
-        <p className="text-[15px] leading-relaxed text-muted-foreground">
+        <h1 className="text-20 font-semibold text-strong">{mine ? "Pushes are on" : "This phone is connected"}</h1>
+        <p className="text-15 leading-relaxed text-muted-foreground">
           {mine ? "Your Bots can reach this phone, even with OpenBots closed. Pushes never carry message text." : "Get a push when a Bot needs you: an approval or a question. You answer in the app, never from the lock screen."}
         </p>
       </div>
       {message ? (
-        <p className={cn("text-[14px]", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-testid="phone-push-message" role={message.tone === "ok" ? "status" : "alert"}>
+        <p className={cn("text-14", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-testid="phone-push-message" role={message.tone === "ok" ? "status" : "alert"}>
           {message.text}
         </p>
       ) : null}
@@ -145,7 +145,7 @@ export function PhonePushOptIn(props: { readonly onDone: () => void }) {
           Get a push when a Bot needs you
         </Button>
       ) : (
-        <p className="text-[14px] text-muted-foreground" data-testid="phone-push-unsupported">
+        <p className="text-14 text-muted-foreground" data-testid="phone-push-unsupported">
           {support === "ios-install" ? "Add OpenBots to your Home Screen to get pushes on an iPhone." : "This browser can't get pushes. You can still use your Bots here."}
         </p>
       )}

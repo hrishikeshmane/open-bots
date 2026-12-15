@@ -310,3 +310,31 @@ describe("a store following a topic", () => {
     expect(follow.streamed()).toBe(false);
   });
 });
+
+describe("a page put away in the back/forward cache", () => {
+  it("closes its stream as the page is hidden, and opens a new one when it is shown again", async () => {
+    // A page's window and document (the hub listens on them when it starts).
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+    const stub = launcher();
+    const { healthTopic } = await import("./launcherTopics");
+    const registry = AtomRegistry.make();
+    const off = registry.subscribe(healthTopic.atom(control(), true), () => {}, { immediate: true });
+    await vi.waitFor(() => expect(stub.streams).toHaveLength(1));
+    const first = (stub.fetchStub.mock.calls.at(-1)![1] as RequestInit).signal!;
+    // A pagehide that keeps nothing (an unload) leaves it to the browser.
+    win.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
+    expect(first.aborted).toBe(false);
+    win.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    // Its connection to the launcher is let go (a kept page's fetch would hold it).
+    expect(first.aborted).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(stub.streamCalls()).toBe(1);
+    win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await vi.waitFor(() => expect(stub.streams).toHaveLength(2));
+    expect((stub.fetchStub.mock.calls.at(-1)![1] as RequestInit).signal!.aborted).toBe(false);
+    off();
+  });
+});

@@ -129,6 +129,15 @@ export function cachedPreview(environmentId: string, threadId: string): ThreadPr
   return cache.get(keyOf(environmentId, threadId))?.preview;
 }
 
+/** Calls `listener` whenever a preview arrives (`previewVersion` then says which); returns the unsubscribe. */
+export function subscribePreviews(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Moves on each time a preview arrives. */
+export const previewVersion = () => version;
+
 /** Re-renders when any preview arrives. */
 export function usePreviewVersion(): number {
   return useSyncExternalStore(
