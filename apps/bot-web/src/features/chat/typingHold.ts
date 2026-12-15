@@ -93,7 +93,16 @@ export function useTypingHold(rows: ReadonlyArray<BotFeedRow>, chatLive: boolean
   }
   useEffect(() => {
     if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(() => wake((count) => count + 1), Math.max(0, next - performance.now()));
+    // A timer rounds its delay down to whole milliseconds and can fire a moment early: that render
+    // would still hold, work out this same `next` and arm nothing, so the rows stayed held until
+    // something else rendered (qa-5). It wakes the hold only once the release time has passed.
+    let timer = 0;
+    const arm = () => {
+      const left = next - performance.now();
+      if (left > 0) timer = window.setTimeout(arm, Math.ceil(left));
+      else wake((count) => count + 1);
+    };
+    arm();
     return () => window.clearTimeout(timer);
   }, [next]);
   if (cut === -1) {
