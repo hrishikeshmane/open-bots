@@ -25,7 +25,7 @@ import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked, modelChoiceOf } from "../limits/models.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
-import { readBotsModels, seatsNotIsolated } from "./botsSettings.mjs";
+import { readBotsModels, seatsNotIsolated } from "./botsSettingsState.mjs";
 import { BOTS_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_INSTANCE_ID } from "./botState.mjs";
 import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
 import { markChanged } from "./changed.mjs";

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { botsModelsInfo } from "../control/botsSettings.mjs";
+import { botsModelsInfo } from "../control/botsSettingsState.mjs";
 import { codexProviderEnvironment } from "../control/codexBotsConfig.mjs";
 import { controlPaths } from "../control/config.mjs";
 import { prepareControl } from "../control/launcher.mjs";

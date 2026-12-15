@@ -21,7 +21,7 @@
  */
 import type { PlanUsageView, PlanWindowView, UsageTokensView } from "@open-bots/t3-adapter/types";
 
-import type { FeedEvent } from "../chat/feed.ts";
+import type { FeedEvent } from "../chat/feedRows.ts";
 import { dayKey, epochOf, isoAt } from "../chat/format.ts";
 import { routineTitle } from "../routines/titles.ts";
 import { selectPlanMeter, weightedTokens } from "../usage/index.ts";
