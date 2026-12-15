@@ -606,7 +606,7 @@ function ComputerDevices() {
                 ? "Shows a QR code that works once, for 10 minutes."
                 : remoteView.kind === "turning-on"
                   ? "Remote access is turning on. Then a QR code connects your phone."
-                  : "Your phone reaches this computer through remote access, which is off. Turn it on above, then add your phone here."
+                  : "Your phone reaches this computer through remote access, which is off."
             }
             testId="add-phone-row"
             title="Phone"

@@ -24,7 +24,7 @@ import { Input } from "@open-bots/bot-ui/components/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { RefreshCwIcon, SendIcon } from "lucide-react";
+import { MoonIcon, RefreshCwIcon, SendIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useBotDirectory } from "../../lib/bots";
@@ -273,7 +273,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
         />
         <span className="min-w-0">
           <span className="block text-xs font-medium text-foreground">My ntfy server is on my own network</span>
-          <span className="block text-xs text-faint">LAN, Tailscale or this machine. Off, private addresses are refused.</span>
+          <span className="block text-xs text-faint">LAN, Tailscale or this computer. Off, private addresses are refused.</span>
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
@@ -376,6 +376,8 @@ function QuietHoursGroup(props: { readonly info: NotificationsInfo; readonly sav
             ? `${quietHoursText(quiet, zone)}: what still needs you arrives as one push after.`
             : "Hold pushes overnight, then send one."
         }
+        // Its group's other rows (Morning brief, Check-ins) carry an icon tile: one title edge (taste-3).
+        icon={MoonIcon}
         id="quiet-hours"
         inline
         // The two times beside the switch on a wide dialog, under the text on a narrow one (Row `beside`).

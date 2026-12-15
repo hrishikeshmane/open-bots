@@ -12,7 +12,7 @@ const utc = { locale: "en-US", timeZone: "UTC" };
 describe("a group chat's feed in the DM's rhythm", () => {
   it("captions the first line with the day and time, as a DM does", () => {
     const layout = roomFeedLayout([owner(0), reply("chief", 1)], now, utc);
-    expect([...layout.captions]).toEqual([[0, "Today at 3:00 PM"]]);
+    expect([...layout.captions]).toEqual([[0, "Today 3:00 PM"]]);
   });
 
   it("stacks one author's run 4px apart and keeps 20px between authors", () => {
@@ -26,11 +26,11 @@ describe("a group chat's feed in the DM's rhythm", () => {
   });
 
   it("puts a caption after more than an hour, which starts a new run (the chat's rule, shell design §3)", () => {
-    expect([...roomFeedLayout([owner(0), owner(45)], now, utc).captions]).toEqual([[0, "Today at 3:00 PM"]]);
+    expect([...roomFeedLayout([owner(0), owner(45)], now, utc).captions]).toEqual([[0, "Today 3:00 PM"]]);
     const layout = roomFeedLayout([owner(0), owner(65)], now, utc);
     expect([...layout.captions]).toEqual([
-      [0, "Today at 3:00 PM"],
-      [1, "Today at 4:05 PM"],
+      [0, "Today 3:00 PM"],
+      [1, "Today 4:05 PM"],
     ]);
     expect(layout.spacing[1]).toBe("mt-5 max-md:mt-4");
   });
@@ -38,8 +38,8 @@ describe("a group chat's feed in the DM's rhythm", () => {
   it("times messages only: an event line takes no caption and doesn't restart the gap", () => {
     const layout = roomFeedLayout([owner(0), event(40), event(80), owner(85)], now, utc);
     expect([...layout.captions]).toEqual([
-      [0, "Today at 3:00 PM"],
-      [3, "Today at 4:25 PM"],
+      [0, "Today 3:00 PM"],
+      [3, "Today 4:25 PM"],
     ]);
   });
 
