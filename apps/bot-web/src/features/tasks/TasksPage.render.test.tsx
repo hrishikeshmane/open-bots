@@ -144,11 +144,11 @@ describe("Tasks while this page can't reach the computer", () => {
 });
 
 describe("Tasks with many rows (qa-4 e-06: 517 rows drew every one)", () => {
-  // 200 waiting on you and 1,800 done today: 2,000 rows.
-  const many = () => {
-    const waiting = Array.from({ length: 200 }, (_, index) => ({ ...base, key: `wait:${index}`, kind: "sign-in", requestId: `r${index}`, other: null, detail: null, line: `Waiting ${index}` }));
-    const doneRows = Array.from({ length: 1800 }, (_, index) => ({ ...base, key: `done:${index}`, line: `Done ${index}`, outcome: "ok", unread: false }));
-    tasks.value = { ...tasks.value, waiting, done: doneRows, waitingCount: 200 };
+  // 200 waiting on you (or `waitingRows`) and the rest done today: 2,000 rows.
+  const many = (waitingRows = 200) => {
+    const waiting = Array.from({ length: waitingRows }, (_, index) => ({ ...base, key: `wait:${index}`, kind: "sign-in", requestId: `r${index}`, other: null, detail: null, line: `Waiting ${index}` }));
+    const doneRows = Array.from({ length: 2000 - waitingRows }, (_, index) => ({ ...base, key: `done:${index}`, line: `Done ${index}`, outcome: "ok", unread: false }));
+    tasks.value = { ...tasks.value, waiting, done: doneRows, waitingCount: waitingRows };
   };
   const rows = () => [...host.querySelectorAll<HTMLElement>("[data-testid=task-row]")];
   const press = (key: string) => act(() => void (document.activeElement ?? host).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
@@ -186,12 +186,22 @@ describe("Tasks with many rows (qa-4 e-06: 517 rows drew every one)", () => {
     expect((document.activeElement as HTMLElement | null)?.dataset.taskKey).toBe("wait:0");
   });
 
-  it("↓ walks past the rows first drawn, one row at a time", () => {
-    many();
+  it("↓ walks past the rows first drawn, one row at a time, across a heading", () => {
+    // 30 waiting on you, so the walk crosses into Done today on its way. Each press is a render of
+    // the 2,000-row list (about 7 ms in jsdom alone, 20 ms on a loaded machine): the walk goes ten
+    // rows past the last one first drawn, not a fixed 250 presses (which took 3.8 to 5.4 s under load).
+    many(30);
     draw();
+    const order = [...(tasks.value.waiting as Array<{ key: string }>), ...(tasks.value.done as Array<{ key: string }>)].map((task) => task.key);
+    const first = rows().map((row) => order.indexOf(row.dataset.taskKey!));
+    expect(first.length).toBeLessThan(order.length);
+    const goal = Math.max(...first) + 10;
+    expect(goal).toBeGreaterThan(30);
     act(() => rows()[0]!.focus());
-    for (let step = 0; step < 250; step += 1) press("ArrowDown");
-    expect((document.activeElement as HTMLElement | null)?.dataset.taskKey).toBe("done:50");
+    for (let step = 1; step <= goal; step += 1) {
+      press("ArrowDown");
+      expect((document.activeElement as HTMLElement | null)?.dataset.taskKey, `press ${step}`).toBe(order[step]);
+    }
     expect(rows().length).toBeLessThanOrEqual(100);
   });
 

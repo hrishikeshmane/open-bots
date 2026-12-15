@@ -368,6 +368,30 @@ the core count and load average. A wait that gives up saves a screenshot in `--o
 an error; a page load that says "There's no Bot called …" for a Bot that exists is loaded again
 and counted under "work done" instead of timed.
 
+## The offline safety suites (`scripts/verify-*.mjs`)
+
+They prove a Bot's sandbox and permissions against the installed Claude Code and Codex, with a local
+stub for the model API (no model call); [verify-suites.md](verify-suites.md) says what each checks.
+Neither CI nor a nightly job runs them. Read a run's header before its number: the Claude, Codex,
+browser and sandbox tools it found, and its skipped count. A run with skips is not a pass:
+computer-offline exits 2 then. "Time here" is one run on `main` on a 48-core Linux
+host at the 1-minute load shown.
+
+| Suite | Needs | Checks | Time here | Run it |
+| --- | --- | --- | --- | --- |
+| `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>`, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
+| `npm run verify:codex-bots-offline -- --no-stamp` | native Codex, `unshare -Urn` | 62 | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
+| `npm run verify:computer-offline -- --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin`, `unshare -Urn` | 65 | 55 s (load 20) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
+| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` | 32 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
+| `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | after a Claude update; before landing a change to the MCP pins in the bots settings |
+| `npm run verify:bots-permissions` | one real model turn, a signed-in Claude | | | the owner only, after a Claude update; never from an agent or CI |
+
+Why not CI: they test the installed Claude and Codex, which change every week on their own. A
+check on every PR would turn red on an upstream release that no PR caused. The right place is a
+nightly job (follow-up, not built yet: the runner needs native Claude from the launcher's signed
+installer, Codex, and `openbots --dev tools install` for the sandbox tools and the browser, proven on a
+runner first). Until then, a person runs the matching suite at the times in the last column.
+
 ## Unit tests
 
 Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
@@ -1042,7 +1066,9 @@ means read from the code and not yet shown by a run.
 | `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` (it saw one Try again) | Not known. Guess: the page can draw the failed reply's Try again for a moment before it learns a switch is due; if so a person can see it too, so treat a failure as a lead, not noise. |
 | `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |
 | `feed-window-e2e.ts` | "open (first load)" | 2 of 65 checks in one whole-suite run on a very busy machine; 3 of 3 alone at a lower load | Guess: the first load's wait runs out on a very busy machine. Not measured. |
-| launcher `test/computer-host.test.mjs` | "stops an idle browser, and keeps it while the owner holds it" | in whole launcher runs on a busy machine; 20 of 20 alone. It runs in `npm run check`, so in CI too | Guess from reading `apps/openbots/src/computer/host.mjs` `browserGone`: it clears the browser, then awaits two closes before it gives the run lock back, so a check that runs between them still finds `run.json`. |
+| launcher `test/computer-host.test.mjs` | "stops an idle browser, and keeps it while the owner holds it" | 1 of 6 whole launcher runs at load 93 to 108; 1 of 20 at load 28 to 34 (a niced bot-kit loop beside it) | Fixed (ci-steady). Two fixed times raced the 40 ms idle timer: `running` read right after the call (the browser had already stopped by itself), and a 150 ms sleep before expecting the stop done, which awaits the cookies, the browser's close and the proxy's before it gives the run lock back. It now checks the call opened the browser and waits for the stop, failing by name at 10 s. |
+| launcher suite, at load over 90 | control-api "never loses an entry when pair and forget-origin write at once (lock)" (a 10 s lock timeout, 13 writers at once); host "a phone's read … swaps a folder for a link" and "never reads, stats or lists what the link points at"; "GET /v1/stream … within a second" | 2, 1, 1 and 1 of 6 whole launcher runs at load 86 to 118; 0 in 20 runs at load 10 to 42 | Not changed: none fails below load 40 here. The lock one times out waiting, it never loses an entry. Retry such a failure at a lower load before you chase it. |
+| launcher suite | any file whose test leaves a process running at exit | — | `test/standInPath.mjs` waits up to 2 s for a process that still carries the file's scratch HOME, then fails the file naming its pid and command (it found `runtime.test.mjs`'s leftover `sleep 30`, fixed). A stand-in install's start never turns apps on (`plantStandInServer` writes the apps-off record): before, each start downloaded and ran Executor, whose detached sidecar wrote into the scratch folder after the tests (ENOTEMPTY at exit on a runner). |
 
 ## Phone loop QA (the installable app and Web Push)
 

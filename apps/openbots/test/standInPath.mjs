@@ -90,8 +90,72 @@ if (!process.env.OPEN_BOTS_TEST_STAND_INS) {
       process.exitCode = 1;
     }
     fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(home, { recursive: true, force: true });
+    removeScratchHome(home);
   });
+}
+
+/**
+ * Removes the scratch home at exit. A process a test started that still carries this HOME gets up
+ * to 2 s to end; one still alive after that is a test that neither waited for nor stopped what it
+ * started, and the file fails naming it and what it was writing (instead of a stack trace from this
+ * hook, D134; ci-steady: a runner's firstStartPorts run threw ENOTEMPTY here). A write racing the
+ * removal itself gets a few tries.
+ */
+function removeScratchHome(home) {
+  const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  let alive = processesWithHome(home);
+  for (const deadline = Date.now() + 2_000; alive.length > 0 && Date.now() < deadline; alive = processesWithHome(home)) pause(50);
+  if (alive.length > 0) {
+    process.stderr.write(`[standInPath] a process a test started still runs with this file's scratch HOME at exit (wait for it, or stop it by its pid): ${JSON.stringify(alive)}; newest entries in ${home}: ${JSON.stringify(newestEntries(home))}\n`);
+    process.exitCode = 1;
+  }
+  try {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch (error) {
+    process.stderr.write(`[standInPath] the scratch HOME ${home} could not be removed (${error.code ?? error.message}); newest entries: ${JSON.stringify(newestEntries(home))}\n`);
+    process.exitCode = 1;
+  }
+}
+
+/** The 10 most recently changed paths under `dir` (relative), newest first. */
+function newestEntries(dir) {
+  const found = [];
+  const walk = (at) => {
+    let names = [];
+    try {
+      names = fs.readdirSync(at);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const file = path.join(at, name);
+      try {
+        const stat = fs.lstatSync(file);
+        found.push([stat.mtimeMs, path.relative(dir, file)]);
+        if (stat.isDirectory() && found.length < 10_000) walk(file);
+      } catch {
+        // gone meanwhile
+      }
+    }
+  };
+  walk(dir);
+  return found.sort((a, b) => b[0] - a[0]).slice(0, 10).map(([, name]) => name);
+}
+
+/** Live processes (Linux) whose environment names `home` as HOME: `pid command`. */
+function processesWithHome(home) {
+  if (!fs.existsSync("/proc")) return [];
+  const found = [];
+  for (const pid of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) continue;
+    try {
+      if (!fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`HOME=${home}`)) continue;
+      found.push(`${pid} ${fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim().slice(0, 200)}`);
+    } catch {
+      // gone, or not ours to read
+    }
+  }
+  return found;
 }
 
 // macOS: a test's state root under the temp dir is too long for Claude, so its Bots temp root goes

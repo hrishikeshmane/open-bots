@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { writeAppsOff } from "../src/control/executor.mjs";
 import { installRuntime, t3Version } from "../src/runtime.mjs";
 import { readPin, serverArchivePin } from "../src/serverFetch.mjs";
 
@@ -30,9 +31,15 @@ export function cli(args, env) {
 /**
  * The pinned server's runtime in `layout`, as setup leaves it, whose executable is a stand-in: it
  * answers the server's descriptor on the port it is given and nothing else (no real server, no
- * download).
+ * download). Apps are off, as `openbots executor off` leaves them: otherwise every start sets up
+ * the managed Executor, downloads its release archive from the network and starts its sidecar, a
+ * detached process (its own group) that writes into the state folder. (Measured: 10 of 10 starts
+ * did so; a runner's firstStartPorts run then met its scratch folder still being written to at exit.)
  */
 export function plantStandInServer(state) {
+  const controlDir = path.join(state, "control");
+  fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
+  writeAppsOff({ controlDir }, "the launcher's tests (test/standInServer.mjs)");
   const pkgDir = path.join(path.dirname(state), "server-package");
   fs.mkdirSync(pkgDir, { recursive: true });
   const script = path.join(pkgDir, "stand-in.cjs");
@@ -75,4 +82,14 @@ export function processesNaming(file) {
       return false;
     }
   });
+}
+
+/**
+ * What of Executor a stand-in install's starts set up, downloaded or left running: [] when apps
+ * stayed off (plantStandInServer). Each entry names the file or process.
+ */
+export function executorTraces(state, cache = path.join(process.env.XDG_CACHE_HOME ?? path.join(process.env.HOME ?? "", ".cache"), "openbots", "executor")) {
+  const files = [path.join(state, "control", "executor.json"), path.join(state, "executor"), cache].filter((file) => fs.existsSync(file));
+  const sidecars = processesNaming(path.join(state, "executor", "run", "sidecar.json")).map((pid) => `sidecar pid ${pid}`);
+  return [...files, ...sidecars];
 }
