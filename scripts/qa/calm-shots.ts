@@ -496,7 +496,8 @@ function auditPage(minTarget) {
     const clamped = style.webkitLineClamp !== "none" && style.webkitLineClamp !== "" && element.scrollHeight > element.clientHeight + 1;
     const ellipsis = style.textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth + 1;
     if (!(clamped || ellipsis) || words(element) === "") continue;
-    if (secondary.has(style.color) || element.closest("[data-one-line]")) continue;
+    // The box that cuts can be the line's wrapper: one holding a [data-one-line] line is that line.
+    if (secondary.has(style.color) || element.closest("[data-one-line]") || element.querySelector("[data-one-line]")) continue;
     cut.push(words(element));
   }
   const seenClip = new Set();
