@@ -49,19 +49,24 @@ if (mode === "attach") {
   if ([3773, 3774].includes(port)) throw new Error("not that port");
   const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ");
   if (!cmdline.includes(values.expect)) throw new Error(`process ${pid} is \`${cmdline}\`, not one with ${values.expect}`);
-  if (new RegExp(`:${port}\\s`).test(execFileSync("ss", ["-ltn"], { encoding: "utf8" }))) throw new Error(`port ${port} is in use: another inspector is open; try later`);
+  // Who listens on the port: the inspector must be this process's (an earlier attach may have left it open).
+  const holder = () => {
+    const line = execFileSync("ss", ["-ltnpH", `sport = :${port}`], { encoding: "utf8" }).trim();
+    return line === "" ? null : Number(/pid=(\d+)/.exec(line)?.[1] ?? -1);
+  };
+  const before = holder();
+  if (before !== null && before !== pid) throw new Error(`port ${port} is held by another process (${before}); try later`);
   fs.mkdirSync(out, { recursive: true, mode: 0o700 });
-  process.kill(pid, "SIGUSR1");
+  if (before === null) process.kill(pid, "SIGUSR1");
   let target = null;
   for (let tries = 0; tries < 50 && target === null; tries += 1) {
     await new Promise((resolve) => setTimeout(resolve, 100));
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      target = list.find((entry) => String(entry.url ?? "").includes(values.expect) || String(entry.title ?? "").includes(values.expect)) ?? null;
-      if (target === null) throw new Error(`the inspector on ${port} is not ${values.expect}'s: ${JSON.stringify(list.map((entry) => entry.title))}`);
-    } catch (error) {
-      if (String(error.message).startsWith("the inspector")) throw error;
-    }
+    const now = holder();
+    if (now === null) continue;
+    if (now !== pid) throw new Error(`the inspector on ${port} is process ${now}'s, not ${pid}'s`);
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    if (list.length !== 1) throw new Error(`the inspector on ${port} lists ${list.length} targets`);
+    target = list[0];
   }
   if (target === null) throw new Error(`no inspector came up on 127.0.0.1:${port} for ${pid}`);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
