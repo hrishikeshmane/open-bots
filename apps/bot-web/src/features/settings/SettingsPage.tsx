@@ -63,7 +63,7 @@ import { SettingsFrame } from "./SettingsNav";
 
 /** Starting model's pill: the picker's value pill, sized to its row. */
 const STARTING_PILL =
-  "inline-flex h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-pill px-3 text-[13px] text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11";
+  "inline-flex h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-pill px-3 text-13 text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring touch:h-11";
 
 /**
  * The Bots on another model or effort than the one new Bots start on (bot-kit prefs
@@ -426,8 +426,8 @@ function PermissionsPage() {
           replace
         >
           <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
-          <span className="min-w-0 text-[13.5px]">
-            <span className="block text-[15px]">{safety.title}</span>
+          <span className="min-w-0 text-13.5">
+            <span className="block text-15">{safety.title}</span>
             <span className="block">{safety.summary}</span>
             <span className="mt-1 block underline underline-offset-2">{safety.id === "sandbox" ? "Sandbox options ›" : "Diagnostics ›"}</span>
           </span>
@@ -549,7 +549,7 @@ function AdvancedPage() {
                 Add a server
               </Button>
             </div>
-            <ServerList empty={<p className="px-1 text-[13.5px] text-muted-foreground">No servers yet. Add one to connect this browser.</p>} />
+            <ServerList empty={<p className="px-1 text-13.5 text-muted-foreground">No servers yet. Add one to connect this browser.</p>} />
           </div>
         </Fold>
       </Folds>

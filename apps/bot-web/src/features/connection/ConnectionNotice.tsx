@@ -179,8 +179,8 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
       <span className="mt-0.5 text-muted-foreground [&_svg]:size-4">{notice.icon}</span>
       <div className="grid min-w-0 gap-2">
         <div>
-          <p className="text-[13.5px] font-medium text-strong max-md:text-[15px]">{notice.title}</p>
-          <div className="mt-0.5 text-[12.5px] text-muted-foreground max-md:text-[14px]">{notice.body}</div>
+          <p className="text-13.5 font-medium text-strong max-md:text-15">{notice.title}</p>
+          <div className="mt-0.5 text-12.5 text-muted-foreground max-md:text-14">{notice.body}</div>
         </div>
         {notice.action ? <div className="flex flex-wrap items-center gap-2">{notice.action}</div> : null}
       </div>

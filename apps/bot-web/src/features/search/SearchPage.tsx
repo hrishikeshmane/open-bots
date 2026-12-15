@@ -79,8 +79,8 @@ export function SearchPage() {
               <Link className={row} key={bot.slug} params={{ slug: bot.slug }} to="/bots/$slug">
                 <BotAvatar color={bot.record.spec?.avatar.color ?? null} shape={bot.record.spec?.avatar.shape ?? null} size={28} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-strong max-md:text-[15px]">{bot.name}</span>
-                  {bot.record.spec?.description ? <span className="block truncate text-xs text-muted-foreground max-md:text-[13px]">{bot.record.spec.description}</span> : null}
+                  <span className="block truncate text-sm font-medium text-strong max-md:text-15">{bot.name}</span>
+                  {bot.record.spec?.description ? <span className="block truncate text-xs text-muted-foreground max-md:text-13">{bot.record.spec.description}</span> : null}
                 </span>
               </Link>
             ))}
@@ -94,8 +94,8 @@ export function SearchPage() {
               <Link className={row} key={room.slug} params={{ slug: room.slug }} to="/rooms/$slug">
                 <RoomFaces badge={null} faces={look.facesOf(room)} size={28} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-strong max-md:text-[15px]">{room.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground max-md:text-[13px]">{roomRowView(room, look.nameOf, null).line}</span>
+                  <span className="block truncate text-sm font-medium text-strong max-md:text-15">{room.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground max-md:text-13">{roomRowView(room, look.nameOf, null).line}</span>
                 </span>
               </Link>
             ))}
@@ -131,10 +131,10 @@ export function SearchPage() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong max-md:text-[15px]">{resultTitle(result)}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong max-md:text-15">{resultTitle(result)}</span>
                         <span className="shrink-0 text-xs text-faint tabular-nums">{resultTime(result, now)}</span>
                       </span>
-                      <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-muted-foreground max-md:text-sm">
+                      <span className="mt-0.5 line-clamp-2 block text-13 leading-snug text-muted-foreground max-md:text-sm">
                         {textOf(result).speaker}
                         <Snippet query={search.messageQuery} text={textOf(result).text} />
                       </span>
@@ -150,12 +150,12 @@ export function SearchPage() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong max-md:text-[15px]" dir="auto">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong max-md:text-15" dir="auto">
                       {hit.roomName}
                     </span>
                     <span className="shrink-0 text-xs text-faint tabular-nums">{roomHitTime(hit, now)}</span>
                   </span>
-                  <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-muted-foreground max-md:text-sm" dir="auto">
+                  <span className="mt-0.5 line-clamp-2 block text-13 leading-snug text-muted-foreground max-md:text-sm" dir="auto">
                     {hitLook.speakerOf(hit)}
                     <Snippet query={search.roomMessageQuery} text={hit.snippet} />
                   </span>

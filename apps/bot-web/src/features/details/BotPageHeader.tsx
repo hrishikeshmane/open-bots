@@ -26,7 +26,7 @@ export function BotPageHeader(props: { readonly slug: string; readonly bot: Deta
           <ChevronLeftIcon />
         </Button>
         <span className="flex min-w-0 flex-1">
-          <span className="inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-surface ps-1.5 pe-3.5 shadow-float">
+          <span className="inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-surface ps-1.5 pe-3.5 shadow-float" data-one-line="">
             {face(26)}
             <span className="grid min-w-0 text-start leading-tight">
               <span className="truncate text-sm font-semibold text-strong" dir="auto">
@@ -62,7 +62,7 @@ export function BotPageHeader(props: { readonly slug: string; readonly bot: Deta
           <ChevronRightIcon className="size-3.5 text-faint" />
         </WorkspaceBreadcrumbSeparator>
         <WorkspaceBreadcrumbItem className="min-w-0 flex-1" current>
-          <h1 className="truncate px-1 text-[14.5px] font-semibold text-strong">{props.title}</h1>
+          <h1 className="truncate px-1 text-14.5 font-semibold text-strong">{props.title}</h1>
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       <div className="flex items-center gap-1">

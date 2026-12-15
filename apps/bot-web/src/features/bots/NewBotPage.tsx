@@ -106,16 +106,16 @@ export function NewBotModal() {
     >
       {phone ? (
         <header className="flex h-16 shrink-0 items-center gap-2.5 px-4" data-slot="page-header">
-          <h1 className="min-w-0 flex-1 truncate text-[17px] font-medium text-strong">New Bot</h1>
+          <h1 className="min-w-0 flex-1 truncate text-17 font-medium text-strong">New Bot</h1>
           {importButton}
           <AppRouteModalClose className="size-11! rounded-full bg-surface" />
         </header>
       ) : (
         <header className="flex shrink-0 items-center gap-1.5 ps-8 pe-3 pt-3" data-slot="page-header">
-          <h1 className="min-w-0 flex-1 truncate pt-4 pb-1 text-[19px] font-medium tracking-[-0.01em] text-strong" data-slot="page-title">
+          <h1 className="min-w-0 flex-1 truncate pt-4 pb-1 text-19 font-medium tracking-[-0.01em] text-strong" data-slot="page-title">
             New Bot
             {crumb ? (
-              <span className="ms-2.5 text-[15px] font-normal tracking-normal text-muted-foreground" data-testid="new-bot-crumb">
+              <span className="ms-2.5 text-15 font-normal tracking-normal text-muted-foreground" data-testid="new-bot-crumb">
                 {crumb}
               </span>
             ) : null}
@@ -151,7 +151,7 @@ export function NewBotStep() {
 
 /** A category chip, as Connect apps draws them (Grok's pills: grey, the chosen one white). */
 // A phone's chip is a 36px pill inside a clear 4px border: the tap is 44px (QA Q-17), the look and the gaps as before.
-const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-[14px] font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground max-md:h-11 max-md:border-4 max-md:bg-clip-padding md:h-7 md:min-w-0 md:px-3 md:text-[13.5px]";
+const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-14 font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground touch:h-11 max-md:border-4 max-md:bg-clip-padding md:h-7 md:min-w-0 md:px-3 md:text-13.5";
 
 /** The catalog (a search, category chips, a preview per template), "Start blank" and "Describe". */
 function TemplateGallery() {

@@ -122,15 +122,15 @@ export function ConnectAppsDialog() {
         <DialogHeader className="flex-row items-center gap-2 pe-14 sm:px-8 sm:pt-12 sm:pb-3 sm:pe-8">
           {view.kind === "grid" ? (
             <>
-              <DialogTitle className="text-[18px] font-medium tracking-[-0.01em]">Connect apps</DialogTitle>
+              <DialogTitle className="text-18 font-medium tracking-[-0.01em]">Connect apps</DialogTitle>
               <AboutApps />
               <span className="flex-1" />
             </>
           ) : (
             <>
-              <button aria-label="Back" className="press -ms-1.5 inline-flex h-8 min-w-0 items-center gap-1 rounded-full pe-2 ps-1 text-[14px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11" data-testid="apps-back" onClick={popView} type="button">
+              <button aria-label="Back" className="press -ms-1.5 inline-flex h-8 min-w-0 items-center gap-1 rounded-full pe-2 ps-1 text-14 text-muted-foreground hover:bg-row-hover hover:text-foreground touch:min-h-11" data-testid="apps-back" onClick={popView} type="button">
                 <ChevronLeftIcon className="size-4 shrink-0" />
-                <DialogTitle className="min-w-0 truncate text-[14px] font-normal text-inherit">{crumb(view)}</DialogTitle>
+                <DialogTitle className="min-w-0 truncate text-14 font-normal text-inherit">{crumb(view)}</DialogTitle>
               </button>
               <span className="flex-1" />
             </>
@@ -180,13 +180,13 @@ function AboutApps() {
     <Popover>
       <PopoverTrigger
         render={
-          <button aria-label="About apps" className="press grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11" data-testid="apps-about" type="button">
+          <button aria-label="About apps" className="press grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground touch:size-11" data-testid="apps-about" type="button">
             <CircleHelpIcon className="size-4" />
           </button>
         }
       />
       <PopoverPopup align="start" className="max-w-80">
-        <p className="text-[13.5px] leading-relaxed text-muted-foreground" data-testid="apps-trust-line" title={SIGN_INS_LINE}>
+        <p className="text-13.5 leading-relaxed text-muted-foreground" data-testid="apps-trust-line" title={SIGN_INS_LINE}>
           A Bot gets an app only when you give it one
           {policy?.sandboxed === false ? ". Without the sandbox, a shell command you allow can reach every app" : ""}. {CODEX_NO_APPS}
         </p>
@@ -208,7 +208,7 @@ function ConnectedSummary() {
   return (
     <button
       aria-label={`${count} connected${signedOut.length > 0 ? `, ${signedOut.map((card) => card.name).join(", ")} signed out` : ""}`}
-      className="press enter-fade -me-2 flex h-8 shrink-0 items-center gap-2 rounded-full ps-1 pe-2 text-[13px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11"
+      className="press enter-fade -me-2 flex h-8 shrink-0 items-center gap-2 rounded-full ps-1 pe-2 text-13 text-muted-foreground hover:bg-row-hover hover:text-foreground touch:min-h-11"
       data-testid="apps-connected-summary"
       onClick={() => pushView({ kind: "yours" })}
       type="button"
@@ -238,7 +238,7 @@ function ConnectAppsBody(props: { readonly page?: boolean }) {
     <>
       {/* The page's back crumb (the dialog's is in its header). */}
       {props.page && view.kind !== "grid" ? (
-        <button className="press mb-4 inline-flex items-center gap-1 rounded-full px-1 text-[14px] text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="apps-back" onClick={popView} type="button">
+        <button className="press mb-4 inline-flex items-center gap-1 rounded-full px-1 text-14 text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="apps-back" onClick={popView} type="button">
           <ChevronLeftIcon className="size-4" /> {crumb(view)}
         </button>
       ) : null}
@@ -281,7 +281,7 @@ function AppsViews(props: { readonly status: ExecutorStatus }) {
 
 function Loading() {
   return (
-    <p className="inline-flex items-center gap-2 text-[13.5px] text-muted-foreground">
+    <p className="inline-flex items-center gap-2 text-13.5 text-muted-foreground">
       <Spinner className="size-4" /> Loading apps
     </p>
   );
@@ -294,7 +294,7 @@ const ADD_OWN_FORMATS = "An OpenAPI spec or an MCP server, with its key if it ne
 const PAGE = 40;
 
 /** Grok's category chip (28px, 8 apart): grey, the chosen one white (light: the reverse). */
-const PILL = "h-7 min-w-0 shrink-0 rounded-full border-transparent bg-control px-3 text-[14px] font-normal text-foreground before:rounded-full hover:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] data-pressed:bg-primary data-pressed:text-primary-foreground data-pressed:hover:bg-primary sm:h-7 sm:min-w-0 sm:text-[14px] max-md:h-9 max-md:px-3.5 max-md:text-[15px]";
+const PILL = "h-7 min-w-0 shrink-0 rounded-full border-transparent bg-control px-3 text-14 font-normal text-foreground before:rounded-full hover:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] data-pressed:bg-primary data-pressed:text-primary-foreground data-pressed:hover:bg-primary sm:h-7 sm:min-w-0 sm:text-14 max-md:h-9 max-md:px-3.5 max-md:text-15";
 
 /**
  * Grok's catalog search: a 32px pill with a hairline edge on the dialog's own colour, no inner glow,
@@ -302,7 +302,7 @@ const PILL = "h-7 min-w-0 shrink-0 rounded-full border-transparent bg-control px
  * its InputGroup is restyled from here.
  */
 const SEARCH_PILL =
-  "min-w-0 flex-1 [&_[data-slot=input-group]]:border-border-soft [&_[data-slot=input-group]]:bg-transparent [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:before:hidden dark:[&_[data-slot=input-group]]:bg-transparent [&_[data-slot=input-group]:has(input:focus-visible)]:border-border [&_[data-slot=input-group]:has(input:focus-visible)]:ring-0 [&_input]:text-[14px]";
+  "min-w-0 flex-1 [&_[data-slot=input-group]]:border-border-soft [&_[data-slot=input-group]]:bg-transparent [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:before:hidden dark:[&_[data-slot=input-group]]:bg-transparent [&_[data-slot=input-group]:has(input:focus-visible)]:border-border [&_[data-slot=input-group]:has(input:focus-visible)]:ring-0 [&_input]:text-14";
 
 function Grid(props: {
   readonly status: ExecutorStatus;
@@ -381,11 +381,11 @@ function Grid(props: {
     <Tooltip>
       <TooltipTrigger
         render={
-          <button aria-description={ADD_OWN_FORMATS} className="press grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-2.5 rounded-[12px] px-2.5 py-[13px] text-start hover:bg-foreground/[0.035] max-md:min-h-11" data-testid="add-from-url" onClick={() => pushView({ kind: "url", url: "" })} type="button">
+          <button aria-description={ADD_OWN_FORMATS} className="press grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-2.5 rounded-[12px] px-2.5 py-[13px] text-start hover:bg-foreground/[0.035] touch:min-h-11" data-testid="add-from-url" onClick={() => pushView({ kind: "url", url: "" })} type="button">
             <span aria-hidden="true" className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
               <PlusIcon className="size-4" />
             </span>
-            <span className="min-w-0 truncate text-[14px] leading-5 text-strong">Add your own API</span>
+            <span className="min-w-0 truncate text-14 leading-5 text-strong">Add your own API</span>
           </button>
         }
       />
@@ -406,7 +406,7 @@ function Grid(props: {
             <SearchField clearOnEscape={false} label="Search apps and skills, or paste a URL" onValueChange={setQuery} testId="apps-search" value={query} />
           </div>
           {phone ? null : (
-            <Link className="press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border-soft px-3.5 text-[14px] text-foreground hover:bg-row-hover max-sm:hidden" data-testid="apps-templates" onClick={() => closeConnectApps()} to="/bots/new">
+            <Link className="press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border-soft px-3.5 text-14 text-foreground hover:bg-row-hover max-sm:hidden" data-testid="apps-templates" onClick={() => closeConnectApps()} to="/bots/new">
               Bot templates <ArrowUpRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
             </Link>
           )}
@@ -458,7 +458,7 @@ function Grid(props: {
       </div>
       <div className="mt-7 grid gap-8">
         {props.notice ? (
-          <p className="enter-fade text-[13px] text-success-foreground" data-testid="app-added" role="status">
+          <p className="enter-fade text-13 text-success-foreground" data-testid="app-added" role="status">
             {props.notice}
           </p>
         ) : null}
@@ -467,7 +467,7 @@ function Grid(props: {
             <span className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
               <LinkIcon className="size-4" />
             </span>
-            <span className="min-w-0 text-[14px] leading-5">
+            <span className="min-w-0 text-14 leading-5">
               <span className="block truncate text-strong">Add your own API</span>
               <span className="block truncate text-muted-foreground">{url}</span>
             </span>
@@ -482,7 +482,7 @@ function Grid(props: {
         ) : null}
         {single !== null && !(single.cards.length === 0 && skillsFound.length > 0) ? (
           <CatalogList onViewAll={pick} section={{ ...single, cards: single.cards.slice(0, shown) }} testId="apps-all">
-            {single.cards.length === 0 && skillsFound.length === 0 ? <EmptyState className="col-span-full px-2.5 text-[13.5px]" data-testid="no-preset-line" line={searching ? searchEmptyLine(query, props.status) : "No apps here yet."} variant="inline" /> : cardsOf(single.cards.slice(0, shown))}
+            {single.cards.length === 0 && skillsFound.length === 0 ? <EmptyState className="col-span-full px-2.5 text-13.5" data-testid="no-preset-line" line={searching ? searchEmptyLine(query, props.status) : "No apps here yet."} variant="inline" /> : cardsOf(single.cards.slice(0, shown))}
             {/* A short catalog (no chips, so no More) ends with it too: it fills the grid instead of a hole. */}
             {(searching || single.id === "all") && url === null && !phone && single.cards.length <= shown ? addOwn : null}
           </CatalogList>
@@ -499,7 +499,7 @@ function Grid(props: {
         {searching && url === null && !phone && single !== null && single.cards.length === 0 && skillsFound.length > 0 ? <div className="-mx-2.5 grid @[40rem]:grid-cols-2">{addOwn}</div> : null}
         {/* Without the sandbox the footnote's caveat stays in sight. */}
         {policy?.sandboxed === false ? (
-          <p className="text-[13px] text-muted-foreground" data-testid="apps-sandbox-line">
+          <p className="text-13 text-muted-foreground" data-testid="apps-sandbox-line">
             Without the sandbox, an approved shell command is not held to a Bot's apps.
           </p>
         ) : null}
@@ -515,9 +515,9 @@ function CatalogList(props: { readonly section: CatalogSection; readonly onViewA
     <section className="grid" data-section={section.id} data-testid={props.testId}>
       {section.title === "" ? null : (
         <div className="mb-3 flex min-h-5 items-center gap-3">
-          <h3 className="min-w-0 flex-1 text-[14.5px] font-medium leading-5 text-strong">{section.title}</h3>
+          <h3 className="min-w-0 flex-1 text-14.5 font-medium leading-5 text-strong">{section.title}</h3>
           {section.viewAll !== null ? (
-            <button className="press -my-1 -me-2 rounded-full px-2 py-1 text-[13px] text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="apps-view-all" onClick={() => props.onViewAll(section.viewAll!)} type="button">
+            <button className="press -my-1 -me-2 rounded-full px-2 py-1 text-13 text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="apps-view-all" onClick={() => props.onViewAll(section.viewAll!)} type="button">
               View all
             </button>
           ) : null}
@@ -531,14 +531,14 @@ function CatalogList(props: { readonly section: CatalogSection; readonly onViewA
 function SkillsList(props: { readonly skills: ReadonlyArray<SkillView>; readonly title: string; readonly testId: string; readonly label?: boolean }) {
   return (
     <section className="grid" data-testid={props.testId}>
-      <h3 className={props.label ? "text-[13px] font-normal leading-5 text-muted-foreground" : "text-[14.5px] font-medium leading-5 text-strong"}>{props.title}</h3>
+      <h3 className={props.label ? "text-13 font-normal leading-5 text-muted-foreground" : "text-14.5 font-medium leading-5 text-strong"}>{props.title}</h3>
       <div className="-mx-2.5 mt-3 grid grid-cols-[minmax(0,1fr)] gap-x-3 @[40rem]:grid-cols-2">
         {props.skills.map((skill) => (
           <div className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-2.5 px-2.5 py-[13px]" data-skill={skill.name} data-testid="skill-row" key={skill.name}>
             <span aria-hidden="true" className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
               <SparklesIcon className="size-4" />
             </span>
-            <span className="min-w-0 text-[14px] leading-5">
+            <span className="min-w-0 text-14 leading-5">
               <span className="block truncate text-strong">/{skill.name}</span>
               <span className="block truncate text-muted-foreground" title={skill.description ?? undefined}>
                 {skill.description ?? "Skill"}
@@ -584,11 +584,11 @@ function Manage(props: { readonly cards: ReadonlyArray<AppCard>; readonly skills
   const list = all ? installed : installed.slice(0, INSTALLED_CAP);
   return (
     <div className="@container grid gap-8" data-testid="your-apps">
-      <h2 className="text-[17px] font-medium tracking-[-0.01em] text-strong">Manage apps and skills</h2>
+      <h2 className="text-17 font-medium tracking-[-0.01em] text-strong">Manage apps and skills</h2>
       <section className="grid">
-        <h3 className="text-[13px] font-normal leading-5 text-muted-foreground">Installed</h3>
+        <h3 className="text-13 font-normal leading-5 text-muted-foreground">Installed</h3>
         {installed.length === 0 ? (
-          <EmptyState className="px-0 text-[13px]" line="No apps connected yet." variant="inline" />
+          <EmptyState className="px-0 text-13" line="No apps connected yet." variant="inline" />
         ) : (
           <div className="-mx-2.5 mt-2 grid grid-cols-[minmax(0,1fr)] gap-x-3 @[40rem]:grid-cols-2">
             {list.map((card) => (
@@ -597,7 +597,7 @@ function Manage(props: { readonly cards: ReadonlyArray<AppCard>; readonly skills
           </div>
         )}
         {installed.length > list.length ? (
-          <button className="press -ms-1 mt-1 justify-self-start rounded-full px-1 py-1 text-[13px] text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="your-apps-show-all" onClick={() => setAll(true)} type="button">
+          <button className="press -ms-1 mt-1 justify-self-start rounded-full px-1 py-1 text-13 text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="your-apps-show-all" onClick={() => setAll(true)} type="button">
             Show all {installed.length} apps
           </button>
         ) : null}
@@ -606,8 +606,8 @@ function Manage(props: { readonly cards: ReadonlyArray<AppCard>; readonly skills
         <SkillsList label skills={props.skills} testId="your-skills" title="Your skills" />
       ) : (
         <section className="grid" data-testid="your-skills">
-          <h3 className="text-[13px] font-normal leading-5 text-muted-foreground">Your skills</h3>
-          <EmptyState className="px-0 text-[13px]" line="No skills yet. Ask a Bot to make one for you." variant="inline" />
+          <h3 className="text-13 font-normal leading-5 text-muted-foreground">Your skills</h3>
+          <EmptyState className="px-0 text-13" line="No skills yet. Ask a Bot to make one for you." variant="inline" />
         </section>
       )}
     </div>

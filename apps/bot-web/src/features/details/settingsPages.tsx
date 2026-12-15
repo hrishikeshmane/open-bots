@@ -105,7 +105,7 @@ function ComputerSettings(props: { readonly bot: DetailsBot }) {
           />
           <div className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4">
             <p className="text-xs text-muted-foreground">{COMPUTER_HELP}</p>
-            <Button className="shrink-0 max-md:h-11" data-testid="bot-settings-open-screen" render={<Link params={{ slug: bot.slug }} to="/bots/$slug/computer" />} size="sm" variant="outline">
+            <Button className="shrink-0 touch:h-11" data-testid="bot-settings-open-screen" render={<Link params={{ slug: bot.slug }} to="/bots/$slug/computer" />} size="sm" variant="outline">
               Open screen
             </Button>
           </div>
