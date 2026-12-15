@@ -90,7 +90,8 @@ const offline = (() => {
     stdio: ["ignore", "pipe", "inherit"],
     timeout: 600_000,
   });
-  if (run.status === 2) return { skipped: true, ok: true, checks: [] };
+  // Exit 2 with no report: no native Claude (nothing ran). Exit 2 with a report: some checks skipped, none failed.
+  if (run.status === 2 && run.stdout.trim() === "") return { skipped: true, ok: true, checks: [] };
   try {
     return JSON.parse(run.stdout);
   } catch {
