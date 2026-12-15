@@ -339,6 +339,13 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
   const visibleName = team !== null || stripHiddenChars(name).trim() !== "" || stripHiddenChars(spec.name).trim() !== "";
   const blocked = (dangerous && !acknowledged) || unseen > 0 || model === null || busy || !visibleName;
   const github = useGithubCheck(parsed.signature);
+  // Picking a file takes Choose file… off the page with the focus on it: the preview takes the
+  // focus then, so Tab goes on from here and its Ctrl+Enter works (qa-5: it fell to the page body).
+  const view = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) view.current?.focus({ preventScroll: true });
+  }, []);
 
   const install = async () => {
     const control = launcherControlClient();
@@ -376,7 +383,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
 
   return (
     <div
-      className="grid gap-6"
+      className="grid gap-6 outline-none"
       data-testid="import-preview-view"
       onKeyDown={(event) => {
         if (isSubmitChord(event)) {
@@ -384,6 +391,8 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
           void install();
         }
       }}
+      ref={view}
+      tabIndex={-1}
     >
       {team !== null ? <TeamSummary items={props.items} onSelect={select} seen={seen} selected={selected} team={team} /> : null}
       <div className="flex items-start gap-4 rounded-xl border border-border-soft bg-surface p-4 shadow-card" data-testid="import-bot-card">
