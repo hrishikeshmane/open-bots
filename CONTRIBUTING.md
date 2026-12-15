@@ -80,6 +80,11 @@ The private-word scan in `npm run check` looks for a list of private terms in
 `~/opne-bots-dev/config/private-words.txt`. Without that file it prints `SKIPPED` and passes. Add
 the file with your own logins and host names to have the scan check for them.
 
+The scan also reads the commits your branch adds (those `origin/main` doesn't have): their author
+and committer address must be your GitHub noreply address (`…@users.noreply.github.com`, from
+[your email settings](https://github.com/settings/emails)), and with a list, names and messages are
+checked for your terms too. Set it with `git config user.email` before you commit.
+
 ## Write the commits
 
 Use small commits with [Conventional Commit](https://www.conventionalcommits.org/) titles, such as
