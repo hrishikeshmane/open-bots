@@ -89,6 +89,10 @@ Both limits are yours to change in the Slack row.
 - Messages from Slack count against the Bot's daily limit on automatic work (48 a day unless you
   changed it). At the limit the Bot says so once, and later messages wait until you raise it.
 - Messages that couldn't be answered within 6 hours expire with one line asking you to send again.
+- A busy chat keeps working: OpenBots keeps its own records of each channel small by dropping the
+  oldest finished ones, never a message still waiting or a reply still on its way. Your oldest
+  messages in the app's **Slack** or **Telegram** chat may then read "Message from Slack" (or
+  Telegram) instead of your words; the Bot's replies stay.
 
 ## Pause, disconnect, one computer
 
