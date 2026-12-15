@@ -411,7 +411,7 @@ function TaskRow(props: {
               ) : null}
               {allow ? (
                 <>
-                  <button className="press h-7 rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
+                  <button className="press h-7 rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground max-md:h-11 max-md:px-4 max-md:text-[15px]" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
                     Allow once{keys ? <Kbd className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
                   </button>
                   <Chip muted onPress={(event) => press(event, { kind: "open" })}>
@@ -443,7 +443,8 @@ function Chip(props: { readonly children: ReactNode; readonly muted?: boolean; r
     <button
       className={cn(
         "press inline-flex max-w-full min-w-0 items-center gap-1.5 bg-pill text-start text-[13px] hover:bg-pill-hover",
-        props.wraps ? "min-h-7 rounded-[14px] py-[5px] leading-[18px]" : "h-7 rounded-full",
+        // A phone's finger: 44px tall (calm-shots' phone audit found 28).
+        props.wraps ? "min-h-7 rounded-[14px] py-[5px] leading-[18px] max-md:min-h-11 max-md:rounded-[22px] max-md:py-2.5 max-md:text-[15px]" : "h-7 rounded-full max-md:h-11 max-md:text-[15px]",
         props.muted ? "px-3 text-muted-foreground" : "ps-[5px] pe-3 text-foreground",
       )}
       data-testid={props["data-testid"]}
