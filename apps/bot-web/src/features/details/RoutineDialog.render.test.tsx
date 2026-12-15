@@ -120,9 +120,9 @@ describe("RoutineDialog", () => {
     open({ cadence: "daily" });
     const dialog = document.querySelector("[data-testid=routine-dialog]")!;
     for (const id of ["routine-catch-up", "routine-fresh-chat", "routine-enabled"]) {
-      expect(dialog.querySelector(`[data-testid=${id}]`)?.className, id).toMatch(/touch:after:-inset-3\.5/);
+      expect(dialog.querySelector(`[data-testid=${id}]`)?.className, id).toMatch(/max-md:after:-inset-3\.5/);
     }
-    expect(dialog.className).toMatch(/touch:\[&>button\[aria-label=Close\]\]:size-11/);
+    expect(dialog.className).toMatch(/max-md:\[&>button\[aria-label=Close\]\]:size-11/);
     expect(dialog.querySelector("[data-testid=routine-time]")?.closest(".w-32")?.className).toMatch(/max-md:w-38/);
   });
 });
