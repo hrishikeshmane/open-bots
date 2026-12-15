@@ -103,7 +103,7 @@ Run them from the repo root. A checkout needs Node 26.14.0, T3's development Nod
 | --- | --- |
 | `npm run setup` | Submodule checkout, overlay mount, filtered pnpm install, the pinned server. ~30 s in a fresh clone or worktree. |
 | `npm run dev` | Starts the shared dev server if needed, then bot-web's Vite on http://127.0.0.1:5174 (`OPEN_BOTS_WEB_PORT`). Stopping it stops Vite. |
-| `npm run dev:web` | bot-web's Vite only (`OPEN_BOTS_WEB_PORT=5175 npm run dev:web` for a second one). |
+| `npm run dev:web` | bot-web's Vite only (`OPEN_BOTS_WEB_PORT=5175 npm run dev:web` for a second one, from another worktree: one per checkout). |
 | `npm run preview:web` | bot-web's production build (`apps/bot-web/dist`; build it first). E2E runs use it. |
 | `npm run openbots -- start \| stop \| restart \| status \| logs \| pair \| token` | The dev server (:4773) and its control API (:4779). `pair [--web-port N]` prints a one-time pairing link. |
 | `npm run typecheck` / `npm test` / `npm run build` | Every `@open-bots/*` package (`node scripts/ws.mjs test @open-bots/bot-kit` for one). `npm test` also runs the launcher's suite. |
