@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { nodeNeeded, SHIM_MARKER, shimText, uninstallShim } from "../install-cli.mjs";
+import { nodeNeeded, pathAdvice, SHIM_MARKER, shimText, uninstallShim } from "../install-cli.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "install-cli.mjs");
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-cli-home-"));
@@ -34,6 +34,23 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
     const help = spawnSync(shim, ["--help"], { encoding: "utf8" });
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, /^openbots: runs OpenBots/);
+  });
+
+  it("names the startup file of the person's own shell first (mac-2: a Mac's zsh was told ~/.bashrc first)", () => {
+    const line = '`export PATH="/h/.local/bin:$PATH"`';
+    assert.equal(pathAdvice("/h/.local/bin", { shell: "/bin/zsh", platform: "darwin" }), `/h/.local/bin is not on your PATH: add ${line} to ~/.zshrc, then open a new terminal`);
+    assert.equal(pathAdvice("/h/.local/bin", { shell: "/usr/bin/zsh", platform: "linux" }), `/h/.local/bin is not on your PATH: add ${line} to ~/.zshrc, then open a new terminal`);
+    assert.equal(pathAdvice("/h/.local/bin", { shell: "/bin/bash", platform: "linux" }), `/h/.local/bin is not on your PATH: add ${line} to ~/.bashrc, then open a new terminal`);
+    // Terminal on a Mac starts a login shell, and a login bash reads ~/.bash_profile, not ~/.bashrc.
+    assert.equal(pathAdvice("/h/.local/bin", { shell: "/opt/homebrew/bin/bash", platform: "darwin" }), `/h/.local/bin is not on your PATH: add ${line} to ~/.bash_profile, then open a new terminal`);
+    assert.equal(pathAdvice("/h/.local/bin", { shell: "/usr/local/bin/fish", platform: "darwin" }), "/h/.local/bin is not on your PATH: add `fish_add_path /h/.local/bin` to ~/.config/fish/config.fish, then open a new terminal");
+    for (const shell of ["", "/bin/tcsh", "/bin/sh"]) {
+      assert.equal(pathAdvice("/h/.local/bin", { shell, platform: "linux" }), `/h/.local/bin is not on your PATH: add ${line} to your shell's rc file (~/.bashrc, ~/.zshrc), then open a new shell`);
+    }
+    // The command reads $SHELL itself.
+    const zsh = spawnSync(process.execPath, [SCRIPT, "--dir", path.join(dir, "zsh-bin")], { encoding: "utf8", env: { ...env, SHELL: "/bin/zsh" } });
+    assert.equal(zsh.status, 0, zsh.stderr);
+    assert.match(zsh.stdout, /is not on your PATH: add `export PATH=".*zsh-bin:\$PATH"` to ~\/\.zshrc, then open a new terminal/);
   });
 
   it("never replaces a file it did not write (--force does), and uninstalls only its own", () => {

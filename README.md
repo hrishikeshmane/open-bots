@@ -52,8 +52,11 @@ npm install -g corepack   # Node 26 doesn't include it; it brings pnpm
 npm run setup             # a few minutes the first time
 npm run build
 npm run install-cli       # puts `openbots` in ~/.local/bin, running this clone
+export PATH="$HOME/.local/bin:$PATH"   # for this terminal, if install-cli says it isn't on your PATH (a Mac's isn't)
 openbots setup            # downloads the chat server once, then opens OpenBots, signed in
 ```
+
+install-cli names the file to put that `export` line in, so new terminals find `openbots` too.
 
 It keeps its data in `~/.openbots`, as an installed copy does, and `openbots stop`, `start` and
 `status` work as below. `git pull`, then `npm run setup`, `npm run build` and `openbots setup` again,
