@@ -186,7 +186,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
           hint={warning ? <span className="text-warning-foreground">{warning}</span> : "Subscribe to it in the ntfy app on your phone."}
           label="Topic"
           trailing={
-            <button className="inline-flex h-5 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:-my-3 touch:min-h-11" data-testid="push-generate-topic" onClick={generate} type="button">
+            <button className="inline-flex h-5 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:-my-3 touch:min-h-11" data-testid="push-generate-topic" onClick={generate} type="button">
               <RefreshCwIcon className="size-3" />
               Generate
             </button>

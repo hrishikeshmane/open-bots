@@ -30,7 +30,7 @@ type Phase =
 
 /** The way out of a page that couldn't continue: Home, and Settings › Channels where this device can open it. */
 function WayOut(props: { readonly settings: boolean }) {
-  const link = "text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex touch:min-h-11 max-md:items-center";
+  const link = "text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-11 touch:items-center";
   return (
     <div className="flex flex-wrap justify-center gap-x-5" data-testid="channels-continue-way-out">
       <Link className={link} to="/">
@@ -105,7 +105,7 @@ export function ContinuePage() {
                 <p className="text-15 leading-relaxed text-muted-foreground" data-testid="channels-continue-how-to-pair">
                   {continueHowToPair(surface)}
                 </p>
-                <Link className="justify-self-center text-15 font-medium text-strong underline underline-offset-2 max-md:inline-flex touch:min-h-11 max-md:items-center" data-testid="channels-continue-pair-phone" to="/pair/phone">
+                <Link className="justify-self-center text-15 font-medium text-strong underline underline-offset-2 touch:inline-flex touch:min-h-11 touch:items-center" data-testid="channels-continue-pair-phone" to="/pair/phone">
                   Connect this phone
                 </Link>
               </>
@@ -121,7 +121,7 @@ export function ContinuePage() {
                 {ready.held.length > 0 ? <HeldList messages={ready.held} surface={surface} /> : <p className="text-15 leading-relaxed text-muted-foreground">{continueLine(surface)}</p>}
                 <HeldChoices busy={ready.busy} count={ready.held.length} onChoose={(choice) => void choose(choice)} tall />
                 {/* The way out, in the held dialog's words: nothing moves. */}
-                <Link className="text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex touch:min-h-11 max-md:items-center" data-testid="channels-continue-not-now" to="/">
+                <Link className="text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-11 touch:items-center" data-testid="channels-continue-not-now" to="/">
                   Not now
                 </Link>
               </>
@@ -129,7 +129,7 @@ export function ContinuePage() {
           </>
         )}
         {done?.ok ? (
-          <Link className="text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex touch:min-h-11 max-md:items-center" to="/">
+          <Link className="text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-11 touch:items-center" to="/">
             Open OpenBots
           </Link>
         ) : failed ? (

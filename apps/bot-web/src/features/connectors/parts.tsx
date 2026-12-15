@@ -19,7 +19,7 @@ export { PHONE_TAP } from "../connection/ui";
 /** A switch's touch area grows to 44px on coarse pointers (F3's pattern), its look unchanged. */
 export const SWITCH_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5";
 /** A text link in a small line: a 44px tall target on phones. */
-export const LINK_TAP = "max-md:inline-flex touch:min-h-11 max-md:items-center";
+export const LINK_TAP = "touch:inline-flex touch:min-h-11 touch:items-center";
 import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
 import { useAppIconSrc } from "../../lib/connectors/icons";
 
