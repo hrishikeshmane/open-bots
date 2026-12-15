@@ -246,7 +246,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
           <p data-testid="approval-unseen" role={props.fullFailed ? "alert" : undefined}>
             {props.fullFailed ? "Couldn't load the whole request, so it can't be allowed yet. " : "Loading the whole request before it can be allowed…"}
             {props.fullFailed && props.onRetryFull ? (
-              <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
+              <button className="font-medium text-foreground underline underline-offset-2 touch:min-h-11" onClick={props.onRetryFull} type="button">
                 Retry
               </button>
             ) : null}
@@ -258,7 +258,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
             <button
               aria-controls={full ? requestId : undefined}
               aria-expanded={full}
-              className="text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-13"
+              className="text-xs text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-13"
               data-testid="approval-view-request"
               onClick={() => setFull(!full)}
               type="button"
@@ -269,7 +269,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
           {editable !== null ? (
             <button
               aria-expanded={edit.editing}
-              className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 max-md:min-h-11 max-md:text-13"
+              className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 touch:min-h-11 max-md:text-13"
               data-testid="draft-edit"
               disabled={disabled}
               onClick={() => edit.setEditing(!edit.editing)}

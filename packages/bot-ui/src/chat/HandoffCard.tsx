@@ -91,7 +91,7 @@ function FoldedMarkdown(props: { readonly text: string; readonly testId: string;
         {props.note ? <p className="mt-1 text-xs text-muted-foreground">{props.note}</p> : null}
       </div>
       {long ? (
-        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-13" onClick={() => setOpen((value) => !value)} type="button">
+        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-13" onClick={() => setOpen((value) => !value)} type="button">
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -129,7 +129,7 @@ function PlainText(props: { readonly text: string; readonly testId: string; read
         <PeerRuns text={props.text} />
       </p>
       {long ? (
-        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-13" onClick={() => setOpen((value) => !value)} type="button">
+        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-13" onClick={() => setOpen((value) => !value)} type="button">
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -434,7 +434,7 @@ function PlainContext(props: { readonly text: string }) {
         <PeerRuns text={props.text} />
       </p>
       {long ? (
-        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11" onClick={() => setOpen((value) => !value)} type="button">
+        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11" onClick={() => setOpen((value) => !value)} type="button">
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -464,7 +464,7 @@ export function HandoffAnswerLine(props: {
       {props.hint ? <span data-testid="handoff-answer-hint">{props.hint}</span> : null}
       {props.actions.map((action) => (
         <ChatCardButton
-          className="min-h-6.5 px-2 py-0.5 text-xs sm:min-h-6.5 max-md:min-h-11"
+          className="min-h-6.5 px-2 py-0.5 text-xs sm:min-h-6.5 touch:min-h-11"
           data-testid={`handoff-row-${action}`}
           disabled={props.busy !== null && props.busy !== undefined}
           key={action}

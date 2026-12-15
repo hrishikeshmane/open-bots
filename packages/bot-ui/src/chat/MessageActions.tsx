@@ -324,7 +324,7 @@ export function QuoteCard(props: {
         {props.onRemove ? (
           <button
             aria-label="Remove the quote"
-            className="press grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11 [&_svg]:size-3.5"
+            className="press grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-row-hover hover:text-foreground touch:size-11 [&_svg]:size-3.5"
             data-testid="composer-quote-remove"
             onClick={props.onRemove}
             type="button"

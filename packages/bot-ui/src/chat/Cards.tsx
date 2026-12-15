@@ -233,7 +233,7 @@ export const DraftCard = memo(function DraftCard(props: {
               <p className="text-muted-foreground" role="alert">
                 Couldn't load the full draft.{" "}
                 {props.onRetryFull ? (
-                  <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
+                  <button className="font-medium text-foreground underline underline-offset-2 touch:min-h-11" onClick={props.onRetryFull} type="button">
                     Retry
                   </button>
                 ) : null}
@@ -267,7 +267,7 @@ export const DraftCard = memo(function DraftCard(props: {
         <button
           aria-controls={open ? requestId : undefined}
           aria-expanded={open}
-          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-13"
+          className="me-auto text-xs text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-13"
           data-testid="draft-view-request"
           onClick={() => (open ? setOpen(false) : showRequest())}
           type="button"
@@ -488,7 +488,7 @@ export function FullAccessWhy(props: { readonly fullAccess: { readonly why: stri
         </span>
       ) : null}
       <Popover>
-        <PopoverTrigger className="max-md:min-h-11" data-testid="approval-full-access-why" openOnHover render={<InlineButton tone="muted" />}>
+        <PopoverTrigger className="touch:min-h-11" data-testid="approval-full-access-why" openOnHover render={<InlineButton tone="muted" />}>
           {FULL_ACCESS_QUESTION}
         </PopoverTrigger>
         <PopoverPopup aria-label={FULL_ACCESS_QUESTION} className="max-w-[min(22rem,calc(100vw-2rem))] whitespace-normal" side="top" tooltipStyle>
@@ -598,7 +598,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
         <p className="px-3.5 pb-1 text-xs text-muted-foreground" data-testid="approval-unseen" role={props.fullFailed ? "alert" : undefined}>
           {props.fullFailed ? "Couldn't load the whole request, so it can't be allowed yet. " : "Loading the whole request before it can be allowed…"}
           {props.fullFailed && props.onRetryFull ? (
-            <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
+            <button className="font-medium text-foreground underline underline-offset-2 touch:min-h-11" onClick={props.onRetryFull} type="button">
               Retry
             </button>
           ) : null}
@@ -610,7 +610,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
         <button
           aria-controls={full ? requestId : undefined}
           aria-expanded={full}
-          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:order-last max-md:min-h-11 max-md:basis-full max-md:text-13"
+          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:order-last touch:min-h-11 max-md:basis-full max-md:text-13"
           data-testid="approval-view-request"
           onClick={() => setFull((value) => !value)}
           type="button"
@@ -1017,7 +1017,7 @@ export function QuestionFields(props: {
                 aria-label={question.options.length > 0 ? `${question.header}: something else` : question.question}
                 // A field "Something else" opened takes the focus; a free-text question's, once you reached it.
                 autoFocus={hasOther(question) ? (draft?.custom ?? "") === "" : props.focusText === true}
-                className="mt-1 max-md:[&_input]:h-11 max-md:[&_input]:text-base"
+                className="mt-1 touch:[&_input]:h-11 max-md:[&_input]:text-base"
                 data-testid="question-custom"
                 onChange={(event) => {
                   const value = event.currentTarget.value;
@@ -1110,7 +1110,7 @@ export const SecretCard = memo(function SecretCard(props: {
           <Input
             aria-label={props.row.label}
             autoComplete="off"
-            className="max-md:[&_input]:h-11 max-md:[&_input]:text-base"
+            className="touch:[&_input]:h-11 max-md:[&_input]:text-base"
             data-testid="secret-input"
             disabled={disabled}
             onChange={(event) => setValue(event.currentTarget.value)}
@@ -1159,7 +1159,7 @@ export const ErrorCard = memo(function ErrorCard(props: { readonly row: ErrorRow
             <button
               aria-controls={detailsId}
               aria-expanded={open}
-              className="press inline-flex items-center gap-0.5 text-xs text-faint hover:text-muted-foreground max-md:min-h-11 max-md:text-13"
+              className="press inline-flex items-center gap-0.5 text-xs text-faint hover:text-muted-foreground touch:min-h-11 max-md:text-13"
               data-testid="error-details-toggle"
               onClick={() => setOpen((value) => !value)}
               type="button"

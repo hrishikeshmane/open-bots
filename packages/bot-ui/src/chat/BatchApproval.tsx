@@ -160,7 +160,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
                   data-testid="batch-row"
                   key={item.key}
                 >
-                  <span className="flex min-h-5 items-center max-md:min-h-11 max-md:min-w-8 max-md:justify-center">
+                  <span className="flex min-h-5 items-center touch:min-h-11 max-md:min-w-8 max-md:justify-center">
                     <Checkbox
                       aria-label={`Include ${item.target}`}
                       checked={on}
@@ -174,7 +174,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
                     <button
                       aria-expanded={open}
                       aria-label={`${item.targetLabel} ${item.target}. ${open ? "Hide" : "Show"} everything it asks`}
-                      className="min-w-0 cursor-pointer rounded-sm text-start focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none max-md:min-h-11"
+                      className="min-w-0 cursor-pointer rounded-sm text-start focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none touch:min-h-11"
                       data-testid="batch-row-toggle"
                       onClick={() => toggleOpen(item.key)}
                       type="button"
@@ -207,7 +207,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
                       </div>
                     ) : null}
                   </span>
-                  <span className="flex min-h-5 items-center justify-end text-end max-md:min-h-11" data-testid="batch-row-result">
+                  <span className="flex min-h-5 items-center justify-end text-end touch:min-h-11" data-testid="batch-row-result">
                     {result ? <ResultLine result={result} /> : current ? <LoaderIcon aria-label="Answering" className="size-3.5 motion-safe:visible-animate-spin" /> : null}
                   </span>
                 </li>

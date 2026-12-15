@@ -61,7 +61,7 @@ export function DraftDestinationPanel(props: {
   const reviewButton = (
     <button
       aria-pressed={props.reviewed}
-      className="mt-1 inline-flex items-center gap-1.5 font-medium text-foreground underline underline-offset-2 disabled:opacity-40 max-md:min-h-11"
+      className="mt-1 inline-flex items-center gap-1.5 font-medium text-foreground underline underline-offset-2 disabled:opacity-40 touch:min-h-11"
       data-testid="destination-review"
       disabled={props.disabled}
       onClick={props.onReview}
@@ -161,7 +161,7 @@ export function DraftDestinationPanel(props: {
         <button
           aria-checked={props.confirmed}
           className={cn(
-            "mt-2 flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-start font-medium transition-colors disabled:opacity-40 max-md:min-h-11",
+            "mt-2 flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-start font-medium transition-colors disabled:opacity-40 touch:min-h-11",
             props.confirmed ? "border-border-soft bg-control text-strong" : "border-warning/40 bg-warning-surface text-warning-foreground hover:border-warning/60",
           )}
           data-testid="destination-confirm"

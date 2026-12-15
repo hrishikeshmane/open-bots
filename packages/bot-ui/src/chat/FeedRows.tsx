@@ -200,7 +200,7 @@ export const AssistantBody = memo(function AssistantBody(props: {
         <button
           aria-controls={bodyId}
           aria-expanded={!folded}
-          className="mt-1 flex items-center text-13 font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-14"
+          className="mt-1 flex items-center text-13 font-medium text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-14"
           data-testid="assistant-message-more"
           onClick={() => setExpanded((value) => !value)}
           type="button"
@@ -290,7 +290,7 @@ export const UserBubble = memo(function UserBubble(props: {
         <button
           aria-controls={bodyId}
           aria-expanded={expanded}
-          className="mt-1 flex items-center text-13 font-medium whitespace-normal text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-14"
+          className="mt-1 flex items-center text-13 font-medium whitespace-normal text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-14"
           data-testid="user-message-more"
           onClick={() => setExpanded((value) => !value)}
           type="button"
@@ -496,7 +496,7 @@ export const EventChip = memo(function EventChip(props: {
       <button
         aria-controls={props.controls}
         aria-expanded={props.expanded === true}
-        className={cn(className, "group/chip press rounded-md hover:text-foreground max-md:min-h-11")}
+        className={cn(className, "group/chip press rounded-md hover:text-foreground touch:min-h-11")}
         data-chip={props.kind}
         data-icon={props.icon}
         data-testid="event-chip"
@@ -540,7 +540,7 @@ export function ContextBoundary(props: { readonly text: string; readonly note: s
         <span>{props.text}</span>
         <span className="sr-only">{props.note}</span>
         {props.onUndo ? (
-          <button className="press rounded-sm text-muted-foreground underline decoration-current/30 underline-offset-2 hover:text-foreground max-md:min-h-11" data-testid="context-boundary-undo" onClick={props.onUndo} type="button">
+          <button className="press rounded-sm text-muted-foreground underline decoration-current/30 underline-offset-2 hover:text-foreground touch:min-h-11" data-testid="context-boundary-undo" onClick={props.onUndo} type="button">
             Undo
           </button>
         ) : null}
@@ -617,7 +617,7 @@ export const WorkedToggle = memo(function WorkedToggle(props: {
   readonly summary?: string | null | undefined;
 }) {
   return (
-    <div className="mb-2 w-fit max-w-full max-md:mb-0 max-md:[&>button]:min-h-11">
+    <div className="mb-2 w-fit max-w-full max-md:mb-0 touch:[&>button]:min-h-11">
       <WorkLogButton
         aria-controls={props.controls}
         aria-expanded={props.expanded}
@@ -695,7 +695,7 @@ export const StepList = memo(function StepList(props: {
   return (
     <div
       // Phones: every expandable line is a 44px target (WorkLog rows are 24px and take no className).
-      className="mb-1 border-s border-border-soft ps-3 text-13 max-md:ps-2.5 max-md:[&_[role=button]]:flex max-md:[&_[role=button]]:min-h-11 max-md:[&_[role=button]]:flex-col max-md:[&_[role=button]]:justify-center"
+      className="mb-1 border-s border-border-soft ps-3 text-13 max-md:ps-2.5 touch:[&_[role=button]]:flex touch:[&_[role=button]]:min-h-11 touch:[&_[role=button]]:flex-col touch:[&_[role=button]]:justify-center"
       data-testid="step-list"
       id={props.id}
     >
@@ -954,7 +954,7 @@ export const PendingRow = memo(function PendingRow(props: {
       {canToggle ? (
         <button
           aria-expanded={props.expanded}
-          className="group/pending press justify-self-start text-start hover:text-foreground max-md:min-h-11"
+          className="group/pending press justify-self-start text-start hover:text-foreground touch:min-h-11"
           onClick={(event) => {
             markInput(event);
             props.onToggle?.();

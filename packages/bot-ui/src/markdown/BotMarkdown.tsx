@@ -57,7 +57,7 @@ function RemoteImage(props: { readonly src: string; readonly alt: string; readon
   return (
     <button
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-soft bg-control px-2 py-1 align-middle text-12.5 text-muted-foreground hover:text-foreground max-md:min-h-11",
+        "inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-soft bg-control px-2 py-1 align-middle text-12.5 text-muted-foreground hover:text-foreground touch:min-h-11",
         props.standalone && "my-2",
       )}
       data-testid="markdown-image-gate"

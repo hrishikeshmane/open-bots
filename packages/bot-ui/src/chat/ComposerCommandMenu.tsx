@@ -53,7 +53,7 @@ export function ComposerCommandMenu(props: {
                 <div
                   aria-selected={active}
                   className={cn(
-                    "flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-start select-none max-md:min-h-11",
+                    "flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-start select-none touch:min-h-11",
                     active ? "bg-row-hover text-strong" : "text-foreground",
                   )}
                   data-composer-item-id={item.id}

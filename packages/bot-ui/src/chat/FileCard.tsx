@@ -38,7 +38,7 @@ function Action(props: { readonly label: string; readonly onClick: () => void; r
   return (
     <button
       aria-label={props.label}
-      className="press grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground disabled:opacity-50 max-md:size-11 [&_svg]:size-4"
+      className="press grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground disabled:opacity-50 touch:size-11 [&_svg]:size-4"
       data-testid={props.testId}
       disabled={props.disabled}
       onClick={props.onClick}
@@ -78,7 +78,7 @@ export function FileCard(props: {
       title={props.path}
     >
       <button
-        className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 ps-0.5 text-start disabled:cursor-default max-md:min-h-11"
+        className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 ps-0.5 text-start disabled:cursor-default touch:min-h-11"
         data-testid="file-card-open"
         disabled={!open || props.busy}
         onClick={open}

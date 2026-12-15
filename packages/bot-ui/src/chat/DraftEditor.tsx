@@ -135,7 +135,7 @@ export function EditedLine(props: { readonly onReset: () => void; readonly disab
       <span>You edited this.</span>
       <button
         aria-label={`Reset to ${props.botName ? `${props.botName}'s` : "the Bot's"} version`}
-        className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline disabled:opacity-40 max-md:min-h-11"
+        className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline disabled:opacity-40 touch:min-h-11"
         data-testid="draft-reset"
         disabled={props.disabled}
         onClick={props.onReset}

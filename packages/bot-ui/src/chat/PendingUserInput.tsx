@@ -243,7 +243,7 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
           {request.dismissible && props.onDismiss ? (
             <button
               aria-label="Skip these questions"
-              className="relative z-10 -me-1 flex size-7 shrink-0 items-center justify-center rounded-full text-faint outline-none transition-[color,background-color,scale] duration-(--duration-press) ease-(--ease-out) hover:bg-pill-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94] disabled:opacity-50 max-md:size-11 dark:hover:bg-row-hover"
+              className="relative z-10 -me-1 flex size-7 shrink-0 items-center justify-center rounded-full text-faint outline-none transition-[color,background-color,scale] duration-(--duration-press) ease-(--ease-out) hover:bg-pill-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94] disabled:opacity-50 touch:size-11 dark:hover:bg-row-hover"
               data-testid="question-dismiss"
               disabled={disabled}
               onClick={() => void run("dismiss", () => props.onDismiss!().then((failure) => (failure === null ? (keepQuestion(request.requestId, null), failure) : failure)))}

@@ -123,7 +123,7 @@ export function ChatCardButton({
         "rounded-full px-3.5 text-13.5 font-medium shadow-none before:rounded-full disabled:opacity-40 sm:text-13.5",
         icon ? "size-8 sm:size-8" : "h-auto min-h-8 max-w-full whitespace-normal py-1 text-center [overflow-wrap:anywhere] sm:h-auto sm:min-h-8",
         "max-md:flex-1 max-md:text-15",
-        icon ? "max-md:size-11" : "max-md:min-h-11 max-md:py-2",
+        icon ? "touch:size-11" : "touch:min-h-11 max-md:py-2",
         icon && "px-0 text-muted-foreground max-md:flex-none",
         tone === "secondary" && "bg-control",
         // A phone has no hover: there a ghost action is a pill like the rest.

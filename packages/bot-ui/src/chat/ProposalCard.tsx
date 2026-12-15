@@ -119,7 +119,7 @@ export function RoutineProposalCard(props: {
               {view.summary}
             </p>
             <details className="group mt-1.5" data-testid="proposal-details">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-13 [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground touch:min-h-11 max-md:text-13 [&::-webkit-details-marker]:hidden">
                 {view.once ? "What it sends" : "What it sends each time"}
                 <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
               </summary>
@@ -169,7 +169,7 @@ export function RoutineProposalCard(props: {
                     }
                   />
                   <MenuPopup align="start" side="top">
-                    <MenuItem className="max-md:min-h-11" data-testid="proposal-dont-offer" onClick={props.dontOffer.onSelect}>
+                    <MenuItem className="touch:min-h-11" data-testid="proposal-dont-offer" onClick={props.dontOffer.onSelect}>
                       {props.dontOffer.label}
                     </MenuItem>
                   </MenuPopup>
