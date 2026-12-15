@@ -1,7 +1,7 @@
 import type { BotsProviderStatus } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { CheckStatus, ReadinessCheck } from "./index.ts";
+import type { CheckStatus, ReadinessCheck } from "./reportTypes.ts";
 import { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine } from "./providers.ts";
 
 const check = (id: string, status: CheckStatus, over: Partial<ReadinessCheck> = {}): ReadinessCheck => ({

@@ -5,7 +5,9 @@
 import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createBotFeedDeriver, FRESH_BOUNDARY, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow, FeedOptions } from "./feedRows.ts";
+import { FRESH_BOUNDARY } from "./feedRules.ts";
 
 let position = 0;
 function item(kind: ChatItem["kind"], at: string, fields: Record<string, unknown> = {}): ChatItem {

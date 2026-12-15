@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 
-import { T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
+import { T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
 import { loadPermissionsKit } from "../src/control/permissions.mjs";
 import { decide, guardAllowRead } from "../src/control/t3Guard/index.mjs";
 import * as secrets from "../src/control/t3Guard/secrets.mjs";

@@ -2,8 +2,9 @@
 // while the launcher is down too: the surface, on or paused, its Bot (or that it was deleted),
 // paired, whether the gateway runs (its status.json and a live pid), and how many messages wait.
 // Every surface (Slack and Telegram), each from its own files (journal.mjs `surfaceFile`).
+import { channelBots } from "./boundBots.mjs";
 import { hasTokens, readChannelsConfig, readChannelsJson, SURFACE_NAMES, SURFACES } from "./config.mjs";
-import { channelBots, HOST_FILE } from "./host.mjs";
+import { HOST_FILE } from "./hostFiles.mjs";
 import { surfaceFile } from "./journal.mjs";
 import { ownerOf } from "./principals.mjs";
 

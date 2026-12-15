@@ -39,7 +39,7 @@ import { createSiteAllowed } from "./control/rules.mjs";
 import { createHandoffWorker } from "./control/handoffWorker.mjs";
 import { createChannelsHub } from "./channels/service.mjs";
 import { readOutFile, uploadFile } from "./control/files.mjs";
-import { readBotsModels } from "./control/botsSettings.mjs";
+import { readBotsModels } from "./control/botsSettingsState.mjs";
 import { createRoomHost } from "./control/roomHost.mjs";
 import { readClock } from "./limits/clock.mjs";
 import { startStaticServer } from "./static.mjs";

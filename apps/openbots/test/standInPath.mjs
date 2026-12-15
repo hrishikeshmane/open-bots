@@ -64,7 +64,7 @@ if (!process.env.OPEN_BOTS_TEST_STAND_INS) {
     fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${logLine(name)}echo "stand-in ${name}: the launcher's tests never run the host's ${name}; inject it" >&2\nexit 97\n`, { mode: 0o755 });
   }
   process.env.OPEN_BOTS_TEST_STAND_INS = dir;
-  // No launcher a test starts reads the owner's own Claude Code settings (sandbox.mjs ownerProviderEnvironment).
+  // No launcher a test starts reads the owner's own Claude Code settings (sandboxProviderEnv.mjs ownerProviderEnvironment).
   process.env.OPEN_BOTS_CLAUDE_SETTINGS = path.join(dir, "no-claude-settings.json");
   process.env.PATH = `${dir}${path.delimiter}${process.env.PATH ?? ""}`;
 

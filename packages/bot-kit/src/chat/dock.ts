@@ -4,7 +4,7 @@
  * outcome takes its place. Pure: which rows dock, and which buttons stay visible on an approval.
  */
 import type { ApprovalAction } from "./approvals.ts";
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 import type { HelperRow } from "./helperRows.ts";
 
 export type DockedRow = Extract<BotFeedRow, { readonly kind: "approval" | "draft" | "question" | "secret" | "handoff" | "handoff-answer" }>;

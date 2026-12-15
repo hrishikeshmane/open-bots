@@ -635,7 +635,7 @@ describe("the answerer", () => {
     }
     assert.equal(readRuleAudit(m.paths, "scout").status, "altered");
     // Readiness names it (GET /v1/bots-provider savedRules.broken), not only the Rules section.
-    const { botsProviderInfo } = await import("../src/control/botsSettings.mjs");
+    const { botsProviderInfo } = await import("../src/control/botsProviderInfo.mjs");
     assert.deepEqual(botsProviderInfo(m.paths, { env: { PATH: "/usr/bin:/bin" } }).savedRules.broken.map((entry) => [entry.botId, /audit is altered/.test(entry.reason)]), [["scout", true]]);
   });
 
