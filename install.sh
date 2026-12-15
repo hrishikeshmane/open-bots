@@ -90,7 +90,10 @@ canonical() {
     probe="${probe%/*}"
     [ -n "$probe" ] || probe=/
   done
-  printf '%s%s' "$(CDPATH='' cd -P -- "$probe" && pwd)" "$rest"
+  found="$(CDPATH='' cd -P -- "$probe" && pwd)"
+  # The root itself: "/" and "/x" make "/x", never "//x" (a path whose folders don't exist yet).
+  if [ "$found" = / ] && [ -n "$rest" ]; then found=; fi
+  printf '%s%s' "$found" "$rest"
 }
 
 # Refuses a folder OpenBots must not write: outside your home, the home itself, or a live T3
