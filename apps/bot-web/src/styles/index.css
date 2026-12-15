@@ -81,7 +81,9 @@
   body :has([data-testid="chat-feed"]) > :not(:has([data-testid="chat-feed"]), [data-testid="chat-feed"]) {
     display: none !important;
   }
+  [data-testid="chat-feed"],
   [data-testid="chat-feed"] * {
+    color-scheme: light !important;
     color: CanvasText !important;
   }
   [data-testid="chat-feed"] .bubble-accent,

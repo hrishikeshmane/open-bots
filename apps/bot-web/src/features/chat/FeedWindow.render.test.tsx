@@ -254,6 +254,45 @@ describe("the feed's window", () => {
     await feed.unmount();
   });
 
+  it("keeps the reader's place across a print, and pages no history in while printing", async () => {
+    // The top sentinel's observer, driven by hand: it fires as paper layout puts every row in view.
+    const fired: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+    const before = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        fired.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    let earlier = 0;
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const paging = { ...controller, chat: { ...controller.chat, history: { hasMore: true, loading: false, error: null } }, loadEarlier: async () => ((earlier += 1), "noop"), rows };
+    await act(async () => root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: paging as never, empty: null, environmentId: "env" as never })));
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = 120 * ROW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    window.dispatchEvent(new Event("beforeprint"));
+    // Paper: the feed no longer scrolls, so its scroll is 0, and the sentinel is in view.
+    feed.scrollTop = 0;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await act(async () => fired.at(-1)?.([{ isIntersecting: true }]));
+    expect(earlier).toBe(0);
+    await act(async () => window.dispatchEvent(new Event("afterprint")));
+    await settle();
+    expect(feed.scrollTop).toBe(120 * ROW_PX);
+    // Not printing, the sentinel pages history in as before.
+    await act(async () => fired.at(-1)?.([{ isIntersecting: true }]));
+    expect(earlier).toBe(1);
+    await act(async () => root.unmount());
+    globalThis.IntersectionObserver = before;
+  });
+
   it("copies a stretch of messages with who said each", async () => {
     // The selection starts in a reply, whose Markdown has its own copy (bot-ui BotMarkdown): the feed's wins.
     const reply: BotFeedRow = { kind: "assistant", key: "user:298", itemId: "r298", runId: "r1", text: "Message number 298 is sorted.", streaming: false, attachments: [], header: null, continues: false } as never;

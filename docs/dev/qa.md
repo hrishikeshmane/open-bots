@@ -72,6 +72,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `quiet-e2e.ts` | `--only quiet` | Quiet at rest | the suite | 22 min (load 3-3, suite) |
 | `quiet-hours-e2e.ts` | `--only quiet-hours` | Settings › Notifications and quiet hours | the suite | 69 s (load 4-4, suite) |
 | `redirect-e2e.ts` | `--only redirect` | Deny and send | the suite | 48 s (load 4-4, suite) |
+| `reading-e2e.ts` | `--only reading` | A chat printed (whole, no sidebar or composer, dark ink), in forced colours (bubbles edged) and copied (who said what) | the suite | about 3 min (load ~30, alone) |
 | `rooms-e2e.ts` | `--only rooms` | Group chats phase 1 | the suite | 11 min (load 4-2, suite) |
 | `roster-e2e.mjs` | `--only roster` | The roster | the suite | 50 s (load 5-5, suite) |
 | `routine-calendar-e2e.ts` | `--only routine-calendar` | The routine calendar and Catch up on start | the suite | 16 min (load 5-3, suite) |
