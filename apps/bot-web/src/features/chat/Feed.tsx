@@ -3,7 +3,7 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, reactionKey, UNREAD_KEY, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, isPlaceholderLabel, linkIdOf, memoryEditLine, reactionKey, UNREAD_KEY, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -533,6 +533,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
           onToggle={row.runId ? () => controller.toggleRun(row.runId!) : undefined}
           progress={row.progress}
           startedAt={row.startedAt}
+          placeholder={isPlaceholderLabel(row.label)}
           stepCount={row.stepCount}
           waitedMs={row.waitedMs}
         />
