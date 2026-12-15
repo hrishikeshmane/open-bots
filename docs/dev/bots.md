@@ -203,9 +203,15 @@ all from the launcher (the folder call, or one step of its own undo: OpenBots on
 stopped mid-create), the note is kept as it is (`end({ leftBehind: true })`), not marked `undone`:
 what the create made may still be there, so once the computer answers, the overlay undoes it the
 way it undoes a reload's cut-off create, and marks the note `undone` itself if the project hasn't
-shown up yet. The same 15 minutes and the same refusal of a phone's credential hold. Tests:
-`lib/bots/cutCreates.test.ts`, `lifecycle.test.ts` ("createBot notes the create…"), and the
-launcher's `bots.test.mjs` ("lists a folder as a create in progress…").
+shown up yet. The same 15 minutes and the same refusal of a phone's credential hold. A note is
+judged only by a listing the launcher gave after the create began (`DirectoryCore.creating` and
+its `listedAt` exist only while the launcher's current answer is in: none while a re-read is in
+flight or the launcher is out of reach, when the page still shows the listing it read before);
+an older listing neither undoes nor drops it (qa-5 upg K-2: a restart brought the server's
+connection back before the launcher, and the old listing dropped the note). Tests:
+`lib/bots/cutCreates.test.ts`, `lifecycle.test.ts` ("createBot notes the create…"),
+`directorySnapshot.test.tsx` ("the creates in progress…"), and the launcher's `bots.test.mjs`
+("lists a folder as a create in progress…").
 
 ## Routes (feature `bots`)
 

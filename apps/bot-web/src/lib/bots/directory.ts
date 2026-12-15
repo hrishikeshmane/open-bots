@@ -412,9 +412,12 @@ interface DirectoryCore {
   /**
    * Once the directory is confirmed: the launcher's creates in progress, each with the server's
    * projects on its folder (JSON of `createsInProgress`), for this tab to settle its cut-off create
-   * (`cutCreates.ts`). Null before.
+   * (`cutCreates.ts`). Null before, and null while a re-read is in flight or the launcher is out of
+   * reach (the listing kept then was read before anything since: qa-5 upg K-2).
    */
   readonly creating: string | null;
+  /** When the listing `creating` comes from was read (ms, this page's clock); null with `creating`. */
+  readonly listedAt: number | null;
   /** Once confirmed: the ids of every project the server has (one per line), for a create's late project (`cutCreates.ts`). "" before. */
   readonly projectIds: string;
 }
@@ -520,6 +523,7 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
         folderKey: null,
         finishDeletes: "",
         creating: null,
+        listedAt: null,
         projectIds: "",
       };
     } else {
@@ -560,11 +564,13 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
         pendingRoots: pending,
         folderKey: folderKey.value,
         finishDeletes: confirmed ? cut.finish.join("\n") : "",
-        creating: confirmed ? JSON.stringify(createsInProgress(listing, shell.projects)) : null,
+        // Only the launcher's current answer: a cut-off create is judged by a listing read after it.
+        creating: confirmed && state.status === "ready" ? JSON.stringify(createsInProgress(listing, shell.projects)) : null,
+        listedAt: confirmed && state.status === "ready" ? state.at : null,
         projectIds: confirmed ? shell.projects.map((project) => project.id).join("\n") : "",
       };
     }
-    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey && previous.finishDeletes === next.finishDeletes && previous.creating === next.creating && previous.projectIds === next.projectIds) return previous;
+    if (previous !== null && sameDirectory(previous.directory, next.directory) && previous.pendingRoots === next.pendingRoots && previous.folderKey === next.folderKey && previous.finishDeletes === next.finishDeletes && previous.creating === next.creating && previous.listedAt === next.listedAt && previous.projectIds === next.projectIds) return previous;
     previous = next;
     return next;
   });
@@ -577,6 +583,7 @@ const NO_SERVER: DirectoryCore = {
   folderKey: null,
   finishDeletes: "",
   creating: null,
+  listedAt: null,
   projectIds: "",
 };
 const noServerAtom = Atom.make(NO_SERVER);
@@ -806,12 +813,13 @@ export function useBotDirectory(): BotDirectory {
 /**
  * The active server's creates in progress once its directory is confirmed (null before, or
  * without a server): `{ slug, projectIds }` each, as JSON (`DirectoryCore.creating`), and the ids
- * of the server's projects, one per line (`DirectoryCore.projectIds`).
+ * of the server's projects, one per line (`DirectoryCore.projectIds`); `listedAt`: when that
+ * listing was read.
  */
-export function useCreatesInProgress(): { readonly environmentId: EnvironmentId | null; readonly creating: string | null; readonly projectIds: string } {
+export function useCreatesInProgress(): { readonly environmentId: EnvironmentId | null; readonly creating: string | null; readonly listedAt: number | null; readonly projectIds: string } {
   const environmentId = useActiveEnvironment()?.environmentId ?? null;
   const core = useAtomValue(environmentId === null ? noServerAtom : directoryFamily(environmentId));
-  return { environmentId, creating: core.creating, projectIds: core.projectIds };
+  return { environmentId, creating: core.creating, listedAt: core.listedAt, projectIds: core.projectIds };
 }
 
 /**

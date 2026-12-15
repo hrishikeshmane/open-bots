@@ -48,7 +48,7 @@ vi.mock("../../connection/hooks", async (importOriginal) => ({
 const { Atom } = await import("effect/reactivity");
 const { appAtomRegistry } = await import("../atomRegistry");
 const { setLauncherControl } = await vi.importActual<typeof import("../../connection/control")>("../../connection/control");
-const { botSpecState, useBotDirectory } = await import("./directory");
+const { botSpecState, refreshBotDirectory, useBotDirectory, useCreatesInProgress } = await import("./directory");
 const { readDirectorySnapshot, writeDirectorySnapshot, SNAPSHOT_MAX_CHARS } = await import("./directorySnapshot");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -211,5 +211,50 @@ describe("the Bot directory an earlier page load kept", () => {
     writeDirectorySnapshot("big", { listing: LISTING as never, specs: [] });
     writeDirectorySnapshot("big", { listing: LISTING as never, specs: [{ workspaceRoot: "/bots/x", projectId: "p", expected: null, contents: "x".repeat(SNAPSHOT_MAX_CHARS) }] });
     expect(window.localStorage.getItem(keyOf("big"))).toBeNull();
+  });
+});
+
+describe("the creates in progress a cut-off create is settled by (qa-5 upg K-2)", () => {
+  function mountCreates() {
+    const seen: Array<{ creating: string | null; listedAt: number | null }> = [];
+    function Probe() {
+      // The roster reads the listing (its driver); the finisher only watches what it found.
+      useBotDirectory();
+      const { creating, listedAt } = useCreatesInProgress();
+      seen.push({ creating, listedAt });
+      return null;
+    }
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+    return { now: () => seen.at(-1)!, unmount: () => act(() => root.unmount()) };
+  }
+
+  it("are only the launcher's current answer: none while a re-read is in flight or the launcher is out of reach, never the listing kept from before", async () => {
+    server({ kept: "none", connected: true, shell: "live" });
+    mocks.listBots.current = async () => ({ ok: true, value: { ...LISTING, creating: ["old-cut"] } });
+    const view = mountCreates();
+    await settle();
+    const first = view.now();
+    expect(first.creating === null ? null : JSON.parse(first.creating)).toEqual([{ slug: "old-cut", projectIds: [] }]);
+    expect(typeof first.listedAt).toBe("number");
+    // The launcher stops (a create pressed now makes a folder this listing can't know about).
+    let answer: (result: ListResult) => void = () => undefined;
+    mocks.listBots.current = () => new Promise<ListResult>((resolve) => (answer = resolve));
+    const reading = refreshBotDirectory();
+    await settle();
+    expect(view.now(), "while the re-read is in flight").toEqual({ creating: null, listedAt: null });
+    await act(async () => answer(UNREACHABLE));
+    await reading;
+    await settle();
+    expect(view.now(), "while the launcher is out of reach").toEqual({ creating: null, listedAt: null });
+    // It is back: its own answer, read after the create, lists the new folder.
+    mocks.listBots.current = async () => ({ ok: true, value: { ...LISTING, creating: ["old-cut", "new-cut"] } });
+    await act(async () => await refreshBotDirectory());
+    await settle();
+    const back = view.now();
+    expect(back.creating === null ? null : JSON.parse(back.creating).map((entry: { slug: string }) => entry.slug)).toEqual(["old-cut", "new-cut"]);
+    expect(back.listedAt).toBeGreaterThan(first.listedAt!);
+    view.unmount();
   });
 });
