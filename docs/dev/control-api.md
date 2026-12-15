@@ -59,8 +59,12 @@ old token's SHA-256, 14 days) and then a new master token. The old token opens n
 with an allowed Origin, JSON), which answers that browser's own `{ controlToken, browser }`. The
 same route swaps the current master token if a browser holds it (a QA link with
 `#controlToken=`). bot-web swaps a saved token that is not `obb_`/`obd_` once on load (`connection/control.ts`
-`upgradeLauncherToken`, one tab at a time under a Web Lock). The window ends at `until` or at the
-first Sign out others; then 401 `upgrade_refused`.
+`upgradeLauncherToken`, one tab at a time under a Web Lock). Reads the page sent with the old token
+before the swap answered come back 401: the stream hubs then use the token saved now
+(`launcherEvents.ts`), and the Bot directory reads its listing again with it
+(`lib/bots/directory.ts` `rereadAfterTokenChange`), so the first visit after an update shows the
+Bots without a reload. The window ends at `until` or at the first Sign out others; then 401
+`upgrade_refused`.
 
 **Wrong bearers are rate-limited** (`control/bearerLimit.mjs`): each wrong bearer counts against
 the browser or phone it names when that one exists, else one shared bucket (the master, the T3

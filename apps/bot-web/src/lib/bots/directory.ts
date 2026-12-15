@@ -608,9 +608,30 @@ function noControlFor(core: DirectoryCore): BotDirectory {
  */
 let driver: { readonly control: LauncherControl; users: number; readonly dispose: () => void } | null = null;
 
+/** Per server: the launcher token the directory's readers last read with. */
+const readWith = new Map<string, string>();
+
+/**
+ * The token changed (v0.5's shared one swapped for this browser's own as the page loads, or a
+ * re-pair): a listing read with the old one may have been refused (401, "connect this browser
+ * again") or still be on its way to that. Once it is in, a listing that didn't come is read again
+ * with this token (qa-5 upg U-3: the first visit after an update showed no Bots until a reload).
+ */
+function rereadAfterTokenChange(client: ControlClient, environmentId: string): void {
+  void (inflight.get(environmentId) ?? Promise.resolve()).then(() => {
+    const state = listingState(environmentId);
+    if (state.status !== "error" && state.status !== "idle") return;
+    clearRetry(environmentId);
+    void refreshBotDirectory(client, environmentId);
+  });
+}
+
 function acquireDriver(control: LauncherControl): () => void {
   const client = makeControlClient(control);
   const environmentId = control.environmentId as EnvironmentId;
+  const before = readWith.get(environmentId);
+  readWith.set(environmentId, control.token);
+  if (before !== undefined && before !== control.token) rereadAfterTokenChange(client, environmentId);
   refreshIfStale(client, environmentId);
   if (driver === null || driver.control !== control) {
     driver?.dispose();
