@@ -464,7 +464,15 @@ a time with `elementFromPoint` while the point still lands on the control, so a 
 (bot-web's `PHONE_HIT`, bot-ui Button's `pointer-coarse` hit area) counts and a neighbour on top does
 not. A label or a clickable row around the control forwards the tap; a point inside the control's
 own box under something that takes no tap (a sticky composer, a scroller's clip) counts, since that
-is where a scroll left it; a control whose centre is covered is left out. Each finding names where
+is where a scroll left it; a control whose centre is covered is left out. A control a finger cannot
+reach at that moment is not a target and is listed in `notTargets` with why, never skipped by name:
+"scrolled out" (its box is not wholly inside the visible box of an ancestor a person scrolls, so a
+scroll brings it out; a box that clips without scrolling still counts) and "covered" (what its centre
+hits belongs to another layer that does not hold it: an open sheet, dialog, menu or popover, or a fixed
+or sticky bar). Every run with a touch size first checks the probe on a planted page (named: a 24 px
+button in view, one in a scroller, one whose hit area a fixed bar cuts; not targets: one half scrolled
+out, one under an open sheet) and stops if it names the wrong ones; `--self-check` runs only that
+(seconds, no stack, no build). Each finding names where
 a reach stopped (`stops`). Two named exceptions (`PHONE_TARGET_EXCEPTIONS` in the script, each with
 its reason): the composer's one-line field (a tap anywhere on the composer's surface focuses it) and
 New Bot's model chip (44 px tall, under the category chips' grown hit areas).

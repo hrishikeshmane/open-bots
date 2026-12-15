@@ -44,6 +44,8 @@
 //                 ("dialog actions": on screen and tappable, or in a scroller inside the dialog)
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
+//     [--self-check]  only the phone-target probe's check on a planted page (no stack, no build, no --out);
+//                 every run with a touch size runs it first and stops if the probe names the wrong controls
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -79,8 +81,16 @@ const { values } = parseArgs({
     audit: { type: "boolean", default: false },
     strict: { type: "boolean", default: false },
     dialogs: { type: "boolean", default: false },
+    "self-check": { type: "boolean", default: false },
   },
 });
+// --self-check: only the phone-target probe's own check on a planted page (no stack, no build), as
+// every run with a touch size does first. Exit 1 when the probe names the wrong controls.
+if (values["self-check"]) {
+  const problems = await probeSelfCheck();
+  process.stdout.write(problems.length === 0 ? "phone-target probe: self-check ok\n" : `phone-target probe: self-check FAILED\n${problems.map((line) => `  ${line}\n`).join("")}`);
+  process.exit(problems.length === 0 ? 0 : 1);
+}
 const THEMES = values.themes!.split(",").map((name) => name.trim());
 if (THEMES.some((name) => !["dark", "light", "black", "warm"].includes(name))) throw new Error(`--themes: dark, light, black or warm (got ${values.themes})`);
 // A plain width, WIDTHxHEIGHT for a phone on its side, or WIDTHxHEIGHT-touch for a touch tablet (its
@@ -314,7 +324,45 @@ function auditPage(minTarget) {
   // top does not. A label or a clickable row around it (Connect apps' cards) forwards the tap, and the
   // screen's edge counts as a hit (a finger there still lands on it). A control whose centre is covered
   // is not tappable here at all and is left out.
+  //
+  // Not a target at this moment (touch-left), so not measured, and listed in `notTargets` with why:
+  // only a control a finger cannot reach right now, for one of two reasons, never by its name.
+  //  - "scrolled out": its own box is not wholly inside the visible box of an ancestor that a person
+  //    scrolls (overflow auto or scroll, with something to scroll); a scroll brings it out, whole.
+  //    A clip by a box that does not scroll (overflow hidden) is the app's, so it is still measured.
+  //  - "covered": what its centre hits belongs to another layer that does not hold it (an open
+  //    sheet, a dialog, a menu, a popover, or a fixed or sticky bar over it); a finger there taps that.
   const hitTargets = [];
+  const notTargets = [];
+  const scrolledOut = (element, box) => {
+    for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const scrollsX = ["auto", "scroll"].includes(style.overflowX) && node.scrollWidth > node.clientWidth + 1;
+      const scrollsY = ["auto", "scroll"].includes(style.overflowY) && node.scrollHeight > node.clientHeight + 1;
+      if (!scrollsX && !scrollsY) continue;
+      const outer = node.getBoundingClientRect();
+      const left = outer.left + node.clientLeft;
+      const top = outer.top + node.clientTop;
+      if (scrollsX && (box.left < left - 0.5 || box.right > left + node.clientWidth + 0.5)) return true;
+      if (scrollsY && (box.top < top - 0.5 || box.bottom > top + node.clientHeight + 0.5)) return true;
+    }
+    return false;
+  };
+  const LAYER = "dialog,[popover],[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[data-slot$=-popup]";
+  const layerOf = (node) => {
+    for (let up = node; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+      const { position } = getComputedStyle(up);
+      if (position === "fixed" || position === "sticky" || up.matches(LAYER)) return up;
+    }
+    return null;
+  };
+  const coveredAtCentre = (element, host, x, y) => {
+    const at = document.elementFromPoint(x, y);
+    if (at === null || element.contains(at) || at.contains(element) || at.closest(CONTROL) === element) return false;
+    if (host !== null && host.contains(at)) return false;
+    const layer = layerOf(at);
+    return layer !== null && !layer.contains(element);
+  };
   if (minTarget >= 44) {
     for (const element of document.querySelectorAll(CONTROL)) {
       if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) continue;
@@ -351,6 +399,14 @@ function auditPage(minTarget) {
       };
       const cx = box.left + box.width / 2;
       const cy = box.top + box.height / 2;
+      if (scrolledOut(element, box)) {
+        notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "scrolled out" });
+        continue;
+      }
+      if (coveredAtCentre(element, host, cx, cy)) {
+        notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "covered" });
+        continue;
+      }
       if (!hits(cx, cy)) continue;
       // Where a reach stops short, what the finger lands on instead (for reading the rule's findings).
       const stops = [];
@@ -561,7 +617,56 @@ function auditPage(minTarget) {
   }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, hitTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable };
+  return { smallTargets: small, hitTargets, notTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable };
+}
+
+/**
+ * The phone-target probe's own check (touch-left), on a planted page a phone's size, so a change to
+ * the probe can neither hide a real small target nor bring back a control a finger cannot reach yet.
+ * Named: a 24 px button in view, one in view inside a scroller, one whose grown hit area a fixed bar
+ * cuts at its edge. Not named: 44 px buttons, a 24 px button whose ::after makes 44 px. Not a target
+ * now: a button half scrolled out of its scroller above another button, and a 24 px button with a
+ * 44 px ::after under an open fixed sheet. Returns what came out wrong (empty: ok).
+ */
+async function probeSelfCheck(): Promise<Array<string>> {
+  const html = `<style>
+    body { margin: 0; font: 16px sans-serif; }
+    button { all: unset; box-sizing: border-box; position: absolute; display: block; background: #ccc; }
+    .grown::after { content: ""; position: absolute; inset: -10px; }
+  </style>
+  <button data-testid="small" style="left: 20px; top: 20px; width: 24px; height: 24px">a</button>
+  <button data-testid="big" style="left: 100px; top: 20px; width: 44px; height: 44px">b</button>
+  <button class="grown" data-testid="grown" style="left: 200px; top: 30px; width: 24px; height: 24px">c</button>
+  <div data-testid="scroller" style="position: absolute; left: 20px; top: 100px; width: 200px; height: 120px; overflow-y: auto">
+    <div style="position: relative; height: 400px">
+      <button data-testid="small-in-scroller" style="left: 10px; top: 10px; width: 24px; height: 24px">d</button>
+      <button data-testid="scrolled-out" style="left: 10px; top: 90px; width: 44px; height: 44px">e</button>
+    </div>
+  </div>
+  <button data-testid="below" style="left: 0; top: 220px; width: 300px; height: 44px">f</button>
+  <button class="grown" data-testid="edge-under-bar" style="left: 20px; top: 330px; width: 24px; height: 24px">g</button>
+  <div style="position: fixed; left: 0; right: 0; top: 300px; height: 26px; background: #eee"></div>
+  <button class="grown" data-testid="under-sheet" style="left: 20px; top: 560px; width: 24px; height: 24px">h</button>
+  <div role="dialog" style="position: fixed; left: 0; right: 0; bottom: 0; height: 300px; background: #fff"></div>`;
+  const browser = (await launchChrome()) as { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
+  try {
+    const page = await browser.newPage({ width: 390, height: 844, mobile: true });
+    // A phone's layout viewport (390 px wide), as the app's own meta tag gives it.
+    await page.evaluate(`(document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1">', document.body.innerHTML = ${JSON.stringify(html)}, "noop")`);
+    const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }> };
+    const named = found.hitTargets.map((target) => target.testid).toSorted();
+    const skipped = found.notTargets.map((target) => `${target.testid} (${target.why})`).toSorted();
+    const problems: Array<string> = [];
+    const wantNamed = ["edge-under-bar", "small", "small-in-scroller"];
+    const wantSkipped = ["scrolled-out (scrolled out)", "under-sheet (covered)"];
+    if (named.join() !== wantNamed.join()) problems.push(`named ${JSON.stringify(named)}, want ${JSON.stringify(wantNamed)}`);
+    if (skipped.join() !== wantSkipped.join()) problems.push(`not targets ${JSON.stringify(skipped)}, want ${JSON.stringify(wantSkipped)}`);
+    return problems;
+  } catch (error) {
+    return [`the check could not run: ${error instanceof Error ? error.message : String(error)}`];
+  } finally {
+    browser.close();
+  }
 }
 
 // ---- the run -----------------------------------------------------------------------------------
@@ -580,6 +685,12 @@ let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; clos
 let up = false;
 let exitCode = 0;
 try {
+  // A touch size measures what a finger hits: the probe checks itself first (seconds, before the stack).
+  if (sizes.some((size) => size.width < 768 || size.height !== null)) {
+    const problems = await probeSelfCheck();
+    if (problems.length > 0) throw new Error(`the phone-target probe's self-check failed: ${problems.join("; ")}`);
+    say("phone-target probe: self-check ok");
+  }
   say(`private stack: server :${ports.t3}, launcher :${ports.control}, web :${ports.web}; state ${state}; build ${JSON.stringify(readBuild())}`);
   openbots("start", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web);
   up = true;
