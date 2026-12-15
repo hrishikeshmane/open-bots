@@ -138,3 +138,36 @@ export function nativeClaudeBin(nativePath, dir, pathValue) {
   if (realOf(found) !== realOf(nativePath)) throw new Error(`\`claude\` on PATH is ${found || "missing"}, not the native ${nativePath}: refusing (a wrapper may reach a real provider)`);
   return dir;
 }
+
+/** The line that opens Claude Code's list of deferred tools, and the one that takes some back. */
+const DEFERRED_LIST = /^The following deferred tools are (now available|no longer available)\b[^\n]*:$/;
+const TOOL_NAME = /^[A-Za-z0-9_.:-]+$/;
+
+/**
+ * The tools one request of a Claude Code session offers the model, by name: the request's `tools`,
+ * plus the tools its text names as deferred, less those a later text says are no longer available.
+ * Claude Code 2.1.335 and later send MCP tools that way: by name in a "The following deferred tools
+ * are now available via ToolSearch" text, their schemas loaded on demand, so `tools` alone holds
+ * none of them. Reads the system prompt and each message's own text, in order, never a tool result.
+ */
+export function offeredTools(body) {
+  const offered = new Set();
+  for (const tool of Array.isArray(body?.tools) ? body.tools : []) if (typeof tool?.name === "string") offered.add(tool.name);
+  const texts = [];
+  const take = (content) => {
+    if (typeof content === "string") texts.push(content);
+    else if (Array.isArray(content)) for (const block of content) if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
+  };
+  take(body?.system);
+  for (const message of Array.isArray(body?.messages) ? body.messages : []) take(message?.content);
+  for (const text of texts) {
+    let mode = null;
+    for (const line of text.split("\n")) {
+      const opens = DEFERRED_LIST.exec(line.trim());
+      if (opens) mode = opens[1] === "now available" ? "add" : "remove";
+      else if (mode !== null && TOOL_NAME.test(line.trim())) mode === "add" ? offered.add(line.trim()) : offered.delete(line.trim());
+      else mode = null;
+    }
+  }
+  return [...offered];
+}

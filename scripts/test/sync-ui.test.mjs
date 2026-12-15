@@ -146,6 +146,35 @@ describe("sync-ui and entries recorded after the pin (research 29 §2 gaps a and
     }
   });
 
+  it("tries a refused fetch of a copy's commit again before the check fails on it (CI run 49542914223)", () => {
+    const ctx = scratch();
+    try {
+      assert.equal(run(ctx, ["add", "--at", ctx.later.slice(0, 10), "components/ui/fresh.tsx"]).code, 0);
+      // The submodule as CI has it: a shallow clone at the pin, without the copy's commit.
+      const shallow = path.join(ctx.root, "shallow");
+      git(ctx.repo, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+      fs.mkdirSync(shallow);
+      git(shallow, ["init", "-q"]);
+      git(shallow, ["remote", "add", "origin", `file://${ctx.repo}`]);
+      git(shallow, ["fetch", "-q", "--depth", "1", "origin", ctx.pin]);
+      git(shallow, ["checkout", "-q", ctx.pin]);
+      assert.notEqual(spawnSync("git", ["cat-file", "-t", ctx.later], { cwd: shallow }).status, 0, "the shallow clone lacks the copy's commit");
+      // A git whose first fetch is refused the way GitHub refused CI's.
+      const bin = path.join(ctx.root, "bin");
+      fs.mkdirSync(bin);
+      const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+      const count = path.join(ctx.root, "fetches");
+      fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nif [ "$1" = fetch ]; then echo x >> '${count}'; if [ "$(wc -l < '${count}')" -eq 1 ]; then echo "fatal: could not read Username for 'https://github.com': No such device or address" >&2; exit 128; fi; fi\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+      const result = spawnSync(process.execPath, [SCRIPT, "check"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, OPEN_BOTS_SYNC_UI_T3_ROOT: shallow, OPEN_BOTS_SYNC_UI_PACKAGE_DIR: ctx.pkg } });
+      const out = `${result.stdout}${result.stderr}`;
+      assert.equal(result.status, 0, out);
+      assert.match(out, /the fetch failed \(.*could not read Username.*\); trying again in 5 s/);
+      assert.equal(fs.readFileSync(count, "utf8").split("\n").filter(Boolean).length, 2, "fetched twice: refused, then got it");
+    } finally {
+      fs.rmSync(ctx.root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses --at an older commit than the pin, or a path that isn't there", () => {
     const ctx = scratch();
     try {
