@@ -342,3 +342,8 @@ sentence: the pre-handoff gate: vendor clean, every package mounted, lockstep, t
 # Now: docs/dev/t3-bump.md and docs/dev/commands.md, `npm run t3:bump` and CI.
 sentence: move the t3 pin to the newest nightly and rerun everything (see bumping t3)
 sentence: ci runs a daily compile canary against t3 main (`.github/workflows/t3-canary.yml`).
+
+# A second `npm run dev:web` in the same checkout stops: vite-plus refuses a second dev server of one
+# project ("Found another Vite dev process for this project"), measured 2026-12-15. A second one runs
+# from another worktree. Now: AGENTS.md and docs/dev/commands.md, `npm run dev:web`.
+sentence: bot-web vite only (`open_bots_web_port=5175 npm run dev:web` for a second one)
