@@ -17,7 +17,7 @@
 //   node scripts/qa/perf.ts --compare before.json --compare after.json   (one row per metric: before → after)
 //   --heap-snapshot DIR writes a V8 heap snapshot (after a GC) of the fully loaded 2,000-message chat
 //     (`<label>-2000-message-chat-fully-loaded-<n>.heapsnapshot`), for a diff of what a build holds.
-//   --cpu-profile DIR writes a V8 CPU profile of every measured stream (`<label>-<chat>-<n>.cpuprofile`;
+//   --cpu-profile DIR writes a V8 CPU profile of every measured stream and Tasks wheel (`<label>-<what>-<n>.cpuprofile`;
 //     read it with scripts/qa/perf-profile.mjs). The profiler costs time: numbers from that run are not results.
 //
 // Scenarios (--only; `soak` runs only when named):
@@ -800,15 +800,7 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
   }
   const seen = await done();
   if (seen.marks.done !== undefined) bot.marker = marker;
-  if (profiling) {
-    const { profile } = (await page.send("Profiler.stop")) as { profile: unknown };
-    const dir = path.resolve(values["cpu-profile"]!);
-    fs.mkdirSync(dir, { recursive: true });
-    const base = `${currentLabel}-${label.replace(/[^a-z0-9]+/gi, "-")}`;
-    let n = 1;
-    while (fs.existsSync(path.join(dir, `${base}-${n}.cpuprofile`))) n += 1;
-    fs.writeFileSync(path.join(dir, `${base}-${n}.cpuprofile`), JSON.stringify(profile));
-  }
+  if (profiling) writeProfile(((await page.send("Profiler.stop")) as { profile: unknown }).profile, label);
   if (tracing !== null) {
     const dir = path.resolve(values.trace!);
     fs.mkdirSync(dir, { recursive: true });
@@ -976,10 +968,13 @@ const APPROVE = "/approve run";
 async function settled(threadId: string, waits: boolean) {
   const deadline = Date.now() + 120_000;
   for (;;) {
-    // A refused read (the server just restarted) is read again until the deadline.
-    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId)).catch(() => null);
+    // A refused read (the server just restarted, or no longer takes the token) is read again until the deadline.
+    let refused: unknown = null;
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId)).catch((error: unknown) => ((refused = error), null));
     if (chat === null) {
-      if (Date.now() > deadline) throw new Error(`seeded Tasks chat ${threadId} could not be read`);
+      if (Date.now() > deadline) throw new Error(`seeded Tasks chat ${threadId} could not be read: ${String((refused as Error | null)?.message ?? refused)}`);
+      // A token the server no longer takes (401) is asked for again.
+      cachedToken = null;
       await sleep(500);
       continue;
     }
@@ -1070,6 +1065,15 @@ async function seedTasks(control: ReturnType<typeof makeControlClient>, environm
   return seed;
 }
 
+/** `--cpu-profile`: one measured pass's V8 CPU profile, as `<label>-<what>-<n>.cpuprofile`. */
+function writeProfile(profile: unknown, what: string) {
+  const dir = path.resolve(values["cpu-profile"]!);
+  fs.mkdirSync(dir, { recursive: true });
+  const base = `${currentLabel}-${what.replace(/[^a-z0-9]+/gi, "-")}`;
+  let n = 1;
+  while (fs.existsSync(path.join(dir, `${base}-${n}.cpuprofile`))) n += 1;
+  fs.writeFileSync(path.join(dir, `${base}-${n}.cpuprofile`), JSON.stringify(profile));
+}
 const TASK_ROWS = `document.querySelectorAll('[data-testid=tasks-list] [data-testid=task-row]').length`;
 /** Opens Tasks from a Bot's chat with the sidebar's row and measures it, then End and the wheel over the list. */
 async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
@@ -1105,13 +1109,21 @@ async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
   out[`${name}: End, longest main-thread task (ms)`] = ended.longestTask;
   // The wheel over the list for 2 s, up from the end.
   const at = JSON.parse(await page.evaluate(`(() => { const r = document.querySelector('[data-testid=tasks-page]').getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`)) as [number, number];
+  const profiling = values["cpu-profile"] !== undefined;
+  if (profiling) {
+    await page.send("Profiler.enable");
+    await page.send("Profiler.setSamplingInterval", { interval: 200 });
+    await page.send("Profiler.start");
+  }
   const scrolled = await frames(page, async () => {
     for (let index = 0; index < 62; index += 1) {
       await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at[0], y: at[1], deltaX: 0, deltaY: -240 });
       await sleep(16);
     }
   });
+  if (profiling) writeProfile(((await page.send("Profiler.stop")) as { profile: unknown }).profile, `${name} wheel`);
   out[`${name}: wheel, frame p95 (ms)`] = scrolled.p95;
+  out[`${name}: wheel, React commits (count)`] = scrolled.commits;
   out[`${name}: wheel, longest main-thread task (ms)`] = scrolled.longestTask;
   out[`${name}: wheel, rows in the DOM after (count)`] = Number(await page.evaluate(TASK_ROWS));
   did(`tasks scenario at ${rows} rows`);
