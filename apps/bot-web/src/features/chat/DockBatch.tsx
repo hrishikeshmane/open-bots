@@ -86,7 +86,7 @@ export function batchItemViews(batch: DecisionBatch, context: { readonly drafts:
         flags: where.needsConfirm ? where.flags.map((flag) => flag.text) : [],
         needsTick: where.needsConfirm,
         detail: (
-          <div className="grid gap-1.5 text-[12.5px]">
+          <div className="grid gap-1.5 text-12.5">
             {draft.subject ? <p className="font-medium text-foreground">{draft.subject}</p> : null}
             {draft.body ? (
               <p className="whitespace-pre-line text-foreground" dir="auto">
@@ -94,7 +94,7 @@ export function batchItemViews(batch: DecisionBatch, context: { readonly drafts:
               </p>
             ) : null}
             {request.input !== null ? (
-              <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="batch-row-input">
+              <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-12 leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="batch-row-input">
                 {request.input}
               </pre>
             ) : null}
@@ -115,12 +115,12 @@ export function batchItemViews(batch: DecisionBatch, context: { readonly drafts:
       flags: outside ? ["Outside the Bot's folder"] : [],
       needsTick: false,
       detail: (
-        <div className="grid gap-1.5 text-[12.5px]">
+        <div className="grid gap-1.5 text-12.5">
           {row.note === FILE_CONTENT_NOTE ? <p>{row.note}</p> : null}
           {request.input !== null ? (
             <div className="grid gap-1">
-              <span className="text-[12px] text-muted-foreground">{request.inputLabel}</span>
-              <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="batch-row-input">
+              <span className="text-12 text-muted-foreground">{request.inputLabel}</span>
+              <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-12 leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="batch-row-input">
                 {request.input}
               </pre>
             </div>

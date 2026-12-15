@@ -61,7 +61,7 @@ function Surface(props: { readonly id: string; readonly title: string; readonly 
   if (ONLY !== null && !ONLY.includes(props.id)) return null;
   return (
     <section className={cn("grid min-w-0 content-start gap-2", props.className)} data-surface={props.id} data-testid={`worst-${props.id}`}>
-      <h2 className="text-[13px] font-medium text-muted-foreground">{props.title}</h2>
+      <h2 className="text-13 font-medium text-muted-foreground">{props.title}</h2>
       {props.children}
     </section>
   );
@@ -80,7 +80,7 @@ function DataSwitch(props: { readonly mode: DataMode; readonly onChange: (mode: 
   return (
     <div
       aria-label="Data"
-      className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 gap-0.5 rounded-full bg-[#e5e5e5] p-0.5 font-[system-ui] text-[12px] text-[#333] shadow-sm"
+      className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 gap-0.5 rounded-full bg-[#e5e5e5] p-0.5 font-[system-ui] text-12 text-[#333] shadow-sm"
       data-testid="worst-switch"
       role="radiogroup"
     >

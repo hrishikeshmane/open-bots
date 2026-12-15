@@ -91,7 +91,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
           <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
-            <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-[13px]">
+            <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-13">
               <span className="shrink-0 font-medium text-foreground" id={titleId}>
                 {props.title}
               </span>
@@ -104,11 +104,11 @@ export const BatchApproval = memo(function BatchApproval(props: {
               ) : null}
             </span>
             {summary ? (
-              <span className="text-[13px] text-foreground" data-testid="batch-summary" role="status">
+              <span className="text-13 text-foreground" data-testid="batch-summary" role="status">
                 {summary}
               </span>
             ) : plan ? (
-              <span className="text-[13px] text-foreground" data-testid="batch-plan">
+              <span className="text-13 text-foreground" data-testid="batch-plan">
                 {plan}
               </span>
             ) : null}
@@ -142,7 +142,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
           )}
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
-      <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-[13px]">
+      <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-13">
         <ComposerBanner.Scroll className="max-h-(--dock-room,24rem)">
           <ul className="grid gap-0.5" data-testid="batch-rows">
             {items.map((item) => {
@@ -160,7 +160,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
                   data-testid="batch-row"
                   key={item.key}
                 >
-                  <span className="flex min-h-5 items-center max-md:min-h-11 max-md:min-w-8 max-md:justify-center">
+                  <span className="flex min-h-5 items-center touch:min-h-11 max-md:min-w-8 touch:justify-center">
                     <Checkbox
                       aria-label={`Include ${item.target}`}
                       checked={on}
@@ -174,14 +174,14 @@ export const BatchApproval = memo(function BatchApproval(props: {
                     <button
                       aria-expanded={open}
                       aria-label={`${item.targetLabel} ${item.target}. ${open ? "Hide" : "Show"} everything it asks`}
-                      className="min-w-0 cursor-pointer rounded-sm text-start focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none max-md:min-h-11"
+                      className="min-w-0 cursor-pointer rounded-sm text-start focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none touch:min-h-11"
                       data-testid="batch-row-toggle"
                       onClick={() => toggleOpen(item.key)}
                       type="button"
                     >
                       <span className="flex min-w-0 items-baseline gap-1.5">
                         <span className="shrink-0 text-muted-foreground">{item.targetLabel}</span>
-                        <span className={cn("min-w-0 text-[13px] text-foreground [overflow-wrap:anywhere] max-md:text-[14px]", props.icon === "file" && "font-mono text-[12.5px]")} data-testid="batch-row-target" dir="auto">
+                        <span className={cn("min-w-0 text-13 text-foreground [overflow-wrap:anywhere] max-md:text-14", props.icon === "file" && "font-mono text-12.5")} data-testid="batch-row-target" dir="auto">
                           {item.target}
                         </span>
                       </span>
@@ -207,7 +207,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
                       </div>
                     ) : null}
                   </span>
-                  <span className="flex min-h-5 items-center justify-end text-end max-md:min-h-11" data-testid="batch-row-result">
+                  <span className="flex min-h-5 items-center justify-end text-end touch:min-h-11" data-testid="batch-row-result">
                     {result ? <ResultLine result={result} /> : current ? <LoaderIcon aria-label="Answering" className="size-3.5 motion-safe:visible-animate-spin" /> : null}
                   </span>
                 </li>
@@ -230,7 +230,7 @@ function ResultLine(props: { readonly result: BatchItemResult }) {
   const { result } = props;
   const Icon = result.status === "allowed" ? CheckIcon : result.status === "denied" ? XIcon : CircleAlertIcon;
   return (
-    <span className={cn("inline-flex max-w-56 items-start gap-1 text-[12px] max-md:text-[13px]", result.status === "failed" ? "text-destructive-foreground" : "text-muted-foreground")}>
+    <span className={cn("inline-flex max-w-56 items-start gap-1 text-12 max-md:text-13", result.status === "failed" ? "text-destructive-foreground" : "text-muted-foreground")}>
       <Icon aria-hidden className="mt-px size-3.5 shrink-0" />
       <span className="[overflow-wrap:anywhere]">{batchResultLabel(result)}</span>
     </span>

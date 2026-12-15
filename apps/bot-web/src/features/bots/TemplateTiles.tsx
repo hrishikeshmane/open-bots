@@ -441,7 +441,7 @@ function TemplatePreview(props: {
   return (
     <Dialog onOpenChange={(open) => (open || props.busy ? undefined : props.onClose())} open={props.template !== null}>
       {/* A phone's close is 44px, as the Settings modal's (QA Q-17). */}
-      <DialogPopup className="max-md:[&>button[aria-label=Close]]:size-11" data-testid="template-preview">
+      <DialogPopup className="touch:[&>button[aria-label=Close]]:size-11" data-testid="template-preview">
         {template === null ? null : (
           <>
             <DialogHeader>
@@ -502,11 +502,11 @@ function TemplatePreview(props: {
               ) : null}
             </DialogPanel>
             <DialogFooter>
-              <DialogClose render={<Button className="max-md:h-11" disabled={props.busy} variant="ghost" />}>Cancel</DialogClose>
-              <Button className="max-md:h-11" data-testid="template-preview-customize" disabled={props.busy} render={<Link replace={props.replaceOnLeave} to={`/bots/new/${template.id}`} />} variant="outline">
+              <DialogClose render={<Button className="touch:h-11" disabled={props.busy} variant="ghost" />}>Cancel</DialogClose>
+              <Button className="touch:h-11" data-testid="template-preview-customize" disabled={props.busy} render={<Link replace={props.replaceOnLeave} to={`/bots/new/${template.id}`} />} variant="outline">
                 Customize
               </Button>
-              <Button className="max-md:h-11" data-testid="template-preview-create" disabled={props.busy || props.disabled} onClick={() => props.onCreate(template)}>
+              <Button className="touch:h-11" data-testid="template-preview-create" disabled={props.busy || props.disabled} onClick={() => props.onCreate(template)}>
                 {props.busy ? <Spinner className="size-4" /> : null}
                 {props.busy ? "Creating…" : `Create ${name}`}
               </Button>

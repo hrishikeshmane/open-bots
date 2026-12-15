@@ -110,7 +110,7 @@ function RosterNote(props: { readonly roster: Roster; readonly phone?: boolean }
   const { status, error } = props.roster;
   const { health } = useActiveServer();
   const reachable = health.state === "connected" || health.state === "syncing" || health.state === "connecting";
-  const text = props.phone ? "text-[15px]" : "text-[12.5px]";
+  const text = props.phone ? "text-15" : "text-12.5";
   if (status === "no-control") {
     return (
       <div className={cn("px-2.5 py-1", props.phone && "px-3 py-3")} data-testid="roster-note">
@@ -466,7 +466,7 @@ function PinTile(props: { readonly row: RosterRow; readonly onActions: () => voi
         size={100}
       />
       {/* The name only (Grok): the badge carries the state, the label names it. */}
-      <span className={cn("max-w-full truncate text-[15px] text-strong", row.unread ? "font-semibold" : "font-medium")} data-testid="roster-pin-name" dir="auto">
+      <span className={cn("max-w-full truncate text-15 text-strong", row.unread ? "font-semibold" : "font-medium")} data-testid="roster-pin-name" dir="auto">
         {row.name}
       </span>
     </Link>
@@ -496,8 +496,8 @@ function PinsMoreTile(props: { readonly more: RosterPinsMore }) {
         />
       </span>
       <span className="flex max-w-full flex-col items-center">
-        <span className="text-[15px] font-medium text-muted-foreground">+{more.count}</span>
-        <span className="min-h-[1.5em] text-[13px]" />
+        <span className="text-15 font-medium text-muted-foreground">+{more.count}</span>
+        <span className="min-h-[1.5em] text-13" />
       </span>
     </Link>
   );
@@ -535,7 +535,7 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
       <span className="min-w-0">
         {/* The name, its time on the right, and one line (Grok; shell design §8): no tag or word;
             every name one weight and colour, unread shows in its time and line. */}
-        <span className="flex min-w-0 items-center gap-1 text-[16px] leading-normal">
+        <span className="flex min-w-0 items-center gap-1 text-16 leading-normal">
           {rowLoading(row) ? (
             // Its name is on its way: a quiet bar in the name's place, never the slug.
             <span aria-hidden="true" className="my-[6px] block h-3 w-[40%] rounded-full bg-control" data-testid="roster-row-loading" />
@@ -545,13 +545,13 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
             </span>
           )}
           <SurfaceMark slug={row.slug} />
-          <time className={cn("ms-auto shrink-0 ps-2 text-[13px] whitespace-nowrap tabular-nums", row.unread ? "text-strong" : "text-faint")} data-testid="roster-time">
+          <time className={cn("ms-auto shrink-0 ps-2 text-13 whitespace-nowrap tabular-nums", row.unread ? "text-strong" : "text-faint")} data-testid="roster-time">
             {time}
           </time>
         </span>
         <span
           className={cn(
-            "mt-px block min-h-[1.5em] truncate text-[14.5px] leading-normal transition-opacity duration-(--duration-enter) ease-out",
+            "mt-px block min-h-[1.5em] truncate text-14.5 leading-normal transition-opacity duration-(--duration-enter) ease-out",
             row.unread ? "text-foreground" : "text-muted-foreground",
             !row.statusLine && "opacity-0",
           )}

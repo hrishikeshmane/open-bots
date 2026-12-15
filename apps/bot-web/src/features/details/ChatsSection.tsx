@@ -56,7 +56,7 @@ import { appLocale } from "@open-bots/bot-kit/locale";
 const FIRST_CHATS = 6;
 
 /** ui.tsx's plain row, on the section header's inset (px-3, sm:px-4) so icons line up under "Chats". */
-const ROW = "grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-3 py-1.5 text-start sm:px-4 max-md:min-h-11 max-md:py-2.5";
+const ROW = "grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-3 py-1.5 text-start sm:px-4 touch:min-h-11 max-md:py-2.5";
 
 function whenText(iso: string, nowMs: number): string {
   const at = new Date(iso);
@@ -225,7 +225,7 @@ export function ChatRow(props: {
               <Menu onOpenChange={(open) => setMenuOpen(open)} open={menuOpen}>
                 <MenuTrigger
                   aria-label={`More for ${chat.title}`}
-                  className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-popup-open:bg-control max-md:size-11"
+                  className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-popup-open:bg-control touch:size-11"
                   data-testid="chat-menu"
                   disabled={busy}
                 >
@@ -301,7 +301,7 @@ function RoutineGroup(props: {
   const headings = useMemo(() => runHeadings(group.runs.map((chat) => chatRunAt(chat.thread)), props.nowMs), [group.runs, props.nowMs]);
   // The whole row unfolds the runs (the home chat's chip opens the newest); the chevron only shows it.
   const chevron = single ? null : (
-    <span aria-hidden="true" className="pointer-events-none grid size-7 place-items-center text-muted-foreground max-md:size-11" data-testid="chat-group-toggle">
+    <span aria-hidden="true" className="pointer-events-none grid size-7 place-items-center text-muted-foreground touch:size-11" data-testid="chat-group-toggle">
       <ChevronRightIcon className={cn("size-3.5 transition-transform ease-(--ease-out) motion-reduce:transition-none", unfolded ? "rotate-90 duration-(--duration-enter)" : "duration-(--duration-exit)")} />
     </span>
   );
@@ -361,7 +361,7 @@ function HomeChatMenu(props: { readonly chat: BotChat; readonly environmentId: E
     <Menu>
       <MenuTrigger
         aria-label="More for the home chat"
-        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-popup-open:bg-control max-md:size-11"
+        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-popup-open:bg-control touch:size-11"
         data-testid="home-chat-menu"
       >
         <MoreHorizontalIcon className="size-4" />
@@ -508,7 +508,7 @@ export function ChatsSection(props: DetailsSectionProps) {
         {grouped.handoffs !== null ? <RoutineGroup actions={actions} currentId={currentId} fromOf={fromOf} group={{ ...grouped.handoffs, routineId: "handoffs", title: "Handoffs" }} handoffs key="handoffs" nowMs={nowMs} open={open} /> : null}
       </RowList>
       {grouped.own.length > FIRST_CHATS ? (
-        <button className="px-3 text-xs text-muted-foreground hover:text-foreground sm:px-4 max-md:min-h-11" data-testid="chats-all" onClick={() => setAll(!all)} type="button">
+        <button className="px-3 text-xs text-muted-foreground hover:text-foreground sm:px-4 touch:min-h-11" data-testid="chats-all" onClick={() => setAll(!all)} type="button">
           {all ? "Show fewer" : `Show all ${grouped.own.length}`}
         </button>
       ) : null}
@@ -517,7 +517,7 @@ export function ChatsSection(props: DetailsSectionProps) {
         <div className="pt-1">
           <button
             aria-expanded={showArchived}
-            className="flex items-center gap-1 px-3 text-xs text-muted-foreground hover:text-foreground sm:px-4 max-md:min-h-11"
+            className="flex items-center gap-1 px-3 text-xs text-muted-foreground hover:text-foreground sm:px-4 touch:min-h-11"
             data-testid="chats-archived-toggle"
             onClick={() => setShowArchived(!showArchived)}
             type="button"
@@ -537,7 +537,7 @@ export function ChatsSection(props: DetailsSectionProps) {
                 {" "}
                 <button
                   aria-expanded={showKept}
-                  className="underline decoration-border underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11"
+                  className="underline decoration-border underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none touch:min-h-11"
                   data-testid="chats-note-which"
                   onClick={() => setShowKept(!showKept)}
                   type="button"
@@ -568,8 +568,8 @@ export function ChatsSection(props: DetailsSectionProps) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button className="max-md:h-11" variant="ghost" />}>Cancel</AlertDialogClose>
-            <Button className="max-md:h-11" data-testid="chat-delete-confirm" disabled={deleting} onClick={() => (confirm ? void remove(confirm) : undefined)} variant="destructive">
+            <AlertDialogClose render={<Button className="touch:h-11" variant="ghost" />}>Cancel</AlertDialogClose>
+            <Button className="touch:h-11" data-testid="chat-delete-confirm" disabled={deleting} onClick={() => (confirm ? void remove(confirm) : undefined)} variant="destructive">
               {deleting ? "Deleting…" : "Delete"}
             </Button>
           </AlertDialogFooter>

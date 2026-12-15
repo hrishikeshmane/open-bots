@@ -98,16 +98,16 @@ const ALL_DAYS = WEEK.map(([value]) => String(value));
 function Field(props: { readonly label: string; readonly htmlFor?: string; readonly error?: string | undefined; readonly hint?: ReactNode; readonly children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
-      <label className="text-[12.5px] font-medium text-strong max-md:text-sm" htmlFor={props.htmlFor}>
+      <label className="text-12.5 font-medium text-strong max-md:text-sm" htmlFor={props.htmlFor}>
         {props.label}
       </label>
       {props.children}
       {props.error ? (
-        <p className="text-xs text-error-foreground max-md:text-[13px]" role="alert">
+        <p className="text-xs text-error-foreground max-md:text-13" role="alert">
           {props.error}
         </p>
       ) : props.hint ? (
-        <p className="text-xs text-muted-foreground max-md:text-[13px]">{props.hint}</p>
+        <p className="text-xs text-muted-foreground max-md:text-13">{props.hint}</p>
       ) : null}
     </div>
   );
@@ -120,7 +120,7 @@ function ShiftNotice(props: { readonly mismatch: ClockMismatch }) {
   const { mismatch } = props;
   const shifted = scheduleText({ ...mismatch.shifted, weekdays: mismatch.shifted.weekdays ?? null }).sentence;
   return (
-    <div className="grid gap-1.5 rounded-lg bg-warning-surface px-3 py-2.5 text-[13px] max-md:text-sm" data-testid="routine-shift-notice" role="status">
+    <div className="grid gap-1.5 rounded-lg bg-warning-surface px-3 py-2.5 text-13 max-md:text-sm" data-testid="routine-shift-notice" role="status">
       <p className="font-medium text-strong">
         Saved. This server's clock is {mismatch.serverLabel}
         {mismatch.alternativeLabel ? ` (or ${mismatch.alternativeLabel})` : ""}, so it runs at {mismatch.runs} your time, not {mismatch.meant}.
@@ -430,14 +430,14 @@ export function RoutineDialog(props: {
         >
           <DialogHeader>
             <DialogTitle className="text-lg">{routine ? routineTitle(routine.title) : "New routine"}</DialogTitle>
-            <DialogDescription className="text-[13px]">
+            <DialogDescription className="text-13">
               {draft.runsIn === "fresh-chat" ? "Runs in a fresh chat each time" : `Runs in ${bot.name}'s chat`}
               {model ? `, on ${model}` : ""}.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="space-y-4">
             {!shift && routine && marker ? (
-              <div className="grid gap-0.5 rounded-lg bg-control px-3 py-2 text-[12.5px] max-md:text-[13.5px]" data-testid="routine-status">
+              <div className="grid gap-0.5 rounded-lg bg-control px-3 py-2 text-12.5 max-md:text-13.5" data-testid="routine-status">
                 <span className="text-strong">{eventTrigger !== null ? (routine.enabled ? eventTrigger.line : "Paused: it won't run on events") : nextRunLine(routine, options)}</span>
                 {nextRuns.length > 1 ? (
                   <span className="text-muted-foreground" data-runs={nextRuns.map((at) => new Date(at).toISOString()).join(" ")} data-testid="routine-next-runs">
@@ -460,7 +460,7 @@ export function RoutineDialog(props: {
                 ) : null}
                 {routine.lastRunStatus === "failed" && routine.lastRunError ? <span className="text-error-foreground">{routine.lastRunError}</span> : null}
                 {eventTrigger !== null ? (
-                  <button className="justify-self-start text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground max-md:min-h-11" data-testid="routine-events-received" onClick={() => setReceived(true)} type="button">
+                  <button className="justify-self-start text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground touch:min-h-11" data-testid="routine-events-received" onClick={() => setReceived(true)} type="button">
                     Events received
                   </button>
                 ) : null}
@@ -472,12 +472,12 @@ export function RoutineDialog(props: {
               </div>
             ) : null}
             {!shift && onceOver !== null ? (
-              <p className="rounded-lg bg-control px-3 py-2 text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid="routine-once-over">
+              <p className="rounded-lg bg-control px-3 py-2 text-12.5 text-muted-foreground max-md:text-13.5" data-testid="routine-once-over">
                 {onceOver === "done" ? "It ran, so it paused itself." : "It missed its time, so it paused itself."} Pick a new time below and save to be reminded again.
               </p>
             ) : null}
             {!shift && waiting && props.wait ? (
-              <div className="grid gap-1 rounded-lg bg-warning-surface px-3 py-2 text-[12.5px] max-md:text-[13.5px]" data-testid="routine-wait">
+              <div className="grid gap-1 rounded-lg bg-warning-surface px-3 py-2 text-12.5 max-md:text-13.5" data-testid="routine-wait">
                 <span className="font-medium text-strong">{waiting.text}</span>
                 <span className="text-foreground/80">{waiting.note}</span>
                 {props.wait.answerable ? (
@@ -524,7 +524,7 @@ export function RoutineDialog(props: {
                   />
                 </Field>
                 <div className="grid gap-2">
-                  <span className="text-[12.5px] font-medium text-strong max-md:text-sm">When</span>
+                  <span className="text-12.5 font-medium text-strong max-md:text-sm">When</span>
                   <ToggleGroup
                     aria-label="Schedule kind"
                     data-testid="routine-cadence"
@@ -579,11 +579,11 @@ export function RoutineDialog(props: {
                           value={draft.time}
                         />
                         {clockInfo !== null ? (
-                          <span className="text-[12.5px] text-muted-foreground" data-testid="routine-zone">
+                          <span className="text-12.5 text-muted-foreground" data-testid="routine-zone">
                             {ownZone ?? "Your time"}
                           </span>
                         ) : (
-                          <span className="text-[12.5px] text-muted-foreground" data-testid="routine-zone" title={props.clock.note}>
+                          <span className="text-12.5 text-muted-foreground" data-testid="routine-zone" title={props.clock.note}>
                             {props.clock.label}
                             {props.clock.basis === "assumed" ? " (assumed)" : ""}
                             {serverTime ? ` · ${serverTime} your time` : ""}
@@ -603,12 +603,12 @@ export function RoutineDialog(props: {
                         variant="default"
                       >
                         {WEEK.map(([value, letter, name]) => (
-                          <Toggle aria-label={name} className="size-8 rounded-full p-0 data-pressed:bg-primary data-pressed:text-primary-foreground hover:data-pressed:bg-primary/90 max-md:size-11" key={value} title={name} value={String(value)}>
+                          <Toggle aria-label={name} className="size-8 rounded-full p-0 data-pressed:bg-primary data-pressed:text-primary-foreground hover:data-pressed:bg-primary/90 touch:size-11" key={value} title={name} value={String(value)}>
                             {letter}
                           </Toggle>
                         ))}
                       </ToggleGroup>
-                      <div className="flex gap-3 text-xs text-muted-foreground max-md:text-[13px]">
+                      <div className="flex gap-3 text-xs text-muted-foreground max-md:text-13">
                         {(
                           [
                             ["Every day", []],
@@ -616,7 +616,7 @@ export function RoutineDialog(props: {
                             ["Weekends", [0, 6]],
                           ] as const
                         ).map(([label, value]) => (
-                          <button className="underline decoration-border underline-offset-2 hover:text-foreground max-md:min-h-11" key={label} onClick={() => set({ weekdays: [...value] })} type="button">
+                          <button className="underline decoration-border underline-offset-2 hover:text-foreground touch:min-h-11" key={label} onClick={() => set({ weekdays: [...value] })} type="button">
                             {label}
                           </button>
                         ))}
@@ -627,12 +627,12 @@ export function RoutineDialog(props: {
                         </p>
                       ) : (
                         <div className="grid gap-0.5">
-                          <p aria-live="polite" className="text-[13px] text-strong max-md:text-sm" data-testid="routine-sentence">
+                          <p aria-live="polite" className="text-13 text-strong max-md:text-sm" data-testid="routine-sentence">
                             {sentence}
                             {clockInfo !== null ? (ownZone ? ` (${ownZone})` : "") : props.clock.basis === "server" ? ` ${props.clock.label}` : ""}
                             {serverTime ? ` (${serverTime} your time)` : ""}
                           </p>
-                          {clockInfo === null ? <p className="text-xs text-muted-foreground max-md:text-[13px]">{props.clock.note}</p> : null}
+                          {clockInfo === null ? <p className="text-xs text-muted-foreground max-md:text-13">{props.clock.note}</p> : null}
                         </div>
                       )}
                     </>
@@ -653,7 +653,7 @@ export function RoutineDialog(props: {
                           {errors.at}
                         </p>
                       ) : check.ok && check.when.kind === "once" ? (
-                        <p aria-live="polite" className="text-[13px] text-strong max-md:text-sm" data-testid="routine-sentence">
+                        <p aria-live="polite" className="text-13 text-strong max-md:text-sm" data-testid="routine-sentence">
                           {whenText(check.when, routineZone, { viewerZone }).sentence}
                           {ownZone ? ` (${ownZone})` : ""}, and never again
                         </p>
@@ -662,7 +662,7 @@ export function RoutineDialog(props: {
                   ) : (
                     <>
                       <div className="flex items-center gap-2">
-                        <span className="text-[13px] text-muted-foreground">Every</span>
+                        <span className="text-13 text-muted-foreground">Every</span>
                         <Input
                           aria-label="Interval"
                           className={cn("w-20", PHONE_INPUT)}
@@ -675,7 +675,7 @@ export function RoutineDialog(props: {
                           value={Number.isFinite(draft.every) ? draft.every : ""}
                         />
                         <Select onValueChange={(value) => set({ everyUnit: value === "minutes" ? "minutes" : "hours" })} value={draft.everyUnit}>
-                          <SelectTrigger aria-label="Unit" className="w-28 max-md:min-h-11" size="sm">
+                          <SelectTrigger aria-label="Unit" className="w-28 touch:min-h-11" size="sm">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectPopup>
@@ -684,7 +684,7 @@ export function RoutineDialog(props: {
                           </SelectPopup>
                         </Select>
                       </div>
-                      <p className={cn("text-xs max-md:text-[13px]", errors.every ? "text-error-foreground" : "text-muted-foreground")} role={errors.every ? "alert" : undefined}>
+                      <p className={cn("text-xs max-md:text-13", errors.every ? "text-error-foreground" : "text-muted-foreground")} role={errors.every ? "alert" : undefined}>
                         {errors.every ?? intervalHint(draft, props.capLimit) ?? "Counted from when it last ran."}
                       </p>
                     </>
@@ -717,37 +717,37 @@ export function RoutineDialog(props: {
                   </Field>
                 ) : null}
                 {clockInfo !== null && draft.cadence === "daily" && mode !== "event" ? (
-                  <label className="flex items-center justify-between gap-3 max-md:min-h-11">
+                  <label className="flex items-center justify-between gap-3 touch:min-h-11">
                     <span className="grid gap-0.5">
-                      <span className="text-[13px] text-strong max-md:text-sm">Catch up on start</span>
-                      <span className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="routine-catch-up-hint">
+                      <span className="text-13 text-strong max-md:text-sm">Catch up on start</span>
+                      <span className="text-xs text-muted-foreground max-md:text-13" data-testid="routine-catch-up-hint">
                         {catchUp ? "If the computer was off at its time, it runs once when OpenBots starts. Counts toward the day's automatic runs." : `If the computer is off at its time, that run is skipped, unless OpenBots is back within ${MISSED_GRACE_MINUTES} minutes: then it runs late.`}
                       </span>
                     </span>
                     <Switch className={PHONE_HIT} checked={catchUp} data-testid="routine-catch-up" onCheckedChange={setCatchUp} />
                   </label>
                 ) : null}
-                <label className="flex items-center justify-between gap-3 max-md:min-h-11">
+                <label className="flex items-center justify-between gap-3 touch:min-h-11">
                   <span className="grid gap-0.5">
-                    <span className="text-[13px] text-strong max-md:text-sm">Run in a fresh chat each time</span>
-                    <span className="text-xs text-muted-foreground max-md:text-[13px]">
+                    <span className="text-13 text-strong max-md:text-sm">Run in a fresh chat each time</span>
+                    <span className="text-xs text-muted-foreground max-md:text-13">
                       {draft.runsIn === "fresh-chat" ? "Each run starts its own chat, with a link in the home chat. Costs less than a long chat." : "Runs in the home chat, with everything said there so far."}
                     </span>
                   </span>
                   <Switch className={PHONE_HIT} checked={draft.runsIn === "fresh-chat"} data-testid="routine-fresh-chat" onCheckedChange={(checked) => set({ runsIn: checked ? "fresh-chat" : "home" })} />
                 </label>
                 {routine === null ? (
-                  <label className="flex items-center justify-between gap-3 max-md:min-h-11">
+                  <label className="flex items-center justify-between gap-3 touch:min-h-11">
                     <span className="grid gap-0.5">
-                      <span className="text-[13px] text-strong max-md:text-sm">Active from the start</span>
-                      <span className="text-xs text-muted-foreground max-md:text-[13px]">Off creates it paused</span>
+                      <span className="text-13 text-strong max-md:text-sm">Active from the start</span>
+                      <span className="text-xs text-muted-foreground max-md:text-13">Off creates it paused</span>
                     </span>
                     <Switch className={PHONE_HIT} checked={draft.enabled} data-testid="routine-enabled" onCheckedChange={(checked) => set({ enabled: checked })} />
                   </label>
                 ) : null}
               </>
             ) : (
-              <p className="text-[13px] text-muted-foreground">This routine runs when something outside OpenBots calls it. You can still run, pause or delete it here.</p>
+              <p className="text-13 text-muted-foreground">This routine runs when something outside OpenBots calls it. You can still run, pause or delete it here.</p>
             )}
             {target === null ? (
               <p className="text-xs text-warning-foreground" role="alert">

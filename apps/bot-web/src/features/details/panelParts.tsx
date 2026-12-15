@@ -38,8 +38,8 @@ export function NeedsYouSection(props: DetailsSectionProps) {
         >
           <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warning" />
           <span className="min-w-0 flex-1">
-            <span className="block text-[14px] font-medium text-strong">Waiting for you</span>
-            <span className="block truncate text-[13px] text-muted-foreground" title={line.text}>
+            <span className="block text-14 font-medium text-strong">Waiting for you</span>
+            <span className="block truncate text-13 text-muted-foreground" title={line.text}>
               {line.text}
               {line.more > 0 ? ` · ${line.more} more` : null}
             </span>

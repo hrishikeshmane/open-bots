@@ -66,7 +66,7 @@ export function ThemeTiles(props: { readonly className?: string; readonly testId
               )}
               panes={PANES[preference]}
             />
-            <span className={cn("max-w-full truncate text-[12px] md:text-[13px]", checked ? "font-medium text-strong" : "text-muted-foreground")}>{THEME_NAMES[preference]}</span>
+            <span className={cn("max-w-full truncate text-12 md:text-13", checked ? "font-medium text-strong" : "text-muted-foreground")}>{THEME_NAMES[preference]}</span>
           </button>
         );
       })}
