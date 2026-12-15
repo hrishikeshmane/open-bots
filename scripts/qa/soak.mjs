@@ -284,6 +284,12 @@ say(`Executor: ${executorOn ? `on (sidecar ${sidecarPid()})` : "off"}`);
 // ---- the tab ---------------------------------------------------------------------------------------
 const web = `http://127.0.0.1:${ports.web}`;
 const chrome = await launchChrome({ timeoutMs: 120_000 });
+// Stopped by a signal, the soak closes its Chrome (cdp.mjs closes it on exit; a signal alone skips that) and says what it left running.
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => {
+  say(`${signal}: closing Chrome; the stack stays up (stop it with \`openbots stop\` for ${state})`);
+  chrome.close();
+  process.exit(130);
+});
 const page = await chrome.newPage({ width: 1440, height: 900 });
 const pairLink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", String(ports.web)))?.[0];
 if (!pairLink) throw new Error("no pairing link");
@@ -340,10 +346,15 @@ const pageMetrics = async () => {
         kind.retained += entry.retainedNodeIds?.length ?? 0;
       }
       detachedKinds = Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1].trees - a[1].trees).slice(0, 12));
+      // The DOM agent keeps every node it reported (its node ids): turned off again, so the reading
+      // never keeps a detached node alive itself (a heap snapshot showed InspectorDOMAgent retaining them).
+      await page.send("DOM.disable").catch(() => undefined);
     } catch {
       // older Chrome: nodes alive minus nodes in the document stands in
     }
     const nodes = counters?.nodes ?? perf.Nodes ?? null;
+    // The avatar players: lottie's registered animations (each holds its own SVG) against the avatars on the page.
+    const avatars = await page.evaluate("(() => { const regs = window.bodymovin?.getRegisteredAnimations?.() ?? []; return { registered: regs.length, detachedWrappers: regs.filter((a) => a.wrapper && !a.wrapper.isConnected).length, stages: document.querySelectorAll('[data-avatar-stage]').length }; })()").catch(() => null);
     return {
       heapUsed: heap.usedSize,
       heapTotal: heap.totalSize,
@@ -356,6 +367,7 @@ const pageMetrics = async () => {
       layoutCount: perf.LayoutCount ?? null,
       recalcStyleCount: perf.RecalcStyleCount ?? null,
       detachedKinds,
+      avatars,
     };
   } catch (error) {
     return { error: String(error.message ?? error).slice(0, 200) };
