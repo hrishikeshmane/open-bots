@@ -32,16 +32,16 @@ export function TaskModal(props: { readonly title: string; readonly crumb?: Reac
     >
       {phone ? (
         <header className="flex h-16 shrink-0 items-center gap-2.5 px-4" data-slot="page-header">
-          <h1 className="min-w-0 flex-1 truncate text-[17px] font-medium text-strong">{props.title}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-17 font-medium text-strong">{props.title}</h1>
           {actions}
           <AppRouteModalClose className="size-11! rounded-full bg-surface" />
         </header>
       ) : (
         <header className="flex shrink-0 items-center gap-1.5 ps-8 pe-3 pt-3" data-slot="page-header">
-          <h1 className="flex min-w-0 flex-1 items-baseline pt-4 pb-1 text-[19px] font-medium tracking-[-0.01em] text-strong" data-slot="page-title">
+          <h1 className="flex min-w-0 flex-1 items-baseline pt-4 pb-1 text-19 font-medium tracking-[-0.01em] text-strong" data-slot="page-title">
             <span className="shrink-0">{props.title}</span>
             {props.crumb ? (
-              <span className="ms-2.5 min-w-0 truncate text-[15px] font-normal tracking-normal text-muted-foreground" data-testid={`${props.testId}-crumb`}>
+              <span className="ms-2.5 min-w-0 truncate text-15 font-normal tracking-normal text-muted-foreground" data-testid={`${props.testId}-crumb`}>
                 {props.crumb}
               </span>
             ) : null}

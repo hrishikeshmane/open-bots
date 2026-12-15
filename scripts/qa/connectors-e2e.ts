@@ -269,7 +269,8 @@ try {
       fs.existsSync(path.join(paths.botsStateDir, slug)),
       previousOptIn === false && restored?.json?.options?.unsandboxedConnectors === true,
     ];
-    check("cleaned up (Bot, folder, state, connector state, archived audit, fixture, opt-in)", leftovers.every((left) => !left));
+    const names = ["connector state", "archived audit", "Bot folder", "Bot state", "opt-in"];
+    check("cleaned up (Bot, folder, state, connector state, archived audit, fixture, opt-in)", leftovers.every((left) => !left), names.filter((_name, index) => leftovers[index]).join(", "));
   }
   server.close();
   await mock.close();

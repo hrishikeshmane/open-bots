@@ -609,7 +609,7 @@ export function createChannelsHost({
   // ---- deliver ---------------------------------------------------------------------------------
 
   /** The inbox paths of a record's files (copied from incoming/, then removed there). */
-  function copyFiles(bot, record) {
+  async function copyFiles(bot, record) {
     const saved = [];
     const day = record.at.slice(0, 10).replace(/-/g, "");
     for (const file of record.files) {
@@ -624,7 +624,7 @@ export function createChannelsHost({
         if (bytes !== null) {
           // What the bytes are, never the platform's claim (security review 1, S2).
           file.mime = sniffMime(bytes, file.name ?? "");
-          saved.push(saveToInbox(bot.botId, `from-${surface}-${day}-${file.name ?? "file"}`, bytes).path);
+          saved.push((await saveToInbox(bot.botId, `from-${surface}-${day}-${file.name ?? "file"}`, bytes)).path);
         }
       } catch (error) {
         log(`channels: a file from ${surfaceName} couldn't be saved to ${bot.botId}'s inbox: ${error?.message ?? error}`);
@@ -730,7 +730,8 @@ export function createChannelsHost({
     // One delivery keeps its id, so a crash's resend still upserts.
     const attempt = state.deliveries.filter((other) => other.keys.some((key) => keys.includes(key))).length;
     const id = `chd_${sha([threadId, String(attempt), ...keys].join("\n")).slice(0, 20)}`;
-    const files = new Map(queued.map((record) => [record.key, copyFiles(bot, record)]));
+    const files = new Map();
+    for (const record of queued) files.set(record.key, await copyFiles(bot, record));
     // A file that didn't come in is named, once (Telegram's bot downloads stop at 20 MB).
     for (const record of queued) {
       for (const [index, file] of record.files.entries()) {

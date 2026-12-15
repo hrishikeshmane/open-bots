@@ -24,7 +24,7 @@ export function PinnedPage() {
       <PageHeader noDetailsToggle subtitle={count > 0 ? `${count} ${count === 1 ? "Bot" : "Bots"}, in pin order` : undefined} title="Pinned" />
       <PageBody className="px-0 sm:px-0" narrow>
         {count === 0 ? (
-          <p className="px-5 text-[15px] text-muted-foreground" data-testid="pinned-empty">
+          <p className="px-5 text-15 text-muted-foreground" data-testid="pinned-empty">
             {roster.status === "loading" ? "Loading Bots…" : "Nothing is pinned. Long-press a Bot on the home screen to pin it."}
           </p>
         ) : (

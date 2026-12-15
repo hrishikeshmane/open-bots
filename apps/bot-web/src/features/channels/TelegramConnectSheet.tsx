@@ -58,7 +58,7 @@ function BotStep(props: {
   return (
     <div className="grid min-w-0 gap-4">
       <div className="grid min-w-0 gap-2">
-        <ol className="grid list-decimal gap-1 ps-5 text-[13px] text-foreground max-md:text-[15px]" data-testid="channels-botfather-steps">
+        <ol className="grid list-decimal gap-1 ps-5 text-13 text-foreground max-md:text-15" data-testid="channels-botfather-steps">
           {BOTFATHER_STEPS.map((step) => (
             <li key={step}>{step}</li>
           ))}
@@ -87,9 +87,9 @@ function BotStep(props: {
         )}
       </Field>
       <BotPicker botId={props.botId} hint="Your Telegram chat talks to this Bot, in a chat of its own named Telegram." label="The Bot this chat talks to" onChange={(botId) => props.onChange({ botId })} testId="channels-telegram-bot-picker" />
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border-soft bg-surface px-3 py-3 max-md:min-h-11" htmlFor={transitId}>
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border-soft bg-surface px-3 py-3 touch:min-h-11" htmlFor={transitId}>
         <Checkbox checked={props.transit} className="mt-0.5" data-testid="channels-telegram-transit" id={transitId} onCheckedChange={(checked) => props.onChange({ transit: checked === true })} />
-        <span className="text-[13px] leading-snug text-foreground max-md:text-[15px]">{TELEGRAM_TRANSIT_LINE}</span>
+        <span className="text-13 leading-snug text-foreground max-md:text-15">{TELEGRAM_TRANSIT_LINE}</span>
       </label>
       {props.error ? (
         <p className="text-xs text-destructive-foreground" data-testid="channels-tokens-error" role="alert">

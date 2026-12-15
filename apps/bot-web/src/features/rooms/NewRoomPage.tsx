@@ -118,8 +118,8 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
     return (
       <>
         <DialogHeader>
-          <DialogTitle className="text-[19px] font-medium tracking-[-0.01em]">New group chat</DialogTitle>
-          <DialogDescription className="text-[14px] text-muted-foreground" data-testid="new-room-why">
+          <DialogTitle className="text-19 font-medium tracking-[-0.01em]">New group chat</DialogTitle>
+          <DialogDescription className="text-14 text-muted-foreground" data-testid="new-room-why">
             {blocker}
           </DialogDescription>
         </DialogHeader>
@@ -140,7 +140,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
       }}
     >
       <DialogHeader>
-        <DialogTitle className="text-[19px] font-medium tracking-[-0.01em]">New group chat</DialogTitle>
+        <DialogTitle className="text-19 font-medium tracking-[-0.01em]">New group chat</DialogTitle>
         <DialogDescription className="sr-only">Name it and pick the Bots in it.</DialogDescription>
       </DialogHeader>
       <DialogPanel className="grid gap-5">
@@ -149,7 +149,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
           <Input aria-label="What it's for (optional)" className={PHONE_INPUT} data-testid="new-room-purpose" maxLength={400} onChange={(event) => setPurpose(event.currentTarget.value)} placeholder="What it's for (optional)" value={purpose} />
         </div>
         <fieldset className="grid gap-2">
-          <legend className="mb-2 text-[13.5px] text-muted-foreground" data-testid="new-room-bots-legend">
+          <legend className="mb-2 text-13.5 text-muted-foreground" data-testid="new-room-bots-legend">
             Bots ({MIN_ROOM_BOTS} to {maxBots})
           </legend>
           {candidates.status === "loading" ? (
@@ -163,13 +163,13 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
               ))}
             </div>
           ) : candidates.status === "error" ? (
-            <p className="text-[14px] text-muted-foreground" data-testid="new-room-bots-error" role="alert">
+            <p className="text-14 text-muted-foreground" data-testid="new-room-bots-error" role="alert">
               {candidates.error}
             </p>
           ) : bots.length === 0 ? (
-            <p className="flex flex-wrap items-center gap-x-1 text-[14px] text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-x-1 text-14 text-muted-foreground">
               No Bots to add yet.
-              <Link className={cn("inline-flex items-center rounded-md font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:px-1")} data-testid="new-room-make-bot" onClick={props.onDone} to="/bots/new">
+              <Link className={cn("inline-flex items-center rounded-md font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:px-1")} data-testid="new-room-make-bot" onClick={props.onDone} to="/bots/new">
                 Make one
               </Link>
             </p>
@@ -211,7 +211,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
                         <CheckIcon className="size-3" strokeWidth={3} />
                       </span>
                     </span>
-                    <span className={cn("line-clamp-2 max-w-full text-center text-[12.5px] leading-tight text-balance [overflow-wrap:anywhere]", on ? "font-medium text-strong" : "text-muted-foreground")} dir="auto">
+                    <span className={cn("line-clamp-2 max-w-full text-center text-12.5 leading-tight text-balance [overflow-wrap:anywhere]", on ? "font-medium text-strong" : "text-muted-foreground")} dir="auto">
                       {bot.name}
                     </span>
                   </button>
@@ -222,15 +222,15 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
         </fieldset>
         <div className="grid gap-1.5">
           {leadName !== null && picked.length >= MIN_ROOM_BOTS ? (
-            <p className="text-[13.5px] text-muted-foreground" data-testid="new-room-lead">
+            <p className="text-13.5 text-muted-foreground" data-testid="new-room-lead">
               {leadName} answers unless you @mention someone.
             </p>
           ) : null}
-          <p className="text-[13.5px] text-muted-foreground">{GROUP_CHAT_USAGE_LINE}</p>
+          <p className="text-13.5 text-muted-foreground">{GROUP_CHAT_USAGE_LINE}</p>
           <button
             aria-expanded={usage}
             // A finger's 44px on a phone (qa-2 c-14: it was 58x20 at 390).
-            className="flex w-fit items-center gap-1 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 pointer-coarse:min-h-11"
+            className="flex w-fit items-center gap-1 text-13.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 pointer-coarse:min-h-11"
             data-testid="new-room-usage"
             onClick={() => setUsage((value) => !value)}
             type="button"
@@ -239,21 +239,21 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
             <ChevronRightIcon className={cn("size-3.5 transition-transform duration-(--duration-color) ease-out", usage && "rotate-90")} />
           </button>
           {usage ? (
-            <label className="enter-fade grid gap-1.5 pt-1 text-[13.5px] text-muted-foreground">
+            <label className="enter-fade grid gap-1.5 pt-1 text-13.5 text-muted-foreground">
               Daily budget, in thousands of tokens
               <Input className={cn(PHONE_INPUT, "max-w-40")} data-testid="new-room-budget" inputMode="numeric" onChange={(event) => setBudget(event.currentTarget.value)} value={budget} />
-              <span className="text-[12.5px]">At the budget the group chat pauses until tomorrow, or until you raise it.</span>
+              <span className="text-12.5">At the budget the group chat pauses until tomorrow, or until you raise it.</span>
             </label>
           ) : null}
         </div>
         {/* Why Create is off, once there are Bots to pick (said quietly; it changes as you pick). */}
         {blocker !== null && bots.length > 0 ? (
-          <p aria-live="polite" className="text-[13.5px] text-muted-foreground" data-testid="new-room-why">
+          <p aria-live="polite" className="text-13.5 text-muted-foreground" data-testid="new-room-why">
             {blocker}
           </p>
         ) : null}
         {error ? (
-          <p className="text-[13px] text-destructive-foreground" data-testid="new-room-error" role="alert">
+          <p className="text-13 text-destructive-foreground" data-testid="new-room-error" role="alert">
             {error}
           </p>
         ) : null}

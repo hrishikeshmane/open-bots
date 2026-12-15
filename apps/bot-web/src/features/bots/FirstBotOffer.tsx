@@ -34,7 +34,7 @@ export function FirstBotStart(props: { readonly className?: string; readonly onC
     void navigate({ to: "/bots/$slug", params: { slug } });
   };
   return (
-    <Button className={cn("rounded-full px-4 max-md:h-11", props.className)} data-testid="first-bot-start" disabled={busy || !openBot.canStart} onClick={() => void start()}>
+    <Button className={cn("rounded-full px-4 touch:h-11", props.className)} data-testid="first-bot-start" disabled={busy || !openBot.canStart} onClick={() => void start()}>
       {busy ? <Spinner className="size-4" /> : null}
       {busy ? "Setting up OpenBot…" : "Start with OpenBot"}
     </Button>
@@ -50,7 +50,7 @@ export function FirstBotStartLine(props: { readonly className?: string }) {
   const line = block === null ? null : OPENBOT_START_LINES[block];
   if (block === null || line === null) return null;
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted-foreground max-md:text-[14px]", props.className)} data-block={block} data-testid="first-bot-blocked">
+    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 text-13 text-muted-foreground max-md:text-14", props.className)} data-block={block} data-testid="first-bot-blocked">
       <span>{line}</span>
       {block === "sign-in" ? (
         // The setup wizard's sign-in step has the command to copy, and moves on by itself.
@@ -116,13 +116,13 @@ export function FirstBotOffer(props: { readonly className?: string; readonly onC
       <div className="flex items-center gap-3">
         <BotAvatar color={OPENBOT_TEMPLATE.avatar.color} shape={OPENBOT_TEMPLATE.avatar.shape} size={40} />
         <div className="min-w-0">
-          <p className="text-[15px] font-medium text-strong">{OPENBOT_TEMPLATE.name}</p>
-          <p className="text-[13.5px] text-muted-foreground">{OPENBOT_TEMPLATE.tagline}</p>
+          <p className="text-15 font-medium text-strong">{OPENBOT_TEMPLATE.name}</p>
+          <p className="text-13.5 text-muted-foreground">{OPENBOT_TEMPLATE.tagline}</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <FirstBotStart {...(props.onCreated ? { onCreated: props.onCreated } : {})} />
-        <Button className="rounded-full max-md:h-11" data-testid="first-bot-templates" render={<Link to="/bots/new" />} variant="ghost">
+        <Button className="rounded-full touch:h-11" data-testid="first-bot-templates" render={<Link to="/bots/new" />} variant="ghost">
           Browse {BOT_TEMPLATES.length} templates
         </Button>
       </div>
