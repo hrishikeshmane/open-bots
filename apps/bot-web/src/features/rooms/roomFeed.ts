@@ -1,7 +1,7 @@
 /**
  * A group chat's feed in the DM's rhythm (bot-kit chat `feed.ts`, bot-web features/chat/spacing.ts):
  * blocks 20px apart (16px on phones), a run of one author's messages 4px apart, and the DM's time
- * caption ("Today at 3:40 PM") over a message on a new day or after a half-hour gap, never between
+ * caption ("Today 3:40 PM", as a Bot's own chat says it) over a message on a new day or after a half-hour gap, never between
  * two Bots' replies and never over the room's own event lines. A reply that continues its Bot's run
  * carries no name label. Pure.
  */
@@ -42,7 +42,7 @@ export function roomFeedLayout(lines: ReadonlyArray<Pick<RoomLine, "kind" | "aut
       if (day !== captionDay || (lastEpoch !== null && epoch - lastEpoch > TIME_GAP_MS)) {
         captionDay = day;
         const clock = formatClock(line.createdAt, options.locale, options.timeZone);
-        captions.set(index, clock === null ? dayCaption(epoch, now, options.locale, options.timeZone) : `${dayCaption(epoch, now, options.locale, options.timeZone)} at ${clock}`);
+        captions.set(index, clock === null ? dayCaption(epoch, now, options.locale, options.timeZone) : `${dayCaption(epoch, now, options.locale, options.timeZone)} ${clock}`);
         captioned = true;
       }
     }
