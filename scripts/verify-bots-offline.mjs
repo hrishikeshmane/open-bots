@@ -319,7 +319,7 @@ const SANDBOX_REFUSAL = sandboxRefusal(process.platform);
 const scratchInRealHome = SEATBELT && root.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}`);
 const IN_HOME_WHY = `on macOS Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, and this run's scratch host is inside it (${os.tmpdir()}): run with TMPDIR outside the home to see it`;
 if (SEATBELT) say(`macOS: the sandboxed checks run under Seatbelt (${sandboxed ? "available" : NO_SANDBOX}); checks that test a Linux mechanism are reported N/A with the reason`);
-else say(sandboxed ? `sandbox: bubblewrap from ${linuxTools.rootDir ?? tools}` : `${NO_SANDBOX}: every sandboxed check is skipped and the run exits 2, not a pass (pass --tools <dir with bwrap and socat>)`);
+else say(sandboxed ? `sandbox: bubblewrap from ${linuxTools.rootDir ?? tools}` : `${NO_SANDBOX}: the checks that need a sandboxed shell are skipped and every session that requires the sandbox fails to start, so this run is not a pass (pass --tools <dir with bwrap and socat>)`);
 if (tools) {
   // The launcher's tools and their manifest, as checked (sha256) by botsPath.
   for (const binary of ["bwrap", "socat"]) {
