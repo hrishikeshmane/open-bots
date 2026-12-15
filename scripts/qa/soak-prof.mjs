@@ -3,7 +3,8 @@
 // (scripts/qa/soak-probe.mjs). Two modes:
 //
 //   node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130 \
-//     [--chunk-seconds 60] [--interval-us 1000] [--inspect-port 9229]
+//     [--chunk-seconds 20] [--interval-us 5000] [--inspect-port 9229]
+//   node scripts/qa/soak-prof.mjs stop --pid PID --expect supervisor.mjs --out DIR   (ends it after its chunk)
 //   node scripts/qa/soak-prof.mjs read --out DIR [--over 50] [--samples SOAK_OUT/samples.jsonl]
 //
 // attach: opens the process's inspector (SIGUSR1, loopback only), checks the inspector's target is
@@ -11,8 +12,10 @@
 // --chunk-seconds written to DIR/chunk-NNNN.cpuprofile, each chunk's own cost in DIR/chunks.jsonl),
 // then closes the inspector again, so the port is held for about a second and no outside session
 // stays connected. The in-process profiler stops by itself after --minutes, or with the process.
-// A chunk's stop, stringify and write run on the launcher's thread between two chunks (so never
-// inside a profile; its cost is in chunks.jsonl); `read` names a probe answer that fell in that gap.
+// A chunk's stop runs on the launcher's thread and shows at the end of its own profile (Profiler.stop
+// sends the whole profile through the inspector: about 3 µs a sample, so 200 ms for 60 s at 1 ms;
+// hence 5 ms samples in 20 s chunks, ~15 ms each); `read` labels those blocks the profiler's own and
+// names a probe answer that fell in one, or between two chunks (the stringify and write).
 //
 // read: every block over --over ms in every chunk (profileBlocks in soak-lib.mjs), with its wall
 // time, the functions that spent it and its stack; with --samples, each probe answer over 50 ms is
@@ -31,8 +34,8 @@ const { values, positionals } = parseArgs({
     expect: { type: "string" },
     out: { type: "string" },
     minutes: { type: "string", default: "130" },
-    "chunk-seconds": { type: "string", default: "60" },
-    "interval-us": { type: "string", default: "1000" },
+    "chunk-seconds": { type: "string", default: "20" },
+    "interval-us": { type: "string", default: "5000" },
     "inspect-port": { type: "string", default: "9229" },
     over: { type: "string", default: "50" },
     samples: { type: "string" },
@@ -42,7 +45,7 @@ const mode = positionals[0];
 if (!values.out) throw new Error("--out DIR is required");
 const out = path.resolve(values.out);
 
-if (mode === "attach") {
+if (mode === "attach" || mode === "stop") {
   const pid = Number(values.pid);
   const port = Number(values["inspect-port"]);
   if (!Number.isInteger(pid) || !values.expect) throw new Error("attach needs --pid and --expect (a piece of the process's command line)");
@@ -96,6 +99,9 @@ if (mode === "attach") {
     const config = ${JSON.stringify(config)};
     const session = new inspector.Session();
     session.connect();
+    let stopped = false;
+    // A handle to stop it early (through the inspector again): globalThis.__soakProfStop().
+    globalThis.__soakProfStop = () => { stopped = true; return "stopping"; };
     const post = (method, params = {}) => new Promise((resolve, reject) => session.post(method, params, (error, result) => (error ? reject(error) : resolve(result))));
     let n = 0;
     const round = async () => {
@@ -113,14 +119,15 @@ if (mode === "attach") {
       await fsp.writeFile(config.out + "/" + name, text, { mode: 0o600 });
       await fsp.appendFile(config.out + "/chunks.jsonl", JSON.stringify({ n, name, wallStart, wallStop, stopMs: t1 - t0, stringifyMs: t2 - t1, bytes: text.length }) + "\\n");
       n += 1;
-      if (Date.now() < config.until) round().catch((error) => fsp.appendFile(config.out + "/chunks.jsonl", JSON.stringify({ error: String(error) }) + "\\n"));
+      if (Date.now() < config.until && !stopped) round().catch((error) => fsp.appendFile(config.out + "/chunks.jsonl", JSON.stringify({ error: String(error) }) + "\\n"));
       else session.disconnect();
     };
     post("Profiler.enable").then(() => post("Profiler.setSamplingInterval", { interval: config.interval })).then(round).catch((error) => fsp.appendFile(config.out + "/chunks.jsonl", JSON.stringify({ error: String(error) }) + "\\n"));
     return "profiling";
   })()`;
-  const answer = await send("Runtime.evaluate", { expression: installer, returnByValue: true });
-  if (answer.result?.result?.value !== "profiling") throw new Error(`the profiler did not start: ${JSON.stringify(answer)}`);
+  const answer = await send("Runtime.evaluate", { expression: mode === "attach" ? installer : 'globalThis.__soakProfStop?.() ?? "none running"', returnByValue: true });
+  if (mode === "attach" && answer.result?.result?.value !== "profiling") throw new Error(`the profiler did not start: ${JSON.stringify(answer)}`);
+  if (mode === "stop") process.stdout.write(`stop: ${answer.result?.result?.value}\n`);
   // Close the inspector from inside (this session goes with it); the in-process session stays.
   socket.send(JSON.stringify({ id: nextId++, method: "Runtime.evaluate", params: { expression: 'process.getBuiltinModule("node:inspector").close(), "closed"' } }));
   await new Promise((resolve) => {
@@ -129,7 +136,8 @@ if (mode === "attach") {
   });
   await new Promise((resolve) => setTimeout(resolve, 500));
   const still = new RegExp(`:${port}\\s`).test(execFileSync("ss", ["-ltn"], { encoding: "utf8" }));
-  process.stdout.write(`profiling ${pid} into ${out} for ${values.minutes} min in ${values["chunk-seconds"]} s chunks; inspector port ${port} ${still ? "STILL OPEN" : "closed"}\n`);
+  if (mode === "attach") process.stdout.write(`profiling ${pid} into ${out} for ${values.minutes} min in ${values["chunk-seconds"]} s chunks; inspector port ${port} ${still ? "STILL OPEN" : "closed"}\n`);
+  else process.stdout.write(`inspector port ${port} ${still ? "STILL OPEN" : "closed"}\n`);
   process.exit(still ? 1 : 0);
 } else if (mode === "read") {
   const overMs = Number(values.over);
@@ -148,7 +156,8 @@ if (mode === "attach") {
     own.push({ n: chunk.n, at: new Date(chunk.wallStop).toISOString(), ms: Math.round((chunk.stopMs + chunk.stringifyMs) * 10) / 10, bytes: chunk.bytes });
     for (const block of profileBlocks(profile, { overMs })) {
       const at = chunk.wallStart + offsetMs + block.startMs;
-      blocks.push({ at: new Date(at).toISOString(), atMs: at, chunk: chunk.n, ...block });
+      const own = block.functions[0]?.name.startsWith("post node:inspector") === true;
+      blocks.push({ at: new Date(at).toISOString(), atMs: at, chunk: chunk.n, own, ...block });
     }
   }
   let matched = null;
@@ -164,14 +173,14 @@ if (mode === "attach") {
       const hit = blocks.find((block) => block.atMs < start + entry.ms && block.atMs + block.ms > start);
       const gap = chunks.find((chunk, index) => start < (chunks[index + 1]?.wallStart ?? chunk.wallStop + 1000) && start + entry.ms > chunk.wallStop);
       const profiled = chunks.some((chunk) => start >= chunk.wallStart && start <= chunk.wallStop);
-      return { ...entry, block: hit ? `${hit.at} ${hit.ms} ms ${hit.functions[0]?.name}` : gap ? "between two chunks (the profiler's own stop and write)" : profiled ? null : "not profiled" };
+      return { ...entry, own: hit?.own === true || (hit === undefined && gap !== undefined), block: hit ? `${hit.at} ${hit.ms} ms ${hit.functions[0]?.name}${hit.own ? " [the profiler's own stop]" : ""}` : gap ? "between two chunks (the profiler's own stop and write)" : profiled ? null : "not profiled" };
     });
   }
   const report = { overMs, chunks: chunks.length, profiledMinutes: Math.round(chunks.reduce((sum, chunk) => sum + (chunk.wallStop - chunk.wallStart), 0) / 600) / 100, ownCostMaxMs: Math.max(...own.map((entry) => entry.ms)), blocks, probeSlow: matched };
   fs.writeFileSync(path.join(out, "blocks.json"), `${JSON.stringify(report, null, 2)}\n`);
   const lines = [`# Launcher blocks over ${overMs} ms`, "", `${chunks.length} chunks, ${report.profiledMinutes} min profiled; the profiler's own stop+stringify per chunk: max ${report.ownCostMaxMs} ms.`, ""];
   for (const block of blocks) {
-    lines.push(`## ${block.at} ${block.ms} ms (longest sample ${block.longestSampleMs} ms)`);
+    lines.push(`## ${block.at} ${block.ms} ms (longest sample ${block.longestSampleMs} ms)${block.own ? " [the profiler's own stop]" : ""}`);
     for (const entry of block.functions) lines.push(`- ${entry.ms} ms ${entry.name}`);
     lines.push("", "```", ...block.stack, "```", "");
   }
