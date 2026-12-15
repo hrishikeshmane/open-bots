@@ -906,7 +906,12 @@ minutes). The whole suite runs nightly and by hand (Actions › e2e-nightly › 
 required check. Each runner first runs `openbots tools install` (OpenBots' pinned sandbox tools, as a
 person's setup does) and lifts Ubuntu's user-namespace restriction (a throwaway runner). Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
 screenshots, through `scripts/qa/e2e-artifacts.mjs`, which masks every pairing link, bearer and
-credential shape and refuses to upload when one is left (the artifacts are public). A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
+credential shape and refuses to upload when one is left (the artifacts are public). A check that
+is not yet stable on a runner can be quarantined in `scripts/qa/e2eQuarantine.mjs` with its script,
+check, measured cause and the PR or issue that will fix it (an entry without them fails
+`scripts/test/e2eQuarantine.test.mjs`). The script still runs, after the others; if every check it
+failed is a named one, its row reads `quarantined` and the night stays green, while any other
+failure, a crash or a timeout still fails it. A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
 2 with their reason, and a failure is a product defect to fix or to name in the release notes.
 
 `--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
