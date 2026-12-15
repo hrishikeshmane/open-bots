@@ -405,6 +405,8 @@ const takeSample = async () => {
     at: new Date(at).toISOString(),
     elapsedS: Math.round((at - startedAt) / 1000),
     load: os.loadavg()[0],
+    // The probe's answers over 50 ms (when each began, how long): not a metric, a pointer into a profile.
+    launcherSlow: probed.slow ?? [],
     metrics: {
       proc: roles,
       launcher: { cpuMsPerS, loopMaxMs: loop.maxMs, loopP99Ms: loop.p99Ms, loopP50Ms: loop.p50Ms, probes: loop.count, probeErrors: probed.errors },

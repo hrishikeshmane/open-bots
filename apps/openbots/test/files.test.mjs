@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { FILE_ROUTE_SCOPES, INBOX_QUOTA_BYTES, INBOX_QUOTA_FILES, MAX_UPLOAD_BYTES, WALK_DIRS, WALK_ENTRIES, attachmentHeaders, listFiles, readableName, sniffMime, uploadName } from "../src/control/files.mjs";
+import { FILE_ROUTE_SCOPES, INBOX_QUOTA_BYTES, INBOX_QUOTA_FILES, MAX_UPLOAD_BYTES, WALK_DIRS, WALK_ENTRIES, attachmentHeaders, listFiles, readableName, sniffMime, uploadFile, uploadName } from "../src/control/files.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -309,25 +309,73 @@ describe("files API", () => {
     fs.renameSync(real, bot);
   });
 
+  it("writes and fsyncs an upload off the launcher's thread, and names the file only after its fsync", async () => {
+    // perf-4: a 25 MB upload's write and fsync held the launcher's one thread (an 88 ms fsync seen in a soak).
+    const original = fsDefault.fsync;
+    let release = null;
+    const fsyncAsked = new Promise((resolve) => {
+      fsDefault.fsync = (fd, callback) => {
+        release = () => original(fd, callback);
+        resolve();
+      };
+    });
+    syncBuiltinESMExports();
+    try {
+      const saving = uploadFile(paths, "chief", "big.bin", Buffer.alloc(4 * 1024 * 1024, 7));
+      const first = await Promise.race([fsyncAsked.then(() => "fsync asked"), saving.then(() => "saved with no fs.fsync"), new Promise((resolve) => setTimeout(() => resolve("no fs.fsync within 10 s"), 10_000))]);
+      assert.equal(first, "fsync asked");
+      // The thread is free while the fsync is under way, and the file has no name in inbox/ yet.
+      let turns = 0;
+      for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setImmediate(() => resolve(turns++)));
+      assert.equal(turns, 5);
+      assert.deepEqual(fs.readdirSync(path.join(bot, "inbox")).filter((name) => !name.startsWith(".")), [], "named before its fsync");
+      release();
+      const saved = await saving;
+      assert.equal(saved.name, "big.bin");
+      assert.equal(fs.statSync(path.join(bot, "inbox", "big.bin")).size, 4 * 1024 * 1024);
+      assert.deepEqual(fs.readdirSync(path.join(bot, "inbox")), ["big.bin"], "no temp file left");
+    } finally {
+      fsDefault.fsync = original;
+      syncBuiltinESMExports();
+    }
+  });
+
+  it("checks the quota against every upload before it, two at once into one inbox as one after another", async () => {
+    const inbox = path.join(bot, "inbox");
+    fs.mkdirSync(inbox);
+    for (let index = 0; index < INBOX_QUOTA_FILES - 1; index += 1) fs.writeFileSync(path.join(inbox, `f${index}.txt`), "x");
+    const results = await Promise.allSettled([uploadFile(paths, "chief", "a.txt", Buffer.from("a")), uploadFile(paths, "chief", "b.txt", Buffer.from("b"))]);
+    assert.deepEqual(
+      results.map((result) => (result.status === "fulfilled" ? result.value.name : result.reason.code)),
+      ["a.txt", "inbox_full"],
+    );
+    assert.equal(fs.readdirSync(inbox).length, INBOX_QUOTA_FILES - 1 + 1);
+    // A refused upload does not hold the next one up.
+    fs.rmSync(path.join(inbox, "f0.txt"));
+    assert.equal((await uploadFile(paths, "chief", "c.txt", Buffer.from("c"))).name, "c.txt");
+  });
+
   it("an inbox/ swapped for a link mid-upload still gets nothing outside", async () => {
     fs.mkdirSync(path.join(bot, "inbox"));
     const fsDefault = (await import("node:fs")).default;
-    const original = fsDefault.fsyncSync;
+    // The upload's fsync runs off the launcher's thread (fs.fsync): the swap comes after it, before the name.
+    const original = fsDefault.fsync;
     let swapped = false;
-    fsDefault.fsyncSync = (...args) => {
-      original(...args);
-      if (!swapped) {
-        swapped = true;
-        fs.renameSync(path.join(bot, "inbox"), path.join(bot, "inbox-was"));
-        fs.symlinkSync(outside, path.join(bot, "inbox"));
-      }
-    };
+    fsDefault.fsync = (fd, callback) =>
+      original(fd, (error) => {
+        if (!swapped) {
+          swapped = true;
+          fs.renameSync(path.join(bot, "inbox"), path.join(bot, "inbox-was"));
+          fs.symlinkSync(outside, path.join(bot, "inbox"));
+        }
+        callback(error);
+      });
     syncBuiltinESMExports();
     let saved;
     try {
       saved = await upload("swap.txt", "mine");
     } finally {
-      fsDefault.fsyncSync = original;
+      fsDefault.fsync = original;
       syncBuiltinESMExports();
     }
     assert.ok(swapped);

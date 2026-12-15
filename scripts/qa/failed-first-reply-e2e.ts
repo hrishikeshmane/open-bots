@@ -125,15 +125,25 @@ try {
       `(() => { const node = document.querySelector(${JSON.stringify(OFFER)}); if (!node) return null; const rows = [...document.querySelectorAll('[data-testid=chat-feed] [data-row-key]')]; const at = rows.findIndex((row) => row.contains(node)); const replies = rows.map((row, index) => ({ index, key: row.getAttribute('data-row-key') })).filter((row) => row.key?.startsWith('assistant:')); return { kind: node.getAttribute('data-offer'), row: at, rows: rows.length, lastReplyRow: replies.at(-1)?.index ?? -1, errorRow: rows.findIndex((row) => row.querySelector('[data-testid=error-card]')) }; })()`,
     )) as { kind: string | null; row: number; rows: number; lastReplyRow: number; errorRow: number } | null;
   const write = async (text: string) => {
-    await page.evaluate(`document.querySelector('[data-testid=composer-input]').focus(), 'noop'`);
+    // As a person: they type once the composer takes the caret (it is disabled while the chat is
+    // getting ready, and focus() on a disabled field does nothing, so the words went nowhere).
+    const asked = Date.now();
+    let disabledAtFirst: boolean | null = null;
+    for (; Date.now() - asked < 30_000; await sleep(100)) {
+      const state = (await page.evaluate(`(() => { const input = document.querySelector('[data-testid=composer-input]'); if (!input) return 'missing'; if (input.disabled) return 'disabled'; input.focus(); return document.activeElement === input ? 'focused' : 'unfocused'; })()`)) as string;
+      disabledAtFirst ??= state === "disabled";
+      if (state === "focused") break;
+    }
+    say(`composer took the caret after ${Date.now() - asked} ms (disabled at first: ${disabledAtFirst})`);
     await page.send("Input.insertText", { text });
     await sleep(300);
+    const typed = await page.evaluate(`(() => { const input = document.querySelector('[data-testid=composer-input]'); return { value: input?.value ?? input?.textContent ?? null, focused: document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null, hasFocus: document.hasFocus() }; })()`);
     // Escape closes the composer's slash menu ("/fail" opens it); the words stay.
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(200);
     const facts = (await page.evaluate(`(() => { const input = document.querySelector('[data-testid=composer-input]'); const button = document.querySelector('[data-testid=composer-send]'); const value = input?.value ?? input?.textContent ?? null; if (!button || button.disabled) return { sent: false, value, button: button ? 'disabled' : 'none' }; button.click(); return { sent: true, value }; })()`)) as { sent: boolean };
-    if (!facts.sent) say(`composer: ${JSON.stringify(facts)}`);
+    if (!facts.sent) say(`composer: ${JSON.stringify(facts)}; right after typing: ${JSON.stringify(typed)}`);
     return facts.sent;
   };
   const settled = async (count: number, label: string) => {
