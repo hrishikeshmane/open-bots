@@ -109,7 +109,7 @@ export function SettingsSidebarNav(props: {
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={props.testIds.nav}>
       {search ? (
-        <div className="flex h-[34px] shrink-0 items-center gap-2 rounded-full bg-pill px-3 text-13 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
+        <div className="flex h-[34px] shrink-0 items-center gap-2 rounded-full bg-pill px-3 finger:h-11 text-13 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
           <SearchIcon aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
           <input
             aria-activedescendant={isSearching && results[active] ? `settings-search-result-${results[active].id}` : undefined}

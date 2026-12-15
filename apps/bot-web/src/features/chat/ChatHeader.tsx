@@ -119,7 +119,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
               <button
                 aria-label={`${bot.name} chats`}
                 className={cn(
-                  "group/title inline-flex min-w-0 max-w-full items-center gap-2 rounded-md py-1 ps-1 pe-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-row-hover",
+                  "group/title finger-hit relative inline-flex min-w-0 max-w-full items-center gap-2 rounded-md py-1 ps-1 pe-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-row-hover",
                   className,
                 )}
                 data-testid="chat-title"
@@ -211,7 +211,7 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
     <button
       aria-label={`${props.bot.name}: ${shell.detailsOpen ? "hide" : "show"} panel`}
       aria-pressed={shell.detailsOpen}
-      className={cn(pill, "press outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring")}
+      className={cn(pill, "press finger-hit relative outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring")}
       data-testid="chat-pill-toggle"
       onClick={shell.toggleDetails}
       type="button"
@@ -425,7 +425,7 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
               aria-haspopup={slug === null ? undefined : "dialog"}
               aria-label={slug === null ? named : `${named}: ${shell.detailsOpen ? "hide" : "show"} panel`}
               aria-pressed={slug === null ? undefined : shell.detailsOpen}
-              className="press inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-15 font-semibold text-strong"
+              className="press finger-hit relative inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-15 font-semibold text-strong"
               data-one-line=""
               data-testid="chat-pill-toggle"
               disabled={slug === null}

@@ -406,7 +406,7 @@ function Grid(props: {
             <SearchField clearOnEscape={false} label="Search apps and skills, or paste a URL" onValueChange={setQuery} testId="apps-search" value={query} />
           </div>
           {phone ? null : (
-            <Link className="press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border-soft px-3.5 text-14 text-foreground hover:bg-row-hover max-sm:hidden" data-testid="apps-templates" onClick={() => closeConnectApps()} to="/bots/new">
+            <Link className="press finger-hit relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border-soft px-3.5 text-14 text-foreground hover:bg-row-hover max-sm:hidden" data-testid="apps-templates" onClick={() => closeConnectApps()} to="/bots/new">
               Bot templates <ArrowUpRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
             </Link>
           )}
