@@ -441,7 +441,7 @@ ellipsis or a line clamp cutting a label), each only where the baseline's same s
 gate for a type change is `--text-size 20 --baseline <the default run> --strict` at 1440 and 390.
 Every shot also holds "dialog actions": an open dialog's footer buttons (else its filled ones) are on
 screen and take a tap there, or sit in a scroller inside the dialog. `--dialogs` adds two dialog
-shots (a routine's dialog, unsaved changes); with
+shots (a routine's dialog, removing an app, unsaved changes); with
 `--widths 844x390 --dialogs --audit` they show a dialog on a phone held sideways (390 px of height,
 the notch on either side: phoneAudit's `safe-area`).
 

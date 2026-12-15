@@ -39,7 +39,7 @@
 //                 --baseline, also words cut off by a box (clipped) or a label cut short (an ellipsis,
 //                 a clamp) that the baseline's same shot did not have
 //     [--baseline DIR]  an earlier run's DIR (counts.json): its clipped and cut words are the ones allowed
-//     [--dialogs] also shoot two dialogs over a screen (a routine's, unsaved changes); every shot's
+//     [--dialogs] also shoot three dialogs over a screen (a routine's, removing an app, unsaved changes); every shot's
 //                 open dialog keeps its buttons that act reachable
 //                 ("dialog actions": on screen and tappable, or in a scroller inside the dialog)
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
@@ -1204,6 +1204,20 @@ try {
           }
         }
         return opened(page, notes, ["[data-testid=routine-dialog]"], "the routine dialog");
+      },
+    },
+    {
+      // A dialog whose words are not in a scrolling DialogPanel: its footer is what a short screen hides.
+      name: "remove-app-dialog",
+      dialog: true,
+      path: "/apps?app=gmail",
+      ready: () => ["[data-testid=detail-remove]", "[data-testid=main-pane]"],
+      prepare: async (page, _width, notes) => {
+        if (!(await clickFirst(page, ["[data-testid=detail-remove]"]))) {
+          notes.push("no Remove");
+          return false;
+        }
+        return opened(page, notes, ["[data-testid=confirm-remove-app]"], "the remove dialog");
       },
     },
     {
