@@ -139,7 +139,7 @@ export function checkBuildManifest(buffer, pin) {
  * any byte differs: those are not the build this release pins (your own build goes through
  * `openbots tools record`).
  */
-export async function fetchPrebuiltTools(source, { pin, workDir, fetchImpl = fetch, cache = cacheDir(), log = () => {} }) {
+export async function fetchPrebuiltTools(source, { pin, workDir, fetchImpl, cache = cacheDir(), log = () => {} }) {
   const files = {};
   for (const [name, want] of Object.entries(pin.tools)) {
     let buffer;

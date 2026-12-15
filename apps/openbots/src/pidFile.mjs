@@ -3,14 +3,47 @@
 // wrong under load: a truncating rewrite of the pid file read as empty, and a process still in exec
 // has an empty /proc/<pid>/cmdline. Either one made a second start begin another supervisor or
 // sidecar, a start report one that had died, or a stop lose one that ran.
+//
+// The same rule holds for every launcher file another process (or the next start) reads: it is
+// replaced whole, never rewritten in place, so a full disk or a crash mid-write leaves the old file
+// as it was (a cut server settings.json once stopped the next start). `writeManaged`
+// (control/fsguard.mjs) is the same step for files inside a managed root.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 
-/** Replaces `file` in one step, a temp file renamed over it: a reader sees the old or the new text, never an empty file. */
+/**
+ * Replaces `file` in one step, a temp file renamed over it: a reader sees the old or the new text,
+ * never an empty or half-written file. The temp file is flushed to disk before the rename (a power
+ * cut can't leave an empty file under the name) and removed again when the write fails (a full disk).
+ */
 export function writeWhole(file, text, { mode = 0o600 } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode });
-  fs.renameSync(tmp, file);
+  try {
+    const fd = fs.openSync(tmp, "w", mode);
+    try {
+      fs.writeFileSync(fd, text);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Moves a file that can't be read as what it should be (cut off mid-write, say) out of the way, to
+ * `<file>.cut-<time>` beside it, so a start can go on without it and nothing of it is lost. Returns
+ * that path. Never deletes anything.
+ */
+export function setAsideCut(file, { now = new Date() } = {}) {
+  const stamp = now.toISOString().replace(/[:.]/g, "-");
+  let aside = `${file}.cut-${stamp}`;
+  for (let n = 2; fs.existsSync(aside); n += 1) aside = `${file}.cut-${stamp}-${n}`;
+  fs.renameSync(file, aside);
+  return aside;
 }
 
 /** The pid `file` names, or null. */

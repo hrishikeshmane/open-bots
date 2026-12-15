@@ -5,6 +5,8 @@
 // short label), so the log stays readable and small.
 import * as fs from "node:fs";
 
+import { writeWhole } from "../pidFile.mjs";
+
 export const AUDIT_DECISIONS = Object.freeze(["free", "granted", "denied", "refused"]);
 const MAX_TEXT = 300;
 /** Past this the log starts over from its newer half (the steps view shows the last 50). */
@@ -22,7 +24,8 @@ export function appendAudit(file, { tool, site = "", decision, by = "host", call
     const size = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
     if (size > MAX_AUDIT_BYTES) {
       const keep = readAudit(file, { limit: 2000 });
-      fs.writeFileSync(file, keep.map((entry) => `${JSON.stringify(entry)}\n`).join(""), { mode: 0o600 });
+      // Whole: a full disk mid-trim must not cost the log its older steps.
+      writeWhole(file, keep.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
     }
     fs.appendFileSync(file, `${JSON.stringify(row)}\n`, { mode: 0o600 });
     fs.chmodSync(file, 0o600);

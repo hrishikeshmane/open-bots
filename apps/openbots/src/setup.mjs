@@ -50,6 +50,7 @@ import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
 import { findHeadlessShell, computerRunsHere } from "./computer/box.mjs";
 import { BROWSER_FAILURES, browserDownloadSize, browserRelease, installBrowser } from "./computer/browserInstall.mjs";
 import { anyComputerOn } from "./computer/enable.mjs";
+import { CODEX_UPDATE_HINT, codexTooOld, codexTooOldWords } from "./control/codexFloor.mjs";
 import { findProviderCliIn } from "./providerInstall.mjs";
 import { wordOf } from "./statusWords.mjs";
 import { setUpExecutor } from "./executorCli.mjs";
@@ -151,6 +152,22 @@ export function providerLine({ claudeVersion = null, claude = false, codex = fal
   return { mark: "✓", text: found };
 }
 
+/**
+ * Setup's Codex line when the Codex found is too old for Codex Bots (codexFloor.mjs): it refuses
+ * the config OpenBots writes for them and every Codex Bot's turn would fail, so setup says so and
+ * how to update it instead of counting it as found. Null when it is new enough or unknown.
+ */
+export function codexSetupNote(versionLine) {
+  const old = codexTooOld(versionLine);
+  return old === null ? null : `${codexTooOldWords(old)}: ${CODEX_UPDATE_HINT}, then run setup again. Claude Bots are not affected`;
+}
+
+/** The first line `<cli> --version` prints, or null. */
+function cliVersionLine(file) {
+  const probed = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 15_000 });
+  return probed.status === 0 ? (String(probed.stdout ?? "").trim().split("\n")[0] ?? null) : null;
+}
+
 /** A busy port as one sentence (ports.mjs busyPortsMessage without its second sentence: the status word's line is the next step). */
 export const busyPortSentence = (message) => String(message).replace(/\s*Pick free ports with .*$/su, "").trim();
 
@@ -159,6 +176,25 @@ export function setupSummary({ check, changes, problems }) {
   if (check) return `Checked only: nothing changed.${problems > 0 ? ` ${problems === 1 ? "One thing needs" : `${problems} things need`} you (above).` : ""}`;
   if (changes.length > 0) return null;
   return problems === 0 ? "Already set up and running: nothing changed." : `Nothing changed. ${problems === 1 ? "One thing still needs" : `${problems} things still need`} you (above).`;
+}
+
+/** The first line of the `openbots` shim `npm run install-cli` writes (scripts/install-cli.mjs SHIM_MARKER; a test keeps them equal). */
+export const INSTALL_CLI_SHIM_MARKER = "# openbots shim, written by `npm run install-cli`";
+
+/**
+ * Whether `binDir/openbots` is the shim `npm run install-cli` wrote for this checkout's launcher
+ * (its marker, and the line naming `launcher`). Read guarded: a plain file of a few KB, never a link.
+ */
+export function checkoutShimInstalled(binDir, launcher = path.join(REPO_ROOT, "apps", "openbots", "bin", "openbots.mjs")) {
+  const file = path.join(binDir, "openbots");
+  try {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 16 * 1024) return false;
+    const text = fs.readFileSync(file, "utf8");
+    return text.includes(INSTALL_CLI_SHIM_MARKER) && text.includes(`# runs ${launcher};`);
+  } catch {
+    return false;
+  }
 }
 
 /** The login user's name for the lingering command; a uid with no password entry (a container) has none, and setup must not fail on it. */
@@ -344,7 +380,8 @@ export async function runSetup(ctx) {
 
   const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
   if (!PACKAGED) {
-    ok("Installed", `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
+    // A person who already ran `npm run install-cli` is not told to run it again (qa-4).
+    ok("Installed", checkoutShimInstalled(binDir) ? `runs from this checkout (${short(REPO_ROOT)}), as \`openbots\` in ${short(binDir)}` : `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
   } else if (check) {
     const installed = currentVersion(layout);
     if (installed === null) warn("Installed", "not yet (`openbots setup` installs this copy)");
@@ -443,6 +480,7 @@ export async function runSetup(ctx) {
   // 3. Claude Code and Codex: found, never asked about; the app's first screen installs Claude Code.
   const claude = findProviderCli("claude", { home, root: layout.root });
   const codex = findProviderCli("codex", { home, root: layout.root });
+  const codexNote = codex === null ? null : codexSetupNote((ctx.codexVersionLine ?? cliVersionLine)(codex));
   let claudeVersion = null;
   if (claude !== null) {
     const probed = spawnSync(claude, ["--version"], { encoding: "utf8", timeout: 15_000 });
@@ -499,9 +537,10 @@ export async function runSetup(ctx) {
   if (bots.configDir) ok("Bots set up", short(bots.configDir), false);
   else if (check) note("Bots set up", bots.problem ?? "not yet");
   else warn("Bots set up", `not yet: the first screen does it${full && bots.problem ? ` (${bots.problem})` : ""}`);
-  const provider = providerLine({ claude: claude !== null, claudeVersion, codex: codex !== null, signedIn: claude === null ? null : (bots.signedIn ?? null), sandboxReady });
+  const provider = providerLine({ claude: claude !== null, claudeVersion, codex: codex !== null && codexNote === null, signedIn: claude === null ? null : (bots.signedIn ?? null), sandboxReady });
   if (provider.mark === "✓") ok("Claude Code", `${provider.text}${full && bots.authLabel ? ` (${bots.authLabel})` : ""}`, changes.length > 0);
   else note("Claude Code", provider.text);
+  if (codexNote !== null) note("Codex", codexNote);
 
   // Connected apps: on, with no question (`appsStep`). The launcher began getting them ready as it
   // started; only what went wrong is said.

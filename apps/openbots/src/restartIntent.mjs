@@ -5,6 +5,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { writeWhole } from "./pidFile.mjs";
+
 export const RESTART_INTENT = "restart-intent";
 /** An intent older than this is a restart that died before it cleaned up: not this stop's. */
 export const RESTART_INTENT_MAX_AGE_MS = 120_000;
@@ -14,7 +16,7 @@ const fileOf = (runDir) => path.join(runDir, RESTART_INTENT);
 /** Leave the intent (owner-only; a failure to write only costs the browser its "Restarting…"). */
 export function markRestartIntent(runDir, now = Date.now()) {
   try {
-    fs.writeFileSync(fileOf(runDir), `${now}\n`, { mode: 0o600 });
+    writeWhole(fileOf(runDir), `${now}\n`);
   } catch {
     // the browser will say "not running" instead
   }

@@ -45,6 +45,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `dock-e2e.ts` | `--only dock` | The decisions dock and folded turns | the suite | 4 min (load 4), 103 checks |
 | `edited-draft-e2e.ts` | `--only edited-draft` | Drafts edited in place | the suite | 88 s (load 10-8, suite) |
 | `env-pointers-e2e.ts` | `--only env-pointers` | Set up registers the instances a launcher start writes | the suite | 29 s (load 11-11, suite) |
+| `failed-first-reply-e2e.ts` | `--only failed-first-reply` | A first reply that fails: the primary Bot's offer waits for one that goes through (PR #148) | the suite | 38 s (load 3-7), 13 checks |
 | `failure-cards-e2e.ts` | `--only failure-cards` | A failed reply names the one thing to tap | CI (every PR) and the suite | 54 s (load 11-8, suite) |
 | `feed-reach-e2e.ts` | `--only feed-reach` | Search, find, keys and selection reach every row of a long chat | the suite | 3 min (load 8-6, suite) |
 | `feed-window-e2e.ts` | `--only feed-window` | The windowed feed scrolls, pages and streams without jumps | the suite | 6 min (load 8-5, suite) |
@@ -52,6 +53,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `fresh-install-app-e2e.ts` | `--only fresh-install-app` | Fresh-install app items (dev Vite) | the suite | 2 min (load 5-8, suite) |
 | `fresh-start-e2e.ts` | `--only fresh-start` | Fresh start and the context ring | CI (every PR) and the suite | 50 s (load 5-7, suite) |
 | `ftux-e2e.ts` | `--only ftux` | OpenBot's first run | the suite | 62 s (load 6) |
+| `full-disk-e2e.ts` | `--only full-disk` | A real full disk under the server's data (a tmpfs in a user namespace): said once, picked up again by itself (PR #158) | the suite (skips without unprivileged user namespaces) | 2 min (load 3-9), 8 checks |
 | `handoffs-e2e.ts` | `--only handoffs` | Handoffs phase 1 | the suite | 6 min (load 7-4, suite) |
 | `hold-tap-e2e.ts` | `--only hold-tap` | Taps and long presses on a phone, production build | CI (every PR) and the suite | 48 s (load 7-8, suite) |
 | `honest-routines-e2e.ts` | `--only honest-routines` | Honest routines and the cap on automatic work | the suite | 4 min (load 8-4, suite) |
@@ -60,7 +62,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
 | `missed-run-e2e.ts` | `--only missed-run` | A missed routine run | the suite | 14 min (load 4-1, suite) |
 | `model-picker-e2e.ts` | `--only model-picker` | The model picker | the suite | 63 s (load 4-4, suite) |
-| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live | the suite | 29 s (load 4-5, suite) |
+| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live (`--codex`: on real Codex; skips, exit 2, when the Codex found is older than Codex Bots need, `SERVER_CODEX_VERSION`) | the suite | 29 s (load 4-5, suite) |
 | `no-terminal-e2e.ts` | `--only no-terminal` | The no-terminal paths | the suite | 57 s (load 4-5, suite) |
 | `persona-refresh-e2e.ts` | `--only persona-refresh` | A persona or memory edit reaches the next turn | the suite | 2 min (load 5-6, suite) |
 | `phone-loop-e2e.ts` | `--only phone-loop` | The installable app and Web Push | the suite | 5 min (load 5-5, suite) |
@@ -92,6 +94,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `tasks-e2e.ts` | `--only tasks` | The Tasks page | the suite | 69 s (load 8), 44 checks |
 | `tiles-signed-out-e2e.ts` | `--only tiles-signed-out` | New Bot's tiles while signed out | CI (every PR) and the suite | 27 s (load 3-4, suite) |
 | `ui-catchup-e2e.ts` | `--only ui-catchup` | Small UI packages on the production build | the suite | 2 min (load 4-4, suite) |
+| `upload-restart-e2e.ts` | `--only upload-restart` | A restart of OpenBots while a file is part way up: Retry, nothing sent by itself, nothing twice (PR #180) | the suite | 50 s (load 3-9), 15 checks |
 | `usage-backfill-e2e.ts` | `--only usage-backfill` | Usage counts every run of the week | the suite | 37 s (load 4-5, suite) |
 | `voice-e2e.ts` | `--only voice` | Dictate, Read aloud, a Bot's voice | the suite | 2 min (load 5-4, suite) |
 | `work-behind-card-e2e.ts` | `--only work-behind-card` | Automatic work behind an unanswered card | CI (every PR) and the suite | 41 s (load 5-5, suite) |
@@ -112,6 +115,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `bots-screens.ts` | `node scripts/qa/bots-screens.ts --out DIR --port P --control-port C --web-port W` (stack up) | The Bot lifecycle screens at three widths | by hand | 78 s (load 20), 42 shots, after the repair (first run failed on a stale selector) |
 | `bots-lifecycle.ts` | `node scripts/qa/bots-lifecycle.ts --private --port … --control-port … --web-port … --shots DIR` | Create, edit, export, import, delete a Bot through the UI, checked on disk | by hand | 3 min (load 25), 91/91, --private |
 | `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
+| `proxy-record.mjs` | `node scripts/qa/proxy-record.mjs --port P --log F.jsonl` (stop it with `kill <pid>`), then `--summary F.jsonl` | What a person's proxy sees: each CONNECT host and bytes; nothing to this computer, no plain request ([Behind a proxy](#behind-a-proxy-proxy-recordmjs)) | by hand | setup + start + tools install: 30 s (load 11), 5 hosts |
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
 | `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
@@ -159,6 +163,20 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
+
+## Behind a proxy (`proxy-record.mjs`)
+
+What a person's proxy sees of OpenBots, on the real hosts (each download is public and pinned). Start
+the recording proxy on a port of your own, then, in a shell with `HTTPS_PROXY=http://127.0.0.1:P`,
+no `NO_PROXY` and no `NODE_USE_ENV_PROXY`, an empty `OPEN_BOTS_CACHE_DIR` and a fresh
+`OPEN_BOTS_DEV_DIR`: `npm run setup`, `npm run openbots -- executor setup --executor-port E`,
+`npm run openbots -- start --no-web`, `pair`, `token`, `tools install`, `stop`. Stop the proxy by
+its pid and read `--summary`: it lists each CONNECT host with its bytes and exits 1 on any connection
+to this computer or any plain (non-CONNECT) request. Measured on Linux x64 with an old glibc
+(2026-12-14): github.com, release-assets.githubusercontent.com (the server 180 MB, Executor 170 MB),
+deb.debian.org x4, files.pythonhosted.org, storage.googleapis.com (the browser 132 MB); the start,
+pairing link and token made no connection to it. Then run `verify:bots-offline` with the proxy set
+and `NO_PROXY=127.0.0.1,localhost,::1`, and compare its header and count with a plain run.
 
 ## Channels (Slack DM, M1)
 
@@ -738,6 +756,31 @@ queue: the server holds B (the tray says "Paused after an error · 1 queued"). C
 (useChat resumes a held queue, then queues behind it) is answered after B. A control sends C plainly
 and prints the pinned server's own order (it starts C ahead of the held B, which is why the app
 resumes first). The app's half is `useChat.test.tsx` "resumes a held queue before a new message".
+
+## Three things proven live: a full disk, a restart mid-upload, a failed first reply
+
+Each runs a private stack with the fake agent, its launcher seeing none of the host's own CLIs or
+home (`hostFreeEnv`), and is in the suite (`--only full-disk`, `--only upload-restart`,
+`--only failed-first-reply`).
+
+- `full-disk-e2e.ts` (PR #158): a real full disk with no sudo. The script runs itself again in an
+  unprivileged user and mount namespace (`unshare -Urm`) and mounts a 160 MB tmpfs over the stack's
+  server data folder, so a filled one gives the kernel's own ENOSPC and `statfs` 0 blocks free, as a
+  real full disk does, to the server's SQLite, the server's CLI and the launcher's free-space probe.
+  Stopped, filled to its last 150 KB and started again, the server starts and fills the rest, so the
+  launcher's new server session meets the full disk: the log says so once, `status` says the disk is
+  full, and after the filler goes the log says the session is back with no restart. (Filled to the
+  last byte the server can't start at all.) It skips (exit 2) where unprivileged user namespaces are
+  refused (Ubuntu 24.04's AppArmor default, macOS). A quota'd loop file needs root (`losetup`).
+- `upload-restart-e2e.ts` (PR #180): `openbots restart` while a file's upload is part way over the
+  wire. Chrome runs through a loopback proxy of the script (`--proxy-port`) that sends the CSV's body
+  on at 64 KB/s; DevTools' own upload throttle (`Network.emulateNetworkConditions`) holds the whole
+  request back instead, so a restart then meets a refused connection, never a cut body. The cut file
+  says "…didn't answer." with Retry, nothing is sent again by itself, and one Retry sends the words
+  and both files, the one already up not uploaded twice.
+- `failed-first-reply-e2e.ts` (PR #148): OpenBot, the primary Bot, its first run open; the person's
+  first message fails (`/fail`). No offer while that reply runs or under its error card; it shows
+  after the next reply that goes through, and stays after a reload.
 
 ## A Claude chat after a failed first run
 

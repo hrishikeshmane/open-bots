@@ -324,8 +324,11 @@ writes one. Every row a link can name is in `SETTINGS_ROWS` with its page (and a
 the palette lists "Settings › <section>" and, once you type, "Settings › <row>", from `register.ts`).
 A row's DOM `id` is its row id; the page scrolls to it, focuses it and rings it once (`reveal.ts`).
 Never give an element inside Settings a section's id (the browser would scroll to it on open).
-The accent is bot-kit prefs `accent` ("bot" | "neutral"); the old `chat.tintedBubbles` switch is not
-read (every write stored it, so a `false` was as often the old default as a choice). Spellcheck is
+The accent is bot-kit prefs `accent` ("bot" | "neutral"). The old `chat.tintedBubbles` switch is read
+once, for a browser upgraded from a release (v0.5.0 and older, whose default was on): its `false`, in
+a document with no `accent` and no `welcome.openBotAt`, reads as "neutral" (`legacyAccent`), and the
+next write stores the accent. Elsewhere it is not read (unreleased builds of 2026-10-20 to 11-09
+stored a default `false`). Spellcheck is
 prefs `spellcheck`, set on `<html>` by `~/lib/prefs`.
 
 ## Shell controls

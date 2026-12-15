@@ -16,6 +16,7 @@ import * as path from "node:path";
 import { childrenOf, processTree } from "../control/bwrapTrialRunner.mjs";
 import { checkToolsBin, sandboxToolsBin } from "../control/sandbox.mjs";
 import { REPO_ROOT } from "../paths.mjs";
+import { writeWhole } from "../pidFile.mjs";
 import { bundledToolsDir, PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 
 /** The playwright-core the host drives the browser with: T3's (its release archive and lockfile pin it). */
@@ -217,8 +218,8 @@ export function wrapperScript({ cp, tools, chromeDir }) {
 
 /** Writes the wrapper (0700) and the synthesized passwd and group (0600) into the Bot's computer dir. */
 export function writeBox({ cp, tools, chromeDir, uid = process.getuid(), gid = process.getgid() }) {
-  fs.writeFileSync(cp.passwd, `bot:x:${uid}:${gid}:bot:/bot/home:/bin/sh\n`, { mode: 0o600 });
-  fs.writeFileSync(cp.group, `bot:x:${gid}:\n`, { mode: 0o600 });
+  writeWhole(cp.passwd, `bot:x:${uid}:${gid}:bot:/bot/home:/bin/sh\n`);
+  writeWhole(cp.group, `bot:x:${gid}:\n`);
   const tmp = `${cp.wrapper}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, wrapperScript({ cp, tools, chromeDir }), { mode: 0o700 });
   fs.renameSync(tmp, cp.wrapper);
@@ -294,7 +295,7 @@ export function writeManagedPrefs(profile) {
   set(["profile", "default_content_setting_values", "geolocation"], 2);
   set(["download", "prompt_for_download"], false);
   set(["safebrowsing", "enabled"], false);
-  fs.writeFileSync(file, JSON.stringify(prefs), { mode: 0o600 });
+  writeWhole(file, JSON.stringify(prefs));
 }
 
 /** The bwrap process Playwright started for this box: our child whose argv binds `profile`. */
