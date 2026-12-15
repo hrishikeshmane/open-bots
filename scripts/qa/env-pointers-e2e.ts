@@ -8,8 +8,15 @@
 // 3773/3774 or the shared 4773/4779/5174). The pointer and switch names are this run's own, so
 // T3 can't have inherited them; the script checks T3's process environment too.
 //
+// Nothing here depends on what the caller's shell exports or has running (D138): the launcher gets
+// hostFreeEnv (none of the caller's OPEN_BOTS_* settings, CLIs, home, NODE_OPTIONS or NODE_PATH;
+// only its deny lists) plus this run's own ports and state; a caller with proxy settings gets the
+// script run once more without them (callerProxy.mjs: its own reads of T3 and the launcher are on
+// this machine); and bot-web on --web-port is this checkout's build, started by the script when
+// nothing serves it (webPreview.mjs) and refused when something else does. Left to the caller on
+// purpose: the browser helper's QA switches (OPEN_BOTS_CHROME, OPEN_BOTS_QA_*), which e2e-all sets.
+//
 //   node scripts/ws.mjs build @open-bots/bot-web
-//   OPEN_BOTS_WEB_PORT=5261 npm run preview:web &
 //   node scripts/qa/env-pointers-e2e.ts --web-port 5261 [--t3-port 4861 --control-port 4862] [--keep]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -23,8 +30,14 @@ import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsIns
 import { CODEX_BOTS_INSTANCE_ID, codexBotsInstanceProblem } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
+import { rerunWithoutCallerProxy } from "../lib/callerProxy.mjs";
+// @ts-ignore: plain JS helpers
 import { hostFreeEnv } from "../lib/privateStack.mjs";
+// @ts-ignore: plain JS helpers
+import { ensureWebPreview } from "../lib/webPreview.mjs";
 
+const rerun = rerunWithoutCallerProxy();
+if (rerun !== null) process.exit(rerun);
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
   options: {
@@ -61,7 +74,7 @@ const env: Record<string, string | undefined> = {
   OPEN_BOTS_HOME_POINTERS: `${POINTER}=${target}`,
   OPEN_BOTS_PROVIDER_ENV: `${SWITCH}=1`,
 };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "CODEX_HOME", POINTER, SWITCH]) delete env[name];
+for (const name of [POINTER, SWITCH]) delete env[name];
 const openbots = (...args: Array<string>) =>
   execFileSync("nice", ["-n", "10", process.execPath, path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
@@ -115,7 +128,12 @@ type Entry = { readonly name: string; readonly value?: string };
 const missing = (instance: ReadonlyArray<Entry>, launcher: ReadonlyArray<Entry>) =>
   launcher.filter((entry) => !instance.some((own) => own.name === entry.name && own.value === entry.value)).map((entry) => entry.name);
 
+let preview: { stop: () => void } | null = null;
 try {
+  const served = await ensureWebPreview({ repo, webPort: values["web-port"], t3Url: `http://127.0.0.1:${values["t3-port"]}`, controlPort: values["control-port"], logFile: `${scratch}-preview.log` });
+  if (!served.ok) throw new Error(served.reason);
+  preview = served;
+  say(`bot-web (this checkout's build) on ${web}${served.started ? ", started by this run" : ", already served"}`);
   say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${scratch})`);
   openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
@@ -201,7 +219,11 @@ try {
     codexBotsInstanceProblem(after.codex ? { ...after.codex, environment: codexEnv } : null, codexInfo.value.codexHome, codexList, { enabled: codexInfo.value.devWithCodex !== false }) === null,
   );
   check("no loader or home name in either instance", ![...codexEnv, ...claudeEnv].some((entry) => /^(LD_|DYLD_)|^(NODE_OPTIONS|BASH_ENV|ENV|HOME|CODEX_HOME|CLAUDE_CONFIG_DIR|ZDOTDIR)$/.test(entry.name)));
+} catch (error) {
+  // A step that threw is a failed run, said with its reason (never "ALL PASS" over a crash).
+  check("the run reached its last check", false, error instanceof Error ? error.message : String(error));
 } finally {
+  preview?.stop();
   try {
     openbots("stop");
   } catch {
@@ -213,6 +235,7 @@ try {
     fs.rmSync(target, { recursive: true, force: true });
     fs.rmSync(isolated.home, { recursive: true, force: true });
     fs.rmSync(isolated.bin, { recursive: true, force: true });
+    fs.rmSync(`${scratch}-preview.log`, { force: true });
   }
   say(`${failures === 0 ? "ALL PASS" : `${failures} FAILED`}: ${passes} passed, ${failures} failed${values.keep ? ` (kept ${scratch})` : ""}`);
 }

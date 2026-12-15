@@ -67,6 +67,9 @@ export function seedSandboxTools(scratch, env = process.env, options = {}) {
 /** The stand-in `claude` hostFreeEnv puts on the launcher's PATH: it says a version and runs nothing. */
 export const STAND_IN_CLAUDE = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi\necho "stand-in claude: no model here" >&2\nexit 1\n';
 
+/** The caller's settings a scratch launcher keeps: each only adds a folder or a server Bots are denied (docs/dev/environment.md). */
+export const HOST_DENY_SETTINGS = Object.freeze(["OPEN_BOTS_SECRET_DIRS", "OPEN_BOTS_LIVE_T3_DIRS", "OPEN_BOTS_DENY_MCP"]);
+
 /**
  * The environment for a private launcher that sees none of this host's own CLIs, settings or home,
  * so a run is the same on a developer's computer (Claude Code and Codex installed, signed in) and
@@ -74,6 +77,10 @@ export const STAND_IN_CLAUDE = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 
  * folders, the caller's download cache (the pinned server and glibc), and no Claude Code settings.
  * `claude: true` adds a stand-in `claude` (STAND_IN_CLAUDE, in `<scratch>-bin`) to that PATH: the
  * launcher then finds Claude Code installed, as on a computer that has it, without running it.
+ * None of the caller's `OPEN_BOTS_*` settings either (a unit shell's ports, state dir or test switch
+ * would change what the launcher does: `OPEN_BOTS_TEST_DEFAULT_PORTS=1` stops every command), bar
+ * HOST_DENY_SETTINGS, which only make it refuse more; nor NODE_OPTIONS or NODE_PATH (a preload or
+ * another install's modules in every launcher process). The caller sets what its run needs on top.
  * Returns `{ env, home, bin }`; the caller removes `home` and `bin` with its scratch.
  */
 export function hostFreeEnv(scratch, base = process.env, { claude = false } = {}) {
@@ -83,7 +90,7 @@ export function hostFreeEnv(scratch, base = process.env, { claude = false } = {}
   fs.mkdirSync(bin, { recursive: true, mode: 0o700 });
   if (claude) fs.writeFileSync(path.join(bin, "claude"), STAND_IN_CLAUDE, { mode: 0o755 });
   const env = {};
-  for (const [name, value] of Object.entries(base)) if (!/^(CLAUDE|ANTHROPIC|AWS|CODEX)_/.test(name) && !["CODEX_HOME", "CLAUDE_CONFIG_DIR"].includes(name)) env[name] = value;
+  for (const [name, value] of Object.entries(base)) if ((!/^(CLAUDE|ANTHROPIC|AWS|CODEX|OPEN_BOTS)_/.test(name) || HOST_DENY_SETTINGS.includes(name)) && !["CODEX_HOME", "CLAUDE_CONFIG_DIR", "NODE_OPTIONS", "NODE_PATH"].includes(name)) env[name] = value;
   Object.assign(env, {
     HOME: home,
     PATH: [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter),
