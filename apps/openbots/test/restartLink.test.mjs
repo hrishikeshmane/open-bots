@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
-import { baseEnv, cli, plantStandInServer, processesNaming } from "./standInServer.mjs";
+import { baseEnv, cli, executorTraces, plantStandInServer, processesNaming } from "./standInServer.mjs";
 
 const RECONNECT = "[openbots] open tabs reconnect by themselves; for a new browser, `openbots pair` gives a link";
 /** A pairing link or code in `output` (printPairing's lines). */
@@ -58,6 +58,7 @@ describe("openbots restart and the pairing link", { skip: process.platform === "
       assert.equal(stopped.status, 0, stopped.stdout + stopped.stderr);
     }
     assert.deepEqual(processesNaming(path.join(state, "run", "supervisor.json")), [], "no supervisor left");
+    assert.deepEqual(executorTraces(state), [], "apps stayed off: nothing of Executor was set up, downloaded or left running");
     assert.deepEqual(processesNaming(path.join(base, "server-package", "stand-in.cjs")), [], "no server left");
   });
 });

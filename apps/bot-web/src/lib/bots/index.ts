@@ -94,4 +94,4 @@ export {
 export { lookAheadRoutineId, lookAheadToggles, markOffer, primarySlugOf, setPrimary } from "./primary";
 export { pendingSessionRestarts, restartBotSessions, restartSessionsForEdit, SessionRestarter } from "./sessions";
 export { canTidyUp, tidyUpChat, tidyUpUnavailable } from "./tidyUp";
-export { archiveBotChat, deleteBotChat, refreshBotChatArchive, renameBotChat, startBotChat, titleChatFromFirstMessage, useBotChats, type BotChats } from "./chats";
+export { archiveBotChat, deleteBotChat, readBotChatArchive, refreshBotChatArchive, renameBotChat, startBotChat, titleChatFromFirstMessage, useBotChats, type BotChats } from "./chats";

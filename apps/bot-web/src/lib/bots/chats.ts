@@ -205,6 +205,27 @@ export async function titleChatFromFirstMessage(
 /** The archived list again, after a chat went in or out of it (or a side chat's page missed one). */
 export const refreshBotChatArchive = (environmentId: EnvironmentId) => appAtomRegistry.refresh(t3.shell.archivedQuery(environmentId));
 
+/**
+ * Reads the archived list again and calls `onRead` once, when that read has answered (or failed):
+ * from then on a chat in neither list isn't the Bot's (a side chat's page, QA Q-11). The cancel it
+ * returns stops listening.
+ */
+export function readBotChatArchive(environmentId: EnvironmentId, onRead: () => void): () => void {
+  const query = t3.shell.archivedQuery(environmentId);
+  let done = false;
+  // Told only of changes from here on: the refresh's own "waiting" is not its answer.
+  const stop = appAtomRegistry.subscribe(query, (result) => {
+    if (done || result.waiting) return;
+    done = true;
+    onRead();
+  });
+  appAtomRegistry.refresh(query);
+  return () => {
+    done = true;
+    stop();
+  };
+}
+
 export async function archiveBotChat(slug: string, threadId: string, archived: boolean): Promise<ActionResult> {
   const known = botFor(slug);
   if (known === null) return { ok: false, error: `No Bot called “${slug}” on this server.` };
