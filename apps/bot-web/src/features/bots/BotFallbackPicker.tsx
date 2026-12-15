@@ -103,7 +103,17 @@ export function BotFallbackPicker(props: BotFallbackPickerProps) {
       scopes={false}
       testId="fallback-picker"
       trigger={
-        <button className={cn(PILL, props.className)} data-instance={first?.instanceId} data-model={first?.model} data-testid="bot-fallback" disabled={props.disabled === true} type="button">
+        // Named with its subject: on its own the pill reads "None" or a model's name (the row's
+        // "Fallback" label is a sibling, which a focused button doesn't announce).
+        <button
+          aria-label={`Fallback model: ${label}`}
+          className={cn(PILL, props.className)}
+          data-instance={first?.instanceId}
+          data-model={first?.model}
+          data-testid="bot-fallback"
+          disabled={props.disabled === true}
+          type="button"
+        >
           <span className={cn("min-w-0 truncate", first ? null : "text-muted-foreground")} title={label}>
             {label}
           </span>
