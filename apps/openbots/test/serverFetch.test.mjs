@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -307,6 +307,30 @@ describe("ensureServerArchive", () => {
     await assert.rejects(ensureServerArchive(want, { offline: wrong.file, cache: freshCache(), fetchImpl: impl }), /not the pinned|another file/);
     await assert.rejects(ensureServerArchive(want, { offline: path.join(scratch, "missing.tar.gz"), cache: freshCache(), fetchImpl: impl }), /no such file/);
     assert.deepEqual(calls, [], "an offline file is never downloaded around");
+  });
+
+  it("a temp file a killed download or copy left is removed once its writer is gone; a live writer's, however old, and other names stay", async () => {
+    const cache = freshCache();
+    const server = privateServerCache(cache);
+    const at = (name) => path.join(server, name);
+    const dead = spawn(process.execPath, ["-e", "0"]);
+    await new Promise((resolve) => dead.once("exit", resolve));
+    const live = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+    try {
+      const gone = `${want.sha256}.tar.gz.tmp-${dead.pid}-${Date.now()}`;
+      const quiet = `${"c".repeat(64)}.tar.gz.tmp-${live.pid}-${Date.now() - 40 * 60_000}`;
+      const others = [`${want.sha256}.tar.gz.tmp-${dead.pid}-1.part`, `notes.tar.gz.tmp-${dead.pid}-1`, `${want.sha256}.tgz.tmp-${dead.pid}-1`];
+      for (const name of [gone, quiet, ...others]) fs.writeFileSync(at(name), "partial");
+      const then = new Date(Date.now() - 40 * 60_000);
+      fs.utimesSync(at(quiet), then, then);
+      await ensureServerArchive(want, { offline: archive.file, cache });
+      assert.equal(fs.existsSync(at(gone)), false, "a dead writer's temp is removed");
+      assert.ok(fs.existsSync(at(quiet)), "a live writer's temp is kept, however long nothing wrote it");
+      for (const name of others) assert.ok(fs.existsSync(at(name)), `${name} is not this cache's temp: kept`);
+      assert.ok(fs.existsSync(cachedArchive(want, cache)));
+    } finally {
+      live.kill();
+    }
   });
 });
 
