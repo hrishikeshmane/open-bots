@@ -13,7 +13,7 @@ import { toast } from "../../lib/toast";
 async function checkForUpdates(): Promise<void> {
   const registration = await readyRegistration(1_500);
   if (registration === null) {
-    toast({ title: "This build updates when its server does." });
+    toast({ title: "This page updates with OpenBots on your computer." });
     return;
   }
   await registration.update().catch(() => undefined);

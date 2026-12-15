@@ -48,8 +48,8 @@ const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line
     title: "Your Bots' commands can't run safely yet",
     line: (check) =>
       check.summary === SANDBOX_APPARMOR_SUMMARY
-        ? "This computer's AppArmor blocks the sandbox they run in. Run this there once, then openbots setup, and this page moves on by itself. It lets only OpenBots' own sandbox tool through."
-        : "A tool your Bots need to run commands safely is missing on this computer. Run this there once, and this page moves on by itself.",
+        ? "Your computer's AppArmor blocks the sandbox they run in. Run this on it once, then openbots setup, and this page moves on by itself. It lets only OpenBots' own sandbox tool through."
+        : "A tool your Bots need to run commands safely is missing on your computer. Run this on it once, and this page moves on by itself.",
   },
 };
 
