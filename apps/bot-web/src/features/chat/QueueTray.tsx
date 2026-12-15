@@ -23,8 +23,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { queueWindow } from "./queueWindow";
 
 /** What held the queue: the last run that ran failed (T3 holds the queue after a provider failure), else a Stop. */
-export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string }>): "stop" | "error" {
-  return runs.findLast((run) => run.status !== "queued")?.status === "failed" ? "error" : "stop";
+export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string }>): "stop" | "error" | "restart" {
+  const last = runs.findLast((run) => run.status !== "queued")?.status;
+  // A Stop ends a run `interrupted`; the server's recovery after a restart ends it `cancelled`.
+  return last === "failed" ? "error" : last === "cancelled" ? "restart" : "stop";
 }
 
 export function QueueTray(props: {
@@ -42,7 +44,7 @@ export function QueueTray(props: {
    */
   readonly waitingFor?: { readonly name: string; readonly role: "handoff" | "answer" } | null;
   /** Why the queue is held: a Stop, or a reply that failed (T3 holds the queue after a provider failure too). */
-  readonly heldAfter?: "stop" | "error";
+  readonly heldAfter?: "stop" | "error" | "restart";
   /** The dock already says why your messages wait ("Sent. It reads this after you answer."): no "Queued" chip beside them, one explainer at a time. */
   readonly explained?: boolean;
 }) {
@@ -80,7 +82,7 @@ export function QueueTray(props: {
       {held ? (
         <div className="flex items-center gap-2 text-muted-foreground in-data-[chat-ready]:enter-rise">
           <span>
-            {props.heldAfter === "error" ? "Paused after an error" : "Paused after Stop"}
+            {props.heldAfter === "error" ? "Paused after an error" : props.heldAfter === "restart" ? "Paused when OpenBots restarted" : "Paused after Stop"}
             {messages.length > 0 ? ` · ${messages.length} queued` : ""}
           </span>
           <Button className="ms-auto max-md:h-11" onClick={props.onResume} size="xs" variant="outline">

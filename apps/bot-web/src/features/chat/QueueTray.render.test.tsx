@@ -66,8 +66,8 @@ describe("QueueTray", () => {
     expect(only).toContain("photo.png");
   });
 
-  it("says what paused a held queue: a Stop, or a reply that failed", () => {
-    const held = (heldAfter: "stop" | "error") =>
+  it("says what paused a held queue: a Stop, a reply that failed, or a restart", () => {
+    const held = (heldAfter: "stop" | "error" | "restart") =>
       renderToStaticMarkup(<QueueTray heldAfter={heldAfter} onCancel={() => {}} onResume={() => {}} onSteer={() => {}} queue={{ messages: [{ runId: "r0", messageId: "m0", text: "Then B", createdBy: "user", creationSource: "web" }] as never, held: true, canPromoteToSteer: false }} />);
     expect(held("error")).toContain("Paused after an error · 1 queued");
     expect(held("error")).not.toContain("Stop");
@@ -75,5 +75,9 @@ describe("QueueTray", () => {
     expect(queueHeldAfter([{ status: "completed" }, { status: "failed" }, { status: "queued" }])).toBe("error");
     expect(queueHeldAfter([{ status: "failed" }, { status: "interrupted" }, { status: "queued" }])).toBe("stop");
     expect(queueHeldAfter([])).toBe("stop");
+    // A restart's recovery ends the run `cancelled`: nobody pressed Stop (qa-5).
+    expect(queueHeldAfter([{ status: "completed" }, { status: "cancelled" }, { status: "queued" }])).toBe("restart");
+    expect(held("restart")).toContain("Paused when OpenBots restarted · 1 queued");
+    expect(held("restart")).not.toContain("Stop");
   });
 });
