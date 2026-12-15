@@ -97,7 +97,9 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
   process.on("exit", cleanup);
 
   const devtoolsUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Chrome did not start")), 15_000);
+    // As browser.mjs: a cold runner's Chrome can take longer than 15 s to print its address.
+    const startMs = Number(process.env.OPEN_BOTS_QA_CHROME_START_MS) || 60_000;
+    const timer = setTimeout(() => reject(new Error(`Chrome did not start within ${Math.round(startMs / 1000)} s`)), startMs);
     let buffer = "";
     chrome.stderr.on("data", (chunk) => {
       buffer += chunk;

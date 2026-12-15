@@ -688,7 +688,14 @@ Chromium. With none, a script stops with "no Chrome found" and says how to give 
 A full Chrome (a CI runner's) and the headless shell behave alike for the scripts: `cdp.mjs` opens
 each page in its own window with focus emulation (a second tab of one window is a background tab,
 hidden and throttled), and both launchers pass `--disable-background-networking`,
-`--disable-component-update` and Playwright's flags against backgrounding covered windows. A script's
+`--disable-component-update` and Playwright's flags against backgrounding covered windows. A full
+Chrome also calls home on its own (sign-in, Safe Browsing, spell-check, autofill, search preconnects,
+network time): `scripts/qa/chromeProfile.mjs` gives both launchers flags and a seeded profile that
+stop each one, as seen through a logging proxy on a runner. A tab a click opens (a PDF) puts the
+script's own tab behind it, hidden, where a screenshot never answers: browser.mjs's
+`{"closeOpenedTabs": true}` goes back, and `{"mouseClick": selector}` is a person's click (a tab
+opened from `el.click()` is popup-blocked). A timed-out wait in `cdp.mjs` names the requests still
+open and the browser's sockets by state and port (six to one port is Chrome's limit). A script's
 private launcher sees nothing of the host when it starts it with `scripts/lib/privateStack.mjs`
 `hostFreeEnv`: a throwaway HOME, a PATH of node and the system folders, and, when asked, a stand-in
 `claude` that says a version and runs nothing (fresh-install-app and env-pointers do).
