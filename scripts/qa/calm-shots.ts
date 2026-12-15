@@ -15,7 +15,9 @@
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
 // Shots, each at 1440x900 and 390x844, dark and light (and search, taste-3): home, chat, chat-approval, chat-question, handoff,
-// composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot. A shot whose marker
+// composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot, the rest of the app
+// (design-2), and four states set up per shot (taste-4): answered-elsewhere, upload-retry, then once nothing waits,
+// tasks-offline and new-room-full. A shot whose marker
 // never shows is still taken once the app shell is up ("degraded" in the manifest); one that
 // can't be taken is "failed". Nothing aborts the run.
 //   DIR/manifest.json  every shot (status, what it waited for, errors) and the seeding steps
@@ -26,9 +28,10 @@
 //                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size)
 //     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
 //     [--strict]  exit 1 when a shot breaks a taste rule (DIR/rules.json, always written): more than one
-//                 primary button in view, a settings group whose rows disagree about the icon tile, a
-//                 line of words between a card's stacked buttons, a short button label on two lines,
-//                 or a page that scrolls sideways
+//                 primary button in view, a filled button that is not a pill, a phone target a finger
+//                 hits in under 44 px (PHONE_TARGET_EXCEPTIONS names the few on purpose), a settings group
+//                 whose rows disagree about the icon tile, a line of words between a card's stacked
+//                 buttons, a short button label on two lines, or a page that scrolls sideways
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
 import { execFileSync } from "node:child_process";
@@ -41,6 +44,7 @@ import { parseArgs } from "node:util";
 import { botStateJson, draftFromTemplate, newBotState, planNewBot } from "../../packages/bot-kit/src/bots/plan.ts";
 import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { ANSWERED_ELSEWHERE } from "../../packages/bot-kit/src/chat/questions.ts";
 import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
 import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
@@ -87,6 +91,19 @@ const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const FAKE = { instanceId: "fake", model: "default" };
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 400);
+
+/**
+ * Phone targets a finger hits in less than 44 px that are so on purpose, each with its reason. Kept
+ * short: a new entry needs the reason a smaller target is right there, not that it is hard to fix.
+ */
+const PHONE_TARGET_EXCEPTIONS: ReadonlyArray<{ readonly shot: RegExp; readonly testid: RegExp; readonly reason: string }> = [
+  // The composer's field is one 28 px line that grows as it wraps; a tap anywhere on the composer's
+  // ≥50 px surface around it focuses it (bot-web Composer.tsx `focusField`), which no probe can see.
+  { shot: /./, testid: /^composer-input$/, reason: "the composer's surface around its field focuses the field" },
+  // New Bot's model chip is 44 px tall (a transparent border pads it); the category chips' 44 px hit
+  // areas right above it take its top 4 px. Both stay 44 px boxes; taste-3 named it on purpose.
+  { shot: /^new-bot-/, testid: /^template-model-chip$/, reason: "a 44 px chip under the category chips' grown hit areas" },
+];
 
 // ---- scratch state, env ------------------------------------------------------------------------
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "calm-shots-state-")));
@@ -269,6 +286,59 @@ function auditPage(minTarget) {
     if (element.closest("[data-sonner-toaster]")) continue;
     if (box.width < minTarget - 0.5 || box.height < minTarget - 0.5) small.push({ control: label(element), w: Math.round(box.width), h: Math.round(box.height) });
   }
+  // On a phone, what a finger hits, not the box (taste-4): from the control's centre, how far
+  // elementFromPoint still lands on it each way, 1 px at a time. A grown ::after (PHONE_HIT, ui/button's
+  // pointer-coarse hit area) counts, since a hit on a pseudo-element is its element's; a neighbour on
+  // top does not. A label or a clickable row around it (Connect apps' cards) forwards the tap, and the
+  // screen's edge counts as a hit (a finger there still lands on it). A control whose centre is covered
+  // is not tappable here at all and is left out.
+  const hitTargets = [];
+  if (minTarget >= 44) {
+    for (const element of document.querySelectorAll(CONTROL)) {
+      if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) continue;
+      if (element.closest("[inert],[aria-hidden=true],[data-sonner-toaster]")) continue;
+      const box = element.getBoundingClientRect();
+      if (!inView(box)) continue;
+      if (element.matches("a") && element.closest("p,li,td,blockquote,[data-find-text],.prose,[data-markdown]")) continue;
+      let host = null;
+      for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+        if (node.matches(CONTROL)) break;
+        if (node.matches("label") || (getComputedStyle(node).cursor === "pointer" && getComputedStyle(node.parentElement ?? document.body).cursor !== "pointer")) {
+          host = node;
+          break;
+        }
+      }
+      const hits = (x, y) => {
+        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
+        const at = document.elementFromPoint(x, y);
+        // No element there: past the viewport's edge (as above).
+        if (at === null) return true;
+        if (element.contains(at) || at.closest(CONTROL) === element) return true;
+        // Inside its own box under something that takes no tap (a sticky composer, a scroller's clip):
+        // where it sits after a scroll, not its size. Under another control it is a miss.
+        if (x >= box.left && x < box.right && y >= box.top && y < box.bottom && at.closest(CONTROL) === null) return true;
+        return host !== null && host.contains(at) && (at.closest(CONTROL) === null || !host.contains(at.closest(CONTROL)));
+      };
+      const cx = box.left + box.width / 2;
+      const cy = box.top + box.height / 2;
+      if (!hits(cx, cy)) continue;
+      // Where a reach stops short, what the finger lands on instead (for reading the rule's findings).
+      const stops = [];
+      const reach = (dx, dy) => {
+        let steps = 0;
+        while (steps < 30 && hits(cx + dx * (steps + 1), cy + dy * (steps + 1))) steps += 1;
+        if (steps < minTarget / 2 - 1) {
+          const at = document.elementFromPoint(cx + dx * (steps + 1), cy + dy * (steps + 1));
+          stops.push(`${dx < 0 ? "left" : dx > 0 ? "right" : dy < 0 ? "up" : "down"}: ${at ? `${at.tagName.toLowerCase()}${at.getAttribute("data-testid") ? `[${at.getAttribute("data-testid")}]` : ""}${at.getAttribute("data-slot") ? `[${at.getAttribute("data-slot")}]` : ""} "${label(at).slice(0, 24)}"` : "nothing"}`);
+        }
+        return steps;
+      };
+      const hitW = reach(-1, 0) + reach(1, 0) + 1;
+      const hitH = reach(0, -1) + reach(0, 1) + 1;
+      // 1 px of slack: the probe steps whole pixels from a centre that can sit on a half pixel.
+      if (hitW < minTarget - 1 || hitH < minTarget - 1) hitTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", w: Math.round(box.width), h: Math.round(box.height), hitW, hitH, stops });
+    }
+  }
   const low = [];
   const seen = new Set();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -312,6 +382,27 @@ function auditPage(minTarget) {
     if (element.matches("[aria-current]:not([aria-current=false]),[aria-pressed=true],[aria-selected=true],[data-pressed],[data-testid=composer-send]")) continue;
     if (getComputedStyle(element).backgroundColor === primaryFill) primaries.push(label(element));
   }
+  // Filled buttons are pills (D142.3): a visible button filled with the primary or the destructive token
+  // (bot-ui Button's default and destructive variants, or anything drawn like them) whose smallest
+  // corner radius is under half its height. Disabled ones count (a disabled Save is still drawn); a
+  // chosen chip is a state, as for one primary.
+  probe.style.background = "var(--destructive)";
+  document.body.append(probe);
+  const destructiveFill = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const squareFilled = [];
+  for (const element of document.querySelectorAll("button,a[href],[role=button]")) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const box = element.getBoundingClientRect();
+    if (!inView(box) || element.closest("[inert]")) continue;
+    if (element.matches("[aria-current]:not([aria-current=false]),[aria-pressed=true],[aria-selected=true],[data-pressed]")) continue;
+    const style = getComputedStyle(element);
+    const fill = style.backgroundColor === primaryFill ? "" : style.backgroundColor === destructiveFill ? " (destructive)" : null;
+    if (fill === null) continue;
+    const corner = (value, side) => (value.endsWith("%") ? (parseFloat(value) / 100) * side : parseFloat(value));
+    const radius = Math.min(...[style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].map((value) => corner(value.split(" ")[0], box.height)));
+    if (radius < box.height / 2 - 0.5) squareFilled.push(`${label(element)}${fill} ${Math.round(box.height)}px tall, radius ${Math.round(radius)}px`);
+  }
   // A settings group whose rows disagree about the icon tile: their titles start at two places.
   const mixedIcons = [];
   for (const group of document.querySelectorAll("[data-slot=settings-group]")) {
@@ -353,7 +444,7 @@ function auditPage(minTarget) {
   }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, lowContrast: low, primaries, mixedIcons, splitActions, wrapped, sideways };
+  return { smallTargets: small, hitTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways };
 }
 
 // ---- the run -----------------------------------------------------------------------------------
@@ -364,6 +455,7 @@ type Page = {
   evaluate: (expression: string) => Promise<unknown>;
   click: (selector: string) => Promise<void>;
   send: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+  on: (listener: (message: { readonly method?: string; readonly params?: Record<string, unknown> }) => void) => () => void;
   screenshot: (file: string) => Promise<string>;
   close: () => Promise<void>;
 };
@@ -403,6 +495,7 @@ try {
     if (!named.ok) throw new Error(named.error);
   });
   const homes: Record<string, string> = {};
+  const projects: Record<string, string> = {};
   const routineIds: Record<string, Array<string>> = {};
   for (const id of [CHIEF, INBOX, RESEARCH, EXPENSE, TRAVEL, TRACKER]) {
     await seed(`Bot ${id} from its template`, async () => {
@@ -427,6 +520,7 @@ try {
       const saved = await control.putBotState(plan.slug, botStateJson(botState), { create: true });
       if (!saved.ok) throw new Error(`BotState: ${saved.error}`);
       homes[plan.slug] = threadId;
+      projects[plan.slug] = projectId;
     });
   }
   await seed("the bots provider and the handoff worker", async () => {
@@ -497,6 +591,13 @@ try {
     await ownerSend(EXPENSE, "Can you hold a venue for the offsite?");
     await withT3Script(t3(), (client) => client.send(homes[EXPENSE]!, "/script question-other"));
     await until("the question", () => withT3Script(t3(), (client) => client.threadChat(homes[EXPENSE]!)), (chat) => chat.pending.questions.length > 0, 60_000);
+  });
+  // A side chat of Expense Manager's for the shots that leave a mark in a chat (a raced answer, a
+  // failed upload's words): its home chat's shots stay as they were.
+  let sideChat: string | null = null;
+  await seed("Expense Manager: a side chat (Venues)", async () => {
+    if (!projects[EXPENSE]) throw new Error("no Bot expense-manager");
+    sideChat = await withT3Script(t3(), (client) => client.launchThread({ projectId: projects[EXPENSE]! as never, title: "Venues", model: FAKE, runtimeMode: "approval-required" }));
   });
   let roomSlug: string | null = null;
   await seed("a room of three with a few messages", async () => {
@@ -597,6 +698,8 @@ try {
     readonly prepare?: (page: Page, width: number, notes: Array<string>) => Promise<boolean>;
     /** Puts things back after the shots (stop a reply it started). */
     readonly after?: () => Promise<void>;
+    /** Shot after every other shot at every size, once nothing waits on the owner (clearWaiting). */
+    readonly finale?: boolean;
   };
   /** One key press as a person makes it (`modifiers`: 2 Ctrl, 4 Meta, 8 Shift). */
   const press = async (page: Page, key: string, code: string, modifiers = 0, keyCode = 0) => {
@@ -609,8 +712,36 @@ try {
     await sleep(500);
     return found !== null;
   };
+  /**
+   * Answers what waits on the owner (the approval, both questions, the handoff, the failed reply), so
+   * Tasks has nothing waiting: its offline line shows only then (TasksPage `tasks-nothing-waits`).
+   */
+  const clearWaiting = async () => {
+    for (const slug of [RESEARCH, EXPENSE]) {
+      const chat = await withT3Script(t3(), (client) => client.threadChat(homes[slug]!));
+      for (const approval of chat.pending.approvals) await withT3Script(t3(), (client) => client.respond(homes[slug]!, approval.requestId, "decline"));
+      for (const asked of chat.pending.questions) {
+        const answers = Object.fromEntries(asked.questions.map((question) => [question.id, question.options[0]?.value ?? "Later"]));
+        await withT3Script(t3(), (client) => client.answer(homes[slug]!, asked.requestId, answers));
+      }
+    }
+    for (const record of await records(CHIEF)) if (record.state === "awaiting-owner") await control.handoffs.decline(record.id);
+    // A reply that went well after the failed one: the chat no longer ends in a failure.
+    await ownerSend(TRACKER, "Thanks, that's all for now.");
+    for (const slug of [RESEARCH, EXPENSE, CHIEF]) await idle(slug, 60_000);
+  };
   const SETTINGS_PAGES = ["general", "notifications", "voice", "usage", "permissions", "channels", "computer", "updates", "advanced"];
   const CHAT_READY = ["[data-testid=composer-input]", "[data-testid=composer]", "[data-testid=main-pane]"];
+  // New group chat is a dialog over the page (its own marker; on a phone the page behind it is home).
+  const NEW_ROOM_READY = ["[data-testid=new-room]", "[data-testid=main-pane]"];
+  // One question with two picks, for the raced answer (card-race.ts's).
+  // Tasks' line while the computer is out of reach (TasksPage TASKS_OFFLINE).
+  const TASKS_OFFLINE = "Offline · showing what was saved";
+  const RACE = { steps: [{ question: "One thing first.", fields: [{ id: "venue", title: "Venue", options: ["Lisbon", "Porto"] }] }, { say: "Holding it." }] };
+  // What a shot changed that its `after` puts back: the cut uploads, an offline page, the extra group chats.
+  let uncut: (() => Promise<void>) | null = null;
+  let offline: Page | null = null;
+  const extraRooms: Array<string> = [];
   const SURFACES: ReadonlyArray<Surface> = [
     { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=composer-input]", "[data-testid=home-empty]", "[data-testid=main-pane]"]) },
     { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
@@ -702,7 +833,7 @@ try {
     { name: "memory", path: homes[CHIEF] ? `/bots/${CHIEF}/memory` : null, ready: () => ["[data-testid=memory-page]", "[data-testid=main-pane]"] },
     { name: "files", path: homes[CHIEF] ? `/bots/${CHIEF}/files` : null, ready: () => ["[data-testid=files-page]", "[data-testid=main-pane]"] },
     { name: "hidden-bots", path: "/bots/hidden", ready: () => ["[data-testid=main-pane]"] },
-    { name: "new-room", path: "/rooms/new", ready: () => ["[data-testid=main-pane]"] },
+    { name: "new-room", path: "/rooms/new", ready: () => NEW_ROOM_READY },
     { name: "bring-in", path: "/bring-in", ready: () => ["[data-testid=main-pane]"] },
     // Search with a word the seeded chats and the group chat both hold (taste-3).
     { name: "search", path: "/bots/search?q=offsite", ready: () => ["[data-testid=search-page-messages] [data-testid=search-result]", "[data-testid=search-page-input]", "[data-testid=main-pane]"] },
@@ -749,9 +880,19 @@ try {
     {
       name: "account-menu",
       path: homes[INBOX] ? `/bots/${INBOX}` : "/",
-      ready: () => ["[data-testid=account-button]", "[data-testid=account-sheet-button]", ...CHAT_READY],
-      prepare: async (page, _width, notes) => {
-        const clicked = await clickFirst(page, ["[data-testid=account-button]", "[data-testid=account-sheet-button]"]);
+      ready: (width) => (width < 768 ? CHAT_READY : ["[data-testid=account-button]", ...CHAT_READY]),
+      // On a phone the account sheet's button is on home, not in a chat (taste-4: the shot looked for it
+      // on Inbox Triage's chat at 390 and never found it).
+      prepare: async (page, width, notes) => {
+        if (width < 768) {
+          await page.goto(`${web}/`);
+          if (!(await firstOf(page, ["[data-testid=account-sheet-button]"], 20_000))) {
+            notes.push("no account button on the phone's home");
+            return false;
+          }
+          await sleep(800);
+        }
+        const clicked = await clickFirst(page, width < 768 ? ["[data-testid=account-sheet-button]"] : ["[data-testid=account-button]"]);
         if (!clicked) {
           notes.push("no account button");
           return false;
@@ -763,19 +904,165 @@ try {
       name: "bot-more-menu",
       path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
       ready: () => CHAT_READY,
-      prepare: async (page, _width, notes) => {
-        const clicked = await clickFirst(page, ['[aria-label="More for the home chat"]', '[aria-label="More actions"]', '[aria-label="More"]']);
+      // A Bot's menu as a person opens it (taste-4: the old selectors named the home chat's ⋯ in the
+      // closed Bot panel and a message's hover toolbar, so it never opened): the sidebar row's ⋯ on a
+      // desktop; on a phone, home and a long-press on the row (its contextmenu), the row's sheet.
+      prepare: async (page, width, notes) => {
+        if (width < 768) {
+          await page.goto(`${web}/`);
+          const row = `[data-testid=roster-row][data-slug=${CHIEF}]`;
+          if (!(await firstOf(page, [row], 20_000))) {
+            notes.push("no Chief of Staff row on the phone's home");
+            return false;
+          }
+          await sleep(800);
+          await page.evaluate(`(document.querySelector(${JSON.stringify(row)})?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), 'noop')`);
+          return opened(page, notes, ["[data-testid=row-sheet]"], "the row's sheet");
+        }
+        const clicked = await clickFirst(page, ['[aria-label="More for Chief of Staff"]']);
         if (!clicked) {
-          notes.push("no More button");
+          notes.push("no More for Chief of Staff in the sidebar");
           return false;
         }
         return opened(page, notes, ["[role=menu]"], "the menu");
       },
     },
+    // ---- states calm-shots never reached before (taste-4); last, so what they leave behind (a side
+    // chat's answered card, extra group chats while one is shot) never reaches another shot ----
+    {
+      // A question this tab answered when another tab's answer was taken first (qa-3 h-16): the line
+      // says "Answered elsewhere first" with the answer used. card-race.ts's race: a second tab of
+      // this browser (signed in already) picks Lisbon at the instant this one picks Porto; the server
+      // takes one. Until this tab is the one refused, again with a new question (at most four).
+      name: "answered-elsewhere",
+      path: sideChat ? `/bots/${EXPENSE}/chats/${sideChat}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        const thread = sideChat!;
+        const OPTION = "[data-testid=decision-dock] [data-testid=question-option]";
+        const pickAt = (pick: string, at: number) => `(setTimeout(() => [...document.querySelectorAll(${JSON.stringify(OPTION)})].find((node) => node.textContent.includes(${JSON.stringify(pick)}))?.click(), Math.max(0, ${at} - Date.now())), 'noop')`;
+        const elsewhere = () => page.evaluate(`[...document.querySelectorAll('[data-testid=outcome-line]')].some((node) => node.checkVisibility() && node.textContent.includes(${JSON.stringify(ANSWERED_ELSEWHERE)}))`);
+        let other: Page | null = null;
+        try {
+          other = await chrome!.newPage({ width: 1440, height: 900, dark: true });
+          await other.goto(`${web}${`/bots/${EXPENSE}/chats/${thread}`}`);
+          for (let round = 1; round <= 4; round += 1) {
+            await until("the side chat idle", () => withT3Script(t3(), (client) => client.thread(thread)), (view) => !view.running, 40_000);
+            await withT3Script(t3(), (client) => client.send(thread, `/script ${JSON.stringify(RACE)}`));
+            if (!(await firstOf(page, [OPTION], 30_000)) || !(await firstOf(other, [OPTION], 30_000))) throw new Error("the question card never showed in both tabs");
+            const at = Date.now() + 1500;
+            await Promise.all([page.evaluate(pickAt("Porto", at)), other.evaluate(pickAt("Lisbon", at))]);
+            await until("the question answered", () => withT3Script(t3(), (client) => client.threadChat(thread)), (chat) => chat.pending.questions.length === 0, 30_000);
+            const lost = await until("the answered line", elsewhere, (seen) => seen === true, 8_000).catch(() => false);
+            if (lost === true) break;
+            notes.push(`round ${round}: this tab's answer was the one taken`);
+          }
+        } catch (error) {
+          notes.push(`the race: ${errorText(error)}`);
+        } finally {
+          await other?.close().catch(() => undefined);
+        }
+        const shown = (await elsewhere().catch(() => false)) === true;
+        if (!shown) notes.push(`"${ANSWERED_ELSEWHERE}" never showed`);
+        else notes.splice(0);
+        await sleep(800);
+        return shown;
+      },
+    },
+    {
+      // A file whose upload got no answer (PR #180): the browser's PUT into the inbox is cut as a
+      // dropped connection would cut it, so the line offers Retry with the words and the file kept.
+      name: "upload-retry",
+      path: sideChat ? `/bots/${EXPENSE}/chats/${sideChat}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        const cut = page.on((message) => {
+          if (message.method !== "Fetch.requestPaused") return;
+          const { requestId, request } = message.params as { requestId: string; request: { method: string } };
+          void page.send(request.method === "PUT" ? "Fetch.failRequest" : "Fetch.continueRequest", request.method === "PUT" ? { requestId, errorReason: "ConnectionReset" } : { requestId }).catch(() => undefined);
+        });
+        uncut = async () => {
+          cut();
+          await page.send("Fetch.disable").catch(() => undefined);
+        };
+        await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/files/inbox/*", requestStage: "Request" }] });
+        const file = path.join(scratch, "venues.csv");
+        fs.writeFileSync(file, "venue,city,seats\nCasa do Rio,Lisbon,40\nPalacio,Porto,60\n");
+        const input = (await page.send("Runtime.evaluate", { expression: "document.querySelector('[data-testid=main-pane] [data-testid=composer-file-input]')" })) as { result?: { objectId?: string } };
+        if (!input.result?.objectId) {
+          notes.push("no file input in the composer");
+          return false;
+        }
+        await page.send("DOM.setFileInputFiles", { files: [file], objectId: input.result.objectId });
+        if (!(await opened(page, notes, ["[data-testid=main-pane] [data-testid=composer-file]"], "the attached file"))) return false;
+        await page.evaluate("(document.querySelector('[data-testid=main-pane] [data-testid=composer-input]')?.focus(), 'noop')");
+        await page.send("Input.insertText", { text: "Here are the venues we talked about." });
+        await sleep(300);
+        if (!(await clickFirst(page, ["[data-testid=main-pane] [data-testid=composer-send]"]))) {
+          notes.push("no Send");
+          return false;
+        }
+        return opened(page, notes, ["[data-testid=composer-attach-retry]"], "Retry");
+      },
+      after: async () => {
+        await uncut?.();
+        uncut = null;
+      },
+    },
+    {
+      // Tasks with the computer out of reach: this browser goes offline once the page has its lists.
+      name: "tasks-offline",
+      path: "/tasks",
+      finale: true,
+      ready: () => ["[data-testid=tasks-nothing-waits]", "[data-testid=tasks-list]", "[data-testid=tasks-page]"],
+      prepare: async (page, _width, notes) => {
+        await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        offline = page;
+        const said = await until("the offline line", () => page.evaluate(`[...document.querySelectorAll('[data-testid=tasks-nothing-waits], [data-testid=tasks-empty-offline]')].some((node) => node.textContent.includes(${JSON.stringify(TASKS_OFFLINE)}))`), (seen) => seen === true, 30_000).catch(() => false);
+        if (said !== true) notes.push(`"${TASKS_OFFLINE}" never showed`);
+        await sleep(600);
+        return said === true;
+      },
+      after: async () => {
+        await offline?.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        offline = null;
+      },
+    },
+    {
+      // New group chat at the cap: group chats up to it for this shot, and gone again after.
+      name: "new-room-full",
+      path: roomSlug ? "/rooms/new" : null,
+      finale: true,
+      ready: () => NEW_ROOM_READY,
+      prepare: async (page, _width, notes) => {
+        const list = await control.rooms.list();
+        if (!list.ok) {
+          notes.push(`rooms: ${list.error}`);
+          return false;
+        }
+        for (let index = list.value.rooms.length; index < list.value.max; index += 1) {
+          const made = await control.rooms.create({ name: `Team ${index + 1}`, bots: [TRAVEL, TRACKER], lead: TRAVEL });
+          if (!made.ok) {
+            notes.push(`room ${index + 1}: ${made.error}`);
+            return false;
+          }
+          extraRooms.push(made.value.slug);
+        }
+        await page.goto(`${web}/rooms/new`);
+        return opened(page, notes, ["[data-testid=new-room-full-close]"], "the at-the-cap dialog");
+      },
+      after: async () => {
+        for (const slug of extraRooms.splice(0)) await control.rooms.remove(slug).catch(() => undefined);
+      },
+    },
   ];
 
+  // The finale's state (nothing waiting) would change every other shot, so it comes last.
+  for (const finale of [false, true]) {
+  const these = SURFACES.filter((entry) => (only === null || only.has(entry.name)) && (entry.finale === true) === finale);
+  if (finale && these.length > 0) await seed("nothing waits on the owner (the finale's shots)", clearWaiting);
   for (const [page, width, size, phone] of pages) {
-    for (const surface of SURFACES.filter((entry) => only === null || only.has(entry.name))) {
+    for (const surface of these) {
       const notes: Array<string> = [];
       const record = (theme: string, status: Shot["status"], extra: Partial<Shot> = {}) =>
         shots.push({ surface: surface.name, width, theme, file: `${surface.name}-${size}-${theme}.png`, status, notes: [...notes], ...extra });
@@ -831,6 +1118,7 @@ try {
         if (surface.name === "sidebar-rail" && width >= 768) await press(page, "b", "KeyB", 2, 66);
       } catch (error) {
         notes.push(errorText(error));
+        await surface.after?.().catch(() => undefined);
         for (const name of THEMES) {
           const file = `${surface.name}-${size}-${name}.png`;
           if (!shots.some((shot) => shot.file === file)) record(name, "failed", { url: surface.path });
@@ -840,14 +1128,20 @@ try {
       writeManifest();
     }
   }
+  }
   writeManifest();
   const failed = shots.filter((shot) => shot.status !== "ok");
   // The taste rules (taste-3), from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
+    for (const text of found.squareFilled ?? []) broken.push({ shot, rule: "filled buttons are pills", what: text });
+    for (const target of found.hitTargets ?? []) {
+      const excused = PHONE_TARGET_EXCEPTIONS.find((exception) => exception.shot.test(shot) && exception.testid.test(target.testid));
+      if (!excused) broken.push({ shot, rule: "phone targets", what: `${target.control}: hits ${target.hitW}x${target.hitH} (box ${target.w}x${target.h})` });
+    }
     for (const rows of found.mixedIcons ?? []) broken.push({ shot, rule: "settings icons", what: `no icon tile: ${rows}` });
     for (const text of found.splitActions ?? []) broken.push({ shot, rule: "actions together", what: `words between a card's buttons: ${text}` });
     for (const text of found.wrapped ?? []) broken.push({ shot, rule: "labels on one line", what: `a short button label wraps: ${text}` });
