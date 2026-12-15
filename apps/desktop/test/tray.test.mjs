@@ -49,3 +49,10 @@ test("a packaged app's menu: Start at Login, and a quit that says the Bots keep 
   assert.deepEqual(done, ["login", "quit", "stop"]);
   assert.equal(trayTemplate([], { ...actions, quitAndStop: null }, { startAtLogin: false }).some((item) => item.label === "Quit and Stop Bots"), false, "a dev build never stops the shared dev stack");
 });
+
+test("a Bot whose hand-made folder has a page's name opens its chat at /bots/~<name>, not that page", () => {
+  const opened = [];
+  const items = trayTemplate([bot("new", "idle"), bot("Settings", "idle")], { open: (target) => opened.push(target), quickAsk() {}, quit() {} });
+  for (const item of items.filter((entry) => typeof entry.click === "function").slice(0, 2)) item.click();
+  assert.deepEqual(opened, ["/bots/~new", "/bots/~Settings"]);
+});
