@@ -1,7 +1,7 @@
 # Decisions, December 2026
 
 This record continues [PLAN.md](PLAN.md), which stops on 2026-11-09. It covers the work from
-2026-12-11 to 2026-12-14, on `main` up to the merge of PR #145. Each entry says what was decided,
+2026-12-11 to 2026-12-15, on `main` up to the merge of PR #252. Each entry says what was decided,
 why, and the pull requests on `hrishikeshmane/open-bots` that carry it. Every PR named here is
 merged unless it says "not merged".
 
@@ -53,6 +53,38 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **A reload while a Bot is being made, or deleted, leaves nothing half done.** A cut-off create
   leaves no half Bot. A cut-off delete is finished by itself only while the confirmation is fresh
   (15 minutes); after that, you are asked again. #95, #127
+- **An old Codex says it is too old, and nothing is marked ready that cannot reply.** Setup,
+  `openbots status`, Settings and a Codex Bot's chat name the Codex found, the oldest one Codex Bots
+  work with (the one the pinned server installs) and how to update. Why: with an older Codex, setup
+  said ok and every reply failed with a generic error, because that Codex refuses the settings
+  OpenBots writes for Codex Bots. The floor is spelled in one place, and a test keeps it equal to the
+  server's pin. #194
+- **OpenBots' own downloads honour `HTTPS_PROXY` and `NO_PROXY` by themselves, and calls to this
+  computer never use a proxy.** Why: behind a proxy a person could not install without knowing
+  Node's own proxy switch. The downloads are public, pinned and hashed, so a proxy sees nothing a
+  network does not, and a proxy that answers with a page of its own fails the size and sha256 checks
+  with a sentence that says the proxy may be in the way. The other half is a tightening: with Node's
+  switch on, the launcher's calls to its own server went through the proxy with their keys, in clear
+  text, so loopback is now always kept off the proxy for the launcher and every program it starts.
+  #170, #208
+- **Upgrading from 0.5 keeps every saved choice that has one clear meaning.** "Colored bubbles: off"
+  reads as the Neutral accent. Why: the person's choice wins. That switch was ignored because a
+  `false` was as often a default as a choice; reading the defaults of every release showed that in a
+  document a release wrote it can only be a choice. Anything still unclear reads as before. #196
+- **A settings file cut mid-write is set aside, never deleted, and named until the person deletes
+  it.** Every file another process or the next start reads is replaced whole. A server
+  `settings.json` cut anyway is kept as `settings.json.cut-<time>`, the start goes on with the
+  server's defaults, and `openbots status` and Settings › Diagnostics name the file. Why: a full disk
+  mid-write left a cut file that stopped every later start, and under the always-on service a
+  one-time warning reached only the log. The file itself is the record, so nothing can go stale.
+  #195, #225
+- **Setup survives being interrupted or run twice.** A stop during setup carries on when the same
+  command runs again, and a second setup beside a first only removes half-made copies whose process
+  is gone. Why: a second setup's start deleted the copy the first one was still making, and a
+  stopped setup left an install that counted as done. #179, #230, #234
+- **From a clone, every next step names the command that works.** Why: `npm run setup` ended by
+  naming `openbots start`, which fails before setup, and setup ended with the dev stack's spelling.
+  #186, #202, #250
 
 ## Safety
 
@@ -95,6 +127,16 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   asks before send, delete or pay, and 15 of the driver's 68 tools. Browsers, terminals, password
   managers, file managers and system settings are never offered. The first slice is not merged
   (#31): it waits for a spike on a real Mac.
+- **A browser or phone key unseen for 60 days opens nothing.** Why: the guide said such a browser
+  is dropped, but its key still opened every route while the list hid it, so a person could neither
+  see it nor sign it out. #146
+- **Every commit pushed to the public repo carries a GitHub noreply address.** The private scan
+  that gates a push reads every new commit's author, committer and message, and refuses any address
+  but a GitHub noreply one (or an `example.com` / `example.org` one); with a private-word list it
+  checks names and messages too. A failure names the commit and the field, never the address or the
+  word. Why: the repository is public, a commit's author and message are as public as its files, and
+  once pushed they cannot be changed without rewriting history. Contributors set their noreply address
+  before they commit (CONTRIBUTING.md). #219
 
 ## Chat and feed
 
@@ -124,6 +166,16 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   composer saying who a message goes to and what it costs came back: it had been dropped without a
   decision. #48, #96, #109, #114, #128, #133
 - **A card's letter keys pick from that card.** #93
+- **One offer at a time.** On the first run the morning brief offer waits until the bring-in offer
+  is answered or dismissed, and any offer waits until the chat's newest reply has gone through. An
+  unanswered offer still stays where it is. Why: two offers stacked under the first reply, and a
+  first message that failed showed "Want a morning brief?" under its error card. #148, #213, #220
+- **An offer never outshouts a card that waits on you.** Offers are quiet pills, so the one filled
+  button on screen is the decision. Why: a chat with an approval waiting showed two filled buttons,
+  the decision's and an optional offer's. #197
+- **Dates, times and numbers are written in the app's language.** An English locale keeps its own
+  clock and date order; any other gets plain English. Why: under an Arabic browser a chat's time
+  read Arabic digits and an Arabic "AM" beside English words. #239
 
 ## Bots and routines
 
@@ -148,6 +200,18 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   update, on a tap with Undo. #55, #70
 - **Making, hiding and deleting a Bot says what happened.** A second Bot from a template is named
   before the tap, Hide has Undo, and Delete lands on Home with a toast. #35
+- **A paused routine's row in the Bot panel says "Paused" without its time.** The time stays in the
+  row's title and in the routine's dialog; a routine that will run keeps its time beside its
+  marker. Why: at 1440 px the name, the time and the marker cut each other off ("End-of-day …",
+  "Weekd…"), and a paused routine will not run at that time anyway. #216
+- **A routine edit cut off by a stop says "Unsaved" on its row, and is not finished by itself.** Why:
+  the edit's new time was never written anywhere, and resuming a routine nobody saw resume is the
+  wrong side to err on. #235
+- **Slack and Telegram's files are trimmed to stay readable, and nothing unfinished is trimmed.**
+  Each file is kept under three quarters of what its reader takes, oldest finished entries first; a
+  post still waiting, a delivery under way and a queued message always stay. Why: the files were
+  pruned only by age, and once one passed its reader's 1 MB cap the channel stopped delivering:
+  within a week at about a hundred messages a day. #233
 
 ## Avatars
 
@@ -176,6 +240,15 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   loop. A first visit over a slow link downloads 2.4 MB instead of 7.3 MB. #87
 - **Group chat search gives the launcher's event loop back.** It read and matched up to 64 MiB in
   one pass (893 ms blocked, measured); it now pauses every 8 ms (18 ms worst). #128
+- **The launcher reads a watched topic when it changes, not on a timer.** Why: one topic cost 31 to
+  49 ms per read every 3 s on the launcher's one thread; with a chat open the launcher's CPU went
+  from about 25 to about 8 ms a second. #178
+- **Tasks draws only the rows near the view once it has more than 80.** Why: 517 rows was a 222 ms
+  task on open, and 2,000 froze the tab. #241
+- **What grows when OpenBots runs for hours was measured, and each growth found was fixed.** The
+  Slack and Telegram files, an open tab's presence reports, the handoff worker's maps, the connected
+  apps' log, and a 430 ms block the first time a Bot's panel opened (now 24 ms). #226, #228, #233,
+  #236, #238, #242
 
 ## Architecture
 
@@ -191,6 +264,10 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   in place could be read empty, which made a starting sidecar (and the launcher's own start) look
   absent. An empty `/proc/<pid>/cmdline` during exec is read again before it counts. #28
 - **Code nothing reaches is removed.** #83, #140
+- **The largest files were split along named seams.** The chat feed, the Bots' settings writer, the
+  handoff worker, the channels and browser hosts, readiness and the sandbox each lost their leaf
+  parts to their own files, with tests unchanged. `docs/dev/architecture.md` names each package's
+  seams and the checks that hold them. #203, #204, #205, #206, #210, #211, #212, #214
 
 ## Platforms
 
@@ -232,14 +309,26 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   #74, #78, #122
 - **Pictures in the README and guides were retaken on the current app,** from a demo stack with
   invented names. #47, #48
+- **One primary button shape app-wide: the pill.** One rule in bot-ui's `theme.css`; quiet buttons
+  keep their shape, and heights and the 44 px phone hit area are unchanged. `calm-shots --audit
+  --strict` fails on a square filled button, two primaries in view, a phone target a finger hits in
+  under 44 px, or a sideways scroll. Why: the chat cards and Settings drew pills while Connect
+  Claude, the Bot panel's Save and dialogs drew rounded rectangles, two shapes for one job. #200,
+  #217, #231
+- **No Connect apps pill beside the Connect Claude screen.** Why: nothing can run yet, so it only
+  competed with the one button that matters. #218
+- **OpenBot's second hello line is ten words: "No apps are connected yet. Connect one whenever you
+  like."** Other Bots are still counted when there are some. A line a Bot already said is never
+  rewritten. Why: it was 25 words with two ideas, and on a first run being the only Bot is no news.
+  The pictures that show it were retaken. #222, #240
 
 ## Testing
 
 - **The end-to-end suite is a signal again.** It went from 36 passing and 35 failing to the whole
   suite green twice in a row on four lanes, with every real defect fixed and no check loosened. A
   sample of the scripts runs in CI on every PR. The rest run by hand, and a by-hand run on the last
-  `main` of this period found scripts that had gone red unseen; they are being fixed. #43, #57, #68,
-  #102
+  `main` of this period found scripts that had gone red unseen; they were fixed. #43, #57, #68,
+  #102, #175, #189, #193
 - **The launcher's tests run as on a stranger's computer.** A scratch home with the temp folder
   inside it, stand-ins for host tools, and live ports refused, so no test reads the real home, a
   host tool or the machine's umask. #64, #75, #82
@@ -267,4 +356,8 @@ These are questions about the product that are still to be decided.
 - Whether Apps on this computer goes ahead, after a day's spike on a real Mac (#31, not merged).
 - Whether the new prompts answer better on a real model, and whether a routine run on a real model
   keeps the Bot's conversation. Every test so far used the fake agent.
-- When to publish the first release, `0.6.0-alpha.13`.
+- Whether resting sidebar avatars are drawn off the main thread (#142, not merged): its pixels
+  differ on a GPU raster path, which headless Chrome cannot show.
+- Whether `openbots start` gets faster. That changes how its pairing code is made, so it waits until
+  after the first release.
+- When to publish the first release, `0.6.0-alpha.13`, and everything about releasing.
