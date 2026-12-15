@@ -14,13 +14,15 @@ const tasks = vi.hoisted(() => ({ value: { ready: true, unreachable: false, wait
 vi.mock("./useTasks", () => ({ useTasks: () => tasks.value, useMinute: () => Math.floor(Date.parse("2026-12-13T10:30:00Z") / 60_000), chatIdOf: () => null }));
 vi.mock("./actions", () => ({ setTasksEnvironment: () => undefined, allowOnce: vi.fn(), answerOption: vi.fn(), stopWork: vi.fn(), taskPath: () => "/" }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
-vi.mock("../../lib/bots", () => ({ botName: (_record: unknown, slug: string) => slug, useBotDirectory: () => ({ records: [], environmentId: null }) }));
+// One directory, as the app's store hands every reader the same one.
+const directory = vi.hoisted(() => ({ records: [], environmentId: null }));
+vi.mock("../../lib/bots", () => ({ botName: (_record: unknown, slug: string) => slug, useBotDirectory: () => directory }));
 vi.mock("../roster/parts", () => ({ RosterAvatar: () => null }));
 vi.mock("../roster/previews", () => ({ usePreviewScope: () => undefined }));
 vi.mock("../../connection/client", () => ({ t3: {} }));
 vi.mock("@tanstack/react-router", () => ({ Link: (props: { children?: unknown }) => createElement("a", null, props.children as never), useNavigate: () => () => undefined }));
 
-const { TasksPage } = await import("./TasksPage");
+const { SETTLE_MS, TasksPage } = await import("./TasksPage");
 const { buildTasks } = await import("@open-bots/bot-kit/tasks");
 
 const at = Date.parse("2026-12-13T10:20:00Z");
@@ -197,5 +199,51 @@ describe("Tasks with many rows (qa-4 e-06: 517 rows drew every one)", () => {
     tasks.value = { ...tasks.value, done: Array.from({ length: 80 }, (_, index) => ({ ...base, key: `done:${index}`, line: `Done ${index}`, outcome: "ok", unread: false })) };
     draw();
     expect(rows()).toHaveLength(80);
+  });
+});
+
+describe("Tasks while the list scrolls (perf-4: 59-92 ms frames at 517 rows)", () => {
+  // 2,000 rows done today, laid out by the window's estimate: jsdom lays nothing out, so every box
+  // is drawn at the scroller's offset (the list moves up as the page scrolls) and has no height.
+  let scrolled = 0;
+  const realRect = HTMLElement.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    scrolled = 0;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const top = this.dataset.testid === "tasks-page" ? 0 : -scrolled;
+      return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    };
+  });
+  afterEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = realRect;
+  });
+  const doneRows = (line: (index: number) => string) => Array.from({ length: 2000 }, (_, index) => ({ ...base, key: `done:${index}`, line: line(index), outcome: "ok", unread: false }));
+  const keys = () => new Set([...host.querySelectorAll<HTMLElement>("[data-testid=task-row]")].map((row) => row.dataset.taskKey));
+  const scrollTo = (y: number) =>
+    act(() => {
+      const page = host.querySelector<HTMLElement>("[data-testid=tasks-page]")!;
+      scrolled = y;
+      Object.defineProperty(page, "scrollTop", { configurable: true, get: () => scrolled });
+      page.dispatchEvent(new Event("scroll"));
+    });
+
+  it("rows passed during a scroll ask for their previews once the list is still, not on the way", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      tasks.value = { ...tasks.value, done: doneRows((index) => `Done ${index}`) };
+      draw();
+      asked.length = 0;
+      for (let step = 1; step <= 40; step += 1) {
+        scrollTo(240 * step);
+        act(() => void vi.advanceTimersByTime(16));
+      }
+      expect(asked).toEqual([]);
+      act(() => void vi.advanceTimersByTime(SETTLE_MS));
+      expect(asked.length).toBeGreaterThan(0);
+      expect(new Set(asked)).toEqual(keys());
+      expect(keys().has("done:5")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
