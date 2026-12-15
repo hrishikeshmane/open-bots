@@ -304,7 +304,8 @@ export function extractArchive(file, want, parent) {
 
 function untarFd(fd, want, parent) {
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
-  const staging = fs.mkdtempSync(path.join(parent, ".server-staging-"));
+  // Its pid in the name: another process's prune leaves a live unpack alone (runtime.mjs pruneRuntimes).
+  const staging = fs.mkdtempSync(path.join(parent, `.server-staging-${process.pid}-`));
   try {
     const untar = spawnSync("tar", ["-xzf", "-", "-C", staging, "--strip-components=1", "--no-same-owner"], { encoding: "utf8", stdio: [fd, "pipe", "pipe"] });
     if (untar.status !== 0) throw new Error(`the chat server archive ${want.name} doesn't unpack: ${childReason("tar", untar)}`);
