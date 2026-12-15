@@ -797,23 +797,37 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
     const state = path.join(scratchDir("openbots-cli-"), "state");
     const runDir = path.join(state, "run");
     fs.mkdirSync(runDir, { recursive: true });
-    fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify({ t3: 4891, web: 5291, control: 4892 }));
+    // The recorded server port is a listener of this test's that never answers healthy: the start
+    // asks it while it waits for the running stack, and the stand-in supervisor goes once it has
+    // asked twice (the wait's loop, not a fixed second a busy machine outruns before the start has
+    // even seen the stand-in: then it started a stack of its own and failed on this host's glibc).
+    let asked = 0;
+    let counting = false;
+    let standIn = null;
+    const server = await ownListener((_request, response) => {
+      if (counting) asked += 1;
+      if (asked === 2) standIn.kill();
+      response.writeHead(503);
+      response.end();
+    });
+    fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify({ t3: server.port, web: 5291, control: 4892 }));
     const env = { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
-    const standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
+    standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
     try {
       fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
       for (const args of [["start", "--dev", "--port", "4893"], ["start", "--dev", "--web-port", "5292"], ["start", "--dev", "--no-web", "--control-port", "4894"]]) {
         assert.match(cli(args, env).stderr, /PORT_CONFLICT/, args.join(" "));
       }
       // Past the port check, it waits for the running stack (here a stand-in that never answers: it goes after a second).
-      const started = cliAsync(["start", "--dev", "--no-web", "--print"], { ...process.env, ...env, OPEN_BOTS_WEB_PORT: "5292" });
-      setTimeout(() => standIn.kill(), 1_000);
-      const result = await started;
+      counting = true;
+      const result = await cliAsync(["start", "--dev", "--no-web", "--print"], { ...process.env, ...env, OPEN_BOTS_WEB_PORT: "5292" });
+      assert.ok(asked >= 2, `the start waited on the running stack's server (asked ${asked} times)`);
       assert.doesNotMatch(result.stderr, /PORT_CONFLICT/);
       assert.match(result.stderr, new RegExp(`error: OpenBots is already running here \\(supervisor pid ${standIn.pid}\\), but its server doesn't answer; its log is ~/`));
       assert.match(result.stderr, /SERVER_UNHEALTHY: Read `npm run openbots -- logs`/, "the next step names the command this checkout has");
     } finally {
       standIn.kill();
+      server.close();
     }
     fs.rmSync(path.dirname(state), { recursive: true, force: true });
   });

@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
-import { baseEnv, cli, plantStandInServer, processesNaming } from "./standInServer.mjs";
+import { baseEnv, cli, executorTraces, plantStandInServer, processesNaming } from "./standInServer.mjs";
 
 describe("the state folder in `start` and `status`, with a home reached through a link", { skip: process.platform === "win32" }, () => {
   it("is `~/…` in both", { timeout: 120_000 }, async () => {
@@ -38,5 +38,6 @@ describe("the state folder in `start` and `status`, with a home reached through 
     }
     assert.deepEqual(processesNaming(path.join(state, "run", "supervisor.json")), [], "no supervisor left");
     assert.deepEqual(processesNaming(path.join(base, "server-package", "stand-in.cjs")), [], "no server left");
+    assert.deepEqual(executorTraces(state), [], "apps stayed off: nothing of Executor was set up, downloaded or left running");
   });
 });

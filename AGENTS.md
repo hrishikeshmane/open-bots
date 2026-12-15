@@ -237,9 +237,7 @@ to a section of AGENTS.md by name point here.
 | Bumping T3 | [docs/dev/t3-bump.md](docs/dev/t3-bump.md) |
 | Releases: the workflow, the installer, the desktop builds, signing | [docs/dev/release.md](docs/dev/release.md) |
 
-When you add a fact about one area, put it in that area's guide, not here. After moving text out of
-this file, run `node docs/dev/check-coverage.mjs`: it lists every heading, identifier and
-sentence of the last long AGENTS.md (`23bf84d`) that no longer appears in AGENTS.md or `docs/dev/`.
+When you add a fact about one area, put it in that area's guide, not here.
 
 ## Commits
 
