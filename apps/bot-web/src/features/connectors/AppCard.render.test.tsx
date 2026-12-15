@@ -101,7 +101,7 @@ describe("an app card signing in", () => {
 });
 
 describe("an app card on a phone-sized screen", () => {
-  // QA Q-17: 97x26 at 390. bot-ui's cn lets a later plain h-[26px] replace SmallButton's max-md:h-11.
+  // QA Q-17: 97x26 at 390. bot-ui's cn lets a later plain h-[26px] replace SmallButton's touch:h-11.
   it("keeps Connect a 44px tap target below md", async () => {
     // Its own app: the sign-in above left Drive's flow Connected.
     const sheets = buildAppCards({ entries: [], apps: [{ ...DRIVE, id: "app_sheets", slug: "google-sheets", name: "Google Sheets" } as CatalogApp] })[0]!;

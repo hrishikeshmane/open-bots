@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 export const PHONE_TAP = "touch:h-11 touch:min-w-11 max-md:px-4 max-md:text-15";
 
 /** bot-ui's Input puts `className` on its wrapper; this sizes the input element itself to 44px on phones. */
-export const PHONE_INPUT = "max-md:[&_[data-slot=input]]:h-11 max-md:[&_[data-slot=input]]:leading-11";
+export const PHONE_INPUT = "touch:[&_[data-slot=input]]:h-11 touch:[&_[data-slot=input]]:leading-11";
 
 /** Select triggers are 36px; 44px on phones. */
 export const PHONE_SELECT = "touch:min-h-11";
@@ -32,7 +32,7 @@ export const COARSE_TAP =
  * (under 640px) its footer clears the home indicator (the viewport is `viewport-fit=cover`).
  */
 export const PHONE_DIALOG =
-  "max-md:[&>button[aria-label=Close]]:size-11 max-sm:[&>[data-slot=dialog-footer]]:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]";
+  "touch:[&>button[aria-label=Close]]:size-11 max-sm:[&>[data-slot=dialog-footer]]:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]";
 
 /**
  * Copy text whose commands are in backticks ("Start it with `openbots start`."), with each command

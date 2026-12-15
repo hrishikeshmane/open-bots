@@ -17,7 +17,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 /** F4's phone sizes: small buttons grow to a 44px tap target on phones. */
 export { PHONE_TAP } from "../connection/ui";
 /** A switch's touch area grows to 44px on coarse pointers (F3's pattern), its look unchanged. */
-export const SWITCH_HIT = "relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5";
+export const SWITCH_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5";
 /** A text link in a small line: a 44px tall target on phones. */
 export const LINK_TAP = "max-md:inline-flex touch:min-h-11 max-md:items-center";
 import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
