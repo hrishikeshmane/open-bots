@@ -54,7 +54,7 @@
 //           (the last row focused) and the wheel over the list. Runs only when named, alone
 //           (`--only tasks`), on a state dir of its own: its Bots would change every other
 //           scenario's numbers, so the others refuse a state dir that has them. Each count is seeded
-//           once (the seed only grows: about 2 s a chat), then measured over every --runs and build.
+//           once (the seed only grows: about 0.25 s a chat), then measured over every --runs and build.
 //
 // The state dir (--state, default $OPEN_BOTS_DEV_DIR as perf-vs-t3.ts reads it, else
 // <tmp>/openbots-perf-state; never the shared dev stack's ~/opne-bots-dev) keeps the seeded Bots between runs, so
@@ -969,14 +969,51 @@ async function soakScenario(page: Page, seeded: Seed, scratch: Seeded, ms: numbe
 
 const tasksSeedFile = path.join(state, "perf-tasks-seed.json");
 const TASK_BOTS = 10;
-type TasksSeed = { readonly version: 1; readonly environmentId: string; readonly bots: Array<{ readonly slug: string; readonly projectId: string; readonly threadId: string }>; chats: Array<string> };
-/** Chat `index` waits on you (a command to allow) for one in ten, else it was answered today. */
-const taskWaits = (index: number) => index % 10 === 0;
+type TasksSeed = { readonly version: 2; readonly environmentId: string; readonly bots: Array<{ readonly slug: string; readonly projectId: string; readonly threadId: string }>; readonly done: Array<string>; readonly waiting: Array<string> };
+const APPROVE = "/approve run";
 
-/** Grows the tasks seed to `rows` chats (it never shrinks), each with its turn over: answered, or waiting for an Allow. */
+/** Waits until a seeded chat's turn is over: answered, or waiting for an Allow. */
+async function settled(threadId: string, waits: boolean) {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    // A refused read (the server just restarted) is read again until the deadline.
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId)).catch(() => null);
+    if (chat === null) {
+      if (Date.now() > deadline) throw new Error(`seeded Tasks chat ${threadId} could not be read`);
+      await sleep(500);
+      continue;
+    }
+    // A run that is only queued has not happened: its chat is not done today.
+    if (waits ? chat.pending.approvals.length > 0 : chat.runs.at(-1)?.status === "completed" && !chat.activity.working) return;
+    if (Date.now() > deadline) throw new Error(`seeded Tasks chat ${threadId} never ${waits ? "asked" : "finished"}`);
+    await sleep(100);
+  }
+}
+
+/** The private server again, with no Bot session left running (each answered chat keeps one, a process each). */
+async function restartServer(probeThreadId: string) {
+  openbots("stop");
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--no-web");
+  cachedToken = null;
+  // Until it answers a read of a chat it has.
+  for (let tries = 0; ; tries += 1) {
+    const ok = await withT3Script(t3(), (client) => client.threadChat(probeThreadId)).then(() => true, () => false);
+    if (ok) return;
+    if (tries >= 120) throw new Error("the private server did not answer after a restart");
+    await sleep(500);
+  }
+}
+
+/**
+ * Grows the tasks seed to `rows` chats (it never shrinks): a tenth wait on you (a command to allow),
+ * the rest were answered today. The server is restarted every 200 answered chats, so their idle
+ * sessions do not pile up. A restart drops what waits (the request dies with its session), so each
+ * waiting chat is asked again here, after the last restart.
+ */
 async function seedTasks(control: ReturnType<typeof makeControlClient>, environmentId: string, rows: number): Promise<TasksSeed> {
   let saved: TasksSeed | null = fs.existsSync(tasksSeedFile) ? (JSON.parse(fs.readFileSync(tasksSeedFile, "utf8")) as TasksSeed) : null;
-  if (saved !== null && saved.environmentId !== environmentId) throw new Error(`${tasksSeedFile} is another server's: give the tasks scenario a fresh --state`);
+  if (saved !== null && (saved.environmentId !== environmentId || saved.version !== 2)) throw new Error(`${tasksSeedFile} is another server's or an older seed's: give the tasks scenario a fresh --state`);
+  const save = (seed: TasksSeed) => fs.writeFileSync(tasksSeedFile, `${JSON.stringify(seed, null, 2)}\n`, { mode: 0o600 });
   if (saved === null) {
     const listing = await control.listBots();
     if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
@@ -985,45 +1022,60 @@ async function seedTasks(control: ReturnType<typeof makeControlClient>, environm
       const slug = `perf-task-${String(index + 1).padStart(2, "0")}`;
       bots.push({ slug, ...(await makeBot(control, listing.value.root, environmentId, slug, `Tasks ${String(index + 1).padStart(2, "0")}`, index)) });
     }
-    saved = { version: 1, environmentId, bots, chats: [] };
-    fs.writeFileSync(tasksSeedFile, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
+    saved = { version: 2, environmentId, bots, done: [], waiting: [] };
+    save(saved);
   }
-  if (saved.chats.length >= rows) return saved;
+  const seed = saved;
+  const waitingTarget = Math.round(rows / 10);
+  const doneTarget = rows - waitingTarget;
   const started = Date.now();
-  say(`seeding the Tasks page: ${saved.chats.length} → ${rows} chats`);
-  const seedState = saved;
-  const one = async (index: number) => {
-    const bot = seedState.bots[index % seedState.bots.length]!;
-    const waits = taskWaits(index);
+  const launch = async (index: number, waits: boolean) => {
+    const bot = seed.bots[index % seed.bots.length]!;
     const threadId = String(
-      await withT3Script(t3(), (client) => client.launchThread({ projectId: bot.projectId, title: `Task ${index + 1}`, model: FAKE, runtimeMode: waits ? "approval-required" : "full-access", text: waits ? "/approve run" : `Hello ${index + 1}` } as never)),
+      await withT3Script(t3(), (client) => client.launchThread({ projectId: bot.projectId, title: `Task ${index + 1}`, model: FAKE, runtimeMode: waits ? "approval-required" : "full-access", text: waits ? APPROVE : `Hello ${index + 1}` } as never)),
     );
-    const deadline = Date.now() + 120_000;
-    for (;;) {
-      const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
-      if (waits ? chat.pending.approvals.length > 0 : !chat.activity.working && chat.runs.length > 0) break;
-      if (Date.now() > deadline) throw new Error(`seeded Tasks chat ${index + 1} never ${waits ? "asked" : "finished"}`);
-      await sleep(100);
-    }
+    await settled(threadId, waits);
     return threadId;
   };
-  // A few at a time; the seed is saved after each batch, so a stopped run resumes where it was.
-  for (let index = saved.chats.length; index < rows; index += 4) {
-    const batch = Array.from({ length: Math.min(4, rows - index) }, (_, offset) => index + offset);
-    saved.chats.push(...(await Promise.all(batch.map(one))));
-    fs.writeFileSync(tasksSeedFile, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
-    if (saved.chats.length % 100 < 4) say(`  ${saved.chats.length}/${rows} chats`);
+  if (seed.done.length < doneTarget) say(`seeding the Tasks page: ${seed.done.length} → ${doneTarget} answered chats`);
+  let sinceRestart = 0;
+  // A few at a time, saved after each batch, so a stopped run resumes where it was.
+  while (seed.done.length < doneTarget) {
+    const from = seed.done.length + seed.waiting.length;
+    const batch = Array.from({ length: Math.min(4, doneTarget - seed.done.length) }, (_, offset) => from + offset);
+    seed.done.push(...(await Promise.all(batch.map((index) => launch(index, false)))));
+    save(seed);
+    sinceRestart += batch.length;
+    if (sinceRestart >= 200) {
+      await restartServer(seed.bots[0]!.threadId);
+      sinceRestart = 0;
+      say(`  ${seed.done.length}/${doneTarget} answered chats`);
+    }
   }
-  say(`seeded in ${Math.round((Date.now() - started) / 1000)} s`);
-  return saved;
+  if (sinceRestart > 0) await restartServer(seed.bots[0]!.threadId);
+  while (seed.waiting.length < waitingTarget) {
+    seed.waiting.push(await launch(seed.done.length + seed.waiting.length, true));
+    save(seed);
+  }
+  // Each waiting chat asks again where its request did not survive a restart.
+  let asked = 0;
+  for (const threadId of seed.waiting) {
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    if (chat.pending.approvals.length > 0) continue;
+    await withT3Script(t3(), (client) => client.send(threadId, APPROVE));
+    await settled(threadId, true);
+    asked += 1;
+  }
+  say(`the Tasks page: ${seed.done.length} answered and ${seed.waiting.length} waiting (${asked} asked again) in ${Math.round((Date.now() - started) / 1000)} s`);
+  return seed;
 }
 
 const TASK_ROWS = `document.querySelectorAll('[data-testid=tasks-list] [data-testid=task-row]').length`;
 /** Opens Tasks from a Bot's chat with the sidebar's row and measures it, then End and the wheel over the list. */
 async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
   const out: Flat = {};
-  const rows = seeded.chats.length;
-  const waiting = seeded.chats.filter((_, index) => taskWaits(index)).length;
+  const rows = seeded.done.length + seeded.waiting.length;
+  const waiting = seeded.waiting.length;
   const name = `tasks ${rows} rows`;
   const home = seeded.bots[0]!;
   await loadBot(page, home.slug, { roster: ROSTER_SHOWN, tasksRow: `!!document.querySelector('[data-testid=tasks-nav]')` });
@@ -1042,6 +1094,8 @@ async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
   out[`${name}: open, main-thread busy (ms)`] = metric(after, "TaskDuration") - metric(before, "TaskDuration");
   out[`${name}: open, chat subscriptions sent (count)`] = traffic.subscriptions;
   out[`${name}: rows in the DOM (count)`] = Number(await page.evaluate(TASK_ROWS));
+  // What the page lists (a build before the window drew every row it listed).
+  out[`${name}: rows listed (count)`] = Number(await page.evaluate(`document.querySelector('[data-testid=tasks-list]')?.dataset.rows ?? ${TASK_ROWS}`));
   out[`${name}: DOM nodes after a GC (count)`] = (await afterGc(page)).nodes;
   // End: the last row has the focus (the keys reach every row, drawn or not).
   const lastKey = `[...document.querySelectorAll('[data-testid=tasks-done] [data-testid=task-row]')].at(-1)?.dataset.taskKey`;
