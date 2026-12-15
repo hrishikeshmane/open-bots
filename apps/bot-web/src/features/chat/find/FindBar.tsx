@@ -59,7 +59,7 @@ export function FindBar(props: { readonly find: ChatFind; readonly phone: boolea
       <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <input
         aria-label="Find in chat"
-        className={cn("min-w-0 flex-1 bg-transparent text-strong outline-none placeholder:text-faint", phone ? "text-base" : "text-[13.5px]")}
+        className={cn("min-w-0 flex-1 bg-transparent text-strong outline-none placeholder:text-faint", phone ? "text-base" : "text-13.5")}
         data-testid="chat-find-input"
         enterKeyHint="search"
         onChange={(event) => find.setQuery(event.target.value)}

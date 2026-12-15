@@ -232,7 +232,7 @@ function AnchoredPopups() {
           <PopoverTrigger render={<Button data-testid="cg-popover-trigger" variant="outline" />}>Popover</PopoverTrigger>
           <PopoverPopup align="start" className="max-w-72" data-testid="cg-popover">
             <PopoverTitle className="text-sm font-medium">About apps</PopoverTitle>
-            <p className="mt-1 text-[13px] text-muted-foreground">A Bot gets an app only when you give it one.</p>
+            <p className="mt-1 text-13 text-muted-foreground">A Bot gets an app only when you give it one.</p>
           </PopoverPopup>
         </Popover>
         <div className="flex gap-1">
@@ -434,7 +434,7 @@ function Disclosure() {
             Advanced settings <ChevronDownIcon className="size-4" />
           </CollapsibleTrigger>
           <CollapsiblePanel data-testid="cg-collapsible-panel">
-            <div className="grid gap-2 pt-2 text-[13px] text-muted-foreground">
+            <div className="grid gap-2 pt-2 text-13 text-muted-foreground">
               <p>Run on a schedule.</p>
               <p>Ask before sending email.</p>
               <p>Keep a memory of this chat.</p>
@@ -445,7 +445,7 @@ function Disclosure() {
       <Row title="Animated height (the wizard's body)">
         <div className="w-80 rounded-xl bg-control/60 px-3 py-2">
           <AnimatedHeight>
-            <div className="grid gap-1 text-[13px]" data-testid="cg-animated-height">
+            <div className="grid gap-1 text-13" data-testid="cg-animated-height">
               {Array.from({ length: lines }, (_, index) => (
                 <p key={index}>Line {index + 1}</p>
               ))}
@@ -470,7 +470,7 @@ function Disclosure() {
           <MorphIcon icon={copied ? CHECK_NODE : COPY_NODE} />
         </Button>
         <ScrollArea className="h-24 w-56 rounded-xl bg-control/60">
-          <div className="grid gap-1 p-3 text-[13px]">
+          <div className="grid gap-1 p-3 text-13">
             {Array.from({ length: 12 }, (_, index) => (
               <p key={index}>Row {index + 1}</p>
             ))}
@@ -500,7 +500,7 @@ export function ComponentsGalleryPage() {
         <div className="grid gap-8 pb-24" data-testid="components-gallery">
           {SECTIONS.map(({ id, title, Demo }) => (
             <section className="grid gap-4" data-testid={`cg-section-${id}`} id={id} key={id}>
-              <h2 className="text-[15px] font-medium text-strong">{title}</h2>
+              <h2 className="text-15 font-medium text-strong">{title}</h2>
               <Demo />
             </section>
           ))}

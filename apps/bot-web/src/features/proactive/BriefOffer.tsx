@@ -36,7 +36,7 @@ export function BriefOffer(props: BriefOfferProps) {
   const view = proactive.status === "ready" ? proactive.view : null;
   // The loop's day window (the notifications' quiet hours, kept whether or not they hold pushes).
   const dayWindow = view?.window ?? { start: "22:00", end: "07:00", quietHoursOn: false };
-  const card = "grid gap-3 rounded-2xl border border-border-soft bg-surface p-4 text-[14px] dark:border-transparent";
+  const card = "grid gap-3 rounded-2xl border border-border-soft bg-surface p-4 text-14 dark:border-transparent";
   if (step === "on" || (step === "offer" && view?.settings.brief === true)) {
     return (
       <div className={card} data-step="on" data-testid="brief-offer">
@@ -60,7 +60,7 @@ export function BriefOffer(props: BriefOfferProps) {
       <p className="text-foreground">{PROACTIVE_COPY.offer}</p>
       <p className="text-muted-foreground">{view?.primary === null ? PROACTIVE_COPY.noPrimary : PROACTIVE_COPY.offerDetail(dayWindow)}</p>
       {error ? (
-        <p className="text-[13px] text-destructive-foreground" role="alert">
+        <p className="text-13 text-destructive-foreground" role="alert">
           {error}
         </p>
       ) : null}

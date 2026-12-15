@@ -46,7 +46,7 @@ export function RoomSettingsPage() {
   return (
     <SettingsModalFrame current={section} label={`${name} settings`} link={link} navLabel={name} pages={PAGES} shown={shown} testIds={TEST_IDS}>
       {room === null ? (
-        <p className="px-4 text-[14px] text-muted-foreground">{status === "loading" ? "Loading…" : "This group chat isn't here. It may have been deleted."}</p>
+        <p className="px-4 text-14 text-muted-foreground">{status === "loading" ? "Loading…" : "This group chat isn't here. It may have been deleted."}</p>
       ) : shown === "usage" ? (
         <UsagePage key={room.slug} room={room} />
       ) : (
@@ -133,7 +133,7 @@ function NameSection(props: { readonly room: RoomView; readonly phone: boolean }
           <Input
             aria-label="Group chat name"
             className={cn(
-              "-ms-2 max-w-80 rounded-lg border-transparent bg-transparent text-[15px] text-strong shadow-none has-disabled:opacity-100 sm:text-[15px] not-focus-within:hover:bg-row-hover dark:bg-transparent [&_[data-slot=input]]:px-2 before:hidden",
+              "-ms-2 max-w-80 rounded-lg border-transparent bg-transparent text-15 text-strong shadow-none has-disabled:opacity-100 sm:text-15 not-focus-within:hover:bg-row-hover dark:bg-transparent [&_[data-slot=input]]:px-2 before:hidden",
               PHONE_INPUT,
             )}
             data-testid="room-name-input"
@@ -161,7 +161,7 @@ function NameSection(props: { readonly room: RoomView; readonly phone: boolean }
           />
           <SavedMark shown={shown} testId="room-name-saved" />
         </div>
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-13 text-muted-foreground">
           {error !== null ? (
             <span className="text-error-foreground" data-testid="room-name-error" role="alert">
               {error}
@@ -228,13 +228,13 @@ function MembersSection(props: { readonly room: RoomView; readonly phone: boolea
         room={room}
       />
       {props.phone ? (
-        <p className="px-4 py-3 text-[13px] text-muted-foreground">Change who is in it on your computer.</p>
+        <p className="px-4 py-3 text-13 text-muted-foreground">Change who is in it on your computer.</p>
       ) : (
         <Menu>
           <MenuTrigger
             render={
               <button
-                className="flex min-h-[50px] w-full items-center gap-3 px-4 text-start text-[15px] text-foreground outline-none hover:bg-row-hover focus-visible:bg-row-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                className="flex min-h-[50px] w-full items-center gap-3 px-4 text-start text-15 text-foreground outline-none hover:bg-row-hover focus-visible:bg-row-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                 data-testid="room-member-add"
                 disabled={full || busy !== null || candidates.status !== "ready" || addable.length === 0}
                 type="button"
@@ -243,7 +243,7 @@ function MembersSection(props: { readonly room: RoomView; readonly phone: boolea
                   <PlusIcon className="size-3.5" />
                 </span>
                 <span className="min-w-0 flex-1 truncate">Add a Bot</span>
-                <span className="shrink-0 text-[13px] text-muted-foreground" data-testid="room-member-add-note">
+                <span className="shrink-0 text-13 text-muted-foreground" data-testid="room-member-add-note">
                   {full ? `Up to ${maxBots}` : candidates.status === "loading" ? "Loading…" : addable.length === 0 ? "No other Bots yet" : null}
                 </span>
               </button>

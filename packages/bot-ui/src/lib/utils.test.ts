@@ -7,6 +7,9 @@ describe("cn", () => {
     expect(cn("size-9 sm:size-8", "size-11")).toBe("size-11");
     expect(cn("flex min-h-8 sm:min-h-7 px-2", "min-h-14")).toBe("flex px-2 min-h-14");
     expect(cn("h-9 max-md:h-11", "h-6")).toBe("h-6");
+    // `touch:` (a phone's width or a coarse pointer) gives way the same as the width it replaced.
+    expect(cn("h-9 touch:h-11", "h-6")).toBe("h-6");
+    expect(cn("h-9 touch:h-11", "w-10")).toBe("h-9 touch:h-11 w-10");
   });
 
   it("keeps a breakpoint class the caller does not set, or sets at the same breakpoint", () => {

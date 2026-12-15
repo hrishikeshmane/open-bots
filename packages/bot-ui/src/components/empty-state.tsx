@@ -23,7 +23,7 @@ export interface EmptyStateProps extends Omit<ComponentProps<"div">, "title"> {
 export function EmptyState({ line, title, action, variant = "page", className, ...props }: EmptyStateProps) {
   if (variant === "inline") {
     return (
-      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 px-1 py-2 text-[14px] text-muted-foreground", className)} data-empty="" data-slot="empty-state" {...props}>
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 px-1 py-2 text-14 text-muted-foreground", className)} data-empty="" data-slot="empty-state" {...props}>
         <p className="min-w-0 text-pretty">{line}</p>
         {action}
       </div>
@@ -32,8 +32,8 @@ export function EmptyState({ line, title, action, variant = "page", className, .
   return (
     <Empty className={cn("gap-5 p-6", className)} data-empty="" data-slot="empty-state" {...props}>
       <EmptyHeader>
-        {title ? <EmptyTitle className="text-[17px] font-medium tracking-[-0.01em] text-strong">{title}</EmptyTitle> : null}
-        <EmptyDescription className={cn("max-w-[40ch] text-[15px] leading-normal text-pretty", title ? "text-muted-foreground" : "text-foreground")}>{line}</EmptyDescription>
+        {title ? <EmptyTitle className="text-17 font-medium tracking-[-0.01em] text-strong">{title}</EmptyTitle> : null}
+        <EmptyDescription className={cn("max-w-[40ch] text-15 leading-normal text-pretty", title ? "text-muted-foreground" : "text-foreground")}>{line}</EmptyDescription>
       </EmptyHeader>
       {action ? <EmptyContent className="w-auto">{action}</EmptyContent> : null}
     </Empty>

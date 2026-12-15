@@ -86,7 +86,7 @@ function ReadingAloud(props: { readonly prefs: VoicePrefs; readonly voices: Read
     <Section id="reading-aloud" title="Reading aloud">
       <div className="min-w-0 scroll-mt-4 outline-none" data-testid="voice-default" id="voice-default" tabIndex={-1}>
         {none ? (
-          <p className="scroll-mt-4 px-4 py-4 text-[13px] text-muted-foreground outline-none" data-testid="voice-none" id="voice-all" tabIndex={-1}>
+          <p className="scroll-mt-4 px-4 py-4 text-13 text-muted-foreground outline-none" data-testid="voice-none" id="voice-all" tabIndex={-1}>
             {NO_VOICES}
           </p>
         ) : !props.settled ? (
@@ -96,7 +96,7 @@ function ReadingAloud(props: { readonly prefs: VoicePrefs; readonly voices: Read
           <>
             <VoiceTiles label="Reading voice" onChoose={choose} onPlay={play} options={tiles.map(tileOption)} playing={playing} testId="voice-tiles" value={chosen ? voiceKey(chosen) : null} />
             {matched === 0 ? (
-              <p className="px-4 pb-2 text-center text-[12px] text-muted-foreground" data-testid="voice-no-match">
+              <p className="px-4 pb-2 text-center text-12 text-muted-foreground" data-testid="voice-no-match">
                 No voice here speaks {languageName(resolvedLanguage(prefs))}. These read in their own languages.
               </p>
             ) : null}
@@ -113,7 +113,7 @@ function ReadingAloud(props: { readonly prefs: VoicePrefs; readonly voices: Read
       {none ? null : <EveryVoice id="voice-all" onChoose={choose} onPlay={play} playing={playing} value={chosen ? voiceKey(chosen) : null} voices={voices} />}
     </Section>
     <p
-      className="-mt-3 scroll-mt-4 px-1.5 text-[12.5px] leading-[1.4] text-muted-foreground outline-none [overflow-wrap:anywhere]"
+      className="-mt-3 scroll-mt-4 px-1.5 text-12.5 leading-[1.4] text-muted-foreground outline-none [overflow-wrap:anywhere]"
       data-testid={chosen !== null && !chosen.localService ? "voice-online-note" : "voice-note"}
       id="bot-voices"
       tabIndex={-1}

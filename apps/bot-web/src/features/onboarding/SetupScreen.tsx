@@ -121,7 +121,7 @@ export function SetupScreen() {
   if (!shown) {
     return (
       <div className="grid flex-1 place-items-center" data-testid="setup-checking">
-        <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        <span className="flex items-center gap-2 text-13 text-muted-foreground">
           <Spinner className="size-4" /> Checking your computer…
         </span>
       </div>
@@ -137,7 +137,7 @@ export function SetupScreen() {
     body = <ConnectClaude connectedLine={toBot === null && openBot ? "Getting your first Bot ready…" : "Opening your Bot…"} environmentId={environmentId} loginCommand={info?.loginCommand ?? "claude"} need={screen.kind === "claude" ? need : "ready"} />;
   } else if (toBot === null && openBot) {
     body = (
-      <p className="flex items-center gap-2 text-[14px] text-muted-foreground" data-testid="setup-openbot" role="status">
+      <p className="flex items-center gap-2 text-14 text-muted-foreground" data-testid="setup-openbot" role="status">
         <Spinner className="size-4" /> Getting your first Bot ready…
       </p>
     );
@@ -149,12 +149,12 @@ export function SetupScreen() {
         {body}
         {screen.kind === "claude" && codexLogin !== null ? <CodexInstead loginCommand={codexLogin} /> : null}
         {showLinks ? (
-        <nav aria-label="Setup" className="flex items-center gap-1 text-[13px] text-muted-foreground max-md:text-[14px]">
-          <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
+        <nav aria-label="Setup" className="flex items-center gap-1 text-13 text-muted-foreground max-md:text-14">
+          <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
             Not now
           </button>
           <span aria-hidden="true">·</span>
-          <Link className="inline-flex min-h-9 items-center rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-all-checks" hash="diagnostics" onClick={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} to="/settings">
+          <Link className="inline-flex min-h-9 items-center rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11" data-testid="wizard-all-checks" hash="diagnostics" onClick={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} to="/settings">
             Details
           </Link>
         </nav>
@@ -174,7 +174,7 @@ function CodexInstead(props: { readonly loginCommand: string }) {
     <section className="grid w-full max-w-[24rem] justify-items-center gap-3 text-center" data-testid="setup-codex">
       <button
         aria-expanded={open}
-        className="min-h-9 rounded-md px-2 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[14px]"
+        className="min-h-9 rounded-md px-2 text-13 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14"
         data-testid="setup-codex-toggle"
         onClick={() => setOpen((was) => !was)}
         type="button"
@@ -182,7 +182,7 @@ function CodexInstead(props: { readonly loginCommand: string }) {
         Codex is on this computer. Use it instead?
       </button>
       {open ? (
-        <div className="grid w-full gap-2 text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="setup-codex-steps">
+        <div className="grid w-full gap-2 text-13 text-muted-foreground max-md:text-14" data-testid="setup-codex-steps">
           <p className="text-pretty">Sign Codex in for your Bots once, in a terminal on this computer:</p>
           <CommandLine className="w-full text-start" command={props.loginCommand} />
           <p className="text-pretty">Then press Not now, and make a Bot with New Bot › Start blank › Bots (Codex).</p>
@@ -200,10 +200,10 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
   return (
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
       <div className="grid gap-1.5">
-        <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-strong max-md:text-[22px]" id="setup-fix-title">
+        <h1 className="text-20 font-semibold tracking-[-0.01em] text-strong max-md:text-22" id="setup-fix-title">
           {words?.title ?? wizardTitle(check)}
         </h1>
-        <p className="max-w-[36ch] text-[14px] text-pretty break-words text-muted-foreground max-md:text-[15px]">{words ? words.line(check) : [check.summary, check.hint].filter(Boolean).join(" ")}</p>
+        <p className="max-w-[36ch] text-14 text-pretty break-words text-muted-foreground max-md:text-15">{words ? words.line(check) : [check.summary, check.hint].filter(Boolean).join(" ")}</p>
       </div>
       {check.action === "pair-control" ? (
         <Button className={PHONE_TAP} render={<Link to="/connect" />} size="lg">
@@ -215,11 +215,11 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
       {command !== null && check.action !== "pair-control" ? <CommandLine className="w-full max-w-[24rem] text-start" command={command} /> : null}
       {/* The command installs OpenBots' own copies; where those can't run (setup already tried them), the guide has the other ways. */}
       {check.id === "sandbox" && check.summary === SANDBOX_APPARMOR_SUMMARY ? (
-        <a className="rounded-md px-1 text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-[14px]" data-testid="setup-fix-guide" href={APPARMOR_GUIDE} rel="noreferrer" target="_blank">
+        <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={APPARMOR_GUIDE} rel="noreferrer" target="_blank">
           What this changes, and how to undo it
         </a>
       ) : check.id === "sandbox" ? (
-        <a className="rounded-md px-1 text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-[14px]" data-testid="setup-fix-guide" href={SANDBOX_GUIDE} rel="noreferrer" target="_blank">
+        <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={SANDBOX_GUIDE} rel="noreferrer" target="_blank">
           If it says they can't run here, see the other ways
         </a>
       ) : null}

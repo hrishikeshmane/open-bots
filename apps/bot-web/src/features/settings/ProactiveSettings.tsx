@@ -46,7 +46,7 @@ export function ProactiveRows() {
   return (
     <>
       {error ? (
-        <p className="px-4 py-2.5 text-[13px] text-error-foreground" data-testid="brief-error" role="alert">
+        <p className="px-4 py-2.5 text-13 text-error-foreground" data-testid="brief-error" role="alert">
           {error}
         </p>
       ) : null}

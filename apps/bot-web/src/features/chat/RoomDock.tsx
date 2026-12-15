@@ -66,7 +66,7 @@ export function RoomDock(props: {
     return (
       <div className="relative min-w-0 px-1.5 pt-1 pb-1.5" data-member={decision.slug} data-row={row.kind} data-row-key={row.key} data-testid="room-card">
         {/* Who asks: the member's face and name, as its replies show them. */}
-        <p className="flex min-w-0 items-center gap-1.5 px-1.5 pb-1 text-xs font-medium text-strong max-md:text-[13px]" data-testid="room-card-asker">
+        <p className="flex min-w-0 items-center gap-1.5 px-1.5 pb-1 text-xs font-medium text-strong max-md:text-13" data-testid="room-card-asker">
           <BotAvatar color={decision.bot.color} shape={decision.bot.shape} size={16} />
           <span className="min-w-0 truncate">{decision.bot.name}</span>
         </p>

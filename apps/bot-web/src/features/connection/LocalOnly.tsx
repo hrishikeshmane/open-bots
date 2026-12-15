@@ -17,7 +17,7 @@ import { PHONE_TAP } from "./ui";
 /** One muted line: "Change this on your computer." */
 export function LocalOnlyNote(props: { readonly className?: string }) {
   return (
-    <p className={`text-[12.5px] text-muted-foreground max-md:text-[14px] ${props.className ?? ""}`} data-testid="local-only">
+    <p className={`text-12.5 text-muted-foreground max-md:text-14 ${props.className ?? ""}`} data-testid="local-only">
       {LOCAL_ONLY_MESSAGE}
     </p>
   );

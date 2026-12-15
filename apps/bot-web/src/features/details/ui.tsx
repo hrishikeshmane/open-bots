@@ -52,7 +52,7 @@ export function RowList(props: { readonly children: ReactNode; readonly classNam
   );
 }
 
-const ROW_BASE = "grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 text-start max-md:min-h-11";
+const ROW_BASE = "grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 text-start touch:min-h-11";
 const ROW: Readonly<Record<RowVariant, string>> = {
   plain: cn(ROW_BASE, "rounded-lg px-2 py-1.5 max-md:py-2.5"),
   divided: cn(ROW_BASE, "px-3 py-3 sm:px-4"),
@@ -67,8 +67,8 @@ export function RowBody(props: { readonly icon: ReactNode; readonly heading: Rea
         {props.icon}
       </span>
       <span className="min-w-0 space-y-0.5">
-        <b className={cn("block truncate text-foreground", panel ? "text-[15px] font-normal" : "text-sm font-medium")}>{props.heading}</b>
-        {props.subtitle ? <span className={cn("block text-muted-foreground", panel ? "text-[13px]" : "text-xs", props.wrapSubtitle ? "text-pretty" : "truncate")}>{props.subtitle}</span> : null}
+        <b className={cn("block truncate text-foreground", panel ? "text-15 font-normal" : "text-sm font-medium")}>{props.heading}</b>
+        {props.subtitle ? <span className={cn("block text-muted-foreground", panel ? "text-13" : "text-xs", props.wrapSubtitle ? "text-pretty" : "truncate")}>{props.subtitle}</span> : null}
       </span>
       {props.end === undefined ? <span /> : <span className="flex items-center">{props.end}</span>}
     </>
@@ -108,7 +108,7 @@ export function PanelGroup(props: { readonly label: string; readonly hideLabel?:
     <section aria-label={props.label} className="grid gap-2 has-[>div:last-child:empty]:hidden" data-testid={props.testId} ref={props.ref}>
       {props.hideLabel ? null : (
         <div className="flex min-h-5 items-center justify-between gap-2 ps-1 pe-0.5">
-          <h3 className="truncate text-[12px] font-medium text-muted-foreground">{props.label}</h3>
+          <h3 className="truncate text-12 font-medium text-muted-foreground">{props.label}</h3>
           {props.action}
         </div>
       )}
@@ -124,7 +124,7 @@ export function PanelGroup(props: { readonly label: string; readonly hideLabel?:
  * in its group. The hover fades in; a press darkens at once and lets go on the same fade.
  */
 export const PANEL_ROW =
-  "flex min-h-10 w-full items-center gap-3 px-3.5 py-1.5 text-start outline-none transition-[background-color] duration-(--duration-color) hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset active:bg-(--panel-row-press) active:duration-0 max-md:min-h-11";
+  "flex min-h-10 w-full items-center gap-3 px-3.5 py-1.5 text-start outline-none transition-[background-color] duration-(--duration-color) hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset active:bg-(--panel-row-press) active:duration-0 touch:min-h-11";
 
 /** A row's leading icon in the panel: 18px, muted. */
 export function PanelRowIcon(props: { readonly children: ReactNode }) {
@@ -139,8 +139,8 @@ export function PanelRowIcon(props: { readonly children: ReactNode }) {
 export function PanelRowText(props: { readonly heading: ReactNode; readonly subtitle?: ReactNode; readonly wrap?: boolean | undefined }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className={cn("block text-[14px] text-foreground", props.wrap ? "text-pretty" : "truncate")}>{props.heading}</span>
-      {props.subtitle ? <span className="block truncate text-[13px] text-muted-foreground">{props.subtitle}</span> : null}
+      <span className={cn("block text-14 text-foreground", props.wrap ? "text-pretty" : "truncate")}>{props.heading}</span>
+      {props.subtitle ? <span className="block truncate text-13 text-muted-foreground">{props.subtitle}</span> : null}
     </span>
   );
 }
@@ -172,7 +172,7 @@ export function PanelValueRow(props: {
   readonly chevron?: boolean;
   readonly title?: string | undefined;
 }) {
-  const labelClass = cn("min-w-0 shrink-0 truncate text-[14px]", props.tone === "danger" ? "text-error-foreground" : "text-foreground");
+  const labelClass = cn("min-w-0 shrink-0 truncate text-14", props.tone === "danger" ? "text-error-foreground" : "text-foreground");
   if (props.control !== undefined) {
     return (
       <div className={cn(PANEL_ROW, "hover:bg-transparent active:bg-transparent")} data-testid={props.testId}>
@@ -184,7 +184,7 @@ export function PanelValueRow(props: {
   return (
     <button className={PANEL_ROW} data-testid={props.testId} onClick={props.onClick} title={props.title} type="button">
       <span className={cn(labelClass, "max-w-[70%]")}>{props.label}</span>
-      <span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-[13px] text-muted-foreground">
+      <span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-13 text-muted-foreground">
         {props.value === undefined || props.value === null ? null : <span className="min-w-0 truncate">{props.value}</span>}
         {props.chevron === false ? null : <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint rtl:-scale-x-100" />}
       </span>

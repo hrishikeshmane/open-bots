@@ -261,6 +261,23 @@ function makeHub(initial: LauncherControl): Hub {
     };
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
+    // A page kept in the back/forward cache (a full Chrome keeps the last few) keeps its fetches
+    // open: its stream would hold one of the six connections the browser allows to the launcher
+    // until it is evicted, and a few of them leave a newer page's requests queued with nothing
+    // drawn. It closes as the page is put away and opens again if the page is shown. (A pagehide
+    // that keeps nothing, an unload, needs nothing: Chrome ends that page's fetches itself.)
+    window.addEventListener("pagehide", (event) => {
+      if (!(event as PageTransitionEvent).persisted) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      const open = abort;
+      abort = null;
+      streaming = "";
+      open?.abort();
+    });
+    window.addEventListener("pageshow", (event) => {
+      if ((event as PageTransitionEvent).persisted) wake();
+    });
   }
 
   return {

@@ -55,7 +55,7 @@ export function AppsRuntimePanel() {
           <p className="text-xs font-medium text-foreground">Last errors</p>
           <ul className="grid gap-1">
             {raw.slice(0, 5).map((entry) => (
-              <li className="font-mono text-[11px] break-words text-muted-foreground" key={`${entry.at}${entry.raw}`}>
+              <li className="font-mono text-11 break-words text-muted-foreground" key={`${entry.at}${entry.raw}`}>
                 {entry.what}: {entry.code ?? "error"}: {entry.raw}
               </li>
             ))}

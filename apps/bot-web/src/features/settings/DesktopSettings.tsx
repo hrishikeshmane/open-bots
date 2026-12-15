@@ -125,7 +125,7 @@ function DesktopRows(props: { readonly bridge: DesktopSettingsBridge }) {
         <Row
           control={
             <span className="flex items-center gap-2.5">
-              {quick.recording ? <span className="text-[13px] text-muted-foreground">Press keys…</span> : <Keys accelerator={quick.accelerator} platform={bridge.platform} />}
+              {quick.recording ? <span className="text-13 text-muted-foreground">Press keys…</span> : <Keys accelerator={quick.accelerator} platform={bridge.platform} />}
               {quick.recording ? (
                 <Button className={SECONDARY} data-testid="quick-ask-cancel" onClick={() => setQuick({ ...quick, recording: false, note: null })} size="xs" variant="ghost">
                   Cancel
