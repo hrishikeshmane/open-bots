@@ -18,7 +18,7 @@ import { appendAudit } from "../src/computer/audit.mjs";
 import { writeBox, writeManagedPrefs } from "../src/computer/box.mjs";
 import { DESTINATION_SALT_FILE, destinationSalt } from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
-import { readOwnerProviderNames, writeOwnerProviderNames } from "../src/control/sandbox.mjs";
+import { readOwnerProviderNames, writeOwnerProviderNames } from "../src/control/sandboxProviderEnv.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { setAsideCut, writeWhole } from "../src/pidFile.mjs";
 import { markRestartIntent, RESTART_INTENT } from "../src/restartIntent.mjs";
