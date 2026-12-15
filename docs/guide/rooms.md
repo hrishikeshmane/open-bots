@@ -89,6 +89,7 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
 - **Search** at the top of the sidebar (and the Search page) finds what was said in a group chat,
   yours and the Bots', next to messages in Bots' chats. Open a match to go to that message in the
   group chat.
-- At most 8 group chats.
+- At most 8 group chats. At 8, **New group chat** says so (delete one to make another) instead of
+  showing its form.
 
 Design and threat model: [docs/hld/handoffs-rooms.md](../hld/handoffs-rooms.md#rooms-phase-1-v05).
