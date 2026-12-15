@@ -154,6 +154,7 @@ fail](#checks-that-sometimes-fail).
 | `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
 | `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon | used by other scripts | runs inside the scripts that use it |
+| `chromeProfile.mjs` | imported | The QA browsers' flags and seeded throwaway profile: none of a full Chrome's own calls home | used by other scripts | runs inside the scripts that use it |
 | `pairing.mjs` | imported | One-time pairing links | used by other scripts | runs inside the scripts that use it |
 | `roster-lib.mjs` | imported | Shared roster and pairing helpers | used by other scripts | runs inside the scripts that use it |
 | `perf-page.mjs` | imported | perf.ts's in-page probe | used by other scripts | runs inside the scripts that use it |
@@ -783,7 +784,14 @@ Chromium. With none, a script stops with "no Chrome found" and says how to give 
 A full Chrome (a CI runner's) and the headless shell behave alike for the scripts: `cdp.mjs` opens
 each page in its own window with focus emulation (a second tab of one window is a background tab,
 hidden and throttled), and both launchers pass `--disable-background-networking`,
-`--disable-component-update` and Playwright's flags against backgrounding covered windows. A script's
+`--disable-component-update` and Playwright's flags against backgrounding covered windows. A full
+Chrome also calls home on its own (sign-in, Safe Browsing, spell-check, autofill, search preconnects,
+network time): `scripts/qa/chromeProfile.mjs` gives both launchers flags and a seeded profile that
+stop each one, as seen through a logging proxy on a runner. A tab a click opens (a PDF) puts the
+script's own tab behind it, hidden, where a screenshot never answers: browser.mjs's
+`{"closeOpenedTabs": true}` goes back, and `{"mouseClick": selector}` is a person's click (a tab
+opened from `el.click()` is popup-blocked). A timed-out wait in `cdp.mjs` names the requests still
+open and the browser's sockets by state and port (six to one port is Chrome's limit). A script's
 private launcher sees nothing of the host when it starts it with `scripts/lib/privateStack.mjs`
 `hostFreeEnv`: a throwaway HOME, a PATH of node and the system folders, none of the caller's
 `OPEN_BOTS_*` settings (bar the deny lists `OPEN_BOTS_SECRET_DIRS`, `OPEN_BOTS_LIVE_T3_DIRS`,
@@ -1003,9 +1011,10 @@ means read from the code and not yet shown by a run.
 
 | Script | Check | Seen | What is known |
 | --- | --- | --- | --- |
-| `phone-loop-e2e.ts` | "Settings lists the device as This device" | 2 of 5 runs of the script alone on `main`; passed 3 of 3 in later comparisons | Guess: the check reads the first `[data-testid=device-row]` once, in the script's "This device" phase. Two lists draw rows with that test id (Settings' push list, `DevicePush.tsx`, and the devices list, `DevicesSettings.tsx`), and the "This device" label can come with a later read than the row. A fix belongs in the script: wait until the row says "This device". |
-| `phone-loop-e2e.ts` | "a reminder: the fixed words with since when…" | every run whose card is made before midnight and its reminder after | Measured: the reminder then says "waiting since yesterday, 11:59 PM", which is right, and the check's `/waiting since \d{1,2}:\d{2}/` does not allow "yesterday, ". The fix belongs in the script. |
-| `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (the run reads "Stopped before you answered") | about 1 run in 4 on `main` | Measured in a failing run: the stale turn ended, but no outcome line for its request came within the 20 s wait. Guess: the fake agent's `ask.leaveOpen` (`packages/fake-agent/src/script/engine.ts`) sends the request detached and yields once, so the turn's end can reach the server first and the request is never recorded as open. Proof would be the server's event order in a failing run. |
+| `phone-loop-e2e.ts` | "Settings lists the device as This device"; "a reminder: the fixed words with since when…" | 2 of 5 runs alone on `main`; every run that crossed midnight | Fixed in the script: it reads the push list's own rows (`[data-testid=device-list] [data-testid=device-row]`) and waits up to 10 s for "This device", and the reminder pattern allows "yesterday, " (bot-kit `sinceText` says "yesterday, 9:14 PM"). Not seen since. |
+| `phone-loop-e2e.ts` | "the launcher stopped: the saved app opens and says who is waiting…" | once in a whole-suite run on a GitHub runner (`waiting: false`); not in the next two | The banner reads the service worker's note of the notification click once, when the chat mounts (`useWaitingName`, `lib/reach.ts` `readLastOpen`: 10 minutes at most, and the note's path must match). Not traced: the check now records the note (present, path, age) when the banner names nobody. |
+| `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (only the earlier Stop's "Stopped before you answered" is there) | about 4 of 30 runs alone on one machine; none in the last whole-suite runs on runners | Measured, with the fake agent's protocol trace and the server's projection of the chat, in failing and passing runs alike: the agent sends `session/request_permission` before the turn's end, the server records the run `completed` and the request `cancel` about 50 ms later, and the page draws the run's fold line. So the fake-agent theory (the turn's end reaching the server first) is refuted. What differs is that the page draws no outcome line for the request: the cause is in how the app builds the feed (`packages/bot-kit/src/chat/feed.ts`), and unit qa-5 has it. The check records the page's own requests, approvals and runs when the line is missing (dev server only). |
+| `cold-cache-e2e.ts` | "computer stopped, confirmed a minute ago: the second browser still shows its last chat" (and "computer back…") | 2 of 12 runs on a runner once, then 0 of 24 | Not traced: the second browser's cache database did not exist then (`exists: false`). The check now records what it kept right after the sign-out and when it paints nothing. (The sign-out phase's own failures, 3 of 12, were a product gap, fixed: Sign out other browsers missed a session opened just before the press.) |
 | `computer-e2e.ts` | "panel: Give back in the tab hands it back to the Bot" | about 1 in 6 runs before a fix; since then once in four runs, and 3 of 3 alone both before and after the changes that run had | One cause was found and fixed: a frame reply that left before Give back could put "you" back as the controller (`launcherComputer.test.ts` "a frame from before a Give back never puts control back to you"). The cause of the later failure is not known. |
 | `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` (it saw one Try again) | Not known. Guess: the page can draw the failed reply's Try again for a moment before it learns a switch is due; if so a person can see it too, so treat a failure as a lead, not noise. |
 | `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |
