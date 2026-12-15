@@ -25,6 +25,11 @@ describe("RosterReadiness", () => {
     }
   });
 
+  it("is 44px tall under a finger in the sidebar too (a phone on its side, a touch tablet), as on the phone", () => {
+    expect(renderToStaticMarkup(<RosterReadiness />)).toMatch(/class="[^"]*\btouch:min-h-11\b/);
+    expect(renderToStaticMarkup(<RosterReadiness phone />)).toMatch(/class="[^"]*\bmin-h-11\b/);
+  });
+
   it("shows nothing while all is well, or before the server is connected", () => {
     readiness.current = { ...readiness.current, report: { ready: true, blocked: [] } };
     expect(renderToStaticMarkup(<RosterReadiness />)).toBe("");
