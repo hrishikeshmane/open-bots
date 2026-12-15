@@ -9,7 +9,9 @@ import { after, before, describe, it } from "node:test";
 
 import { createBotFolder } from "../src/control/bots.mjs";
 import { writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
-import { botsProviderInfo, ensureBotsSettings, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
+import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { writeEndpoints } from "../src/control/endpoints.mjs";
 import { loadPermissionsKit } from "../src/control/permissions.mjs";

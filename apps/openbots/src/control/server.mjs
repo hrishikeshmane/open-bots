@@ -112,7 +112,8 @@ import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { ensureBotsSettings, T3_ALLOWED_TOOLS } from "./botsSettings.mjs";
+import { ensureBotsSettings } from "./botsSettings.mjs";
+import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
@@ -173,7 +174,7 @@ import { LOCAL_ONLY_MESSAGE, MASTER_SCOPES, routeKey, scopeOf } from "./scopes.m
 import { eventsRoutes } from "../events/api.mjs";
 import { proactiveRoutes } from "../proactive/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
-import { forgetChannelBot } from "../channels/host.mjs";
+import { forgetChannelBot } from "../channels/hostFiles.mjs";
 import { httpWord } from "../statusWords.mjs";
 
 export const CONTROL_API_VERSION = 1;

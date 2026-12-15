@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveWorkedFor } from "./feed.ts";
+import { deriveWorkedFor } from "./feedRules.ts";
 import { runStopCause, STOP_WHY_MAX, stopCause, stoppedChip, stoppedLabel } from "./stops.ts";
 
 describe("who stopped a run (research 29 WP10, T3 #24299)", () => {

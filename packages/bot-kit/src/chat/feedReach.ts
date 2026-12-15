@@ -6,7 +6,7 @@
  * the chat (the composer's Stop, the header's word) follows the same connection state where it is
  * drawn; when the page reaches the computer again the derive's own row comes back.
  */
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 
 /**
  * Whether this page can't reach the computer: the connection's coarse status is offline or error,
