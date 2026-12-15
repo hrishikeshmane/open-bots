@@ -6,19 +6,19 @@ import { useEffect, useState } from "react";
 
 
 /** Small buttons (`size="xs"`) grow to a 44px tap target on phones. */
-export const PHONE_TAP = "max-md:h-11 max-md:min-w-11 max-md:px-4 max-md:text-[15px]";
+export const PHONE_TAP = "touch:h-11 touch:min-w-11 max-md:px-4 max-md:text-15";
 
 /** bot-ui's Input puts `className` on its wrapper; this sizes the input element itself to 44px on phones. */
-export const PHONE_INPUT = "max-md:[&_[data-slot=input]]:h-11 max-md:[&_[data-slot=input]]:leading-11";
+export const PHONE_INPUT = "touch:[&_[data-slot=input]]:h-11 touch:[&_[data-slot=input]]:leading-11";
 
 /** Select triggers are 36px; 44px on phones. */
-export const PHONE_SELECT = "max-md:min-h-11";
+export const PHONE_SELECT = "touch:min-h-11";
 
 /**
  * Switches and checkboxes keep their look; on phones an invisible ::after grows what a finger
  * hits to ≥44px (as the details pane's notification switch does).
  */
-export const PHONE_HIT = "relative max-md:after:absolute max-md:after:-inset-3.5";
+export const PHONE_HIT = "relative touch:after:absolute touch:after:-inset-3.5";
 
 /**
  * A short pill (a 28px Stop) keeps its look; under a finger an invisible ::after, centred on it,
@@ -32,7 +32,7 @@ export const COARSE_TAP =
  * (under 640px) its footer clears the home indicator (the viewport is `viewport-fit=cover`).
  */
 export const PHONE_DIALOG =
-  "max-md:[&>button[aria-label=Close]]:size-11 max-sm:[&>[data-slot=dialog-footer]]:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]";
+  "touch:[&>button[aria-label=Close]]:size-11 max-sm:[&>[data-slot=dialog-footer]]:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]";
 
 /**
  * Copy text whose commands are in backticks ("Start it with `openbots start`."), with each command
@@ -61,7 +61,7 @@ export function CommandLine(props: { readonly command: string; readonly classNam
   }, [copied]);
   return (
     <div
-      className={cn("group flex min-w-0 items-center gap-2 rounded-lg bg-control py-1 ps-2.5 pe-1 font-mono text-[11.5px] text-foreground max-md:text-[13px]", props.className)}
+      className={cn("group flex min-w-0 items-center gap-2 rounded-lg bg-control py-1 ps-2.5 pe-1 font-mono text-11.5 text-foreground max-md:text-13", props.className)}
       data-testid="command-line"
     >
       <span aria-hidden="true" className="select-none text-faint">
@@ -79,7 +79,7 @@ export function CommandLine(props: { readonly command: string; readonly classNam
       </code>
       <button
         aria-label={copied ? "Copied" : `Copy ${props.command}`}
-        className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11"
+        className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-row-hover hover:text-foreground touch:size-11"
         onClick={() => {
           void navigator.clipboard?.writeText(props.command).then(() => setCopied(true));
         }}

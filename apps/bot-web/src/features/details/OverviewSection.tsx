@@ -222,7 +222,7 @@ export function NotificationsRow(props: { readonly bot: Pick<DetailsBot, "slug" 
     if (!result.ok) setProblem(result.error);
   };
   const label = `Notifications from ${props.bot.name}`;
-  const switchClass = "relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5";
+  const switchClass = "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5";
   const elsewhere = row.kind === "set-up-elsewhere" ? BOT_PUSH_SET_UP[row.why] : null;
   return (
     <RowStatic
@@ -244,7 +244,7 @@ export function NotificationsRow(props: { readonly bot: Pick<DetailsBot, "slug" 
             }}
           />
         ) : elsewhere !== null ? (
-          <Button className="max-md:h-11" data-testid="details-notifications-settings" render={<Link {...settingsLink(elsewhere.row)} />} size="xs" variant="outline">
+          <Button className="touch:h-11" data-testid="details-notifications-settings" render={<Link {...settingsLink(elsewhere.row)} />} size="xs" variant="outline">
             Set up
           </Button>
         ) : null

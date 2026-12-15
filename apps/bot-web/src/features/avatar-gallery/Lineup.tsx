@@ -29,7 +29,7 @@ function Family(props: { readonly size: number; readonly offset: number; readonl
       {AVATAR_SHAPES.map((shape, index) => (
         <div className="grid shrink-0 justify-items-center gap-1.5" key={shape}>
           <BotAvatar color={hex(index + props.offset)} seed={`lineup-${shape}-${props.size}`} shape={shape} size={props.size} state={props.state} />
-          <span className="text-[10px] opacity-60">{SHAPE_NAMES[shape]}</span>
+          <span className="text-10 opacity-60">{SHAPE_NAMES[shape]}</span>
         </div>
       ))}
     </div>
@@ -42,7 +42,7 @@ function SidebarMock(props: { readonly dark: boolean }) {
       {AVATAR_SHAPES.map((shape, index) => (
         <div className={cn("flex items-center gap-2.5 rounded-lg px-2 py-1.5", index === 3 && (props.dark ? "bg-[#1f1f1f]" : "bg-white"))} key={shape}>
           <BotAvatar color={hex(index + 5)} seed={`sidebar-${shape}`} shape={shape} size={36} state={ROW_STATES[index % ROW_STATES.length]} />
-          <div className="min-w-0 text-[13px] leading-tight">
+          <div className="min-w-0 text-13 leading-tight">
             <div className="truncate font-medium">{SHAPE_NAMES[shape]}</div>
             <div className="truncate text-xs opacity-60">{ROW_STATES[index % ROW_STATES.length] === "needs-you" ? "Has a question" : ROW_STATES[index % ROW_STATES.length] === "working" ? "Working…" : ROW_STATES[index % ROW_STATES.length] === "failed" ? "Something went wrong" : "Approved. I saved the notes."}</div>
           </div>
@@ -63,7 +63,7 @@ function Hero(props: { readonly shape: (typeof AVATAR_SHAPES)[number]; readonly 
         {AVATAR_STATES.map((state) => (
           <div className="grid justify-items-center gap-1.5" key={state}>
             <BotAvatar color={hex(props.index)} seed={`hero-${props.shape}-${state}`} shape={props.shape} size={64} state={state} />
-            <span className="text-[10px] opacity-60">{state}</span>
+            <span className="text-10 opacity-60">{state}</span>
           </div>
         ))}
       </div>

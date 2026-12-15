@@ -34,7 +34,7 @@ export const RENEW_BEFORE_MS = 60_000;
 /** Never sooner than this, so a clock that reads every code as run out doesn't ask in a loop. */
 const RENEW_MIN_MS = 15_000;
 const NO_PHONES: ReadonlyArray<DeviceView> = [];
-const SENTENCE = "max-w-xs text-pretty text-[14px] leading-5 text-muted-foreground";
+const SENTENCE = "max-w-xs text-pretty text-14 leading-5 text-muted-foreground";
 
 export function PairPhoneDialog(props: { readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
   const phone = useShell().mode === "phone";
@@ -45,7 +45,7 @@ export function PairPhoneDialog(props: { readonly open: boolean; readonly onOpen
         <DrawerPopup className="max-h-[92dvh] pb-[calc(var(--safe-bottom,0px)+12px)]" data-testid="pair-phone-dialog" side="bottom">
           <DrawerHandle />
           <div className="flex min-w-0 items-center gap-3 px-5 pt-3 pb-1">
-            <DrawerTitle className="min-w-0 flex-1 truncate text-[17px] font-medium text-strong">Pair a phone</DrawerTitle>
+            <DrawerTitle className="min-w-0 flex-1 truncate text-17 font-medium text-strong">Pair a phone</DrawerTitle>
             <DrawerClose aria-label="Close" className="press grid size-11 shrink-0 place-items-center rounded-full bg-control text-muted-foreground" data-testid="pair-phone-close">
               <XIcon aria-hidden className="size-5" />
             </DrawerClose>
@@ -61,7 +61,7 @@ export function PairPhoneDialog(props: { readonly open: boolean; readonly onOpen
     <Dialog onOpenChange={props.onOpenChange} open={props.open}>
       <DialogPopup className="max-w-sm rounded-dialog! border-0! bg-popover! shadow-dialog! backdrop-filter-none!" data-testid="pair-phone-dialog">
         <DialogHeader className="pb-0 max-sm:pb-0">
-          <DialogTitle className="text-[18px] leading-6 text-strong">Pair a phone</DialogTitle>
+          <DialogTitle className="text-18 leading-6 text-strong">Pair a phone</DialogTitle>
         </DialogHeader>
         <PairPhoneBody onClose={close} open={props.open} />
       </DialogPopup>
@@ -151,7 +151,7 @@ function PairPhoneBody(props: { readonly open: boolean; readonly onClose: () => 
   if (paired !== null) {
     return (
       <Centered testId="pair-phone-done">
-        <p className="text-[15px] leading-6 text-strong" data-testid="pair-phone-connected" role="status">
+        <p className="text-15 leading-6 text-strong" data-testid="pair-phone-connected" role="status">
           {`${paired} is connected.`}
         </p>
         <Button className={PILL} data-testid="pair-phone-finish" onClick={props.onClose} variant="default">
@@ -222,7 +222,7 @@ function Waiting(props: { readonly text: string }) {
   return (
     <div className="grid min-h-80 place-content-center justify-items-center gap-2 px-6 pb-6 text-center" data-testid="pair-phone-waiting" role="status">
       <Spinner className="size-4 text-muted-foreground" />
-      <p className="text-[13px] text-muted-foreground">{props.text}</p>
+      <p className="text-13 text-muted-foreground">{props.text}</p>
     </div>
   );
 }

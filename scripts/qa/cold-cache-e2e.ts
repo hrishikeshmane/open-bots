@@ -157,6 +157,7 @@ type Page = {
   waitFor: (selectorOrFn: string | (() => unknown), options?: { timeout?: number }) => Promise<boolean>;
   goto: (url: string) => Promise<unknown>;
   screenshot: (file: string) => Promise<string>;
+  openRequests: () => Array<string>;
 };
 
 /** Polls `expression` in the page until it is truthy (true) or `ms` pass (false). */
@@ -393,12 +394,19 @@ try {
   check("before the sign-out: the first browser keeps its chats and its Bot directory", db.kinds.filter((kind: string) => kind === "thread").length >= 2 && (JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>).length >= 1, db);
   await other.goto(`${web}/settings#devices`);
   await other.waitFor("[data-testid=devices-sign-out-others]", { timeout: 30_000 });
+  // The browsers the Devices page listed when the button was pressed (it signs out those).
+  const listed = await other.evaluate(`[...document.querySelectorAll('[data-testid=device-row]')].map((row) => (row.hasAttribute('data-current') ? 'this: ' : '') + (row.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 60))`).catch(() => null);
   await other.evaluate(pressJs("[data-testid=devices-sign-out-others]"));
   await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
   await other.evaluate(pressJs("[data-testid=devices-sign-out-others-confirm]"));
   const saidSignedOut = await until(page, SIGNED_OUT_JS, 20_000);
+  // The second browser's own state just after it signed the others out (what it keeps, whether it was signed out too).
+  const otherAfterSignOut = { db: await other.evaluate(DB_JS).catch(() => null), signedOut: await other.evaluate(SIGNED_OUT_JS).catch(() => null), kept: await other.evaluate(KEPT_JS).catch(() => null) };
   await page.screenshot(path.join(out, "signed-out-live.png"));
-  check("signed out from another browser: this one says so, with no reload", saidSignedOut === true);
+  // What this page showed instead, and its connections then (a WebSocket the server never closed, a request waiting).
+  const rowsNow = () => other.evaluate(`[...document.querySelectorAll('[data-testid=device-row]')].map((row) => (row.hasAttribute('data-current') ? 'this: ' : '') + (row.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 60))`).catch(() => null);
+  const notSaid = saidSignedOut === true ? null : { listed, listedAfter: await rowsNow(), said: await other.evaluate(`document.querySelector('[data-testid=devices-message]')?.textContent ?? null`).catch(() => null), notice: await page.evaluate(`(() => { const node = document.querySelector('[data-testid=connection-notice]'); return node ? { state: node.getAttribute('data-state'), text: node.textContent?.slice(0, 120) } : null; })()`).catch(() => null), open: page.openRequests() };
+  check("signed out from another browser: this one says so, with no reload", saidSignedOut === true, notSaid ?? undefined);
   check("signed out: the cache database is empty (every chat, the shell, the server config)", await emptied(page), db);
   await sleep(2_500);
   const keptAfterSignOut = JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>;
@@ -434,7 +442,8 @@ try {
   phase = "aged";
   await other.goto(`${web}${keeperPath}`);
   const freshPaints = await until(other, `${feedText}.includes(${JSON.stringify(MISSED)})`, 15_000);
-  check("computer stopped, confirmed a minute ago: the second browser still shows its last chat", freshPaints === true);
+  const otherNow = freshPaints === true ? null : { otherAfterSignOut, db: await other.evaluate(DB_JS).catch(() => null), signedOut: await other.evaluate(SIGNED_OUT_JS).catch(() => null), path: await other.evaluate("location.pathname").catch(() => null), notice: await other.evaluate(`document.querySelector('[data-testid=connection-notice]')?.getAttribute('data-state') ?? null`).catch(() => null) };
+  check("computer stopped, confirmed a minute ago: the second browser still shows its last chat", freshPaints === true, otherNow ?? undefined);
   const aged = await other.evaluate(`(() => { const key = "openbots:kept:v1"; const all = JSON.parse(localStorage.getItem(key) ?? "{}"); for (const id of Object.keys(all)) all[id] = { confirmedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 }; localStorage.setItem(key, JSON.stringify(all)); return Object.keys(all).length; })()`);
   await other.goto(`${web}${keeperPath}`);
   await sleep(4_000);

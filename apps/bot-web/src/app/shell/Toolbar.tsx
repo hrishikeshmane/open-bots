@@ -78,7 +78,7 @@ export function SheetDone(props: { readonly mode: LayoutMode; readonly onDone: (
     <button
       className={cn(
         "press rounded-full font-semibold text-strong",
-        props.mode === "phone" ? "h-11 px-3.5 text-[15px]" : "h-8 bg-control px-3 text-[13px]",
+        props.mode === "phone" ? "h-11 px-3.5 text-15" : "h-8 bg-control px-3 text-13",
         props.className,
       )}
       data-testid="sheet-done"

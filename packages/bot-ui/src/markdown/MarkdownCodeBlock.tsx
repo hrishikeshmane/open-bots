@@ -89,7 +89,7 @@ export function MarkdownCodeBlockFrame({
         className={cn(
           // Under a finger 8px above and beside the 28px buttons, so the frame's overflow-hidden never cuts
           // their 44px hit areas (ui/button's pointer-coarse ::after).
-          "chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 text-muted-foreground select-none pointer-coarse:pt-2 pointer-coarse:pr-2",
+          "chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 text-muted-foreground select-none pointer-coarse:pt-2 pointer-coarse:pr-2 finger:pt-2.5 finger:pr-2.5",
           headerProps?.className,
         )}
       >
@@ -164,7 +164,7 @@ export function MarkdownCodeBlock({
   if (diagram) {
     return (
       <div className="my-[0.65rem] border border-transparent first:mt-0 last:mb-0" data-language={language} data-testid="code-block">
-        <div className="flex items-center justify-end gap-0.5 pt-1.5 pr-1.5 select-none pointer-coarse:gap-4">
+        <div className="flex items-center justify-end gap-0.5 pt-1.5 pr-1.5 select-none pointer-coarse:gap-4 finger:gap-5">
           {viewToggle}
           {copyButton}
         </div>
@@ -182,7 +182,7 @@ export function MarkdownCodeBlock({
       headerProps={THREAD_FIND_IGNORE_PROPS}
       actions={
         // Under a finger the 28px buttons' 44px hit areas (ui/button) must not overlap: 28 + 16 apart.
-        <span className="flex items-center gap-0.5 pointer-coarse:gap-4" role="toolbar" aria-label="Code block actions">
+        <span className="flex items-center gap-0.5 pointer-coarse:gap-4 finger:gap-5" role="toolbar" aria-label="Code block actions">
           {canWrap ? (
             <Tooltip>
               <TooltipTrigger
@@ -246,7 +246,7 @@ function useHighlighter(language: string | null): DiffsHighlighter | null {
 // moves nothing (T3 suspends behind an invisible <pre> instead). Lines wrap while the frame's
 // data-wrap is on, as T3's `.chat-markdown-codeblock[data-wrap="true"] pre`.
 const BODY_CLASS_NAME =
-  "chat-markdown-shiki overflow-x-auto font-mono text-[12.5px] leading-[1.6] [&_pre]:m-0 [&_pre]:w-max [&_pre]:min-w-full [&_pre]:whitespace-pre [&_pre]:bg-transparent! [&_pre]:px-3 [&_pre]:pt-1 [&_pre]:pb-3 [&_pre]:font-mono [&_pre]:outline-none [&_code]:font-mono [[data-wrap=true]_&_pre]:w-auto [[data-wrap=true]_&_pre]:whitespace-pre-wrap [[data-wrap=true]_&_pre]:[overflow-wrap:anywhere]";
+  "chat-markdown-shiki overflow-x-auto font-mono text-12.5 leading-[1.6] [&_pre]:m-0 [&_pre]:w-max [&_pre]:min-w-full [&_pre]:whitespace-pre [&_pre]:bg-transparent! [&_pre]:px-3 [&_pre]:pt-1 [&_pre]:pb-3 [&_pre]:font-mono [&_pre]:outline-none [&_code]:font-mono [[data-wrap=true]_&_pre]:w-auto [[data-wrap=true]_&_pre]:whitespace-pre-wrap [[data-wrap=true]_&_pre]:[overflow-wrap:anywhere]";
 
 /**
  * A fence's code, highlighted once the highlighter loads (plain until then). While streaming it

@@ -165,7 +165,7 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
       value={query}
     >
       <CommandInput
-        className="*:data-[slot=autocomplete-input]:h-14 *:data-[slot=autocomplete-input]:text-[22px] *:data-[slot=autocomplete-input]:tracking-[-0.01em]"
+        className="*:data-[slot=autocomplete-input]:h-14 *:data-[slot=autocomplete-input]:text-22 *:data-[slot=autocomplete-input]:tracking-[-0.01em]"
         placeholder="Search Bots, chats and settings…"
       />
       <CommandPanel className="max-h-[min(32rem,calc(74dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)))]">
@@ -226,22 +226,22 @@ const PaletteRow = memo(
         {item.command.description ? (
           // Grok's two lines, as in the sidebar: the name 14/20, the line under it 13/18.
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] leading-5 text-foreground" dir="auto">
+            <span className="block truncate text-14 leading-5 text-foreground" dir="auto">
               {item.command.title}
             </span>
-            <span className="block truncate text-[13px] leading-[18px] text-muted-foreground" dir="auto">
+            <span className="block truncate text-13 leading-4.5 text-muted-foreground" dir="auto">
               {item.command.description}
             </span>
           </span>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-[14px] leading-5 text-foreground" dir="auto">
+          <span className="min-w-0 flex-1 truncate text-14 leading-5 text-foreground" dir="auto">
             {item.command.title}
           </span>
         )}
         {item.command.detail ? <span className="shrink-0 text-xs text-muted-foreground">{item.command.detail}</span> : null}
         {item.command.shortcut && props.keys ? (
           // Grok's keycap: 18px, 11px text, a step lighter than the row it sits on.
-          <CommandShortcut className="inline-flex h-[18px] min-w-7 items-center justify-center rounded-[5px] bg-control px-[5px] text-[11px] tracking-normal text-muted-foreground tabular-nums dark:in-data-highlighted:bg-foreground/[0.05]">
+          <CommandShortcut className="inline-flex h-[18px] min-w-7 items-center justify-center rounded-[5px] bg-control px-[5px] text-11 tracking-normal text-muted-foreground tabular-nums dark:in-data-highlighted:bg-foreground/[0.05]">
             {formatChord(item.command.shortcut)}
           </CommandShortcut>
         ) : null}

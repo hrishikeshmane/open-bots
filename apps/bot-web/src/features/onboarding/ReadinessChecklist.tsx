@@ -189,14 +189,14 @@ export function CheckRow(props: {
       >
         <StatusGlyph className="mt-0.5" status={item.status} />
         <span className="min-w-0">
-          <span className="block text-[13.5px] font-medium text-strong max-md:text-[15.5px]">{item.title}</span>
-          <span className="block text-[12.5px] break-words text-muted-foreground max-md:text-[14px]">{item.summary}</span>
+          <span className="block text-13.5 font-medium text-strong max-md:text-15.5">{item.title}</span>
+          <span className="block text-12.5 break-words text-muted-foreground max-md:text-14">{item.summary}</span>
         </span>
         {expandable ? <ChevronRightIcon className={cn("mt-1 size-3.5 text-muted-foreground transition-transform", open && "rotate-90")} /> : <span />}
       </button>
       {expandable && open ? (
         <div className="grid gap-2.5 ps-[42px] pe-3.5 pb-3.5 max-md:ps-3.5" data-testid={`check-${item.id}-detail`}>
-          {item.hint ? <p className="text-[12.5px] text-foreground max-md:text-[14px]">{item.hint}</p> : null}
+          {item.hint ? <p className="text-12.5 text-foreground max-md:text-14">{item.hint}</p> : null}
           {item.commands.length > 0 ? (
             <div className="grid max-w-lg gap-1.5">
               {item.commands.map((command) => (
@@ -226,8 +226,8 @@ export function ReadinessChecklist(props: { readonly report: ReadinessReport; re
         return (
           <section className="grid gap-1.5" data-testid={`readiness-group-${group.id}`} key={group.id}>
             <div className="flex items-baseline gap-2 px-1">
-              <h2 className="text-[11.5px] font-medium text-muted-foreground max-md:text-[13px]">{group.title}</h2>
-              {group.note ? <span className="truncate text-[11.5px] text-faint max-md:hidden">{group.note}</span> : null}
+              <h2 className="text-11.5 font-medium text-muted-foreground max-md:text-13">{group.title}</h2>
+              {group.note ? <span className="truncate text-11.5 text-faint max-md:hidden">{group.note}</span> : null}
             </div>
             <ul className="overflow-hidden rounded-xl border border-border-soft bg-surface shadow-card">
               {items.map((item) => (
@@ -252,7 +252,7 @@ export function Diagnostics() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4" data-ready={report.ready || undefined} data-testid="readiness">
       <div className="flex items-center gap-3 px-1">
-        <p className="min-w-0 flex-1 text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="readiness-summary">
+        <p className="min-w-0 flex-1 text-13 text-muted-foreground max-md:text-14" data-testid="readiness-summary">
           {readinessSummary(report)}
         </p>
         <Button className={PHONE_TAP} data-testid="readiness-recheck" disabled={check.busy} onClick={() => void check.run()} size="xs" variant="outline">

@@ -186,6 +186,18 @@ try {
     { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const lines = [...document.querySelectorAll('[data-testid=outcome-line]')].map((line) => line.textContent); if (lines.some((text) => /^\\s*Not answered/.test(text)) || Date.now() - t0 > 20000) resolve('noop'); else setTimeout(tick, 200); }; tick(); })" },
     { sleep: 1_000 },
     read("stale"),
+    // The page's own record of that chat then (its requests, the approval items and their runs), for a missing line.
+    {
+      // The dev server only (the production build has no /src modules): there it says so.
+      eval: `(async () => {
+        const loaded = await Promise.all([import('/src/connection/client.ts'), import('/src/lib/atomRegistry.ts')]).catch((error) => String(error));
+        if (typeof loaded === 'string') return JSON.stringify({ label: 'stale-state', error: loaded.slice(0, 120) });
+        const [{ t3 }, { appAtomRegistry }] = loaded;
+        const chat = appAtomRegistry.get(t3.thread.chatAtom(${JSON.stringify(environmentId)}, ${JSON.stringify(threadId)}));
+        const tail = (id) => String(id ?? '').slice(-10);
+        return JSON.stringify({ label: 'stale-state', requests: (chat?.requests ?? []).map((request) => ({ id: tail(request.id), decision: request.decision ?? null, status: request.status ?? null })), approvals: (chat?.items ?? []).filter((item) => item.kind === 'approval').map((item) => ({ requestId: tail(item.requestId), runId: tail(item.runId), status: item.status ?? null })), runs: (chat?.runs ?? []).map((run) => ({ id: tail(run.id), status: run.status })), pending: (chat?.pendingApprovals ?? []).length });
+      })()`,
+    },
     ...shots("05-stale-1440"),
     // 5. Writing: a thought, then a reply written slowly
     ...send(`/script ${JSON.stringify({ steps: [{ think: "Weighing the venues against the budget." }, { say: "Lisbon fits the budget and the dates, and Porto is the backup if the team prefers a smaller venue closer to the airport for the arrivals on Monday morning.", chunkMs: 350 }] })}`),
@@ -321,6 +333,9 @@ try {
   };
   const seen = new Map((report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Seen).map((entry) => [entry.label, entry]));
   fs.writeFileSync(path.join(out, "seen.json"), JSON.stringify(Object.fromEntries(seen), null, 2));
+  // The server's own record of the chat (its requests and runs, in its order), for a line that is missing.
+  const projected = await withT3Script(t3(), (client) => client.projection(threadId)).catch((error: unknown) => ({ error: String(error) }));
+  fs.writeFileSync(path.join(out, "projection.json"), JSON.stringify(projected, null, 2));
   const at = (label: string) => seen.get(label);
   // The note sits under View full request since simplify-v04 §1.7 (explainer text out of the card).
   check("the file-change card says the server sent no content (under View full request)", at("card-desktop")?.cards[0]?.note === null && at("card-phone-full")?.cards[0]?.request?.includes("The server doesn't send the file's new content with this request, so it can't be shown here.") === true, { desktop: at("card-desktop")?.cards, opened: at("card-phone-full")?.cards });
@@ -342,7 +357,7 @@ try {
   check("a Deny leaves one line that says so ('Denied · Edit MEMORY.md' or the fold's 'Declined …')", deniedLines.length === 1, { outcomes: denied?.outcomes, worked: denied?.worked });
   const stale = at("stale");
   check("a request left pending on a finished run: no card, not 'Needs you'", stale?.cards.length === 0 && (stale.status ?? "").includes("Needs you") === false, stale);
-  check("…it reads 'Not answered'", stale?.outcomes.some((line) => line.startsWith("Not answered")) === true, stale?.outcomes);
+  check("…it reads 'Not answered'", stale?.outcomes.some((line) => line.startsWith("Not answered")) === true, { outcomes: stale?.outcomes, page: seen.get("stale-state") });
   check("…and the roster row doesn't need you", stale?.row !== null && stale?.row !== undefined && stale.row !== "needs-you", stale?.row);
   check("no edit that nobody allowed says 'Memory updated'", stale?.chips.some((chip) => chip.includes("Memory updated")) === false, stale?.chips);
   check("the pending row says Writing once the thought ends", at("writing")?.pending?.startsWith("Writing") === true, at("writing")?.pending);

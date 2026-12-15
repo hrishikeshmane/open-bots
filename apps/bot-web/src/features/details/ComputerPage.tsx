@@ -100,20 +100,20 @@ function Computer(props: { readonly bot: DetailsBot }) {
       data-testid="computer-view"
     >
       <div className="flex shrink-0 items-center gap-2.5 px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-3">
-        <button aria-label="Close" className="grid size-10 place-items-center rounded-full bg-computer-glass max-md:size-11" data-testid="computer-close" onClick={close} type="button">
+        <button aria-label="Close" className="grid size-10 place-items-center rounded-full bg-computer-glass touch:size-11" data-testid="computer-close" onClick={close} type="button">
           <XIcon className="size-5" />
         </button>
-        <span className="inline-flex h-10 min-w-0 items-center gap-2 rounded-full bg-computer-glass ps-2 pe-3.5 text-[15px] font-semibold">
+        <span className="inline-flex h-10 min-w-0 items-center gap-2 rounded-full bg-computer-glass ps-2 pe-3.5 text-15 font-semibold">
           <BotAvatar color={bot.color} shape={bot.shape} size={26} />
           <span className="truncate">{bot.name}</span>
         </span>
         <span className="ms-auto flex items-center gap-2">
-          <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-computer-glass px-2.5 text-[12.5px] text-computer-log" data-testid="computer-chip">
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-computer-glass px-2.5 text-12.5 text-computer-log" data-testid="computer-chip">
             <span aria-hidden="true" className={cn("size-1.5 rounded-full", chip.tone === "live" ? "bg-success" : chip.tone === "you" ? "bg-warning" : "bg-computer-faint")} />
             {chip.text}
           </span>
           {youHaveControl ? (
-            <button aria-label="Keyboard" className="grid size-10 place-items-center rounded-full bg-computer-glass max-md:size-11" onClick={() => keyboard.current?.focus()} type="button">
+            <button aria-label="Keyboard" className="grid size-10 place-items-center rounded-full bg-computer-glass touch:size-11" onClick={() => keyboard.current?.focus()} type="button">
               <KeyboardIcon className="size-5" />
             </button>
           ) : null}
@@ -137,10 +137,10 @@ function Computer(props: { readonly bot: DetailsBot }) {
               data-testid="computer-screen"
               {...live.canvasProps}
             />
-            {!state.painted ? <p className="absolute inset-0 grid place-items-center text-[13px] text-computer-muted">Connecting to the browser…</p> : null}
+            {!state.painted ? <p className="absolute inset-0 grid place-items-center text-13 text-computer-muted">Connecting to the browser…</p> : null}
           </div>
         ) : (
-          <div className="grid aspect-[16/10] max-h-[40dvh] w-full max-w-[1100px] place-items-center px-8 text-center text-[13.5px] text-computer-muted md:rounded-lg md:border md:border-computer-glass" data-testid="computer-empty">
+          <div className="grid aspect-[16/10] max-h-[40dvh] w-full max-w-[1100px] place-items-center px-8 text-center text-13.5 text-computer-muted md:rounded-lg md:border md:border-computer-glass" data-testid="computer-empty">
             <p className="max-w-sm">
               {loading
                 ? "Checking…"
@@ -162,7 +162,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
         )}
       </div>
       {steps.length > 0 ? (
-        <ol className="mx-auto grid w-full max-w-[1100px] shrink-0 gap-2 px-5 text-[13.5px] text-computer-log" data-testid="computer-log">
+        <ol className="mx-auto grid w-full max-w-[1100px] shrink-0 gap-2 px-5 text-13.5 text-computer-log" data-testid="computer-log">
           {steps.map((step) => (
             <li className={cn("flex gap-3", step.refused && "text-computer-muted")} key={step.key}>
               <time className="w-16 shrink-0 text-computer-faint tabular-nums">{step.time?.replace(/\s?[AP]M$/, "")}</time>
@@ -173,24 +173,24 @@ function Computer(props: { readonly bot: DetailsBot }) {
       ) : null}
       <div className="mt-auto flex flex-col items-center gap-2.5 px-4 pt-3 pb-4">
         {caption ? (
-          <p className="m-0 max-w-md text-center text-[13px] text-computer-muted" data-testid="computer-caption">
+          <p className="m-0 max-w-md text-center text-13 text-computer-muted" data-testid="computer-caption">
             {caption}
           </p>
         ) : null}
         <div className="flex flex-wrap justify-center gap-2">
           {waiting ? (
-            <button className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-glass px-5 text-[15px] font-semibold" data-testid="computer-open-card" onClick={() => void jump(pending[0]!.requestId)} type="button">
+            <button className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-glass px-5 text-15 font-semibold" data-testid="computer-open-card" onClick={() => void jump(pending[0]!.requestId)} type="button">
               Open the card
             </button>
           ) : null}
           {youHaveControl ? (
-            <button className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-[15px] font-semibold text-computer-bg" data-testid="computer-release" onClick={live.giveBack} type="button">
+            <button className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-15 font-semibold text-computer-bg" data-testid="computer-release" onClick={live.giveBack} type="button">
               Give back
             </button>
           ) : info?.enabled && (!open || state.connected) ? (
             // Whenever the computer is on, also before the browser runs: taking over starts it.
             <button
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-[15px] font-semibold text-computer-bg disabled:opacity-50"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-15 font-semibold text-computer-bg disabled:opacity-50"
               data-state={starting ? "starting" : taking ? "taking" : "idle"}
               data-testid="computer-take"
               disabled={taking || starting || !canOperate || (!open && info.unready !== null)}
@@ -205,8 +205,8 @@ function Computer(props: { readonly bot: DetailsBot }) {
         </div>
       </div>
       {info !== null ? (
-        <div className="mx-auto grid w-full max-w-md gap-3 px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+24px)] text-[13px] text-computer-muted" data-testid="computer-settings">
-          <label className="flex min-h-11 items-center justify-between gap-3 text-[14px] text-computer-fg">
+        <div className="mx-auto grid w-full max-w-md gap-3 px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+24px)] text-13 text-computer-muted" data-testid="computer-settings">
+          <label className="flex min-h-11 items-center justify-between gap-3 text-14 text-computer-fg">
             <span>Computer</span>
             <Switch
               aria-label={`${bot.name}'s computer`}
@@ -218,7 +218,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
               onCheckedChange={(checked) => void live.setEnabled(checked)}
             />
           </label>
-          {phone ? <p className="m-0 -mt-2 text-[12px] text-computer-faint">Turn it on or off on your computer.</p> : null}
+          {phone ? <p className="m-0 -mt-2 text-12 text-computer-faint">Turn it on or off on your computer.</p> : null}
           <ComputerDownloads canOperate={canOperate} downloads={info.downloads} onDelete={live.deleteDownload} onSave={live.saveDownload} />
           <ComputerSites onRemove={rules.revoke} sites={sites} />
           {info.enabled && info.signedIn.length > 0 ? (
@@ -227,13 +227,13 @@ function Computer(props: { readonly bot: DetailsBot }) {
               {confirmSignOut ? (
                 <SignOutConfirm botName={bot.name} busy={signingOut} onCancel={() => setConfirmSignOut(false)} onConfirm={(forget) => void signOut(forget)} sites={sites.length} />
               ) : (
-                <button className="h-9 justify-self-start rounded-full bg-computer-glass px-3 text-computer-fg disabled:opacity-50 max-md:h-11" data-testid="computer-sign-out" disabled={!canOperate} onClick={() => setConfirmSignOut(true)} type="button">
+                <button className="h-9 justify-self-start rounded-full bg-computer-glass px-3 text-computer-fg disabled:opacity-50 touch:h-11" data-testid="computer-sign-out" disabled={!canOperate} onClick={() => setConfirmSignOut(true)} type="button">
                   Sign out of every site
                 </button>
               )}
             </div>
           ) : null}
-          <p className="m-0 text-[12px] text-computer-faint" data-testid="computer-help">
+          <p className="m-0 text-12 text-computer-faint" data-testid="computer-help">
             {COMPUTER_HELP}
           </p>
         </div>
@@ -264,7 +264,7 @@ export function ComputerPage() {
   const state = useDetailsBot(slug);
   if (state.status !== "ready") {
     return (
-      <section className="fixed inset-0 z-60 grid place-items-center bg-computer-bg text-[13.5px] text-computer-muted" data-testid="computer-view">
+      <section className="fixed inset-0 z-60 grid place-items-center bg-computer-bg text-13.5 text-computer-muted" data-testid="computer-view">
         <div className="grid justify-items-center gap-2">
           <p>{state.status === "no-server" ? "Connect a server first." : state.status === "unpaired" ? "Connect this browser again first." : unshownBotLine(state, slug, "computer")}</p>
           {state.status === "unreadable" ? <RetryBotRead /> : null}

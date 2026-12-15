@@ -243,7 +243,7 @@ export function DayLine(props: DayLineProps) {
         ) : null}
         {on && props.brief && !empty ? (
           <span
-            className={cn("absolute top-2.5 flex h-[22px] items-center gap-1 rounded-full bg-surface ps-1.5 pe-2 text-[11px] font-semibold whitespace-nowrap text-strong shadow-sm", settle && SETTLE)}
+            className={cn("absolute top-2.5 flex h-[22px] items-center gap-1 rounded-full bg-surface ps-1.5 pe-2 text-11 font-semibold whitespace-nowrap text-strong shadow-sm", settle && SETTLE)}
             data-testid="day-line-brief"
             style={{ left: briefLeft }}
           >

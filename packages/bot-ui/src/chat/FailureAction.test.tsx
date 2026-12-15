@@ -11,7 +11,7 @@ describe("a failure line's action (Retry)", () => {
       </FailureAction>,
     );
     const classes = /class="([^"]*)"/.exec(html)?.[1]?.split(" ") ?? [];
-    expect(classes).toEqual(expect.arrayContaining(["relative", "max-md:min-h-11", "max-md:after:absolute", "max-md:after:-inset-x-1.5"]));
+    expect(classes).toEqual(expect.arrayContaining(["relative", "touch:min-h-11", "touch:after:absolute", "touch:after:-inset-x-1.5"]));
     expect(html).toContain(">Retry</button>");
   });
 });

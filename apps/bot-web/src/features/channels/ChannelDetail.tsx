@@ -258,7 +258,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
   const disabled = busy || phone;
   const line = (children: ReactNode) => <span className="block">{children}</span>;
   const back = (
-    <Link className="rounded-md text-foreground/70 underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="channels-back" hash="channels" to="/settings">
+    <Link className="rounded-md text-foreground/70 underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring touch:inline-flex touch:min-h-11 touch:items-center" data-testid="channels-back" hash="channels" to="/settings">
       {props.compact ? "Channels" : "All channels"}
     </Link>
   );
@@ -459,7 +459,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
           <Row
             description={
               view.tokens ? (
-                <span className="font-mono text-[11.5px]" data-testid="channels-fingerprints">
+                <span className="font-mono text-11.5" data-testid="channels-fingerprints">
                   {(view.surface === "telegram" ? [view.tokens.bot, view.tokens.username] : [view.tokens.app, view.tokens.bot, view.tokens.teamName]).filter(Boolean).join(" · ")}
                 </span>
               ) : (

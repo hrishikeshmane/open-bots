@@ -32,16 +32,16 @@ function Field(props: { readonly label: string; readonly hint?: ReactNode; reado
   const id = useId();
   return (
     <div className="grid gap-1.5">
-      <label className="text-[13px] font-medium text-strong max-md:text-[15px]" htmlFor={id}>
+      <label className="text-13 font-medium text-strong max-md:text-15" htmlFor={id}>
         {props.label}
       </label>
       {props.children(id)}
       {props.error ? (
-        <p className="text-[12px] text-destructive-foreground max-md:text-[13.5px]" data-testid="field-error">
+        <p className="text-12 text-destructive-foreground max-md:text-13.5" data-testid="field-error">
           {props.error}
         </p>
       ) : props.hint ? (
-        <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]">{props.hint}</p>
+        <p className="text-12 text-muted-foreground max-md:text-13.5">{props.hint}</p>
       ) : null}
     </div>
   );
@@ -140,7 +140,7 @@ export function KeyFormView(props: { readonly appId: string }) {
       </div>
       <p className="text-xs text-muted-foreground">It stays on this computer. Bots never see it.</p>
       {problem ? (
-        <p className="text-[13px] text-destructive-foreground" data-testid="key-form-error" role="alert">
+        <p className="text-13 text-destructive-foreground" data-testid="key-form-error" role="alert">
           {problem.line}
         </p>
       ) : null}
@@ -264,7 +264,7 @@ export function SignInKeyView(props: { readonly family: "google" | "microsoft"; 
             <Field label="Client ID">{(id) => <Input autoComplete="off" data-testid="sign-in-key-client-id" id={id} onChange={(event) => setClientId(event.currentTarget.value)} spellCheck={false} value={clientId} />}</Field>
             <Field label="Client secret">{(id) => <Input autoComplete="off" data-testid="sign-in-key-client-secret" id={id} onChange={(event) => setClientSecret(event.currentTarget.value)} spellCheck={false} type="password" value={clientSecret} />}</Field>
             {error ? (
-              <p className="text-[13px] text-destructive-foreground" data-testid="sign-in-key-error" role="alert">
+              <p className="text-13 text-destructive-foreground" data-testid="sign-in-key-error" role="alert">
                 {error}
               </p>
             ) : null}

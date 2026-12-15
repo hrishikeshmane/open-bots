@@ -70,11 +70,11 @@ function PermissionsPage(props: PanelPageProps) {
         </PanelGroup>
       )}
       {choice.failed !== null ? (
-        <p className="px-3.5 text-[13px] text-error-foreground" data-testid="bot-settings-level-error" role="alert">
+        <p className="px-3.5 text-13 text-error-foreground" data-testid="bot-settings-level-error" role="alert">
           {levelFailedText(choice.failed)}
         </p>
       ) : null}
-      {!choice.editable ? <p className="px-3.5 text-[13px] text-muted-foreground" data-testid="bot-settings-level-phone">Change this on your computer.</p> : null}
+      {!choice.editable ? <p className="px-3.5 text-13 text-muted-foreground" data-testid="bot-settings-level-phone">Change this on your computer.</p> : null}
       <RulesPage {...props} />
     </>
   );
@@ -89,7 +89,7 @@ function RulesPage(props: PanelPageProps) {
       <RulesSection selection={props.selection} />
       {empty ? (
         <PanelGroup label="Saved rules" testId="rules-empty-group">
-          <p className="px-3.5 py-3 text-[13px] text-muted-foreground" data-testid="rules-empty">
+          <p className="px-3.5 py-3 text-13 text-muted-foreground" data-testid="rules-empty">
             No saved rules. "Always allow" on a card saves one, for exactly what the card showed.
           </p>
         </PanelGroup>
@@ -103,11 +103,11 @@ function FolderPage(props: PanelPageProps) {
   return (
     <PanelGroup hideLabel label="Its folder" testId="panel-folder">
       <div className="grid gap-1 px-3.5 py-3">
-        <p className="text-[14px] text-foreground">Its own folder</p>
-        <p className="font-mono text-[12px] break-all text-muted-foreground" data-testid="panel-folder-path">
+        <p className="text-14 text-foreground">Its own folder</p>
+        <p className="font-mono text-12 break-all text-muted-foreground" data-testid="panel-folder-path">
           {props.bot.workspaceRoot}
         </p>
-        <p className="text-[13px] text-muted-foreground">Its instructions, memory and the files it makes live here.</p>
+        <p className="text-13 text-muted-foreground">Its instructions, memory and the files it makes live here.</p>
       </div>
     </PanelGroup>
   );
@@ -118,7 +118,7 @@ function MemoryPage(props: PanelPageProps) {
   return (
     <>
       <MemorySection selection={props.selection} variant="panel" />
-      <Link className="mx-auto inline-flex min-h-9 items-center text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline max-md:min-h-11" data-testid="panel-memory-all" params={{ slug: props.bot.slug }} to="/bots/$slug/memory">
+      <Link className="mx-auto inline-flex min-h-9 items-center text-13 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline touch:min-h-11" data-testid="panel-memory-all" params={{ slug: props.bot.slug }} to="/bots/$slug/memory">
         Search and edit all of its memory
       </Link>
     </>
@@ -149,7 +149,7 @@ function Recent(props: { readonly slug: string }) {
         return (
           <PanelRow
             data-testid="recent-row"
-            end={<span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{formatAuditTime(row.at)}</span>}
+            end={<span className="shrink-0 text-13 text-muted-foreground tabular-nums">{formatAuditTime(row.at)}</span>}
             heading={`${row.app}: ${row.action}`}
             icon={<AppMark size={16} slug={row.appSlug ?? "other"} />}
             key={row.key}
