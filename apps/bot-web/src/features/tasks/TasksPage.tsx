@@ -93,7 +93,7 @@ export function TasksPage() {
             )}
           </div>
         ) : (
-          <TaskList askPreview={tasks.askPreview} next={tasks.next} now={now} records={records} rows={rows} scroller={scroller} unreachable={tasks.unreachable} waitingCount={tasks.waitingCount} />
+          <TaskList askPreview={tasks.askPreview} next={tasks.next} now={now} records={records} rows={rows} scroller={scroller} settled={tasks.settled} unreachable={tasks.unreachable} waitingCount={tasks.waitingCount} />
         )}
       </div>
     </div>
@@ -112,6 +112,8 @@ function TaskList(props: {
   readonly rows: ReadonlyArray<AnyTask>;
   readonly records: ReadonlyMap<string, BotRecord>;
   readonly now: number;
+  /** Every source has answered once: rows that show up after this arrived while the page was open. */
+  readonly settled: boolean;
   readonly unreachable: boolean;
   readonly waitingCount: number;
   readonly next: NextTask | null;
@@ -123,7 +125,7 @@ function TaskList(props: {
   const [focused, setFocused] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLDivElement | null>(null);
-  const leaving = useLeaving(rows, list);
+  const leaving = useLeaving(rows, list, props.settled);
   // In the order drawn: each group's rows (and the ghosts of rows that left it), group after group.
   const shown = useMemo(() => GROUPS.flatMap((group) => leaving.filter((entry) => entry.task.group === group.id)), [leaving]);
   const live = shown.filter((entry) => !entry.leaving).map((entry) => entry.task);
@@ -594,12 +596,14 @@ interface Shown {
 /**
  * Rows that left stay where they were, faded, while the pointer is over the list, so the next row
  * never slides under a click; once the pointer leaves (or at once, with none over it) their space
- * closes over `--duration-exit`. Rows that arrive after the first paint rise in (`enter-rise`).
+ * closes over `--duration-exit`. Rows that arrive once the page has loaded (`settled`) rise in (`enter-rise`).
  */
-function useLeaving(rows: ReadonlyArray<AnyTask>, list: React.RefObject<HTMLDivElement | null>): ReadonlyArray<Shown> {
+function useLeaving(rows: ReadonlyArray<AnyTask>, list: React.RefObject<HTMLDivElement | null>, settled: boolean): ReadonlyArray<Shown> {
   const [ghosts, setGhosts] = useState<ReadonlyArray<{ readonly task: AnyTask; readonly index: number; readonly phase: "fade" | "collapse" }>>([]);
   const previous = useRef<ReadonlyArray<AnyTask>>(rows);
-  const seen = useRef<Set<string> | null>(null);
+  const seen = useRef(new Set<string>());
+  // Rows drawn before the page's sources had all answered, and in the draw where they had, were there all along.
+  const armed = useRef(false);
   const hovered = useRef(false);
   useLayoutEffect(() => {
     const keys = new Set(rows.map((task) => task.key));
@@ -632,14 +636,14 @@ function useLeaving(rows: ReadonlyArray<AnyTask>, list: React.RefObject<HTMLDivE
     };
   }, [list]);
   return useMemo(() => {
-    const first = seen.current === null;
-    seen.current ??= new Set();
+    const counting = armed.current;
+    if (settled) armed.current = true;
     const out: Array<Shown> = rows.map((task) => {
-      const entering = !first && !seen.current!.has(task.key);
-      seen.current!.add(task.key);
+      const entering = counting && !seen.current.has(task.key);
+      seen.current.add(task.key);
       return { task, leaving: false, entering };
     });
     for (const ghost of ghosts.toSorted((a, b) => a.index - b.index)) out.splice(Math.min(ghost.index, out.length), 0, { task: ghost.task, leaving: ghost.phase, entering: false });
     return out;
-  }, [rows, ghosts]);
+  }, [rows, ghosts, settled]);
 }

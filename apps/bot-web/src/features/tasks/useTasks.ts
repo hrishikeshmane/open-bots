@@ -75,7 +75,7 @@ function heldCards(threads: ReadonlyArray<{ readonly pendingRuntimeRequest: { re
 /** A row of the page: a task and the group it is listed in. */
 export type Task = (WaitingTask & { readonly group: "waiting" }) | (WorkingTask & { readonly group: "working" }) | (DoneTask & { readonly group: "done" });
 
-export function useTasks(): Tasks & { readonly ready: boolean; readonly unreachable: boolean; readonly askPreview: (task: Task) => void } {
+export function useTasks(): Tasks & { readonly ready: boolean; readonly settled: boolean; readonly unreachable: boolean; readonly askPreview: (task: Task) => void } {
   const directory = useBotDirectory();
   const environmentId = directory.environmentId;
   const shell = useShellState(environmentId);
@@ -142,7 +142,11 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly unreacha
     [environmentId, byId, directory.records],
   );
 
-  return useMemo(() => ({ ...tasks, ready: shell !== null && directory.status !== "loading", unreachable, askPreview }), [tasks, shell, directory.status, unreachable, askPreview]);
+  const ready = shell !== null && directory.status !== "loading";
+  // Every source has answered once (routines and the handoff ledger come after the shell): a row that
+  // shows up later arrived while the page was open; one before was there all along (TasksPage `useLeaving`).
+  const settled = ready && routines.status !== "loading" && open.status !== "loading";
+  return useMemo(() => ({ ...tasks, ready, settled, unreachable, askPreview }), [tasks, ready, settled, unreachable, askPreview]);
 }
 
 /** The chat a task is about: its own, else its Bot's home chat. */
