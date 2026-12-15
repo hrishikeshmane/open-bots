@@ -1,7 +1,7 @@
 # Architecture
 
-How the code is layered, what may import what, where a new feature's parts go, and what is wrong
-with the structure today, ranked. Folder by folder: [repo-layout.md](repo-layout.md).
+How the code is layered, what may import what, the seams to know in each package, where a new
+feature's parts go, and what is wrong with the structure today, ranked. Folder by folder: [repo-layout.md](repo-layout.md).
 
 ## The layers
 
@@ -42,6 +42,78 @@ fails again once that entry no longer matches anything, so the list only shrinks
 | A feature never imports `app/router` | `apps/bot-web/src/features`, tests too | the router imports every `register.ts`: a cycle |
 | `lib/` and `connection/` never import a feature | `apps/bot-web/src` | they sit under the features |
 | No runtime import cycle (type-only and dynamic `import()` left out) | `apps/*`, `packages/*`, tests excluded | a cycle works only until one side reads the other while the modules load; break one with a leaf file both import |
+
+## The seams to know, package by package
+
+Each package has a few boundaries that matter more than the rest: what holds state, what is
+pure, and which way calls go. Each rule below names the check that enforces it. A rule with no
+check is not listed.
+
+**`packages/t3-adapter`**
+- It is the only package that talks to T3 Code. Everything else gets plain view types from it.
+  Never import `@t3tools/*` or `vendor/t3code` anywhere else (`scripts/check-t3-imports.mjs`).
+- It is the bottom layer: no React, no bot-kit, no bot-ui (`check-layers.mjs`).
+
+**`packages/bot-kit`**: pure TypeScript, one folder per area. An area's `index.ts` is its
+entry (`@open-bots/bot-kit/<area>`).
+- No React, no Node built-ins, no bot-ui. From the adapter it may import only `types`, `ids`,
+  `policy`, `editGrant`, `checks` and `copy` (`check-layers.mjs`; the tsconfig has no DOM lib, so
+  a DOM global fails typecheck).
+- An area's leaf files never import its `index.ts`. The entry re-exports the leaves, never the
+  other way round (`check-layers.mjs` fails on any runtime import cycle).
+- `chat/feed.ts` is the one stateful part of the chat: `createBotFeedDeriver` is a closure over
+  its caches, and its full derive and its streamed-reply patch both read them. The other files
+  are pure and imported by it: `feedRows.ts` (the row and option types), `feedRules.ts` (the
+  cards' words and small rules) and `feedChanges.ts` (the checks that pick the patch over a full
+  derive). The patch must equal a full derive (`feed.incremental.test.ts`; run it with
+  `OPEN_BOTS_FEED_SEEDS=all` after a change to any of the four files).
+- `control/` is the launcher's client: one `Transport` (`transport.ts`), one file per route
+  area, and every answer decoded (`decode.ts`). A wrong shape becomes a refusal at the boundary
+  (each area's decode tests).
+- `readiness/index.ts` builds the readiness report from its checks. The connection words, the
+  report's shapes, the warnings, the linked-servers check, the MCP opt-ins and the run blocker are
+  leaves it imports.
+
+**`packages/bot-ui`**
+- It holds whole copies of T3's web components, wrapped and never edited (the "bot-ui copies"
+  step of `npm run check`, `sync-ui.mjs check`).
+- It draws what it is given. From the adapter it may import only `types`, `shared/*`,
+  `client-runtime/*` and `voice`, never the client that talks to the server (`check-layers.mjs`).
+
+**`apps/bot-web`**
+- A feature is `src/features/<id>/` with its `register.ts`. A feature never imports
+  `app/router`, which imports every `register.ts` (`check-layers.mjs`).
+- `src/lib/` and `src/connection/` sit under the features and never import one
+  (`check-layers.mjs`). What two features share moves into `src/lib/` or bot-kit.
+- Web and phone share code only through packages, and the phone never imports bot-ui
+  (`check-layers.mjs`).
+
+**`apps/openbots`** (the launcher): plain `.mjs`, its own files and Node only
+(`check-layers.mjs`). Shared TypeScript arrives through `src/kit.mjs`, the only file that reaches
+into the checkout's packages (`test/kit.test.mjs`; its exceptions name single dev-only files).
+- **The command:** `bin/openbots.mjs` reads the options and picks a group. Each group in
+  `src/cli/<group>.mjs` takes the one `cli` object from `src/cli/context.mjs`. What every
+  command prints is pinned byte for byte (`test/cliOutput.test.mjs`).
+- **The control API:** `control/server.mjs` holds the route table and the checks every request
+  passes (loopback, Host, Origin, bearer, scope). Handlers live in `control/<area>Api.mjs` as
+  `<area>Routes(deps)`, and scopes in `control/scopes.mjs`. Every route of every area refuses a
+  caller without the bearer, or outside its scope (`test/controlRouteAreas.test.mjs`).
+- **The workers** (`control/handoffWorker.mjs`, `channels/host.mjs`, `computer/host.mjs`): each is
+  one closure over one tick's state, and its pauses, holds and refusals depend on the order of
+  calls inside it. Keep the closure whole. What it reads without that state lives in leaf files
+  (`handoffBots.mjs`; `boundBots.mjs` and `hostFiles.mjs`; `hostArgs.mjs`, `runLock.mjs` and
+  `pageChecks.mjs`). The channels code never reaches the handoff or rooms modules
+  (`test/channels-routes.test.mjs`). Every writer of watched state marks what it wrote, and the
+  modules that may write it are listed with their raw writes (`test/changed.test.mjs`).
+- **The Bots' settings and sandbox:** `control/botsSettings.mjs` writes the Bots' Claude
+  settings. Its fixed lists (`botsPolicy.mjs`), rules (`botsRules.mjs`) and merge
+  (`botsSettingsMerge.mjs`) are pure. `control/sandbox.mjs` finds and trusts the sandbox tools.
+  Every T3 tool is classified (`test/t3Tools.test.mjs`), and what a Bot can reach is proven by
+  the offline safety suite (`npm run verify:*`, [verify-suites.md](verify-suites.md)). A change
+  here keeps that suite at its full count.
+
+**`apps/desktop`**: its own files only. It talks to the launcher over HTTP
+(`check-layers.mjs`).
 
 ## Where a new feature's parts go
 
@@ -91,14 +163,24 @@ while doing it.
    by a leaf file (`control/botTempDirs.mjs`, `RemoveAppDialog.tsx`, bot-kit `files/outLinks.ts`,
    `readiness/safetyChecks.ts`, `search/fuzzy.ts`, `usage/tokens.ts`, `connectors/attention.ts`),
    and `check-layers.mjs` now fails on any new one (`scripts/lib/importCycles.mjs`).
-4. **Files over 600 lines doing several jobs**: 64 outside tests and QA scripts. The ones that
-   matter most: bot-kit `chat/feed.ts` (2,708), the launcher's `bin/openbots.mjs` (1,993: every
-   command's parsing and output; now about 470: the options, the help and the dispatch, with each
-   command group in `src/cli/<group>.mjs`), `control/botsSettings.mjs` (1,785), `control/server.mjs` (1,607:
-   routes and handlers together; now 1,197: the table and its checks, with the handlers in
-   their area's `<area>Api.mjs`), bot-web `Composer.tsx` (1,458), `Feed.tsx` (1,203) and
-   `ChatView.tsx` (1,034). Cost M each; risk medium in the chat files, which other work changes
-   most.
+4. **Files over 600 lines doing several jobs: mostly split.** Each was split by a pure move,
+   along a seam that holds its own state or none and calls one way. A closure that holds one
+   tick's state was left whole.
+   - bot-kit `chat/feed.ts`: 3,002 lines, now 2,026, plus `feedRows.ts`, `feedRules.ts` and
+     `feedChanges.ts`.
+   - `readiness/index.ts`: 1,327, now 692, plus six leaves.
+   - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
+   - `control/server.mjs`: 1,607, now 1,205, plus `<area>Api.mjs`.
+   - `control/botsSettings.mjs`: 1,786, now 417, plus five parts.
+   - `control/sandbox.mjs`: 1,235, now 1,033, plus `sandboxProviderEnv.mjs` and `sandboxProbe.mjs`.
+   - `channels/host.mjs` (1,302), `control/handoffWorker.mjs` (1,277) and `computer/host.mjs`
+     (1,386) lost only their leaves. Each is one closure over shared state, and its rules depend
+     on call order inside it, so cutting it would need one wide context object passed
+     everywhere.
+
+   Still large: bot-web `Composer.tsx` (1,483), `Feed.tsx` (1,249) and `ChatView.tsx` (1,068). Cost M each; risk
+   medium, because other work changes the chat files most. A line count is not a design, so no
+   check fails on size. The seams above are the rule.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and
    `details` import nine and eight other features. Not a bug, but a change to one feature's
    internals breaks another's. Fix by moving what two features share into `src/lib/` as it is

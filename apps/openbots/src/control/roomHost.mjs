@@ -31,7 +31,7 @@ import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
 import { markChanged } from "./changed.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { readHandoffSettings } from "./handoffs.mjs";
-import { handoffBots } from "./handoffWorker.mjs";
+import { handoffBots } from "./handoffBots.mjs";
 import { appendRoomLog, installId, listRoomSlugs, loadRoomKit, newRoomMessageId, readRoom, readRoomLog, removeRoomFiles, searchRoomLogs, writeRoomSpec, writeRoomState } from "./roomStore.mjs";
 import { MAX_ROOM_BOTS, MAX_ROOMS, MAX_SEAT_NOTES_BYTES, readSeatNotes, removeRoomDir, removeSeatFolder, roomDirs, roomSeatFolders, seatFolder, seatLinks, seatNotesSize, seatOf, seatShellName, seatSourceDigest, strangersIn, writeSeatFolder } from "./roomSeats.mjs";
 import { folderSpellings, removeBotTranscripts } from "./transcripts.mjs";
