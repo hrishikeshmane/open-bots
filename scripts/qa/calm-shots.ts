@@ -339,6 +339,12 @@ function auditPage(minTarget) {
         // Inside its own box under something that takes no tap (a sticky composer, a scroller's clip):
         // where it sits after a scroll, not its size. Under another control it is a miss.
         if (x >= box.left && x < box.right && y >= box.top && y < box.bottom && at.closest(CONTROL) === null) return true;
+        // Under a bar that floats over the scroller (the chat's header pill: its layer takes no tap,
+        // only its pill does): where a scroll left it, as above. A scroll brings it out.
+        for (let up = at; up && up !== document.body; up = up.parentElement) {
+          if (up.contains(element)) break;
+          if (getComputedStyle(up).pointerEvents === "none") return true;
+        }
         return host !== null && host.contains(at) && (at.closest(CONTROL) === null || !host.contains(at.closest(CONTROL)));
       };
       const cx = box.left + box.width / 2;
@@ -468,15 +474,30 @@ function auditPage(minTarget) {
   // overflow (hidden or clip, not a scroller, which can be scrolled to), and labels cut short on
   // purpose (an ellipsis, a line clamp). At a larger text size neither may appear where the same shot
   // at the default had none (--baseline): boxes grow, words are never capped.
+  // A label is a name, a title or a control's words. A secondary line (in the muted or faint ink:
+  // a chat's last message, a group's members, a row's detail) is one line by design (calm-ui §0.2),
+  // and so is a text inside [data-one-line] (a page's title in a one-line header): those may cut
+  // sooner at a larger text size, since the whole text is a tap away.
   const clipped = [];
   const cut = [];
   const words = (element) => (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
+  const ink = (token) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${token})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  };
+  const secondary = new Set([ink("--muted-foreground"), ink("--faint")]);
   for (const element of document.body.querySelectorAll("*")) {
     if (!inView(element.getBoundingClientRect()) || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     const style = getComputedStyle(element);
     const clamped = style.webkitLineClamp !== "none" && style.webkitLineClamp !== "" && element.scrollHeight > element.clientHeight + 1;
     const ellipsis = style.textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth + 1;
-    if ((clamped || ellipsis) && words(element) !== "") cut.push(words(element));
+    if (!(clamped || ellipsis) || words(element) === "") continue;
+    if (secondary.has(style.color) || element.closest("[data-one-line]")) continue;
+    cut.push(words(element));
   }
   const seenClip = new Set();
   const textWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -495,8 +516,10 @@ function auditPage(minTarget) {
       if (x === "visible" && y === "visible") continue;
       // A scroller shows the rest on a scroll; past it nothing clips this text that a person can't reach.
       if (["auto", "scroll"].includes(x) || ["auto", "scroll"].includes(y)) break;
-      // Cut short on purpose (counted above), or a 1px visually-hidden box.
+      // Cut short on purpose (counted above), a fold that fades its end out ("Show more"), or a 1px
+      // visually-hidden box.
       if (style.textOverflow === "ellipsis" || (style.webkitLineClamp !== "none" && style.webkitLineClamp !== "")) break;
+      if ((style.maskImage && style.maskImage !== "none") || (style.webkitMaskImage && style.webkitMaskImage !== "none")) break;
       const box = up.getBoundingClientRect();
       if (box.width <= 1 || box.height <= 1) break;
       const left = box.left + up.clientLeft;
@@ -516,7 +539,7 @@ function auditPage(minTarget) {
   for (const popup of document.querySelectorAll("[role=dialog],[role=alertdialog]")) {
     if (!popup.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(popup.getBoundingClientRect())) continue;
     const footer = [...popup.querySelectorAll("[data-slot=dialog-footer] button,[data-slot=alert-dialog-footer] button,[data-slot=sheet-footer] button")];
-    const acts = footer.length > 0 ? footer : [...popup.querySelectorAll("button")].filter((button) => /\bbg-(primary|destructive)\b/.test(button.className));
+    const acts = footer.length > 0 ? footer : [...popup.querySelectorAll("button")].filter((button) => /(?:^|\s)bg-(?:primary|destructive)(?:\s|$)/.test(button.className));
     for (const button of acts) {
       if (!button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.matches(":disabled")) continue;
       const box = button.getBoundingClientRect();
@@ -525,10 +548,10 @@ function auditPage(minTarget) {
       if (whole && at !== null && (button.contains(at) || at.closest("button") === button)) continue;
       let scroller = false;
       for (let up = button.parentElement; up && up !== popup.parentElement; up = up.parentElement) {
-        const y = getComputedStyle(up).overflowY;
-        if ((y === "auto" || y === "scroll") && up.scrollHeight > up.clientHeight + 1) scroller = true;
+        const { overflowX, overflowY } = getComputedStyle(up);
+        if ((["auto", "scroll"].includes(overflowY) && up.scrollHeight > up.clientHeight + 1) || (["auto", "scroll"].includes(overflowX) && up.scrollWidth > up.clientWidth + 1)) scroller = true;
       }
-      if (!whole && scroller) continue;
+      if (scroller) continue;
       unreachable.push(`${(button.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 32) || button.getAttribute("aria-label") || "a button"}${whole ? " (covered)" : ` (off screen: ${Math.round(box.top)}..${Math.round(box.bottom)} of ${innerHeight})`}`);
     }
   }
