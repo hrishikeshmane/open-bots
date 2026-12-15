@@ -285,3 +285,64 @@ export function latencyStats(values) {
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
   return { count: sorted.length, maxMs: sorted.at(-1), p50Ms: at(0.5), p99Ms: at(0.99) };
 }
+
+/**
+ * The thread's blocks in a V8 CPU profile (Profiler.stop's `profile`): every run of samples that are
+ * not "(idle)", longer than `overMs` in all, with when it began (ms after the profile's start), how
+ * long it held the thread, the functions that spent it (self time, top 6) and its heaviest stack
+ * (leaf first). A sample's time is the gap before it (`timeDeltas`), so a thread stuck in a system
+ * call (an fsync) shows as one late sample in the function that called it.
+ */
+export function profileBlocks(profile, { overMs = 50, topFunctions = 6, stackDepth = 14 } = {}) {
+  const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+  const parentOf = new Map();
+  for (const node of profile.nodes) for (const child of node.children ?? []) parentOf.set(child, node.id);
+  const frameName = (node) => {
+    const { functionName, url, lineNumber } = node.callFrame;
+    const file = url ? url.replace(/^file:\/\//, "").replace(/^.*\/(apps|packages|scripts|vendor|node_modules)\//, "$1/") : "";
+    return `${functionName || "(anonymous)"}${file ? ` ${file}:${lineNumber + 1}` : ""}`;
+  };
+  const stackOf = (id) => {
+    const frames = [];
+    for (let at = id; at !== undefined && frames.length < stackDepth; at = parentOf.get(at)) {
+      const node = byId.get(at);
+      if (node.callFrame.functionName === "(root)") break;
+      frames.push(frameName(node));
+    }
+    return frames;
+  };
+  const idle = (id) => byId.get(id)?.callFrame.functionName === "(idle)";
+  const blocks = [];
+  let t = 0;
+  let run = null;
+  const close = () => {
+    if (run !== null && run.ms > overMs) {
+      const self = [...run.self].sort((a, b) => b[1] - a[1]);
+      const heaviest = self[0][0];
+      blocks.push({
+        startMs: Math.round(run.startMs * 10) / 10,
+        ms: Math.round(run.ms * 10) / 10,
+        longestSampleMs: Math.round(run.longest * 10) / 10,
+        functions: self.slice(0, topFunctions).map(([id, ms]) => ({ name: frameName(byId.get(id)), ms: Math.round(ms * 10) / 10 })),
+        stack: stackOf(heaviest),
+      });
+    }
+    run = null;
+  };
+  for (let index = 0; index < profile.samples.length; index += 1) {
+    const id = profile.samples[index];
+    const ms = (profile.timeDeltas[index] ?? 0) / 1000;
+    if (idle(id)) {
+      close();
+      t += ms;
+      continue;
+    }
+    if (run === null) run = { startMs: t, ms: 0, longest: 0, self: new Map() };
+    run.ms += ms;
+    run.longest = Math.max(run.longest, ms);
+    run.self.set(id, (run.self.get(id) ?? 0) + ms);
+    t += ms;
+  }
+  close();
+  return blocks;
+}

@@ -58,7 +58,7 @@ function HandoffRuleScope() {
       {" · "}this rule sends up to {RULE_DAILY_DELIVERIES} a day ·{" "}
       <Tooltip>
         <TooltipTrigger
-          render={<button className="underline decoration-dotted underline-offset-2 hover:text-foreground max-md:min-h-11" data-testid="rule-handoff-scope" type="button" />}
+          render={<button className="underline decoration-dotted underline-offset-2 hover:text-foreground touch:min-h-11" data-testid="rule-handoff-scope" type="button" />}
         >
           what it covers
         </TooltipTrigger>

@@ -37,6 +37,7 @@ function readWindowWidth(): number {
     windowWidth = window.innerWidth;
     window.addEventListener("resize", () => {
       windowWidth = window.innerWidth;
+      scale = null;
       for (const listener of resized) listener();
     });
   }
@@ -98,7 +99,23 @@ export const DEFAULT_PANE_WIDTHS: PaneWidths = { roster: null, details: null };
 
 export const clampPaneWidth = (pane: Pane, width: number): number => Math.round(Math.min(PANE_WIDTHS[pane].max, Math.max(PANE_WIDTHS[pane].min, width)));
 
-export const paneWidth = (widths: PaneWidths, pane: Pane): number => widths[pane] ?? PANE_WIDTHS[pane].fallback;
+/**
+ * The browser's text size against its 16px default (type-scale): the panes' default widths grow
+ * with it, so a Bot's name still fits the sidebar when a person asks for larger text. Read once and
+ * on every resize (never during a render); 1 when there is no document or it can't be read, never
+ * below 1 (a smaller text size keeps today's widths).
+ */
+let scale: number | null = null;
+export function readTextScale(): number {
+  if (scale === null) {
+    const size = typeof document === "undefined" ? Number.NaN : Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    scale = Number.isFinite(size) && size > 16 ? size / 16 : 1;
+  }
+  return scale;
+}
+
+/** A user's width as they left it, else the pane's default at this text size. */
+export const paneWidth = (widths: PaneWidths, pane: Pane, textScale: number = readTextScale()): number => widths[pane] ?? Math.round(PANE_WIDTHS[pane].fallback * textScale);
 
 /** A stored width, clamped to today's bounds; anything else is no choice (the default). */
 export function parseStoredWidth(pane: Pane, raw: string | null): number | null {

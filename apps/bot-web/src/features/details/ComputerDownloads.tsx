@@ -66,11 +66,11 @@ export function ComputerDownloads(props: {
                 <span className={cn("truncate", tone.fg)} title={download.name}>
                   {download.name}
                 </span>
-                <span className={cn("truncate text-[12px]", tone.faint)}>{downloadMeta(download)}</span>
+                <span className={cn("truncate text-12", tone.faint)}>{downloadMeta(download)}</span>
               </span>
               <span className="flex items-center gap-1.5 max-md:basis-full max-md:ps-7">
                 {path !== null ? (
-                  <span className={cn("inline-flex min-w-0 items-center gap-1 text-[12.5px]", tone.log)} data-testid="computer-download-saved" role="status">
+                  <span className={cn("inline-flex min-w-0 items-center gap-1 text-12.5", tone.log)} data-testid="computer-download-saved" role="status">
                     <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-success" />
                     <span className="truncate">Saved to {path}</span>
                   </span>
@@ -90,11 +90,11 @@ export function ComputerDownloads(props: {
         })}
       </ul>
       {error ? (
-        <p className={cn("m-0 text-[12.5px]", tone.log)} role="alert">
+        <p className={cn("m-0 text-12.5", tone.log)} role="alert">
           {error}
         </p>
       ) : null}
-      <p className={cn("m-0 text-[12px]", tone.faint)}>The Bot can't open these until you save one to its folder.</p>
+      <p className={cn("m-0 text-12", tone.faint)}>The Bot can't open these until you save one to its folder.</p>
     </section>
   );
 }

@@ -116,10 +116,10 @@ export function PushBanner(props: { readonly source?: PermissionSource; readonly
         <div className="flex items-center gap-3 rounded-group bg-warning-surface px-3.5 py-3 max-md:items-start">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning max-md:mt-1.5" />
           <div className="min-w-0 flex-1" role="status">
-            <p className="text-[14px] font-semibold text-strong" dir="auto">
+            <p className="text-14 font-semibold text-strong" dir="auto">
               {copy.title}
             </p>
-            <p className={cn("text-[13px]", error ? "text-error-foreground" : "text-muted-foreground")} data-testid={error ? "push-banner-error" : undefined} dir="auto">
+            <p className={cn("text-13", error ? "text-error-foreground" : "text-muted-foreground")} data-testid={error ? "push-banner-error" : undefined} dir="auto">
               {error ?? copy.line}
             </p>
           </div>
@@ -130,14 +130,14 @@ export function PushBanner(props: { readonly source?: PermissionSource; readonly
           ) : shown === "denied" ? (
             <Popover>
               <PopoverTrigger
-                className="shrink-0 rounded-sm text-[13px] font-medium text-strong underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                className="shrink-0 rounded-sm text-13 font-medium text-strong underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11"
                 data-testid="push-banner-how"
               >
                 How to allow
               </PopoverTrigger>
               <PopoverPopup align="end" className="max-w-72" data-testid="push-banner-how-popup">
-                <p className="pb-1.5 text-[13px] font-medium text-strong">In {how.browser}</p>
-                <ol className="grid list-decimal gap-1 ps-4 text-[13px] text-muted-foreground">
+                <p className="pb-1.5 text-13 font-medium text-strong">In {how.browser}</p>
+                <ol className="grid list-decimal gap-1 ps-4 text-13 text-muted-foreground">
                   {how.steps.map((step) => (
                     <li key={step}>{step}</li>
                   ))}

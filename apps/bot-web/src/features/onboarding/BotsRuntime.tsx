@@ -33,7 +33,7 @@ function Chip(props: { readonly children: string; readonly tone?: "allowed" | "d
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1 rounded-md px-2 font-mono text-[11.5px] max-md:h-8 max-md:text-[12.5px]",
+        "inline-flex h-6 items-center gap-1 rounded-md px-2 font-mono text-11.5 max-md:h-8 max-md:text-12.5",
         props.tone === "denied" ? "bg-control text-muted-foreground line-through decoration-muted-foreground/60" : "bg-control text-foreground",
         props.tone === "optin" && "bg-bot-tint",
       )}
@@ -42,7 +42,7 @@ function Chip(props: { readonly children: string; readonly tone?: "allowed" | "d
       {props.onRemove ? (
         <button
           aria-label={`Remove ${props.children}`}
-          className="-me-1.5 grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground max-md:-me-2 max-md:size-11"
+          className="-me-1.5 grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground max-md:-me-2 touch:size-11"
           onClick={props.onRemove}
           type="button"
         >
@@ -77,12 +77,12 @@ export function WarningList(props: { readonly warnings: ReadonlyArray<ReadinessW
           <span className="mt-px">{SEVERITY_ICON[warning.severity]}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 text-[13px] font-medium break-words text-strong max-md:text-[14.5px]">{warning.title}</span>
+              <span className="min-w-0 text-13 font-medium break-words text-strong max-md:text-14.5">{warning.title}</span>
               {warning.permanent ? <Badge variant="error">Dropped permanently</Badge> : null}
             </div>
-            <p className={cn("mt-0.5 text-[12.5px] max-md:text-[13.5px]", warning.severity === "info" ? "text-muted-foreground" : "text-foreground/80")}>{warning.detail}</p>
+            <p className={cn("mt-0.5 text-12.5 max-md:text-13.5", warning.severity === "info" ? "text-muted-foreground" : "text-foreground/80")}>{warning.detail}</p>
             {warning.items.length > 0 && props.hideItems !== true ? (
-              <ul className={cn("mt-1.5 grid gap-0.5 font-mono text-[11px] max-md:text-[12px]", warning.severity === "info" ? "text-muted-foreground" : "text-foreground/75")}>
+              <ul className={cn("mt-1.5 grid gap-0.5 font-mono text-11 max-md:text-12", warning.severity === "info" ? "text-muted-foreground" : "text-foreground/75")}>
                 {warning.items.slice(0, 6).map((item) => (
                   <li className="truncate" key={item} title={item}>
                     {itemTail(item)}
@@ -116,7 +116,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
   };
   return (
     <div className="grid gap-3" data-sandbox={state} data-testid="sandbox-panel">
-      <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground max-md:text-[14px]">
+      <div className="flex flex-wrap items-center gap-2 text-12.5 text-muted-foreground max-md:text-14">
         <span className="font-medium text-strong">On your computer:</span>
         {!info.sandbox.reported ? (
           <Badge variant="secondary">not reported by this version of OpenBots</Badge>
@@ -132,8 +132,8 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
       </div>
       <label className="flex items-center gap-3 rounded-lg border border-border-soft px-3 py-2.5 max-md:min-h-14 max-md:py-3">
         <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-strong max-md:text-[15px]">Require the sandbox</span>
-          <span className="block text-[12.5px] text-muted-foreground max-md:text-[13.5px]">
+          <span className="block text-13 font-medium text-strong max-md:text-15">Require the sandbox</span>
+          <span className="block text-12.5 text-muted-foreground max-md:text-13.5">
             {required
               ? "Bots won't start where the sandbox can't run."
               : info.sandbox.available
@@ -141,7 +141,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
                 : "Off: commands run outside the sandbox here. Their permissions still apply; the sandbox's file and network limits don't."}
           </span>
         </span>
-        <span className="grid shrink-0 place-items-center max-md:size-11">
+        <span className="grid shrink-0 place-items-center touch:size-11">
           <Switch
             aria-label="Require the sandbox"
             checked={required}
@@ -210,9 +210,9 @@ function OptInConfirm(props: { readonly review: OptInReview | null; readonly bus
         <ul className="grid gap-1.5 px-6 pb-2" data-testid="mcp-optin-review">
           {review?.added.map((entry) => (
             <li className={cn("rounded-lg border px-3 py-2", entry.flags.length > 0 ? "border-warning/24 bg-warning-surface" : "border-border-soft")} key={entry.name}>
-              <span className="font-mono text-[12.5px] text-strong">{entry.name}</span>
+              <span className="font-mono text-12.5 text-strong">{entry.name}</span>
               {entry.flags.length > 0 ? (
-                <ul className="mt-0.5 grid gap-0.5 text-[12px] text-foreground/80">
+                <ul className="mt-0.5 grid gap-0.5 text-12 text-foreground/80">
                   {entry.flags.map((flag) => (
                     <li className="break-words" key={flag}>
                       {flag}
@@ -223,7 +223,7 @@ function OptInConfirm(props: { readonly review: OptInReview | null; readonly bus
             </li>
           ))}
           {review && review.removed.length > 0 ? (
-            <li className="text-[12px] text-muted-foreground">Removing (denied again): {review.removed.join(", ")}</li>
+            <li className="text-12 text-muted-foreground">Removing (denied again): {review.removed.join(", ")}</li>
           ) : null}
         </ul>
         <AlertDialogFooter>
@@ -288,7 +288,7 @@ function OptInEditor(props: { readonly info: BotsProviderInfo }) {
         else void save(parsed.names);
       }}
     >
-      <label className="text-[13px] font-medium text-strong" htmlFor="mcp-optins">
+      <label className="text-13 font-medium text-strong" htmlFor="mcp-optins">
         Tool servers Bots may use
       </label>
       <Input autoFocus className={PHONE_INPUT} id="mcp-optins" onChange={(event) => setText(event.target.value)} placeholder="weather, my-server" spellCheck={false} value={text} />
@@ -339,7 +339,7 @@ export function McpPanel(props: { readonly info: BotsProviderInfo | null }) {
   return (
     <div className="grid gap-3" data-testid="mcp-panel">
       <div className="grid gap-1.5">
-        <div className="text-[11.5px] font-medium text-muted-foreground max-md:text-[12.5px]">Allowed</div>
+        <div className="text-11.5 font-medium text-muted-foreground max-md:text-12.5">Allowed</div>
         <div className="flex flex-wrap gap-1.5" data-testid="mcp-allowed">
           {info.mcpServers.allowed.map((name) =>
             optIns.includes(name) ? (
@@ -356,7 +356,7 @@ export function McpPanel(props: { readonly info: BotsProviderInfo | null }) {
       </div>
       {info.mcpServers.denied.length > 0 ? (
         <div className="grid gap-1.5">
-          <div className="text-[11.5px] font-medium text-muted-foreground max-md:text-[12.5px]">Denied</div>
+          <div className="text-11.5 font-medium text-muted-foreground max-md:text-12.5">Denied</div>
           <div className="flex flex-wrap gap-1.5" data-testid="mcp-denied">
             {info.mcpServers.denied.map((name) => (
               <Chip key={name} tone="denied">
@@ -373,7 +373,7 @@ export function McpPanel(props: { readonly info: BotsProviderInfo | null }) {
           {error}
         </p>
       ) : null}
-      <p className="flex items-center gap-1.5 text-[11.5px] text-faint">
+      <p className="flex items-center gap-1.5 text-11.5 text-faint">
         <CircleAlertIcon className="size-3" />
         {info.mcpServers.auditedAt ? `Bots' chats last checked ${new Date(info.mcpServers.auditedAt).toLocaleString(appLocale())}.` : "Not checked yet."} A chat
         already running keeps what it connected until it restarts.
@@ -389,13 +389,13 @@ export function SettingsFilePanel(props: { readonly info: BotsProviderInfo | nul
   const warnings = settingsWarnings(props.info);
   return (
     <div className="grid gap-2" data-testid="settings-file-panel">
-      {warnings.length > 0 ? <WarningList hideItems={!details} testId="settings-warnings" warnings={warnings} /> : <p className="text-[12.5px] text-muted-foreground">No problems the last time it was set up.</p>}
+      {warnings.length > 0 ? <WarningList hideItems={!details} testId="settings-warnings" warnings={warnings} /> : <p className="text-12.5 text-muted-foreground">No problems the last time it was set up.</p>}
       {/* Paths and names only on request (QA alpha.13, shot 10): plain words first. */}
-      <button aria-expanded={details} className={cn("justify-self-start text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline", PHONE_HIT)} data-testid="settings-file-details" onClick={() => setDetails((open) => !open)} type="button">
+      <button aria-expanded={details} className={cn("justify-self-start text-12 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline", PHONE_HIT)} data-testid="settings-file-details" onClick={() => setDetails((open) => !open)} type="button">
         {details ? "Hide details" : "Details"}
       </button>
       {details ? (
-        <p className="truncate font-mono text-[11.5px] text-muted-foreground" data-testid="settings-file-path" title={props.info.settingsPath}>
+        <p className="truncate font-mono text-11.5 text-muted-foreground" data-testid="settings-file-path" title={props.info.settingsPath}>
           {props.info.settingsPath}
         </p>
       ) : null}
