@@ -21,7 +21,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { readOptions, SETTINGS_FILE } from "./control/botsSettings.mjs";
+import { readOptions, SETTINGS_FILE } from "./control/botsSettingsState.mjs";
 import { codexBotsTooOld } from "./control/codexBotsConfig.mjs";
 import { CODEX_UPDATE_HINT, codexTooOldWords } from "./control/codexFloor.mjs";
 import { controlPaths } from "./control/config.mjs";

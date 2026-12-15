@@ -23,8 +23,8 @@
 // never add to it.
 import { GuardError } from "../control/fsguard.mjs";
 import { appendManagedLine } from "./audit.mjs";
+import { channelBots, channelBotsInTurns, reachableHolds } from "./boundBots.mjs";
 import { fingerprint, hasTokens, orgWideEnterprise, readChannelsConfig, saveSlackTokens, saveTelegramToken, SURFACE_NAMES, SURFACES, writeChannelsConfig } from "./config.mjs";
-import { channelBots, channelBotsInTurns, reachableHolds } from "./host.mjs";
 import { loadChannelsKit } from "./kit.mjs";
 import { cancelPairing, confirmPairing, pairingFor, startPairing } from "./pairing.mjs";
 import { ownerOf } from "./principals.mjs";

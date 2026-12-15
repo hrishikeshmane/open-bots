@@ -34,7 +34,8 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import * as Bots from "./bots.mjs";
 import * as fs from "node:fs";
 
-import { connectorSandboxPolicy, SETTINGS_FILE, shellStartupEnv } from "./botsSettings.mjs";
+import { connectorSandboxPolicy, SETTINGS_FILE } from "./botsSettingsState.mjs";
+import { shellStartupEnv } from "./botsRules.mjs";
 import { findClaudeToolUse, rawInputProblem } from "./claudeToolUse.mjs";
 import { getAllowlist, getManifest } from "./connectors.mjs";
 import { RULE_DAILY_CAP, loadDestinationKit, matchDestination, qualifyDestination } from "./ruleDestination.mjs";
