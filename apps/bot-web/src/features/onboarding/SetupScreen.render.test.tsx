@@ -171,7 +171,7 @@ describe("the one setup screen", () => {
     expect(screen.getAttribute("data-step")).toBe("fix");
     const fix = screen.querySelector("[data-testid=setup-fix]")?.textContent ?? "";
     expect(fix).toContain(step);
-    expect(fix).toContain("This computer's AppArmor blocks the sandbox they run in.");
+    expect(fix).toContain("Your computer's AppArmor blocks the sandbox they run in. Run this on it once");
     expect(fix).not.toMatch(/tools install|apt/);
     const guide = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]");
     expect(guide?.href).toMatch(/\/docs\/guide\/troubleshooting\.md#ubuntu-apparmor-blocks-the-sandbox$/);
