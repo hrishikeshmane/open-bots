@@ -139,11 +139,12 @@ function topInView(row: HTMLElement): boolean {
 /** Puts `row` in the middle of its chat, or, taller than most of the view, its top under the header. */
 function place(row: HTMLElement): void {
   const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
-  if (scroller === null || row.getBoundingClientRect().height < scroller.clientHeight * 0.7) {
-    row.scrollIntoView({ block: "center", behavior: "auto" });
-    return;
-  }
-  scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - LINKED_TOP_GAP_PX;
+  if (scroller === null || row.getBoundingClientRect().height < scroller.clientHeight * 0.7) row.scrollIntoView({ block: "center", behavior: "auto" });
+  else scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - LINKED_TOP_GAP_PX;
+  // Told at once: the feed (whether it keeps to the bottom) and the router (the place it puts back
+  // on a new address, like the hash dropped) learn where the chat is from its scroll events, which
+  // come a frame later. Until then both took the chat back to the bottom.
+  scroller?.dispatchEvent(new Event("scroll"));
 }
 
 /** Room above a tall linked message: the floating header (52 px) and a little air. */
