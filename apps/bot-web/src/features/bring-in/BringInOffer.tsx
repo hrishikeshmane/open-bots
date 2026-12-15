@@ -41,7 +41,7 @@ export function BringInOffer(props: BringInOfferProps) {
   }, [onSummary, state]);
   if (phone) return null;
 
-  const card = "grid gap-3 rounded-2xl border border-border-soft bg-surface p-4 text-[14px] dark:border-transparent";
+  const card = "grid gap-3 rounded-2xl border border-border-soft bg-surface p-4 text-14 dark:border-transparent";
   if (state.step === "preview" || state.step === "bringing") {
     const lines = summaryLines(plannedOutcome(state.plan));
     // Text that needs a look is reviewed on the page, with its findings beside the tick.
@@ -85,7 +85,7 @@ export function BringInOffer(props: BringInOfferProps) {
     <div className={card} data-step={state.step} data-testid="bring-in-offer">
       <p className="text-foreground">Used Claude Code or Codex? I can bring in your agents as Bots, and your instructions and memories into my notes.</p>
       {state.step === "error" ? (
-        <p className="text-[13px] text-destructive-foreground" role="alert">
+        <p className="text-13 text-destructive-foreground" role="alert">
           {state.error}
         </p>
       ) : null}

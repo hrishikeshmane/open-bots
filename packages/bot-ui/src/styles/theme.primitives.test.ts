@@ -74,7 +74,7 @@ describe("theme.css and the T3 copies", () => {
 
 describe("touch screens", () => {
   it("floors every field at 16px over its own size utility, so iOS never zooms into it", () => {
-    // A later-layer utility on the field (Connect apps' `[&_input]:text-[14px]`) beat a plain floor.
+    // A later-layer utility on the field (Connect apps' `[&_input]:text-14`) beat a plain floor.
     const coarse = /@media \(pointer: coarse\) \{\s*input,\s*textarea,\s*select \{\s*font-size: ([^;]+);/.exec(css);
     expect(coarse?.[1]).toBe("max(16px, 1em) !important");
   });

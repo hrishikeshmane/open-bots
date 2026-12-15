@@ -93,7 +93,7 @@ describe("New group chat", () => {
   it("gives the Usage toggle a finger's 44px on a phone (qa-2 c-14)", async () => {
     Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
     const body = await render();
-    expect(body.querySelector("[data-testid=new-room-usage]")?.className).toMatch(/(^| )max-md:min-h-11( |$)/);
+    expect(body.querySelector("[data-testid=new-room-usage]")?.className).toMatch(/(^| )touch:min-h-11( |$)/);
   });
 
   it("made from the keyboard, the new group chat's composer is asked for the focus (qa-4 a11y A7)", async () => {

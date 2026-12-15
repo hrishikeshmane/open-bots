@@ -1,0 +1,80 @@
+# The whole end-to-end suite (docs/dev/qa.md "Every e2e script in one run"), nightly and by hand:
+# the production build, the fake agent and headless Chrome, spread over four runners
+# (`e2e-all.mjs --shard K/4`). ci.yml runs eight of these scripts on every push; this runs them all,
+# so a script that goes red is seen the next morning, not when someone next runs the suite.
+#
+# Never on pull requests and never a required check. No secret: the fake agent calls no model.
+# Uploaded artifacts are public: `scripts/qa/e2e-artifacts.mjs` copies results.md and only the
+# failing scripts' logs and screenshots, masks every pairing link and token, and refuses to upload
+# if one is left. The runner has no private-word list and nothing of a developer's machine.
+name: e2e-nightly
+
+on:
+  schedule:
+    - cron: "29 4 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "scripts to run, comma separated (empty: all)"
+        default: ""
+      lanes:
+        description: "lanes per runner (six ports each)"
+        default: "2"
+
+# Least privilege: the jobs only read the repo (sec-beta P3).
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # Submodules come from `npm run setup` (shallow, not recursive), as in ci.yml.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The pinned T3's development Node, as ci.yml (scripts/test/toolchain.test.mjs keeps it in step).
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, launcher)
+        run: npm run setup
+      # Bots run their commands in bubblewrap. As a person's computer has them after setup: OpenBots'
+      # own tools (`openbots tools install`, the pinned builds in the checkout; Ubuntu's bwrap is older
+      # than the floor, so the app would warn), into the dev root every lane copies them from; and on
+      # this throwaway runner, as in release.yml, Ubuntu's restriction on user namespaces off.
+      - name: Sandbox tools
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          node apps/openbots/bin/openbots.mjs --dev tools install
+          node apps/openbots/bin/openbots.mjs --dev tools status
+      - name: Build the web app
+        run: node scripts/ws.mjs build @open-bots/bot-web
+      - name: End-to-end suite, part ${{ matrix.shard }} of 4
+        env:
+          OPEN_BOTS_CHROME: /usr/bin/google-chrome
+          ONLY: ${{ inputs.only }}
+          LANES: ${{ inputs.lanes || '2' }}
+          SHARD: ${{ matrix.shard }}/4
+        run: |
+          case "$LANES" in ''|*[!0-9]*) echo "lanes must be a number"; exit 2;; esac
+          node scripts/qa/e2e-all.mjs --out "$RUNNER_TEMP/e2e" --lanes "$LANES" --port-base 5100 --shard "$SHARD" ${ONLY:+--only "$ONLY"}
+      - name: Results and the failing scripts' logs, masked
+        if: always()
+        run: node scripts/qa/e2e-artifacts.mjs --from "$RUNNER_TEMP/e2e" --to "$RUNNER_TEMP/e2e-upload"
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-part-${{ matrix.shard }}
+          path: ${{ runner.temp }}/e2e-upload
+          if-no-files-found: ignore
+          retention-days: 14

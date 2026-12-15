@@ -27,9 +27,9 @@ export function HostAvatar(props: { readonly size: "row" | "bar" | "lg"; readonl
     <span
       className={cn(
         "relative grid shrink-0 place-items-center rounded-full font-semibold text-muted-foreground",
-        props.size === "row" && "size-6.5 border border-border bg-control text-[10.5px]",
-        props.size === "bar" && "size-11 bg-surface text-[13px] shadow-float",
-        props.size === "lg" && "size-10 border border-border bg-control text-[13px] max-md:size-13 max-md:text-[16px]",
+        props.size === "row" && "size-6.5 border border-border bg-control text-10.5",
+        props.size === "bar" && "size-11 bg-surface text-13 shadow-float",
+        props.size === "lg" && "size-10 border border-border bg-control text-13 max-md:size-13 max-md:text-16",
         props.className,
       )}
     >

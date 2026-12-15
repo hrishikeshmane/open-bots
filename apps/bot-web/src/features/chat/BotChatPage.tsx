@@ -32,7 +32,7 @@ function ChatLoading() {
     // In the middle of the pane: the reach banner floats over the top of it.
     return (
       <div className="grid min-h-[60vh] place-items-center">
-        <p className="text-center text-sm text-muted-foreground max-md:text-[15px]" data-state={health.state} data-testid="chat-away">
+        <p className="text-center text-sm text-muted-foreground max-md:text-15" data-state={health.state} data-testid="chat-away">
           {away}
         </p>
       </div>
@@ -89,11 +89,11 @@ function BotInvalid(props: { readonly slug: string; readonly problem: string }) 
             </Button>
             {/* What is wrong hangs below, out of the centring: opening it moves nothing above. */}
             <details className="group relative grid w-full justify-items-center" data-testid="chat-invalid-details">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[14px] [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 text-13 text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14 [&::-webkit-details-marker]:hidden">
                 Details
                 <ChevronRightIcon aria-hidden="true" className="size-3.5 transition-transform duration-(--duration-reveal) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
               </summary>
-              <p className="absolute top-full left-1/2 mt-2 w-[min(24rem,calc(100vw-3rem))] -translate-x-1/2 font-mono text-[12px] break-words text-muted-foreground max-md:text-[13px]" data-testid="chat-invalid-problem">
+              <p className="absolute top-full left-1/2 mt-2 w-[min(24rem,calc(100vw-3rem))] -translate-x-1/2 font-mono text-12 break-words text-muted-foreground max-md:text-13" data-testid="chat-invalid-problem">
                 {props.problem.replace(/^bot\.json is invalid: /, "")}
               </p>
             </details>

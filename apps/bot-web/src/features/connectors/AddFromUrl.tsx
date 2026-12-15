@@ -47,16 +47,16 @@ function Field(props: { readonly field: "url" | "name" | "key"; readonly label: 
   const noteId = `${id}-note`;
   return (
     <div className="grid gap-1.5" data-field={props.field}>
-      <label className="text-[13px] font-medium text-strong max-md:text-[15px]" htmlFor={id}>
+      <label className="text-13 font-medium text-strong max-md:text-15" htmlFor={id}>
         {props.label}
       </label>
       {props.children(id, noteId)}
       {props.error ? (
-        <p className="text-[12px] text-destructive-foreground max-md:text-[13.5px]" data-testid="url-field-error" id={noteId} role="alert">
+        <p className="text-12 text-destructive-foreground max-md:text-13.5" data-testid="url-field-error" id={noteId} role="alert">
           {props.error}
         </p>
       ) : props.hint ? (
-        <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]" data-testid={props.hintTestId} id={noteId}>
+        <p className="text-12 text-muted-foreground max-md:text-13.5" data-testid={props.hintTestId} id={noteId}>
           {props.hint}
         </p>
       ) : null}
@@ -258,7 +258,7 @@ function FoundView(props: Found) {
           <SettingsGroup>
             {shown.map((tool) => (
               <div className="flex min-h-10 items-center gap-3 px-3 py-2 sm:px-4" data-class={tool.class} data-testid="custom-found-tool" key={tool.appTool}>
-                <span className="min-w-0 flex-1 truncate text-[13px] text-foreground" title={tool.appTool}>
+                <span className="min-w-0 flex-1 truncate text-13 text-foreground" title={tool.appTool}>
                   {toolTitle(tool)}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">{CLASS_LABEL[tool.class]}</span>

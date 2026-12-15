@@ -14,11 +14,12 @@
 //   const worker = await chrome.attach(targetId);   // e.g. a service worker from Target.getTargets
 //   await chrome.close();
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { QUIET_CHROME_ARGS, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
 
@@ -26,9 +27,32 @@ export { findChrome };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * The sockets as the kernel has them, for a wait that times out: each browser connection to this
+ * machine by state and port (six to one port is Chrome's cap), and any listener with connections
+ * waiting to be accepted (a server that stopped accepting).
+ */
+export function socketCensus() {
+  try {
+    const out = execFileSync("ss", ["-tanpH"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] });
+    const counts = new Map();
+    for (const line of out.split("\n")) {
+      const [state, recvQ, , local, peer] = line.trim().split(/\s+/);
+      if (peer === undefined) continue;
+      const owner = /users:\(\("([^"]+)"/.exec(line)?.[1] ?? "?";
+      const key = state === "LISTEN" ? (Number(recvQ) > 0 ? `${owner} listening on ${local}, ${recvQ} not accepted` : null) : /^127\.0\.0\.1:/.test(peer) && /chrom/i.test(owner) ? `${owner} ${state} to ${peer}` : null;
+      if (key !== null) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts.size === 0 ? ["none"] : [...counts].map(([key, count]) => `${key} x${count}`);
+  } catch (error) {
+    return [`ss: ${error.message}`];
+  }
+}
+
 /** `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux. */
 export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
+  seedQuietProfile(profile);
   const marker = randomUUID();
   const launchedAt = Date.now();
   const chrome = spawn(
@@ -40,10 +64,8 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-gpu",
-      // The test browser's own calls home (component updates, time and variations fetches: a full
-      // Chrome like a CI runner's makes them, the headless shell doesn't): none, so what a run sees is the page's.
-      "--disable-background-networking",
-      "--disable-component-update",
+      // The test browser's own calls home: none (chromeProfile.mjs), so what a run sees is the page's.
+      ...QUIET_CHROME_ARGS,
       // No window of this run is put in the background for being covered by another (Playwright's defaults too).
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
@@ -75,7 +97,9 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
   process.on("exit", cleanup);
 
   const devtoolsUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Chrome did not start")), 15_000);
+    // As browser.mjs: a cold runner's Chrome can take longer than 15 s to print its address.
+    const startMs = Number(process.env.OPEN_BOTS_QA_CHROME_START_MS) || 60_000;
+    const timer = setTimeout(() => reject(new Error(`Chrome did not start within ${Math.round(startMs / 1000)} s`)), startMs);
     let buffer = "";
     chrome.stderr.on("data", (chunk) => {
       buffer += chunk;
@@ -95,6 +119,15 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
   let nextId = 0;
   const pending = new Map();
   const listeners = new Set();
+  // Every page's requests still open (a stream, or one that never answers), for a wait that times
+  // out: Chrome holds six connections to one host and port across all its pages, and a page whose
+  // fetch waits behind the others draws nothing.
+  const inflight = new Map();
+  let pageCount = 0;
+  const openRequests = () => {
+    const now = Date.now();
+    return [...inflight.values()].map((entry) => `page ${entry.page} ${entry.type} ${entry.url} ${Math.round((now - entry.at) / 1000)}s`);
+  };
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data));
     if (message.id !== undefined && pending.has(message.id)) {
@@ -126,6 +159,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: true });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const pageSend = (method, params) => send(method, params, sessionId);
+    const pageNumber = ++pageCount;
     const events = [];
     const consoleErrors = [];
     const on = (fn) => {
@@ -136,6 +170,17 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       return () => listeners.delete(listener);
     };
     on((message) => {
+      if (message.method === "Network.requestWillBeSent") {
+        const { requestId, request, type } = message.params;
+        // The origin and path only: a query or a fragment can carry a token.
+        if (/^https?:/.test(request.url)) inflight.set(`${sessionId} ${requestId}`, { page: pageNumber, type: type ?? "Other", url: `${request.method} ${request.url.split(/[?#]/)[0]}`, at: Date.now() });
+      } else if (message.method === "Network.webSocketCreated") {
+        inflight.set(`${sessionId} ${message.params.requestId}`, { page: pageNumber, type: "WebSocket", url: `WS ${String(message.params.url).split(/[?#]/)[0]}`, at: Date.now(), loader: "" });
+      } else if (message.method === "Network.webSocketClosed") {
+        inflight.delete(`${sessionId} ${message.params.requestId}`);
+      } else if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") {
+        inflight.delete(`${sessionId} ${message.params.requestId}`);
+      }
       events.push(message);
       if (events.length > 2000) events.shift();
       if (message.method === "Runtime.exceptionThrown") consoleErrors.push(message.params.exceptionDetails.exception?.description?.slice(0, 300) ?? "exception");
@@ -178,7 +223,8 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
         }
         await sleep(150);
       }
-      throw new Error(`timed out waiting for ${typeof selectorOrFn === "function" ? "a condition" : selectorOrFn}${lastError ? ` (${lastError.message})` : ""}`);
+      const open = openRequests();
+      throw new Error(`timed out waiting for ${typeof selectorOrFn === "function" ? "a condition" : selectorOrFn}${lastError ? ` (${lastError.message})` : ""}; this is page ${pageNumber}, requests open: ${open.length === 0 ? "none" : open.join("; ")}; sockets: ${socketCensus().join("; ")}`);
     }
     async function goto(target, { wait = true } = {}) {
       const loaded = new Promise((resolve) => {
@@ -206,7 +252,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       fs.writeFileSync(file, Buffer.from(data, "base64"));
       return file;
     }
-    return { targetId, sessionId, send: pageSend, on, events, consoleErrors, evaluate, waitFor, goto, click, screenshot, close: () => send("Target.closeTarget", { targetId }).catch(() => {}) };
+    return { targetId, sessionId, send: pageSend, on, events, consoleErrors, evaluate, waitFor, goto, click, screenshot, openRequests, close: () => send("Target.closeTarget", { targetId }).catch(() => {}) };
   }
 
   /**

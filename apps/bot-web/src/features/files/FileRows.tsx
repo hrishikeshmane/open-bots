@@ -32,7 +32,7 @@ const when = (iso: string) => {
   return date.toLocaleString(appLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
 
-const ICON_ACTION = "press grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground max-md:size-11 [&_svg]:size-3.5 max-md:[&_svg]:size-4";
+const ICON_ACTION = "press grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground touch:size-11 [&_svg]:size-3.5 max-md:[&_svg]:size-4";
 
 /** "Open in chat": the reply that made the file (`messagePath`), opened in this tab by the router. */
 function ChatLink(props: { readonly link: FileMessageLink; readonly onOpen?: () => void }) {
@@ -95,20 +95,20 @@ function FileRow(props: { readonly slug: string; readonly area: FileArea; readon
   const meta = [formatFileSize(file.size), at].filter((part) => part !== null && part !== "").join(" · ");
   return (
     // Rows off screen skip style and layout (frame-budget, 1,000 rows: style 121 → 26 ms, layout 70 → 17 ms).
-    <div className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-[6px] [contain-intrinsic-size:auto_32px] [content-visibility:auto] hover:bg-row-hover max-md:min-h-11" data-path={file.path} data-testid="file-row" role="listitem">
+    <div className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-[6px] [contain-intrinsic-size:auto_32px] [content-visibility:auto] hover:bg-row-hover touch:min-h-11" data-path={file.path} data-testid="file-row" role="listitem">
       <span aria-hidden="true" className="grid place-items-center text-muted-foreground [&_svg]:size-3.5 max-md:[&_svg]:size-4">
         <Icon />
       </span>
       <button
-        className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:flex max-md:min-h-11 max-md:flex-col max-md:justify-center"
+        className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring touch:flex touch:min-h-11 touch:flex-col touch:justify-center"
         data-testid="file-row-open"
         onClick={() => (canPreview ? previewBotFile(target) : void downloadFile(target))}
         type="button"
       >
-        <span className="block truncate text-sm font-medium text-foreground max-md:text-[15px]" dir="auto" title={file.path}>
+        <span className="block truncate text-sm font-medium text-foreground max-md:text-15" dir="auto" title={file.path}>
           {shown}
         </span>
-        <span className={cn("block truncate text-xs max-md:text-[13px]", error ? "text-error-foreground" : "text-muted-foreground")} data-testid="file-row-meta">
+        <span className={cn("block truncate text-xs max-md:text-13", error ? "text-error-foreground" : "text-muted-foreground")} data-testid="file-row-meta">
           {error ?? meta}
         </span>
       </button>
@@ -116,7 +116,7 @@ function FileRow(props: { readonly slug: string; readonly area: FileArea; readon
         {confirming ? (
           <>
             <button
-              className="rounded-md px-2 py-1 text-xs font-medium text-destructive-foreground hover:bg-row-hover max-md:min-h-11"
+              className="rounded-md px-2 py-1 text-xs font-medium text-destructive-foreground hover:bg-row-hover touch:min-h-11"
               data-testid="file-row-remove-confirm"
               onClick={() => {
                 setConfirming(false);
@@ -126,7 +126,7 @@ function FileRow(props: { readonly slug: string; readonly area: FileArea; readon
             >
               Delete
             </button>
-            <button className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-row-hover max-md:min-h-11" onClick={() => setConfirming(false)} type="button">
+            <button className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-row-hover touch:min-h-11" onClick={() => setConfirming(false)} type="button">
               Keep
             </button>
           </>

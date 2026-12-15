@@ -128,7 +128,7 @@ export function ImportPage() {
     >
       <DirectoryGate directory={directory}>
         {parsed === null && text !== null ? (
-          <div className="flex items-center gap-2.5 px-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="import-converting">
+          <div className="flex items-center gap-2.5 px-1 text-13 text-muted-foreground max-md:text-15" data-testid="import-converting">
             <Spinner className="size-4" />
             {progress === null ? "Reading the file…" : `Reading the team: ${progress.done} of ${progress.total} ${progress.total === 1 ? "Bot" : "Bots"}…`}
           </div>
@@ -195,8 +195,8 @@ function ImportInput(props: { readonly onLoad: (text: string, source: string) =>
           <FileUpIcon className="size-5" />
         </span>
         <div>
-          <div className="text-[15px] font-medium text-strong">Drop a Bot file here</div>
-          <div className="text-[13px] text-muted-foreground">
+          <div className="text-15 font-medium text-strong">Drop a Bot file here</div>
+          <div className="text-13 text-muted-foreground">
             An .openbots.json, a bot.json or a team file. You'll see what's in it before anything is made.
           </div>
         </div>
@@ -205,7 +205,7 @@ function ImportInput(props: { readonly onLoad: (text: string, source: string) =>
           Choose file…
         </Button>
         <input accept={IMPORT_ACCEPT} className="hidden" data-testid="import-file" onChange={(event) => void readFile(event.currentTarget.files?.[0])} ref={fileRef} type="file" />
-        {tooLarge ? <p className="text-[13px] text-destructive-foreground">That file is larger than {formatFileSize(Math.max(MAX_OPENBOT_BYTES, MAX_MAUSBOT_BYTES))}.</p> : null}
+        {tooLarge ? <p className="text-13 text-destructive-foreground">That file is larger than {formatFileSize(Math.max(MAX_OPENBOT_BYTES, MAX_MAUSBOT_BYTES))}.</p> : null}
       </div>
       <Field
         hint={
@@ -253,7 +253,7 @@ function ImportError(props: { readonly failure: { readonly reason: string; reado
       </Alert>
       {props.failure.issues.length > 0 ? (
         <FormSection inset title={`${props.failure.issues.length} problem${props.failure.issues.length === 1 ? "" : "s"}`}>
-          <ul className="grid gap-1.5 font-mono text-[12px]" data-testid="import-issues">
+          <ul className="grid gap-1.5 font-mono text-12" data-testid="import-issues">
             {props.failure.issues.slice(0, 50).map((issue, index) => (
               <li key={index}>
                 <span className="text-strong">{issue.path.length === 0 ? "(root)" : issue.path.join(".")}</span>
@@ -276,14 +276,14 @@ function Findings(props: { readonly findings: ReadonlyArray<LintFinding> }) {
   return (
     <ul className="grid gap-2" data-testid="lint-findings">
       {props.findings.map((finding, index) => (
-        <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-2.5 text-[13px] max-md:text-[15px]" data-severity={finding.severity} key={index}>
+        <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-2.5 text-13 max-md:text-15" data-severity={finding.severity} key={index}>
           {finding.severity === "danger" ? <OctagonAlertIcon className="mt-0.5 size-4 text-destructive" /> : <TriangleAlertIcon className="mt-0.5 size-4 text-warning" />}
           <div className="min-w-0">
             <div>
-              <code className="font-mono text-[11.5px] text-muted-foreground">{finding.path}</code> <span className="text-text">{finding.message}</span>
+              <code className="font-mono text-11.5 text-muted-foreground">{finding.path}</code> <span className="text-text">{finding.message}</span>
             </div>
             {finding.excerpt ? (
-              <div className={cn("mt-0.5 font-mono text-[11.5px] text-muted-foreground", finding.severity === "danger" ? "line-clamp-2 break-all" : "truncate")}>{finding.excerpt}</div>
+              <div className={cn("mt-0.5 font-mono text-11.5 text-muted-foreground", finding.severity === "danger" ? "line-clamp-2 break-all" : "truncate")}>{finding.excerpt}</div>
             ) : null}
           </div>
         </li>
@@ -399,7 +399,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={52} />
         <div className="grid min-w-0 flex-1 gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[16px] font-semibold text-strong" data-testid="import-name">
+            <span className="text-16 font-semibold text-strong" data-testid="import-name">
               {spec.name}
             </span>
             {spec.label ? (
@@ -407,10 +407,10 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
                 {spec.label}
               </span>
             ) : null}
-            <span className="rounded-md bg-control px-1.5 py-px text-[11px] font-medium text-muted-foreground">Imported</span>
+            <span className="rounded-md bg-control px-1.5 py-px text-11 font-medium text-muted-foreground">Imported</span>
           </div>
-          <p className="text-[13px] text-muted-foreground">{spec.description || "No description."}</p>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11.5px] text-faint">
+          <p className="text-13 text-muted-foreground">{spec.description || "No description."}</p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-11.5 text-faint">
             <span>
               {spec.id}@{spec.version}
             </span>
@@ -443,7 +443,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         >
           <Findings findings={byRisk(parsed.lint)} />
           {dangerous ? (
-            <label className="flex items-start gap-2.5 text-[13px] max-md:min-h-11 max-md:text-[15px]">
+            <label className="flex items-start gap-2.5 text-13 touch:min-h-11 max-md:text-15">
               <Checkbox checked={acknowledged} className={cn("mt-0.5", PHONE_HIT)} data-testid="import-acknowledge" onCheckedChange={(checked) => setAcknowledged(checked === true)} />
               <span className="text-text">
                 I've read these{team !== null ? ", for every member" : ""}. Install {team !== null ? "them" : "it"} anyway ({team !== null ? "they start" : "it starts"} with nothing connected and every routine paused
@@ -453,20 +453,20 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
           ) : null}
         </FormSection>
       ) : (
-        <div className="flex items-center gap-2 px-1 text-[13px] text-muted-foreground" data-testid="lint-clean">
+        <div className="flex items-center gap-2 px-1 text-13 text-muted-foreground" data-testid="lint-clean">
           <ShieldCheckIcon className="size-4 text-success" /> No hidden text, look-alike names or risky instructions found.
         </div>
       )}
 
       {parsed.hidden.length > 0 ? (
         <FormSection inset aside={<span>always, before anything is written</span>} testId="import-hidden" title="Removed on install">
-          <p className="text-[13px] text-text max-md:text-[15px]">
+          <p className="text-13 text-text max-md:text-15">
             {(() => {
               const count = parsed.hidden.reduce((sum, field) => sum + field.count, 0);
               return `${count} hidden character${count === 1 ? "" : "s"} (invisible tags, direction controls, zero-width spaces) are taken out, so the Bot only reads what you see here.`;
             })()}
           </p>
-          <ul className="grid gap-1 font-mono text-[11.5px] max-md:text-[12.5px]" data-testid="import-hidden-list">
+          <ul className="grid gap-1 font-mono text-11.5 max-md:text-12.5" data-testid="import-hidden-list">
             {parsed.hidden.map((field) => (
               <li className="flex flex-wrap gap-x-2" key={field.path}>
                 <span className="text-muted-foreground">{field.path}</span>
@@ -478,7 +478,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
       ) : null}
 
       {parsed.notices.length + item.notes.length + unknownDrivers.length > 0 ? (
-        <ul className="grid gap-1 px-1 text-[13px] text-muted-foreground" data-testid="import-notices">
+        <ul className="grid gap-1 px-1 text-13 text-muted-foreground" data-testid="import-notices">
           {[...parsed.notices, ...item.notes, ...(unknownDrivers.length > 0 ? [`Suggests ${unknownDrivers.join(", ")}, which this server doesn't have; pick a provider below.`] : [])].map((notice) => (
             <li className="flex gap-2" key={notice}>
               <InfoIcon className="mt-0.5 size-3.5 shrink-0" /> {notice}
@@ -487,7 +487,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         </ul>
       ) : null}
 
-      <FormSection inset aside={<span className="font-mono text-[11px] text-faint">read-only to the Bot</span>} title="Instructions, as the Bot will read them">
+      <FormSection inset aside={<span className="font-mono text-11 text-faint">read-only to the Bot</span>} title="Instructions, as the Bot will read them">
         <PersonaPart file="AGENTS.md" title="Rules">
           <Revealed testId="import-rules" text={spec.persona.rules} />
         </PersonaPart>
@@ -508,12 +508,12 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
 
       {parsed.knowledge.length > 0 ? (
         <FormSection inset aside={<span>installed in knowledge/, digests checked</span>} testId="import-knowledge" title="Knowledge files">
-          <p className="text-[13px] text-muted-foreground max-md:text-[15px]">Reference notes from the author. The Bot reads them when a task needs them; they aren't its memory.</p>
+          <p className="text-13 text-muted-foreground max-md:text-15">Reference notes from the author. The Bot reads them when a task needs them; they aren't its memory.</p>
           {parsed.knowledge.map((file) => (
             <div className="grid gap-1.5" data-path={file.path} data-testid="import-knowledge-file" key={file.path}>
               <div className="flex flex-wrap items-baseline gap-x-2">
-                <code className="font-mono text-[12px] text-strong">{file.path}</code>
-                <span className="text-[11.5px] text-faint" title={file.integrity}>
+                <code className="font-mono text-12 text-strong">{file.path}</code>
+                <span className="text-11.5 text-faint" title={file.integrity}>
                   {formatFileSize(file.size)}
                 </span>
               </div>
@@ -552,7 +552,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
               </>
             )}
           </Field>
-          <label className="flex items-center gap-3 self-end pb-1 text-[13px] max-md:min-h-11 max-md:text-[15px]">
+          <label className="flex items-center gap-3 self-end pb-1 text-13 touch:min-h-11 max-md:text-15">
             <Switch checked={pinned} className={PHONE_HIT} onCheckedChange={setPinned} />
             <span className="font-medium text-strong">Pinned</span>
           </label>
@@ -568,11 +568,11 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         error={error}
         start={
           unseen > 0 ? (
-            <span className="text-[13px] text-muted-foreground" data-testid="import-unseen">
+            <span className="text-13 text-muted-foreground" data-testid="import-unseen">
               Open each Bot above to review it before installing ({props.items.length - unseen} of {props.items.length} seen).
             </span>
           ) : dangerous && !acknowledged ? (
-            <span className="text-[13px] text-warning-foreground" data-testid="import-blocked">
+            <span className="text-13 text-warning-foreground" data-testid="import-blocked">
               Tick “I've read these” in Review to install.
             </span>
           ) : null
@@ -599,11 +599,11 @@ function TeamSummary(props: { readonly team: TeamImport; readonly items: Readonl
           <UsersIcon className="size-5" />
         </span>
         <div className="grid min-w-0 gap-0.5">
-          <div className="text-[16px] font-semibold text-strong" data-testid="import-team-name">
+          <div className="text-16 font-semibold text-strong" data-testid="import-team-name">
             {team.name}
           </div>
-          <p className="text-[13px] text-muted-foreground max-md:text-[15px]">{team.summary}</p>
-          <p className="text-xs text-faint max-md:text-[13px]" data-format={team.format} data-testid="import-team-format">
+          <p className="text-13 text-muted-foreground max-md:text-15">{team.summary}</p>
+          <p className="text-xs text-faint max-md:text-13" data-format={team.format} data-testid="import-team-format">
             {MAUSBOT_FORMAT_NAMES[team.format]} · {team.members.length} Bot{team.members.length === 1 ? "" : "s"}
             {apps.length > 0 ? ` · asks for ${apps.join(", ")}` : ""}
           </p>
@@ -633,19 +633,19 @@ function TeamSummary(props: { readonly team: TeamImport; readonly items: Readonl
               >
                 <BotAvatar color={member.avatar.color} shape={member.avatar.shape} size={28} />
                 <span className="grid min-w-0 gap-0.5">
-                  <span className="flex flex-wrap items-baseline gap-x-2 text-[13.5px] max-md:text-[15px]">
+                  <span className="flex flex-wrap items-baseline gap-x-2 text-13.5 max-md:text-15">
                     <span className="font-semibold text-strong">{member.name}</span>
                     {member.label ? <span className="text-muted-foreground">{member.label}</span> : null}
-                    {entry.lead ? <span className="text-[11px] text-faint">lead</span> : null}
+                    {entry.lead ? <span className="text-11 text-faint">lead</span> : null}
                   </span>
-                  <span className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="import-team-member-routines">
+                  <span className="text-xs text-muted-foreground max-md:text-13" data-testid="import-team-member-routines">
                     {scheduled.length === 0 ? "No routines" : `${scheduled.map((routine) => `${routine.title} (${describeSchedule(routine.schedule)})`).join(", ")}, paused`}
                   </span>
-                  <span className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="import-team-member-apps">
+                  <span className="text-xs text-muted-foreground max-md:text-13" data-testid="import-team-member-apps">
                     {member.requiredConnectors.length === 0 ? "Asks for no apps" : `Asks for ${member.requiredConnectors.map((connector) => `${appName(connector.app)}${connector.optional ? " (optional)" : ""}`).join(", ")}; nothing granted`}
                   </span>
                 </span>
-                <span className="flex items-center gap-1.5 pt-0.5 text-[11px] text-faint">
+                <span className="flex items-center gap-1.5 pt-0.5 text-11 text-faint">
                   {danger ? <OctagonAlertIcon className="size-3.5 text-destructive" /> : null}
                   {props.seen.has(index) ? <EyeIcon aria-label="Reviewed" className="size-3.5" /> : <span>Not opened</span>}
                 </span>
@@ -656,7 +656,7 @@ function TeamSummary(props: { readonly team: TeamImport; readonly items: Readonl
       </ul>
       {team.notImported.length > 0 ? (
         <FormSection inset aside={<span>listed, not installed</span>} testId="import-not-imported" title="Not imported">
-          <ul className="grid gap-1.5 text-[13px] max-md:text-[15px]">
+          <ul className="grid gap-1.5 text-13 max-md:text-15">
             {team.notImported.map((line) => (
               <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-2" key={line}>
                 <BanIcon className="mt-0.5 size-3.5 text-faint" />
@@ -674,8 +674,8 @@ function PersonaPart(props: { readonly title: string; readonly file: string; rea
   return (
     <div className="grid gap-1.5">
       <div className="flex items-baseline gap-2">
-        <span className="text-[13px] font-medium text-strong">{props.title}</span>
-        <code className="ms-auto font-mono text-[11px] text-faint">{props.file}</code>
+        <span className="text-13 font-medium text-strong">{props.title}</span>
+        <code className="ms-auto font-mono text-11 text-faint">{props.file}</code>
       </div>
       {props.children}
     </div>
@@ -738,11 +738,11 @@ function useGithubCheck(check: SignatureCheck): GithubCheck | null {
 function SignatureLine(props: { readonly check: SignatureCheck; readonly github: GithubCheck | null }) {
   const { check, github } = props;
   const line = (status: string, icon: ReactNode, text: ReactNode, detail?: string) => (
-    <div className="flex min-w-0 items-start gap-1.5 text-[12.5px] max-md:text-[14px]" data-github={github ?? undefined} data-status={status} data-testid="import-signature">
+    <div className="flex min-w-0 items-start gap-1.5 text-12.5 max-md:text-14" data-github={github ?? undefined} data-status={status} data-testid="import-signature">
       <span className="mt-0.5 shrink-0">{icon}</span>
       <span className="min-w-0">
         <span className="text-text">{text}</span>
-        {detail ? <span className="ms-1.5 font-mono text-[11px] break-all text-faint">{detail}</span> : null}
+        {detail ? <span className="ms-1.5 font-mono text-11 break-all text-faint">{detail}</span> : null}
       </span>
     </div>
   );

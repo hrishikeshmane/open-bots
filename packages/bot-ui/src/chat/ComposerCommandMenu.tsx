@@ -53,7 +53,7 @@ export function ComposerCommandMenu(props: {
                 <div
                   aria-selected={active}
                   className={cn(
-                    "flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-start select-none max-md:min-h-11",
+                    "flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-start select-none touch:min-h-11",
                     active ? "bg-row-hover text-strong" : "text-foreground",
                   )}
                   data-composer-item-id={item.id}
@@ -71,8 +71,8 @@ export function ComposerCommandMenu(props: {
                 >
                   {item.icon ? <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4">{item.icon}</span> : null}
                   <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="min-w-0 max-w-[55%] shrink-0 truncate text-[13px] font-medium max-md:text-[15px]">{item.label}</span>
-                    <span className="min-w-0 flex-1 truncate text-start text-xs text-muted-foreground max-md:text-[13px]">{item.description}</span>
+                    <span className="min-w-0 max-w-[55%] shrink-0 truncate text-13 font-medium max-md:text-15">{item.label}</span>
+                    <span className="min-w-0 flex-1 truncate text-start text-xs text-muted-foreground max-md:text-13">{item.description}</span>
                   </span>
                 </div>
               );

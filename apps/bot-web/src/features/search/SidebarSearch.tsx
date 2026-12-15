@@ -128,7 +128,7 @@ export function SidebarSearchField() {
 
 /** A 36px round top control (an 18px glyph) on `--pill`; it dips on press. */
 const ROUND =
-  "press grid size-9 shrink-0 place-items-center rounded-full bg-pill text-muted-foreground outline-none hover:bg-pill-hover hover:text-strong focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[18px]";
+  "press finger-hit relative grid size-9 shrink-0 place-items-center rounded-full bg-pill text-muted-foreground outline-none hover:bg-pill-hover hover:text-strong focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[18px]";
 
 /** A round top control that is a button (Search, New Bot). */
 function RoundButton(props: {
@@ -273,7 +273,7 @@ function Results() {
                       <span className="min-w-0 flex-1 truncate font-medium text-strong" dir="auto">
                         {resultTitle(result)}
                       </span>
-                      <span className="shrink-0 text-[12px] text-faint tabular-nums">{resultTime(result, now)}</span>
+                      <span className="shrink-0 text-12 text-faint tabular-nums">{resultTime(result, now)}</span>
                     </span>
                     <span className={cn("block truncate text-muted-foreground", ROW_LINE)} dir="auto">
                       {text.speaker}
@@ -295,7 +295,7 @@ function Results() {
                       <span className="min-w-0 flex-1 truncate font-medium text-strong" dir="auto">
                         {hit.roomName}
                       </span>
-                      <span className="shrink-0 text-[12px] text-faint tabular-nums">{roomHitTime(hit, now)}</span>
+                      <span className="shrink-0 text-12 text-faint tabular-nums">{roomHitTime(hit, now)}</span>
                     </span>
                     <span className={cn("block truncate text-muted-foreground", ROW_LINE)} dir="auto">
                       {hitLook.speakerOf(hit)}
@@ -308,7 +308,7 @@ function Results() {
           </Group>
         ) : null}
         {seeAll !== -1 && !nothing ? (
-          <div {...optionProps(options[seeAll]!, seeAll)} className={cn("flex h-9 items-center gap-2 rounded-row px-3 text-[13px] text-muted-foreground", optionClass(seeAll))}>
+          <div {...optionProps(options[seeAll]!, seeAll)} className={cn("flex h-9 items-center gap-2 rounded-row px-3 text-13 text-muted-foreground", optionClass(seeAll))}>
             <span className="min-w-0 flex-1 truncate">See all results</span>
             <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
           </div>
@@ -316,11 +316,11 @@ function Results() {
       </div>
       {/* The footer, below the rows: they never move for it (T3 #24343). */}
       {search.status === "loading" ? (
-        <p className="px-2 py-1.5 text-[12.5px] text-faint" data-testid="sidebar-search-status" role="status">
+        <p className="px-2 py-1.5 text-12.5 text-faint" data-testid="sidebar-search-status" role="status">
           Searching…
         </p>
       ) : nothing ? (
-        <p className="px-2 py-1.5 text-[12.5px] text-muted-foreground" data-testid="sidebar-search-none" role="status">
+        <p className="px-2 py-1.5 text-12.5 text-muted-foreground" data-testid="sidebar-search-none" role="status">
           No Bots or messages match “{search.text || query}”.
         </p>
       ) : null}
@@ -332,7 +332,7 @@ function Group(props: { readonly label: string; readonly children: ReactNode }) 
   const id = `${SIDEBAR_RESULTS_ID}-${props.label.toLowerCase().replace(/\s+/g, "-")}`;
   return (
     <div aria-labelledby={id} role="group">
-      <div className="px-3 pt-2 pb-2 text-[12px] leading-4 font-medium text-faint" id={id} role="presentation">
+      <div className="px-3 pt-2 pb-2 text-12 leading-4 font-medium text-faint" id={id} role="presentation">
         {props.label}
       </div>
       {props.children}
