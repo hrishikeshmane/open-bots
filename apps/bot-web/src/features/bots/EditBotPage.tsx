@@ -214,7 +214,7 @@ function InvalidSpec(props: { readonly directory: BotDirectory; readonly record:
         <FileWarningIcon />
         <AlertTitle>This Bot's setup file can't be read</AlertTitle>
         <AlertDescription>
-          <p className="font-mono text-[12px] break-words max-md:text-[13px]" data-testid="spec-invalid-problem">
+          <p className="font-mono text-12 break-words max-md:text-13" data-testid="spec-invalid-problem">
             {problem}
           </p>
           {raw === undefined ? null : repaired ? (
@@ -424,7 +424,7 @@ function EditForm(props: {
               Its instructions are in the fields below. Read every field before saving: a change made elsewhere could have copied the Bot's memory into
               them. Saving makes them this Bot's instructions again; until then it can't be exported.
             </p>
-            <label className="mt-2 flex items-start gap-2.5 text-[13px] text-text max-md:min-h-11 max-md:text-[15px]">
+            <label className="mt-2 flex items-start gap-2.5 text-13 text-text max-md:min-h-11 max-md:text-15">
               <Checkbox checked={reviewed} className={cn("mt-0.5", PHONE_HIT)} data-testid="spec-reviewed" onCheckedChange={(checked) => setReviewed(checked === true)} />
               <span>I've checked these fields; save them as this Bot's instructions.</span>
             </label>
@@ -687,7 +687,7 @@ export function DeleteDialog(props: { readonly directory: BotDirectory; readonly
         <DialogPanel className="grid gap-4">
           <Collapsible>
             <CollapsibleTrigger
-              className="-mx-1 flex min-h-8 items-center gap-1 rounded-md px-1 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[15px] [&[data-panel-open]>svg]:rotate-90"
+              className="-mx-1 flex min-h-8 items-center gap-1 rounded-md px-1 text-13 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-15 [&[data-panel-open]>svg]:rotate-90"
               data-testid="delete-details-toggle"
             >
               What's removed
@@ -695,7 +695,7 @@ export function DeleteDialog(props: { readonly directory: BotDirectory; readonly
             </CollapsibleTrigger>
             <CollapsiblePanel>
               <div className="grid gap-3 pt-2">
-                <ul className="grid gap-1.5 text-[13px] text-text max-md:text-[15px]" data-testid="delete-summary">
+                <ul className="grid gap-1.5 text-13 text-text max-md:text-15" data-testid="delete-summary">
                   <li>• Its home chat{threads > 1 ? ` and ${threads - 1} other chat${threads - 1 === 1 ? "" : "s"}` : ""}</li>
                   {routineCount > 0 ? <li>• {`${routineCount} routine${routineCount === 1 ? "" : "s"}`}</li> : null}
                   <li>• {managed ? `Its folder${folder && folder.entries > 0 ? ` (${folder.entries} file${folder.entries === 1 ? "" : "s"})` : ""}, memory included` : "Not its folder (outside the Bots folder, left in place)"}</li>
@@ -704,7 +704,7 @@ export function DeleteDialog(props: { readonly directory: BotDirectory; readonly
                   <li>• {localStateLine({ apps: hadApps })}</li>
                 </ul>
                 {kept.length > 0 ? (
-                  <div className="grid gap-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="delete-kept">
+                  <div className="grid gap-1 text-12.5 text-muted-foreground max-md:text-sm" data-testid="delete-kept">
                     <p className="font-medium text-text">Kept</p>
                     <ul className="grid gap-1">
                       {kept.map((line) => (
@@ -723,7 +723,7 @@ export function DeleteDialog(props: { readonly directory: BotDirectory; readonly
               <AlertDescription>
                 Move {checkouts.length === 1 ? "it" : "them"} out first; OpenBots never deletes a repository:{" "}
                 {checkouts.slice(0, 5).map((path) => (
-                  <code className="me-1 font-mono text-[11.5px]" key={path}>
+                  <code className="me-1 font-mono text-11.5" key={path}>
                     {path}
                   </code>
                 ))}
@@ -737,7 +737,7 @@ export function DeleteDialog(props: { readonly directory: BotDirectory; readonly
               <AlertDescription>
                 OpenBots only deletes what it can check. Give it read access again (or move these out) first:{" "}
                 {unreadable.slice(0, 5).map((path) => (
-                  <code className="me-1 font-mono text-[11.5px]" key={path}>
+                  <code className="me-1 font-mono text-11.5" key={path}>
                     {path}
                   </code>
                 ))}

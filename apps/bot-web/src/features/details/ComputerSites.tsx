@@ -41,11 +41,11 @@ export function ComputerSites(props: { readonly sites: ReadonlyArray<AllowedSite
         ))}
       </ul>
       {error ? (
-        <p className={cn("m-0 text-[12.5px]", tone.log)} role="alert">
+        <p className={cn("m-0 text-12.5", tone.log)} role="alert">
           {error}
         </p>
       ) : null}
-      <p className={cn("m-0 text-[12px]", tone.faint)}>Opening pages there doesn't ask. Sending data still asks each time.</p>
+      <p className={cn("m-0 text-12", tone.faint)}>Opening pages there doesn't ask. Sending data still asks each time.</p>
     </section>
   );
 }

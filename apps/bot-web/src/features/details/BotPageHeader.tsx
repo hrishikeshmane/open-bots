@@ -62,7 +62,7 @@ export function BotPageHeader(props: { readonly slug: string; readonly bot: Deta
           <ChevronRightIcon className="size-3.5 text-faint" />
         </WorkspaceBreadcrumbSeparator>
         <WorkspaceBreadcrumbItem className="min-w-0 flex-1" current>
-          <h1 className="truncate px-1 text-[14.5px] font-semibold text-strong">{props.title}</h1>
+          <h1 className="truncate px-1 text-14.5 font-semibold text-strong">{props.title}</h1>
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       <div className="flex items-center gap-1">

@@ -99,8 +99,8 @@ export function LevelRadios(props: { readonly choice: LevelChoice & { readonly l
               {checked ? <span className="size-1.5 rounded-full bg-background" /> : null}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[14px] font-medium text-foreground">{PERMISSION_LEVEL_COPY[option].line}</span>
-              <span className="mt-0.5 block text-[13px] text-pretty text-muted-foreground">{PERMISSION_LEVEL_COPY[option].summary}</span>
+              <span className="block text-14 font-medium text-foreground">{PERMISSION_LEVEL_COPY[option].line}</span>
+              <span className="mt-0.5 block text-13 text-pretty text-muted-foreground">{PERMISSION_LEVEL_COPY[option].summary}</span>
             </span>
           </button>
         );

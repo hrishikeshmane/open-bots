@@ -14,12 +14,12 @@ import { PHONE_INPUT } from "../connection/ui";
 function Row(props: { readonly label: string; readonly htmlFor?: string; readonly error?: string | undefined; readonly children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
-      <label className="text-[12.5px] font-medium text-strong max-md:text-sm" htmlFor={props.htmlFor}>
+      <label className="text-12.5 font-medium text-strong max-md:text-sm" htmlFor={props.htmlFor}>
         {props.label}
       </label>
       {props.children}
       {props.error ? (
-        <p className="text-xs text-error-foreground max-md:text-[13px]" role="alert">
+        <p className="text-xs text-error-foreground max-md:text-13" role="alert">
           {props.error}
         </p>
       ) : null}
@@ -64,7 +64,7 @@ export function RoutineEventFields(props: {
         </Row>
       ) : null}
       {props.missingApp ? (
-        <p className="text-xs text-warning-foreground max-md:text-[13px]" data-testid="routine-event-disconnected">
+        <p className="text-xs text-warning-foreground max-md:text-13" data-testid="routine-event-disconnected">
           {props.missingApp} isn't connected now, so this routine waits. Connect it again in Connect apps.
         </p>
       ) : null}
@@ -119,10 +119,10 @@ export function RoutineEventFields(props: {
         </Row>
       )}
       <div className="grid gap-0.5">
-        <p aria-live="polite" className={cn("text-[13px] max-md:text-sm", check.ok ? "text-strong" : "text-muted-foreground")} data-testid="routine-sentence">
+        <p aria-live="polite" className={cn("text-13 max-md:text-sm", check.ok ? "text-strong" : "text-muted-foreground")} data-testid="routine-sentence">
           {check.ok ? triggerLine(check.filter) : `When something happens in ${EVENT_APP_NAMES[draft.app]}`}
         </p>
-        <p className="text-xs text-muted-foreground max-md:text-[13px]">Checked every 2 minutes. Each run counts toward the day's automatic runs.</p>
+        <p className="text-xs text-muted-foreground max-md:text-13">Checked every 2 minutes. Each run counts toward the day's automatic runs.</p>
       </div>
     </div>
   );

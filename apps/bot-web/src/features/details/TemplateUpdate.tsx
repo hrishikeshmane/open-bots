@@ -199,7 +199,7 @@ function TemplateUpdateLineFor(props: { readonly slug: string }) {
 export function TemplateUpdateLineView(props: { readonly variant: "offer" | "undo"; readonly onAction: () => void }) {
   const offer = props.variant === "offer";
   return (
-    <div className="flex min-h-8 items-center gap-2 ps-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid={offer ? "template-update-line" : "template-update-undo-line"}>
+    <div className="flex min-h-8 items-center gap-2 ps-1 text-13 text-muted-foreground max-md:text-15" data-testid={offer ? "template-update-line" : "template-update-undo-line"}>
       <span className="min-w-0 flex-1">{offer ? TEMPLATE_UPDATE_COPY.line : TEMPLATE_REVIEW_COPY.updatedLine}</span>
       <Button className={cn("shrink-0", PHONE_TAP)} data-testid={offer ? "template-update-review" : "template-update-undo"} onClick={props.onAction} size="compact" type="button" variant="ghost">
         {offer ? TEMPLATE_UPDATE_COPY.review : TEMPLATE_REVIEW_COPY.undo}
@@ -257,18 +257,18 @@ export function TemplateReviewDialog(props: {
             ))}
           </ul>
           {blocked ? (
-            <p className="pt-3 text-[13px] text-warning-foreground" data-testid="template-review-drifted" role="status">
+            <p className="pt-3 text-13 text-warning-foreground" data-testid="template-review-drifted" role="status">
               {TEMPLATE_REVIEW_COPY.drifted(props.drifted!)}
             </p>
           ) : null}
           {error === null ? null : (
-            <p className="pt-3 text-[13px] text-error-foreground" data-testid="template-review-error" role="alert">
+            <p className="pt-3 text-13 text-error-foreground" data-testid="template-review-error" role="alert">
               {error}
             </p>
           )}
         </DialogPanel>
         <DialogFooter>
-          <span className="me-auto self-center text-[12px] text-muted-foreground max-sm:hidden">{TEMPLATE_REVIEW_COPY.undoNote}</span>
+          <span className="me-auto self-center text-12 text-muted-foreground max-sm:hidden">{TEMPLATE_REVIEW_COPY.undoNote}</span>
           <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
             {TEMPLATE_REVIEW_COPY.cancel}
           </Button>
@@ -290,14 +290,14 @@ function TemplatePartRow(props: { readonly part: TemplatePartChange; readonly ch
       <div className="flex items-start gap-3">
         <Checkbox checked={props.checked} className={cn("mt-0.5", PHONE_HIT)} data-testid="template-part-check" id={id} onCheckedChange={(checked) => props.onCheckedChange(checked === true)} />
         <label className="grid min-w-0 flex-1 gap-0.5" htmlFor={id}>
-          <span className="text-[14px] text-foreground max-md:text-[15px]">{part.label}</span>
-          {part.edited ? <span className="text-[12.5px] text-muted-foreground max-md:text-[14px]">{TEMPLATE_REVIEW_COPY.edited}</span> : null}
-          {part.keptRedLines.length > 0 ? <span className="text-[12.5px] text-muted-foreground max-md:text-[14px]">{TEMPLATE_REVIEW_COPY.keptRedLine}</span> : null}
+          <span className="text-14 text-foreground max-md:text-15">{part.label}</span>
+          {part.edited ? <span className="text-12.5 text-muted-foreground max-md:text-14">{TEMPLATE_REVIEW_COPY.edited}</span> : null}
+          {part.keptRedLines.length > 0 ? <span className="text-12.5 text-muted-foreground max-md:text-14">{TEMPLATE_REVIEW_COPY.keptRedLine}</span> : null}
         </label>
       </div>
       <Collapsible>
         <CollapsibleTrigger
-          className="ms-7.5 flex min-h-7 items-center gap-1 rounded-md px-1 text-[12.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[14px] [&[data-panel-open]>svg]:rotate-90"
+          className="ms-7.5 flex min-h-7 items-center gap-1 rounded-md px-1 text-12.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-14 [&[data-panel-open]>svg]:rotate-90"
           data-testid="template-part-show"
         >
           {TEMPLATE_REVIEW_COPY.show}
@@ -317,8 +317,8 @@ function TemplatePartRow(props: { readonly part: TemplatePartChange; readonly ch
 function PartText(props: { readonly label: string; readonly text: string; readonly testId: string }) {
   return (
     <div className="grid gap-1">
-      <span className="text-[12px] font-medium text-muted-foreground">{props.label}</span>
-      <pre className="max-h-48 overflow-auto rounded-md bg-pill px-2.5 py-2 font-sans text-[12.5px] leading-relaxed whitespace-pre-wrap text-text max-md:text-[14px]" data-testid={props.testId}>
+      <span className="text-12 font-medium text-muted-foreground">{props.label}</span>
+      <pre className="max-h-48 overflow-auto rounded-md bg-pill px-2.5 py-2 font-sans text-12.5 leading-relaxed whitespace-pre-wrap text-text max-md:text-14" data-testid={props.testId}>
         {props.text.trim()}
       </pre>
     </div>

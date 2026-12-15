@@ -237,7 +237,7 @@ function Head(props: { readonly bot: DetailsBot }) {
           shape={(shape ?? record.spec.avatar.shape) as Parameters<typeof AvatarPicker>[0]["shape"]}
         />
         <button
-          className="press mx-auto mt-3 flex h-8 items-center rounded-full bg-pill px-4 text-[13px] font-medium text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
+          className="press mx-auto mt-3 flex h-8 items-center rounded-full bg-pill px-4 text-13 font-medium text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
           data-testid="bot-panel-avatar-done"
           onClick={done}
           type="button"
@@ -271,11 +271,11 @@ function Head(props: { readonly bot: DetailsBot }) {
           </span>
         </button>
       ))}
-      <h2 className="mt-3 w-full truncate text-[18px] leading-6 font-semibold text-strong" data-testid="bot-panel-name" title={bot.name}>
+      <h2 className="mt-3 w-full truncate text-18 leading-6 font-semibold text-strong" data-testid="bot-panel-name" title={bot.name}>
         {bot.name}
       </h2>
       {bot.role ? (
-        <p className="mt-0.5 w-full truncate text-[13px] text-muted-foreground" data-testid="bot-panel-role" title={bot.role}>
+        <p className="mt-0.5 w-full truncate text-13 text-muted-foreground" data-testid="bot-panel-role" title={bot.role}>
           {bot.role}
         </p>
       ) : null}
@@ -312,7 +312,7 @@ function PanelTabs(props: { readonly tab: PanelTab; readonly label: string; read
         />
         {PANEL_TABS.map((entry) => (
           <Toggle
-            className="relative h-8 min-w-0 rounded-[10px]! bg-transparent px-2 text-[14px] font-medium text-muted-foreground transition-colors duration-(--duration-color) hover:bg-transparent hover:text-foreground data-pressed:bg-transparent data-pressed:text-strong max-md:h-11"
+            className="relative h-8 min-w-0 rounded-[10px]! bg-transparent px-2 text-14 font-medium text-muted-foreground transition-colors duration-(--duration-color) hover:bg-transparent hover:text-foreground data-pressed:bg-transparent data-pressed:text-strong max-md:h-11"
             data-pointer-motion=""
             data-testid={`bot-panel-tab-${entry.id}`}
             key={entry.id}
@@ -352,7 +352,7 @@ function SubPage(props: { readonly bot: DetailsBot | null; readonly place: Panel
     <div
       ref={element}
       tabIndex={-1}
-      className="flex flex-col gap-6 px-2 pt-2 pb-6 outline-none transition-[opacity,translate] duration-(--duration-enter) ease-(--ease-out) starting:translate-x-6 starting:opacity-0 motion-reduce:transition-opacity rtl:starting:-translate-x-6 [&_[data-settings-scroll-target]_h2]:text-[12px] [&_[data-settings-scroll-target]_h2]:font-medium [&_[data-settings-scroll-target]_h2]:text-muted-foreground [&_[data-slot=settings-group]]:rounded-group [&_[data-slot=settings-group]]:border-group-border [&_[data-slot=settings-group]]:bg-group [&_[data-slot=settings-group]]:shadow-none [&_[data-testid=bot-voice-select]]:min-w-0 [&_[data-testid=bot-voice-select]]:flex-1"
+      className="flex flex-col gap-6 px-2 pt-2 pb-6 outline-none transition-[opacity,translate] duration-(--duration-enter) ease-(--ease-out) starting:translate-x-6 starting:opacity-0 motion-reduce:transition-opacity rtl:starting:-translate-x-6 [&_[data-settings-scroll-target]_h2]:text-12 [&_[data-settings-scroll-target]_h2]:font-medium [&_[data-settings-scroll-target]_h2]:text-muted-foreground [&_[data-slot=settings-group]]:rounded-group [&_[data-slot=settings-group]]:border-group-border [&_[data-slot=settings-group]]:bg-group [&_[data-slot=settings-group]]:shadow-none [&_[data-testid=bot-voice-select]]:min-w-0 [&_[data-testid=bot-voice-select]]:flex-1"
       data-page={page}
       data-pointer-motion=""
       data-testid="bot-panel-subpage"

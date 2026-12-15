@@ -26,7 +26,7 @@ export function hiddenBotLine(record: BotRecord): string | null {
 function HiddenBotLine(props: { readonly record: BotRecord }) {
   const line = hiddenBotLine(props.record);
   return line === null ? null : (
-    <div className="truncate text-[12.5px] text-muted-foreground max-md:text-[14.5px]" data-testid="hidden-bot-line">
+    <div className="truncate text-12.5 text-muted-foreground max-md:text-14.5" data-testid="hidden-bot-line">
       {line}
     </div>
   );
@@ -51,14 +51,14 @@ export function HiddenBotsPage() {
       <PageBody narrow>
         <DirectoryGate directory={directory}>
           {error ? (
-            <p className="mb-3 text-[13px] text-destructive-foreground" role="alert">
+            <p className="mb-3 text-13 text-destructive-foreground" role="alert">
               {error}
             </p>
           ) : null}
           {hidden.length === 0 ? (
             directory.status === "loading" ? null : (
               // An empty list is a sentence in its place, with the way to fill it (grok-visual-gap §11).
-              <p className="text-[14px] text-muted-foreground max-md:text-[15px]" data-testid="hidden-bots-empty">
+              <p className="text-14 text-muted-foreground max-md:text-15" data-testid="hidden-bots-empty">
                 {phone ? (
                   "No hidden Bots. Long-press a Bot on the home screen, then Hide."
                 ) : (
@@ -88,7 +88,7 @@ export function HiddenBotsPage() {
                 >
                   <BotAvatar color={record.spec?.avatar.color} shape={record.spec?.avatar.shape} size={36} />
                   <div className="min-w-0">
-                    <div className="truncate text-[13.5px] font-medium text-strong max-md:text-[16px] max-md:font-semibold">{botName(record)}</div>
+                    <div className="truncate text-13.5 font-medium text-strong max-md:text-16 max-md:font-semibold">{botName(record)}</div>
                     {/* What it does, else its role; never its folder's slug, which nobody reads (QA a-12). */}
                     <HiddenBotLine record={record} />
                   </div>

@@ -379,7 +379,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
                   type="button"
                 >
                   <ClockIcon aria-hidden="true" className="size-4 shrink-0 text-bot" />
-                  <span className="min-w-0 truncate text-[15px] text-foreground" data-testid="routine-name">
+                  <span className="min-w-0 truncate text-15 text-foreground" data-testid="routine-name">
                     {routineTitle(routine.title)}
                   </span>
                   <RoutineRowEnd line={line} marker={marked ? marker : null} modelMissing={modelMissing} />
@@ -520,7 +520,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
       return (
         <>
           <PanelGroup action={newRoutine} label="Routines" testId="details-routines">
-            <p className="px-3.5 py-2.5 text-[13px] text-muted-foreground" data-testid="routines-empty">
+            <p className="px-3.5 py-2.5 text-13 text-muted-foreground" data-testid="routines-empty">
               None yet. Ask {bot.name} to do something on a schedule.
             </p>
           </PanelGroup>
