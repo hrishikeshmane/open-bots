@@ -17,70 +17,75 @@ stderr; with `--json` a failing command prints nothing on stdout). The launcher'
 word in its error answers (`"word"`). With `--verbose`, an unexpected error (`INTERNAL`) shows its
 whole text and stack, for a bug report.
 
-| Word | What to do next |
-| --- | --- |
-| `USAGE` | Run `openbots --help` for the commands and options. |
-| `BAD_SETTING` | Fix the setting the message names (a variable, config/host.env or a settings file), then run the command again. |
-| `NOT_ISOLATED` | OpenBots keeps its own state folder and ports: pick another folder (OPEN_BOTS_HOME) or port, never another install's. |
-| `WRONG_INSTALL` | That command is for the other kind of install (a release or the dev stack): see `openbots --help`. |
-| `NOT_CONFIRMED` | Nothing changed: pass the confirmation the message asks for. |
-| `SERVER_NOT_RUNNING` | Start OpenBots: `openbots start` (`openbots status` says what is up). |
-| `NOTHING_TO_RESTART` | Start it first: `openbots start`. |
-| `SERVER_UNHEALTHY` | Read `openbots logs`, then `openbots restart`. |
-| `SERVER_COMMAND_FAILED` | Run the command again with `--verbose`, and read `openbots logs`. |
-| `DISK_FULL` | Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left). |
-| `SETTINGS_SET_ASIDE` | OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it. |
-| `SERVER_MISSING` | Run `openbots setup` (on the dev stack: `npm run setup`). |
-| `WEB_APP_MISSING` | Run `openbots setup` again (in a checkout: `npm run build`). |
-| `PORT_BUSY` | Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`). |
-| `PORT_CONFLICT` | Drop the port flags: a running install keeps the ports it started on (`openbots status` shows them). |
-| `NOT_THIS_INSTALL` | Another program answers on this install's ports: stop it, or start OpenBots on other ports. |
-| `NO_TOKEN` | Start OpenBots once (`openbots start`): it writes the launcher's token. A script asks `openbots token` for one. |
-| `NO_SUCH_SESSION` | `openbots sessions` lists the paired browsers (`openbots devices` the phones). |
-| `SETUP_FAILED` | Read the message, fix what it names, then run setup again (`openbots setup`, or the command you started with). |
-| `NODE_TOO_OLD` | Install a newer Node (the install guide's "Get Node"), or use the README's one-line installer, which brings its own Node. |
-| `HASH_MISMATCH` | The file isn't the release you named: download it again and check its sha256. |
-| `BAD_MANIFEST` | This copy of OpenBots has no skills manifest (a checkout never has one): install from a release, or `npm run pack` and run `openbots skills install` from the unpacked tarball (`package/bin/openbots.mjs`). |
-| `UPDATE_FAILED` | This install is as it was: read the message, then run `openbots update` again. |
-| `SERVICE_FAILED` | Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile. |
-| `NO_SERVICE_MANAGER` | OpenBots runs until a reboot here: start it again with `openbots start` after one. |
-| `CLAUDE_INSTALL_FAILED` | Nothing was installed: check the network and try Connect Claude again, or install Claude Code yourself (OpenBots picks it up). |
-| `BROWSER_INSTALL_FAILED` | Nothing was installed: check the network, then press Install the browser again (or run `openbots tools install`). |
-| `TOOLS_MISSING` | Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). |
-| `NEEDS_WSL_TWO` | Make this WSL distribution WSL 2 (in PowerShell: `wsl --set-version <name> 2`), then run the command again (docs/guide/windows.md). |
-| `EXECUTOR_NOT_SET_UP` | Run `openbots executor setup`. |
-| `EXECUTOR_FAILED` | Read the message, then `openbots executor status`. |
-| `SIGN_FAILED` | Check the key and ssh-keygen (OpenSSH 8.0 or newer), then run `openbots sign` again. |
-| `NOT_A_BOT_FILE` | Pass a Bot the app exported (a .openbots.json file), then run `openbots sign` again. |
-| `TAILSCALE_PROBLEM` | Install Tailscale, log in, turn on MagicDNS and HTTPS, then `openbots url check` (docs/guide/remote-access.md). |
-| `REMOTE_OFF` | Turn the phone address on with `openbots url`. |
-| `LOCAL_ONLY` | Change this on your computer, not from a phone. |
-| `NO_SUCH_BOT` | `openbots status --bots` lists your Bots by name. |
-| `AMBIGUOUS_BOT` | More than one Bot matches: name it exactly (`openbots status --bots` lists them). |
-| `NO_SUCH_CARD` | `openbots status --bots` lists what is waiting; the card may be answered already. |
-| `NO_SUCH_ROUTINE` | `openbots routines` lists your Bots' routines with their ids. |
-| `AMBIGUOUS_CARD` | Name the card by its id (`openbots status --bots --json` lists them). |
-| `NEEDS_USER_APPROVAL` | Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app). |
-| `REDIRECT_NOT_DELIVERED` | A card was declined while you were away but its note didn't reach the Bot: open the Bot's chat and tell it to skip that step. |
-| `CHANNEL_NOT_PAIRED` | Pair it in the app (Settings › Channels), then try again. |
-| `PRIVATE_WORDS_MISSING` | Put your private terms (names, logins, hosts) in <dev root>/config/private-words.txt, one per line. |
-| `PRIVATE_WORDS_FOUND` | Generalise or remove each private term the scan names, then run it again. |
-| `PRIVATE_WORDS_BAD_RULE` | Fix the /regex/flags line the scan names in your private-word list. |
-| `PRIVATE_SCAN_SKIP_REFUSED` | A release is always scanned: unset OPEN_BOTS_PRIVATE_SCAN and keep your private-word list in place. |
-| `PRIVATE_COMMITS_FOUND` | Set your GitHub noreply address with git config user.email, then make the commits the scan names again before you push. |
-| `PRIVATE_COMMITS_UNREADABLE` | Look at the commit the scan names with git cat-file commit, and make it again with git commit. |
-| `BAD_REQUEST` | The request was malformed: update the app or the script that sent it. |
-| `FORBIDDEN` | That isn't allowed with this sign-in. |
-| `NOT_FOUND` | It isn't there any more: reload the app, or list it again. |
-| `CONFLICT` | Something else is changing it right now: try again in a moment. |
-| `CHANGED_ELSEWHERE` | It changed somewhere else: reload, then try again. |
-| `TOO_LARGE` | Send less: the message says the limit. |
-| `REFUSED` | Read the message: OpenBots doesn't accept that value. |
-| `RATE_LIMITED` | Wait a minute, then try again. |
-| `UPSTREAM_FAILED` | A service OpenBots needs didn't answer: check the network, then try again. |
-| `UNAVAILABLE` | That part of OpenBots isn't running: `openbots status` says why. |
-| `TIMEOUT` | It took too long: try again; `openbots logs` says more. |
-| `INTERNAL` | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
+Each row says what happened and what to do next. The `PRIVATE_…` words come only from the
+private-word scan, so only people building OpenBots from source meet them. The words from
+`BAD_REQUEST` on are the launcher's general answers to the app, a script or a command such as
+`openbots answer`, when no word above fits.
+
+| Word | What happened | What to do next |
+| --- | --- | --- |
+| `USAGE` | You typed a command, option or value `openbots` doesn't know, or a word too many. | Run `openbots --help` for the commands and options. |
+| `BAD_SETTING` | A variable, config/host.env or a settings file holds something OpenBots can't use (a relative path, two names that disagree, a file it can't read). | Fix the setting the message names (a variable, config/host.env or a settings file), then run the command again. |
+| `NOT_ISOLATED` | The state folder or a port you chose belongs to another app's server on this computer, or the folder is inside a git checkout. | OpenBots keeps its own state folder and ports: pick another folder (OPEN_BOTS_HOME) or port, never another install's. |
+| `WRONG_INSTALL` | You ran a command made for an installed copy of OpenBots from a checkout (or the other way round), or the service from a copy npx keeps in its cache. | That command is for the other kind of install (a release or the dev stack): see `openbots --help`. |
+| `NOT_CONFIRMED` | `openbots reset` wasn't confirmed (no terminal to ask on, or the folder typed isn't the one it asked for), or that folder isn't one it may delete. | Nothing changed: pass the confirmation the message asks for. |
+| `SERVER_NOT_RUNNING` | OpenBots isn't running here (it was stopped, or this install never started), so the command had nothing to talk to. | Start OpenBots: `openbots start` (`openbots status` says what is up). |
+| `NOTHING_TO_RESTART` | You ran `openbots restart` on an install that has never started. | Start it first: `openbots start`. |
+| `SERVER_UNHEALTHY` | OpenBots' server didn't start, or it is up but doesn't answer as it should; a start that fails this way stops everything it began. | Read `openbots logs`, then `openbots restart`. |
+| `SERVER_COMMAND_FAILED` | A command OpenBots gave its own server (for example while pairing a browser) failed. | Run the command again with `--verbose`, and read `openbots logs`. |
+| `DISK_FULL` | The disk that holds OpenBots' state folder is full, so the server couldn't save anything. | Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left). |
+| `SETTINGS_SET_ASIDE` | The server's settings file was cut off (a full disk, or the computer stopped, while it was written) or isn't JSON, so OpenBots moved it aside and started on its defaults. | OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Advanced › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it. |
+| `SERVER_MISSING` | OpenBots' own chat server isn't installed in this state folder yet, or doesn't start here. | Run `openbots setup` (on the dev stack: `npm run setup`). |
+| `WEB_APP_MISSING` | The web app's files aren't there (an install that didn't finish, or a checkout not built yet), or the web app doesn't answer for remote access. | Run `openbots setup` again (in a checkout: `npm run build`). |
+| `PORT_BUSY` | Another program holds a port OpenBots needs, or took it while OpenBots started; the message names the port. | Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`). |
+| `PORT_CONFLICT` | A port flag disagrees with the ports the running install uses, or two of its ports are set to the same number. | Drop the port flags: a running install keeps the ports it started on (`openbots status` shows them). |
+| `NOT_THIS_INSTALL` | Something other than this install answers on its ports (another OpenBots, or another program), so nothing was sent to it. | Another program answers on this install's ports: stop it, or start OpenBots on other ports. |
+| `NO_TOKEN` | This install has no launcher token yet (it has never started), or the launcher didn't take the one sent. | Start OpenBots once (`openbots start`): it writes the launcher's token. A script asks `openbots token` for one. |
+| `NO_SUCH_SESSION` | No paired browser or phone has the session or id you named. | `openbots sessions` lists the paired browsers (`openbots devices` the phones). |
+| `SETUP_FAILED` | Setup stopped before it finished (for example, the server couldn't be installed); the message says why. | Read the message, fix what it names, then run setup again (`openbots setup`, or the command you started with). |
+| `NODE_TOO_OLD` | The Node that runs `openbots` is older than the one OpenBots needs (the message names both). | Install a newer Node (the install guide's "Get Node"), or use the README's one-line installer, which brings its own Node. |
+| `HASH_MISMATCH` | A file OpenBots downloaded, or you gave it, isn't the exact one it expects (its sha256 differs), so nothing was installed. | The file isn't the release you named: download it again and check its sha256. |
+| `BAD_MANIFEST` | `openbots skills install` found no skills manifest it can read in this copy of OpenBots, so nothing was installed. | This copy of OpenBots has no skills manifest (a checkout never has one): install from a release, or `npm run pack` and run `openbots skills install` from the unpacked tarball (`package/bin/openbots.mjs`). |
+| `UPDATE_FAILED` | `openbots update` couldn't finish; the message says why. | This install is as it was: read the message, then run `openbots update` again. |
+| `SERVICE_FAILED` | The always-on service couldn't be installed, started or stopped, or didn't come up in time. | Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile. |
+| `NO_SERVICE_MANAGER` | This computer has no service manager OpenBots knows (systemd's user manager, launchd) and no cron, so nothing keeps OpenBots on. | OpenBots runs until a reboot here: start it again with `openbots start` after one. |
+| `CLAUDE_INSTALL_FAILED` | Connect Claude couldn't download Claude Code, the download failed a check (signature, size, checksum or version), or it didn't start. | Nothing was installed: check the network and try Connect Claude again, or install Claude Code yourself (OpenBots picks it up). |
+| `BROWSER_INSTALL_FAILED` | The browser for Bots couldn't be downloaded, or the download failed its size or checksum check. | Nothing was installed: check the network, then press Install the browser again (or run `openbots tools install`). |
+| `TOOLS_MISSING` | The sandbox tools Bots' commands need (bubblewrap and socat) are missing or don't work, and OpenBots' own copies couldn't stand in. | Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). |
+| `NEEDS_WSL_TWO` | This is WSL 1, where a Bot's commands can't be kept in their sandbox. | Make this WSL distribution WSL 2 (in PowerShell: `wsl --set-version <name> 2`), then run the command again (docs/guide/windows.md). |
+| `EXECUTOR_NOT_SET_UP` | Connected apps (Executor) aren't set up on this computer, or were turned off. | Run `openbots executor setup`. |
+| `EXECUTOR_FAILED` | Executor, which runs your connected apps, couldn't be installed or started (its port may be taken). | Read the message, then `openbots executor status`. |
+| `SIGN_FAILED` | `openbots sign` couldn't sign: there is no SSH key where it looked, or ssh-keygen is missing or older than OpenSSH 8.0. | Check the key and ssh-keygen (OpenSSH 8.0 or newer), then run `openbots sign` again. |
+| `NOT_A_BOT_FILE` | The file you gave `openbots sign` can't be read, or isn't a Bot the app exported. | Pass a Bot the app exported (a .openbots.json file), then run `openbots sign` again. |
+| `TAILSCALE_PROBLEM` | Tailscale isn't installed, logged in or set up for HTTPS, or Tailscale Serve refused, so remote access stays off. | Install Tailscale, log in, turn on MagicDNS and HTTPS, then `openbots url check` (docs/guide/remote-access.md). |
+| `REMOTE_OFF` | The phone address (remote access) is off. | Turn the phone address on with `openbots url`. |
+| `LOCAL_ONLY` | A phone or another device asked for something only this computer may change. | Change this on your computer, not from a phone. |
+| `NO_SUCH_BOT` | No Bot has the name you gave. | `openbots status --bots` lists your Bots by name. |
+| `AMBIGUOUS_BOT` | More than one Bot has the name you gave. | More than one Bot matches: name it exactly (`openbots status --bots` lists them). |
+| `NO_SUCH_CARD` | No waiting card matches the one you named. | `openbots status --bots` lists what is waiting; the card may be answered already. |
+| `NO_SUCH_ROUTINE` | No routine has the id you gave. | `openbots routines` lists your Bots' routines with their ids. |
+| `AMBIGUOUS_CARD` | More than one waiting card matches what you named. | Name the card by its id (`openbots status --bots --json` lists them). |
+| `NEEDS_USER_APPROVAL` | `openbots answer … --decision allow` was given without `--user-approved`, so nothing was sent. | Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app). |
+| `REDIRECT_NOT_DELIVERED` | You declined a card while you were away, and the note telling the Bot to skip that step couldn't be sent (`openbots logs` says so). | A card was declined while you were away but its note didn't reach the Bot: open the Bot's chat and tell it to skip that step. |
+| `CHANNEL_NOT_PAIRED` | Slack or Telegram isn't paired with your account yet, so the change was refused. | Pair it in the app (Settings › Channels), then try again. |
+| `PRIVATE_WORDS_MISSING` | The private-word scan (`scripts/scan-private.mjs`) found no list of your private terms, or an empty one. | Put your private terms (names, logins, hosts) in <dev root>/config/private-words.txt, one per line. |
+| `PRIVATE_WORDS_FOUND` | The private-word scan found one of your private terms in a file in the repository. | Generalise or remove each private term the scan names, then run it again. |
+| `PRIVATE_WORDS_BAD_RULE` | A /regex/flags line in your private-word list isn't a rule the scan can read. | Fix the /regex/flags line the scan names in your private-word list. |
+| `PRIVATE_SCAN_SKIP_REFUSED` | The scan for a release (`--release`) was told to skip the private words (OPEN_BOTS_PRIVATE_SCAN). | A release is always scanned: unset OPEN_BOTS_PRIVATE_SCAN and keep your private-word list in place. |
+| `PRIVATE_COMMITS_FOUND` | A commit you are about to push carries an address other than a GitHub noreply one, or a private term in its name or message. | Set your GitHub noreply address with git config user.email, then make the commits the scan names again before you push. |
+| `PRIVATE_COMMITS_UNREADABLE` | The private-word scan couldn't read the commits it had to check. | Look at the commit the scan names with git cat-file commit, and make it again with git commit. |
+| `BAD_REQUEST` | The launcher got a request it can't read, often from an app or script older or newer than it. | The request was malformed: update the app or the script that sent it. |
+| `FORBIDDEN` | The launcher refused: this sign-in (a phone, or a script's key) may not do that. | That isn't allowed with this sign-in. |
+| `NOT_FOUND` | What you asked for isn't there: it was deleted, or never was. | It isn't there any more: reload the app, or list it again. |
+| `CONFLICT` | Something else was changing the same thing at that moment, or it isn't ready for this yet. | Something else is changing it right now: try again in a moment. |
+| `CHANGED_ELSEWHERE` | It changed in another tab, device or program since you loaded it, so nothing was saved. | It changed somewhere else: reload, then try again. |
+| `TOO_LARGE` | What you sent is bigger than the launcher takes. | Send less: the message says the limit. |
+| `REFUSED` | The launcher, or `openbots`, won't take that value or that answer. | Read the message: OpenBots doesn't accept that value. |
+| `RATE_LIMITED` | There were too many tries in a short time. | Wait a minute, then try again. |
+| `UPSTREAM_FAILED` | Something OpenBots asked on your behalf (Slack or Telegram, a Bot's browser, the model writing a draft) didn't answer, or answered with an error. | A service OpenBots needs didn't answer: check the network, then try again. |
+| `UNAVAILABLE` | The part of OpenBots that answers this isn't running right now. | That part of OpenBots isn't running: `openbots status` says why. |
+| `TIMEOUT` | It took too long: an answer didn't come, or another `openbots` command held a file it needed. | It took too long: try again; `openbots logs` says more. |
+| `INTERNAL` | Something went wrong that OpenBots didn't expect: a bug. | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
 
 ## Common problems
 
@@ -88,28 +93,38 @@ whole text and stack, for a bug report.
 The file had been cut off: the disk filled up, or the computer stopped, while it was being written.
 OpenBots kept the cut copy beside it and started on its defaults, which keep every safety setting.
 Bots stop answering until you set them up again in the app (Set up); copy anything else you need
-from the cut copy, then delete it.
+from the cut copy, then delete it. Until you delete it, `openbots status` lists it under "needs
+you", and **Settings › Advanced › Diagnostics** shows it as **Server settings**, so you see it even
+when OpenBots runs as a service (`SETTINGS_SET_ASIDE`).
 
 **`openbots status` says "the server keeps exiting".**
-OpenBots tries the server again every few seconds (at most every 30). When another program holds
-the server's port, status names it: stop that program, or move OpenBots with
-`openbots restart --port N`. Otherwise `openbots logs` shows why it exits; `openbots stop` stops
-the tries.
+OpenBots tries the server again every few seconds (at most every 30). When another program holds the
+server's port, status says so (and names it when it can): stop that program, or move OpenBots with
+`openbots restart --port N`. Otherwise `openbots logs` shows why it exits; `openbots stop` stops the
+tries.
 
 **The installer says "there is no OpenBots release yet".**
 OpenBots has no published release so far, so there is nothing to download yet, and the installer
 changed nothing. Until the first release, run OpenBots from a clone
 ([From a checkout](install.md#from-a-checkout)).
 
+**Setup says "Setup stopped. Run the same command again to carry on."**
+Setup was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
+download that had finished comes from its cache. Two setups started at the same time both finish:
+the later one finds OpenBots already up and says Running.
+
+**`openbots status` in a checkout says channels "can't be read until this checkout is set up".**
+The checkout's packages aren't installed yet. Run `npm run setup` in it, then `openbots status` again.
+
 **npm says "404 Not Found" for `openbots`.**
 OpenBots isn't on the npm registry. Install the desktop app, or run the one-line installer
 ([Install](../../README.md#install)).
 
 **`node` stops with "GLIBC_2.28 not found" (or 2.27).**
-Your Linux is older than the nodejs.org build supports. Run the one-line installer: it sees that
-and brings a Node built for older systems, for OpenBots only. To use your own instead, take the
-`linux-x64-glibc-217` build of the same Node version from unofficial-builds.nodejs.org
-([Get Node](install.md#get-node)).
+Your Linux is older than the nodejs.org build supports. On x64, run the one-line installer: it sees
+that and brings a Node built for older systems, for OpenBots only (on arm64 it stops instead: there
+is no such build). To use your own instead, take the `linux-x64-glibc-217` build of the same Node
+version from unofficial-builds.nodejs.org ([Get Node](install.md#get-node)).
 
 **Apps on an older Linux (glibc older than 2.35) don't start.**
 They run with OpenBots' own system libraries ([Older Linux](install.md#older-linux-glibc-older-than-228)).
@@ -122,6 +137,12 @@ download that failed (no network to deb.debian.org or PyPI): set `OPEN_BOTS_GLIB
 architecture is other than x64 or arm64, or it has `OPEN_BOTS_EXECUTOR_COMPAT=0` set. "Connected
 apps are untested on musl systems": this is a musl Linux (such as Alpine), where apps don't start.
 
+**The log or `openbots executor status` says an archive "doesn't unpack".**
+The words after the colon say why. "tar was stopped by SIGTERM before it finished": OpenBots was
+stopped (`openbots stop`, or a restart) while it unpacked; start it again (`openbots start`, or
+`openbots setup` for the chat server's archive) and it unpacks again. Anything else is what tar
+said, or how it ended: send it with a bug report.
+
 **A message fails with "Your computer's disk is full", or "OpenBots couldn't save this on your computer".**
 The disk that holds OpenBots' state folder (`~/.openbots` unless you set `OPEN_BOTS_HOME`) has no
 room left, so the message was not saved. Free up some space on that disk, then send it again. If
@@ -130,23 +151,134 @@ While the disk is full, OpenBots says so once in `openbots logs` and waits longe
 (up to five minutes); once there is room again it picks up by itself, with no restart.
 
 **Setup says Bots' commands "can't run safely from a folder this deep".**
-OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose`
-says by how much, for the `bot-tmp` folder inside it; a link in it counts as the real path). Pick a state folder you own whose full path is 64 characters or less, run
+OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says
+by how much, for the `bot-tmp` folder inside it; a link in it counts as the real path). Pick a state
+folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
 **Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details): Bot sessions refuse to start.**
-On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand
-in (they are Linux x64 only). Setup's line names the one command for your distro
-(`openbots setup --verbose` adds the reason). Install them (`sudo apt install bubblewrap socat` or
-`sudo dnf install bubblewrap socat`), or without root follow
-[the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's
-wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install:
-start OpenBots from a plain Terminal or its service, not from inside another sandbox
-([On a Mac](install.md#on-a-mac)). On Ubuntu 23.10 or later, setup's line names one `sudo sh …`
-step instead: see the next section.
+On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand in
+(they are Linux x64 only). Setup's line names the command for your distro when it knows your package
+manager (`openbots setup --verbose` adds the reason). Install them
+(`sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`), or without root follow
+[the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's wrong.
+Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install: start
+OpenBots from a plain Terminal or its service, not from inside another sandbox
+([On a Mac](install.md#on-a-mac)). On Ubuntu 23.10 or later, setup's line names one `sudo sh …` step
+instead: see [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox).
 
-### Ubuntu: AppArmor blocks the sandbox
+**Connect Claude says Claude Code couldn't be downloaded, the download didn't match its published checksum, it isn't signed by Claude Code's publisher, or the publisher offered an older version.**
+Nothing was installed, so trying again is safe (`CLAUDE_INSTALL_FAILED`). OpenBots downloads Claude
+Code from `downloads.claude.ai` over https, checks the publisher's signature on the release's
+manifest, and checks the file against the size and checksum that manifest lists before running it
+([what is checked](safety.md#the-claude-code-connect-claude-installs)). "Isn't signed by Claude
+Code's publisher": the release host served a manifest without a valid signature by Claude Code's
+release key; try again later, or install Claude Code yourself from code.claude.com. "Couldn't be
+downloaded": this computer can't reach that address (a proxy or firewall, or no network), so fix
+that and press **Try again**. "Didn't match its published checksum": something between you and the
+publisher changed the file; try again on another network. "Offered an older version than the one on
+this computer": the release host named an older release than the Claude Code OpenBots already
+installed, and OpenBots never replaces a newer one with an older one; the one you have keeps
+working, so try again later. "Didn't start on this computer": install Claude Code yourself from
+code.claude.com. Either way, a Claude Code you install yourself is picked up within a minute, with
+no restart.
+
+**The Computer tab says the browser isn't installed, that it couldn't be downloaded, or that it needs libraries this computer doesn't have.**
+A Bot's own browser is a separate download of about 105 to 132 MB (the Computer tab says its size),
+made once per computer. Press **Install the browser** in the Computer tab on that computer (a phone
+can only watch), or run `openbots tools install` there. OpenBots downloads Chrome's browser build
+for testing from `storage.googleapis.com` over https, checks its size and SHA-256 against the ones
+written into OpenBots before unpacking it, and keeps it in its own folder. If any of that fails,
+nothing was installed, so trying again is safe (`BROWSER_INSTALL_FAILED`). "Couldn't be downloaded":
+this computer can't reach that address; fix that and press **Try again**. "Didn't match" or "had
+something in it that isn't the browser": something between you and that address changed the file;
+try again on another network. "Needs libraries this computer doesn't have": the browser is installed
+but can't start until you add the libraries the message names (on Debian or Ubuntu it gives the
+`sudo apt install …` line); then press **Open a browser** again.
+
+**A download fails behind a proxy, or its message says "a proxy may be in the way".**
+OpenBots' own downloads (the server, Debian's glibc and patchelf on an older Linux, the sandbox
+tools from a URL, Executor, the browser for Bots, Claude Code and `openbots update`) use
+`HTTPS_PROXY` by themselves, and reach a host in `NO_PROXY` directly. Set them where you run
+`openbots`; for the always-on service, which doesn't read your shell, put the lines in
+`config/host.env` in OpenBots' state folder
+([Settings for this machine](install.md#settings-for-this-machine)). "A proxy may be in the way":
+what came through the proxy failed its size, checksum or signature check, so nothing was installed;
+check the proxy, or add the host the message names to `NO_PROXY` if this computer reaches it
+directly. "The proxy wants a user name and password": put them in `HTTPS_PROXY` as
+`http://user:password@host:port` (OpenBots never prints the password). A `socks5://` proxy is
+refused: use an `http://` or `https://` one. OpenBots' calls to itself on this computer never go
+through a proxy.
+
+**Connect Claude's sign-in fails, stops, or never moves on.**
+"That code didn't work": press **Try again**, and copy the whole code the sign-in page shows.
+"Signing in stopped" or "took too long": press **Try again** when you're ready (a sign-in waits ten
+minutes). If the page can't open in this browser, **Copy link** and open it in a browser on the
+same computer, or use **Try another way**: run `claude` in a terminal on that computer and type
+`/login`. The screen moves on by itself once Claude answers.
+
+**"Bots login" isn't green, or says Claude Code isn't installed.**
+OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from, in the usual
+install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun, and the Node version
+managers Volta, nvm, fnm, asdf and mise), and last in its
+own folder (`~/.openbots/cli/bin`, where **Connect Claude** installs it). Install Claude Code, or
+use **Connect Claude** in the app: OpenBots picks it up within a minute, with no restart and no
+setup again. A `claude` somewhere else needs its folder on that `PATH`, then `openbots restart`. If
+it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
+running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
+
+**`openbots setup` or `openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
+Another program holds that port: the message names it, and nothing was started (setup checks before
+it downloads anything). This happens only for a port you chose, or one a start already recorded: on
+a first start the usual ports move to free ones by themselves ("the usual ports are taken here, so
+this install uses … (remembered)"). Pick free ones:
+`openbots start --port 4873 --web-port 5274 --control-port 4879` (or `OPEN_BOTS_SERVER_PORT`,
+`OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
+port while OpenBots starts, `start` stops everything it started and says which port.
+
+**The signed-in link doesn't work.**
+It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one
+(`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type it on
+the app's Connect page. Or skip the link: a browser that isn't connected shows a code; type it where
+OpenBots is already signed in on this computer. From your laptop, use `openbots connect`
+([From your laptop](install.md#from-your-laptop)). To use another device, set up
+[remote access](remote-access.md).
+
+**My phone can't reach OpenBots.**
+**Settings › Computer › Remote access** (or `openbots url status`) should say it's on; while it's
+off it says what Tailscale still needs. Both devices need Tailscale, logged in as you, with
+MagicDNS and HTTPS certificates on in the Tailscale admin console. `openbots url check` re-tests
+the address. If `openbots url` says Tailscale needs you as its operator, run
+`sudo tailscale set --operator=$USER` once. On an iPhone, open OpenBots from the Home Screen, not
+from Safari, for pushes.
+
+**A Bot says your provider doesn't offer its model on this account.**
+Your account can't use that model. The card offers a model that worked here; or pick another in the
+Bot's panel (**Details › Model**).
+
+**"Codex 0.144.3 is too old for Bots".**
+Codex Bots need Codex 0.166.0 or newer: an older one refuses the settings OpenBots writes for
+them, and every reply would fail. Update Codex (`npm install -g @openai/codex`, or the way you
+installed it), then **Re-check** on the **Codex** row in **Settings › Models and usage** (or run
+`openbots setup`). Claude Bots are not affected.
+
+**Codex cards only offer Allow once.**
+Run `npm run verify:codex-bots-offline` in the checkout (no model call). Run it again after every
+Codex update.
+
+**A Bot's routines are paused.**
+Routines from templates and imports start paused; resume them in the Bot's panel (**Routines**). If
+the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
+
+**`openbots: command not found`.**
+Add `export PATH="$HOME/.local/bin:$PATH"` to your shell's rc file and open a new shell.
+
+**Something else.**
+`openbots status` and `openbots logs` are the place to start. If the installed app misbehaves,
+`openbots start --no-service-worker` serves it without its offline copy.
+
+## Ubuntu: AppArmor blocks the sandbox
 
 **Setup says Bots' commands "can't run safely here yet: this computer's AppArmor blocks their
 sandbox", or the app's first screen says the same.** Ubuntu 23.10 and later keep every program
@@ -168,10 +300,10 @@ account's home, or under a folder named `home` or `Users`), the command names it
 Then run `openbots setup` again. OpenBots never runs `sudo` itself. What the step does:
 
 - It copies OpenBots' own pinned `bwrap` and `socat` into `/usr/local/libexec/openbots`, owned by
-  root, and checks each copy's sha256 against the one this release pins. A mismatch changes nothing.
-- It adds one AppArmor profile, `/etc/apparmor.d/openbots-bwrap`, for that one `bwrap` file. That
-  copy may set up the sandbox; every command it then starts for a Bot runs with no special rights
-  (no capabilities), as Ubuntu's own rule gives any program.
+  root, and checks each copy's sha256 against the one this release pins. A mismatch installs nothing.
+- It adds one AppArmor file, `/etc/apparmor.d/openbots-bwrap`, for that one `bwrap` file. That
+  copy may set up the sandbox; every command it then starts for a Bot runs under a second profile
+  in that file with no special rights (no capabilities), as Ubuntu's own rule gives any program.
 - It changes no setting: the restriction stays on for every other program. A copy of `bwrap`
   anywhere else, your own folders included, is still refused.
 
@@ -179,95 +311,3 @@ To undo it, add `--remove`: `sudo sh <the same path> --remove`. After an update 
 pinned tools, setup asks for the step again, because the copies in `/usr/local/libexec/openbots`
 are then another version's and OpenBots stops using them. `openbots tools status` shows which
 tools the Bots use. On arm64 there are no pinned tools yet, so setup offers no step there.
-
-**Connect Claude says Claude Code couldn't be downloaded, the download didn't match its checksum, it isn't signed by its publisher, or the publisher offered an older version.**
-Nothing was installed, so trying again is safe (`CLAUDE_INSTALL_FAILED`). OpenBots downloads
-Claude Code from `downloads.claude.ai` over https, checks the publisher's signature on the release's
-manifest, and checks the file against the size and checksum that manifest lists before running it
-([what is checked](safety.md#the-claude-code-connect-claude-installs)). "Isn't signed by its
-publisher": the release host served a manifest without a valid signature by Claude Code's release
-key; try again later, or install Claude Code yourself from code.claude.com. "Couldn't be downloaded": this computer can't
-reach that address (a proxy or firewall, or no network), so fix that and press **Try again**.
-"Didn't match its checksum": something between you and the publisher changed the file; try again
-on another network. "Offered an older version than the one on this computer": the release host named
-an older release than the Claude Code OpenBots already installed, and OpenBots never replaces a
-newer one with an older one; the one you have keeps working, so try again later.
-"Didn't start on this computer": install Claude Code yourself from
-code.claude.com. Either way, a Claude Code you install yourself is picked up within a minute, with
-no restart.
-
-**The Computer tab says the browser isn't installed, or that it couldn't be downloaded.**
-A Bot's own browser is a separate download of about 105 to 132 MB (the Computer tab says its
-size), made once per computer. Press
-**Install the browser** in the Computer tab on that computer (a phone can only watch), or run
-`openbots tools install` there. OpenBots downloads Chrome's browser build for testing from
-`storage.googleapis.com` over https, checks its size and SHA-256 against the ones written into
-OpenBots before unpacking it, and keeps it in its own folder. If any of that fails, nothing was
-installed, so trying again is safe (`BROWSER_INSTALL_FAILED`). "Couldn't be downloaded": this
-computer can't reach that address; fix that and press **Try again**. "Didn't match" or "had
-something in it that isn't the browser": something between you and that address changed the
-file; try again on another network.
-
-**Connect Claude's sign-in fails, stops, or never moves on.**
-"That code didn't work": press **Try again**, and copy the whole code the sign-in page shows.
-"Signing in stopped" or "took too long": press **Try again** when you're ready (a sign-in waits ten
-minutes). If the page can't open in this browser, **Copy link** and open it in a browser on the
-same computer, or use **Try another way**: run `claude` in a terminal on that computer and type
-`/login`. The screen moves on by itself once Claude answers.
-
-**"Bots login" isn't green, or says Claude Code isn't installed.**
-OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from, in the usual
-install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun, and the Node version
-managers Volta, nvm, fnm, asdf and mise), and last in its
-own folder (`~/.openbots/cli/bin`, where **Connect Claude** installs it). Install Claude Code, or
-use **Connect Claude** in the app: OpenBots picks it up within a minute, with no restart and no
-setup again. A `claude` somewhere else needs its folder on that `PATH`, then `openbots restart`. If
-it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
-running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
-
-**`openbots setup` or `openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
-Another program holds that port: the message names it, and nothing was started (setup checks
-before it downloads anything). This happens only for a port you chose; the usual ports move to
-free ones by themselves on a first start. Pick free ones:
-`openbots start --port 4873 --web-port 5274 --control-port 4879` (or `OPEN_BOTS_SERVER_PORT`,
-`OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
-port while OpenBots starts, `start` stops everything it started and says which port.
-
-**The signed-in link doesn't work.**
-It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new
-one (`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type
-it on the app's Connect page. Or skip the link: a browser that isn't connected shows a
-code; type it where OpenBots is already signed in on this computer. From your laptop, use `openbots connect` ([From your laptop](install.md#from-your-laptop)). To use another device, set up [remote access](remote-access.md).
-
-**My phone can't reach OpenBots.**
-**Settings › Computer › Remote access** (or `openbots url status`) should say it's on; while it's
-off it says what Tailscale still needs. Both devices need Tailscale, logged in as you, with
-MagicDNS and HTTPS certificates on in the Tailscale admin console. `openbots url check` re-tests
-the address. If `openbots url` says Tailscale needs you as its operator, run
-`sudo tailscale set --operator=$USER` once. On an iPhone, open OpenBots from the Home Screen, not
-from Safari, for pushes.
-
-**A Bot says your provider doesn't offer its model on this account.**
-Your account can't use that model (some Bedrock accounts reject some models). The card offers a
-model that worked here; or pick another in the Bot's panel (**Details › Model**).
-
-**"Codex 0.144.3 is too old for Bots".**
-Codex Bots need Codex 0.166.0 or newer: an older one refuses the settings OpenBots writes for
-them, and every reply would fail. Update Codex (`npm install -g @openai/codex`, or the way you
-installed it), then **Re-check** on the **Codex** row in **Settings › Models and usage** (or run
-`openbots setup`). Claude Bots are not affected.
-
-**Codex cards only offer Allow once.**
-Run `npm run verify:codex-bots-offline` in the checkout (about a minute, no model call). Run it
-again after every Codex update.
-
-**A Bot's routines are paused.**
-Routines from templates and imports start paused; resume them in the Bot's panel
-(**Routines**). If the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
-
-**`openbots: command not found`.**
-Add `export PATH="$HOME/.local/bin:$PATH"` to your shell's rc file and open a new shell.
-
-**Something else.**
-`openbots status` and `openbots logs` are the place to start. If the installed app misbehaves,
-`openbots start --no-service-worker` serves it without its offline copy.
