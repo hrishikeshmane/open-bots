@@ -150,6 +150,8 @@ fail](#checks-that-sometimes-fail).
 | `wave3-real.ts` | `node scripts/qa/wave3-real.ts` | Batch approvals and the usage question on real Claude | the owner only | not run by agents |
 | `wave4-real.ts` | `node scripts/qa/wave4-real.ts` | Edited drafts and event routines on real Claude | the owner only | not run by agents |
 | `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags) | The runner: every `*-e2e` script on private lanes, results.md | CI (every PR) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
+| `e2e-artifacts.mjs` | `node scripts/qa/e2e-artifacts.mjs --from DIR --to DIR` | Copies an e2e-all run's results and only the failing (or quarantined) scripts' logs and shots, every pairing link, pairing code, bearer and credential shape masked; refuses to upload a leftover | the nightly workflow (e2e-nightly.yml) | seconds |
+| `e2eQuarantine.mjs` | imported | The named quarantine: a runner-unstable check with its cause and the PR or issue that fixes it (empty list) | used by e2e-all.mjs | runs inside e2e-all.mjs |
 | `browser.mjs` | `node scripts/qa/browser.mjs --steps FILE` | Headless Chrome steps runner (used by most scripts) | used by other scripts | runs inside the scripts that use it |
 | `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
