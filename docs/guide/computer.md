@@ -1,7 +1,7 @@
 # A Bot's own browser
 
 A Bot can have its own web browser, where it opens pages, reads them, clicks and types.
-It's off until you turn it on: open the Bot's panel (the button at the top right of its chat), go to its **Computer** tab and press **Turn on** (or **Advanced › Computer**). It works on Linux only.
+It's off until you turn it on: open the Bot's panel (the button at the top right of its chat), go to its **Computer** tab and press **Turn on** (or **Advanced › Computer**). It works on Linux only: the browser runs inside a Linux sandbox (bubblewrap) that walls it off from your files and your network, and a Mac has no such box for it yet.
 
 The Computer tab shows the browser live. **Open a browser** starts it and hands it to you, so you can type an address or sign in first. The panel shows who is using it, with **Take over** and **Give back**. Full screen opens the larger Computer page, and the × closes the browser; the Bot opens it again the next time it needs it. When a Bot can't have a browser here, the panel says why and what to do.
 
