@@ -44,4 +44,9 @@ describe("the type scale", () => {
     const breakpoints = Object.fromEntries([...css.matchAll(/--breakpoint-([a-z0-9]+):\s*([^;]+);/g)].map((match) => [match[1], match[2]!.trim()]));
     expect(breakpoints).toEqual({ sm: "640px", md: "768px", lg: "1024px", xl: "1280px", "2xl": "1536px" });
   });
+
+  it("keys touch sizes to a finger, not the width: `touch:` is a phone's width or any coarse pointer", () => {
+    // A phone on its side (844px) and a touch tablet (1024px) are past `md` and got desktop targets.
+    expect(css).toMatch(/@custom-variant touch \{\s*@media \(max-width: 767px\), \(pointer: coarse\) \{\s*@slot;/);
+  });
 });
