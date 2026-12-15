@@ -30,6 +30,10 @@
 //   {"hover": selector} (the mouse moves to its centre; with --fine-pointer, hover styles apply)
 //   {"drag": selector, "by": [dx, dy], "steps": 20, "stepMs": 8} (a real mouse drag from its centre)
 //   {"dblclick": selector} (a real mouse double-click at its centre)
+//   {"mouseClick": selector} (a real mouse click at its centre, scrolled into view first: a person's
+//   click, with the user activation that a popup or a new tab needs; {"click"} is el.click(), which has none)
+//   {"closeOpenedTabs": true} (closes every tab but this one, e.g. one a click opened, and brings this
+//   one to the front: in a full Chrome a tab behind another is hidden and can't be screenshot)
 //   {"touch": true|false} (touch emulation) | {"tap": selector} (a touch tap at its centre; the
 //   finger stays down 60 ms, or "holdMs": 700 for a long press) | {"pen": selector} (a stylus press
 //   there, pointerType "pen", with the same "holdMs")
@@ -54,6 +58,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
+import { QUIET_CHROME_ARGS, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
 
@@ -92,7 +97,9 @@ function insideQaUserNamespace() {
 }
 
 const timeoutMs = Number(values.timeout);
+const callLimitMs = Math.max(timeoutMs * 4, 120_000);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-"));
+seedQuietProfile(profile);
 const launchMarker = randomUUID();
 const launchedAt = Date.now();
 const chrome = spawn(
@@ -104,10 +111,8 @@ const chrome = spawn(
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-gpu",
-    // The test browser's own calls home (component updates, time and variations fetches: a full
-    // Chrome like a CI runner's makes them, the headless shell doesn't): none, so what a run sees is the page's.
-    "--disable-background-networking",
-    "--disable-component-update",
+    // The test browser's own calls home: none (chromeProfile.mjs), so what a run sees is the page's.
+    ...QUIET_CHROME_ARGS,
     // No window of this run is put in the background for being covered by another (Playwright's defaults too).
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
@@ -260,7 +265,16 @@ function countSentFrame(payload) {
 function send(method, params = {}, sessionId) {
   const id = ++nextId;
   socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  // A call the browser never answers fails with its name, after the longest any step may wait
+  // (a run that hangs silently until its script's limit says nothing about where).
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    setTimeout(() => {
+      if (!pending.has(id)) return;
+      pending.delete(id);
+      reject(new Error(`${method}: no answer from the browser within ${Math.round(callLimitMs / 1000)} s`));
+    }, callLimitMs).unref();
+  });
 }
 
 const { targetId } = await send("Target.createTarget", { url: "about:blank" });
@@ -356,7 +370,15 @@ async function step(action) {
     for (const type of ["keyDown", "keyUp"]) {
       await page("Input.dispatchKeyEvent", { type, key: action.press, ...(code ? { code } : {}), modifiers, ...(action.press.length === 1 ? { text: type === "keyDown" ? action.press : undefined } : {}) });
     }
-  } else if (action.eval) report.evals.push(await evaluate(action.eval));
+  } else if (action.eval) {
+    // An eval that navigates (`location.assign(…), 'noop'`): when the new page commits before Chrome
+    // answers, Chrome says "Inspected target navigated or closed" (2 of 12 runs on a runner). The
+    // navigation is what was asked; it reads as "noop", so a json step lost this way is missing, not wrong.
+    report.evals.push(await evaluate(action.eval).catch((error) => {
+      if (/Inspected target navigated or closed/.test(String(error?.message ?? error))) return "noop";
+      throw error;
+    }));
+  }
   else if (action.screenshot) await screenshot(action.screenshot);
   else if (action.sleep) await new Promise((resolve) => setTimeout(resolve, action.sleep));
   else if (action.viewport) {
@@ -412,6 +434,16 @@ async function step(action) {
       await new Promise((resolve) => setTimeout(resolve, action.stepMs ?? 8));
     }
     await page("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y: y + dy, button: "left", buttons: 0, clickCount: 1 });
+  } else if (action.closeOpenedTabs) {
+    const { targetInfos } = await send("Target.getTargets");
+    for (const target of targetInfos) if (target.type === "page" && target.targetId !== targetId) await send("Target.closeTarget", { targetId: target.targetId }).catch(() => undefined);
+    await page("Page.bringToFront");
+  } else if (action.mouseClick) {
+    await waitFor(action.mouseClick);
+    const { x, y } = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(action.mouseClick)}); el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
   } else if (action.dblclick) {
     await waitFor(action.dblclick);
     const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.dblclick)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
