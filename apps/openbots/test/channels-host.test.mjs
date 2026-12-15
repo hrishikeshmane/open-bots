@@ -17,7 +17,7 @@ import { describe, it } from "node:test";
 import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { channelsRoutes } from "../src/channels/api.mjs";
-import { readChannelsConfig, writeChannelsConfig } from "../src/channels/config.mjs";
+import { channelsDirOf, readChannelsConfig, writeChannelsConfig } from "../src/channels/config.mjs";
 import { channelBotsInTurns, createChannelsHost } from "../src/channels/host.mjs";
 import { closerOf, recordTerminalAnswer } from "../src/control/closers.mjs";
 import { appendRuleAudit } from "../src/control/rules.mjs";
@@ -728,6 +728,71 @@ describe("channels host: round 2 (reviews)", () => {
     const words = s.host.messages("ana");
     assert.equal(words.messages.length, 1);
     assert.equal(words.messages[0].text, "remember me");
+    s.host.stop();
+  });
+});
+
+describe("channels host: its files stay readable (soak)", () => {
+  it("keeps host, outbox and words under the file budget however many messages come in a week; open work and the newest words stay", async () => {
+    const budget = 16 * 1024;
+    const s = await setup({ hostOptions: { fileBudgetBytes: budget } });
+    const dir = channelsDirOf(s.paths);
+    const sizes = () => Object.fromEntries(fs.readdirSync(dir).filter((name) => /^(host|outbox|words)/.test(name)).map((name) => [name, fs.statSync(path.join(dir, name)).size]));
+    const largest = {};
+    // The gateway's answers: every post and reaction went out.
+    let acked = 0;
+    const ack = async () => {
+      for (const item of s.sent.slice(acked)) await s.host.onSent({ id: item.id, ok: true, ts: String(acked) });
+      acked = s.sent.length;
+    };
+    // A post the gateway never answers stays pending: it is never trimmed, however full the outbox gets.
+    s.j.owner("the first, its reaction never answered");
+    await s.drive(2);
+    const pending = s.sent.map((item) => item.id);
+    acked = s.sent.length;
+    const outboxItems = () => JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((name) => name.startsWith("outbox"))), "utf8")).items;
+    s.t3.finish("chat-slack", "ok");
+    await s.drive(2);
+    await ack();
+    // 40 messages of about 1.5 KB each, each answered: about 60 KB of words and 120 KB of frames and replies in one day.
+    for (let index = 0; index < 40; index += 1) {
+      s.j.owner(`message ${index} ${"word ".repeat(300)}`);
+      await s.drive(2);
+      await ack();
+      s.t3.finish("chat-slack", `reply ${index} ${"answer ".repeat(200)}`);
+      await s.drive(2);
+      await ack();
+      for (const [name, size] of Object.entries(sizes())) largest[name] = Math.max(largest[name] ?? 0, size);
+    }
+    assert.ok(Object.keys(largest).length >= 3, JSON.stringify(largest));
+    for (const [name, size] of Object.entries(largest)) assert.ok(size <= budget, `${name} reached ${size} bytes (budget ${budget})`);
+    const view = s.host.messages("ana");
+    assert.match(view.messages.at(-1).text, /^message 39 /, "the newest words are kept");
+    assert.ok(view.messages.length < 40, "the oldest words went");
+    assert.ok(pending.length > 0 && pending.every((id) => outboxItems().some((item) => item.id === id && item.state === "pending")), "the unanswered post is still pending");
+    // Still delivering after all that: the next message goes and is answered; while it runs its delivery is kept.
+    s.j.owner("still there?");
+    await s.drive(2);
+    const hostNow = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((name) => name.startsWith("host"))), "utf8"));
+    assert.ok(hostNow.deliveries.some((entry) => entry.endedAt === null), "the delivery under way is kept");
+    assert.ok(hostNow.records.some((record) => /still there/.test(record.text ?? "") ), "and its record");
+    s.t3.finish("chat-slack", "yes");
+    await s.drive(2);
+    assert.ok(s.posts().some((text) => text.startsWith("yes")), s.posts().slice(-3));
+    s.host.stop();
+  });
+
+  it("never trims a message that still waits: past the budget, what is queued behind a running reply all stays", async () => {
+    const s = await setup({ hostOptions: { fileBudgetBytes: 8 * 1024 } });
+    const dir = channelsDirOf(s.paths);
+    s.j.owner("a long job");
+    await s.drive(2);
+    for (let index = 0; index < 20; index += 1) s.j.owner(`queued ${index} ${"word ".repeat(200)}`);
+    await s.drive(3);
+    const host = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((name) => name.startsWith("host"))), "utf8"));
+    const waiting = host.records.filter((record) => /^queued /.test(record.text ?? ""));
+    assert.equal(waiting.length, 20, JSON.stringify(host.records.map((record) => record.state)));
+    assert.ok(waiting.every((record) => !["replied", "failed", "consumed", "expired", "dropped", "discarded"].includes(record.state)));
     s.host.stop();
   });
 });

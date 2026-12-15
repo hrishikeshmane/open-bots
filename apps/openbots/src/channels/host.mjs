@@ -70,6 +70,36 @@ export const chatKeyOf = (surface, botId) => `${surface}:${botId}`;
 const HOURGLASS = "hourglass_flowing_sand";
 /** Records and deliveries kept this long after they finish. */
 const KEEP_MS = 7 * 24 * 60 * 60_000;
+/**
+ * The most a host, outbox or words file is written with: three quarters of what its reader takes
+ * (config.mjs MAX_FILE, 1 MB), so a write never leaves a file the next read refuses. Past it the
+ * oldest finished entries go first (the soak: at about 1.4 KB a message, host.json passes 1 MB
+ * within the week's keep at about 100 messages a day, and every tick after that failed).
+ */
+export const FILE_BUDGET_BYTES = 768 * 1024;
+/** A record in one of these states is done with (the week's prune and the budget take only these). */
+const FINISHED_RECORD_STATES = ["replied", "failed", "consumed", "expired", "dropped", "discarded"];
+
+/**
+ * `entries` without their oldest `removable` ones, until the file they are part of (`fileBytes`
+ * long now, pretty-printed) fits `budget`. An entry is counted at its own pretty length, less than
+ * its nested length in the file, so a little more than needed goes, never less.
+ */
+export function trimToBudget(entries, removable, fileBytes, budget) {
+  let over = fileBytes - budget;
+  if (over <= 0) return entries;
+  const drop = new Set();
+  for (const entry of entries) {
+    if (over <= 0) break;
+    if (!removable(entry)) continue;
+    drop.add(entry);
+    over -= JSON.stringify(entry, null, 2).length;
+  }
+  return entries.filter((entry) => !drop.has(entry));
+}
+
+/** A value's pretty-printed length (writeChannelsJson's), read only when its compact one could pass `budget`. */
+const prettyBytes = (value, compactLength, budget) => (compactLength * 4 <= budget ? compactLength : JSON.stringify(value, null, 2).length);
 /** An outbox item that couldn't be posted within this is dropped (Settings shows it). */
 const OUTBOX_DROP_MS = 60 * 60_000;
 /** How often the host looks while nothing is in flight, and while something is. */
@@ -200,6 +230,8 @@ export function createChannelsHost({
   redactJournal = () => applyRedaction(channelsDirOf(paths), surface),
   /** Every surface's channel turns for a Bot (the hub's `automaticRuns`): the cap line counts them all. */
   allChannelRuns = null,
+  /** The most each of its files is written with (FILE_BUDGET_BYTES; smaller in tests). */
+  fileBudgetBytes = FILE_BUDGET_BYTES,
   /**
    * `(botId, threadId, runId)` → the cards the launcher declined while nobody was there (control/awayDecline.mjs
    * `awayDeclinesOf`, from the supervisor: read only, so nothing here reaches the rules store): the reply names them.
@@ -232,7 +264,12 @@ export function createChannelsHost({
   };
   const writeHost = (state) => writeChannelsJson(paths, [hostFile], state);
   const readOutbox = () => readChannelsJson(paths, [outboxFile])?.items ?? [];
-  const writeOutbox = (items) => writeChannelsJson(paths, [outboxFile], { version: 1, items });
+  // What was posted (or dropped) goes first when the outbox outgrows its budget; a pending post never does.
+  const writeOutbox = (items) => {
+    const whole = { version: 1, items };
+    const compact = JSON.stringify(whole).length;
+    writeChannelsJson(paths, [outboxFile], { version: 1, items: trimToBudget(items, (item) => item.state !== "pending", prettyBytes(whole, compact, fileBudgetBytes), fileBudgetBytes) });
+  };
   const readChats = () => readChannelsJson(paths, [CHATS_FILE]) ?? {};
   const readWords = () => {
     const stored = readChannelsJson(paths, [WORDS_FILE]);
@@ -244,6 +281,9 @@ export function createChannelsHost({
     words.messages[entry.messageId] = { threadId: entry.threadId, text, at: entry.createdAt };
     const ids = Object.keys(words.messages);
     if (ids.length > MAX_WORDS) for (const id of ids.slice(0, ids.length - MAX_WORDS)) delete words.messages[id];
+    // And no more than the file's budget: the oldest words go first (their bubbles show the frame, as past MAX_WORDS).
+    const bytes = prettyBytes(words, JSON.stringify(words).length, fileBudgetBytes);
+    if (bytes > fileBudgetBytes) words.messages = Object.fromEntries(trimToBudget(Object.entries(words.messages), () => true, bytes, fileBudgetBytes));
     writeChannelsJson(paths, [WORDS_FILE], words);
   }
   /** Where links in Slack open: the remote web app; never this computer's loopback address (useless on a phone). */
@@ -1015,9 +1055,19 @@ export function createChannelsHost({
     }
     // Finished records and deliveries go after a week.
     const horizon = now() - KEEP_MS;
-    state.records = state.records.filter((record) => !["replied", "failed", "consumed", "expired", "dropped", "discarded"].includes(record.state) || Date.parse(record.seenAt) > horizon);
+    state.records = state.records.filter((record) => !FINISHED_RECORD_STATES.includes(record.state) || Date.parse(record.seenAt) > horizon);
     state.deliveries = state.deliveries.filter((entry) => entry.endedAt === null || Date.parse(entry.endedAt) > horizon);
-    if (JSON.stringify(state) !== before) writeHost(state);
+    // And within the file's budget: the oldest finished deliveries, then records, go before the week is out.
+    let after = JSON.stringify(state);
+    const bytes = prettyBytes(state, after.length, fileBudgetBytes);
+    if (bytes > fileBudgetBytes) {
+      const finished = (record) => FINISHED_RECORD_STATES.includes(record.state);
+      state.deliveries = trimToBudget(state.deliveries, (entry) => entry.endedAt !== null, bytes, fileBudgetBytes);
+      const left = JSON.stringify(state, null, 2).length;
+      state.records = trimToBudget(state.records, finished, left, fileBudgetBytes);
+      after = JSON.stringify(state);
+    }
+    if (after !== before) writeHost(state);
     return state;
   }
 
