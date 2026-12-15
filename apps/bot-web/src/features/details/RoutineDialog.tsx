@@ -539,19 +539,19 @@ export function RoutineDialog(props: {
                     className="flex-wrap"
                     value={[mode === "event" ? "event" : draft.cadence]}
                   >
-                    <Toggle className="max-md:h-10 max-md:px-4" value="daily">
+                    <Toggle className="touch:h-11 max-md:px-4" value="daily">
                       At a time
                     </Toggle>
-                    <Toggle className="max-md:h-10 max-md:px-4" value="interval">
+                    <Toggle className="touch:h-11 max-md:px-4" value="interval">
                       Repeating
                     </Toggle>
                     {clockInfo !== null ? (
-                      <Toggle className="max-md:h-10 max-md:px-4" data-testid="routine-cadence-once" value="once">
+                      <Toggle className="touch:h-11 max-md:px-4" data-testid="routine-cadence-once" value="once">
                         Once
                       </Toggle>
                     ) : null}
                     {eventsOffered ? (
-                      <Toggle className="max-md:h-10 max-md:px-4" data-testid="routine-cadence-event" value="event">
+                      <Toggle className="touch:h-11 max-md:px-4" data-testid="routine-cadence-event" value="event">
                         When something happens
                       </Toggle>
                     ) : null}
