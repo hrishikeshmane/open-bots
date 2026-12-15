@@ -12,7 +12,9 @@ import { replayThreadChatSteps } from "@open-bots/t3-adapter/fixtures";
 import type { ThreadChatView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
-import { COMPUTER_CONFIRM_NO_SUMMARY, COMPUTER_CONFIRM_TITLE, createBotFeedDeriver, type BotFeedRow } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
+import { COMPUTER_CONFIRM_NO_SUMMARY, COMPUTER_CONFIRM_TITLE } from "./feedRules.ts";
 import { isoAt } from "./format.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");

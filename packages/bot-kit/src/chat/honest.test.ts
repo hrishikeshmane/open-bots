@@ -8,7 +8,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { limitCard, limitEventText, limitFeedEvents, planWarningEvent, type LimitEvent } from "../limits/index.ts";
 import { routineFeedEvents } from "./events.ts";
-import { createBotFeedDeriver, modelNameKey, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow, FeedOptions } from "./feedRows.ts";
+import { modelNameKey } from "./feedRules.ts";
 
 const T0 = "2026-10-14T10:00:00.000Z";
 const pad = (value: number) => String(value).padStart(2, "0");

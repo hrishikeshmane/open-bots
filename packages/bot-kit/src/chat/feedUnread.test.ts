@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 import { feedUnreadSpan, UNREAD_KEY, UNREAD_ROW, unreadIndex, unreadSpan, withUnreadLine, type UnreadEntry } from "./feedUnread.ts";
 
 const T = (minute: number) => `2026-12-13T09:${String(minute).padStart(2, "0")}:00.000Z`;

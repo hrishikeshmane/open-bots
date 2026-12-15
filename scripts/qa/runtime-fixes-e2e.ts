@@ -30,7 +30,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
-import { createBotFeedDeriver, type BotFeedRow } from "../../packages/bot-kit/src/chat/feed.ts";
+import { createBotFeedDeriver } from "../../packages/bot-kit/src/chat/feed.ts";
+import type { BotFeedRow } from "../../packages/bot-kit/src/chat/feedRows.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
