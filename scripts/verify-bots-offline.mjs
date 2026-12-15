@@ -188,7 +188,7 @@ import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../apps/openbots/sr
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
-import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, suiteExit, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
@@ -319,6 +319,7 @@ const SANDBOX_REFUSAL = sandboxRefusal(process.platform);
 const scratchInRealHome = SEATBELT && root.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}`);
 const IN_HOME_WHY = `on macOS Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, and this run's scratch host is inside it (${os.tmpdir()}): run with TMPDIR outside the home to see it`;
 if (SEATBELT) say(`macOS: the sandboxed checks run under Seatbelt (${sandboxed ? "available" : NO_SANDBOX}); checks that test a Linux mechanism are reported N/A with the reason`);
+else say(sandboxed ? `sandbox: bubblewrap from ${linuxTools.rootDir ?? tools}` : `${NO_SANDBOX}: every sandboxed check is skipped and the run exits 2, not a pass (pass --tools <dir with bwrap and socat>)`);
 if (tools) {
   // The launcher's tools and their manifest, as checked (sha256) by botsPath.
   for (const binary of ["bwrap", "socat"]) {
@@ -3797,5 +3798,6 @@ try {
 const failed = checks.filter((item) => !item.ok);
 if (bwrapRetries.length > 0) say(`NOTE  ${bwrapRetries.length} session tries repeated because bwrap could not mount (transient, FOUNDATION §5a): ${[...new Set(bwrapRetries)].join(", ")}`);
 say(summaryLine({ ran: checks.length, failed: failed.length, notApplicable: notApplicable.length, skipped, calls: stub.calls }));
-if (values.json) process.stdout.write(`${JSON.stringify({ ok: failed.length === 0, claude: native.version, checks, notApplicable }, null, 2)}\n`);
-process.exit(failed.length === 0 ? 0 : 1);
+if (skipped > 0 && failed.length === 0) say(`NOT A PASS  ${skipped} check(s) did not run here (each SKIP line above says what is missing); exit 2`);
+if (values.json) process.stdout.write(`${JSON.stringify({ ok: failed.length === 0, skipped, claude: native.version, checks, notApplicable }, null, 2)}\n`);
+process.exit(suiteExit({ failed: failed.length, skipped }));
