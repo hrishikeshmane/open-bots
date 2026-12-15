@@ -6,7 +6,7 @@
  * tasks `allowInPlaceLines`) answer in place; every row opens its chat at that point. One tab stop:
  * ↑/↓ move, Enter opens, A–D / Y / S act on the focused row once it has settled (keys.ts `mayAct`).
  */
-import type { DoneTask, NextTask, WaitingTask, WorkingTask } from "@open-bots/bot-kit/tasks";
+import type { NextTask, WaitingTask } from "@open-bots/bot-kit/tasks";
 import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -28,7 +28,8 @@ import { allowInPlaceLines, answerInPlace } from "@open-bots/bot-kit/tasks";
 
 import { allowOnce, answerOption, setTasksEnvironment, stopWork, taskPath, type TaskAction } from "./actions";
 import { mayAct, optionKey, rowKeyAction, whenText } from "./keys";
-import { chatIdOf, useMinute, useTasks } from "./useTasks";
+import { chatIdOf, useMinute, useTasks, type Task } from "./useTasks";
+import { DRAW_ALL_UP_TO, FIRST_ROWS, nextSpan, ROW_ESTIMATE_PX, type Placed, type Span } from "./window";
 
 export const TASKS_EMPTY = "You're all caught up. Nothing needs you right now.";
 export const NOTHING_WAITS = "Nothing needs you right now.";
@@ -39,11 +40,12 @@ export const NOTHING_WAITS = "Nothing needs you right now.";
 export const TASKS_OFFLINE = "Offline · showing what was saved";
 export const TASKS_OFFLINE_EMPTY = "Can't check for new tasks until your computer is back.";
 
-type AnyTask = (WaitingTask & { readonly group: "waiting" }) | (WorkingTask & { readonly group: "working" }) | (DoneTask & { readonly group: "done" });
+type AnyTask = Task;
 
 export function TasksPage() {
   usePreviewScope();
-  const tasks = useTasks({ fetchPreviews: true });
+  const tasks = useTasks();
+  const scroller = useRef<HTMLDivElement | null>(null);
   const directory = useBotDirectory();
   const { mode } = useShell();
   const phone = mode === "phone";
@@ -61,7 +63,7 @@ export function TasksPage() {
   const empty = tasks.ready && rows.length === 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-bots-waiting={tasks.botsWaiting} data-testid="tasks-page" data-waiting={tasks.waitingCount}>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-bots-waiting={tasks.botsWaiting} data-testid="tasks-page" data-waiting={tasks.waitingCount} ref={scroller}>
       <div className={cn("mx-auto flex w-full max-w-(--chat-max-width) flex-1 flex-col", phone ? "px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-10" : "px-6 pt-7 pb-16")}>
         {phone ? (
           <div className="flex h-13 items-center gap-2 px-1">
@@ -85,13 +87,13 @@ export function TasksPage() {
                 <p className="text-sm text-muted-foreground">{TASKS_OFFLINE_EMPTY}</p>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground" data-testid="tasks-empty">
+              <p className="text-sm text-balance text-muted-foreground" data-testid="tasks-empty">
                 {TASKS_EMPTY}
               </p>
             )}
           </div>
         ) : (
-          <TaskList now={now} records={records} rows={rows} unreachable={tasks.unreachable} waitingCount={tasks.waitingCount} next={tasks.next} />
+          <TaskList askPreview={tasks.askPreview} next={tasks.next} now={now} records={records} rows={rows} scroller={scroller} unreachable={tasks.unreachable} waitingCount={tasks.waitingCount} />
         )}
       </div>
     </div>
@@ -100,20 +102,85 @@ export function TasksPage() {
 
 const LABEL = "flex gap-1.5 px-3 pt-[22px] pb-2 text-xs font-medium text-muted-foreground";
 
-function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly records: ReadonlyMap<string, BotRecord>; readonly now: number; readonly unreachable: boolean; readonly waitingCount: number; readonly next: NextTask | null }) {
+const GROUPS: ReadonlyArray<{ readonly id: "waiting" | "working" | "done"; readonly title: string }> = [
+  { id: "waiting", title: "Waiting on you" },
+  { id: "working", title: "Working" },
+  { id: "done", title: "Done today" },
+];
+
+function TaskList(props: {
+  readonly rows: ReadonlyArray<AnyTask>;
+  readonly records: ReadonlyMap<string, BotRecord>;
+  readonly now: number;
+  readonly unreachable: boolean;
+  readonly waitingCount: number;
+  readonly next: NextTask | null;
+  readonly scroller: React.RefObject<HTMLDivElement | null>;
+  readonly askPreview: (task: AnyTask) => void;
+}) {
   const { rows, records } = props;
   const navigate = useNavigate();
   const [focused, setFocused] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLDivElement | null>(null);
-  const shown = useLeaving(rows, list);
+  const leaving = useLeaving(rows, list);
+  // In the order drawn: each group's rows (and the ghosts of rows that left it), group after group.
+  const shown = useMemo(() => GROUPS.flatMap((group) => leaving.filter((entry) => entry.task.group === group.id)), [leaving]);
   const live = shown.filter((entry) => !entry.leaving).map((entry) => entry.task);
   const focusKey = focused !== null && live.some((task) => task.key === focused) ? focused : (live[0]?.key ?? null);
 
+  // A row the focus goes to that isn't drawn yet is drawn (the focused row always is) and focused
+  // once it is in the DOM (the layout effect below), which scrolls it into view.
+  const focusing = useRef<string | null>(null);
   const focusRow = useCallback((key: string) => {
     setFocused(key);
-    list.current?.querySelector<HTMLElement>(`[data-task-key="${CSS.escape(key)}"]`)?.focus();
+    const row = list.current?.querySelector<HTMLElement>(`[data-task-key="${CSS.escape(key)}"]`);
+    focusing.current = row ? null : key;
+    row?.focus();
   }, []);
+
+  // ---- the window (window.ts): with many rows only those near the view are drawn ----
+  const many = shown.length > DRAW_ALL_UP_TO;
+  const [span, setSpan] = useState<Span | null>(null);
+  /** Each row's height (its outer box) when it was last drawn, and where each group's first row starts (list px). */
+  const heights = useRef(new Map<string, number>());
+  const groupTops = useRef(new Map<string, number>());
+  const listTop = useRef(0);
+  const estimate = () => {
+    if (heights.current.size === 0) return ROW_ESTIMATE_PX;
+    let sum = 0;
+    for (const height of heights.current.values()) sum += height;
+    return sum / heights.current.size;
+  };
+  const placed = useRef<ReadonlyArray<Placed>>([]);
+  const guess = many ? estimate() : 0;
+  placed.current = many ? shown.map((entry) => ({ group: entry.task.group, height: heights.current.get(entry.task.key) ?? guess })) : [];
+  const place = useCallback(() => {
+    const view = props.scroller.current;
+    if (view === null || placed.current.length === 0) return;
+    const screen = view.clientHeight || window.innerHeight;
+    const top = view.scrollTop - listTop.current;
+    setSpan((current) => nextSpan(current, placed.current, (group) => groupTops.current.get(group), top, top + screen, screen));
+  }, [props.scroller]);
+  useEffect(() => {
+    const view = props.scroller.current;
+    if (!many || view === null) return;
+    view.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", place);
+    return () => {
+      view.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+    };
+  }, [many, place, props.scroller]);
+  const focusIndex = focusKey === null ? -1 : shown.findIndex((entry) => entry.task.key === focusKey);
+  const drawn = (index: number) => !many || index === focusIndex || (span === null ? index < FIRST_ROWS : index >= span.from && index <= span.to);
+  const drawnKeys = shown.flatMap((entry, index) => (drawn(index) ? [entry.task.key] : [])).join("\n");
+  // Only the rows drawn ask for their previews (one bounded read each, the sidebar's cache).
+  const { askPreview } = props;
+  useEffect(() => {
+    for (const [index, entry] of shown.entries()) if (!entry.leaving && drawn(index)) askPreview(entry.task);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawnKeys, shown, askPreview]);
 
   // A key or a tap acts only on a row that has stayed put (and, from the keyboard, stayed focused)
   // for ACT_SETTLE_MS: rows arrive, leave and re-sort while the page is open, so nothing may act on
@@ -127,13 +194,35 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
     const now = Date.now();
     const base = node.getBoundingClientRect().top;
     // A row leaving closes its space over --duration-exit after this render: every row may slide, so
-    // none has settled until it is gone (measured again then).
+    // none has settled until it is gone (measured again then). A row drawn for the first time (the
+    // window reached it) has never been measured, so it has not settled either.
     const closing = shown.some((entry) => entry.leaving === "collapse");
     for (const row of node.querySelectorAll<HTMLElement>("[data-task-key]")) {
       const key = row.dataset.taskKey!;
       const top = Math.round(row.getBoundingClientRect().top - base);
       if (closing || tops.current.get(key) !== top) movedAt.current.set(key, now);
       tops.current.set(key, top);
+    }
+    if (many) {
+      for (const slot of node.querySelectorAll<HTMLElement>("[data-task-slot]")) {
+        const height = slot.getBoundingClientRect().height;
+        // A box that has closed (a ghost) or isn't laid out keeps the height it had.
+        if (height > 0) heights.current.set(slot.dataset.taskSlot!, height);
+      }
+      for (const section of node.querySelectorAll<HTMLElement>("[data-group]")) {
+        const heading = section.querySelector("h2");
+        groupTops.current.set(section.dataset.group!, section.getBoundingClientRect().top - base + (heading?.getBoundingClientRect().height ?? 0));
+      }
+      const view = props.scroller.current;
+      if (view !== null) listTop.current = base - view.getBoundingClientRect().top + view.scrollTop;
+      place();
+    }
+    if (focusing.current !== null) {
+      const row = node.querySelector<HTMLElement>(`[data-task-key="${CSS.escape(focusing.current)}"]`);
+      if (row) {
+        focusing.current = null;
+        row.focus();
+      }
     }
   });
   const settled = useCallback((key: string, byKey: boolean) => mayAct({ now: Date.now(), movedAt: movedAt.current.get(key) ?? null, focusedAt: byKey ? (focusedAt.current.get(key) ?? null) : null, byKey }), []);
@@ -203,16 +292,42 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
     }
   };
 
-  const groups: Array<{ readonly id: "waiting" | "working" | "done"; readonly title: string }> = [
-    { id: "waiting", title: "Waiting on you" },
-    { id: "working", title: "Working" },
-    { id: "done", title: "Done today" },
-  ];
+  // A group's rows in order; each run of rows not drawn is one empty box of their height.
+  const groupRows = (id: AnyTask["group"], first: number): Array<ReactNode> => {
+    const out: Array<ReactNode> = [];
+    let gap = 0;
+    for (let index = first; index < shown.length && shown[index]!.task.group === id; index += 1) {
+      const entry = shown[index]!;
+      if (!drawn(index)) {
+        gap += placed.current[index]!.height;
+        continue;
+      }
+      if (gap > 0) out.push(<div aria-hidden="true" data-tasks-gap="" key={`gap:${entry.task.key}`} style={{ height: gap }} />);
+      gap = 0;
+      out.push(
+        <TaskRow
+          busy={busy.has(entry.task.key)}
+          entering={entry.entering}
+          focused={entry.task.key === focusKey}
+          key={entry.task.key}
+          leaving={entry.leaving}
+          now={props.now}
+          onAction={(action) => void run(entry.task, action)}
+          onFocus={() => noteFocus(entry.task.key)}
+          records={records}
+          task={entry.task}
+        />,
+      );
+    }
+    if (gap > 0) out.push(<div aria-hidden="true" data-tasks-gap="" key="gap:end" style={{ height: gap }} />);
+    return out;
+  };
+
   return (
-    <div className="outline-none" data-testid="tasks-list" onKeyDown={onKeyDown} ref={list} role="list">
-      {groups.map((group) => {
-        const mine = shown.filter((entry) => entry.task.group === group.id);
-        if (mine.length === 0) {
+    <div className="outline-none" data-rows={live.length} data-testid="tasks-list" onKeyDown={onKeyDown} ref={list} role="list">
+      {GROUPS.map((group) => {
+        const first = shown.findIndex((entry) => entry.task.group === group.id);
+        if (first < 0) {
           return group.id === "waiting" ? (
             <p className="px-3 pt-1 text-[13px] text-muted-foreground" data-testid="tasks-nothing-waits" key={group.id}>
               {props.unreachable ? TASKS_OFFLINE : NOTHING_WAITS}
@@ -229,20 +344,7 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
                 </span>
               ) : null}
             </h2>
-            {mine.map((entry) => (
-              <TaskRow
-                busy={busy.has(entry.task.key)}
-                entering={entry.entering}
-                focused={entry.task.key === focusKey}
-                key={entry.task.key}
-                leaving={entry.leaving}
-                now={props.now}
-                onAction={(action) => void run(entry.task, action)}
-                onFocus={() => noteFocus(entry.task.key)}
-                records={records}
-                task={entry.task}
-              />
-            ))}
+            {groupRows(group.id, first)}
           </section>
         );
       })}
@@ -316,6 +418,7 @@ function TaskRow(props: {
       aria-hidden={props.leaving ? true : undefined}
       className={cn("grid transition-[grid-template-rows,opacity] duration-exit ease-out", props.leaving ? "pointer-events-none opacity-0" : "opacity-100", props.leaving === "collapse" ? "grid-rows-[0fr]" : "grid-rows-[1fr]")}
       data-leaving={props.leaving || undefined}
+      data-task-slot={props.task.key}
     >
       <div className="min-h-0 overflow-hidden">
         <div

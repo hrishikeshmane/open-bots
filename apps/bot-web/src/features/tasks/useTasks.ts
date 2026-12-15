@@ -8,10 +8,10 @@
  * (`waitingCount`), so they agree at every step.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { buildTasks, type Tasks } from "@open-bots/bot-kit/tasks";
+import { buildTasks, type DoneTask, type Tasks, type WaitingTask, type WorkingTask } from "@open-bots/bot-kit/tasks";
 import type { ThreadId } from "@open-bots/t3-adapter";
 import { SELF_ANSWER_GRACE_MS } from "@open-bots/bot-kit/chat";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { t3 } from "../../connection/client";
 import { useShellState } from "../../connection/hooks";
@@ -72,7 +72,10 @@ function heldCards(threads: ReadonlyArray<{ readonly pendingRuntimeRequest: { re
 }
 
 /** `unreachable`: the computer can't be reached, so the lists are what was saved (`useComputerUnreachable`). */
-export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Tasks & { readonly ready: boolean; readonly unreachable: boolean } {
+/** A row of the page: a task and the group it is listed in. */
+export type Task = (WaitingTask & { readonly group: "waiting" }) | (WorkingTask & { readonly group: "working" }) | (DoneTask & { readonly group: "done" });
+
+export function useTasks(): Tasks & { readonly ready: boolean; readonly unreachable: boolean; readonly askPreview: (task: Task) => void } {
   const directory = useBotDirectory();
   const environmentId = directory.environmentId;
   const shell = useShellState(environmentId);
@@ -123,24 +126,23 @@ export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Ta
   }, [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, hold, unreachable]);
 
   // What the page says about a waiting card or a finished reply is the chat's newest message: one
-  // bounded read each, the sidebar's own cache (only when asked: the badge needs none).
-  const fetch = options.fetchPreviews === true;
-  useEffect(() => {
-    if (!fetch || environmentId === null) return;
-    const byId = new Map((shell?.threads ?? []).map((thread) => [thread.id as string, thread] as const));
-    const wants = [
-      ...tasks.waiting.flatMap((task) => (task.requestId !== null || task.kind === "failed" ? [{ id: chatIdOf(task, directory.records), request: task.requestId }] : [])),
-      ...tasks.working.map((task) => ({ id: chatIdOf(task, directory.records), request: null })),
-      ...tasks.done.map((task) => ({ id: chatIdOf(task, directory.records), request: null })),
-    ];
-    for (const want of wants) {
-      const thread = want.id === null ? undefined : byId.get(want.id);
-      if (thread === undefined) continue;
-      requestPreview(environmentId, thread.id as ThreadId, Date.parse(thread.latestRunCompletedAt ?? "") || null, want.request);
-    }
-  }, [fetch, environmentId, tasks, shell?.threads, directory.records]);
+  // bounded read each, the sidebar's own cache. Asked only by a row the page draws (TasksPage), so a
+  // list of 2,000 rows asks for the few dozen near the view, never for all of them ahead of the
+  // sidebar's (the badge and the sidebar's Tasks row ask for none).
+  const byId = useMemo(() => new Map((shell?.threads ?? []).map((thread) => [thread.id as string, thread] as const)), [shell?.threads]);
+  const askPreview = useCallback(
+    (task: Task) => {
+      if (environmentId === null) return;
+      if (task.group === "waiting" && task.requestId === null && task.kind !== "failed") return;
+      const id = chatIdOf(task, directory.records);
+      const thread = id === null ? undefined : byId.get(id);
+      if (thread === undefined) return;
+      requestPreview(environmentId, thread.id as ThreadId, Date.parse(thread.latestRunCompletedAt ?? "") || null, task.group === "waiting" ? task.requestId : null);
+    },
+    [environmentId, byId, directory.records],
+  );
 
-  return useMemo(() => ({ ...tasks, ready: shell !== null && directory.status !== "loading", unreachable }), [tasks, shell, directory.status, unreachable]);
+  return useMemo(() => ({ ...tasks, ready: shell !== null && directory.status !== "loading", unreachable, askPreview }), [tasks, shell, directory.status, unreachable, askPreview]);
 }
 
 /** The chat a task is about: its own, else its Bot's home chat. */

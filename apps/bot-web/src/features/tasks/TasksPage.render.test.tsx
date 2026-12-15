@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const tasks = vi.hoisted(() => ({ value: { ready: true, unreachable: false, waiting: [] as Array<unknown>, working: [] as Array<unknown>, done: [] as Array<unknown>, waitingCount: 0, botsWaiting: 0, next: null } }));
+const asked = vi.hoisted(() => [] as Array<string>);
+const tasks = vi.hoisted(() => ({ value: { ready: true, unreachable: false, waiting: [] as Array<unknown>, working: [] as Array<unknown>, done: [] as Array<unknown>, waitingCount: 0, botsWaiting: 0, next: null, askPreview: (task: { readonly key: string }) => void asked.push(task.key) } }));
 vi.mock("./useTasks", () => ({ useTasks: () => tasks.value, useMinute: () => Math.floor(Date.parse("2026-12-13T10:30:00Z") / 60_000), chatIdOf: () => null }));
 vi.mock("./actions", () => ({ setTasksEnvironment: () => undefined, allowOnce: vi.fn(), answerOption: vi.fn(), stopWork: vi.fn(), taskPath: () => "/" }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
@@ -37,7 +38,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  tasks.value = { ...tasks.value, working: [], done: [], unreachable: false };
+  tasks.value = { ...tasks.value, waiting: [], working: [], done: [], waitingCount: 0, unreachable: false };
+  asked.length = 0;
 });
 const draw = () => act(() => root.render(createElement(TasksPage)));
 const check = () => host.querySelector("[data-testid=task-done-check]");
@@ -123,7 +125,7 @@ describe("Tasks while this page can't reach the computer", () => {
   });
 
   it("lists nobody under Working and offers no Stop; what waits on you stays", () => {
-    tasks.value = from(true) as never;
+    tasks.value = { ...tasks.value, ...from(true) } as never;
     draw();
     expect(host.querySelector("[data-testid=tasks-working]")).toBeNull();
     expect(host.querySelector("[data-testid=task-stop]")).toBeNull();
@@ -132,9 +134,68 @@ describe("Tasks while this page can't reach the computer", () => {
   });
 
   it("lists it under Working again when the computer is back", () => {
-    tasks.value = from(false) as never;
+    tasks.value = { ...tasks.value, ...from(false) } as never;
     draw();
     expect(host.querySelectorAll("[data-testid=tasks-working] [data-testid=task-row]")).toHaveLength(1);
     expect(host.querySelector("[data-testid=task-stop]")).not.toBeNull();
+  });
+});
+
+describe("Tasks with many rows (qa-4 e-06: 517 rows drew every one)", () => {
+  // 200 waiting on you and 1,800 done today: 2,000 rows.
+  const many = () => {
+    const waiting = Array.from({ length: 200 }, (_, index) => ({ ...base, key: `wait:${index}`, kind: "sign-in", requestId: `r${index}`, other: null, detail: null, line: `Waiting ${index}` }));
+    const doneRows = Array.from({ length: 1800 }, (_, index) => ({ ...base, key: `done:${index}`, line: `Done ${index}`, outcome: "ok", unread: false }));
+    tasks.value = { ...tasks.value, waiting, done: doneRows, waitingCount: 200 };
+  };
+  const rows = () => [...host.querySelectorAll<HTMLElement>("[data-testid=task-row]")];
+  const press = (key: string) => act(() => void (document.activeElement ?? host).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+
+  it("draws the rows near the view, not all 2,000, under every heading, with the whole count", () => {
+    many();
+    draw();
+    expect(rows().length).toBeGreaterThan(5);
+    expect(rows().length).toBeLessThanOrEqual(100);
+    expect(host.querySelector("[data-testid=tasks-waiting-count]")?.textContent).toBe("200");
+    expect(host.querySelector("[data-testid=tasks-page]")?.getAttribute("data-waiting")).toBe("200");
+    expect(host.querySelector("[data-testid=tasks-list]")?.getAttribute("data-rows")).toBe("2000");
+    expect(host.querySelector("[data-testid=tasks-done] h2")?.textContent).toBe("Done today");
+    expect(host.querySelector("[data-testid=tasks-waiting] h2")?.textContent).toContain("Waiting on you");
+  });
+
+  it("asks for the previews of the rows it draws only", () => {
+    many();
+    draw();
+    expect(asked.length).toBeGreaterThan(0);
+    expect(new Set(asked).size).toBeLessThanOrEqual(100);
+    expect(new Set(asked)).toEqual(new Set(rows().map((row) => row.dataset.taskKey)));
+  });
+
+  it("End reaches the last row and focuses it; Home and ↑ come back", () => {
+    many();
+    draw();
+    act(() => rows()[0]!.focus());
+    press("End");
+    expect((document.activeElement as HTMLElement | null)?.dataset.taskKey).toBe("done:1799");
+    expect(rows().length).toBeLessThanOrEqual(100);
+    press("ArrowUp");
+    expect((document.activeElement as HTMLElement | null)?.dataset.taskKey).toBe("done:1798");
+    press("Home");
+    expect((document.activeElement as HTMLElement | null)?.dataset.taskKey).toBe("wait:0");
+  });
+
+  it("↓ walks past the rows first drawn, one row at a time", () => {
+    many();
+    draw();
+    act(() => rows()[0]!.focus());
+    for (let step = 0; step < 250; step += 1) press("ArrowDown");
+    expect((document.activeElement as HTMLElement | null)?.dataset.taskKey).toBe("done:50");
+    expect(rows().length).toBeLessThanOrEqual(100);
+  });
+
+  it("draws every row of a short list (80 or fewer)", () => {
+    tasks.value = { ...tasks.value, done: Array.from({ length: 80 }, (_, index) => ({ ...base, key: `done:${index}`, line: `Done ${index}`, outcome: "ok", unread: false })) };
+    draw();
+    expect(rows()).toHaveLength(80);
   });
 });
