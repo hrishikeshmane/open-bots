@@ -47,7 +47,7 @@ export function TasksNav() {
       className={cn(
         "finger-hit relative grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-3 rounded-row text-14 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
         // 8px under it, before the first heading or row (the list's own rhythm takes over there).
-        phone ? "mb-1 h-12 px-3" : "mb-2 h-9 ps-5 pe-3",
+        phone ? "mb-1 h-12 px-3" : "mb-2 h-9 ps-5 pe-3 finger:h-11",
         active ? ROW_ACTIVE : ROW_IDLE,
       )}
       data-testid="tasks-nav"

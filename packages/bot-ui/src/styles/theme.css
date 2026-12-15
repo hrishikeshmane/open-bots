@@ -1660,7 +1660,8 @@
 /* A finger's row (type-scale): on a touch screen past a phone's width (a phone on its side, a touch
    tablet) every menu row is 44px, as iOS's are; a mouse keeps 32px, a phone its own rows. */
 @media (pointer: coarse) and (min-width: 768px) {
-  :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"]) {
+  :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"]):not([data-density="touch"]),
+  :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"])[data-density="touch"] {
     min-height: 2.75rem;
   }
 }
