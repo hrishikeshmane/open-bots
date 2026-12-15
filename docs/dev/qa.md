@@ -150,6 +150,8 @@ fail](#checks-that-sometimes-fail).
 | `wave3-real.ts` | `node scripts/qa/wave3-real.ts` | Batch approvals and the usage question on real Claude | the owner only | not run by agents |
 | `wave4-real.ts` | `node scripts/qa/wave4-real.ts` | Edited drafts and event routines on real Claude | the owner only | not run by agents |
 | `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags) | The runner: every `*-e2e` script on private lanes, results.md | CI (every PR) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
+| `e2e-artifacts.mjs` | `node scripts/qa/e2e-artifacts.mjs --from DIR --to DIR` | Copies an e2e-all run's results and only the failing (or quarantined) scripts' logs and shots, every pairing link, pairing code, bearer and credential shape masked; refuses to upload a leftover | the nightly workflow (e2e-nightly.yml) | seconds |
+| `e2eQuarantine.mjs` | imported | The named quarantine: a runner-unstable check with its cause and the PR or issue that fixes it (empty list) | used by e2e-all.mjs | runs inside e2e-all.mjs |
 | `browser.mjs` | `node scripts/qa/browser.mjs --steps FILE` | Headless Chrome steps runner (used by most scripts) | used by other scripts | runs inside the scripts that use it |
 | `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
@@ -981,7 +983,17 @@ and the owner's own sign-ins, so it runs only with `--with-real-home`.
 How long, on a 48-core host at load 5-15: the whole suite on 4 lanes is about 50 minutes (the longest
 scripts are routine-calendar ~16 min, handoffs and missed-run ~14 min, rooms ~11 min). CI runs a
 sample of eight fast scripts on two lanes (`.github/workflows/ci.yml` "End-to-end sample", about 3
-minutes). A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
+minutes). The whole suite runs nightly and by hand (Actions › e2e-nightly › Run workflow, with an optional
+`only` list) on four runners, each `--shard K/4` on two lanes; never on pull requests and never a
+required check. Each runner first runs `openbots tools install` (OpenBots' pinned sandbox tools, as a
+person's setup does) and lifts Ubuntu's user-namespace restriction (a throwaway runner). Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
+screenshots, through `scripts/qa/e2e-artifacts.mjs`, which masks every pairing link, bearer and
+credential shape and refuses to upload when one is left (the artifacts are public). A check that
+is not yet stable on a runner can be quarantined in `scripts/qa/e2eQuarantine.mjs` with its script,
+check, measured cause and the PR or issue that will fix it (an entry without them fails
+`scripts/test/e2eQuarantine.test.mjs`). The script still runs, after the others; if every check it
+failed is a named one, its row reads `quarantined` and the night stays green, while any other
+failure, a crash or a timeout still fails it. A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
 2 with their reason, and a failure is a product defect to fix or to name in the release notes.
 
 What CI runs: the `ci` workflow, the eight scripts above on every pull request, and the launcher's own
