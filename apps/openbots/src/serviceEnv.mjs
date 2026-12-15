@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { nodeCommand } from "./env.mjs";
+import { keepLoopbackOffProxy } from "./loopbackProxy.mjs";
 import { assertUsableRoot } from "./paths.mjs";
 import { SYSTEM_PATH_DIRS, cliInstallDirs, cliSearchPath, findOnPath } from "./control/sandbox.mjs";
 
@@ -122,12 +123,25 @@ export function mergeServiceEnv(saved, { set = {}, forget = [] } = {}) {
   return { ...next, ...set };
 }
 
-/** Puts service.env's variables into `target` (process.env), its PATH included. Returns the names applied. */
+/**
+ * Puts a file's variables into `target`, then keeps loopback off any proxy they set: a file that
+ * sets HTTPS_PROXY, its own NO_PROXY or NODE_USE_ENV_PROXY would otherwise undo the guard the
+ * launcher ran at its start, and every program it then starts would send its calls to this
+ * computer, bearer tokens and all, to the proxy (loopbackProxy.mjs; qa-5 S-1, measured: 20 such
+ * calls). The one way the launcher writes its environment from a file, so neither runs alone.
+ */
+function applyEnvFile(env, target) {
+  for (const [name, value] of Object.entries(env)) target[name] = value;
+  // Only this process's own agents follow its own environment; a caller's other object never touches them.
+  keepLoopbackOffProxy(target === process.env ? { env: target } : { env: target, setGlobalProxyFromEnv: () => undefined });
+  return Object.keys(env);
+}
+
+/** Puts service.env's variables into `target` (process.env), its PATH included, then the loopback guard (applyEnvFile). Returns the names applied. */
 export function applyServiceEnv(layout, target = process.env) {
   const env = readServiceEnv(layout);
   if (env === null) return [];
-  for (const [name, value] of Object.entries(env)) target[name] = value;
-  return Object.keys(env);
+  return applyEnvFile(env, target);
 }
 
 // The host's own settings (install.md "Settings for this machine"): <root>/config/host.env, which
@@ -157,15 +171,13 @@ export function readHostEnv(layout, options = {}) {
 }
 
 /**
- * Puts host.env's variables into `target` (readHostEnv); returns the names applied. The file is
+ * Puts host.env's variables into `target` (readHostEnv), then the loopback guard (applyEnvFile); returns the names applied. The file is
  * the first thing every command reads in the root, so a root that can't be one (a file, a folder
  * the user can't write) is said first, as the state folder's problem (paths.mjs assertUsableRoot).
  */
 export function applyHostEnv(layout, target = process.env, options = {}) {
   assertUsableRoot(layout);
-  const env = readHostEnv(layout, options);
-  for (const [name, value] of Object.entries(env)) target[name] = value;
-  return Object.keys(env);
+  return applyEnvFile(readHostEnv(layout, options), target);
 }
 
 /**
