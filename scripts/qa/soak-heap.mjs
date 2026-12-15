@@ -7,13 +7,14 @@
 //       what B holds more of than A, by type and name: count and self size
 //   node scripts/qa/soak-heap.mjs holders FILE REGEX [--paths 3] [--skip REGEX]
 //       the shortest strong path from the GC roots to detached nodes whose name matches REGEX
-//       (one per distinct holder); --skip leaves out nodes on the way (e.g. 'Inspector|DevToolsSession')
+//       (one per distinct holder); --skip leaves out nodes on the way (e.g. 'Inspector|DevToolsSession');
+//       --all looks at every node, not only detached ones
 //
 // A snapshot is read whole (about 100 MB for a 40 MB heap): give Node room, `--max-old-space-size=6000`.
 import * as fs from "node:fs";
 import { parseArgs } from "node:util";
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { top: { type: "string", default: "30" }, paths: { type: "string", default: "3" }, skip: { type: "string" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { top: { type: "string", default: "30" }, paths: { type: "string", default: "3" }, skip: { type: "string" }, all: { type: "boolean", default: false } } });
 const [command, ...rest] = positionals;
 
 /** The snapshot's nodes and edges with the field offsets this Chrome wrote. */
@@ -83,7 +84,7 @@ function holders(heap, pattern, paths, skip) {
   const seen = new Set();
   const out = [];
   for (let index = 0; index < heap.count && out.length < paths; index += 1) {
-    if (!isDetached(heap, index) || !pattern.test(nameOf(heap, index)) || parent[index] === -1) continue;
+    if ((!values.all && !isDetached(heap, index)) || !pattern.test(nameOf(heap, index)) || parent[index] === -1) continue;
     const chain = [];
     for (let node = index; node !== 0; node = parent[node]) {
       const edge = via[node];
