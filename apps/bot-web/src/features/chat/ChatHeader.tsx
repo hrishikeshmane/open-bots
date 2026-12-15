@@ -166,7 +166,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
           <WorkspaceBreadcrumbItem className="min-w-0 flex-1" current>
             <h1 className="flex min-w-0">
               {trigger(
-                <span className="truncate text-[14.5px] font-semibold text-strong" data-testid="side-chat-title" dir="auto">
+                <span className="truncate text-14.5 font-semibold text-strong" data-testid="side-chat-title" dir="auto">
                   {sideChat.title}
                 </span>,
               )}
@@ -200,7 +200,7 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
   const body = (
     <>
       <PillFace color={props.bot.color} shape={props.bot.shape} size={24} status={props.status} />
-      <span className="block min-w-0 truncate text-[15px] font-medium text-strong" data-testid="chat-header-name" dir="auto" title={props.bot.name}>
+      <span className="block min-w-0 truncate text-15 font-medium text-strong" data-testid="chat-header-name" dir="auto" title={props.bot.name}>
         {props.bot.name}
       </span>
     </>
@@ -425,7 +425,7 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
               aria-haspopup={slug === null ? undefined : "dialog"}
               aria-label={slug === null ? named : `${named}: ${shell.detailsOpen ? "hide" : "show"} panel`}
               aria-pressed={slug === null ? undefined : shell.detailsOpen}
-              className="press inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-[15px] font-semibold text-strong"
+              className="press inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-15 font-semibold text-strong"
               data-testid="chat-pill-toggle"
               disabled={slug === null}
               onClick={shell.toggleDetails}

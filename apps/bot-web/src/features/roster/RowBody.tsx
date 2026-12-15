@@ -32,8 +32,8 @@ export const ROW_GAP = "gap-0";
 export const ROW_ACTIVE = "bg-row-active inset-ring inset-ring-border-soft dark:inset-ring-0 [--row-surface:var(--row-active)]";
 export const ROW_IDLE = "[--row-surface:var(--sidebar)] hover:bg-row-hover hover:[--row-surface:var(--row-hover)]";
 /** The two lines: the name 14/18 medium, the preview 13/18. */
-export const ROW_NAME = "text-[14px] leading-[18px]";
-export const ROW_LINE = "text-[13px] leading-[18px]";
+export const ROW_NAME = "text-14 leading-4.5";
+export const ROW_LINE = "text-13 leading-4.5";
 
 /**
  * A row with no name to show yet (bot-load's directory: its bot.json is being read, or failed, and
@@ -66,7 +66,7 @@ export function RowBody(props: { readonly row: RosterRow; readonly time?: string
           )}
           <SurfaceMark slug={row.slug} />
           {time ? (
-            <time className="ms-auto shrink-0 ps-1 text-[11px] leading-[18px] text-faint tabular-nums" data-testid="roster-time">
+            <time className="ms-auto shrink-0 ps-1 text-11 leading-4.5 text-faint tabular-nums" data-testid="roster-time">
               {time}
             </time>
           ) : null}

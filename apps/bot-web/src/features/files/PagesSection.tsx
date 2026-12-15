@@ -76,10 +76,10 @@ function PageRow(props: { readonly slug: string; readonly page: PageEntry; reado
         <LayoutDashboardIcon />
       </span>
       <button className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:flex max-md:min-h-11 max-md:flex-col max-md:justify-center" data-testid="page-row-open" onClick={() => void openPage(props.slug, page)} title={`Open ${page.title}`} type="button">
-        <span className="block truncate text-sm font-medium text-foreground max-md:text-[15px]" dir="auto">
+        <span className="block truncate text-sm font-medium text-foreground max-md:text-15" dir="auto">
           {page.title}
         </span>
-        {meta ? <span className="block truncate text-xs text-muted-foreground max-md:text-[13px]">{meta}</span> : null}
+        {meta ? <span className="block truncate text-xs text-muted-foreground max-md:text-13">{meta}</span> : null}
       </button>
     </div>
   );
@@ -101,7 +101,7 @@ export function PagesSection(props: { readonly slug: string; readonly botName: s
   return (
     <section aria-labelledby="files-pages" className="grid gap-2" data-testid="files-pages">
       <div className="flex items-baseline gap-2">
-        <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]" id="files-pages">
+        <h2 className="text-13 font-semibold text-strong max-md:text-15" id="files-pages">
           {props.heading ?? "Pages"}
         </h2>
         {list.status === "ready" && list.pages.length > 0 ? <span className="ms-auto text-xs text-faint">{searching ? `${pages.length} of ${list.pages.length}` : list.pages.length === 1 ? "1 page" : `${list.pages.length} pages`}</span> : null}
@@ -113,7 +113,7 @@ export function PagesSection(props: { readonly slug: string; readonly botName: s
       ) : list.status === "error" ? (
         <p className="text-sm text-error-foreground">{list.error}</p>
       ) : list.pages.length === 0 ? (
-        <p className="text-[14px] text-muted-foreground max-md:text-[15px]" data-testid="pages-empty">
+        <p className="text-14 text-muted-foreground max-md:text-15" data-testid="pages-empty">
           Nothing yet. Reports and dashboards {props.botName} makes for you show here.
         </p>
       ) : (

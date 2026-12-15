@@ -17,8 +17,8 @@ export function EveryVoice(props: { readonly id?: string; readonly voices: Reado
   return (
     <Collapsible id={props.id} onOpenChange={setOpen} open={open} render={<div className="min-w-0 scroll-mt-4 outline-none" tabIndex={-1} />}>
       <CollapsibleTrigger className="flex min-h-[50px] w-full min-w-0 items-center gap-3 px-4 text-left outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" data-testid="voice-all">
-        <span className="min-w-0 flex-1 text-[14px] font-medium text-strong">Every voice on this browser</span>
-        <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+        <span className="min-w-0 flex-1 text-14 font-medium text-strong">Every voice on this browser</span>
+        <span className="shrink-0 text-13 text-muted-foreground tabular-nums">
           {count} {count === 1 ? "voice" : "voices"}
         </span>
         <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-90")} />
@@ -27,7 +27,7 @@ export function EveryVoice(props: { readonly id?: string; readonly voices: Reado
         <div className="pb-2" data-testid="voice-list" role="radiogroup" aria-label="Every voice">
           {voicesByLanguage(props.voices).map((group) => (
             <div className="min-w-0" key={group.language} role="group" aria-label={group.language}>
-              <h4 className="px-4 pt-3 pb-1 text-[12px] font-medium text-muted-foreground">{group.language}</h4>
+              <h4 className="px-4 pt-3 pb-1 text-12 font-medium text-muted-foreground">{group.language}</h4>
               {group.voices.map((voice) => {
                 const key = voiceKey(voice);
                 const checked = key === props.value;
@@ -46,10 +46,10 @@ export function EveryVoice(props: { readonly id?: string; readonly voices: Reado
                       <span aria-hidden className={cn("grid size-4 shrink-0 place-items-center rounded-full border", checked ? "border-strong" : "border-input")}>
                         {checked ? <span className="size-2 rounded-full bg-strong" /> : null}
                       </span>
-                      <span className={cn("min-w-0 truncate text-[13.5px]", checked ? "font-medium text-strong" : "text-foreground")} dir="auto">
+                      <span className={cn("min-w-0 truncate text-13.5", checked ? "font-medium text-strong" : "text-foreground")} dir="auto">
                         {voice.name}
                       </span>
-                      {voice.localService ? null : <span className="shrink-0 text-[12px] text-warning-foreground">Online</span>}
+                      {voice.localService ? null : <span className="shrink-0 text-12 text-warning-foreground">Online</span>}
                     </button>
                     <button
                       aria-label={playing ? `Stop ${voice.name}` : `Play a sample of ${voice.name}`}

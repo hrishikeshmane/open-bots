@@ -52,7 +52,7 @@ export function HelpersChip(props: { readonly environmentId: EnvironmentId; read
   return (
     <>
       <button
-        className="flex items-center gap-2 self-start rounded-full bg-control px-2.5 py-1 text-[12.5px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-sm in-data-[chat-ready]:enter-rise"
+        className="flex items-center gap-2 self-start rounded-full bg-control px-2.5 py-1 text-12.5 text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-sm in-data-[chat-ready]:enter-rise"
         data-testid="helpers-chip"
         onClick={() => setOpen(true)}
         type="button"

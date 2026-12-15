@@ -105,10 +105,10 @@ function FileRow(props: { readonly slug: string; readonly area: FileArea; readon
         onClick={() => (canPreview ? previewBotFile(target) : void downloadFile(target))}
         type="button"
       >
-        <span className="block truncate text-sm font-medium text-foreground max-md:text-[15px]" dir="auto" title={file.path}>
+        <span className="block truncate text-sm font-medium text-foreground max-md:text-15" dir="auto" title={file.path}>
           {shown}
         </span>
-        <span className={cn("block truncate text-xs max-md:text-[13px]", error ? "text-error-foreground" : "text-muted-foreground")} data-testid="file-row-meta">
+        <span className={cn("block truncate text-xs max-md:text-13", error ? "text-error-foreground" : "text-muted-foreground")} data-testid="file-row-meta">
           {error ?? meta}
         </span>
       </button>

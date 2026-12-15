@@ -138,11 +138,11 @@ export function RoomsSection() {
           >
             <RoomFaces badge={view.badge} className={phone ? "mx-px" : undefined} faces={facesOf(room)} size={phone ? 46 : 36} />
             <span className="min-w-0">
-              <span className={cn("block min-w-0 truncate text-strong", phone ? "text-[16px] leading-normal font-semibold" : cn(ROW_NAME, "font-medium"))} dir="auto">
+              <span className={cn("block min-w-0 truncate text-strong", phone ? "text-16 leading-normal font-semibold" : cn(ROW_NAME, "font-medium"))} dir="auto">
                 {room.name}
               </span>
               <span
-                className={cn("block min-w-0 truncate", loud ? "text-foreground" : "text-muted-foreground", phone ? "mt-px min-h-[1.5em] text-[14.5px] leading-normal" : cn("min-h-[18px]", ROW_LINE))}
+                className={cn("block min-w-0 truncate", loud ? "text-foreground" : "text-muted-foreground", phone ? "mt-px min-h-[1.5em] text-14.5 leading-normal" : cn("min-h-[18px]", ROW_LINE))}
                 data-status={view.badge ?? undefined}
                 data-testid="room-row-status"
                 dir="auto"

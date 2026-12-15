@@ -327,7 +327,7 @@ function PendingFileTile(props: {
   const Icon = doc.thumbnail === "video" ? FileVideoIcon : FileIcon;
   return (
     <span
-      className={cn("inline-flex h-12 max-w-56 items-center gap-2 rounded-lg border border-border-soft bg-surface ps-2.5 pe-1 text-[12.5px]", upload?.status === "failed" && "border-destructive/40", CHIP_ENTER)}
+      className={cn("inline-flex h-12 max-w-56 items-center gap-2 rounded-lg border border-border-soft bg-surface ps-2.5 pe-1 text-12.5", upload?.status === "failed" && "border-destructive/40", CHIP_ENTER)}
       data-kind={doc.thumbnail === "video" ? "video" : "file"}
       data-route={doc.route}
       data-testid="composer-file"
@@ -337,7 +337,7 @@ function PendingFileTile(props: {
       {props.busy ? <Spinner className="size-3.5 shrink-0" /> : <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
       <span className="grid min-w-0">
         <FileName className="text-foreground" name={name} />
-        <span className={cn("text-[11px] tabular-nums", upload?.status === "failed" ? "text-destructive-foreground" : "text-faint")}>{status}</span>
+        <span className={cn("text-11 tabular-nums", upload?.status === "failed" ? "text-destructive-foreground" : "text-faint")}>{status}</span>
       </span>
       <button
         aria-label={`Remove ${doc.file.name}`}
@@ -1107,7 +1107,7 @@ export const Composer = memo(forwardRef<
         // QA-040). Chrome takes text-overflow from the textarea; typed text still wraps.
         "block w-full resize-none bg-transparent text-ellipsis text-foreground outline-none placeholder:overflow-hidden placeholder:whitespace-nowrap placeholder:text-faint placeholder:[text-overflow:inherit] disabled:cursor-not-allowed",
         // 16px on touch screens too (a landscape phone or an iPad gets this branch): iOS zooms into smaller fields.
-        props.phone ? "min-h-6 py-0.5 text-base leading-6" : pill ? "min-h-6 text-[15px] leading-6 pointer-coarse:text-base" : "min-h-6 text-sm leading-6 pointer-coarse:text-base",
+        props.phone ? "min-h-6 py-0.5 text-base leading-6" : pill ? "min-h-6 text-15 leading-6 pointer-coarse:text-base" : "min-h-6 text-sm leading-6 pointer-coarse:text-base",
       )}
       data-testid="composer-input"
       // Typed text runs in the direction of most of its words (Arabic right-to-left even when it

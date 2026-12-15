@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { readCssDuration } from "../../lib/cssTime";
 
 /** The banner surface every status entry shares (Grok's banner above the composer). */
-export const STATUS_BANNER = "mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-surface px-4 py-3 text-[14px] text-foreground shadow-float max-md:text-[15px]";
+export const STATUS_BANNER = "mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-surface px-4 py-3 text-14 text-foreground shadow-float max-md:text-15";
 /** Its leading status icon. */
 export const STATUS_ICON = "size-5 shrink-0 text-muted-foreground";
 
@@ -89,7 +89,7 @@ export function StatusSlot(props: { readonly entries: ReadonlyArray<StatusEntry>
       {entries.length > 1 ? (
         <button
           aria-expanded={open}
-          className="inline-flex items-center gap-1 self-start rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
+          className="inline-flex items-center gap-1 self-start rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-13"
           data-testid="status-slot-more"
           onClick={() => setOpen(!open)}
           type="button"

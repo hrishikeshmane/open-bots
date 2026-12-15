@@ -180,7 +180,7 @@ function WaitingLine(props: { readonly createdAt: string | null | undefined; rea
   const text = since === null ? null : zone === browserTimeZone() ? since : `${since} (${zone})`;
   if (text === null) return null;
   return (
-    <p aria-hidden={reading || undefined} className={cn("flex items-center gap-1.5 text-[12px] text-muted-foreground max-md:text-[13px]", !props.inline && "mt-1.5", reading && "invisible")} data-testid="card-waiting">
+    <p aria-hidden={reading || undefined} className={cn("flex items-center gap-1.5 text-12 text-muted-foreground max-md:text-13", !props.inline && "mt-1.5", reading && "invisible")} data-testid="card-waiting">
       <HourglassIcon aria-hidden className="size-3 shrink-0" />
       {text}
     </p>
@@ -1232,7 +1232,7 @@ export function Feed(props: {
         >
           <div className={cn("transition-opacity duration-(--duration-color) ease-(--ease-out)", jumpAside && "pointer-events-none opacity-0")}>
           <button
-            className="press inline-flex h-8 items-center gap-1.5 rounded-full bg-surface ps-2.5 pe-3 text-[12.5px] font-medium text-foreground shadow-float max-md:h-11 max-md:text-sm"
+            className="press inline-flex h-8 items-center gap-1.5 rounded-full bg-surface ps-2.5 pe-3 text-12.5 font-medium text-foreground shadow-float max-md:h-11 max-md:text-sm"
             data-testid="jump-to-latest"
             tabIndex={jumpAside ? -1 : undefined}
             onClick={() => {

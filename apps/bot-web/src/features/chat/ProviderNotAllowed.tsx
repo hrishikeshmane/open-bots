@@ -39,7 +39,7 @@ export function ProviderNotAllowed(props: {
   };
   return (
     <div
-      className="mx-auto flex w-full items-start gap-3 rounded-2xl border border-warning/32 bg-warning-surface px-3.5 py-3 text-[13px] text-warning-foreground shadow-float max-md:flex-col max-md:text-[15px]"
+      className="mx-auto flex w-full items-start gap-3 rounded-2xl border border-warning/32 bg-warning-surface px-3.5 py-3 text-13 text-warning-foreground shadow-float max-md:flex-col max-md:text-15"
       data-testid="provider-not-allowed"
       role="status"
     >
