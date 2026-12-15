@@ -234,8 +234,8 @@ export function ConnectBrowser(props: { readonly command: string; readonly class
     <div className={cn("grid w-full max-w-sm justify-items-center gap-3 text-center", props.className)} data-state={ask.kind} data-testid="connect-browser">
       {ask.kind === "waiting" ? (
         <>
-          <p className="text-[13.5px] text-muted-foreground max-md:text-[15px]">Open OpenBots where it's already signed in on this computer (the OpenBots app, or another browser) and enter this code:</p>
-          <p className="font-mono text-[28px] font-semibold tracking-[0.14em] text-strong tabular-nums enter-rise" data-testid="connect-browser-code">
+          <p className="text-13.5 text-muted-foreground max-md:text-15">Open OpenBots where it's already signed in on this computer (the OpenBots app, or another browser) and enter this code:</p>
+          <p className="font-mono text-28 font-semibold tracking-[0.14em] text-strong tabular-nums enter-rise" data-testid="connect-browser-code">
             {ask.request.code}
           </p>
           <p className="inline-flex items-center gap-1.5 text-xs text-faint tabular-nums" role="status">
@@ -243,12 +243,12 @@ export function ConnectBrowser(props: { readonly command: string; readonly class
           </p>
         </>
       ) : ask.kind === "asking" || ask.kind === "connecting" ? (
-        <p className="inline-flex items-center gap-2 text-[13.5px] text-muted-foreground" role="status">
+        <p className="inline-flex items-center gap-2 text-13.5 text-muted-foreground" role="status">
           <Spinner className="size-4" /> {ask.kind === "asking" ? "Getting a code…" : "Connecting…"}
         </p>
       ) : ask.kind === "ended" ? (
         <>
-          <p className="text-[13.5px] text-muted-foreground max-md:text-[15px]" data-testid="connect-browser-ended" role="status">
+          <p className="text-13.5 text-muted-foreground max-md:text-15" data-testid="connect-browser-ended" role="status">
             {ask.text}
           </p>
           <Button className={cn("rounded-full px-4", PHONE_TAP)} data-testid="connect-browser-again" onClick={again} size="sm">
@@ -257,7 +257,7 @@ export function ConnectBrowser(props: { readonly command: string; readonly class
         </>
       ) : null}
       <div className={cn("grid w-full gap-1.5", !commandOnly && "mt-2 border-t border-border-soft pt-4")}>
-        <p className="text-[12.5px] text-muted-foreground max-md:text-[14px]">{commandOnly ? "To connect this browser, run this on the computer your Bots live on, then open the link it prints here:" : "Nothing signed in yet? Run this on this computer and open the link it prints:"}</p>
+        <p className="text-12.5 text-muted-foreground max-md:text-14">{commandOnly ? "To connect this browser, run this on the computer your Bots live on, then open the link it prints here:" : "Nothing signed in yet? Run this on this computer and open the link it prints:"}</p>
         <CommandLine className="text-left" command={props.command} />
       </div>
     </div>

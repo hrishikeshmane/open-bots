@@ -88,10 +88,10 @@ export function PlanCard(props: {
       {/* The plan's name and when it resets; with no meter the section's label already says Usage. */}
       {meter ? (
         <div className="flex items-baseline justify-between gap-3">
-          <span className="truncate text-[14px] text-foreground max-md:text-[16px]" data-testid="plan-label">
+          <span className="truncate text-14 text-foreground max-md:text-16" data-testid="plan-label">
             {meter.label}
           </span>
-          {window?.resetsAt ? <span className="shrink-0 text-[12.5px] text-muted-foreground max-md:text-[13.5px]">{formatReset(window.resetsAt, now)}</span> : null}
+          {window?.resetsAt ? <span className="shrink-0 text-12.5 text-muted-foreground max-md:text-13.5">{formatReset(window.resetsAt, now)}</span> : null}
         </div>
       ) : null}
       {window ? (
@@ -99,14 +99,14 @@ export function PlanCard(props: {
           <div aria-label={`${formatPercent(window.usedPercent)} ${windowPeriod(window.kind, window.label)}`} className="h-1.5 overflow-hidden rounded-[3px] bg-control" role="img">
             <i className="block h-full rounded-[3px] bg-strong" style={{ width: `${window.usedPercent}%` }} />
           </div>
-          <div className="flex justify-between gap-3 text-[12.5px] text-muted-foreground max-md:text-[13.5px]">
+          <div className="flex justify-between gap-3 text-12.5 text-muted-foreground max-md:text-13.5">
             <span data-testid="plan-percent">
               {formatPercent(window.usedPercent)} {windowPeriod(window.kind, window.label)}
             </span>
             <span className="text-end">{props.breakdown ?? null}</span>
           </div>
           {meter && meter.windows.length > 1 ? (
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-faint max-md:text-[12.5px]">
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-11.5 text-faint max-md:text-12.5">
               {meter.windows
                 .filter((other) => other.id !== window.id)
                 .map((other) => (
@@ -119,12 +119,12 @@ export function PlanCard(props: {
           ) : null}
         </>
       ) : (
-        <p className="text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid="plan-note">
+        <p className="text-12.5 text-muted-foreground max-md:text-13.5" data-testid="plan-note">
           {props.environmentId === null ? "Connect a server to see plan usage." : (meter?.note ?? `${USAGE_NOT_REPORTED}.`)}
         </p>
       )}
       {props.showRecent && props.environmentId !== null ? (
-        <div className="border-t border-border-soft pt-2 text-[11.5px] text-muted-foreground max-md:text-[12.5px]" data-testid="plan-recent">
+        <div className="border-t border-border-soft pt-2 text-11.5 text-muted-foreground max-md:text-12.5" data-testid="plan-recent">
           <RecentUsage environmentId={props.environmentId} provider={props.provider?.id ?? "claude"} />
         </div>
       ) : null}
@@ -143,7 +143,7 @@ export function ProviderUsage(props: { readonly environmentId: EnvironmentId; re
   if (meter?.window) return <PlanCard className="rounded-xl" environmentId={props.environmentId} provider={props.provider} showRecent />;
   return (
     // Under the row's name (ProviderRow: a size-5 icon, then gap-3).
-    <p className="ps-8 text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid={`provider-${props.provider.id}-usage`}>
+    <p className="ps-8 text-12.5 text-muted-foreground max-md:text-13.5" data-testid={`provider-${props.provider.id}-usage`}>
       <RecentUsage environmentId={props.environmentId} provider={props.provider.id} />
     </p>
   );
@@ -184,7 +184,7 @@ function LegendItem(props: { readonly swatch: string; readonly value: string; re
     <span className="flex min-w-0 items-start gap-2" data-testid={props.testId}>
       <i aria-hidden className="mt-[5px] size-2 shrink-0 rounded-full" style={props.hatched ? { backgroundImage: props.swatch } : { background: props.swatch }} />
       <span className="min-w-0">
-        <b className="me-1.5 text-[14px] font-semibold text-strong tabular-nums">{props.value}</b>
+        <b className="me-1.5 text-14 font-semibold text-strong tabular-nums">{props.value}</b>
         {props.label}
       </span>
     </span>
@@ -223,7 +223,7 @@ function WeekBar(props: { readonly used: number; readonly split: UsedSplit | nul
         )}
         {planSeg > 0 ? <i className="block h-full opacity-55" data-part="planned" style={{ width: `${planSeg}%`, backgroundImage: HATCH }} /> : null}
       </div>
-      <div className="flex flex-wrap gap-x-5.5 gap-y-1.5 text-[13px] text-muted-foreground max-md:text-[13.5px]">
+      <div className="flex flex-wrap gap-x-5.5 gap-y-1.5 text-13 text-muted-foreground max-md:text-13.5">
         {props.split === null || shares.bots === null || shares.other === null ? (
           <LegendItem label="Used" swatch="var(--strong)" testId="usage-legend-used" value={`${shares.used}%`} />
         ) : (
@@ -249,11 +249,11 @@ function WeekBar(props: { readonly used: number; readonly split: UsedSplit | nul
 function SummaryText(props: { readonly title: string; readonly line?: ReactNode; readonly faint?: boolean }) {
   return (
     <>
-      <h3 className={cn("text-[15px] leading-[22px] font-semibold text-strong", props.faint && "font-normal text-muted-foreground")} data-testid="usage-title">
+      <h3 className={cn("text-15 leading-5.5 font-semibold text-strong", props.faint && "font-normal text-muted-foreground")} data-testid="usage-title">
         {props.title}
       </h3>
       {props.line ? (
-        <p className="mt-0.5 text-[13px] text-muted-foreground max-md:text-[13.5px]" data-testid="usage-line">
+        <p className="mt-0.5 text-13 text-muted-foreground max-md:text-13.5" data-testid="usage-line">
           {props.line}
         </p>
       ) : null}
@@ -294,7 +294,7 @@ export function UsageSummaryCard(props: { readonly environmentId: EnvironmentId 
     body = (
       <>
         <SummaryText line={meter?.note ?? `${USAGE_NOT_REPORTED}.`} title="No plan limits to show." />
-        <p className="mt-2 text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid="plan-recent">
+        <p className="mt-2 text-12.5 text-muted-foreground max-md:text-13.5" data-testid="plan-recent">
           {props.recent}
         </p>
       </>
@@ -322,7 +322,7 @@ export function UsageSummaryCard(props: { readonly environmentId: EnvironmentId 
       <>
         <SummaryText line={words.line} title={words.title} />
         <WeekBar over={forecast.over} planned={forecast.basis === "estimate" ? forecast.planned : null} split={split} used={forecast.used} />
-        <p className="mt-3 text-[12px] text-faint max-md:text-[12.5px]" data-testid="usage-note">
+        <p className="mt-3 text-12 text-faint max-md:text-12.5" data-testid="usage-note">
           Estimates from this computer's records. The plan reports one number; OpenBots splits it by the tokens each part used here.
         </p>
       </>
@@ -355,12 +355,12 @@ function PlanRing(props: { readonly title: string; readonly window: PlanWindowVi
       <span className="relative size-[88px] max-md:size-[72px]">
         {/* bot-ui's ContextWindowMeter ring: 7px of 88 is 1.9 of its 24 units. Numbers you read: no motion. */}
         <MeterRing animate={false} className="size-full" color={ringColour(window.usedPercent)} percent={window.usedPercent} strokeWidth={1.9} trackClassName="stroke-strong/10" />
-        <b className="absolute inset-0 grid place-items-center text-[17px] font-semibold text-strong tabular-nums max-md:text-[15px]">{formatPercent(window.usedPercent)}</b>
+        <b className="absolute inset-0 grid place-items-center text-17 font-semibold text-strong tabular-nums max-md:text-15">{formatPercent(window.usedPercent)}</b>
       </span>
-      <span className="max-w-full truncate text-[13px] font-medium text-strong" title={props.title}>
+      <span className="max-w-full truncate text-13 font-medium text-strong" title={props.title}>
         {props.title}
       </span>
-      {reset ? <span className="-mt-1.5 max-w-full truncate text-[12px] text-faint tabular-nums" title={reset}>{reset}</span> : null}
+      {reset ? <span className="-mt-1.5 max-w-full truncate text-12 text-faint tabular-nums" title={reset}>{reset}</span> : null}
     </div>
   );
 }
@@ -391,7 +391,7 @@ export function PlanRingsView(props: { readonly meter: PlanMeter | null; readonl
       </div>
       {rest.map((entry) => (
         <Row
-          control={<span className="text-[13px] text-muted-foreground tabular-nums">{formatPercent(entry.window.usedPercent)}</span>}
+          control={<span className="text-13 text-muted-foreground tabular-nums">{formatPercent(entry.window.usedPercent)}</span>}
           description={formatReset(entry.window.resetsAt, nowMs) ?? undefined}
           key={entry.window.id}
           testId="plan-limit-row"

@@ -100,7 +100,7 @@ export function AlwaysOnSection() {
           <div className="grid gap-2 enter-fade" data-testid="always-on-notes">
             {lines.map((line) => (
               <div className="grid gap-1.5" data-note={line.id} key={line.id}>
-                <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]" role={line.id === "failure" ? "alert" : undefined}>
+                <p className="text-13 text-muted-foreground [overflow-wrap:anywhere]" role={line.id === "failure" ? "alert" : undefined}>
                   {line.text}
                 </p>
                 {line.command ? <CommandLine command={line.command} /> : null}

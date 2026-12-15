@@ -498,7 +498,7 @@ export function createHandoffWorker({
   // ---- deliver: T3's fresh-context send into a quiet chat ----------------------------------------
 
   /** The receiver's copies of the block's files (`inbox/from-<sender>-<name>`). Throws a reason. */
-  function copyFiles(record) {
+  async function copyFiles(record) {
     const copies = [];
     for (const file of record.files) {
       const segments = file.split("/").slice(1);
@@ -509,7 +509,7 @@ export function createHandoffWorker({
         throw new Error(`${file} couldn't be copied (${error?.message ?? error})`);
       }
       try {
-        const saved = uploadFile(paths, record.target.botId, `from-${record.source.botId}-${read.name}`, read.bytes);
+        const saved = await uploadFile(paths, record.target.botId, `from-${record.source.botId}-${read.name}`, read.bytes);
         copies.push(saved.path);
       } catch (error) {
         throw new Error(error?.code === "inbox_full" ? `${record.target.botId}'s inbox is full, so ${file} couldn't be copied` : `${file} couldn't be copied into the other Bot's inbox (${error?.message ?? error})`);
@@ -614,7 +614,7 @@ export function createHandoffWorker({
     if (previous === null) {
       let files = [];
       try {
-        files = copyFiles(record);
+        files = await copyFiles(record);
       } catch (error) {
         await update((records) => replace(records, { ...record, state: "refused", reason: String(error?.message ?? error), updatedAt: nowIso(now()) }));
         return;

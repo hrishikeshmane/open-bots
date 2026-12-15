@@ -43,7 +43,7 @@ export function ComputerTabs(props: {
         return (
           <div
             className={cn(
-              "flex h-8 max-w-56 min-w-0 shrink-0 items-center rounded-full text-[12.5px] max-md:h-11",
+              "flex h-8 max-w-56 min-w-0 shrink-0 items-center rounded-full text-12.5 touch:h-11",
               panel ? (tab.viewing ? "bg-foreground text-background" : "bg-pill text-muted-foreground") : tab.viewing ? "bg-computer-fg text-computer-bg" : "bg-computer-glass text-computer-log",
             )}
             data-bot={tab.bot ? "" : undefined}

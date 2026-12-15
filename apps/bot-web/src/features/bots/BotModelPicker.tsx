@@ -50,7 +50,7 @@ export interface BotModelPickerProps {
 
 
 const PILL =
-  "inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-pill px-3 text-[13px] text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64 max-md:h-11";
+  "inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-pill px-3 text-13 text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64 touch:h-11";
 
 export function BotModelPicker(props: BotModelPickerProps) {
   const providers = useBotProviderChoices(props.environmentId);

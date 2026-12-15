@@ -31,7 +31,7 @@ export function ChatLinkRow(props: { readonly row: ChatLinkFeedRow; readonly slu
         ? "failed in its own chat"
         : "ran in its own chat";
   const className = cn(
-    "flex flex-wrap items-center justify-center gap-[7px] self-center text-center text-[12.5px] text-muted-foreground max-md:text-[13px]",
+    "flex flex-wrap items-center justify-center gap-[7px] self-center text-center text-12.5 text-muted-foreground max-md:text-13",
     row.status === "failed" && "text-destructive-foreground",
   );
   const content = (
@@ -52,7 +52,7 @@ export function ChatLinkRow(props: { readonly row: ChatLinkFeedRow; readonly slu
   }
   return (
     <Link
-      className={cn(className, "group/chip press rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11")}
+      className={cn(className, "group/chip press rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none touch:min-h-11")}
       data-count={row.count}
       data-status={row.status}
       data-testid="chat-link"

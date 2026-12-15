@@ -53,7 +53,7 @@ export function ClaudeSignInAction(props: { readonly environmentId: EnvironmentI
         {provider === "claude" ? "Sign in to Claude" : "Sign in to Codex"}
       </Button>
       {opened ? (
-        <span className="text-[13px] text-muted-foreground max-md:text-[14px]" data-testid={`${provider}-sign-in-opened`} role="status">
+        <span className="text-13 text-muted-foreground max-md:text-14" data-testid={`${provider}-sign-in-opened`} role="status">
           Terminal is open. Sign in there, and this page moves on by itself.
         </span>
       ) : null}

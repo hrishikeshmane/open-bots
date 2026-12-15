@@ -484,7 +484,10 @@ FOUNDATION §11j.
   - one owner at a time, 2 minutes.
 - **The audit:** `<state>/rules/<botId>.audit.jsonl`, hash-chained (`seq`, `prev`), with its head
   in `<botId>.head.json` (0600). It records `created`, `used`, `suspended`, `resumed` and
-  `revoked`; a change, cut or head mismatch is `altered` and fails closed.
+  `revoked`; a change, cut or head mismatch is `altered` and fails closed. Every read reads the
+  whole file and its head; a file that only grew since the last read whose lines chained (its
+  earlier bytes the same, byte for byte, up to 4 MB) chains only the new lines, and any other change
+  is chained again from the first line (`readRuleAudit`).
 - **UI:**
   - **Card:** "Always allow" on a file-change card the launcher qualifies (`POST …/rules/check`),
     with the exact bytes it saves, monospace: "Always allow saves a rule for exactly

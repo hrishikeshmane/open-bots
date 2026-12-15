@@ -85,7 +85,7 @@ export function LevelRadios(props: { readonly choice: LevelChoice & { readonly l
           <button
             aria-checked={checked}
             aria-disabled={!choice.editable || undefined}
-            className="flex w-full items-start gap-3 px-3.5 py-3 text-start outline-none transition-[background-color] duration-(--duration-color) enabled:hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset max-md:min-h-11"
+            className="flex w-full items-start gap-3 px-3.5 py-3 text-start outline-none transition-[background-color] duration-(--duration-color) enabled:hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset touch:min-h-11"
             data-level={option}
             data-testid={`permissions-level-${option}`}
             key={option}
@@ -99,8 +99,8 @@ export function LevelRadios(props: { readonly choice: LevelChoice & { readonly l
               {checked ? <span className="size-1.5 rounded-full bg-background" /> : null}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[14px] font-medium text-foreground">{PERMISSION_LEVEL_COPY[option].line}</span>
-              <span className="mt-0.5 block text-[13px] text-pretty text-muted-foreground">{PERMISSION_LEVEL_COPY[option].summary}</span>
+              <span className="block text-14 font-medium text-foreground">{PERMISSION_LEVEL_COPY[option].line}</span>
+              <span className="mt-0.5 block text-13 text-pretty text-muted-foreground">{PERMISSION_LEVEL_COPY[option].summary}</span>
             </span>
           </button>
         );

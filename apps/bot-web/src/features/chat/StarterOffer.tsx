@@ -139,7 +139,7 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
           Keyed by its state: turned on, the new words cross in through a light blur and the check pops (rare, first time). */}
       <div
         className={cn(
-          "flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl surface-edge bg-surface py-2 ps-4 pe-2 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]",
+          "flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl surface-edge bg-surface py-2 ps-4 pe-2 text-14.5 leading-relaxed text-foreground max-md:text-15",
           context.on && "transition-[opacity,filter] duration-(--duration-enter) ease-(--ease-out) starting:opacity-0 motion-safe:starting:blur-[2px]",
         )}
         key={context.on ? "on" : "offered"}

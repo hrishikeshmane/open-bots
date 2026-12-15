@@ -20,7 +20,7 @@ export function SearchField(
 ) {
   const { label, value, onValueChange, testId, clearOnEscape, onKeyDown, ...rest } = props;
   return (
-    <InputGroup className="rounded-full max-md:[&_input]:h-11 max-md:[&_input]:leading-11" data-testid={`${testId}-field`}>
+    <InputGroup className="rounded-full touch:[&_input]:h-11 touch:[&_input]:leading-11" data-testid={`${testId}-field`}>
       <InputGroupAddon>
         <SearchIcon aria-hidden="true" />
       </InputGroupAddon>

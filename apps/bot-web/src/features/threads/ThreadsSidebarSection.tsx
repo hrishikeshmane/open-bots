@@ -30,7 +30,7 @@ function RawThreads() {
   const projects = groupThreadsByProject(shell);
   return (
     <div data-testid="threads-section">
-      <SidebarSectionHeading action={<span className="text-[11px] text-faint">{shell?.status ?? ""}</span>}>
+      <SidebarSectionHeading action={<span className="text-11 text-faint">{shell?.status ?? ""}</span>}>
         Other chats
       </SidebarSectionHeading>
       {projects.length === 0 ? (
@@ -49,7 +49,7 @@ function RawThreads() {
                 return (
                   <Link
                     className={cn(
-                      "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left max-md:min-h-11",
+                      "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left touch:min-h-11",
                       active ? "bg-row-active shadow-row" : "hover:bg-row-hover",
                     )}
                     data-testid="thread-row"
@@ -58,10 +58,10 @@ function RawThreads() {
                     to="/threads/$environmentId/$threadId"
                   >
                     <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium text-strong">{thread.title || "Untitled"}</span>
+                      <span className="block truncate text-13 font-medium text-strong">{thread.title || "Untitled"}</span>
                       {thread.preview ? <span className="block truncate text-xs text-muted-foreground">{thread.preview}</span> : null}
                     </span>
-                    <span className="text-[11px] text-faint">{thread.status === "idle" ? "" : thread.status}</span>
+                    <span className="text-11 text-faint">{thread.status === "idle" ? "" : thread.status}</span>
                   </Link>
                 );
               })

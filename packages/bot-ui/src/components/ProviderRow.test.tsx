@@ -14,8 +14,8 @@ describe("the provider row on a phone", () => {
       </ProviderRow>,
     );
     const button = /<button[^>]*aria-label="Claude: Off"[^>]*>/.exec(html)?.[0] ?? "";
-    expect(button).toContain("max-md:after:absolute");
-    expect(button).toContain("max-md:after:-inset-y-3");
+    expect(button).toContain("touch:after:absolute");
+    expect(button).toContain("touch:after:-inset-y-3");
     expect(html).toContain("min-h-18 items-center gap-3 px-3 py-3");
   });
 });

@@ -16,7 +16,7 @@ function Keys(props: { readonly shortcut: string }) {
     <span className="inline-flex items-center gap-1">
       {steps.map((step, index) => (
         <Fragment key={index}>
-          {index > 0 ? <span className="text-[11px] text-muted-foreground">then</span> : null}
+          {index > 0 ? <span className="text-11 text-muted-foreground">then</span> : null}
           <Kbd>{step}</Kbd>
         </Fragment>
       ))}
@@ -30,7 +30,7 @@ function RowKeys(props: { readonly row: SheetRow }) {
     return (
       <span className="inline-flex items-center gap-1">
         <Keys shortcut={row.shortcuts[0]!} />
-        <span className="text-[11px] text-muted-foreground">…</span>
+        <span className="text-11 text-muted-foreground">…</span>
         <Keys shortcut={row.shortcuts.at(-1)!} />
       </span>
     );
@@ -39,7 +39,7 @@ function RowKeys(props: { readonly row: SheetRow }) {
     <span className="inline-flex flex-wrap items-center justify-end gap-1">
       {row.shortcuts.map((shortcut, index) => (
         <Fragment key={shortcut}>
-          {index > 0 ? <span className="text-[11px] text-muted-foreground">or</span> : null}
+          {index > 0 ? <span className="text-11 text-muted-foreground">or</span> : null}
           <Keys shortcut={shortcut} />
         </Fragment>
       ))}
@@ -56,9 +56,9 @@ export function ShortcutList(props: { readonly columns?: boolean; readonly class
       <div className={cn("grid gap-x-8 gap-y-4", props.columns && "md:grid-cols-2")}>
         {groups.map((group) => (
           <section className="grid content-start gap-0.5" key={group.title}>
-            <h3 className="pb-0.5 text-[11.5px] font-medium text-muted-foreground">{group.title}</h3>
+            <h3 className="pb-0.5 text-11.5 font-medium text-muted-foreground">{group.title}</h3>
             {group.rows.map((row) => (
-              <div className="flex min-h-7 items-center justify-between gap-3 text-[13px]" data-shortcut-row={row.id} key={row.id}>
+              <div className="flex min-h-7 items-center justify-between gap-3 text-13" data-shortcut-row={row.id} key={row.id}>
                 <span className="min-w-0 text-foreground">
                   {row.title}
                   {row.range ? <span className="text-muted-foreground"> {row.range}</span> : null}
@@ -76,7 +76,7 @@ export function ShortcutList(props: { readonly columns?: boolean; readonly class
         ))}
       </div>
       {reserved ? (
-        <p className="mt-4 text-[12px] text-muted-foreground" data-testid="shortcut-reserved">
+        <p className="mt-4 text-12 text-muted-foreground" data-testid="shortcut-reserved">
           * A browser tab keeps these keys for itself. They work in an app window, and {formatChord("mod+k")} or {formatChord("alt+arrowup")} /{" "}
           {formatChord("alt+arrowdown")} reach every Bot meanwhile.
         </p>
