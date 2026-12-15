@@ -17,20 +17,25 @@ vi.mock("../../features", () => ({
         group: "Bots",
         placement: "top",
         useCommands: () => [
-          { id: "chief", title: "Chief of Staff", run: () => undefined },
-          { id: "inbox", title: "Inbox Triage", run: () => undefined },
+          { id: "chief", title: "Chief of Staff", shortcut: "mod+1", run: () => undefined },
+          { id: "inbox", title: "Inbox Triage", shortcut: "mod+2", run: () => undefined },
         ],
       },
     ],
   },
 }));
-vi.mock("./ShellContext", () => ({ useShell: () => ({ paletteOpen: true, setPaletteOpen: () => undefined, commandContext: {} }) }));
+// The roster's "Keyboard shortcuts" command (features/roster/commands.tsx), registered beside the sources.
+const features = await import("../../features");
+(features.registry as { commands: Array<unknown> }).commands.push({ id: "roster.shortcuts", title: "Keyboard shortcuts", group: "Actions", rest: 40, shortcut: "mod+/", keyboardOnly: true, run: () => undefined });
+const layout = { mode: "desktop" };
+vi.mock("./ShellContext", () => ({ useShell: () => ({ mode: layout.mode, paletteOpen: true, setPaletteOpen: () => undefined, commandContext: {} }) }));
 
 const { CommandPalette, RESULTS_LABEL } = await import("./CommandPalette");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
 afterEach(() => {
+  layout.mode = "desktop";
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = "";
@@ -60,5 +65,23 @@ describe("CommandPalette", () => {
     expect(classes).toContain("mt-[env(safe-area-inset-top,0px)]");
     expect(classes).toContain("mb-[env(safe-area-inset-bottom,0px)]");
     expect(classes).toMatch(/max-h-\[min\(38rem,calc\(85dvh-env\(safe-area-inset-top,0px\)-env\(safe-area-inset-bottom,0px\)\)\)\]/);
+  });
+
+  it("draws keycaps and the shortcut sheet where there are keys, and neither on the phone layout", async () => {
+    // qa-5 F5: a phone read "Ctrl+1" beside every Bot and was offered "Keyboard shortcuts".
+    const shown = () => ({
+      keys: [...document.querySelectorAll("[data-slot=command-shortcut]")].map((key) => key.textContent),
+      text: document.querySelector("[role=listbox]")?.textContent ?? "",
+    });
+    await openPalette();
+    expect(shown().keys.length).toBeGreaterThanOrEqual(2);
+    expect(shown().text).toContain("Keyboard shortcuts");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    layout.mode = "phone";
+    await openPalette();
+    expect(shown().keys).toEqual([]);
+    expect(shown().text).toContain("Chief of Staff");
+    expect(shown().text).not.toContain("Keyboard shortcuts");
   });
 });

@@ -140,9 +140,13 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
   // "quoted" searches messages only (bot-kit parsePaletteQuery).
   const parsed = useMemo(() => parsePaletteQuery(query), [query]);
   const { ranked, matched, keyed, statuses } = usePaletteSourceCommands(query.trim() !== "", parsed.text, parsed.messagesOnly);
+  // The phone layout draws no keycaps and lists nothing about the keys (`keyboardOnly`): a phone
+  // has no Ctrl to press (the account sheet drops the shortcut sheet for the same reason). A
+  // keyboard there still has every key.
+  const keys = shell.mode !== "phone";
   const groups = useMemo(
-    () => paletteGroups(ranked, matched, { raw: query, messagesOnly: parsed.messagesOnly }, shell.commandContext),
-    [ranked, matched, parsed.messagesOnly, query, shell.commandContext],
+    () => paletteGroups(keys ? ranked : ranked.filter((command) => command.keyboardOnly !== true), matched, { raw: query, messagesOnly: parsed.messagesOnly }, shell.commandContext),
+    [ranked, matched, parsed.messagesOnly, query, shell.commandContext, keys],
   );
   // ⌘1…⌘9 go to Bot 1…9 from the palette's field too (the global keys stand down while typing).
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -177,7 +181,7 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
               <CommandGroup items={group.items as Array<PaletteItem>} key={group.value}>
                 <CommandGroupLabel>{group.value}</CommandGroupLabel>
                 <CommandCollection>
-                  {(item: PaletteItem) => <PaletteRow execute={execute} item={item} key={item.value} />}
+                  {(item: PaletteItem) => <PaletteRow execute={execute} item={item} key={item.value} keys={keys} />}
                 </CommandCollection>
               </CommandGroup>
             ))}
@@ -202,7 +206,7 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
  * (its Base UI item tracks its own highlight).
  */
 const PaletteRow = memo(
-  function PaletteRow(props: { readonly item: PaletteItem; readonly execute: (command: RegistryCommand) => void }) {
+  function PaletteRow(props: { readonly item: PaletteItem; readonly execute: (command: RegistryCommand) => void; readonly keys: boolean }) {
     const { item, execute } = props;
     return (
       <CommandItem
@@ -235,7 +239,7 @@ const PaletteRow = memo(
           </span>
         )}
         {item.command.detail ? <span className="shrink-0 text-xs text-muted-foreground">{item.command.detail}</span> : null}
-        {item.command.shortcut ? (
+        {item.command.shortcut && props.keys ? (
           // Grok's keycap: 18px, 11px text, a step lighter than the row it sits on.
           <CommandShortcut className="inline-flex h-[18px] min-w-7 items-center justify-center rounded-[5px] bg-control px-[5px] text-[11px] tracking-normal text-muted-foreground tabular-nums dark:in-data-highlighted:bg-foreground/[0.05]">
             {formatChord(item.command.shortcut)}
@@ -244,5 +248,5 @@ const PaletteRow = memo(
       </CommandItem>
     );
   },
-  (a, b) => a.item.value === b.item.value && a.item.command === b.item.command && a.execute === b.execute,
+  (a, b) => a.item.value === b.item.value && a.item.command === b.item.command && a.execute === b.execute && a.keys === b.keys,
 );

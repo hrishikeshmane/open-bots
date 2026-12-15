@@ -180,6 +180,11 @@ export interface Command {
    */
   readonly palette?: boolean;
   /**
+   * true: about the keys themselves (the shortcut sheet), so the phone layout's palette leaves it
+   * out, as the phone's account sheet does; its shortcut still fires where there are keys.
+   */
+  readonly keyboardOnly?: boolean;
+  /**
    * Listed in the empty palette, in this order (Grok's few actions and the Settings sections);
    * without it a command appears only once the user types.
    */

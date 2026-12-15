@@ -100,6 +100,7 @@ export const rosterCommands: ReadonlyArray<Command> = [
     icon: <KeyboardIcon />,
     shortcut: "mod+/",
     inModal: true,
+    keyboardOnly: true,
     keywords: ["keys", "hotkeys", "cheat sheet", "help"],
     run: () => shortcutSheet.set(true),
   },
