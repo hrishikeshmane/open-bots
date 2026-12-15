@@ -24,7 +24,7 @@ import type { AccessClientView, EnvironmentId } from "@open-bots/t3-adapter";
 import { QrCode } from "@open-bots/t3-adapter/shared/qrCode";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, MonitorIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { launcherControlClient, setLauncherControl, useIsPhoneCredential, useLauncherControl } from "../../connection/control";
 import { t3 } from "../../connection/client";
@@ -189,7 +189,7 @@ const KIND_ICONS = { desktop: MonitorIcon, mobile: SmartphoneIcon, tablet: Table
 const KIND_NAMES = { desktop: "Browser", mobile: "Phone", tablet: "Tablet", unknown: "Browser" } as const;
 
 /** One signed-in device: T3's session, or a paired phone the launcher knows with no live session. */
-interface DeviceItem {
+export interface DeviceItem {
   readonly key: string;
   readonly name: string;
   readonly kind: AccessClientView["kind"];
@@ -438,6 +438,34 @@ const NO_PHONES: ReadonlyArray<DeviceView> = [];
 const NO_BROWSERS: ReadonlyArray<BrowserView> = [];
 
 /** Signs out each of a browser's sign-ins through the server: null, or what went wrong. */
+/**
+ * Sign out other browsers, past the list on screen: each other browser's sessions, then, while the
+ * server's list catches up (a few looks over two seconds), any other session it shows that was not
+ * signed out yet. A browser that reloaded just before the press had a session the list didn't
+ * show yet, and it stayed signed in (cold-cache-e2e on a runner, 3 of 12). Its launcher token is
+ * ended first, so no new session can start meanwhile. Returns the names it couldn't sign out.
+ */
+export async function signOutOtherSessions(
+  read: () => ReadonlyArray<Pick<DeviceItem, "name" | "current" | "sessionIds" | "phone">>,
+  revoke: (sessionIds: ReadonlyArray<string>) => Promise<string | null>,
+  options: { readonly looks?: number; readonly everyMs?: number; readonly wait?: (ms: number) => Promise<void> } = {},
+): Promise<ReadonlyArray<string>> {
+  const { looks = 4, everyMs = 500, wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) } = options;
+  const done = new Set<string>();
+  const failed = new Set<string>();
+  for (let look = 0; look <= looks; look += 1) {
+    if (look > 0) await wait(everyMs);
+    for (const item of read()) {
+      if (item.current || item.phone !== null) continue;
+      const fresh = item.sessionIds.filter((id) => !done.has(id));
+      if (fresh.length === 0) continue;
+      for (const id of fresh) done.add(id);
+      if ((await revoke(fresh)) !== null) failed.add(item.name);
+    }
+  }
+  return [...failed];
+}
+
 async function revokeSessions(environmentId: EnvironmentId, sessionIds: ReadonlyArray<string>): Promise<string | null> {
   for (const sessionId of sessionIds) {
     const result = await runCommand(t3.access.revokeClient, { environmentId, sessionId });
@@ -478,6 +506,9 @@ function ComputerDevices() {
   // A launcher from before per-browser tokens answers 404: no browser tokens to show or end.
   const browsers = (browsersNow.status === "ready" ? browsersNow.value?.browsers : null) ?? NO_BROWSERS;
   const items = useMemo(() => deviceRows(access.clients, phones, browsers), [access.clients, phones, browsers]);
+  // The list as it is now, for a sign-out that keeps looking after the press (signOutOtherSessions).
+  const latest = useRef(items);
+  latest.current = items;
   // The open code was used: the phone it paired names it (`codeId`); another code's phone doesn't count.
   useEffect(() => {
     if (code?.id === undefined) return;
@@ -525,10 +556,7 @@ function ComputerDevices() {
     const tokens = await client?.browsers.signOutOthers();
     if (tokens !== undefined && !tokens.ok && tokens.status !== 404) failed.push("your other browsers");
     // Browsers through the server, one by one: its own "revoke others" would sign the launcher out too.
-    for (const item of others) {
-      if (item.sessionIds.length === 0 || environment === null) continue;
-      if ((await revokeSessions(environment.environmentId, item.sessionIds)) !== null) failed.push(item.name);
-    }
+    if (environment !== null) failed.push(...(await signOutOtherSessions(() => latest.current, (sessionIds) => revokeSessions(environment.environmentId, sessionIds))));
     // Phones through the launcher, which also voids open codes and stops their pushes.
     if (others.some((item) => item.phone !== null)) {
       const result = await client?.devices.revokeAll();
