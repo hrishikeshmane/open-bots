@@ -166,6 +166,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop | used by other scripts | runs inside the scripts that use it |
+| `soak-prof.mjs` | `node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130`, `stop …`, `read --out DIR [--samples FILE]` | A CPU profile of a running launcher for hours, and every block over 50 ms with its stack | by hand | ~15 ms of the launcher's thread a 20 s chunk |
 | `soak-lib.mjs` | imported | The soak's readings and summary | used by other scripts | runs inside the scripts that use it |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
@@ -272,7 +273,17 @@ node scripts/qa/soak.mjs --out /tmp/soak-30 --state ~/opne-bots-dev/u-soak --min
 ```
 
 `--heap-snapshot-minutes M` writes the page's heap every M minutes; `scripts/qa/soak-heap.mjs` names
-the detached nodes in one, diffs two, and prints what holds a node. The sampler never calls
+the detached nodes in one, diffs two, and prints what holds a node.
+
+Every probe answer over 50 ms is kept with its time (`launcherSlow` in each sample), so a CPU
+profile can name it. `scripts/qa/soak-prof.mjs attach --pid <the launcher's pid> --expect
+supervisor.mjs --out DIR --minutes 130` opens the launcher's inspector by SIGUSR1 (loopback 9229;
+it refuses when another process holds the port), puts a profiler inside the launcher (5 ms samples,
+20 s chunks written to `DIR`), and closes the inspector again within a second. `stop` ends it
+early. `read --out DIR --samples SOAK/samples.jsonl` lists every block over 50 ms with the functions
+that spent it and its stack, and matches each slow probe answer to its block (`DIR/blocks.md`). A
+chunk's stop costs the launcher about 3 µs a sample (200 ms for 60 s at 1 ms sampling, which is why
+the chunks are short and the samples sparse); `read` labels those blocks the profiler's own. The sampler never calls
 `DOM.getDetachedDomNodes`: the DevTools DOM agent keeps every node it reports alive, even after
 `DOM.disable`, so the reading would grow what it measures (nodes outside the document stand in).
 
