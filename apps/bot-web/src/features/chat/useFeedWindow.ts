@@ -63,19 +63,20 @@ export function isPrinting(): boolean {
   return printingPage;
 }
 
-function usePrinting(onStart: () => void): boolean {
+function usePrinting(): boolean {
   const [printing, setPrinting] = useState(false);
-  const started = useRef(onStart);
-  started.current = onStart;
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("print");
     const start = () => {
       printingPage = true;
-      started.current();
       flushSync(() => setPrinting(true));
     };
+    // Not while the page still matches print: a print to PDF sends afterprint while print media
+    // stays on (the browser's own print, and print media turned on by a tool), and the page is
+    // still laid out for paper then; its change back ends the print.
     const end = () => {
+      if (media.matches) return;
       printingPage = false;
       setPrinting(false);
     };
@@ -232,14 +233,7 @@ export function useFeedWindow(options: {
   const frame = useRef<number | null>(null);
 
   spanNow.current = span;
-  // While the page prints, the rows are laid out for paper: nothing is measured and the window
-  // stays put, and after it the reader is where they were.
-  // Where the reader was: the last scroll seen, as reading scrollTop now would lay the page out for paper first.
-  const readTop = useRef<number | null>(null);
-  const printTop = useRef<number | null>(null);
-  const printing = usePrinting(() => {
-    printTop.current ??= readTop.current;
-  });
+  const printing = usePrinting();
 
   const keep = options.keep;
   const keepSet = keep === undefined || keep.length === 0 ? null : new Set(keep);
@@ -546,7 +540,6 @@ export function useFeedWindow(options: {
   const measure = useCallback(() => {
     if (observer.current !== null || typeof ResizeObserver === "undefined") return observer.current;
     observer.current = new ResizeObserver((entries) => {
-      if (printingPage) return;
       // Rows changed size after the layout the reader last saw: the row in view stays where it was.
       const element = scroller.current;
       const anchor = reading.current;
@@ -653,12 +646,6 @@ export function useFeedWindow(options: {
     unmeasured.current = [];
     if (measuredBox) setVersion((value) => value + 1);
     const find = topOfKey;
-    // The first commit after a print: the reader's own scroll back, not a row held through paper layout.
-    if (printTop.current !== null && !printingPage) {
-      if (element !== null) element.scrollTop = printTop.current;
-      printTop.current = null;
-      return;
-    }
     if (anchor !== null && element !== null && !anchored.current()) {
       holdAt(anchor, element, find);
       // Rows this commit mounted may change height in a render of their own right after it (a long
@@ -761,8 +748,6 @@ export function useFeedWindow(options: {
   );
 
   const onScroll = useCallback(() => {
-    if (printingPage) return;
-    readTop.current = scroller.current?.scrollTop ?? null;
     if (scroller.current?.scrollTop !== committedTop.current) {
       committedTop.current = null;
       scrolled.current = true;

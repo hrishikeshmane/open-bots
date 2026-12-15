@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 const { Feed } = await import("./Feed");
 
 const ROW_PX = 100;
+const printMedia = { on: false };
 const VIEW_PX = 500;
 type Resized = (entries: Array<{ target: Element; borderBoxSize: Array<{ blockSize: number }> }>) => void;
 const observers = new Set<RowObserver>();
@@ -45,7 +46,8 @@ beforeAll(() => {
   globalThis.ResizeObserver = RowObserver as never;
   globalThis.IntersectionObserver ??= Quiet as never;
   Element.prototype.scrollTo ??= function scrollTo() {};
-  globalThis.matchMedia ??= (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as never;
+  // Print media matches only while a test says the page prints (beforeprint to afterprint).
+  globalThis.matchMedia ??= ((query: string) => ({ get matches() { return query === "print" ? printMedia.on : true; }, addEventListener() {}, removeEventListener() {} })) as never;
   globalThis.CSS ??= { escape: (value: string) => value, supports: () => false } as never;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   stub(HTMLElement.prototype, "offsetTop", {
@@ -248,6 +250,12 @@ describe("the feed's window", () => {
     window.dispatchEvent(new Event("beforeprint"));
     expect(feed.filled()).toEqual(rows.map((row) => row.key));
     await act(async () => undefined);
+    // A print to PDF sends afterprint while the page still matches print: still laid out for paper.
+    printMedia.on = true;
+    await act(async () => window.dispatchEvent(new Event("afterprint")));
+    await settle();
+    expect(feed.filled()).toEqual(rows.map((row) => row.key));
+    printMedia.on = false;
     await act(async () => window.dispatchEvent(new Event("afterprint")));
     await settle();
     expect(feed.filled().length).toBeLessThanOrEqual(30);

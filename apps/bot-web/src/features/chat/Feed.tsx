@@ -878,8 +878,7 @@ export function Feed(props: {
   }, []);
   const onScroll = useCallback(() => {
     const element = scroller.current;
-    // Laid out for paper the feed doesn't scroll: where you were and the bottom stay as they were.
-    if (!element || isPrinting()) return;
+    if (!element) return;
     view.onScroll();
     requestAnimationFrame(checkUnderJump);
     const reached = element.scrollHeight - element.scrollTop - element.clientHeight <= BOTTOM_SLACK_PX;
