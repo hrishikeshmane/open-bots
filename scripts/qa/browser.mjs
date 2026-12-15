@@ -370,7 +370,15 @@ async function step(action) {
     for (const type of ["keyDown", "keyUp"]) {
       await page("Input.dispatchKeyEvent", { type, key: action.press, ...(code ? { code } : {}), modifiers, ...(action.press.length === 1 ? { text: type === "keyDown" ? action.press : undefined } : {}) });
     }
-  } else if (action.eval) report.evals.push(await evaluate(action.eval));
+  } else if (action.eval) {
+    // An eval that navigates (`location.assign(…), 'noop'`): when the new page commits before Chrome
+    // answers, Chrome says "Inspected target navigated or closed" (2 of 12 runs on a runner). The
+    // navigation is what was asked; it reads as "noop", so a json step lost this way is missing, not wrong.
+    report.evals.push(await evaluate(action.eval).catch((error) => {
+      if (/Inspected target navigated or closed/.test(String(error?.message ?? error))) return "noop";
+      throw error;
+    }));
+  }
   else if (action.screenshot) await screenshot(action.screenshot);
   else if (action.sleep) await new Promise((resolve) => setTimeout(resolve, action.sleep));
   else if (action.viewport) {
