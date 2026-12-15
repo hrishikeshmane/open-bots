@@ -166,18 +166,21 @@ function listed(names: ReadonlyArray<string>): string {
 const NAMED_APPS = 3;
 
 /**
- * The second bubble: what the Bot sees on this install, in at most two sentences, from the facts
- * only (how many other Bots, what is connected, what could be, whether apps run here at all).
+ * The second bubble: what the Bot sees on this install, in at most two short sentences, from the
+ * facts only (what is connected, what could be, whether apps run here at all, and how many other
+ * Bots there are, said only when there are some: a first run's Bot being the only one is no news).
  */
 export function firstRunNoticed(facts: FirstRunFacts): string {
   const others = Math.max(0, Math.floor(facts.otherBots));
-  const bots = others === 0 ? "I'm your only Bot so far" : others === 1 ? "You have one other Bot" : `You have ${others} other Bots`;
+  const bots = others === 0 ? null : others === 1 ? "You have one other Bot" : `You have ${others} other Bots`;
+  // "You have one other Bot, and …" when there are others; else the clause alone, as its own sentence.
+  const lead = (clause: string) => (bots === null ? `${clause[0]!.toUpperCase()}${clause.slice(1)}` : `${bots}, and ${clause}`);
   const names = facts.connected.map((app) => app.name);
   const shown = names.length > NAMED_APPS ? [...names.slice(0, NAMED_APPS - 1), `${names.length - NAMED_APPS + 1} more apps`] : names;
-  if (!facts.appsHere) return `${bots}, and apps can't be connected on this computer. I can still research, plan and write with you.`;
-  if (names.length > 0) return `${bots}, and I can already use ${listed(shown)}.`;
-  if (facts.connectable.length > 0) return `${bots}, and no apps are connected yet. Connect one whenever you like, and I can do more for you.`;
-  return `${bots}, and no apps are connected yet.`;
+  if (!facts.appsHere) return `${lead("apps can't be connected on this computer.")} I can still research, plan and write with you.`;
+  if (names.length > 0) return lead(`I can already use ${listed(shown)}.`);
+  if (facts.connectable.length > 0) return `${lead("no apps are connected yet.")} Connect one whenever you like.`;
+  return lead("no apps are connected yet.");
 }
 
 /**
