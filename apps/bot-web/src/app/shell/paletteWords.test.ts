@@ -37,7 +37,7 @@ describe("the palette's words do what they say (qa-2 e-02, e-05)", () => {
     const navigate = vi.fn();
     await command("navigation.check-updates").run(contextWith(navigate));
     expect(navigate).not.toHaveBeenCalled();
-    expect(toasts).toEqual([{ title: "This build updates when its server does." }]);
+    expect(toasts).toEqual([{ title: "This page updates with OpenBots on your computer." }]);
   });
 
   it("Actions › Check for updates says up to date when the worker finds nothing newer", async () => {

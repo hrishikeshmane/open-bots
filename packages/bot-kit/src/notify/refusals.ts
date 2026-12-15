@@ -40,7 +40,7 @@ export function pushRefusalText(refusal: { readonly code?: string | null; readon
         field: "server",
         text:
           reason === "loopback"
-            ? `That address is this machine. Turn on ${LAN_SWITCH} if your ntfy server runs here.`
+            ? `That address is this computer. Turn on ${LAN_SWITCH} if your ntfy server runs here.`
             : `That address is on your private network. Turn on ${LAN_SWITCH} if that's intended.`,
       };
     case "blocked_address":
@@ -50,7 +50,7 @@ export function pushRefusalText(refusal: { readonly code?: string | null; readon
         case "launcher_port":
           return { field: "server", text: "That port is OpenBots' own. Use your ntfy server's address." };
         case "user_t3_port":
-          return { field: "server", text: "That port belongs to another app on this machine (3773 and 3774 are kept free for it). Use your ntfy server's address." };
+          return { field: "server", text: "That port belongs to another app on this computer (3773 and 3774 are kept free for it). Use your ntfy server's address." };
         default:
           return { field: "server", text: "That address can't be a ntfy server (it's a reserved range). Check the address." };
       }
