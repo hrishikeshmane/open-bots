@@ -116,11 +116,13 @@ export function findHeadlessShell(paths, { env = process.env, home = os.homedir(
 }
 
 /**
- * playwright-core PLAYWRIGHT_VERSION (`require`d, CommonJS): from the installed server runtime's node_modules
+ * The folder of playwright-core PLAYWRIGHT_VERSION: in the installed server runtime's node_modules
  * (`<state>/runtime/*`, T3's release ships it), else the checkout's T3 workspace. Throws when
- * neither has that version.
+ * neither has that version. Reads two small files at most per place; never loads the driver, so
+ * the browser's readiness (read on the launcher's one thread while a Bot's panel is open) costs no
+ * module load (a first `require` of the driver held that thread for 430 ms in the soak).
  */
-export function loadPlaywright(paths, { repoRoot = REPO_ROOT } = {}) {
+export function findPlaywright(paths, { repoRoot = REPO_ROOT } = {}) {
   const dirs = [];
   if (paths?.runtimeDir) for (const name of readDir(paths.runtimeDir).sort().reverse()) dirs.push(path.join(paths.runtimeDir, name, "node_modules", "playwright-core"));
   if (paths?.root) for (const name of readDir(path.join(paths.root, "runtime")).sort().reverse()) dirs.push(path.join(paths.root, "runtime", name, "node_modules", "playwright-core"));
@@ -128,13 +130,18 @@ export function loadPlaywright(paths, { repoRoot = REPO_ROOT } = {}) {
   for (const dir of dirs) {
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-      if (pkg.version !== PLAYWRIGHT_VERSION) continue;
-      return createRequire(path.join(dir, "package.json"))(dir);
+      if (pkg.version === PLAYWRIGHT_VERSION) return dir;
     } catch {
       // not there
     }
   }
   throw new Error(`The browser driver (playwright-core ${PLAYWRIGHT_VERSION}) is missing: run \`openbots setup\` to install the server runtime.`);
+}
+
+/** playwright-core PLAYWRIGHT_VERSION (`require`d, CommonJS) from `findPlaywright`'s folder: only when a browser starts. */
+export function loadPlaywright(paths, options = {}) {
+  const dir = findPlaywright(paths, options);
+  return createRequire(path.join(dir, "package.json"))(dir);
 }
 
 /** Shell single-quoting. */
