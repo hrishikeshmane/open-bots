@@ -329,9 +329,20 @@ export async function runSetup(ctx) {
   try {
     return await setupSteps(ctx, { out, liveRow });
   } finally {
+    // A Ctrl-C that also stopped a step's child (tar, a trial) ends here as a stop, not as that step's failure.
+    await letSignalsIn();
     process.off("SIGINT", interrupted);
   }
 }
+
+/**
+ * Two turns of the event loop, so a Ctrl-C that came during a synchronous step (unpacking the
+ * server, the sandbox trials) is handled now: Node runs a signal's handler only from the loop, and
+ * setup's awaits on finished work never return to it (a walk started the server after a Ctrl-C).
+ */
+const letSignalsIn = async () => {
+  for (let turn = 0; turn < 2; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+};
 
 async function setupSteps(ctx, { out, liveRow }) {
   const { layout, values, version } = ctx;
@@ -541,6 +552,8 @@ async function setupSteps(ctx, { out, liveRow }) {
     if (check) warn("Running", "not running (`openbots start`)");
     else {
       live("Running", "starting");
+      // A Ctrl-C during the steps above (they run synchronously) stops setup here, before anything starts.
+      await letSignalsIn();
       let fresh;
       try {
         fresh = await ctx.startServer();

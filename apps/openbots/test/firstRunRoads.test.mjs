@@ -254,6 +254,39 @@ describe("Ctrl-C during setup (qa-4 f-10)", () => {
     assert.equal(SETUP_STOPPED, "Setup stopped. Run the same command again to carry on.");
     assert.equal(process.listenerCount("SIGINT"), before, "the handler goes with the setup");
   });
+
+  it("a Ctrl-C during a synchronous step (the server's unpack) stops setup before the next step starts anything", async () => {
+    const order = [];
+    await setupOnStandIns((bringUp) => ({
+      exit: (code) => order.push(`exit ${code}`),
+      installServer: async () => {
+        // Resumed from a file read (the loop's poll phase, as the download's last chunk is), then a
+        // real SIGINT, then work that never returns to the loop (tar and patchelf run synchronously).
+        await fs.promises.stat(import.meta.filename);
+        process.kill(process.pid, "SIGINT");
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+        order.push("unpacked");
+        return { installed: true, version: "1.0.0", dir: "/nowhere" };
+      },
+      startServer: async () => (order.push("start"), bringUp(), true),
+    }));
+    assert.deepEqual(order.slice(0, 2), ["unpacked", "exit 130"], order.join(", "));
+  });
+
+  it("a Ctrl-C that a step's child died of reads as a stop, not as that step's failure", async () => {
+    const order = [];
+    const lines = [];
+    await setupOnStandIns(() => ({
+      out: (line = "") => lines.push(line),
+      exit: (code) => order.push(`exit ${code}`),
+      installServer: async () => {
+        process.kill(process.pid, "SIGINT");
+        throw new Error("the chat server archive t3.tar.gz doesn't unpack: tar: interrupted");
+      },
+    }));
+    assert.deepEqual(order, ["exit 130"]);
+    assert.ok(lines.includes(SETUP_STOPPED), lines.join("\n"));
+  });
 });
 
 describe("status in a checkout before `npm run setup` (qa-4 words)", () => {
