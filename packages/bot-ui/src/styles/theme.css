@@ -45,6 +45,15 @@
     @slot;
   }
 }
+/* A screen a finger uses: a phone's width, or any coarse pointer at any width (a phone on its side
+   gets the tablet layout at 844px; a touch tablet the desktop's at 1024px). Hit areas and the 44px
+   touch sizes key on this (`touch:min-h-11`, `touch:after:-inset-3`), never on the width alone, so
+   a mouse sees no change and a finger always gets 44px. Text sizes stay on the width (`max-md:`). */
+@custom-variant touch {
+  @media (max-width: 767px), (pointer: coarse) {
+    @slot;
+  }
+}
 @custom-variant motion-safe {
   @media (prefers-reduced-motion: no-preference) {
     &:not([data-motion="reduced"], [data-motion="reduced"] *) {

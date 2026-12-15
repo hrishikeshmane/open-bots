@@ -20,9 +20,12 @@ const twMerge = extendTailwindMerge({
   },
 });
 
-/** A class whose one modifier is a breakpoint: `sm:h-8`, `max-md:px-2` (not `sm:hover:…`). */
-const BREAKPOINT_ONLY = /^(?:max-)?(?:sm|md|lg|xl|2xl):(?![^[]*:)/;
-const HAS_BREAKPOINT = /(?:^|\s)(?:max-)?(?:sm|md|lg|xl|2xl):/;
+/**
+ * A class whose one modifier is a breakpoint, or `touch:` (theme.css: a phone's width or a coarse
+ * pointer): `sm:h-8`, `max-md:px-2`, `touch:h-11` (not `sm:hover:…`).
+ */
+const BREAKPOINT_ONLY = /^(?:(?:max-)?(?:sm|md|lg|xl|2xl)|touch):(?![^[]*:)/;
+const HAS_BREAKPOINT = /(?:^|\s)(?:(?:max-)?(?:sm|md|lg|xl|2xl)|touch):/;
 /** No modifier outside brackets (`h-9`, `[--x:y]`, `size-[calc(1px+2px)]`). */
 const unprefixed = (name: string) => !name.replace(/\[[^\]]*\]/g, "").includes(":");
 const merged = new Map<string, string>();
