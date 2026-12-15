@@ -432,6 +432,11 @@ the same. With `--baseline DIR` (a run at the default size) two rules join: "no 
 text reaching past an ancestor that hides its overflow and does not scroll) and "labels cut" (an
 ellipsis or a line clamp cutting a label), each only where the baseline's same shot had none. The
 gate for a type change is `--text-size 20 --baseline <the default run> --strict` at 1440 and 390.
+Every shot also holds "dialog actions": an open dialog's footer buttons (else its filled ones) are on
+screen and take a tap there, or sit in a scroller inside the dialog. `--dialogs` adds four dialog
+shots (a routine's dialog, a chat's delete confirm, unsaved changes, the Telegram sheet); with
+`--widths 844x390 --dialogs --audit` they show a dialog on a phone held sideways (390 px of height,
+the notch on either side: phoneAudit's `safe-area`).
 
 "Phone targets" measures the hit area, not the box: from each control's centre it steps out 1 px at
 a time with `elementFromPoint` while the point still lands on the control, so a grown `::after`

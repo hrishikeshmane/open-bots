@@ -39,6 +39,9 @@
 //                 --baseline, also words cut off by a box (clipped) or a label cut short (an ellipsis,
 //                 a clamp) that the baseline's same shot did not have
 //     [--baseline DIR]  an earlier run's DIR (counts.json): its clipped and cut words are the ones allowed
+//     [--dialogs] also shoot four dialogs (a routine's, a chat's delete confirm, unsaved changes, the
+//                 Telegram sheet); every shot's open dialog keeps its buttons that act reachable
+//                 ("dialog actions": on screen and tappable, or in a scroller inside the dialog)
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
 import { execFileSync } from "node:child_process";
@@ -75,6 +78,7 @@ const { values } = parseArgs({
     themes: { type: "string", default: "dark,light" },
     audit: { type: "boolean", default: false },
     strict: { type: "boolean", default: false },
+    dialogs: { type: "boolean", default: false },
   },
 });
 const THEMES = values.themes!.split(",").map((name) => name.trim());
@@ -506,9 +510,31 @@ function auditPage(minTarget) {
       }
     }
   }
+  // An open dialog's buttons that act (its footer's, else its filled ones) are on screen and take a
+  // tap where they are, or sit in a scroller inside the dialog that brings them into view.
+  const unreachable = [];
+  for (const popup of document.querySelectorAll("[role=dialog],[role=alertdialog]")) {
+    if (!popup.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(popup.getBoundingClientRect())) continue;
+    const footer = [...popup.querySelectorAll("[data-slot=dialog-footer] button,[data-slot=alert-dialog-footer] button,[data-slot=sheet-footer] button")];
+    const acts = footer.length > 0 ? footer : [...popup.querySelectorAll("button")].filter((button) => /\bbg-(primary|destructive)\b/.test(button.className));
+    for (const button of acts) {
+      if (!button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.matches(":disabled")) continue;
+      const box = button.getBoundingClientRect();
+      const whole = box.top >= -0.5 && box.left >= -0.5 && box.bottom <= innerHeight + 0.5 && box.right <= innerWidth + 0.5;
+      const at = whole ? document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) : null;
+      if (whole && at !== null && (button.contains(at) || at.closest("button") === button)) continue;
+      let scroller = false;
+      for (let up = button.parentElement; up && up !== popup.parentElement; up = up.parentElement) {
+        const y = getComputedStyle(up).overflowY;
+        if ((y === "auto" || y === "scroll") && up.scrollHeight > up.clientHeight + 1) scroller = true;
+      }
+      if (!whole && scroller) continue;
+      unreachable.push(`${(button.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 32) || button.getAttribute("aria-label") || "a button"}${whole ? " (covered)" : ` (off screen: ${Math.round(box.top)}..${Math.round(box.bottom)} of ${innerHeight})`}`);
+    }
+  }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, hitTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)] };
+  return { smallTargets: small, hitTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable };
 }
 
 // ---- the run -----------------------------------------------------------------------------------
@@ -770,6 +796,8 @@ try {
     readonly after?: () => Promise<void>;
     /** Shot after every other shot at every size, once nothing waits on the owner (clearWaiting). */
     readonly finale?: boolean;
+    /** A dialog over a screen (type-scale): shot when --dialogs is given or --surfaces names it. */
+    readonly dialog?: boolean;
   };
   /** One key press as a person makes it (`modifiers`: 2 Ctrl, 4 Meta, 8 Shift). */
   const press = async (page: Page, key: string, code: string, modifiers = 0, keyCode = 0) => {
@@ -1129,11 +1157,91 @@ try {
         for (const slug of extraRooms.splice(0)) await control.rooms.remove(slug).catch(() => undefined);
       },
     },
+    // Dialogs (--dialogs; type-scale, after taste-4's probe): on a phone held sideways (390px of
+    // height) the button that acts must stay reachable and clear of the notch ("dialog actions").
+    {
+      name: "routine-dialog",
+      dialog: true,
+      path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        if (!(await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]", "[data-testid=chat-header-pill] button"]))) {
+          notes.push("no Bot panel toggle");
+          return false;
+        }
+        await sleep(1500);
+        if (!(await clickFirst(page, ["[data-testid=routine-row]"]))) {
+          await page.evaluate(`(() => { const b = [...document.querySelectorAll("button")].find((x) => /^More/.test((x.textContent ?? "").trim()) && x.getBoundingClientRect().height > 0 && x.closest("[data-testid=details-pane],[data-testid=details-drawer]")); b?.click(); return Boolean(b); })()`);
+          await sleep(900);
+          if (!(await clickFirst(page, ["[data-testid=routine-row]"]))) {
+            notes.push("no routine row");
+            return false;
+          }
+        }
+        return opened(page, notes, ["[data-testid=routine-dialog]"], "the routine dialog");
+      },
+    },
+    {
+      name: "chat-delete",
+      dialog: true,
+      path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        if (!(await clickFirst(page, ['[aria-label="Toggle details"]', "[data-testid=chat-pill-toggle]", "[data-testid=chat-header-pill] button"]))) {
+          notes.push("no Bot panel toggle");
+          return false;
+        }
+        await sleep(1500);
+        if (!(await clickFirst(page, ['[aria-label^="More for "]:not([aria-label="More for the home chat"])']))) {
+          notes.push("no chat menu");
+          return false;
+        }
+        await sleep(700);
+        if (!(await clickFirst(page, ["[data-testid=chat-delete]"]))) {
+          notes.push("no Delete in the menu");
+          return false;
+        }
+        return opened(page, notes, ["[data-testid=chat-delete-confirm]"], "the delete confirm");
+      },
+    },
+    {
+      name: "discard-dialog",
+      dialog: true,
+      path: homes[INBOX] ? `/bots/${INBOX}/edit?section=profile` : null,
+      ready: () => ["[data-testid=bot-panel-subpage][data-page=profile] [data-testid=save-bot]", "[data-testid=main-pane]"],
+      prepare: async (page, _width, notes) => {
+        const typed = await page.evaluate(`(() => { const el = document.querySelector("[data-testid=bot-panel-subpage] input"); if (!el) return false; el.focus(); el.select(); return true; })()`);
+        if (!typed) {
+          notes.push("no name field");
+          return false;
+        }
+        await page.send("Input.insertText", { text: "Inbox Helper" });
+        await sleep(500);
+        if (!(await clickFirst(page, ['[data-testid=bot-panel-subpage] [aria-label="Back"]', '[aria-label="Back"]']))) {
+          notes.push("no Back");
+          return false;
+        }
+        return opened(page, notes, ["[data-testid=discard-dialog]"], "the discard dialog");
+      },
+    },
+    {
+      name: "telegram-sheet",
+      dialog: true,
+      path: "/settings#channels",
+      ready: () => ["[data-testid=channels-telegram-connect]", "[data-section=channels]", "[data-testid=main-pane]"],
+      prepare: async (page, _width, notes) => {
+        if (!(await clickFirst(page, ["[data-testid=channels-telegram-connect]"]))) {
+          notes.push("no Telegram Connect");
+          return false;
+        }
+        return opened(page, notes, ["[data-testid=channels-save-tokens]", "[data-testid=channels-telegram-token]"], "the Telegram sheet");
+      },
+    },
   ];
 
   // The finale's state (nothing waiting) would change every other shot, so it comes last.
   for (const finale of [false, true]) {
-  const these = SURFACES.filter((entry) => (only === null || only.has(entry.name)) && (entry.finale === true) === finale);
+  const these = SURFACES.filter((entry) => (only === null ? entry.dialog !== true || values.dialogs : only.has(entry.name)) && (entry.finale === true) === finale);
   if (finale && these.length > 0) await seed("nothing waits on the owner (the finale's shots)", clearWaiting);
   for (const [page, width, size, phone] of pages) {
     for (const surface of these) {
@@ -1208,7 +1316,7 @@ try {
   // The taste rules (taste-3), from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string> } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string> } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
     for (const text of found.squareFilled ?? []) broken.push({ shot, rule: "filled buttons are pills", what: text });
@@ -1220,6 +1328,7 @@ try {
     for (const text of found.splitActions ?? []) broken.push({ shot, rule: "actions together", what: `words between a card's buttons: ${text}` });
     for (const text of found.wrapped ?? []) broken.push({ shot, rule: "labels on one line", what: `a short button label wraps: ${text}` });
     if ((found.sideways ?? 0) > 0) broken.push({ shot, rule: "no sideways scroll", what: `${found.sideways} px wider than the window` });
+    for (const text of found.unreachable ?? []) broken.push({ shot, rule: "dialog actions", what: `a dialog's button out of reach: ${text}` });
     if (baseline !== null) {
       const before = baseline[shot]?.audit;
       if (before === undefined) broken.push({ shot, rule: "no clipped words", what: "the baseline has no such shot" });
