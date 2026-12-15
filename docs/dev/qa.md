@@ -160,6 +160,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `release-server.mjs` | `node scripts/qa/release-server.mjs --dir DIR --port N` | A local copy of the release site (package-e2e, first-run-journey) | used by other scripts | inside package-e2e and first-run-journey |
 | `fallback-probe.ts` | `node scripts/qa/fallback-probe.ts --t3-port … --control-port … --web-port …` | What a failed run records and whether the fallback would switch, per cause (no model call, nothing switches) | by hand | 27 s (load 6), 10/10 |
 | `soak.mjs` | `node scripts/qa/soak.mjs --out DIR --state DIR [--minutes 30]` (ports 7083/7089/7094/7085 by default; give your own) | What grows over hours of ordinary use: processes, the launcher's thread, the page, the state folder, sockets; then a clean stop and a second start ([A soak](#a-soak-what-grows-over-hours)) | by hand | 30 min and 2 h runs, one stack and one Chrome |
+| `soak-heap.mjs` | `node --max-old-space-size=6000 scripts/qa/soak-heap.mjs detached FILE`, `diff A B`, `holders FILE REGEX [--skip REGEX]` | A soak's heap snapshots: detached DOM nodes by tag, what grew between two, and the shortest path that holds a node | by hand | 20 s a snapshot (100 MB) |
 | `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,…]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
@@ -252,7 +253,8 @@ Every `--sample-seconds` (30) it appends one line to `DIR/samples.jsonl`: per pr
 open fds, children and threads; the launcher's CPU ms per second and event-loop delay (a 250 ms
 probe of `GET /v1/health`: the longest answer in the window is the longest block, give or take the
 probe's own 1 to 2 ms); the page's JS heap after a forced GC, DOM nodes in and out of the
-document, event listeners and layout count (CDP); the state folder's bytes and files per folder
+document, event listeners, layout count and lottie's avatar players against the avatars on the
+page (CDP); the state folder's bytes and files per folder
 and by kind (databases, WAL, logs, temp, set-aside); the sockets and listeners the stack holds.
 `DIR/summary.md` lists, per number, first, last, min, max and the slope per hour over the last half
 of the run, and which numbers grow by more than a tenth a day. At the end it stops the stack,
@@ -264,6 +266,11 @@ node scripts/ws.mjs build @open-bots/bot-web
 node scripts/qa/soak.mjs --out /tmp/soak-30 --state ~/opne-bots-dev/u-soak --minutes 30 \
   --t3-port 7083 --control-port 7089 --web-port 7094 --executor-port 7085
 ```
+
+`--heap-snapshot-minutes M` writes the page's heap every M minutes; `scripts/qa/soak-heap.mjs` names
+the detached nodes in one, diffs two, and prints what holds a node. The sampler never calls
+`DOM.getDetachedDomNodes`: the DevTools DOM agent keeps every node it reports alive, even after
+`DOM.disable`, so the reading would grow what it measures (nodes outside the document stand in).
 
 The state folder must be new or empty and short (a Bot's temp root must fit a Unix socket path).
 The run owns its worktree until it exits: edit in another one. A soak is one stack and one
