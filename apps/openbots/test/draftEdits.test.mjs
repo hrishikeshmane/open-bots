@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { dropEdit, DRAFT_EDIT_ROUTE_SCOPES, handOverEdit } from "../src/control/draftEdits.mjs";
 import { writeInstalled } from "../src/control/connectors.mjs";
-import { managedRules } from "../src/control/botsSettings.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";

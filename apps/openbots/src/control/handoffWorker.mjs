@@ -25,14 +25,14 @@ import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked, modelChoiceOf } from "../limits/models.mjs";
 import { readBotsModels } from "./botsSettings.mjs";
-import * as Bots from "./bots.mjs";
 import { deleteBotChat } from "./chatsApi.mjs";
 import { readOutFile, uploadFile } from "./files.mjs";
 import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { emitHandoffEvent } from "./handoffEvents.mjs";
+import { handoffBots, pairRule } from "./handoffBots.mjs";
 import { ledgerAttribution, ledgerNearLimit, loadHandoffsKit, namedChatIds, readHandoffSettings, readLedger, repairLedger, writeHandoffSettings, writeLedger } from "./handoffs.mjs";
-import { addRule, HANDOFF_RULE_SCOPE, recordRuleUse, usableRules } from "./rules.mjs";
+import { addRule, HANDOFF_RULE_SCOPE, recordRuleUse } from "./rules.mjs";
 import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
 
 let deliveryKit = null;
@@ -55,30 +55,6 @@ export const CLOSED_HANDOFF_CHAT_MS = 29 * 24 * 60 * 60_000;
 const nowIso = (ms) => new Date(ms).toISOString();
 const newRecordId = () => `ho_${crypto.randomBytes(8).toString("hex")}`;
 const newNonce = () => crypto.randomBytes(4).toString("hex");
-
-/** A Bot's display name: its bot.json `name`, else its project's title, else the slug (bots.mjs, shared with channels). */
-export const botName = (paths, botId, fallback = null) => Bots.botDisplayName(paths, botId, fallback);
-
-/** The Bots that may send or receive: a stored state with its project, home chat and identity. */
-export function handoffBots(paths, titles = new Map()) {
-  return Bots.listBots(paths)
-    .bots.filter((bot) => bot.state && typeof bot.state.projectId === "string" && typeof bot.state.homeThreadId === "string")
-    .map((bot) => ({
-      botId: bot.botId,
-      projectId: bot.state.projectId,
-      homeThreadId: bot.state.homeThreadId,
-      identity: Bots.botIdentityOf(bot.state),
-      name: botName(paths, bot.botId, titles.get(bot.state.projectId) ?? null),
-    }))
-    .filter((bot) => bot.identity !== null);
-}
-
-/** The sender's active pair rule for `to` (bound to `to`'s identity now), or null. Broken store: null (the card asks). */
-export function pairRule(paths, from, to) {
-  const usable = usableRules(paths, from.botId, { identity: from.identity });
-  if (!usable.ok) return null;
-  return usable.rules.find((rule) => rule.kind === "handoff" && rule.suspended === undefined && rule.match.to === to.botId && rule.match.toIdentity === to.identity && rule.match.scope === HANDOFF_RULE_SCOPE) ?? null;
-}
 
 /** Connector apps a run called (card copy only): `connectors.gmail_…`, `mcp__connectors__gmail_…`. */
 export function usedApps(items, runId) {

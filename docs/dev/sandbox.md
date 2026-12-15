@@ -2,7 +2,9 @@
 
 Claude Code runs every Bash command of a Bot inside bubblewrap (`bwrap`) with `socat` relaying its
 network proxy. The launcher decides which `bwrap` and `socat` the Bots get and proves they work
-before a session may start. The code is `apps/openbots/src/control/sandbox.mjs`; the tools
+before a session may start. The code is `apps/openbots/src/control/sandbox.mjs` (beside it
+`sandboxProviderEnv.mjs`, the names in the Bots instances' environment, and `sandboxProbe.mjs`,
+the verify suites' check that a Bash command ran in bwrap); the tools
 command is `apps/openbots/src/toolsCli.mjs`; the guide for people is
 [troubleshooting](../guide/troubleshooting.md) and [the sandbox without root](../guide/sandbox-without-root.md).
 

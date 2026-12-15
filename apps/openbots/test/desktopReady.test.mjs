@@ -9,7 +9,8 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { linkRuntime, runtimeNode, shimText, writeShim } from "../src/install.mjs";
-import { botsLauncherEnvironment, botsLauncherPlan, CLI_INSTALL_DIRS, cliSearchPath, findOnPath, isProviderEnvName, MANAGED_BOTS_ENVIRONMENT, ownerProviderEnvironment, withoutStaleProviderEnvironment } from "../src/control/sandbox.mjs";
+import { botsLauncherEnvironment, botsLauncherPlan, CLI_INSTALL_DIRS, cliSearchPath, findOnPath } from "../src/control/sandbox.mjs";
+import { isProviderEnvName, MANAGED_BOTS_ENVIRONMENT, ownerProviderEnvironment, withoutStaleProviderEnvironment } from "../src/control/sandboxProviderEnv.mjs";
 import { DEFAULT_PORTS, firstStartPorts, otherInstallPorts, resolvePorts, writeRecordedPorts } from "../src/ports.mjs";
 import { withManagedEnvironment } from "../src/t3Settings.mjs";
 

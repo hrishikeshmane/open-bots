@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { managedRules } from "../src/control/botsSettings.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { CONNECTORS_CLI, checkKeyFile, ensureManagedKeys, executorStatus, installFakeFixture, validateExecutorConfig, validateExecutorUrl, writeExecutorConfig } from "../src/control/executor.mjs";
 import { ENV_KEYS_PROBLEM, sidecarStatus } from "../src/control/executorSidecar.mjs";

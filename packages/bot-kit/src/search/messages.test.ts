@@ -353,6 +353,17 @@ describe("a sender's handoff block in its own chat's snippet (v0.4 backlog)", ()
     expect(handoffBlockSnippet('```openbots-handoff {"to": "Inbox Concierge", "task": "Draft it"} ```', nameOf)).toBe("Hand off to Inbox Concierge: Draft it");
   });
 
+  // The pinned server hides code marks in its snippets (ThreadSearch.buildSearchSnippet: "```py\nf()\n```"
+  // reads "py f()"), so a block arrives with no fence: Search showed its raw JSON (taste-3).
+  it("shows a block whose fences the server hid as its card too", () => {
+    expect(handoffBlockSnippet('Here is the plan. openbots-handoff {"to": "inbox-concierge", "task": "Draft an email to Ana", "context": "She prefers \\"short\\" notes", "reply": true} I asked Inbox Concierge.', nameOf)).toBe('Here is the plan. Hand off to Inbox Concierge: Draft an email to Ana · She prefers "short" notes I asked Inbox Concierge.');
+    expect(handoffBlockSnippet('…email to Ana with the offsite plan below. Don\'t send it.", "context": "Lisbon, Nov 12-14, 8 people.", "reply": true}', nameOf)).toBe("…Hand off: Lisbon, Nov 12-14, 8 people.");
+    expect(handoffBlockSnippet('…email to Ana", "reply": true} I asked Inbox Concierge.', nameOf)).toBe("…Hand off I asked Inbox Concierge.");
+    expect(handoffBlockSnippet('Over to you. openbots-handoff {"to": "inbox-concierge", "task": "Draft an em…', nameOf)).toBe("Over to you. Hand off to Inbox Concierge: Draft an em…");
+    expect(handoffBlockSnippet('…a JSON example {"task": "x"} for you', nameOf)).toBeNull();
+    expect(handoffBlockSnippet("…ends the brief at 5 } and more", nameOf)).toBeNull();
+  });
+
   it("keeps what T3's cut left of a block", () => {
     expect(handoffBlockSnippet('…the plan. ```openbots-handoff {"to": "inbox-concierge", "task": "Draft an em…', nameOf)).toBe("…the plan. Hand off to Inbox Concierge: Draft an em…");
     expect(handoffBlockSnippet('…ft an email to Ana", "reply": true} ``` I asked Inbox Concierge.', nameOf)).toBe("…Hand off I asked Inbox Concierge.");

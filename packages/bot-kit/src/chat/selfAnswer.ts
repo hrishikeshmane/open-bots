@@ -9,7 +9,7 @@
  */
 import { connectorAction, fakeAction, permissionVerdict, type ActionClass, type PermissionLevel } from "../permissions/index.ts";
 import { COMPUTER_CONFIRM_TOOL } from "./computer.ts";
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 
 /** How long an arriving card the level may answer stays out of sight before it docks anyway. */
 export const SELF_ANSWER_GRACE_MS = 1_000;
