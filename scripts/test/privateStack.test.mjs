@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { codexVerifyStatus, writeCodexVerifyStamp } from "../../apps/openbots/src/control/codexVerify.mjs";
-import { devRootHostEnv, sandboxToolsSource, seedSandboxTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { devRootHostEnv, HOST_DENY_SETTINGS, hostFreeEnv, sandboxToolsSource, seedSandboxTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 
 const roots = [];
 after(() => {
@@ -86,5 +86,44 @@ describe("a scratch stack's sandbox tools (a host without a system bwrap)", () =
     assert.ok((fs.statSync(copied).mode & 0o200) !== 0);
     fs.rmSync(scratch, { recursive: true });
     assert.equal(seedSandboxTools(path.join(home, "none"), {}, { home: path.join(home, "nobody") }), null);
+  });
+});
+
+describe("hostFreeEnv: a scratch launcher's environment from a hostile caller", () => {
+  it("carries none of the caller's OPEN_BOTS_* settings, NODE_OPTIONS or NODE_PATH, only its deny lists", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-host-free-")));
+    roots.push(root);
+    const scratch = path.join(root, "scratch");
+    // A unit shell (env.sh) plus a test switch and a preload: each would change what the launcher does.
+    const caller = {
+      PATH: "/caller/bin:/usr/bin",
+      HOME: "/caller/home",
+      LANG: "C.UTF-8",
+      OPEN_BOTS_DEV_DIR: "/wrong/state",
+      OPEN_BOTS_SERVER_PORT: "1",
+      OPEN_BOTS_CONTROL_PORT: "2",
+      OPEN_BOTS_WEB_PORT: "3",
+      OPEN_BOTS_TEST_DEFAULT_PORTS: "1",
+      OPEN_BOTS_HOME: "/wrong/home",
+      OPEN_BOTS_CODEX_NATIVE: "/wrong/codex",
+      OPEN_BOTS_CACHE_DIR: "/caller/cache",
+      OPEN_BOTS_SECRET_DIRS: "secrets",
+      OPEN_BOTS_LIVE_T3_DIRS: "other-t3",
+      OPEN_BOTS_DENY_MCP: "slipped-in",
+      NODE_OPTIONS: "--import=/caller/preload.mjs",
+      NODE_PATH: "/other/install/node_modules",
+      CLAUDE_CONFIG_DIR: "/caller/claude",
+      CODEX_HOME: "/caller/codex",
+    };
+    const { env, home, bin } = hostFreeEnv(scratch, caller, { claude: true });
+    const openBots = Object.keys(env).filter((name) => name.startsWith("OPEN_BOTS_")).toSorted();
+    assert.deepEqual(openBots, [...HOST_DENY_SETTINGS, "OPEN_BOTS_CACHE_DIR", "OPEN_BOTS_CLAUDE_SETTINGS"].toSorted());
+    for (const name of HOST_DENY_SETTINGS) assert.equal(env[name], caller[name], name);
+    assert.equal(env.OPEN_BOTS_CACHE_DIR, "/caller/cache");
+    for (const name of ["NODE_OPTIONS", "NODE_PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) assert.equal(env[name], undefined, name);
+    assert.equal(env.HOME, home);
+    assert.equal(env.PATH.split(path.delimiter)[0], bin);
+    assert.ok(!env.PATH.includes("/caller/bin"));
+    assert.equal(env.LANG, "C.UTF-8");
   });
 });
