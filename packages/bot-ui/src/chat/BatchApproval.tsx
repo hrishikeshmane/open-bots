@@ -160,7 +160,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
                   data-testid="batch-row"
                   key={item.key}
                 >
-                  <span className="flex min-h-5 items-center touch:min-h-11 max-md:min-w-8 max-md:justify-center">
+                  <span className="flex min-h-5 items-center touch:min-h-11 max-md:min-w-8 touch:justify-center">
                     <Checkbox
                       aria-label={`Include ${item.target}`}
                       checked={on}
