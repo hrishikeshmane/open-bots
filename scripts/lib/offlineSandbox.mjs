@@ -83,6 +83,16 @@ export function summaryLine({ ran, failed, notApplicable = 0, skipped = 0, calls
 }
 
 /**
+ * A suite's exit code: 1 when a check failed, 2 when none failed but some were skipped (a missing
+ * prerequisite: the run proves less than a full one, so it is not a pass), 0 only when every check
+ * ran and passed. Not applicable (a rule of the platform, said with its reason) is not a skip.
+ */
+export function suiteExit({ failed, skipped = 0 }) {
+  if (failed > 0) return 1;
+  return skipped > 0 ? 2 : 0;
+}
+
+/**
  * Claude's own word, in its debug log, that it does not load skills from a `.claude/skills` below
  * the folder it started in (seen on 2.1.335 and 2.1.346 once a session reads a file in a
  * subfolder): "Skills in .claude/skills folders below the folder Claude Code started in or was

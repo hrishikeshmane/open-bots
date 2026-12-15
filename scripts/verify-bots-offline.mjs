@@ -188,7 +188,7 @@ import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../apps/openbots/sr
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
-import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, suiteExit, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
@@ -319,6 +319,7 @@ const SANDBOX_REFUSAL = sandboxRefusal(process.platform);
 const scratchInRealHome = SEATBELT && root.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}`);
 const IN_HOME_WHY = `on macOS Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, and this run's scratch host is inside it (${os.tmpdir()}): run with TMPDIR outside the home to see it`;
 if (SEATBELT) say(`macOS: the sandboxed checks run under Seatbelt (${sandboxed ? "available" : NO_SANDBOX}); checks that test a Linux mechanism are reported N/A with the reason`);
+else say(sandboxed ? `sandbox: bubblewrap from ${linuxTools.rootDir ?? tools}` : `${NO_SANDBOX}: the checks that need a sandboxed shell are skipped and every session that requires the sandbox fails to start, so this run is not a pass (pass --tools <dir with bwrap and socat>)`);
 if (tools) {
   // The launcher's tools and their manifest, as checked (sha256) by botsPath.
   for (const binary of ["bwrap", "socat"]) {
@@ -799,7 +800,7 @@ try {
         `TMPDIR sent: ${launcherTmp}; results ${fixed.results}, errors: ${fixed.errors.map((entry) => entry.replace(/\s+/g, " ").slice(0, 120)).join(" | ") || "none"}; f.txt written: ${fixed.wrote}`,
       );
       if (typedHome === realUserHome && SEATBELT) na("a-control", "(a) control: with the temp root in the typed $HOME spelling every command ends with exit 1", "$HOME is not a symlink here (a macOS home is a real folder under /Users), so the typed and resolved spellings are the same");
-      else if (typedHome === realUserHome) say("SKIP  (a) control: $HOME is not a symlink here, so the typed and resolved spellings are the same");
+      else if (typedHome === realUserHome) na("a-control", "(a) control: with the temp root in the typed $HOME spelling every command ends with exit 1", "$HOME is not a symlink here, so the typed and resolved spellings are the same");
       else {
         const typed = await aRun("a-cwd-typed", aTmp);
         check(
@@ -3727,7 +3728,7 @@ try {
   if (SEATBELT) {
     // N/A above.
   } else if (systemBwrap) {
-    say(`SKIP  (e) control: the system PATH has its own bwrap (${systemBwrap})`);
+    na("e-control", "(e) control: without the tools on PATH a required sandbox refuses to start", `the system PATH has its own bwrap (${systemBwrap})`);
   } else {
     const refused = await session("no-tools", { settings: generated, pathValue: SYSTEM_PATH });
     check("e-control", "(e) control: without the tools on PATH a required sandbox refuses to start", /sandbox required but unavailable/.test(refused.output), refused.output.trim().split("\n")[0]?.slice(0, 160));
@@ -3797,5 +3798,6 @@ try {
 const failed = checks.filter((item) => !item.ok);
 if (bwrapRetries.length > 0) say(`NOTE  ${bwrapRetries.length} session tries repeated because bwrap could not mount (transient, FOUNDATION §5a): ${[...new Set(bwrapRetries)].join(", ")}`);
 say(summaryLine({ ran: checks.length, failed: failed.length, notApplicable: notApplicable.length, skipped, calls: stub.calls }));
-if (values.json) process.stdout.write(`${JSON.stringify({ ok: failed.length === 0, claude: native.version, checks, notApplicable }, null, 2)}\n`);
-process.exit(failed.length === 0 ? 0 : 1);
+if (skipped > 0 && failed.length === 0) say(`NOT A PASS  ${skipped} check(s) did not run here (each SKIP line above says what is missing); exit 2`);
+if (values.json) process.stdout.write(`${JSON.stringify({ ok: failed.length === 0, skipped, claude: native.version, checks, notApplicable }, null, 2)}\n`);
+process.exit(suiteExit({ failed: failed.length, skipped }));

@@ -81,6 +81,42 @@ it("probe", () => {
     assert.equal(clean.status, 0, "the rest of the scratch home is the test's");
   });
 
+  // A child a test started that is still writing into the scratch folder at exit (ci-steady: a
+  // runner's firstStartPorts run threw ENOTEMPTY from this exit hook). The writer makes a new file in
+  // the temp folder every millisecond, detached, so it outlives the test file's process.
+  const writer = (forMs) => `import { spawn } from "node:child_process";
+import * as os from "node:os";
+it("probe", () => {
+  const code = "const fs = require('node:fs'); const path = require('node:path'); const dir = path.join(process.argv[1], 'w'); const end = Date.now() + Number(process.argv[2]); let i = 0; const tick = () => { try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, String(i++)), 'x'); } catch {} if (Date.now() < end) setTimeout(tick, 1); }; tick();";
+  const child = spawn(process.execPath, ["-e", code, os.tmpdir(), "${forMs}"], { detached: true, stdio: "ignore" });
+  child.unref();
+  console.log("PROBE " + JSON.stringify({ pid: child.pid, home: os.homedir() }));
+});`;
+
+  it("waits for a child that ends soon after the tests do, and leaves no scratch home behind", () => {
+    const run = probe("writer-brief", writer(400));
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(fs.existsSync(run.report.home), false, "the scratch home is gone");
+  });
+
+  it("fails the file, naming the process and what it writes, when something a test started still runs at exit", () => {
+    const run = probe("writer-forever", writer(120_000));
+    const said = run.stdout + run.stderr;
+    try {
+      assert.notEqual(run.status, 0, run.stdout);
+      assert.match(said, new RegExp(`\\[standInPath\\] a process a test started still runs with this file's scratch HOME at exit \\(wait for it, or stop it by its pid\\): \\["${run.report.pid} `), said);
+      assert.match(said, /newest entries in \S+: \["t\/w/, run.stderr);
+      assert.doesNotMatch(said, /at process\.<anonymous>|Error: ENOTEMPTY/, "a readable reason, not the exit hook's stack");
+    } finally {
+      try {
+        process.kill(run.report.pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+      fs.rmSync(run.report.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
   it("puts stand-ins first on PATH: the providers answer --version only, the host's sandbox, scheduler, services and browsers never run", () => {
     const run = probe(
       "path",
