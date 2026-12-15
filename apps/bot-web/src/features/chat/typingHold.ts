@@ -7,7 +7,9 @@
  * that arrived while you watched types from its first word (pacedReply).
  */
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
+
+import { useWakeAt } from "~/lib/wakeAt";
 
 import { readCssDuration } from "~/lib/cssTime";
 
@@ -42,7 +44,6 @@ interface HoldState {
 export function useTypingHold(rows: ReadonlyArray<BotFeedRow>, chatLive: boolean): ReadonlyArray<BotFeedRow> {
   const held = useRef<HoldState | null>(null);
   held.current ??= { seen: null, release: new Map(), gate: null, pending: null, read: null, pendingAt: createLastMatch((row) => row.kind === "pending") };
-  const [, wake] = useState(0);
   const holdMs = useRef<number | null>(null);
   const state = held.current;
   const now = performance.now();
@@ -91,20 +92,8 @@ export function useTypingHold(rows: ReadonlyArray<BotFeedRow>, chatLive: boolean
       else next = Math.min(next, at);
     }
   }
-  useEffect(() => {
-    if (!Number.isFinite(next)) return;
-    // A timer rounds its delay down to whole milliseconds and can fire a moment early: that render
-    // would still hold, work out this same `next` and arm nothing, so the rows stayed held until
-    // something else rendered (qa-5). It wakes the hold only once the release time has passed.
-    let timer = 0;
-    const arm = () => {
-      const left = next - performance.now();
-      if (left > 0) timer = window.setTimeout(arm, Math.ceil(left));
-      else wake((count) => count + 1);
-    };
-    arm();
-    return () => window.clearTimeout(timer);
-  }, [next]);
+  // Shows each held reply once its time comes, though a timer fires a moment early (lib/wakeAt).
+  useWakeAt(Number.isFinite(next) ? next : null);
   if (cut === -1) {
     if (pendingAt === -1) state.pending = null;
     return rows;

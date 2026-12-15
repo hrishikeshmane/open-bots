@@ -6,7 +6,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
 import { plainSnippet } from "@open-bots/bot-kit/search";
-import { chatSafetyLine, composerTurn, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, heldArrivals, helperInDock, knownDestinationCheck, levelMayAnswer, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, withUnreachablePending, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, composerTurn, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, helperInDock, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, withUnreachablePending, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import type { PermissionLevel } from "@open-bots/bot-kit/permissions";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
@@ -17,7 +17,7 @@ import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_PROVIDER_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
+import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { ArchiveRestoreIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -79,6 +79,7 @@ import { useProvenModels } from "../account/usePlan";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { useComputerUnreachable } from "../connection/health";
 import { useRunContext } from "../onboarding/useReadiness";
+import { useSelfAnsweredHold } from "./selfAnsweredHold";
 import { useChat, type ChatController } from "./useChat";
 import { ContextRing } from "./ContextRing";
 import { armFresh } from "./freshArms";
@@ -135,45 +136,6 @@ function useDraftDestinations(slug: string | null, accepted: RefObject<Map<strin
   }, [slug, allowlist, apps, ids, salt, accepted]);
 }
 
-type PendingFeedRow = Extract<BotFeedRow, { kind: "pending" }>;
-type SelfAnswerCard = Extract<BotFeedRow, { kind: "approval" | "draft" }>;
-const NO_HELD: { readonly held: ReadonlySet<string>; readonly pending: PendingFeedRow | null } = { held: new Set(), pending: null };
-
-/**
- * Cards that arrive while the chat is open and that the Bot's permission level may answer by
- * itself, held out of sight up to SELF_ANSWER_GRACE_MS (bot-kit selfAnswer.ts), with the run's
- * working line to keep meanwhile. A card already open when the chat opens shows at once. A fake
- * agent's card is read by the words that started its run, as the launcher reads it.
- */
-function useSelfAnsweredHold(rows: ReadonlyArray<BotFeedRow>, chat: ChatController["chat"], level: PermissionLevel | null): typeof NO_HELD {
-  const arrivedAt = useRef(new Map<string, number>());
-  const known = useRef<ReadonlySet<string> | null>(null);
-  const lastPending = useRef<PendingFeedRow | null>(null);
-  const [, setTick] = useState(0);
-  const live = chat !== null && chat.sync.status === "live";
-  const cards = rows.filter((row): row is SelfAnswerCard => (row.kind === "approval" || row.kind === "draft") && row.ended === null && row.approval.live);
-  if (!live) known.current = null;
-  else if (known.current === null) known.current = new Set(cards.map((card) => card.key));
-  else for (const card of cards) if (!known.current.has(card.key) && !arrivedAt.current.has(card.key)) arrivedAt.current.set(card.key, performance.now());
-  const fake = chat?.model.instanceId === FAKE_PROVIDER_INSTANCE_ID;
-  const wordsOf = (card: SelfAnswerCard) => (fake ? (chat?.items.findLast((item): item is Extract<typeof item, { kind: "user" }> => item.kind === "user" && item.runId === card.approval.runId)?.text ?? "") : null);
-  const may = cards.filter((card) => levelMayAnswer(card, level, wordsOf(card))).map((card) => card.key);
-  const { held, nextAt } = heldArrivals(may, arrivedAt.current, performance.now());
-  const pendingNow = rows.findLast((row): row is PendingFeedRow => row.kind === "pending") ?? null;
-  useLayoutEffect(() => {
-    if (pendingNow !== null) lastPending.current = pendingNow;
-  });
-  useEffect(() => {
-    if (nextAt === null) return;
-    const timer = window.setTimeout(() => setTick((tick) => tick + 1), Math.max(0, nextAt - performance.now()));
-    return () => window.clearTimeout(timer);
-  }, [nextAt]);
-  const heldKey = [...held].join("\n");
-  const runOf = cards.find((card) => held.has(card.key))?.approval.runId ?? null;
-  const pending = lastPending.current !== null && lastPending.current.runId === runOf ? lastPending.current : null;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => (held.size === 0 ? NO_HELD : { held, pending }), [heldKey, pending]);
-}
 
 /**
  * Remembers where this browser's accepted drafts went once their calls went through, never a
