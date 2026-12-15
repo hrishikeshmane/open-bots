@@ -919,6 +919,10 @@ try {
           await page.evaluate(`(document.querySelector(${JSON.stringify(row)})?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), 'noop')`);
           return opened(page, notes, ["[data-testid=row-sheet]"], "the row's sheet");
         }
+        // Its ⋯ shows only while the row is hovered or holds focus (display none at rest): focus its link,
+        // as a keyboard does (a pointer move there did not show it in a headless run).
+        await page.evaluate(`(document.querySelector('[data-testid=roster-row][data-slug=${CHIEF}] a')?.focus(), 'noop')`);
+        await sleep(400);
         const clicked = await clickFirst(page, ['[aria-label="More for Chief of Staff"]']);
         if (!clicked) {
           notes.push("no More for Chief of Staff in the sidebar");
