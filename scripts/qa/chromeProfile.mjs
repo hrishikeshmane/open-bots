@@ -10,8 +10,6 @@ export const QUIET_CHROME_ARGS = [
   // Component updates, variations and other background fetches.
   "--disable-background-networking",
   "--disable-component-update",
-  // The spell-check dictionary download (redirector.gvt1.com) and other sync-driven fetches.
-  "--disable-sync",
   // One --disable-features (Chrome reads the last only): network time (clients2.google.com/time),
   // the optimization guide's models (optimizationguide-pa.googleapis.com), the search preconnects
   // (www.google.com), autofill's page data (content-autofill.googleapis.com).
@@ -22,7 +20,10 @@ export const QUIET_CHROME_ARGS = [
   "--google-base-url=http://127.0.0.1:9",
 ];
 
-/** The profile's Default/Preferences: Safe Browsing's key fetch (www.gstatic.com), spell-check, sign-in, autofill, suggestions, the predictor. */
+/**
+ * The profile's Default/Preferences: Safe Browsing's key fetch (www.gstatic.com), the spell-check
+ * dictionary download (redirector.gvt1.com), sign-in, autofill, suggestions, the predictor.
+ */
 export const QUIET_PREFERENCES = {
   signin: { allowed: false, allowed_on_next_startup: false },
   browser: { enable_spellchecking: false },
