@@ -2,18 +2,18 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ThreadChatView } from "@open-bots/t3-adapter/types";
 
-import { derivePendingLabel, isStartUpLabel, stepFor, WORKING } from "./steps.ts";
+import { derivePendingLabel, isPlaceholderLabel, stepFor, WORKING } from "./steps.ts";
 
-describe("the pending row's start-up labels", () => {
+describe("the pending row's placeholder labels", () => {
   const chat = (runStatus: string) =>
     ({ items: [], pending: { approvals: [], questions: [] }, activity: { working: true, workStartedAt: null, runStatus, activeRunId: "run-1", interruptibleRunId: null, lastError: null } }) as unknown as ThreadChatView;
 
-  // The row gives a start-up label way at once (bot-ui FeedRows `useDwellLabel`): held, "Starting 2s"
+  // The row lets a placeholder go at once (bot-ui FeedRows `useDwellLabel`): held, "Starting 2s"
   // stayed under the reply's first words (design-2, taste-3).
-  it("names each start-up phase's label, and no step's", () => {
-    for (const status of ["queued", "preparing", "starting"]) expect(isStartUpLabel(derivePendingLabel(chat(status))!), status).toBe(true);
-    expect(isStartUpLabel(derivePendingLabel(chat("running"))!)).toBe(false);
-    for (const label of [WORKING, "Writing", "Comparing offsite venues", "Retrying (2/5)"]) expect(isStartUpLabel(label), label).toBe(false);
+  it("names each start-up phase and Working, and no step", () => {
+    for (const status of ["queued", "preparing", "starting", "running"]) expect(isPlaceholderLabel(derivePendingLabel(chat(status))!), status).toBe(true);
+    expect(isPlaceholderLabel(WORKING)).toBe(true);
+    for (const label of ["Writing", "Comparing offsite venues", "Retrying (2/5)", "Sign-in needed", "Tidying up"]) expect(isPlaceholderLabel(label), label).toBe(false);
   });
 });
 

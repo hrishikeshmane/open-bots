@@ -441,15 +441,16 @@ export const WORKING = "Working";
 
 /** The labels of a run's start-up phases, each true only until the work begins. */
 const START_UP = { queued: "Queued", preparing: "Getting ready", starting: "Starting" } as const;
-const START_UP_LABELS: ReadonlySet<string> = new Set(Object.values(START_UP));
+const PLACEHOLDERS: ReadonlySet<string> = new Set([...Object.values(START_UP), WORKING]);
 
 /**
- * A pending label that names the run's start-up ("Queued", "Getting ready", "Starting"), not a
- * step: the row lets the next label replace it at once instead of holding it to be read, as it
- * stops being true the moment the work begins (the reply's words can already be up).
+ * A pending label that names no step: a start-up phase ("Queued", "Getting ready", "Starting") or
+ * "Working" (nothing says more yet). The row lets the next label replace it at once instead of
+ * holding it to be read: held, "Starting 2s" stayed under the reply's first words, and "Working"
+ * while the step under way was "Comparing offsite venues" (design-2, taste-3).
  */
-export function isStartUpLabel(label: string): boolean {
-  return START_UP_LABELS.has(label);
+export function isPlaceholderLabel(label: string): boolean {
+  return PLACEHOLDERS.has(label);
 }
 
 /** The newest time anything of the run moved (epoch ms): an item's update, end or start. */

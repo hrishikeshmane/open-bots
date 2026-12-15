@@ -834,22 +834,22 @@ function formatTimer(elapsedMs: number): string {
  * through "Thinking", "Reading 3 files" and "Running a command" in a second); the newest one
  * takes over when the current one's time is up. The first one's time starts when the words show
  * (`firstAfterMs` after the row arrives; at once when `wordsNow` says they showed with it).
- * Two labels give way at once, as holding them would say what is no longer true: one replaced
- * before its words showed (nobody read it: the row arriving as a run started read "Starting 2s"
- * while the reply's first words were already up), and a start-up label (`startUp`: "Queued",
- * "Starting"), true only until the work begins. The one it replaced (`previous`, fading out) is
+ * Two labels give way at once, as there is nothing in them to read: one replaced before its words
+ * showed (nobody read it: the row arriving as a run started read "Starting 2s" while the reply's
+ * first words were already up), and one that names no step (`placeholder`: "Starting", "Working"),
+ * which only says nothing more is known yet. The one it replaced (`previous`, fading out) is
  * dropped once `swapMs` is over: kept, the row read "WorkingWriting 3s" to find-in-page and a
  * selection for the rest of the run (H6).
  */
 function useDwellLabel(
   label: string,
-  startUp: boolean,
+  placeholder: boolean,
   dwellMs: number,
   firstAfterMs: number,
   swapMs: number,
   wordsNow: () => boolean,
 ): { readonly current: string; readonly previous: string | null } {
-  const [shown, setShown] = useState<{ readonly current: string; readonly startUp: boolean; readonly previous: string | null; readonly at: number }>(() => ({ current: label, startUp, previous: null, at: Date.now() + firstAfterMs }));
+  const [shown, setShown] = useState<{ readonly current: string; readonly placeholder: boolean; readonly previous: string | null; readonly at: number }>(() => ({ current: label, placeholder, previous: null, at: Date.now() + firstAfterMs }));
   // Words that showed with the row (it was there when the chat opened): their time starts now.
   useLayoutEffect(() => {
     if (firstAfterMs > 0 && wordsNow()) setShown((was) => ({ ...was, at: Math.min(was.at, Date.now()) }));
@@ -857,19 +857,19 @@ function useDwellLabel(
   }, []);
   useEffect(() => {
     if (label === shown.current) return;
-    const wait = Date.now() < shown.at || shown.startUp ? 0 : Math.max(0, shown.at + dwellMs - Date.now());
+    const wait = Date.now() < shown.at || shown.placeholder ? 0 : Math.max(0, shown.at + dwellMs - Date.now());
     const timer = window.setTimeout(
       () =>
         setShown((was) => {
           if (was.current === label) return was;
           // Not shown yet: the new label takes its place, and its time still starts when the words show.
-          if (Date.now() < was.at) return { current: label, startUp, previous: null, at: was.at };
-          return { current: label, startUp, previous: was.current, at: Date.now() };
+          if (Date.now() < was.at) return { current: label, placeholder, previous: null, at: was.at };
+          return { current: label, placeholder, previous: was.current, at: Date.now() };
         }),
       wait,
     );
     return () => window.clearTimeout(timer);
-  }, [label, startUp, shown, dwellMs]);
+  }, [label, placeholder, shown, dwellMs]);
   useEffect(() => {
     if (shown.previous === null) return;
     const timer = window.setTimeout(() => setShown((was) => (was === shown ? { ...was, previous: null } : was)), swapMs);
@@ -896,8 +896,8 @@ export const PendingRow = memo(function PendingRow(props: {
   readonly expanded?: boolean | undefined;
   readonly stepCount?: number | undefined;
   readonly onToggle?: (() => void) | undefined;
-  /** The label names the run's start-up ("Queued", "Getting ready", "Starting"): the next replaces it at once. */
-  readonly startUp?: boolean | undefined;
+  /** The label names no step ("Starting", "Working"): the next replaces it at once. */
+  readonly placeholder?: boolean | undefined;
   /** How long a label stays before the next replaces it (--duration-typing-dwell); 0: at once. */
   readonly dwellMs?: number | undefined;
   /** When its words show after it arrives (--duration-typing-words), for the first label's dwell. */
@@ -912,11 +912,22 @@ export const PendingRow = memo(function PendingRow(props: {
   const canToggle = props.onToggle !== undefined && (props.stepCount ?? 0) > 0;
   const rowRef = useRef<HTMLDivElement>(null);
   // The words wait only in a chat that was ready when the row arrived (the class below).
-  const label = useDwellLabel(props.label, props.startUp === true, props.dwellMs ?? 0, props.wordsAfterMs ?? 0, props.swapMs ?? 0, () => rowRef.current?.closest("[data-chat-ready]") == null);
+  const label = useDwellLabel(props.label, props.placeholder === true, props.dwellMs ?? 0, props.wordsAfterMs ?? 0, props.swapMs ?? 0, () => rowRef.current?.closest("[data-chat-ready]") == null);
+  // The words wait --duration-typing-words after the row arrives in a live chat, then fade in: the
+  // mark first, alone (a row there when the chat opens shows its words at once). Counted from the
+  // row's arrival, not the words' element: it is made again when the row becomes a toggle (span to
+  // button), and replaying the whole wait there blanked the words for 2 s as the first step came.
+  const [arrivedAt] = useState(() => Date.now());
+  const wordsLeftMs = props.wordsAfterMs === undefined ? null : Math.max(0, arrivedAt + props.wordsAfterMs - Date.now());
   const content = (
-    // The words wait --duration-typing-words after the row arrives in a live chat, then fade in:
-    // the mark first, alone (a row there when the chat opens shows its words at once).
-    <span className="transition-opacity delay-(--duration-typing-words) duration-(--duration-enter) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0" data-pending-words="">
+    <span
+      className={cn(
+        "transition-opacity duration-(--duration-enter) ease-(--ease-out)",
+        wordsLeftMs === null ? "delay-(--duration-typing-words) in-data-[chat-ready]:starting:opacity-0" : wordsLeftMs > 0 && "in-data-[chat-ready]:starting:opacity-0",
+      )}
+      data-pending-words=""
+      style={wordsLeftMs ? { transitionDelay: `${wordsLeftMs}ms` } : undefined}
+    >
       {/* The old label fades out where it was while the new one fades in; only the new one takes room. */}
       <span className="relative inline-block">
         {label.previous !== null ? (
@@ -924,7 +935,8 @@ export const PendingRow = memo(function PendingRow(props: {
             {label.previous}
           </span>
         ) : null}
-        <span className="inline-block transition-opacity duration-(--duration-typing-swap) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0" key={label.current}>
+        {/* Fades in only over the label it replaces (the first one comes with the words). */}
+        <span className={cn("inline-block transition-opacity duration-(--duration-typing-swap) ease-(--ease-out)", label.previous !== null && "in-data-[chat-ready]:starting:opacity-0")} key={label.current}>
           {label.current}
         </span>
       </span>
