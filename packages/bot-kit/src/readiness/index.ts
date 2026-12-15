@@ -463,7 +463,7 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
     return check({
       ...base,
       status: "warning",
-      summary: `${bots.instanceId}${where} · ${issues.every((warning) => warning.id.startsWith("set-aside:")) ? "the server's settings were cut off" : `settings.json: ${dropped > 0 ? `${plural(dropped, "key")} dropped permanently` : plural(issues.length, "problem")}`}`,
+      summary: `${bots.instanceId}${where} · settings.json: ${dropped > 0 ? `${plural(dropped, "key")} dropped permanently` : plural(issues.length, "problem")}`,
       hint: "The launcher keeps the policy valid; a dropped key stays dropped until you restore a valid value by hand.",
     });
   }
@@ -948,18 +948,6 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
     items: drop.at ? [drop.at] : [],
     permanent: true,
   }));
-  // The server's settings a start found cut off (a full disk, a crash mid-write): it kept them aside and
-  // went on with defaults. Said until the file is deleted: under the service the start's own notice reached only the log.
-  for (const aside of info.setAside ?? []) {
-    out.push({
-      id: `set-aside:${aside.file}`,
-      severity: "warning",
-      title: "The server's settings were cut off",
-      detail: "OpenBots kept them in a file of their own (Details names it) and started on its defaults. Set your Bots up again, copy back anything else you need from that file, then delete it.",
-      items: [aside.file],
-      permanent: false,
-    });
-  }
   const dropped = new Set(info.droppedSettings.map((drop) => drop.key));
   // Over the per-Bot cap some Bots' temp dirs stay open to other Bots' shells: said plainly, as an error.
   const temp = info.tempIsolation ?? { cap: 0, notDenied: 0 };
@@ -1085,6 +1073,25 @@ const serverLinksWords = (keys: ReadonlyArray<string>) => {
  * error while one is on, and for a day after the launcher last turned one back off, on every install
  * (it is the chat server's, not Claude's). Never blocks: Bots still run. Absent otherwise.
  */
+/**
+ * The server's settings a start found cut off (a full disk, a crash mid-write): kept aside as
+ * `settings.json.cut-<time>`, and the server started on its defaults. Said until the file is
+ * deleted: under the always-on service the start's own notice reached only the log (#195).
+ */
+function setAsideCheck(info: BotsProviderInfo | null, formatTime: (iso: string) => string): ReadinessCheck | null {
+  const aside = info?.setAside ?? [];
+  if (aside.length === 0) return null;
+  const last = aside.at(-1)!;
+  return check({
+    id: "set-aside",
+    group: "server",
+    title: "Server settings",
+    status: "warning",
+    summary: `They were cut off${last.at ? ` ${formatTime(last.at)}` : ""}, so OpenBots kept them aside and started on its defaults.`,
+    hint: `Set your Bots up again, copy back anything else you need from ${aside.length === 1 ? "that file" : "those files"}, then delete ${aside.length === 1 ? "it" : "them"}: ${aside.map((entry) => entry.file).join(", ")}`,
+  });
+}
+
 function serverLinksCheck(info: BotsProviderInfo | null, formatTime: (iso: string) => string): ReadinessCheck | null {
   const pinned = info?.pinnedOff;
   if (!pinned || (pinned.on.length === 0 && pinned.lastTurnedOffAt === null)) return null;
@@ -1163,7 +1170,7 @@ export function readinessReport(input: ReadinessInput): ReadinessReport {
   const checks = [
     serverCheck(input),
     versionCheck(input),
-    ...[serverLinksCheck(info, input.formatTime ?? ((iso) => iso))].filter((item) => item !== null),
+    ...[serverLinksCheck(info, input.formatTime ?? ((iso) => iso)), setAsideCheck(info, input.formatTime ?? ((iso) => iso))].filter((item) => item !== null),
     ...providerChecks(input),
     controlCheck(input),
     botsInstanceCheck(input, info),
