@@ -1286,7 +1286,8 @@ describe("what pair, open and the dev stack's hints say when nothing runs (qa-2 
 });
 
 describe("openbots uninstall with a service manager running OpenBots (qa-4 u-03)", () => {
-  it("says it stopped OpenBots through the service, never \"not running\" right after", async () => {
+  /** An install whose record names a systemd user service, a stand-in supervisor, and a `systemctl` stand-in first on PATH. */
+  const uninstallWith = async ({ active }) => {
     const base = scratchDir("openbots-cli-uninstall-");
     const state = path.join(base, "state");
     const bin = path.join(base, "bin");
@@ -1295,20 +1296,33 @@ describe("openbots uninstall with a service manager running OpenBots (qa-4 u-03)
     const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
     fs.mkdirSync(layout.runDir, { recursive: true });
     fs.mkdirSync(bin);
-    // A stand-in supervisor: its command line names this install's supervisor.json, as the real one's does.
-    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(layout.runDir, "supervisor.json")], { stdio: "ignore" });
+    // Its command line names this install's supervisor.json, as the real one's does; a group of its own, as the real one leads.
+    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
     try {
       fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
       writeInstall(layout, { service: { kind: "systemd-user", name: "openbots", file: path.join(base, "openbots.service") } });
-      // `systemctl --user`: the unit is active while the stand-in runs, and its stop stops it, as systemd's does.
-      fs.writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> '${base}/calls.log'\ncase "$2" in\n  is-active) kill -0 ${supervisor.pid} 2>/dev/null ;;\n  stop) kill ${supervisor.pid} ;;\n  *) exit 0 ;;\nesac\n`, { mode: 0o755 });
+      // `systemctl --user`: the unit is active while the stand-in runs (or never, `active: false`), and its stop stops it, as systemd's does.
+      const isActive = active ? `kill -0 ${supervisor.pid} 2>/dev/null` : "exit 3";
+      fs.writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> '${base}/calls.log'\ncase "$2" in\n  is-active) ${isActive} ;;\n  stop) kill ${supervisor.pid} ;;\n  *) exit 0 ;;\nesac\n`, { mode: 0o755 });
       const result = await cliAsync(["uninstall", "--yes"], { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", PATH: `${bin}${path.delimiter}${process.env.PATH}` });
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(fs.readFileSync(path.join(base, "calls.log"), "utf8"), /^--user stop openbots\.service$/m, "stopped through the service");
-      assert.ok(result.stdout.includes(`[openbots] stopped (supervisor pid ${supervisor.pid}, through the service)\n`), result.stdout);
-      assert.doesNotMatch(result.stdout, /not running/);
+      return { result, pid: supervisor.pid, calls: fs.readFileSync(path.join(base, "calls.log"), "utf8") };
     } finally {
       supervisor.kill();
     }
+  };
+
+  it("says it stopped OpenBots through the service, never \"not running\" right after", async () => {
+    const { result, pid, calls } = await uninstallWith({ active: true });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(calls, /^--user stop openbots\.service$/m, "stopped through the service");
+    assert.ok(result.stdout.includes(`[openbots] stopped (supervisor pid ${pid}, through the service)\n`), result.stdout);
+    assert.doesNotMatch(result.stdout, /not running/);
+  });
+
+  it("a supervisor the service doesn't run is stopped directly and said once", async () => {
+    const { result, pid, calls } = await uninstallWith({ active: false });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(calls, /^--user stop /m);
+    assert.deepEqual(result.stdout.split("\n").filter((line) => /stopped|not running/.test(line)), [`[openbots] stopped (supervisor pid ${pid})`]);
   });
 });
