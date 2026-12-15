@@ -174,6 +174,28 @@ describe("checking an archive", () => {
   });
 });
 
+describe("a tar that fails says why (#208: \"doesn't unpack: \" with nothing after it)", () => {
+  const archive = fakeArchive({ body: "stopped mid-unpack" });
+  const want = serverArchivePin(pinFor(archive));
+
+  it("stopped by a signal, or exiting with nothing printed, the reason is still there", () => {
+    const work = fresh("tar-stopped");
+    const bin = path.join(work, "bin");
+    fs.mkdirSync(bin);
+    const savedPath = process.env.PATH;
+    try {
+      process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+      fs.writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+      assert.throws(() => extractArchive(archive.file, want, path.join(work, "stage")), /doesn't unpack: tar was stopped by SIGTERM before it finished$/);
+      fs.writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+      assert.throws(() => extractArchive(archive.file, want, path.join(work, "stage")), /doesn't unpack: tar exited 2 and printed nothing$/);
+      assert.deepEqual(fs.readdirSync(path.join(work, "stage")), [], "no staging dir left");
+    } finally {
+      process.env.PATH = savedPath;
+    }
+  });
+});
+
 describe("the cache and the bytes tar reads (security review LOW 2)", () => {
   const archive = fakeArchive({ body: "the checked bytes" });
   const want = serverArchivePin(pinFor(archive));

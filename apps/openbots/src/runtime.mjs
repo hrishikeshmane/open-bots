@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { childReason } from "./childReason.mjs";
 import { cacheDir, glibcInCache, PATCHELF_VERSION, patchelfInCache } from "./compatFetch.mjs";
 import { setTreeWritable } from "./install.mjs";
 import { APP_DIR, ensureServerHome } from "./paths.mjs";
@@ -145,8 +146,8 @@ export function patchElf(patchelf, glibc, target, { libDirs = ["/lib64", "/usr/l
     ["--force-rpath", "--set-rpath", [glibc, ...libDirs].join(":"), target],
     ["--set-interpreter", path.join(glibc, loaderName()), target],
   ]) {
-    const result = spawnSync(patchelf, args, { stdio: "inherit" });
-    if (result.status !== 0) throw new Error(`patchelf ${args.join(" ")} failed`);
+    const result = spawnSync(patchelf, args, { stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
+    if (result.status !== 0) throw new Error(`patchelf ${args.join(" ")} failed: ${childReason("patchelf", result)}`);
   }
 }
 
