@@ -63,13 +63,16 @@ export function isPrinting(): boolean {
   return printingPage;
 }
 
-function usePrinting(): boolean {
+function usePrinting(onStart: () => void): boolean {
   const [printing, setPrinting] = useState(false);
+  const started = useRef(onStart);
+  started.current = onStart;
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("print");
     const start = () => {
       printingPage = true;
+      started.current();
       flushSync(() => setPrinting(true));
     };
     // Not while the page still matches print: a print to PDF sends afterprint while print media
@@ -233,7 +236,21 @@ export function useFeedWindow(options: {
   const frame = useRef<number | null>(null);
 
   spanNow.current = span;
-  const printing = usePrinting();
+  // Where the reader was: the last scroll seen before a print (reading scrollTop as it starts would
+  // lay the page out for paper first, where the feed doesn't scroll).
+  const readTop = useRef<number | null>(null);
+  const printTop = useRef<number | null>(null);
+  const printing = usePrinting(() => {
+    printTop.current ??= readTop.current;
+  });
+  // The first commit after a print: the reader's own scroll back, and no row held through paper
+  // layout (the feed's commit would move it back to where paper put it).
+  useLayoutEffect(() => {
+    if (printing || printTop.current === null) return;
+    if (scroller.current !== null) scroller.current.scrollTop = printTop.current;
+    printTop.current = null;
+    held.current = null;
+  }, [printing, scroller]);
 
   const keep = options.keep;
   const keepSet = keep === undefined || keep.length === 0 ? null : new Set(keep);
@@ -748,6 +765,7 @@ export function useFeedWindow(options: {
   );
 
   const onScroll = useCallback(() => {
+    readTop.current = scroller.current?.scrollTop ?? null;
     if (scroller.current?.scrollTop !== committedTop.current) {
       committedTop.current = null;
       scrolled.current = true;
