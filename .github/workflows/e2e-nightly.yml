@@ -1,7 +1,8 @@
 # The whole end-to-end suite (docs/dev/qa.md "Every e2e script in one run"), nightly and by hand:
 # the production build, the fake agent and headless Chrome, spread over four runners
 # (`e2e-all.mjs --shard K/4`). ci.yml runs eight of these scripts on every push; this runs them all,
-# so a script that goes red is seen the next morning, not when someone next runs the suite.
+# so a script that goes red is seen the next morning, not when someone next runs the suite. The
+# `calm-audit` job holds every screen to the taste rules at four shapes (calm-shots.ts --strict).
 #
 # Never on pull requests and never a required check. No secret: the fake agent calls no model.
 # Uploaded artifacts are public: `scripts/qa/e2e-artifacts.mjs` copies results.md and only the
@@ -78,3 +79,44 @@ jobs:
           path: ${{ runner.temp }}/e2e-upload
           if-no-files-found: ignore
           retention-days: 14
+
+  # Every screen at the four shapes a finger and a mouse use (1440, 390, a phone on its side 844x390,
+  # a touch tablet 1024x768), with the dialogs, held to the taste rules (docs/dev/qa.md "Every screen,
+  # before and after a UI change"): one primary in view, filled buttons are pills, what a finger hits
+  # is 44 px, no sideways scroll. Its own job, so a red audit is never hidden behind a red shard. Not
+  # on pull requests: on a GitHub runner the run alone takes about 25 minutes (measured, touch-left).
+  # No secret: the fake agent calls no model. Uploaded artifacts are public: only the failing shots'
+  # pictures (the run's own seed data: six template Bots, the owner Alex, the computer openbots-demo)
+  # and the rules, manifest and log, masked (scripts/qa/calm-shots-artifacts.mjs).
+  calm-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, launcher)
+        run: npm run setup
+      - name: Build the web app
+        run: node scripts/ws.mjs build @open-bots/bot-web
+      - name: Every screen at four shapes, strict
+        env:
+          OPEN_BOTS_CHROME: /usr/bin/google-chrome
+        run: node scripts/qa/calm-shots.ts --out "$RUNNER_TEMP/calm" --strict --audit --dialogs --t3-port 5300 --control-port 5301 --web-port 5302 2>&1 | tee "$RUNNER_TEMP/calm.log"; exit "${PIPESTATUS[0]}"
+      - name: The failing shots and the rules, masked
+        if: failure()
+        run: node scripts/qa/calm-shots-artifacts.mjs --from "$RUNNER_TEMP/calm" --log "$RUNNER_TEMP/calm.log" --to "$RUNNER_TEMP/calm-upload"
+      - name: Upload
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: calm-audit
+          path: ${{ runner.temp }}/calm-upload
+          if-no-files-found: ignore
+          retention-days: 7

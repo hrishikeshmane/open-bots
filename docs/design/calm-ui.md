@@ -198,4 +198,8 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   either side.
 - **The checks:** `calm-shots --strict` (1440, 390, 844x390, 1024x768-touch) holds the 44px; at
   `--text-size 20 --baseline <a default run>` it holds no clipped words and no label cut that the
-  default had whole (docs/dev/qa.md).
+  default had whole (docs/dev/qa.md). A control scrolled out of its scroller is measured where a
+  scroll brings it; one under an open sheet, dialog, menu or a fixed bar at its centre is not a
+  target there and is measured in its own shot. Never skipped by name. CI runs the four shapes with the
+  dialogs every night (`calm-audit` in e2e-nightly.yml; about 25 minutes on a runner, too long for
+  every push).

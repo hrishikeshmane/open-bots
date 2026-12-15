@@ -114,6 +114,7 @@ fail](#checks-that-sometimes-fail).
 | `t3-dedicated-home-e2e.ts` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P --only t3-dedicated-home --with-real-home` | The server and every claude-bots process use the dedicated home; reads the real home and makes one cloud identity call | the owner only | not run by agents |
 | `hide-t3-screens.ts` | `node scripts/qa/hide-t3-screens.ts --t3-port … --control-port … --web-port … --out DIR` | No screen a person reaches says "T3" | by hand | 76 s (load 45), 27/27 |
 | `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port …` | Before/after shots of every surface for a redesign | by hand | 4 min (load 8), 56/56 shots ok after the repairs |
+| `calm-shots-artifacts.mjs` | `node scripts/qa/calm-shots-artifacts.mjs --from DIR [--log FILE] --to DIR` | Copies a calm-shots run's rules.json, manifest and log, masked as e2e-artifacts.mjs masks them, and the pictures of only the shots that broke a rule or were not ok; refuses to upload a leftover secret | the nightly workflow's `calm-audit` job (e2e-nightly.yml), on failure | seconds |
 | `providers-shots.ts` | `node scripts/qa/providers-shots.ts --out DIR --t3-port … --control-port … --web-port …` | Settings › Models, the account menu, Connect apps: shots and checks | by hand | 6 min (load 3), all checks, after the repairs |
 | `connectors-screens.ts` | `node scripts/qa/connectors-screens.ts --out DIR --t3-port … --control-port … --web-port …` | The connectors screens at three widths | by hand | 2 min (load 19), 42 shots, all checks, after the repair |
 | `readme-shots.ts` | `node scripts/qa/readme-shots.ts --out DIR --t3-port … --control-port … --web-port …` | The README's and guides' pictures, with no host or user name | by hand | 6 min (load 8), three stacks, --stack-step 5 |
@@ -470,6 +471,11 @@ card's stacked buttons on a phone, a button label of three words or fewer broken
 or a page wider than its window. `--strict` exits 1 when any is broken; with no `--widths` it shoots
 1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
 insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
+The nightly workflow's `calm-audit` job runs `--strict --audit --dialogs` at the four shapes on a
+GitHub runner (about 25 minutes there, measured; too long for every push) and uploads only the
+failing shots and the masked rules, manifest and log (`calm-shots-artifacts.mjs`). A runner shows
+what this host may not: no sandbox tools (the sidebar's "Finish setting up" row), Chrome's own
+voices (Settings › Voice), no Claude (Settings › Models and usage).
 
 Larger text: `--text-size 20` sets the browser's default text size (as Chrome's Font size setting
 does, through `Page.setFontSizes`), which every rem size and the body follow; the file names stay
@@ -484,11 +490,24 @@ shots (a routine's dialog, removing an app, unsaved changes); with
 the notch on either side: phoneAudit's `safe-area`).
 
 "Phone targets" measures the hit area, not the box: from each control's centre it steps out 1 px at
-a time with `elementFromPoint` while the point still lands on the control, so a grown `::after`
+a time (up to 44 px a side) with `elementFromPoint` while the point still lands on the control, so a grown `::after`
 (bot-web's `PHONE_HIT`, bot-ui Button's `pointer-coarse` hit area) counts and a neighbour on top does
 not. A label or a clickable row around the control forwards the tap; a point inside the control's
 own box under something that takes no tap (a sticky composer, a scroller's clip) counts, since that
-is where a scroll left it; a control whose centre is covered is left out. Each finding names where
+is where a scroll left it; a control whose centre is covered is left out. A control a finger cannot
+reach at that moment is not measured there, never skipped by name. Scrolled out (its box is not
+wholly inside the visible box of an ancestor a person scrolls; a box that clips without scrolling
+still counts): it is scrolled into the middle of its scrollers, measured there (`scrolledIntoView` on
+a finding) and every scroll put back, so a small control cannot hide below a fold; one that cannot
+come out whole is listed in `notTargets` as "scrolled out". Covered (what its centre hits belongs to
+another layer that does not hold it: an open sheet, dialog, menu or popover, or a fixed or sticky
+bar): scrolled into view the same way, so one a sticky composer hid is measured; one still covered
+after that (an open sheet) is listed as "covered" with what covers it (`by`), and its own shot
+without that layer measures it. Every run with a touch size first checks the probe on a planted page
+(named: a 24 px button in view, one in a scroller, one scrolled away in it, one scrolled under its
+scroller's sticky bar, one whose hit area a fixed bar cuts; not named: a 44 px button half scrolled
+out over another; covered: one under an open sheet) and stops if it names the wrong ones; `--self-check`
+runs only that (seconds, no stack, no build). Each finding names where
 a reach stopped (`stops`). Two named exceptions (`PHONE_TARGET_EXCEPTIONS` in the script, each with
 its reason): the composer's one-line field (a tap anywhere on the composer's surface focuses it) and
 New Bot's model chip (44 px tall, under the category chips' grown hit areas).
