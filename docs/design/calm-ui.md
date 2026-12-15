@@ -198,4 +198,7 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   either side.
 - **The checks:** `calm-shots --strict` (1440, 390, 844x390, 1024x768-touch) holds the 44px; at
   `--text-size 20 --baseline <a default run>` it holds no clipped words and no label cut that the
-  default had whole (docs/dev/qa.md).
+  default had whole (docs/dev/qa.md). A control a finger cannot reach at that moment is not a
+  target: scrolled out of its scroller, or under an open sheet, dialog, menu or a fixed bar at its
+  centre. It is measured when it is in view, never skipped by name. CI runs the four shapes with the
+  dialogs on every push (`calm-audit` in ci.yml).
