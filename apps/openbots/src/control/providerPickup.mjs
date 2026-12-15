@@ -18,7 +18,8 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3Cli, revokeWithT3Cli } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
-import { botsLauncherPlan, cliInstallDirs, cliSearchPath, findOnPath, isProviderEnvName, readOwnerProviderNames, sandboxToolsBin, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandbox.mjs";
+import { botsLauncherPlan, cliInstallDirs, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
+import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
 
 export const PICKUP_EVERY_MS = 30_000;
 /** The short session a pickup writes T3's settings with (setup.mjs SETUP_SCOPES). */
