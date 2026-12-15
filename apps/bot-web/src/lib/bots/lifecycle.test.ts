@@ -887,6 +887,15 @@ describe("the primary Bot's star (bots/primary.ts)", () => {
     expect(log).toHaveLength(2);
   });
 
+  it("a Bot OpenBots never saved: the star, an offer's answer and the fallback say what to do, in plain words", async () => {
+    const { control } = store({ ada: stateOf("ada", true) });
+    const lifecycle = makeLifecycle(fakeDeps().deps);
+    const said = "OpenBots hasn't saved this Bot yet. Pin or edit it once, then try again.";
+    expect(await lifecycle.setPrimaryBySlug(control, "zed", false)).toEqual({ ok: false, error: said });
+    expect(await lifecycle.markOfferBySlug(control, "zed", "look-ahead", "not-now")).toEqual({ ok: false, error: said });
+    expect(await lifecycle.setFallbackBySlug(control, "zed", null)).toEqual({ ok: false, error: said });
+  });
+
   it("removing the star names the Bot whose Look ahead turns off", async () => {
     const { control, log, primary } = store({ ada: stateOf("ada", true) });
     expect(await makeLifecycle(fakeDeps().deps).setPrimaryBySlug(control, "ada", false)).toEqual({ ok: true, value: { unstarred: ["ada"] } });

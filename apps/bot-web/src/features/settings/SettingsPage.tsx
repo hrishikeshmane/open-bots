@@ -56,7 +56,7 @@ import { PushBanner } from "./PushBanner";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
 import { useRevealRow } from "./reveal";
-import { useThemeSubtitle } from "./themeSubtitle";
+import { pageSubtitle } from "./pageSubtitle";
 import { useVoiceSubtitle, VoiceSettings } from "./VoiceSettings";
 import { SettingsFrame } from "./SettingsNav";
 
@@ -569,38 +569,18 @@ const PAGES: Readonly<Record<SettingsSectionId, ComponentType>> = {
   advanced: AdvancedPage,
 };
 
-/**
- * Each page's one line under its title (settings-plus #13): its state where there is one to read
- * (the theme showing, the quiet hours, the plan), else what the page is for (./sections).
- */
+/** Each page's one line under its title (./pageSubtitle.ts), from what the page reads. */
 function usePageSubtitle(section: SettingsSectionId): ReactNode {
-  const themeSubtitle = useThemeSubtitle();
   const push = usePush();
   const { environment } = useActiveServer();
   const { meter } = usePlan(environment?.environmentId ?? null);
   const voice = useVoiceSubtitle();
-  switch (section) {
-    case "general": {
-      return themeSubtitle;
-    }
-    case "notifications": {
-      const quiet = "value" in push ? push.value?.config.quietHours : undefined;
-      if (quiet === undefined) return SECTION_SUBTITLES.notifications;
-      return quiet.enabled ? `Quiet from ${quiet.start} to ${quiet.end}.` : "Quiet hours are off. Pushes arrive any time.";
-    }
-    case "usage": {
-      const weekly = weeklyWindowOf(meter);
-      if (weekly !== null) return weekly.usedPercent >= 100 ? "This week's limit is used up." : `${formatPercent(weekly.usedPercent)} of this week's limit used.`;
-      const used = meter?.window?.usedPercent;
-      return used === undefined ? SECTION_SUBTITLES.usage : `${formatPercent(used)} of your plan used.`;
-    }
-    case "voice":
-      return voice ?? SECTION_SUBTITLES.voice;
-    case "updates":
-      return `${APP_NAME} ${APP_VERSION}.`;
-    default:
-      return SECTION_SUBTITLES[section];
-  }
+  const quiet = "value" in push ? push.value?.config.quietHours : undefined;
+  const weekly = weeklyWindowOf(meter);
+  const used = meter?.window?.usedPercent;
+  const usage =
+    weekly !== null ? (weekly.usedPercent >= 100 ? "This week's limit is used up." : `${formatPercent(weekly.usedPercent)} of this week's limit used.`) : used === undefined ? null : `${formatPercent(used)} of your plan used.`;
+  return pageSubtitle(section, { quiet, usage, voice });
 }
 
 /** One page's content. Memo: while the next page renders in the background, this one isn't drawn again. */
