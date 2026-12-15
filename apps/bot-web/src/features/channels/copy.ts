@@ -6,6 +6,7 @@
 import type { ChannelGatewayState, ChannelPairingCode, ChannelPrivacy, ChannelSurface, ChannelView, ChannelViewBase, ControlResult, SlackProfile, SlackView, TelegramView } from "@open-bots/bot-kit/control";
 import { durationText } from "@open-bots/bot-kit/channels";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 export const PROFILE_TITLES: Readonly<Record<SlackProfile, string>> = { "locked-down": "Workspace-approved, DM only", full: "Full" };
 export const PROFILE_LINES: Readonly<Record<SlackProfile, string>> = {
   "locked-down": "Asks only for scopes admin-gated workspaces usually approve. The Bot talks to you alone, in your DM.",
@@ -341,7 +342,7 @@ export function heldTime(iso: string, nowMs: number = Date.now()): string | null
   if (!Number.isFinite(at)) return null;
   const date = new Date(at);
   const today = new Date(nowMs).toDateString() === date.toDateString();
-  return today ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return today ? date.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" }) : date.toLocaleString(appLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** What Continue did, in a line (Settings' note and the continue page). `remaining`: held since the list was read, not touched. */

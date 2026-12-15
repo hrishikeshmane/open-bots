@@ -147,6 +147,9 @@ const changedElsewhere = (status: number, error: string) =>
       ? "This page is out of date. Reload and try again."
       : error;
 
+/** A write to a Bot whose state OpenBots never stored (made elsewhere, never pinned or edited here): what to do, in a person's words. */
+export const NOT_SAVED_YET = "OpenBots hasn't saved this Bot yet. Pin or edit it once, then try again.";
+
 export function makeLifecycle(deps: LifecycleDeps) {
   /**
    * Creates a Bot from a plan (new, template, duplicate or import) and stores its state.
@@ -643,7 +646,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     }
     const written = await updateStateBySlug(control, slug, (state) => (state.primary === primary ? null : withPrimary(state, primary, deps.now())));
     await deps.refresh(control);
-    if (!written.ok) return failed(written.error === "missing" ? "This Bot has no stored state yet: pin or edit it once, then try again." : written.error);
+    if (!written.ok) return failed(written.error === "missing" ? NOT_SAVED_YET : written.error);
     if (!primary) unstarred.push(slug);
     return { ok: true, value: { unstarred } };
   }
@@ -652,7 +655,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
   async function markOfferBySlug(control: ControlClient, slug: string, offer: string, outcome: BotOfferMark["outcome"]): Promise<ActionResult> {
     const written = await updateStateBySlug(control, slug, (state) => (state.offers?.some((mark) => mark.offer === offer && mark.outcome === outcome) ? null : withOfferMark(state, offer, outcome, deps.now())));
     await deps.refresh(control);
-    if (!written.ok) return failed(written.error === "missing" ? "This Bot has no stored state to remember that in." : written.error);
+    if (!written.ok) return failed(written.error === "missing" ? NOT_SAVED_YET : written.error);
     return { ok: true, value: undefined };
   }
 
@@ -668,7 +671,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       return fallback === null ? { ...rest, updatedAt: deps.now() } : { ...rest, fallback, updatedAt: deps.now() };
     });
     await deps.refresh(control);
-    if (!written.ok) return failed(written.error === "missing" ? "This Bot has no stored state yet: pin or edit it once, then try again." : written.error);
+    if (!written.ok) return failed(written.error === "missing" ? NOT_SAVED_YET : written.error);
     return { ok: true, value: undefined };
   }
 

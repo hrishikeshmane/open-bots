@@ -15,6 +15,7 @@ import type { RoutineSchedule, RoutineView } from "@open-bots/t3-adapter/types";
 
 import { scheduleClock, scheduleDays, scheduleEvery } from "../chat/schedule.ts";
 
+import { appLocale } from "../locale/index.ts";
 export interface ScheduleText {
   /** "Weekdays", "Fridays", "Every 2 hours", "When something happens". */
   readonly when: string;
@@ -224,7 +225,7 @@ export function localTimeOf(timeOfDay: string, clock: Pick<RoutineClock, "offset
   const match = TIME_OF_DAY.exec(timeOfDay.trim());
   if (!match) return null;
   const instant = nextInstantOf(Number(match[1]) * 60 + Number(match[2]), clock.offsetMinutes, options.nowMs);
-  return new Intl.DateTimeFormat(options.locale, { hour: "numeric", minute: "2-digit", timeZone: options.timeZone }).format(instant);
+  return new Intl.DateTimeFormat(options.locale ?? appLocale(), { hour: "numeric", minute: "2-digit", timeZone: options.timeZone }).format(instant);
 }
 
 /**
@@ -300,7 +301,7 @@ export function clockMismatch(saved: Pick<RoutineView, "schedule" | "nextRunAt">
     days && days.length > 0 && days.length < 7
       ? { type: "daily" as const, timeOfDay, weekdays: [...new Set(days.map((day) => mod(day + dayShift, 7)))].toSorted((a, b) => a - b) }
       : { type: "daily" as const, timeOfDay };
-  const clockText = (atMs: number, timeZone: string) => new Intl.DateTimeFormat(options.locale, { hour: "numeric", minute: "2-digit", timeZone }).format(atMs);
+  const clockText = (atMs: number, timeZone: string) => new Intl.DateTimeFormat(options.locale ?? appLocale(), { hour: "numeric", minute: "2-digit", timeZone }).format(atMs);
   const change = nextOffsetChange(options.timeZone, options.nowMs);
   return {
     serverLabel: formatUtcOffset(server.offsetMinutes),
@@ -308,7 +309,7 @@ export function clockMismatch(saved: Pick<RoutineView, "schedule" | "nextRunAt">
     runs: clockText(server.atMs, options.timeZone),
     shifted,
     shiftedServerTime: scheduleClock(timeOfDay, options.locale) ?? timeOfDay,
-    yourClockChanges: change === null ? null : new Intl.DateTimeFormat(options.locale, { month: "short", day: "numeric", timeZone: options.timeZone }).format(change),
+    yourClockChanges: change === null ? null : new Intl.DateTimeFormat(options.locale ?? appLocale(), { month: "short", day: "numeric", timeZone: options.timeZone }).format(change),
     alternativeLabel: server.alternative === null ? null : formatUtcOffset(server.alternative),
   };
 }

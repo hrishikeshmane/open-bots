@@ -12,6 +12,9 @@
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
   again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
   message.
+- Select across several messages and copy: each paragraph starts with who said it ("You: …",
+  "Scout: …"). **Print** a chat from the browser's menu and you get the whole conversation loaded
+  so far, without the sidebar or the message box.
 - A message that couldn't be sent (your computer was out of reach, or its disk was full) stays in
   the chat with **Retry** and **Delete**. Reload the page or open another Bot and its words wait in
   the box instead, above anything you had typed there, until you send or delete them. They are never

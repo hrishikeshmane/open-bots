@@ -214,6 +214,20 @@ describe("install.sh's WSL block", () => {
     assert.deepEqual(result.written, []);
   });
 
+  it("spells a folder under a top folder that doesn't exist with one slash (/mnt/c on a Mac, which has no /mnt)", () => {
+    // canonical() alone, from install.sh. The drive check below matches "/mnt/<letter>/...": with
+    // no /mnt (a Mac running this file) the old spelling was "//mnt/c/...", which it missed.
+    const text = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+    const fn = /^canonical\(\) \{\n[\s\S]*?\n\}\n/m.exec(text)?.[0];
+    assert.ok(fn, "install.sh has canonical()");
+    const missing = `/openbots-no-such-root-${process.pid}`;
+    assert.equal(fs.existsSync(missing), false);
+    const spell = (dir) => spawnSync("sh", ["-c", `${fn}canonical "$1"`, "sh", dir], { encoding: "utf8" }).stdout;
+    assert.equal(spell(`${missing}/c/Users/ana/.openbots`), `${missing}/c/Users/ana/.openbots`);
+    assert.equal(spell(missing), missing);
+    assert.equal(spell("/"), "/");
+  });
+
   it("refuses the desktop app in WSL, and a state folder on a Windows drive", () => {
     const app = installSh(WSL2_KERNEL, { args: ["--app"] });
     assert.equal(app.status, 1);

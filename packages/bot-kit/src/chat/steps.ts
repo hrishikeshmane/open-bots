@@ -424,11 +424,11 @@ export function derivePendingStatus(chat: Pick<ThreadChatView, "items" | "activi
   }
   switch (chat.activity.runStatus) {
     case "queued":
-      return { label: "Queued", since: runStart };
+      return { label: START_UP.queued, since: runStart };
     case "preparing":
-      return { label: "Getting ready", since: runStart };
+      return { label: START_UP.preparing, since: runStart };
     case "starting":
-      return { label: "Starting", since: runStart };
+      return { label: START_UP.starting, since: runStart };
     default:
       // Nothing says whether it thinks or writes yet (a Claude turn shows nothing until its first
       // block ends): "Working" is true either way, "Thinking" only sometimes.
@@ -438,6 +438,20 @@ export function derivePendingStatus(chat: Pick<ThreadChatView, "items" | "activi
 
 /** The pending row's label while nothing says more (a run's start-up, a reply not yet shown). */
 export const WORKING = "Working";
+
+/** The labels of a run's start-up phases, each true only until the work begins. */
+const START_UP = { queued: "Queued", preparing: "Getting ready", starting: "Starting" } as const;
+const PLACEHOLDERS: ReadonlySet<string> = new Set([...Object.values(START_UP), WORKING]);
+
+/**
+ * A pending label that names no step: a start-up phase ("Queued", "Getting ready", "Starting") or
+ * "Working" (nothing says more yet). The row lets the next label replace it at once instead of
+ * holding it to be read: held, "Starting 2s" stayed under the reply's first words, and "Working"
+ * while the step under way was "Comparing offsite venues" (design-2, taste-3).
+ */
+export function isPlaceholderLabel(label: string): boolean {
+  return PLACEHOLDERS.has(label);
+}
 
 /** The newest time anything of the run moved (epoch ms): an item's update, end or start. */
 function latestActivityAt(items: ReadonlyArray<ChatItem>): number {

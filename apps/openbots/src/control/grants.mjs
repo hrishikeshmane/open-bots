@@ -40,7 +40,8 @@ import * as path from "node:path";
 
 import { nodeCommand } from "../env.mjs";
 import { botFolder, botIdentity, ceilingViolation, importCeiling, storedBotState, writeBotMcpConnectors } from "./bots.mjs";
-import { connectorEnsureState, connectorSandboxPolicy, ensureBotsSettings, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettings.mjs";
+import { ensureBotsSettings } from "./botsSettings.mjs";
+import { connectorEnsureState, connectorSandboxPolicy, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
 import {
   assertBotId,
   connectorBotIds,

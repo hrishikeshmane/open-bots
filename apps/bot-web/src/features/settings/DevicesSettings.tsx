@@ -36,6 +36,7 @@ import { forgetDeviceSelf, useDeviceSelf } from "../../lib/devices";
 import { CodeText, CommandLine, launcherCli, PHONE_HIT } from "../connection/ui";
 import { ConfirmDialog, NEEDS_CONTROLS, NEEDS_UPDATE, Row, SECONDARY, Section } from "./rows";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 const ago = (iso: string | null | undefined, now: number): string | null => {
   const at = Date.parse(iso ?? "");
   if (!Number.isFinite(at)) return null;
@@ -44,7 +45,7 @@ const ago = (iso: string | null | undefined, now: number): string | null => {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} hr ago`;
-  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(at).toLocaleDateString(appLocale(), { month: "short", day: "numeric" });
 };
 
 /** A QR code as one SVG path (the server's own encoder, through the adapter). */
@@ -305,7 +306,7 @@ const MINUTE = { month: "short", day: "numeric", hour: "numeric", minute: "2-dig
 const SECOND = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" } as const;
 const when = (iso: string | null, format: Intl.DateTimeFormatOptions): string | null => {
   const at = Date.parse(iso ?? "");
-  return Number.isFinite(at) ? new Date(at).toLocaleString(undefined, format) : null;
+  return Number.isFinite(at) ? new Date(at).toLocaleString(appLocale(), format) : null;
 };
 
 /**

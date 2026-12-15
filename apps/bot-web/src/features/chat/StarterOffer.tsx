@@ -27,6 +27,7 @@ import { browserTimeZone, clockReadiness, installZone, useRoutineClock } from ".
 import { turnOnStarter } from "../../lib/starterRoutine";
 import { toast } from "~/lib/toast";
 import { requestRoutineDialog } from "../details/intents";
+import type { OfferState } from "./offerQueue";
 import type { ProposalContext } from "./ProposalRow";
 import { readRowMotion } from "./rowMotion";
 
@@ -72,7 +73,9 @@ export function useStarterOffer(input: { readonly record: BotRecord | null; read
   }, [slug, fresh]);
   const context = useMemo((): StarterOfferContext | null => (slug === null || offer === null ? null : { slug, offer, on: kept !== null, turnedOn, notNow }), [slug, offer, kept, turnedOn, notNow]);
   const rows = useMemo((): ReadonlyArray<BotFeedRow> => (context === null ? NO_ROWS : [{ kind: "offer", key: `offer:${starterOfferId(context.offer.routineId)}`, offer: "starter", header: null, continues: false }]), [context]);
-  return { rows, context };
+  // For the home chat's one-offer rule (offerQueue.ts): the routines still being read may yet bring an offer.
+  const state: OfferState = !onHome ? "none" : list.status !== "ready" ? "reading" : context === null ? "none" : context.on ? "answered" : "waiting";
+  return { rows, context, state };
 }
 
 export function StarterOfferRow(props: { readonly context: StarterOfferContext | null; readonly proposals: ProposalContext | null; readonly environmentId: EnvironmentId }) {

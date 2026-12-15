@@ -10,7 +10,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { connectorTool } from "./connectors.ts";
 import { draftEditable, editedFields, EDIT_BODY_KEYS, EDIT_SUBJECT_KEYS } from "./draftEdit.ts";
-import { createBotFeedDeriver, type BotFeedRow } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../../..");

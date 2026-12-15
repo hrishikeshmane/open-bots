@@ -317,7 +317,7 @@ try {
   check("then the card, paced", got("a.jobs") === true && (pick.ms("a.jobs") ?? 0) >= 300 && (pick.ms("a.jobs") ?? 9999) <= 2500, pick.ms("a.jobs"));
   const texts = (got("a.texts") as Array<string | null> | undefined) ?? [];
   check("the hello says who it is", texts[0] === FIRST_RUN_COPY.hello("OpenBot"), texts[0]);
-  check("what it sees: true for this install (one Bot, Stripe connected)", texts[1] === "I'm your only Bot so far, and I can already use Stripe.", texts[1]);
+  check("what it sees: true for this install (one Bot, Stripe connected)", texts[1] === "I can already use Stripe.", texts[1]);
   const group = got("a.group") as { role: string; label: string; buttons: number } | null;
   check("the card is a group named by its question, four buttons", group?.role === "group" && group.label === FIRST_RUN_COPY.question && group.buttons === 4, group);
   const list = (got("a.jobs.list") as Array<string> | undefined) ?? [];

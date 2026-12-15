@@ -1225,6 +1225,38 @@
   }
 }
 
+/* One primary shape (D142.3): a filled button is a pill, as the chat cards and Settings draw theirs.
+   Filled is T3's Button in its default or destructive variant, matched by the copy's press class
+   and its fill, so a menu or dialog trigger it renders counts too and no screen chooses it. T3
+   rounds it to --control-radius; the copy stays verbatim, so the corners (and the inner edge,
+   ::before) are set here. The keyboard ring sits outside the pill, as Settings' PILL draws it: the
+   copy's ring is inset, in a tone a filled pill hides (QA a-08). Heights and the phone's 44px hit
+   area (the copy's pointer-coarse ::after) are the copy's own. A button joined to its neighbours
+   in a Group keeps the Group's square inner edges. */
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"]):not([data-slot="group"] > *) {
+  border-radius: 9999px;
+  &::before {
+    border-radius: 9999px;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* A filled pill's neighbours follow it (D142.3): in one row of buttons (Keep editing beside
+   Discard), and anywhere in a dialog's footer that holds one (a routine's Delete, Resume and Run
+   now, grouped apart from Save), every button takes the pill, so a row never mixes two shapes. Only the shape: each keeps its own variant, height and ring. A
+   quiet button on its own keeps T3's corners. */
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"]) ~ [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *),
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *):has(~ [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"])),
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]):has([class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"])) [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *) {
+  border-radius: 9999px;
+  &::before {
+    border-radius: 9999px;
+  }
+}
+
 /* Switches (switch.tsx and menu.tsx's switch item share the knob's class): the knob slides and the
    track colours together on --duration-color, --ease-out; a press held past --duration-press
    stretches the knob (a tap never does). Transform only: the knob's corners step once instead of

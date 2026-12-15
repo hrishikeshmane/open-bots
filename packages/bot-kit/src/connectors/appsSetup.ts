@@ -129,12 +129,14 @@ export function appsElsewhere(status: ExecutorStatus | null): { readonly kind: "
 /**
  * The Bot's Apps row ahead of any app (Bot settings › Apps, the panel): why it has none yet. A
  * computer that can't run apps says so in the same line Connect apps shows (QA alpha.13, shots
- * 32 vs 35); else "Connect apps first" while apps aren't set up, and null once they are.
+ * 32 vs 35); else, while apps aren't set up, what the row's title ("Connect apps") doesn't say
+ * already (qa-4 e-09: "Connect apps / Connect apps first" said it twice); null once they are.
  */
+export const APPS_NOT_SET_UP = "None set up on this computer yet.";
 export function connectAppsRowLine(status: ExecutorStatus | null): string | null {
   const elsewhere = appsElsewhere(status);
   if (elsewhere !== null) return elsewhere.line;
-  return status !== null && !status.configured ? "Connect apps first" : null;
+  return status !== null && !status.configured ? APPS_NOT_SET_UP : null;
 }
 
 /**

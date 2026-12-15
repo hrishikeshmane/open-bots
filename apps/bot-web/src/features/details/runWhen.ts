@@ -5,6 +5,8 @@
  * runs in the same second as well say which they were, oldest first ("Today 6:29:05 PM · 2nd run").
  */
 
+import { appLocale } from "@open-bots/bot-kit/locale";
+
 const DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const MINUTE: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 const SECOND: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", second: "2-digit" };
@@ -14,9 +16,9 @@ export function runWhen(iso: string, nowMs: number, { seconds = false }: { reado
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "Routine run";
   const today = new Date(nowMs);
-  const time = at.toLocaleTimeString(undefined, seconds ? SECOND : MINUTE);
+  const time = at.toLocaleTimeString(appLocale(), seconds ? SECOND : MINUTE);
   if (at.toDateString() === today.toDateString()) return `Today ${time}`;
-  return `${at.toLocaleDateString(undefined, { ...DAY, ...(at.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) })} ${time}`;
+  return `${at.toLocaleDateString(appLocale(), { ...DAY, ...(at.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) })} ${time}`;
 }
 
 /** "1st", "2nd", "3rd", "4th", … "11th", "12th", "13th", "21st". */

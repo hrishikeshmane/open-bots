@@ -308,6 +308,11 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
 
 /** `openbots tools <sub>`; `install` returns a promise (it may download), the others finish synchronously. */
 export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform = process.platform, macTrial, browser = null } = {}) {
+  // A typo is refused on every platform, before the Mac's answer for the three real ones.
+  if (!["status", "install", "record"].includes(sub)) {
+    die(`unknown tools command ${JSON.stringify(sub)}: tools status | tools install [--from <dir | URL>] [--force] | tools record --bwrap <file> --socat <file>`, "USAGE");
+    return undefined;
+  }
   if (platform === "darwin") {
     // Nothing to install or record on a Mac: Claude Code runs Bots' commands in Seatbelt (sandbox.mjs seatbeltTrial).
     const support = botsSandboxSupport(controlPaths(layout), { platform, ...(macTrial ? { macTrial } : {}) });
@@ -328,8 +333,6 @@ export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl,
     }
     for (const [name, entry] of Object.entries(manifest.bin)) say(`${name}: ${entry.version ?? "version unknown"}, sha256 ${entry.sha256}`);
     say(`wrote ${path.join(paths.toolsDir, TOOLS_MANIFEST)}`);
-  } else if (sub !== "status") {
-    die(`unknown tools command ${JSON.stringify(sub)}: tools status | tools install [--from <dir | URL>] [--force] | tools record --bwrap <file> --socat <file>`, "USAGE");
   }
   const report = toolsReport(layout, { ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}) });
   sayReport(report, say);

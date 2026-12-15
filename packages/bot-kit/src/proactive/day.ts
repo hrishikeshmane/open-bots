@@ -7,6 +7,7 @@
  */
 import { isTimeZone, wallInstant, wallParts } from "../routines/clock.ts";
 
+import { appLocale } from "../locale/index.ts";
 /** Quiet hours as the proactive loop reads them: the notifications' window, always set, on a zone. */
 export interface DayWindow {
   /** 24-hour "HH:MM": quiet hours start (the day ends). */
@@ -109,5 +110,5 @@ export function clockWords(clock: string, locale = "en-US"): string {
   const minutes = minutesOf(clock);
   if (minutes === null) return clock;
   const at = Date.UTC(2026, 0, 1, Math.floor(minutes / 60), minutes % 60);
-  return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(at);
+  return new Intl.DateTimeFormat(locale ?? appLocale(), { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(at);
 }

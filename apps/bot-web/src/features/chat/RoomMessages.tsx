@@ -21,7 +21,8 @@ import { messageTime } from "./messageTime";
 import { toggleMessageReaction, useReaction } from "./reactions";
 import type { ChatIdentity } from "./useBot";
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+import { appLocale } from "@open-bots/bot-kit/locale";
+const time = (iso: string) => new Date(iso).toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
 
 /**
  * A member's reply: its name above the first bubble of a run (no face per message: Grok), the safe

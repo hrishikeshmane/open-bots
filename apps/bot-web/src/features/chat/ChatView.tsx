@@ -62,7 +62,8 @@ import type { ProposalContext } from "./ProposalRow";
 import { useAppChat } from "./appChat";
 import { FindBar } from "./find/FindBar";
 import { useFirstRun } from "./FirstRun";
-import { offerAnchor, placeOffers, type OfferAnchor } from "./offerPlace";
+import { offerAnchors, placeEachOffer, type OfferAnchor } from "./offerPlace";
+import { offerHeldBy } from "./offerQueue";
 import { usePrimaryOffer } from "./PrimaryOffer";
 import { newestRunHoldsOffer } from "./primaryOfferPlan";
 import { useStarterOffer } from "./StarterOffer";
@@ -106,6 +107,9 @@ function useDelayed(flag: boolean, ms: number): boolean {
 const NO_IDS: ReadonlyArray<string> = [];
 /** What every send path of a chat whose model can't run here gets (QA-2 B3): nothing sent. */
 const refuseSend = async (): Promise<boolean> => false;
+const NO_OFFER_ROWS: ReadonlyArray<BotFeedRow> = [];
+const NO_ANCHORS: ReadonlyMap<string, OfferAnchor> = new Map();
+
 /** A turn under way (not one still queued behind it): an offer keeps the rest of it before itself. */
 const UNDER_WAY_RUN: ReadonlySet<string> = new Set(["starting", "running", "waiting"]);
 
@@ -702,11 +706,15 @@ export function ChatView(props: {
   // The primary Bot's Look ahead offer (PrimaryOffer.tsx): once in the home chat's flow, zero model turns.
   // Not fresh while a reply is under way or failed (primaryOfferPlan.ts): the chat's newest run, by its ordinal.
   const replyHeld = useMemo(() => newestRunHoldsOffer(chat?.runs ?? []), [chat?.runs]);
-  const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId, replyHeld });
-  const primaryOfferContext = primaryOffer.context;
   // A template Bot's paused starter routine (StarterOffer.tsx): "Morning brief is ready · Turn on", zero model turns.
   const starterOffer = useStarterOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId });
-  const starterOfferContext = starterOffer.context;
+  // One offer at a time (offerQueue.ts): a later offer waits while an earlier one is read or unanswered.
+  const offerStates = { "bring-in": firstRun.bringIn, starter: starterOffer.state } as const;
+  const starterHeld = offerHeldBy(offerStates, "starter") !== null;
+  const primaryHeld = offerHeldBy(offerStates, "primary") !== null;
+  const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId, replyHeld, offerHeld: primaryHeld });
+  const primaryOfferContext = primaryOffer.context;
+  const starterOfferContext = starterHeld ? null : starterOffer.context;
   const feedActions = useMemo(
     (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext, primaryOffer: primaryOfferContext, starterOffer: starterOfferContext }),
     [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext, primaryOfferContext, starterOfferContext],
@@ -728,24 +736,26 @@ export function ChatView(props: {
   const helperDocked = helperInDock(decisions.dock.length, helpers.rows);
   const firstRunRows = firstRun.rows;
   const primaryRows = primaryOffer.rows;
-  const starterRows = starterOffer.rows;
+  const starterRows = starterHeld ? NO_OFFER_ROWS : starterOffer.rows;
   const offerRows = useMemo(() => (starterRows.length === 0 ? primaryRows : primaryRows.length === 0 ? starterRows : [...starterRows, ...primaryRows]), [primaryRows, starterRows]);
   // An offer shows once in the flow (offerPlace.ts): after what was there when it first showed (and
   // the rest of a turn then under way), once the chat is in sync, so later messages come after it
   // and it scrolls away, never pinned under them.
-  const [offerSeen, setOfferSeen] = useState<{ readonly scope: string; readonly anchor: OfferAnchor } | null>(null);
-  const offersShown = offerRows.length > 0;
+  // Each offer keeps its own place: one that waited for another comes where the chat is then (offerPlace.ts).
+  const [offerSeen, setOfferSeen] = useState<{ readonly scope: string; readonly anchors: ReadonlyMap<string, OfferAnchor> } | null>(null);
   const chatSynced = chat !== null && chat.sync.status !== "cached" && chat.sync.status !== "synchronizing";
   const settledFeed = decisions.feed;
   const offerRuns = chat?.runs;
   useLayoutEffect(() => {
-    if (!offersShown || !chatSynced || offerSeen?.scope === chatScope) return;
+    if (offerRows.length === 0 || !chatSynced) return;
+    const known = offerSeen?.scope === chatScope ? offerSeen.anchors : NO_ANCHORS;
     const active = (offerRuns ?? []).filter((run) => UNDER_WAY_RUN.has(run.status)).map((run) => run.id);
-    setOfferSeen({ scope: chatScope, anchor: offerAnchor(settledFeed, active) });
-  }, [offersShown, chatSynced, offerSeen, chatScope, settledFeed, offerRuns]);
-  const offerKeys = offerSeen?.scope === chatScope ? offerSeen.anchor : null;
+    const anchors = offerAnchors(settledFeed, offerRows, known, active);
+    if (anchors !== known || offerSeen?.scope !== chatScope) setOfferSeen({ scope: chatScope, anchors });
+  }, [offerRows, chatSynced, offerSeen, chatScope, settledFeed, offerRuns]);
+  const offerKeys = offerSeen?.scope === chatScope ? offerSeen.anchors : null;
   const feedRows = useMemo(
-    () => (firstRunRows.length === 0 && offerRows.length === 0 ? decisions.feed : [...firstRunRows, ...placeOffers(decisions.feed, offerRows, offerKeys)]),
+    () => (firstRunRows.length === 0 && offerRows.length === 0 ? decisions.feed : [...firstRunRows, ...placeEachOffer(decisions.feed, offerRows, offerKeys)]),
     [firstRunRows, decisions.feed, offerRows, offerKeys],
   );
   // Where the messages since you last looked begin: one "New" line, fixed for this visit (useUnreadLine.ts).

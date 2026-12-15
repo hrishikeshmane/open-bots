@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
-import { BOT_ROOT_ONLY, PERSONA_FILES, PROTECTED_DIRS } from "./botsSettings.mjs";
+import { BOT_ROOT_ONLY, PERSONA_FILES, PROTECTED_DIRS } from "./botsPolicy.mjs";
 
 /**
  * Names a session grant never allows an edit of, as any segment of the path inside the Bot folder:

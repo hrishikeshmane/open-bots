@@ -38,7 +38,7 @@
       "local": "src/chat/ComposerPrimaryActions.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the send and stop buttons as upstream (markup, classes, SVGs); the pending-action menu, stage backdrop art, compact-history toggle and dispatch logic dropped"
+      "note": "the send and stop buttons as upstream (markup, classes, SVGs); the pending-action menu, stage backdrop art, compact-history toggle and dispatch logic dropped; under a coarse pointer the send circle lets its caller's 44px hit area (::after) out of its overflow-hidden"
     },
     {
       "upstream": "components/chat/ComposerSurface.tsx",
@@ -332,7 +332,7 @@
       "local": "src/components/ProviderRow.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline \u00b7 detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
+      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline \u00b7 detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place; on a phone the open button's ::after takes the row's padding, so the whole row opens it"
     },
     {
       "upstream": "components/settings/providerStatus.ts",
@@ -755,7 +755,7 @@
       "local": "src/markdown/MarkdownCodeBlock.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "MarkdownCodeBlockFrame and MarkdownCodeBlock as upstream (header, wrap toggle on by default as T3 wordWrap, copy, view toggle, diagram mode); the fence title or language as text (no Pierre file icons), no Run in terminal; the body is CodeBlock.tsx HighlightedCode (plain until the highlighter loads, same geometry) instead of the Suspense SuspenseShikiCodeBlock; replaces our CodeBlock frame; under a coarse pointer the header buttons sit 16px apart so their 44px hit areas do not overlap"
+      "note": "MarkdownCodeBlockFrame and MarkdownCodeBlock as upstream (header, wrap toggle on by default as T3 wordWrap, copy, view toggle, diagram mode); the fence title or language as text (no Pierre file icons), no Run in terminal; the body is CodeBlock.tsx HighlightedCode (plain until the highlighter loads, same geometry) instead of the Suspense SuspenseShikiCodeBlock; replaces our CodeBlock frame; under a coarse pointer the header buttons sit 16px apart so their 44px hit areas do not overlap, and the header has 8px above and beside them so the frame's overflow-hidden never cuts those hit areas"
     },
     {
       "upstream": "components/chat/MarkdownDetails.tsx",

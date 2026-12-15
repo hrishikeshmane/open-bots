@@ -295,6 +295,40 @@ describe("far rows drawn as spacers", () => {
     await feed.unmount();
   });
 
+  it("a message link's reply stays in view when the feed follows the bottom before the browser's scroll event", async () => {
+    const feed = await mountFeed();
+    // The browser moves the chat at once and says so a frame later: here no scroll event comes by itself.
+    const scrollTo = Element.prototype.scrollTo;
+    Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+      if (this === feed.feed && typeof options === "object") scrolled = Math.max(0, Math.min(options.top ?? scrolled, feed.feed.scrollHeight - VIEW_PX));
+    } as never;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    let found: boolean | null = null;
+    try {
+      void scrollToLinkedMessage("user:150").then((value) => (found = value));
+      for (let waited = 0; found === null && waited <= 3_100; waited += 100) {
+        await settle();
+        await act(async () => void vi.advanceTimersByTime(100));
+      }
+      expect(found).toBe(true);
+      const inView = () => {
+        const top = feed.row("user:150")!.getBoundingClientRect().top;
+        return top >= 0 && top < VIEW_PX - 48;
+      };
+      expect(inView(), "the link put its reply in view").toBe(true);
+      // The content grows in that frame (the composer measuring, a row filling): the feed's own observer.
+      const content = feed.feed.firstElementChild!;
+      await act(async () => {
+        for (const observer of [...observers].filter((each) => each.observed.has(content))) observer.callback([{ target: content, borderBoxSize: [{ blockSize: content.scrollHeight }] }]);
+      });
+      expect(inView(), `the reply is still in view (the chat is at ${scrolled}, not taken to the bottom)`).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      Element.prototype.scrollTo = scrollTo;
+    }
+    await feed.unmount();
+  });
+
   it("feedRow says a row in a spacer is being drawn, and the feed draws it", async () => {
     const feed = await mountFeed();
     expect(feedRow("user:70")).toEqual({ element: null, drawing: true });

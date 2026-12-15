@@ -20,6 +20,7 @@ import { useDetailsAttention } from "../details/fold";
 import { PaneNote, PaneSection } from "../details/ui";
 import { AppMark, ClassChips, LINK_TAP } from "./parts";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 const devBuild = () => import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
 const TONE: Readonly<Record<string, string>> = {
   neutral: "text-muted-foreground",
@@ -32,7 +33,7 @@ export function formatAuditTime(iso: string, now = Date.now()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const sameDay = new Date(now).toDateString() === date.toDateString();
-  return sameDay ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return sameDay ? date.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" }) : date.toLocaleDateString(appLocale(), { month: "short", day: "numeric" });
 }
 
 /** A row of the Apps card (ui.tsx's divided row: icon · title over a muted line · end). */
