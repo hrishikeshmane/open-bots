@@ -8,7 +8,9 @@ import { describe, it } from "node:test";
 
 import { browserLauncher, NO_DESKTOP, SSH_SESSION } from "../src/browser.mjs";
 import { bareCommand } from "../src/cli/bareCommand.mjs";
-import { fitWidth, liveLine, nodeRefusal, pairingLinkLines, runSetup, writeCommand } from "../src/setup.mjs";
+import { channelsLine } from "../src/cli/status.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+import { fitWidth, liveLine, nodeRefusal, pairingLinkLines, runSetup, SETUP_STOPPED, writeCommand } from "../src/setup.mjs";
 import { STATUS_WORDS } from "../src/statusWords.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -174,5 +176,130 @@ describe("a clone's `openbots start` before its `openbots setup`", () => {
     const packaged = scratchDir("hint-pkg");
     fs.writeFileSync(path.join(packaged, "t3-pin.json"), "{}");
     assert.match(setupHint({ dev: true }, packaged), /^run `openbots setup`/);
+  });
+});
+
+/**
+ * One whole `openbots setup` on stand-ins: nothing downloaded, started or asked of a launcher. The
+ * state dir is deeper than the Bots' sandbox sockets allow, so the sandbox and browser steps say
+ * that and touch nothing on this computer; apps are off (`--no-apps`); `--quiet` opens nothing.
+ */
+async function setupOnStandIns(over = () => ({})) {
+  const root = path.join(scratchDir("first-run-setup-"), "d".repeat(120));
+  const layout = resolveLayout({ dev: false, env: { ...process.env, OPEN_BOTS_HOME: root, OPEN_BOTS_DEV: "0" } });
+  const lines = [];
+  let up = false;
+  const result = await runSetup({
+    layout,
+    version: "9.9.9",
+    values: { "bin-dir": path.join(root, "bin"), "no-apps": true, quiet: true },
+    interactive: true,
+    askYes: async () => true,
+    ports: { t3: 4001, web: 4002, control: 4003 },
+    webUrl: "http://127.0.0.1:4002",
+    portsProblem: async () => null,
+    installServer: async () => ({ installed: false, version: "1.0.0", dir: path.join(root, "runtime") }),
+    installSelf: async () => ({ changes: [], active: "9.9.9", shim: { conflict: null, file: path.join(root, "bin", "openbots") } }),
+    running: async () => up,
+    startServer: async () => ((up = true), undefined),
+    verifyTargets: async () => {
+      throw new Error("no launcher in this test");
+    },
+    service: { status: () => ({ kind: null, installed: false, problems: [] }) },
+    serviceRefusal: "a test",
+    runsHere: false,
+    out: (line = "") => lines.push(line),
+    ...over(() => (up = true)),
+  });
+  return { result, lines };
+}
+
+describe("setup when another setup started OpenBots first (qa-4 f-20)", () => {
+  it("says it is running, not that it started it", async () => {
+    const { result, lines } = await setupOnStandIns((bringUp) => ({ startServer: async () => (bringUp(), false) }));
+    assert.equal(result.ok, true);
+    assert.ok(!result.changes.includes("started"), result.changes.join(", "));
+    // A person at a terminal reads the Running row: it was news to this setup.
+    assert.ok(lines.includes("  ✓ Running         http://127.0.0.1:4002, on this computer only"), lines.join("\n"));
+  });
+
+  it("a start of its own still says started", async () => {
+    const { result, lines } = await setupOnStandIns((bringUp) => ({ startServer: async () => (bringUp(), true) }));
+    assert.ok(result.changes.includes("started"));
+    assert.ok(lines.includes("  ✓ Running         http://127.0.0.1:4002, on this computer only"));
+  });
+});
+
+describe("Ctrl-C during setup (qa-4 f-10)", () => {
+  it("clears the live row and says how to carry on, in one line, then exits 130", async () => {
+    const written = [];
+    const exits = [];
+    const before = process.listenerCount("SIGINT");
+    const lines = [];
+    await setupOnStandIns(() => ({
+      out: (line = "") => lines.push(line),
+      liveRow: liveLine((text) => written.push(text), { columns: () => 80 }),
+      // What was on the terminal when it exited: the row's erase came first (the stand-in exit lets setup go on).
+      exit: (code) => exits.push({ code, written: [...written], lines: [...lines] }),
+      installServer: async (options) => {
+        options.log("unpacking");
+        process.emit("SIGINT");
+        return { installed: false, version: "1.0.0", dir: "/nowhere" };
+      },
+    }));
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0].code, 130);
+    assert.deepEqual(exits[0].written, ["\r\x1b[2K  … Server          getting it ready", "\r\x1b[2K"], "the live row is erased before the line");
+    assert.deepEqual(exits[0].lines, ["OpenBots 9.9.9", SETUP_STOPPED]);
+    assert.equal(SETUP_STOPPED, "Setup stopped. Run the same command again to carry on.");
+    assert.equal(process.listenerCount("SIGINT"), before, "the handler goes with the setup");
+  });
+
+  it("a Ctrl-C during a synchronous step (the server's unpack) stops setup before the next step starts anything", async () => {
+    const order = [];
+    await setupOnStandIns((bringUp) => ({
+      exit: (code) => order.push(`exit ${code}`),
+      installServer: async () => {
+        // Resumed from a file read (the loop's poll phase, as the download's last chunk is), then a
+        // real SIGINT, then work that never returns to the loop (tar and patchelf run synchronously).
+        await fs.promises.stat(import.meta.filename);
+        process.kill(process.pid, "SIGINT");
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+        order.push("unpacked");
+        return { installed: true, version: "1.0.0", dir: "/nowhere" };
+      },
+      startServer: async () => (order.push("start"), bringUp(), true),
+    }));
+    assert.deepEqual(order.slice(0, 2), ["unpacked", "exit 130"], order.join(", "));
+  });
+
+  it("a Ctrl-C that a step's child died of reads as a stop, not as that step's failure", async () => {
+    const order = [];
+    const lines = [];
+    await setupOnStandIns(() => ({
+      out: (line = "") => lines.push(line),
+      exit: (code) => order.push(`exit ${code}`),
+      installServer: async () => {
+        process.kill(process.pid, "SIGINT");
+        throw new Error("the chat server archive t3.tar.gz doesn't unpack: tar: interrupted");
+      },
+    }));
+    assert.deepEqual(order, ["exit 130"]);
+    assert.ok(lines.includes(SETUP_STOPPED), lines.join("\n"));
+  });
+});
+
+describe("status in a checkout before `npm run setup` (qa-4 words)", () => {
+  const missing = (surface) => ({ surface, error: "Cannot find package 'effect' imported from /home/sam/open-bots/packages/bot-kit/src/domain/botSpec.ts" });
+  it("says what to run, never a missing module and its path", () => {
+    const line = channelsLine([missing("slack"), missing("telegram")], { packaged: false });
+    assert.equal(line, "channels: can't be read until this checkout is set up: run `npm run setup`");
+    assert.doesNotMatch(line, /effect|\/home\//);
+  });
+  it("leaves every other channels line as it was", () => {
+    const fine = [{ surface: "slack", connected: false }, { surface: "telegram", connected: false }];
+    assert.equal(channelsLine(fine, { packaged: false }), "channels: Slack not connected; Telegram not connected");
+    // An installed copy brings its dependencies: a missing one there is a broken install, said as it is.
+    assert.match(channelsLine([missing("slack"), missing("telegram")], { packaged: true }), /^channels: Slack can't be read \(Cannot find package/);
   });
 });

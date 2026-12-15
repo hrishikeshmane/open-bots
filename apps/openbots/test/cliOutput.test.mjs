@@ -18,6 +18,8 @@ import { PACKAGED } from "../src/kit.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.join(HERE, "..", "bin", "openbots.mjs");
+/** Makes the CLI a Mac's (asMac.mjs): the `mac` cases run on every computer. */
+const AS_MAC = path.join(HERE, "asMac.mjs");
 const FIXTURES = path.join(HERE, "fixtures", "cli-output");
 const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, "..", "package.json"), "utf8")).version;
 const UPDATE = process.argv.includes("--update");
@@ -30,6 +32,7 @@ const COMMANDS = ["start", "stop", "restart", "status", "pair", "open", "logs", 
  * names are this platform's), `checkout` (a packed launcher answers it another way, or over the network); a list for both.
  * `optionalSandbox`: the owner made the sandbox optional (bots-options.json), so `status` doesn't
  * report this host's own sandbox tools; `tools status` is left out for the same reason.
+ * `mac`: the CLI runs as on a Mac (asMac.mjs), with launchd for the service manager, on any computer.
  */
 const CASES = [
   // Help, every way it is asked.
@@ -117,6 +120,13 @@ const CASES = [
   { name: "dev-uninstall", args: ["uninstall"], layout: "dev" },
   { name: "dev-service", args: ["service"], layout: "dev" },
   { name: "dev-typo", args: ["strat"], layout: "dev" },
+  // The Linux-only cases above, as a Mac prints them (mac-2: a Mac's words were never compared).
+  { name: "mac-status", args: ["status"], mac: true, optionalSandbox: true },
+  { name: "mac-status-json-fields", args: ["status", "--json"], mac: true, json: true, optionalSandbox: true },
+  { name: "mac-bare", args: [], mac: true, only: "checkout", optionalSandbox: true },
+  { name: "mac-open-no-desktop", args: ["open"], mac: true, env: { DISPLAY: "", WAYLAND_DISPLAY: "", SSH_CONNECTION: "", SSH_TTY: "", WSL_DISTRO_NAME: "" } },
+  { name: "mac-service-status", args: ["service", "status"], mac: true },
+  { name: "mac-dev-status", args: ["status"], layout: "dev", mac: true, optionalSandbox: true },
 ];
 
 /**
@@ -146,13 +156,13 @@ function runCase(testCase) {
   }
   const dev = testCase.layout === "dev";
   const env = { ...baseEnv(), ...(dev ? { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_DEV: "1" } : { OPEN_BOTS_HOME: state }), ...testCase.env };
-  const result = spawnSync(process.execPath, [BIN, ...testCase.args], { encoding: "utf8", env, input: "", timeout: 60_000 });
+  const result = spawnSync(process.execPath, [...(testCase.mac ? ["--import", AS_MAC] : []), BIN, ...testCase.args], { encoding: "utf8", env, input: "", timeout: 60_000 });
   fs.rmSync(state, { recursive: true, force: true });
   if (result.error) return `could not run ${testCase.args.join(" ")}: ${result.error.message}\n`;
   const real = fs.realpathSync(home);
   const clean = (text) => [[state, "<state>"], [path.join(real, "openbots-state"), "<state>"], [home, "<home>"], [real, "<home>"], [VERSION, "<version>"]].reduce((out, [from, to]) => out.replaceAll(from, to), text);
   const stdout = testCase.json && result.status !== null ? statusShape(result.stdout) : result.stdout;
-  return `$ ${dev ? "OPEN_BOTS_DEV=1 " : ""}openbots ${testCase.args.join(" ")}\nexit ${result.status}\n--- stdout\n${clean(stdout)}--- stderr\n${clean(result.stderr)}`;
+  return `${testCase.mac ? "(as on a Mac)\n" : ""}$ ${dev ? "OPEN_BOTS_DEV=1 " : ""}openbots ${testCase.args.join(" ")}\nexit ${result.status}\n--- stdout\n${clean(stdout)}--- stderr\n${clean(result.stderr)}`;
 }
 
 describe("what `openbots` prints, byte for byte (help, typos, refusals before a first start)", () => {
@@ -161,13 +171,18 @@ describe("what `openbots` prints, byte for byte (help, typos, refusals before a 
   for (const testCase of CASES) {
     const only = [testCase.only].flat();
     const skip = only.includes("linux") && process.platform !== "linux" ? "names this platform's sandbox and service manager: Linux only" : only.includes("checkout") && PACKAGED ? "a packed launcher answers it another way" : false;
-    it(`openbots ${testCase.layout === "dev" ? "--dev " : ""}${testCase.args.join(" ")}`, { skip }, () => {
+    it(`openbots ${testCase.layout === "dev" ? "--dev " : ""}${testCase.args.join(" ")}${testCase.mac ? " (as on a Mac)" : ""}`, { skip }, () => {
       const file = path.join(FIXTURES, `${testCase.name}.txt`);
       const actual = runCase(testCase);
       if (UPDATE) fs.writeFileSync(file, actual);
       assert.equal(actual, fs.readFileSync(file, "utf8"), `${testCase.name}: the output changed (test/fixtures/cli-output/${testCase.name}.txt)`);
     });
   }
+
+  it("runs the `mac` cases as a Mac (or the Mac's words would be this computer's)", () => {
+    const result = spawnSync(process.execPath, ["--import", AS_MAC, "-p", "process.platform"], { encoding: "utf8" });
+    assert.equal(result.stdout.trim(), "darwin", result.stderr);
+  });
 
   it("has one file per case and no file for a case that is gone", () => {
     const names = CASES.map((testCase) => testCase.name);

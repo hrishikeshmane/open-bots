@@ -219,7 +219,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   migrateServerLog(cli);
   // Owner-only state (an install made before this had a 0755 root, Bot folders and chat database).
   const tightened = hardenStateTree(cli.layout);
-  if (tightened.length > 0) cli.say(`made ${tightened.length} state path(s) owner-only (0700 dirs, 0600 files) under ${cli.layout.root}`);
+  if (tightened.length > 0) cli.say(`made ${tightened.length} state path(s) owner-only (0700 dirs, 0600 files) under ${homeShort(cli.layout.root)}`);
   const removed = pruneRuntimes(cli.layout);
   if (removed.length > 0) cli.say(`removed ${removed.length} leftover server runtime cop${removed.length === 1 ? "y" : "ies"}`);
   // A first start in a new state dir unpacks (and on an old glibc, patches) the cached server: this can take a while.

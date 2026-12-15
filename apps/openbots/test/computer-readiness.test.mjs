@@ -7,13 +7,14 @@ import path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { missingLibrariesLater } from "../src/computer/browserInstall.mjs";
-import { browserReadiness, createLocalProvider, READINESS_TTL_MS } from "../src/computer/provider.mjs";
+import { findPlaywright, loadPlaywright, PLAYWRIGHT_VERSION } from "../src/computer/box.mjs";
+import { browserReadiness, createLocalProvider, READINESS_FINDERS, READINESS_TTL_MS } from "../src/computer/provider.mjs";
 
 const ok = () => ({});
 const missing = () => {
   throw new Error("missing");
 };
-const finders = (over = {}) => ({ findSandboxTools: ok, findHeadlessShell: ok, loadPlaywright: ok, ...over });
+const finders = (over = {}) => ({ findSandboxTools: ok, findHeadlessShell: ok, findPlaywright: ok, ...over });
 
 describe("browserReadiness", () => {
   it("is null when the tools, the browser and its driver are there", () => {
@@ -21,20 +22,52 @@ describe("browserReadiness", () => {
   });
   it("names the first missing part, in the order a start needs them", () => {
     assert.equal(browserReadiness({}, { finders: finders({ findSandboxTools: missing, findHeadlessShell: missing }) }).code, "no_sandbox_tools");
-    const browser = browserReadiness({}, { finders: finders({ findHeadlessShell: missing, loadPlaywright: missing }) });
+    const browser = browserReadiness({}, { finders: finders({ findHeadlessShell: missing, findPlaywright: missing }) });
     assert.equal(browser.code, "no_browser");
     assert.match(browser.message, /`openbots tools install`/);
     assert.doesNotMatch(browser.message, /npx|playwright|headless/i, "no command that fetches what the registry serves, no internals");
-    assert.equal(browserReadiness({}, { finders: finders({ loadPlaywright: missing }) }).code, "no_driver");
+    assert.equal(browserReadiness({}, { finders: finders({ findPlaywright: missing }) }).code, "no_driver");
   });
   it("skips the driver check when a driver is given", () => {
-    assert.equal(browserReadiness({}, { playwright: {}, finders: finders({ loadPlaywright: missing }) }), null);
+    assert.equal(browserReadiness({}, { playwright: {}, finders: finders({ findPlaywright: missing }) }), null);
   });
   it("every message is one sentence of what is missing, then the next step", () => {
-    for (const over of [{ findSandboxTools: missing }, { findHeadlessShell: missing }, { loadPlaywright: missing }]) {
+    for (const over of [{ findSandboxTools: missing }, { findHeadlessShell: missing }, { findPlaywright: missing }]) {
       const { message } = browserReadiness({}, { finders: finders(over) });
       assert.match(message, /\. Run `[^`]+`(?: again)?, then try again\.$/, message);
       assert.doesNotMatch(message, /\//, "no paths");
+    }
+  });
+});
+
+describe("readiness never loads the browser's driver (soak: a first require held the launcher's thread 430 ms)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-readiness-driver-"));
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // A stand-in driver in the server runtime's place that counts each time it is loaded.
+  const dir = path.join(root, "runtime", "t3-x", "node_modules", "playwright-core");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "playwright-core", version: PLAYWRIGHT_VERSION, main: "index.js" }));
+  fs.writeFileSync(path.join(dir, "index.js"), "globalThis.__openbotsDriverLoads = (globalThis.__openbotsDriverLoads ?? 0) + 1; module.exports = { chromium: {} };");
+  const paths = { root };
+  it("finds the driver by its package.json and loads it zero times, however often readiness is read", () => {
+    assert.equal(findPlaywright(paths), dir);
+    for (let index = 0; index < 5; index += 1) assert.equal(browserReadiness(paths, { finders: { ...READINESS_FINDERS, findSandboxTools: ok, findHeadlessShell: ok } }), null);
+    assert.equal(globalThis.__openbotsDriverLoads, undefined, "the driver was never required");
+  });
+  it("a browser's start loads it (once: Node keeps the module)", () => {
+    assert.deepEqual(loadPlaywright(paths), { chromium: {} });
+    assert.equal(globalThis.__openbotsDriverLoads, 1);
+  });
+  it("a driver of another version is no driver", () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-readiness-other-"));
+    try {
+      const wrong = path.join(other, "runtime", "t3-y", "node_modules", "playwright-core");
+      fs.mkdirSync(wrong, { recursive: true });
+      fs.writeFileSync(path.join(wrong, "package.json"), JSON.stringify({ name: "playwright-core", version: "0.0.1" }));
+      assert.throws(() => findPlaywright({ root: other }, { repoRoot: other }), /missing/);
+      assert.equal(browserReadiness({ root: other }, { finders: { ...READINESS_FINDERS, findSandboxTools: ok, findHeadlessShell: ok, findPlaywright: (p) => findPlaywright(p, { repoRoot: other }) } }).code, "no_driver");
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
     }
   });
 });

@@ -3,6 +3,8 @@
  * to quit. The Bots come from the web app (`report.bots`, the roster's rows), so the menu says what
  * the sidebar says. It stays after the window closes: Bots run in the background either way.
  */
+import { botPath } from "./botPath.mjs";
+
 const STATE_WORDS = {
   "needs-you": "Needs you",
   error: "Failed",
@@ -34,7 +36,7 @@ export const QUIT_AND_STOP_LABEL = "Quit and Stop Bots";
  * Before the web app reports (still signing in), the menu has no Bots, only the app's own items.
  */
 export function trayTemplate(bots, actions, { quickAskAccelerator = null, startAtLogin = null } = {}) {
-  const rows = bots.slice(0, MAX_BOTS).map((bot) => ({ label: botLabel(bot), click: () => actions.open(`/bots/${encodeURIComponent(bot.slug)}`) }));
+  const rows = bots.slice(0, MAX_BOTS).map((bot) => ({ label: botLabel(bot), click: () => actions.open(botPath(bot.slug)) }));
   return [
     ...(rows.length > 0 ? [{ label: "Bots", enabled: false }, ...rows, ...(bots.length > MAX_BOTS ? [{ label: `${bots.length - MAX_BOTS} more…`, click: () => actions.open("/") }] : []), { type: "separator" }] : []),
     { label: "Open OpenBots", click: () => actions.open(null) },

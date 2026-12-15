@@ -187,8 +187,10 @@ All paths are under `apps/openbots/src/`.
   Under the lock it does four things, in order:
   1. Removes every `runtime/.executor-staging-*`. Only a lock holder makes one, so each is a
      killed install's.
-  2. Removes cache `*.tgz.tmp-<pid>-<ms>` files whose pid is dead or that nothing has written for
-     35 min. Another state dir's live download keeps both its live pid and a fresh mtime.
+  2. Removes cache `<sha256>.tgz.tmp-<pid>-<ms>` files whose pid is dead. Another state dir's live
+     download keeps its file. (Until 2026-12 a file nothing had written for 35 min went too, even
+     with a live pid; that age rule could take a sleeping laptop's live download and was dropped:
+     `downloadTemp.mjs`.)
   3. Checks for the installed runtime. That check is the join.
   4. Otherwise installs as before: pins, sha256, unpack from the checked fd, trial, stamp, rename.
      The old-runtime sweep now keeps the dir the last start ran.

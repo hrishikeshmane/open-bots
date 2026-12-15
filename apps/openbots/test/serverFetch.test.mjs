@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -164,6 +164,7 @@ describe("checking an archive", () => {
     const parent = fresh("stage");
     const dir = extractArchive(archive.file, want, parent);
     assert.deepEqual(fs.readdirSync(dir).sort(), ["client", "node_modules", "t3"]);
+    assert.ok(path.basename(dir).startsWith(`.server-staging-${process.pid}-`), "its pid in the name, so another process's prune leaves it alone");
     const empty = fresh("empty");
     fs.mkdirSync(path.join(empty, "top", "client"), { recursive: true });
     const bad = path.join(empty, "bad.tar.gz");
@@ -171,6 +172,28 @@ describe("checking an archive", () => {
     const badBytes = fs.readFileSync(bad);
     assert.throws(() => extractArchive(bad, { ...want, sha256: sha(badBytes), size: badBytes.length }, parent), /has no executable/);
     assert.equal(fs.readdirSync(parent).length, 1, "the failed staging dir is gone");
+  });
+});
+
+describe("a tar that fails says why (#208: \"doesn't unpack: \" with nothing after it)", () => {
+  const archive = fakeArchive({ body: "stopped mid-unpack" });
+  const want = serverArchivePin(pinFor(archive));
+
+  it("stopped by a signal, or exiting with nothing printed, the reason is still there", () => {
+    const work = fresh("tar-stopped");
+    const bin = path.join(work, "bin");
+    fs.mkdirSync(bin);
+    const savedPath = process.env.PATH;
+    try {
+      process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+      fs.writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+      assert.throws(() => extractArchive(archive.file, want, path.join(work, "stage")), /doesn't unpack: tar was stopped by SIGTERM before it finished$/);
+      fs.writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+      assert.throws(() => extractArchive(archive.file, want, path.join(work, "stage")), /doesn't unpack: tar exited 2 and printed nothing$/);
+      assert.deepEqual(fs.readdirSync(path.join(work, "stage")), [], "no staging dir left");
+    } finally {
+      process.env.PATH = savedPath;
+    }
   });
 });
 
@@ -307,6 +330,30 @@ describe("ensureServerArchive", () => {
     await assert.rejects(ensureServerArchive(want, { offline: wrong.file, cache: freshCache(), fetchImpl: impl }), /not the pinned|another file/);
     await assert.rejects(ensureServerArchive(want, { offline: path.join(scratch, "missing.tar.gz"), cache: freshCache(), fetchImpl: impl }), /no such file/);
     assert.deepEqual(calls, [], "an offline file is never downloaded around");
+  });
+
+  it("a temp file a killed download or copy left is removed once its writer is gone; a live writer's, however old, and other names stay", async () => {
+    const cache = freshCache();
+    const server = privateServerCache(cache);
+    const at = (name) => path.join(server, name);
+    const dead = spawn(process.execPath, ["-e", "0"]);
+    await new Promise((resolve) => dead.once("exit", resolve));
+    const live = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+    try {
+      const gone = `${want.sha256}.tar.gz.tmp-${dead.pid}-${Date.now()}`;
+      const quiet = `${"c".repeat(64)}.tar.gz.tmp-${live.pid}-${Date.now() - 40 * 60_000}`;
+      const others = [`${want.sha256}.tar.gz.tmp-${dead.pid}-1.part`, `notes.tar.gz.tmp-${dead.pid}-1`, `${want.sha256}.tgz.tmp-${dead.pid}-1`];
+      for (const name of [gone, quiet, ...others]) fs.writeFileSync(at(name), "partial");
+      const then = new Date(Date.now() - 40 * 60_000);
+      fs.utimesSync(at(quiet), then, then);
+      await ensureServerArchive(want, { offline: archive.file, cache });
+      assert.equal(fs.existsSync(at(gone)), false, "a dead writer's temp is removed");
+      assert.ok(fs.existsSync(at(quiet)), "a live writer's temp is kept, however long nothing wrote it");
+      for (const name of others) assert.ok(fs.existsSync(at(name)), `${name} is not this cache's temp: kept`);
+      assert.ok(fs.existsSync(cachedArchive(want, cache)));
+    } finally {
+      live.kill();
+    }
   });
 });
 

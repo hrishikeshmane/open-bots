@@ -187,13 +187,21 @@ export function assertUsableRoot(layout) {
 }
 
 /**
- * `p` as a person reads it: `~/…` inside `home` (as `openbots status` writes it), else as given.
- * Only the home's own spelling: no other path is rewritten.
+ * `p` as a person reads it: `~/…` inside `home` under either of its spellings, as given or with its
+ * links followed (as `openbots status` writes it: mac-2, a Mac's /var/… home is /private/var/…), else
+ * as given. Only the home's own spellings: no other path is rewritten.
  */
 export function homeShort(p, home = os.homedir()) {
   const base = path.resolve(home);
   if (typeof p !== "string" || base === path.parse(base).root) return p;
-  return p === base || p.startsWith(`${base}${path.sep}`) ? `~${p.slice(base.length)}` : p;
+  let real = base;
+  try {
+    real = fs.realpathSync(base);
+  } catch {
+    // a home that isn't there has one spelling
+  }
+  const inside = [base, real].find((each) => each !== path.parse(each).root && (p === each || p.startsWith(`${each}${path.sep}`)));
+  return inside === undefined ? p : `~${p.slice(inside.length)}`;
 }
 
 /**

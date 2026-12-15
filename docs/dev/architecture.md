@@ -71,7 +71,7 @@ entry (`@open-bots/bot-kit/<area>`).
   area, and every answer decoded (`decode.ts`). A wrong shape becomes a refusal at the boundary
   (each area's decode tests).
 - `readiness/index.ts` builds the readiness report from its checks. The connection words, the
-  report's shapes, the warnings, the linked-servers check, the MCP opt-ins and the run blocker are
+  report's shapes, the warnings, the linked-servers check, the set-aside settings check, the MCP opt-ins and the run blocker are
   leaves it imports.
 
 **`packages/bot-ui`**

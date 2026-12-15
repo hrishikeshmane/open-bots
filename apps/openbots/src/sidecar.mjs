@@ -7,13 +7,18 @@
 // A launcher start leaves it so (executorCli.mjs `appsStartPlan`); `openbots executor start`, or
 // Start apps on Connect apps, tries again.
 //
-// Config: { name, command, args, cwd, env, secretEnvFiles: { VAR: file }, logFile, pidFile, stateFile, maxQuickFailures? }.
+// Its log (the child's output and its own lines) is rotated like the launcher's (logRotate.mjs: at
+// 10 MB, two copies kept, at start and every hour): an always-on Executor's log would otherwise grow
+// without limit. The test-only `rotateAtBytes` and `rotateEveryMs` shrink both.
+//
+// Config: { name, command, args, cwd, env, secretEnvFiles: { VAR: file }, logFile, pidFile, stateFile, maxQuickFailures?, rotateAtBytes?, rotateEveryMs? }.
 // Secrets never sit in the config: each `secretEnvFiles` entry is read (trimmed) from its file,
 // which must be a regular owner-only file, right before every launch.
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 
 import { cleanEnv } from "./env.mjs";
+import { ROTATE_AT_BYTES, ROTATE_EVERY_MS, rotateLog } from "./logRotate.mjs";
 import { writeWhole } from "./pidFile.mjs";
 
 const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -123,5 +128,12 @@ process.on("SIGHUP", () => shutdown("SIGHUP"));
 process.on("exit", () => child?.kill("SIGKILL"));
 process.on("uncaughtException", (error) => note(`uncaught error (ignored): ${error?.stack ?? error}`));
 
+const positive = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
+const rotate = () => {
+  if (rotateLog(config.logFile, { maxBytes: positive(config.rotateAtBytes, ROTATE_AT_BYTES) })) note("rotated its log");
+};
+
 writeWhole(config.pidFile, `${process.pid}\n`);
+rotate();
+setInterval(rotate, positive(config.rotateEveryMs, ROTATE_EVERY_MS)).unref();
 launch();

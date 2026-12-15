@@ -14,8 +14,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { childReason } from "./childReason.mjs";
 import { cacheDir, glibcInCache, PATCHELF_VERSION, patchelfInCache } from "./compatFetch.mjs";
 import { setTreeWritable } from "./install.mjs";
+import { pidAlive } from "./lock.mjs";
 import { APP_DIR, ensureServerHome } from "./paths.mjs";
 import { cachedArchive, ensureServerArchive, privateServerCache, extractArchive, PIN_FILE, platformKey, readPin, serverArchivePin, serverVersion } from "./serverFetch.mjs";
 
@@ -145,8 +147,8 @@ export function patchElf(patchelf, glibc, target, { libDirs = ["/lib64", "/usr/l
     ["--force-rpath", "--set-rpath", [glibc, ...libDirs].join(":"), target],
     ["--set-interpreter", path.join(glibc, loaderName()), target],
   ]) {
-    const result = spawnSync(patchelf, args, { stdio: "inherit" });
-    if (result.status !== 0) throw new Error(`patchelf ${args.join(" ")} failed`);
+    const result = spawnSync(patchelf, args, { stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
+    if (result.status !== 0) throw new Error(`patchelf ${args.join(" ")} failed: ${childReason("patchelf", result)}`);
   }
 }
 
@@ -234,12 +236,19 @@ export function installRuntime({ layout, pkgDir, version, compat, glibc, patchel
   return { dir, binary };
 }
 
-/** Removes leftover .tmp-* / .stale-* runtimes and unpacked archives. Call only while no server runs. */
+/**
+ * Removes leftover .tmp-* / .stale-* runtimes and unpacked archives. Call only while no server runs.
+ * A copy or unpack another live OpenBots process is making (its pid in the name: `.tmp-<pid>-…`,
+ * `.server-staging-<pid>-…`) is its own and stays: a second `openbots setup` started beside a first
+ * one deleted the first's half-made runtime under it, and the first failed (qa-4 f-20).
+ */
 export function pruneRuntimes(layout) {
   if (!fs.existsSync(layout.runtimeDir)) return [];
   const removed = [];
   for (const name of fs.readdirSync(layout.runtimeDir)) {
     if (!/\.(tmp|stale)-|^\.server-staging-/.test(name)) continue;
+    const owner = /(?:\.tmp-|^\.server-staging-)(\d+)-/.exec(name);
+    if (owner !== null && Number(owner[1]) !== process.pid && pidAlive(Number(owner[1]))) continue;
     fs.rmSync(path.join(layout.runtimeDir, name), { recursive: true, force: true });
     removed.push(name);
   }

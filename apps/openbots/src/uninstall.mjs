@@ -135,7 +135,8 @@ export function purgeRefusal(dir, { home = os.homedir(), env = process.env } = {
 export async function runUninstall({ layout, plan: given, say, confirm, stop, removeService, askPurge = null, home = os.homedir() }) {
   let plan = given;
   const short = (dir) => (dir === home || dir.startsWith(`${home}${path.sep}`) ? `~${dir.slice(home.length)}` : dir);
-  const what = (dir) => (dir === layout.root ? "your Bots, chats, the Bots' sign-ins, logs, settings and the chat server" : dir === layout.botTmpDir ? "the Bots' temp files" : "downloads OpenBots can fetch again");
+  // The state dir holds the Bots' own folders (projects/): the files they made go with it (qa-4 u-04).
+  const what = (dir) => (dir === layout.root ? "your Bots and the files they made, chats, the Bots' sign-ins, logs, settings and the chat server" : dir === layout.botTmpDir ? "the Bots' temp files" : "downloads OpenBots can fetch again");
   if (!plan.service && !plan.command && !plan.app && !plan.node && plan.purge.length === 0) {
     say(`nothing to remove: OpenBots isn't installed for ${layout.root} (a checkout is removed by deleting it; \`npm run install-cli -- --uninstall\` removes its command)`);
     return false;
@@ -146,9 +147,9 @@ export async function runUninstall({ layout, plan: given, say, confirm, stop, re
   if (plan.command) say(`  the command ${short(plan.command)}`);
   if (plan.app) say(`  every installed version under ${short(plan.app)}`);
   if (plan.node) say(`  the Node OpenBots installed for itself, ${short(plan.node)}`);
-  for (const dir of plan.purge) say(`  ${short(dir)}${dir === layout.root ? ": your Bots, chats, the Bots' sign-ins, logs and settings" : dir === layout.botTmpDir ? ": the Bots' temp files" : ""}`);
+  for (const dir of plan.purge) say(`  ${short(dir)}${dir === layout.root ? ": your Bots and the files they made, chats, the Bots' sign-ins, logs and settings" : dir === layout.botTmpDir ? ": the Bots' temp files" : ""}`);
   for (const { dir, why } of plan.kept ?? []) say(`It keeps ${dir}: ${why}.`);
-  if (plan.purge.length === 0 && (plan.kept ?? []).length === 0) say(`Your Bots, chats, the Bots' sign-ins and settings under ${short(layout.root)} are kept. \`openbots uninstall --purge\` removes them too.`);
+  if (plan.purge.length === 0 && (plan.kept ?? []).length === 0) say(`Your Bots and the files they made, chats, the Bots' sign-ins and settings under ${short(layout.root)} are kept. \`openbots uninstall --purge\` removes them too.`);
   if (!(await confirm())) {
     say("Left as it is.");
     return false;

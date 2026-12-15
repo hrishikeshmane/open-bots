@@ -18,6 +18,17 @@
 //
 // CI has no list: its workflow sets OPEN_BOTS_PRIVATE_SCAN=skip, which skips the scan with a loud
 // line. `--release` refuses that (PRIVATE_SCAN_SKIP_REFUSED): a published package is always scanned.
+//
+// Commits too: every commit on HEAD that the public repo doesn't have yet (`github/main..HEAD`, else
+// `origin/main..HEAD`; with neither, the last 50 commits, or what a shallow clone has) is read for its
+// author and committer name and address and its whole message. An address must be a GitHub noreply
+// one (`…@users.noreply.github.com`, or GitHub's own `noreply@github.com` on a web merge) or end in
+// `@example.com` / `@example.org`; names, addresses and message lines are checked against the list's
+// terms. That needs no list, so the address rule runs even when the term scan is SKIPPED (CI too).
+// A hit prints the short sha, the subject (unless the subject holds the term) and the field, never an
+// address, a name or a term (PRIVATE_COMMITS_FOUND). Nothing already pushed is checked or rewritten.
+// Not a git checkout (a packed tree): the commit check says so and is skipped; the file scan still
+// needs git, so with a list (always, with `--release`) such a tree fails as before.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -29,6 +40,9 @@ import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP_VALUE = "skip";
 const MAX_PRINTED = 200;
+/** Where the public repo's main is found, in order: our own remote's name, then a plain clone's. */
+export const COMMIT_BASES = ["github/main", "origin/main"];
+export const COMMIT_FALLBACK = 50;
 
 /** The list's path: the dev root's config dir, where host.env lives. */
 export const privateWordsFile = (env = process.env) => path.join(resolveLayout({ dev: true, env }).root, "config", "private-words.txt");
@@ -87,6 +101,102 @@ export function scanRepo(repo, rules) {
   return { files, hits };
 }
 
+/**
+ * True when `email` may be published in a commit: a GitHub noreply address, GitHub's own web-merge
+ * committer, or an address at example.com / example.org (RFC 2606, for tests and docs).
+ */
+export function isPublishableEmail(email) {
+  const address = String(email).trim().toLowerCase();
+  return /^[^@\s]+@users\.noreply\.github\.com$/.test(address) || address === "noreply@github.com" || /^[^@\s]+@example\.(?:com|org)$/.test(address);
+}
+
+const git = (repo, args) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+const unreadable = (repo, why) => Object.assign(new Error(`could not read the commits in ${repo} (${why})`), { code: "PRIVATE_COMMITS_UNREADABLE" });
+
+/**
+ * One raw commit object as `{ sha, authorName, authorEmail, committerName, committerEmail, message }`:
+ * the bytes git stores and pushes (no mailmap, no config, a NUL kept), the message decoded by the
+ * commit's own `encoding` header. Anything it can't read is a throw, never an empty field.
+ */
+function parseCommit(repo, sha, bytes) {
+  const split = bytes.indexOf("\n\n");
+  const head = (split === -1 ? bytes : bytes.subarray(0, split)).toString("utf8").split("\n");
+  const body = split === -1 ? Buffer.alloc(0) : bytes.subarray(split + 2);
+  const commit = { sha };
+  let encoding = "utf-8";
+  for (const line of head) {
+    const who = /^(author|committer) (.*) <([^<>]*)> \d+ [+-]\d{4}$/.exec(line);
+    if (who) {
+      commit[`${who[1]}Name`] = who[2];
+      commit[`${who[1]}Email`] = who[3];
+    } else if (/^(author|committer) /.test(line)) throw unreadable(repo, `${sha.slice(0, 10)}'s ${line.split(" ")[0]} line`);
+    else if (line.startsWith("encoding ")) encoding = line.slice("encoding ".length).trim();
+  }
+  if (commit.authorEmail === undefined || commit.committerEmail === undefined) throw unreadable(repo, `${sha.slice(0, 10)} has no author or committer`);
+  try {
+    commit.message = new TextDecoder(encoding).decode(body);
+  } catch {
+    throw unreadable(repo, `${sha.slice(0, 10)}'s message encoding`);
+  }
+  return commit;
+}
+
+/**
+ * Which commits `repo` would publish: `{ git: false }` outside a git checkout, else `{ git: true,
+ * base, shallow, commits }` where `base` is the first of COMMIT_BASES that exists (null: none, and
+ * `commits` are the last COMMIT_FALLBACK on HEAD), each read by `parseCommit`.
+ */
+export function newCommits(repo) {
+  const inside = git(repo, ["rev-parse", "--is-inside-work-tree"]);
+  if (inside.status !== 0 || inside.stdout.trim() !== "true") return { git: false };
+  const shallow = git(repo, ["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true";
+  if (git(repo, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]).status !== 0) return { git: true, base: null, shallow, commits: [] };
+  const base = COMMIT_BASES.find((name) => git(repo, ["rev-parse", "--verify", "-q", `refs/remotes/${name}^{commit}`]).status === 0) ?? null;
+  const listed = git(repo, ["rev-list", ...(base === null ? ["-n", String(COMMIT_FALLBACK), "HEAD"] : [`refs/remotes/${base}..HEAD`]), "--"]);
+  if (listed.status !== 0) throw new Error(`git rev-list failed in ${repo}: ${listed.stderr.trim()}`);
+  const shas = listed.stdout.split("\n").filter(Boolean);
+  if (shas.length === 0) return { git: true, base, shallow, commits: [] };
+  // The raw objects, not `git log`: log stops a message at a NUL and follows the host's config.
+  const raw = spawnSync("git", ["-C", repo, "cat-file", "--batch"], { input: `${shas.join("\n")}\n`, maxBuffer: 256 * 1024 * 1024 });
+  if (raw.status !== 0) throw new Error(`git cat-file failed in ${repo}: ${raw.stderr.toString().trim()}`);
+  const out = raw.stdout;
+  const commits = [];
+  let at = 0;
+  for (const sha of shas) {
+    const eol = out.indexOf(10, at);
+    const header = eol === -1 ? null : /^([0-9a-f]+) commit (\d+)$/.exec(out.subarray(at, eol).toString("utf8"));
+    if (header === null) throw unreadable(repo, `${sha.slice(0, 10)} is not a readable commit`);
+    const size = Number(header[2]);
+    commits.push(parseCommit(repo, sha, out.subarray(eol + 1, eol + 1 + size)));
+    at = eol + 1 + size + 1;
+  }
+  return { git: true, base, shallow, commits };
+}
+
+const FIELD_NAMES = { authorName: "author name", authorEmail: "author email", committerName: "committer name", committerEmail: "committer email" };
+
+/**
+ * Each problem of `commits` as one line: short sha, subject (left out when it holds a term), field and
+ * why. Never prints an address, a name or the term.
+ */
+export function commitHits(commits, rules) {
+  const hits = [];
+  for (const commit of commits) {
+    const problems = [];
+    for (const field of ["authorName", "authorEmail", "committerName", "committerEmail"]) {
+      if (field.endsWith("Email") && !isPublishableEmail(commit[field])) problems.push(`${FIELD_NAMES[field]} (not a GitHub noreply or example.com address)`);
+      if (rules.some((rule) => rule.test(commit[field]))) problems.push(`${FIELD_NAMES[field]} (a private word)`);
+    }
+    const lines = commit.message.split("\n");
+    const subject = lines[0] ?? "";
+    const subjectHit = rules.some((rule) => rule.test(subject));
+    if (lines.some((text) => rules.some((rule) => rule.test(text)))) problems.push(subjectHit ? "message (a private word, in the subject)" : "message (a private word)");
+    const shown = subjectHit ? "(subject not shown: it holds a private word)" : JSON.stringify(subject.length > 72 ? `${subject.slice(0, 71)}…` : subject);
+    for (const problem of problems) hits.push(`${commit.sha.slice(0, 10)} ${shown}: ${problem}`);
+  }
+  return hits;
+}
+
 const say = (message) => process.stdout.write(`[openbots] ${message}\n`);
 const stop = (message) => {
   process.stderr.write(`[openbots] ${message}\n`);
@@ -95,39 +205,77 @@ const stop = (message) => {
 
 function main() {
   const { values } = parseArgs({ options: { release: { type: "boolean", default: false }, repo: { type: "string" } } });
+  const repo = path.resolve(values.repo ?? REPO_ROOT);
   const mode = process.env.OPEN_BOTS_PRIVATE_SCAN ?? "";
   if (mode !== "" && mode !== SKIP_VALUE) stop(`OPEN_BOTS_PRIVATE_SCAN takes only "${SKIP_VALUE}" (or unset)`);
+  let rules = [];
+  const failures = [];
   if (mode === SKIP_VALUE) {
     if (values.release) stop(`PRIVATE_SCAN_SKIP_REFUSED: a release is always scanned for private words; unset OPEN_BOTS_PRIVATE_SCAN and put your terms in ${privateWordsFile()}`);
     say(`private-word scan SKIPPED (OPEN_BOTS_PRIVATE_SCAN=${SKIP_VALUE}): nothing was checked for private words`);
-    return;
+  } else {
+    const listFile = privateWordsFile();
+    const missing = `PRIVATE_WORDS_MISSING: put your terms in ${listFile}, one per line (names, logins, hosts that must never be committed)`;
+    let text = null;
+    try {
+      text = fs.readFileSync(listFile, "utf8");
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+      if (values.release) stop(missing);
+      say(`private-word scan SKIPPED: there is no private-word list at ${listFile}, so nothing was checked for private words (a release with --release refuses to skip)`);
+    }
+    if (text !== null) {
+      try {
+        rules = parseWordList(text);
+      } catch (error) {
+        if (error?.code === "PRIVATE_WORDS_BAD_RULE") stop(`PRIVATE_WORDS_BAD_RULE: ${error.message} (${listFile})`);
+        throw error;
+      }
+      if (rules.length === 0) stop(missing);
+      const { files, hits } = scanRepo(repo, rules);
+      if (hits.length > 0) {
+        const shown = hits.slice(0, MAX_PRINTED).map((hit) => `  ${hit}`);
+        if (hits.length > MAX_PRINTED) shown.push(`  … and ${hits.length - MAX_PRINTED} more`);
+        failures.push(`PRIVATE_WORDS_FOUND: ${hits.length} private-word hit(s) in tracked files; generalise or remove each:\n${shown.join("\n")}`);
+      } else say(`private-word scan: clean (${rules.length} terms, ${files} files)`);
+    }
   }
-  const listFile = privateWordsFile();
-  const missing = `PRIVATE_WORDS_MISSING: put your terms in ${listFile}, one per line (names, logins, hosts that must never be committed)`;
-  let text;
+  failures.push(...checkCommits(repo, rules));
+  if (failures.length > 0) stop(failures.join("\n[openbots] "));
+}
+
+/** The commit half of the scan: prints what it checked; returns its failure messages. */
+function checkCommits(repo, rules) {
+  let found;
   try {
-    text = fs.readFileSync(listFile, "utf8");
+    found = newCommits(repo);
   } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-    if (values.release) stop(missing);
-    say(`private-word scan SKIPPED: there is no private-word list at ${listFile}, so nothing was checked for private words (a release with --release refuses to skip)`);
-    return;
-  }
-  let rules;
-  try {
-    rules = parseWordList(text);
-  } catch (error) {
-    if (error?.code === "PRIVATE_WORDS_BAD_RULE") stop(`PRIVATE_WORDS_BAD_RULE: ${error.message} (${listFile})`);
+    if (error?.code === "PRIVATE_COMMITS_UNREADABLE") return [`PRIVATE_COMMITS_UNREADABLE: ${error.message}`];
     throw error;
   }
-  if (rules.length === 0) stop(missing);
-  const { files, hits } = scanRepo(path.resolve(values.repo ?? REPO_ROOT), rules);
-  if (hits.length > 0) {
-    const shown = hits.slice(0, MAX_PRINTED).map((hit) => `  ${hit}`);
-    if (hits.length > MAX_PRINTED) shown.push(`  … and ${hits.length - MAX_PRINTED} more`);
-    stop(`PRIVATE_WORDS_FOUND: ${hits.length} private-word hit(s) in tracked files; generalise or remove each:\n${shown.join("\n")}`);
+  if (!found.git) {
+    // Reached only when the term scan was skipped: the file scan needs git too, so with a list (and
+    // so always with --release) a tree that isn't a git checkout already fails there.
+    say(`commit check SKIPPED: ${repo} is not a git checkout, so no commit was checked`);
+    return [];
   }
-  say(`private-word scan: clean (${rules.length} terms, ${files} files)`);
+  const what = rules.length > 0 ? "names, addresses and messages" : "addresses only: no private-word list";
+  const where =
+    found.base !== null
+      ? `${found.commits.length} new commit(s) since ${found.base}`
+      : found.shallow
+        ? `no ${COMMIT_BASES.join(" or ")} in this shallow clone, so the ${found.commits.length} commit(s) it has (up to ${COMMIT_FALLBACK})`
+        : `no ${COMMIT_BASES.join(" or ")} here, so the last ${found.commits.length} commit(s) (up to ${COMMIT_FALLBACK})`;
+  const hits = commitHits(found.commits, rules);
+  if (hits.length === 0) {
+    say(`commit check: clean (${where}; ${what})`);
+    return [];
+  }
+  const shown = hits.slice(0, MAX_PRINTED).map((hit) => `  ${hit}`);
+  if (hits.length > MAX_PRINTED) shown.push(`  … and ${hits.length - MAX_PRINTED} more`);
+  return [
+    `PRIVATE_COMMITS_FOUND: ${hits.length} problem(s) in ${where}. Commit as your GitHub noreply address (github.com/settings/emails), keep private words out, and make these commits again before they are pushed:\n${shown.join("\n")}`,
+  ];
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

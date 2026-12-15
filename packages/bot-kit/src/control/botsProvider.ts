@@ -166,6 +166,11 @@ export interface BotsProviderInfo {
   readonly problems: ReadonlyArray<string>;
   /** Preserved settings keys an ensure dropped because Claude would void the file over them. Permanent: restore by hand. Last 20. */
   readonly droppedSettings: ReadonlyArray<DroppedSetting>;
+  /**
+   * The server's settings a start found cut off and kept beside the new ones (`settings.json.cut-<time>`,
+   * `file` as the launcher shows it, `~/` for the home; `at` ISO, or null), until the person deletes them.
+   */
+  readonly setAside?: ReadonlyArray<{ readonly file: string; readonly at: string | null }>;
 }
 
 /** One of T3's built-in instances (`codex`, `claudeAgent`) as OpenBots' T3 settings have it. */
@@ -483,6 +488,9 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
     droppedSettings: records(info.droppedSettings)
       .filter((entry) => typeof entry.key === "string")
       .map((entry) => ({ key: text(entry.key), expected: text(entry.expected), at: text(entry.at) })),
+    setAside: records(info.setAside)
+      .filter((entry) => typeof entry.file === "string" && entry.file !== "")
+      .map((entry) => ({ file: text(entry.file), at: typeof entry.at === "string" ? entry.at : null })),
   };
 }
 

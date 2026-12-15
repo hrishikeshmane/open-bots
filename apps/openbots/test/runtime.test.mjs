@@ -81,6 +81,34 @@ describe("installRuntime", () => {
     }
   });
 
+  it("a prune leaves another live process's half-made runtime and unpack alone (two setups at once, qa-4 f-20)", async () => {
+    const { layout, cleanup } = setup();
+    // A process that is alive for the test, and the pid of one that has exited.
+    const live = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+    const gone = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+    await new Promise((resolve) => gone.once("exit", resolve));
+    try {
+      fs.mkdirSync(layout.runtimeDir, { recursive: true });
+      const names = [
+        `t3-1.0.0-linux-x64.tmp-${live.pid}-1765000000000`,
+        `.server-staging-${live.pid}-AbC123`,
+        `t3-1.0.0-linux-x64.tmp-${gone.pid}-1765000000000`,
+        `.server-staging-${gone.pid}-AbC123`,
+        ".server-staging-AbC123",
+        "t3-1.0.0-linux-x64.stale-1765000000000",
+        // This process's pid: a leftover of an earlier process that had it (this one isn't copying now).
+        `t3-1.0.0-linux-x64.tmp-${process.pid}-1765000000000`,
+        "t3-1.0.0-linux-x64",
+      ];
+      for (const name of names) fs.mkdirSync(path.join(layout.runtimeDir, name));
+      assert.deepEqual(pruneRuntimes(layout).sort(), [names[2], names[3], names[4], names[5], names[6]].sort());
+      assert.deepEqual(fs.readdirSync(layout.runtimeDir).sort(), [names[0], names[1], names[7]].sort());
+    } finally {
+      live.kill("SIGKILL");
+      cleanup();
+    }
+  });
+
   it("leaves nothing behind when the runtime does not start", () => {
     const { root, layout, cleanup } = setup();
     try {

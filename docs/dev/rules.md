@@ -368,7 +368,9 @@ where the code holds it today.
   that stopped every later start. `apps/openbots/test/cutFiles.test.mjs` lists each write that isn't
   whole with why a cut copy is harmless; a new one fails it. A reader that finds a file cut anyway
   moves it aside as `<name>.cut-<time>` (`setAsideCut`, never deleted), starts on defaults only where
-  defaults are the safe side, and says so once (`SETTINGS_SET_ASIDE`).
+  defaults are the safe side, and says so once (`SETTINGS_SET_ASIDE`). The cut server settings stay
+  listed by `openbots status` and Settings › Diagnostics until the person deletes them (`setAside.mjs`:
+  the file itself is the record).
 - **A guard's exception names the smallest file that needs it.** A move that would widen an exception
   to a whole module moves the excepted code out instead. Why: an exception hides everything beside
   it (`apps/openbots/test/kit.test.mjs` names `cli/devFakeAgent.mjs`, not all of `cli/`).
