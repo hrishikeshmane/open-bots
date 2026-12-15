@@ -54,10 +54,10 @@ export function MemberRows(props: { readonly room: RoomView; readonly identities
     return (
       <div className={props.className} data-slug={member.slug} data-testid="room-member-row" key={member.slug}>
         <BotAvatar color={face?.color ?? null} shape={face?.shape ?? null} size={20} />
-        <span className="min-w-0 flex-1 truncate text-[15px] text-foreground" dir="auto">
+        <span className="min-w-0 flex-1 truncate text-15 text-foreground" dir="auto">
           {face?.name || member.name}
         </span>
-        {member.role === "lead" ? <span className="shrink-0 text-[13px] text-muted-foreground">Lead</span> : null}
+        {member.role === "lead" ? <span className="shrink-0 text-13 text-muted-foreground">Lead</span> : null}
         {props.control?.(member, face?.name || member.name)}
       </div>
     );
@@ -80,12 +80,12 @@ export function RoomPanelSection(props: DetailsSectionProps) {
       <div className="flex flex-col items-center gap-3 px-3 pt-5 text-center" data-testid="room-panel-hero">
         <RoomFaces badge={badge} faces={roomFaces(room, identities)} size={72} />
         <div className="grid max-w-[calc(100%-4rem)] gap-1">
-          <h2 className="text-[18px] leading-tight font-medium text-balance break-words text-strong">{room.name}</h2>
-          {room.purpose ? <p className="text-[13.5px] text-pretty text-muted-foreground">{room.purpose}</p> : null}
+          <h2 className="text-18 leading-tight font-medium text-balance break-words text-strong">{room.name}</h2>
+          {room.purpose ? <p className="text-13.5 text-pretty text-muted-foreground">{room.purpose}</p> : null}
         </div>
       </div>
       <PanelGroup label="Members" testId="room-members">
-        <MemberRows className="flex min-h-9 items-center gap-3 px-3.5 py-1.5 max-md:min-h-11" identities={identities} room={room} />
+        <MemberRows className="flex min-h-9 items-center gap-3 px-3.5 py-1.5 touch:min-h-11" identities={identities} room={room} />
       </PanelGroup>
       <div className="grid gap-1.5">
         <div className="overflow-hidden rounded-[16px] bg-[var(--panel-card,var(--bot-bubble))] [--panel-row-hover:color-mix(in_srgb,var(--foreground)_6%,transparent)] [--panel-row-press:color-mix(in_srgb,var(--foreground)_10%,transparent)]">

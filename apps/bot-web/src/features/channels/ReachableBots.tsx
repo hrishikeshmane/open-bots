@@ -24,9 +24,9 @@ export function nextReachable(current: ReadonlyArray<string>, botId: string, on:
 function BotCheck(props: { readonly name: string; readonly checked: boolean; readonly disabled: boolean; readonly onChange: (on: boolean) => void; readonly botId: string }) {
   const id = useId();
   return (
-    <label className={cn("flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-row-hover max-md:min-h-11", props.disabled && "cursor-not-allowed opacity-56 hover:bg-transparent")} htmlFor={id}>
+    <label className={cn("flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-row-hover touch:min-h-11", props.disabled && "cursor-not-allowed opacity-56 hover:bg-transparent")} htmlFor={id}>
       <Checkbox checked={props.checked} data-bot={props.botId} data-testid="channels-reachable-bot" disabled={props.disabled} id={id} onCheckedChange={(checked) => props.onChange(checked === true)} />
-      <span className="min-w-0 truncate text-[13px] text-foreground max-md:text-[15px]">{props.name}</span>
+      <span className="min-w-0 truncate text-13 text-foreground max-md:text-15">{props.name}</span>
     </label>
   );
 }

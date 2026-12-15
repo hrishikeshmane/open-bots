@@ -57,7 +57,7 @@ export function RoomBotMessage(props: {
           data-message-target=""
           title={time(line.createdAt)}
         >
-          <PeerMarkdown className="text-[15px] leading-[22px] max-md:text-[16px] max-md:leading-[1.45]" mentions={props.mentions} testId="room-reply-text" text={props.text} />
+          <PeerMarkdown className="text-15 leading-5.5 max-md:text-16 max-md:leading-[1.45]" mentions={props.mentions} testId="room-reply-text" text={props.text} />
           {reaction ? <YourReaction align="start" emoji={reaction} reactionKey={key} /> : null}
           {actions && tray ? (
             <MessageToolbar

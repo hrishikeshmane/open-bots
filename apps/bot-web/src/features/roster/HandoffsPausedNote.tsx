@@ -29,7 +29,7 @@ export function HandoffsPausedNote(props: { readonly phone?: boolean }) {
     <div
       className={cn(
         "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-control/60 text-muted-foreground",
-        props.phone ? "mx-4 mt-3 px-3.5 py-2.5 text-[14px]" : "mx-1 mb-2 px-2.5 py-2 text-[12.5px]",
+        props.phone ? "mx-4 mt-3 px-3.5 py-2.5 text-14" : "mx-1 mb-2 px-2.5 py-2 text-12.5",
       )}
       data-paused-by={settings.pausedBy ?? undefined}
       data-testid="handoffs-paused-note"
@@ -44,7 +44,7 @@ export function HandoffsPausedNote(props: { readonly phone?: boolean }) {
       {phoneCredential ? null : (
         // The sidebar is narrow: the button goes under the words there, beside them on the phone home.
         <span className={cn(!props.phone && "basis-full ps-5.5")}>
-          <Button className={cn(props.phone && "h-11 px-3.5 text-[15px]")} data-testid="handoffs-paused-turn-on" disabled={busy} onClick={turnOn} size="xs" variant="outline">
+          <Button className={cn(props.phone && "h-11 px-3.5 text-15")} data-testid="handoffs-paused-turn-on" disabled={busy} onClick={turnOn} size="xs" variant="outline">
             Turn back on
           </Button>
         </span>

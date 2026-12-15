@@ -46,7 +46,7 @@ export function AppsSetupLine(props: { readonly status: ExecutorStatus | null })
   if (off !== null && elsewhere === null) {
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1" data-testid="apps-off">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-[13.5px]">{off}</p>
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-13.5">{off}</p>
         <SmallButton className="rounded-full" data-testid="apps-turn-on" disabled={retrying} onClick={retry} variant="secondary">
           {retrying ? <Spinner className="size-3.5" /> : null} Turn on
         </SmallButton>
@@ -57,7 +57,7 @@ export function AppsSetupLine(props: { readonly status: ExecutorStatus | null })
   if (port !== null) {
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1" data-testid="apps-port">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-[13.5px]" title={port.detail || undefined}>
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-13.5" title={port.detail || undefined}>
           {port.line}
         </p>
         <SmallButton data-testid="apps-retry" disabled={retrying} onClick={retry} variant="ghost">
@@ -69,7 +69,7 @@ export function AppsSetupLine(props: { readonly status: ExecutorStatus | null })
   if (elsewhere === null) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1" data-kind={elsewhere.kind} data-testid="apps-elsewhere">
-      <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-[13.5px]" title={elsewhere.detail || undefined}>
+      <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-13.5" title={elsewhere.detail || undefined}>
         {elsewhere.line}
       </p>
       {elsewhere.retry ? (
@@ -126,17 +126,17 @@ export function UseAnotherComputerDialog(props: { readonly open: boolean; readon
             <DialogDescription>Apps run on a computer you sign in to with SSH. Sign-ins stay on that computer.</DialogDescription>
           </DialogHeader>
           <div className={cn("grid gap-1.5 px-6", PHONE_INPUT)}>
-            <label className="text-[13px] font-medium text-strong max-md:text-[15px]" htmlFor={id}>
+            <label className="text-13 font-medium text-strong max-md:text-15" htmlFor={id}>
               Computer
             </label>
             <Input autoCapitalize="none" autoComplete="off" data-testid="remote-host" id={id} maxLength={300} onChange={(event) => setHost(event.currentTarget.value)} placeholder="me@desktop.local" spellCheck={false} value={host} />
             {touched && problem ? (
-              <p className="text-[12px] text-destructive-foreground max-md:text-[13.5px]" data-testid="remote-host-error">
+              <p className="text-12 text-destructive-foreground max-md:text-13.5" data-testid="remote-host-error">
                 {problem}
               </p>
             ) : null}
             {answer ? (
-              <p className={cn("text-[13px]", answer.tone === "error" ? "text-destructive-foreground" : "text-muted-foreground")} data-testid="remote-result" role={answer.tone === "error" ? "alert" : "status"}>
+              <p className={cn("text-13", answer.tone === "error" ? "text-destructive-foreground" : "text-muted-foreground")} data-testid="remote-result" role={answer.tone === "error" ? "alert" : "status"}>
                 {answer.text}
               </p>
             ) : null}
@@ -172,7 +172,7 @@ export function HeldApps(props: { readonly status: ExecutorStatus }) {
     if (!result.ok) setError(result.error);
   };
   return (
-    <div className="grid gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-testid="held-apps" role="alert">
+    <div className="grid gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-13 text-destructive-foreground" data-testid="held-apps" role="alert">
       {held.map((app) => (
         <div className="grid gap-1.5" data-slug={app.slug} data-testid="held-app" key={app.slug}>
           <span>

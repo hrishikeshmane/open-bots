@@ -67,7 +67,7 @@ function Matrix(props: { readonly replay: number }) {
     <div className="overflow-x-auto" data-testid="gallery-matrix">
       <table className="border-separate border-spacing-x-3 border-spacing-y-2">
         <thead>
-          <tr className="text-[10px] opacity-60">
+          <tr className="text-10 opacity-60">
             <th />
             {TIERS.map((tier) => (
               <th className="text-start font-normal" colSpan={tier.sizes.length} key={tier.name}>
@@ -75,7 +75,7 @@ function Matrix(props: { readonly replay: number }) {
               </th>
             ))}
           </tr>
-          <tr className="text-[10px] opacity-50">
+          <tr className="text-10 opacity-50">
             <th />
             {TIERS.flatMap((tier) => tier.sizes).map((size) => (
               <th className="text-start font-normal tabular-nums" key={size}>
@@ -87,7 +87,7 @@ function Matrix(props: { readonly replay: number }) {
         <tbody>
           {rows.map((state, index) => (
             <tr data-gallery-state={state} key={state === "done" ? `done-${props.replay}` : state}>
-              <td className="pe-2 text-[11px] opacity-70">{state}</td>
+              <td className="pe-2 text-11 opacity-70">{state}</td>
               {TIERS.flatMap((tier) => tier.sizes).map((size) => (
                 <td className="align-bottom" key={size}>
                   <BotAvatar
@@ -114,7 +114,7 @@ function Run(props: { readonly state: AvatarState }) {
       {([24, 36, 72] as const).map((size, index) => (
         <BotAvatar color={BOT_COLORS[index * 4 + 2]!.hex} key={size} seed={`run-${size}`} shape={(["kit", "antenna", "sprout"] as const)[index]} size={size} state={props.state} />
       ))}
-      <span className="pb-1 text-[11px] tabular-nums opacity-70">{props.state}</span>
+      <span className="pb-1 text-11 tabular-nums opacity-70">{props.state}</span>
     </div>
   );
 }
@@ -139,7 +139,7 @@ function Sheet(props: { readonly state: AvatarState | undefined; readonly run: A
             {COLUMNS.map((offset) => (
               <BotAvatar color={BOT_COLORS[(index + offset) % BOT_COLORS.length]!.hex} key={offset} seed={`${shape}-${offset}`} shape={shape} size={48} state={props.state ?? null} />
             ))}
-            <span className="text-center text-[10px] opacity-60">{SHAPE_NAMES[shape]}</span>
+            <span className="text-center text-10 opacity-60">{SHAPE_NAMES[shape]}</span>
           </div>
         ))}
       </Row>
@@ -147,7 +147,7 @@ function Sheet(props: { readonly state: AvatarState | undefined; readonly run: A
         {BOT_COLORS.map((color, index) => (
           <div className="grid justify-items-center gap-1" key={color.id}>
             <BotAvatar color={color.hex} seed={color.id} shape={AVATAR_SHAPES[index % AVATAR_SHAPES.length]!} size={32} state={props.state} />
-            <span className="text-[10px] opacity-60">{color.name}</span>
+            <span className="text-10 opacity-60">{color.name}</span>
           </div>
         ))}
       </Row>

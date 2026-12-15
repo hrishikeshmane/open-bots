@@ -65,7 +65,7 @@ export function OwnerNameSection() {
   return (
     <Section id="account" title="You">
       <div className="flex items-center gap-3.5 px-4 py-4 max-sm:flex-wrap" data-testid="account-card">
-        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-control text-[15px] text-muted-foreground">
+        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-control text-15 text-muted-foreground">
           {ownerInitials(owner.name) ?? <UserIcon className="size-5" strokeWidth={1.75} />}
         </span>
         <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-58px)]">
@@ -75,7 +75,7 @@ export function OwnerNameSection() {
               autoComplete="name"
               // The name as text until it is edited: no field border, Grok's 15px name.
               className={cn(
-                "-ms-2 max-w-72 rounded-lg border-transparent bg-transparent text-[15px] text-strong shadow-none has-disabled:opacity-100 sm:text-[15px] not-focus-within:hover:bg-row-hover dark:bg-transparent [&_[data-slot=input]]:px-2 before:hidden",
+                "-ms-2 max-w-72 rounded-lg border-transparent bg-transparent text-15 text-strong shadow-none has-disabled:opacity-100 sm:text-15 not-focus-within:hover:bg-row-hover dark:bg-transparent [&_[data-slot=input]]:px-2 before:hidden",
                 PHONE_INPUT,
               )}
               data-testid="owner-name"
@@ -103,7 +103,7 @@ export function OwnerNameSection() {
             />
             <SavedMark shown={shown} testId="owner-name-saved" />
           </div>
-          <p className="text-[13.5px] text-muted-foreground md:truncate" data-testid="owner-name-line">{line}</p>
+          <p className="text-13.5 text-muted-foreground md:truncate" data-testid="owner-name-line">{line}</p>
         </div>
         {phone ? null : (
           <Button className={cn(SECONDARY, "max-sm:ms-[58px]")} data-testid="account-add-computer" render={<Link to="/connect" />} size="xs" variant="ghost">

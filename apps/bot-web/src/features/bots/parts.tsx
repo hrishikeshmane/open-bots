@@ -76,7 +76,7 @@ export function Notice(props: { readonly title: string; readonly children: React
 
 /** Starter routines as they will be created: paused, in the home chat. */
 export function RoutineList(props: { readonly routines: ReadonlyArray<RoutineSpec | RoutinePlan>; readonly empty?: string }) {
-  if (props.routines.length === 0) return <p className="text-[13px] text-muted-foreground">{props.empty ?? "No routines."}</p>;
+  if (props.routines.length === 0) return <p className="text-13 text-muted-foreground">{props.empty ?? "No routines."}</p>;
   return (
     <ul className="-mx-2 grid gap-0.5" data-testid="routine-list">
       {props.routines.map((routine) => {
@@ -86,10 +86,10 @@ export function RoutineList(props: { readonly routines: ReadonlyArray<RoutineSpe
           <li className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-lg px-2 py-1.5" key={id}>
             <Repeat2Icon className="mt-0.5 size-4 text-muted-foreground" />
             <div className="min-w-0">
-              <div className="truncate text-[13px] font-medium text-strong max-md:text-[15px]">{routineTitle(routine.title)}</div>
-              <div className="line-clamp-2 text-xs text-muted-foreground max-md:text-[13px]">{schedule ? `${schedule} · ${routine.prompt}` : routine.prompt}</div>
+              <div className="truncate text-13 font-medium text-strong max-md:text-15">{routineTitle(routine.title)}</div>
+              <div className="line-clamp-2 text-xs text-muted-foreground max-md:text-13">{schedule ? `${schedule} · ${routine.prompt}` : routine.prompt}</div>
             </div>
-            <span className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-control px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <span className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-control px-1.5 py-0.5 text-11 font-medium text-muted-foreground">
               <PauseIcon className="size-3" /> Paused
             </span>
           </li>
@@ -109,7 +109,7 @@ const CLASS_WORDS: Readonly<Record<string, string>> = {
 
 /** Connectors a Bot asks for: text only, nothing is connected or granted here. */
 export function ConnectorList(props: { readonly connectors: ReadonlyArray<ConnectorRequirement>; readonly note: string }) {
-  if (props.connectors.length === 0) return <p className="text-[13px] text-muted-foreground">No apps.</p>;
+  if (props.connectors.length === 0) return <p className="text-13 text-muted-foreground">No apps.</p>;
   return (
     <div className="grid gap-2" data-testid="connector-list">
       <ul className="-mx-2 grid gap-0.5">
@@ -117,12 +117,12 @@ export function ConnectorList(props: { readonly connectors: ReadonlyArray<Connec
           <li className="grid grid-cols-[20px_minmax(0,1fr)] items-start gap-2.5 rounded-lg px-2 py-1.5" key={connector.app}>
             <PlugIcon className="mt-0.5 size-4 text-muted-foreground" />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 text-[13px] max-md:text-[15px]">
+              <div className="flex flex-wrap items-center gap-1.5 text-13 max-md:text-15">
                 <span className="font-medium text-strong">{appName(connector.app)}</span>
                 {connector.classes.map((cls) => (
                   <span
                     className={cn(
-                      "rounded-md px-1.5 py-px text-[11px] font-medium",
+                      "rounded-md px-1.5 py-px text-11 font-medium",
                       cls === "destructive" || cls === "financial" ? "bg-warning-surface text-warning-foreground" : "bg-control text-muted-foreground",
                     )}
                     key={cls}
@@ -132,7 +132,7 @@ export function ConnectorList(props: { readonly connectors: ReadonlyArray<Connec
                 ))}
                 {connector.optional ? <span className="text-xs text-faint">optional</span> : null}
               </div>
-              <div className="text-xs text-muted-foreground max-md:text-[13px]">{connector.reason}</div>
+              <div className="text-xs text-muted-foreground max-md:text-13">{connector.reason}</div>
             </div>
           </li>
         ))}
@@ -241,15 +241,15 @@ export function HiddenCharsAlert(props: {
 /** Text as the file has it; invisible characters become visible chips, struck out: the install removes them. */
 export function Revealed(props: { readonly text: string; readonly testId?: string }) {
   const segments = useMemo(() => revealSegments(props.text), [props.text]);
-  if (props.text.trim() === "") return <p className="text-[13px] text-faint">Empty.</p>;
+  if (props.text.trim() === "") return <p className="text-13 text-faint">Empty.</p>;
   return (
-    <pre className="max-h-72 overflow-auto rounded-lg bg-control p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words text-text" data-testid={props.testId}>
+    <pre className="max-h-72 overflow-auto rounded-lg bg-control p-3 font-mono text-12 leading-relaxed whitespace-pre-wrap break-words text-text" data-testid={props.testId}>
       {segments.map((segment, index) =>
         "text" in segment ? (
           segment.text
         ) : (
           <mark
-            className="mx-px rounded bg-warning-surface px-1 text-[10.5px] font-semibold text-warning-foreground line-through decoration-1"
+            className="mx-px rounded bg-warning-surface px-1 text-10.5 font-semibold text-warning-foreground line-through decoration-1"
             data-hidden-char=""
             key={index}
             title={`${segment.hidden.name}: removed on install`}

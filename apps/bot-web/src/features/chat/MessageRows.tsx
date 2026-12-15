@@ -327,7 +327,7 @@ export function UserMessage(props: {
   return (
     <div className="flex w-full flex-col items-end gap-1" data-channel={row.channel} data-placeholder={row.placeholder ? "" : undefined}>
       {row.attribution ? (
-        <span className="text-[11.5px] text-faint max-md:text-[12.5px]" data-testid="via-channel">
+        <span className="text-11.5 text-faint max-md:text-12.5" data-testid="via-channel">
           {row.attribution}
         </span>
       ) : null}
@@ -444,7 +444,7 @@ export function YourReaction(props: { readonly reactionKey: string; readonly emo
 function SheetRow(props: { readonly icon: ReactNode; readonly children: ReactNode; readonly onClick: () => void; readonly testId: string }) {
   return (
     <button
-      className="grid min-h-13 w-full grid-cols-[22px_minmax(0,1fr)] items-center gap-3 rounded-xl px-3 text-start text-[15.5px] text-strong active:bg-row-hover"
+      className="grid min-h-13 w-full grid-cols-[22px_minmax(0,1fr)] items-center gap-3 rounded-xl px-3 text-start text-15.5 text-strong active:bg-row-hover"
       data-testid={props.testId}
       onClick={props.onClick}
       type="button"
@@ -477,11 +477,11 @@ function MessageSheet(props: { readonly actions: MessageActions; readonly target
           <>
             <div className="flex items-center gap-3 px-5 pt-3 pb-2">
               <div className="min-w-0 flex-1">
-                <DrawerTitle className="truncate text-[17px] font-semibold text-strong" dir="auto">
+                <DrawerTitle className="truncate text-17 font-semibold text-strong" dir="auto">
                   {target.author}
                 </DrawerTitle>
                 {target.time ? (
-                  <p className="truncate text-[13.5px] text-muted-foreground" data-testid="message-sheet-time">
+                  <p className="truncate text-13.5 text-muted-foreground" data-testid="message-sheet-time">
                     {target.time.long}
                   </p>
                 ) : null}

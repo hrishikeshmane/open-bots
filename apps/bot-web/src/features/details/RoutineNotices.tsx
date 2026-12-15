@@ -18,7 +18,7 @@ import { runCommand } from "../../lib/commands";
 import { formatWhen, keepPaused, raiseAndResume } from "../../lib/limits";
 import { useHostModels } from "../connection/launcher";
 
-const PHONE_TAP = "max-md:h-11 max-md:px-4 max-md:text-sm";
+const PHONE_TAP = "touch:h-11 max-md:px-4 max-md:text-sm";
 
 /** Today's pause, with the owner's two choices. Renders nothing without a pause (or after Keep paused). */
 export function LimitCard(props: { readonly slug: string; readonly limits: BotLimitsResponse; readonly nowMs: number }) {

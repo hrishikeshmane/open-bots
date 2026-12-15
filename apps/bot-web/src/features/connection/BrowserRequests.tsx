@@ -96,7 +96,7 @@ export function BrowserRequests() {
           </DialogHeader>
           {message?.tone === "done" ? null : (
             <div className={cn("grid gap-1.5 px-6", PHONE_INPUT)}>
-              <label className="text-[13px] font-medium text-strong max-md:text-[15px]" htmlFor={id}>
+              <label className="text-13 font-medium text-strong max-md:text-15" htmlFor={id}>
                 Code
               </label>
               <Input
@@ -113,7 +113,7 @@ export function BrowserRequests() {
                 value={code}
               />
               {message?.tone === "error" ? (
-                <p className="text-[12.5px] text-destructive-foreground max-md:text-[13.5px]" data-testid="browser-request-error" role="alert">
+                <p className="text-12.5 text-destructive-foreground max-md:text-13.5" data-testid="browser-request-error" role="alert">
                   {message.text}
                 </p>
               ) : null}
