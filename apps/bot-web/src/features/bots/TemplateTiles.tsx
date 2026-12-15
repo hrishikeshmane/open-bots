@@ -321,8 +321,8 @@ export function TemplateTiles(props: {
         <p className="px-3 text-xs text-muted-foreground sm:px-4" data-testid="no-provider">
           {oneTap.noProvider ? "Bots can't run here yet: sign in to Claude Code on your computer first." : "Claude Code isn't signed in on your computer yet, so a tap can't make a Bot."}
           {" "}
-          {/* Inline in the line; on a phone its padding makes a 44px tap without a taller line. */}
-          <Link className="font-medium text-foreground underline underline-offset-2 max-md:-mx-1.5 max-md:-my-3.5 max-md:px-1.5 max-md:inline-block max-md:py-3.5 max-md:leading-4" data-testid="no-provider-sign-in" to="/welcome">
+          {/* Inline in the line; under a finger its padding makes a 44px tap without a taller line. */}
+          <Link className="font-medium text-foreground underline underline-offset-2 touch:-mx-1.5 touch:-my-3.5 touch:px-1.5 touch:inline-block touch:py-3.5 touch:leading-4" data-testid="no-provider-sign-in" to="/welcome">
             Sign in
           </Link>
         </p>

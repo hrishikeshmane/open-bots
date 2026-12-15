@@ -64,9 +64,9 @@ export function HiddenBotsPage() {
                 ) : (
                   <>
                     No hidden Bots. Hide one from its menu in the sidebar, or with Hide in the{" "}
-                    {/* Inline in the line; on a narrow window its padding makes a 44px tap without a taller line. */}
+                    {/* Inline in the line; under a finger (a narrow window, a phone on its side, a touch tablet) its padding makes a 44px tap without a taller line. */}
                     <button
-                      className="font-medium text-foreground underline-offset-4 hover:underline max-md:-mx-1.5 max-md:-my-3.5 max-md:inline-block max-md:px-1.5 max-md:py-3.5 max-md:leading-4"
+                      className="font-medium text-foreground underline-offset-4 hover:underline touch:-mx-1.5 touch:-my-3.5 touch:inline-block touch:px-1.5 touch:py-3.5 touch:leading-4"
                       data-testid="hidden-bots-palette"
                       onClick={shell.openPalette}
                       type="button"
