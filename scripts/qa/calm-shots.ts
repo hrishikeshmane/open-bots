@@ -14,7 +14,7 @@
 //   (`/approve …`); Expense Manager asks a question (`/script question-other`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
-// Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, chat-question, handoff,
+// Shots, each at 1440x900 and 390x844, dark and light (and search, taste-3): home, chat, chat-approval, chat-question, handoff,
 // composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot. A shot whose marker
 // never shows is still taken once the app shell is up ("degraded" in the manifest); one that
 // can't be taken is "failed". Nothing aborts the run.
@@ -25,6 +25,10 @@
 //     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface;
 //                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size)
 //     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
+//     [--strict]  exit 1 when a shot breaks a taste rule (DIR/rules.json, always written): more than one
+//                 primary button in view, a settings group whose rows disagree about the icon tile, a
+//                 line of words between a card's stacked buttons, a short button label on two lines,
+//                 or a page that scrolls sideways
 //     [--audit]   phone widths get an iPhone's safe-area insets (scripts/qa/phoneAudit.mjs), and each
 //                 shot's page is checked against the phone's rules: DIR/audit.json, one line per finding
 import { execFileSync } from "node:child_process";
@@ -57,6 +61,7 @@ const { values } = parseArgs({
     surfaces: { type: "string" },
     themes: { type: "string", default: "dark,light" },
     audit: { type: "boolean", default: false },
+    strict: { type: "boolean", default: false },
   },
 });
 const THEMES = values.themes!.split(",").map((name) => name.trim());
@@ -291,7 +296,64 @@ function auditPage(minTarget) {
     const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
     if (ratio < (large ? 3 : 4.5)) low.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100, size });
   }
-  return { smallTargets: small, lowContrast: low };
+  // One primary action per screen (taste-3): visible, enabled buttons filled with the primary token.
+  const probe = document.createElement("span");
+  probe.style.background = "var(--primary)";
+  document.body.append(probe);
+  const primaryFill = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const primaries = [];
+  for (const element of document.querySelectorAll("button,a[href],[role=button]")) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) continue;
+    if (!inView(element.getBoundingClientRect())) continue;
+    if (element.closest("[inert]")) continue;
+    // A chosen tab or chip is a state, not an action; the composer's Send is every chat's own and
+    // shows filled only while there is text to send.
+    if (element.matches("[aria-current]:not([aria-current=false]),[aria-pressed=true],[aria-selected=true],[data-pressed],[data-testid=composer-send]")) continue;
+    if (getComputedStyle(element).backgroundColor === primaryFill) primaries.push(label(element));
+  }
+  // A settings group whose rows disagree about the icon tile: their titles start at two places.
+  const mixedIcons = [];
+  for (const group of document.querySelectorAll("[data-slot=settings-group]")) {
+    if (!inView(group.getBoundingClientRect())) continue;
+    // Its own rows (a SwitchRow wraps its row in a label), never a row nested in another row or another group.
+    const rows = [...group.querySelectorAll("[data-slot=settings-row]")].filter((row) => row.closest("[data-slot=settings-group]") === group && !row.parentElement?.closest("[data-slot=settings-row]"));
+    const withIcon = rows.filter((row) => row.querySelector("[data-slot=settings-row-icon]"));
+    if (withIcon.length > 0 && withIcon.length < rows.length) mixedIcons.push(rows.filter((row) => !withIcon.includes(row)).map((row) => (row.querySelector("h3")?.textContent ?? "?").trim().slice(0, 40)).join(", "));
+  }
+  // A card's stacked actions keep together: no line of words sits between two of its buttons.
+  const splitActions = [];
+  for (const footer of document.querySelectorAll("[data-stack]")) {
+    if (!inView(footer.getBoundingClientRect())) continue;
+    const parts = [...footer.children].filter((child) => child.checkVisibility()).map((child) => ({ button: child.matches("button,[role=button]") || child.querySelector(":scope > button") !== null, top: child.getBoundingClientRect().top, text: (child.textContent ?? "").trim().slice(0, 40) })).sort((a, b) => a.top - b.top);
+    for (let index = 1; index < parts.length - 1; index += 1) {
+      if (!parts[index].button && parts.slice(0, index).some((part) => part.button) && parts.slice(index + 1).some((part) => part.button)) splitActions.push(parts[index].text);
+    }
+  }
+  // A short button label never breaks over two lines ("Not / now" in a squeezed row).
+  const wrapped = [];
+  for (const element of document.querySelectorAll("button,[role=button]")) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(element.getBoundingClientRect())) continue;
+    // A pick tile (a face over its name, aria-pressed) wraps its name under the face by design.
+    if (element.matches("[aria-pressed]")) continue;
+    const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (text === "" || text.split(" ").length > 3) continue;
+    // Its text's own line boxes (not an icon's or a face's), one line apart or more: a line break.
+    const rects = [];
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      if (!node.nodeValue.trim() || node.parentElement?.closest(".sr-only,[aria-hidden=true]") || !node.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) if (rect.width > 1) rects.push(rect);
+    }
+    const tops = rects.map((rect) => rect.top).sort((a, b) => a - b);
+    const line = Math.min(...rects.map((rect) => rect.height));
+    if (tops.length > 1 && tops[tops.length - 1] - tops[0] >= line * 0.9) wrapped.push(text);
+  }
+  // Nothing scrolls sideways (a phone at 390 above all).
+  const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
+  return { smallTargets: small, lowContrast: low, primaries, mixedIcons, splitActions, wrapped, sideways };
 }
 
 // ---- the run -----------------------------------------------------------------------------------
@@ -642,6 +704,8 @@ try {
     { name: "hidden-bots", path: "/bots/hidden", ready: () => ["[data-testid=main-pane]"] },
     { name: "new-room", path: "/rooms/new", ready: () => ["[data-testid=main-pane]"] },
     { name: "bring-in", path: "/bring-in", ready: () => ["[data-testid=main-pane]"] },
+    // Search with a word the seeded chats and the group chat both hold (taste-3).
+    { name: "search", path: "/bots/search?q=offsite", ready: () => ["[data-testid=search-page-messages] [data-testid=search-result]", "[data-testid=search-page-input]", "[data-testid=main-pane]"] },
     ...SETTINGS_PAGES.map((id): Surface => ({ name: `settings-${id}`, path: `/settings#${id}`, ready: () => [`[data-testid=settings][data-section=${id}]`, "[data-testid=settings]", "[data-testid=main-pane]"] })),
     {
       name: "palette",
@@ -778,6 +842,21 @@ try {
   }
   writeManifest();
   const failed = shots.filter((shot) => shot.status !== "ok");
+  // The taste rules (taste-3), from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
+  const broken: Array<{ shot: string; rule: string; what: string }> = [];
+  for (const [shot, entry] of Object.entries(counts)) {
+    const found = (entry as { audit?: { primaries?: Array<string>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number } }).audit;
+    if (!found) continue;
+    if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
+    for (const rows of found.mixedIcons ?? []) broken.push({ shot, rule: "settings icons", what: `no icon tile: ${rows}` });
+    for (const text of found.splitActions ?? []) broken.push({ shot, rule: "actions together", what: `words between a card's buttons: ${text}` });
+    for (const text of found.wrapped ?? []) broken.push({ shot, rule: "labels on one line", what: `a short button label wraps: ${text}` });
+    if ((found.sideways ?? 0) > 0) broken.push({ shot, rule: "no sideways scroll", what: `${found.sideways} px wider than the window` });
+  }
+  fs.writeFileSync(path.join(out, "rules.json"), `${JSON.stringify(broken, null, 2)}\n`);
+  say(`taste rules: ${broken.length === 0 ? "all kept" : `${broken.length} broken (rules.json)`}`);
+  for (const entry of broken) say(`  ${entry.rule}: ${entry.shot}: ${entry.what}`);
+  if (values.strict && broken.length > 0) exitCode = 1;
   say(`\n${shots.length - failed.length}/${shots.length} shots ok${failed.length ? `; not ok: ${failed.map((shot) => `${shot.file} (${shot.status})`).join(", ")}` : ""}`);
   say(`seeding skipped: ${seeding.filter((step) => !step.ok).map((step) => step.step).join(", ") || "nothing"}`);
   say(`shots, manifest.json and counts.json in ${out}`);
