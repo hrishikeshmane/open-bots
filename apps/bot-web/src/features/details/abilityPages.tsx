@@ -63,7 +63,7 @@ export function AbilityCard(props: { readonly bot: Pick<DetailsBot, "slug" | "mo
         )}
         {line.levelDecides ? (
           <button
-            className="mt-1 inline-flex text-xs text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:items-center"
+            className="mt-1 inline-flex text-xs text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 touch:items-center"
             data-testid="ability-level-link"
             onClick={() => setPanelPlace({ slug: bot.slug, tab: "advanced", page: "permissions", dialog: null })}
             type="button"

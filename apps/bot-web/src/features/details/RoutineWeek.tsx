@@ -13,7 +13,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { RoutineView } from "@open-bots/t3-adapter";
 import { useMemo } from "react";
 
-const BLOCK = "grid w-full min-w-0 gap-px rounded-md bg-control px-2 py-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring touch:min-h-11 max-md:grid-cols-[5.5rem_minmax(0,1fr)] max-md:items-center max-md:gap-2 max-md:px-3";
+const BLOCK = "grid w-full min-w-0 gap-px rounded-md bg-control px-2 py-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring touch:min-h-11 max-md:grid-cols-[5.5rem_minmax(0,1fr)] touch:items-center max-md:gap-2 max-md:px-3";
 
 export function RoutineWeek(props: {
   readonly open: boolean;

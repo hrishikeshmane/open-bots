@@ -306,7 +306,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
     <>
       {digest ? (
         <button
-          className="flex w-full items-start gap-3 bg-warning-surface px-3 py-3 text-start text-xs text-foreground hover:bg-warning-surface/80 sm:px-4 touch:min-h-11 max-md:items-center in-data-[routines-ready]:enter-drop"
+          className="flex w-full items-start gap-3 bg-warning-surface px-3 py-3 text-start text-xs text-foreground hover:bg-warning-surface/80 sm:px-4 touch:min-h-11 touch:items-center in-data-[routines-ready]:enter-drop"
           data-testid="routines-digest"
           onClick={() => jumpTo(digest.firstRequestId)}
           type="button"

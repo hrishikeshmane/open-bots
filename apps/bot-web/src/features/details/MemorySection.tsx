@@ -42,7 +42,7 @@ function Memory(props: { readonly bot: DetailsBot }) {
       data-testid="details-memory"
       headerAction={
         <Link
-          className="text-xs text-muted-foreground hover:text-foreground max-md:-my-2 max-md:inline-flex touch:min-h-11 max-md:items-center"
+          className="text-xs text-muted-foreground hover:text-foreground touch:-my-2 touch:inline-flex touch:min-h-11 touch:items-center"
           data-testid="memory-view-all"
           onClick={closeSheet}
           params={{ slug: bot.slug }}
