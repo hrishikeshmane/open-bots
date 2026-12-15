@@ -188,9 +188,11 @@ try {
     read("stale"),
     // The page's own record of that chat then (its requests, the approval items and their runs), for a missing line.
     {
+      // The dev server only (the production build has no /src modules): there it says so.
       eval: `(async () => {
-        const { t3 } = await import('/src/connection/client.ts');
-        const { appAtomRegistry } = await import('/src/lib/atomRegistry.ts');
+        const loaded = await Promise.all([import('/src/connection/client.ts'), import('/src/lib/atomRegistry.ts')]).catch((error) => String(error));
+        if (typeof loaded === 'string') return JSON.stringify({ label: 'stale-state', error: loaded.slice(0, 120) });
+        const [{ t3 }, { appAtomRegistry }] = loaded;
         const chat = appAtomRegistry.get(t3.thread.chatAtom(${JSON.stringify(environmentId)}, ${JSON.stringify(threadId)}));
         const tail = (id) => String(id ?? '').slice(-10);
         return JSON.stringify({ label: 'stale-state', requests: (chat?.requests ?? []).map((request) => ({ id: tail(request.id), decision: request.decision ?? null, status: request.status ?? null })), approvals: (chat?.items ?? []).filter((item) => item.kind === 'approval').map((item) => ({ requestId: tail(item.requestId), runId: tail(item.runId), status: item.status ?? null })), runs: (chat?.runs ?? []).map((run) => ({ id: tail(run.id), status: run.status })), pending: (chat?.pendingApprovals ?? []).length });
