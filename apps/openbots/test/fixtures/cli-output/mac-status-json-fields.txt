@@ -1,0 +1,55 @@
+(as on a Mac)
+$ openbots status --json
+exit 1
+--- stdout
+{
+  "keys": [
+    "running",
+    "supervisorPid",
+    "root",
+    "version",
+    "installed",
+    "ports",
+    "service",
+    "hostSettings",
+    "nativeSettings",
+    "serverHome",
+    "credentialDirs",
+    "blockers",
+    "channels",
+    "state",
+    "environment"
+  ],
+  "running": false,
+  "supervisorPid": null,
+  "ports": {
+    "t3": 4773,
+    "web": 5174,
+    "control": 4779,
+    "recorded": null
+  },
+  "hostSettings": [],
+  "channels": [
+    {
+      "surface": "slack",
+      "connected": false,
+      "enabled": false,
+      "bot": null,
+      "paired": false,
+      "gateway": "down",
+      "held": 0
+    },
+    {
+      "surface": "telegram",
+      "connected": false,
+      "enabled": false,
+      "bot": null,
+      "paired": false,
+      "gateway": "down",
+      "held": 0
+    }
+  ],
+  "state": null,
+  "environment": null
+}
+--- stderr

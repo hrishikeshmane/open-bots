@@ -22,7 +22,7 @@ export const STATUS_WORDS = Object.freeze({
   SERVER_UNHEALTHY: "Read `openbots logs`, then `openbots restart`.",
   SERVER_COMMAND_FAILED: "Run the command again with `--verbose`, and read `openbots logs`.",
   DISK_FULL: "Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left).",
-  SETTINGS_SET_ASIDE: "OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it.",
+  SETTINGS_SET_ASIDE: "OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it.",
   SERVER_MISSING: "Run `openbots setup` (on the dev stack: `npm run setup`).",
   WEB_APP_MISSING: "Run `openbots setup` again (in a checkout: `npm run build`).",
   PORT_BUSY: "Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`).",
@@ -64,6 +64,8 @@ export const STATUS_WORDS = Object.freeze({
   PRIVATE_WORDS_FOUND: "Generalise or remove each private term the scan names, then run it again.",
   PRIVATE_WORDS_BAD_RULE: "Fix the /regex/flags line the scan names in your private-word list.",
   PRIVATE_SCAN_SKIP_REFUSED: "A release is always scanned: unset OPEN_BOTS_PRIVATE_SCAN and keep your private-word list in place.",
+  PRIVATE_COMMITS_FOUND: "Set your GitHub noreply address with git config user.email, then make the commits the scan names again before you push.",
+  PRIVATE_COMMITS_UNREADABLE: "Look at the commit the scan names with git cat-file commit, and make it again with git commit.",
   // The launcher API's answers (an error body's `word` when nothing more precise applies)
   BAD_REQUEST: "The request was malformed: update the app or the script that sent it.",
   FORBIDDEN: "That isn't allowed with this sign-in.",

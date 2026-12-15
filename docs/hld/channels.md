@@ -127,7 +127,10 @@ atomic rename): `config.json`, `principals.json`, `pairing.json`, `session.json`
 `instance.lock`, `journal/<surface>.jsonl`, `cursors.json`, `seen.json` (7-day dedup),
 `outbox.jsonl`, `status.json`. Secrets in `secrets/` (0700): `slack.json { appToken, botToken,
 teamId, botUserId }`, `telegram.json`, `link-key` (the re-arm HMAC key). No route returns a
-token; views show fingerprints (`xoxb-…3f9a`).
+token; views show fingerprints (`xoxb-…3f9a`). The host's own files (`host-<surface>.json`,
+`outbox-<surface>.json`, `words.json`) keep finished entries a week (words: the newest 20,000) and
+are never written past 768 KB, three quarters of what their reader takes (1 MB): past it the oldest
+finished entries go first, and nothing still waiting or under way (`host.mjs` `FILE_BUDGET_BYTES`).
 
 ### 3.2 Inbound: journal first, ack second
 
@@ -335,8 +338,9 @@ round.
 ### 4.6 Rate and budget
 
 Channel turns count against the 48/day; adapters honour `Retry-After` and a 1/s post floor; the
-journal holds, never drops, on 429; it is bounded (10 MB per surface, oldest `replied`/`dropped`
-pruned first).
+journal holds, never drops, on 429; it is bounded: past 512 KB per surface the gateway drops the
+lines the host has read, never one it has not (`JOURNAL_MAX_BYTES`: the host reads the whole file
+every tick on the launcher's thread, about 7.5 ms a megabyte).
 
 ### 4.7 The two-gateways trap
 

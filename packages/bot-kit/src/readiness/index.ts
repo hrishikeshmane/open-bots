@@ -19,6 +19,7 @@ import { modelUnavailableHere } from "../prefs/index.ts";
 import { check, type ReadinessCheck, type ReadinessInput, type ReadinessReport, type ReadinessWarning } from "./reportTypes.ts";
 import { mcpWarnings, planWarning, plural, settingsWarnings } from "./warnings.ts";
 import { serverLinksCheck } from "./serverLinks.ts";
+import { setAsideCheck } from "./setAside.ts";
 import { mcpServerLabel } from "./mcpOptIns.ts";
 import { SANDBOX_APPARMOR_SUMMARY } from "./runBlocker.ts";
 
@@ -629,7 +630,7 @@ export function readinessReport(input: ReadinessInput): ReadinessReport {
   const checks = [
     serverCheck(input),
     versionCheck(input),
-    ...[serverLinksCheck(info, input.formatTime ?? ((iso) => iso))].filter((item) => item !== null),
+    ...[serverLinksCheck(info, input.formatTime ?? ((iso) => iso)), setAsideCheck(info, input.formatTime ?? ((iso) => iso))].filter((item) => item !== null),
     ...providerChecks(input),
     controlCheck(input),
     botsInstanceCheck(input, info),

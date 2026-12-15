@@ -592,7 +592,9 @@ describe("uninstall.mjs", () => {
     assert.doesNotMatch(text, /npx/, "uninstall just removed the Node npx would need");
     const stays = said.find((line) => line.startsWith("Still on this computer"));
     assert.match(stays, /^Still on this computer, \d+ MB in all: /);
-    assert.match(stays, /your Bots, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ MB\)/);
+    // The Bots' own folders (projects/) are in the state dir: the files they made are named (qa-4 u-04).
+    assert.match(stays, /your Bots and the files they made, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ MB\)/);
+    assert.ok(said.includes(`Your Bots and the files they made, chats, the Bots' sign-ins and settings under ${layout.root} are kept. \`openbots uninstall --purge\` removes them too.`), text);
     assert.match(stays, /~\/\.cache\/openbots \(downloads OpenBots can fetch again, 1 MB\)/);
     const quoted = `'${layout.root}' '${path.join(home, ".cache", "openbots")}'`;
     assert.ok(said.includes(`To delete it too, which can't be undone: chmod -R u+w ${quoted} && rm -rf ${quoted}`), text);
@@ -613,7 +615,7 @@ describe("uninstall.mjs", () => {
     };
     const no = await ask(false);
     assert.equal(no.asked.length, 1);
-    assert.match(no.asked[0], /^ {2}Also delete .+ \(your Bots, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ (KB|MB)\)\? This can't be undone\. \[y\/N\] $/);
+    assert.match(no.asked[0], /^ {2}Also delete .+ \(your Bots and the files they made, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ (KB|MB)\)\? This can't be undone\. \[y\/N\] $/);
     assert.ok(fs.existsSync(no.layout.root), "no keeps it");
     const yes = await ask(true);
     assert.equal(fs.existsSync(yes.layout.root), false, "yes deletes it");
@@ -689,6 +691,7 @@ describe("uninstall.mjs", () => {
       // A home that holds none of these folders, so they print whole (the scratch dir can sit under the real home).
       await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {}, home: path.join(scratch, "nohome") });
       assert.ok(said.includes(`  ${layout.botTmpDir}: the Bots' temp files`), said.join("\n"));
+      assert.ok(said.includes(`  ${layout.root}: your Bots and the files they made, chats, the Bots' sign-ins, logs and settings`), said.join("\n"));
       assert.equal(fs.existsSync(layout.botTmpDir), false, "the temp root is gone");
       // Another state dir's temp root (its marker names that dir) is never taken.
       const other = withTmp();

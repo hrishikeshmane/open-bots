@@ -2,19 +2,22 @@
 // There is one, `local`: the headless shell in a bwrap box on this computer (box.mjs). `cdp-url`
 // (a self-hosted browser on loopback), containers, microVMs and hosted providers are listed under
 // computer-use.md "Later"; host.mjs only ever calls `open` and `close`.
-import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
+import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findPlaywright, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
 import { createBrowserInstaller, librariesSentence, missingLibrariesLater } from "./browserInstall.mjs";
 import { ensureComputerDirs } from "./paths.mjs";
 
 /** How long a readiness answer is kept. */
 export const READINESS_TTL_MS = 30_000;
 
+/** What readiness looks for: files only, nothing loaded (findPlaywright). */
+export const READINESS_FINDERS = Object.freeze({ findSandboxTools, findHeadlessShell, findPlaywright });
+
 /**
  * The first part a Bot's browser lacks on this computer, as the owner reads it (one sentence, then
  * the next step), or null when every part is there: the tools that keep it apart (bwrap, socat),
  * the browser (the headless shell), its driver (playwright-core in the server runtime).
  */
-export function browserReadiness(paths, { playwright = null, finders = { findSandboxTools, findHeadlessShell, loadPlaywright } } = {}) {
+export function browserReadiness(paths, { playwright = null, finders = READINESS_FINDERS } = {}) {
   try {
     finders.findSandboxTools(paths);
   } catch {
@@ -27,7 +30,7 @@ export function browserReadiness(paths, { playwright = null, finders = { findSan
   }
   if (playwright === null) {
     try {
-      finders.loadPlaywright(paths);
+      finders.findPlaywright(paths);
     } catch {
       return { code: "no_driver", message: "The browser's driver is missing. Run `openbots setup` again, then try again." };
     }

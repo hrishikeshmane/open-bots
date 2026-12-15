@@ -164,7 +164,10 @@ that process's download meanwhile. "Is it running" reads `run/sidecar.pid` and t
 renamed over), and an empty argv (a process still in exec) is looked at again for 200 ms, so a sidecar
 that is starting never reads as none. A start re-reads executor.json under the lock, so an off that landed during
 a download wins (`turnOn` goes back to idle). The next install sweeps what a killed one left: every
-`runtime/.executor-staging-*`, and cache `*.tgz.tmp-<pid>-<ms>` whose pid is dead or that is unwritten for 35 min.
+`runtime/.executor-staging-*`, and cache `<sha256>.tgz.tmp-<pid>-<ms>` whose pid is dead (never by age: a live
+writer's stays however long it is quiet). A launcher stopped mid-download removes its own temp file as it exits
+(`downloadTemp.mjs`; `openbots stop` ends it in `process.exit`, which runs no pending `finally`). `openbots setup`
+does the same for the chat server's `server/<sha256>.tar.gz.tmp-<pid>-<ms>`.
 The sidecar runs the release's binary (`managedCommand` needs `runtime`, else the last start's; never npx). A managed Executor that is down
 starts again when Connect apps opens. No shell command and no "Executor" in the apps UI's words (only the sign-in
 page is named); `openbots executor setup` stays the CLI path. Dev QA: `OPEN_BOTS_DEV_EXECUTOR=fake` (the fake,

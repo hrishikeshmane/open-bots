@@ -8,8 +8,9 @@
 //      every status word is in the troubleshooting table (check-status-words.mjs); nothing a
 //      person reads says `npx openbots` (check-no-npx.mjs); the layer rules, what each package
 //      and app may import (check-layers.mjs, docs/dev/architecture.md)
-//   4. bot-ui copies are not hand-edited; no private word in a tracked file (scan-private.mjs:
-//      the dev root's config/private-words.txt; CI skips it out loud, OPEN_BOTS_PRIVATE_SCAN=skip); the avatar's
+//   4. bot-ui copies are not hand-edited; no private word in a tracked file, and only GitHub noreply
+//      addresses on the commits github/main doesn't have (scan-private.mjs: the dev root's
+//      config/private-words.txt; CI skips the terms out loud, OPEN_BOTS_PRIVATE_SCAN=skip); the avatar's
 //      generated animations and the phone's copy of its art are current (check-avatars.mjs)
 //   5. typecheck and unit tests of every @open-bots/* package (incl. connectors-mcp's
 //      `tsc` and `node --test`), the launcher's, the desktop app's and the repo scripts' node tests

@@ -219,9 +219,20 @@ describe("`openbots setup`'s apps step (no question)", () => {
     let kicked = 0;
     const step = await appsStep(m.paths, { hostProblem: null, compat: null, kick: async () => (kicked += 1, { state: "starting" }), read: async () => ({ state: "on" }) });
     assert.equal(kicked, 1);
-    assert.deepEqual(rows(step), ["ok getting ready in the background (the first start downloads them)"]);
+    // One row, once the rest is done: the settled one, never "getting ready" and then "on" (qa-4 f-07).
+    assert.deepEqual(rows(step), []);
     assert.deepEqual([step.changes, step.nexts], [["apps on"], []]);
     assert.deepEqual(rows(await step.settle()), ["ok on: connect an account on Connect apps"]);
+  });
+
+  it("still getting ready once the rest is done: says that, once", async () => {
+    const m = machine();
+    const step = await appsStep(m.paths, { hostProblem: null, compat: null, kick: async () => ({ state: "starting" }), read: async () => ({ state: "starting" }) });
+    assert.deepEqual(rows(step), []);
+    assert.deepEqual(rows(await step.settle()), ["ok getting ready in the background (the first start downloads them)"]);
+    // A launcher that doesn't answer the second read: the same one row.
+    const unread = await appsStep(m.paths, { hostProblem: null, compat: null, kick: async () => ({ state: "starting" }), read: async () => { throw new Error("connect ECONNREFUSED"); } });
+    assert.deepEqual(rows(await unread.settle()), ["ok getting ready in the background (the first start downloads them)"]);
   });
 
   it("names OpenBots' own system libraries on an older glibc and still turns apps on", async () => {

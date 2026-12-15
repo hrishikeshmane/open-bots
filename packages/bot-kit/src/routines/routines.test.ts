@@ -208,6 +208,10 @@ describe("markers (mockup: ✓ Today, New)", () => {
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "done" })).toMatchObject({ kind: "done", label: "Done", title: "Ran once, today at 7:30 AM" });
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "missed" })).toMatchObject({ kind: "missed", label: "Missed" });
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "pending" })).toMatchObject({ kind: "paused" });
+    // An edit cut before its record (qa-4 K-3): the row says the edit didn't keep, not a plain "Paused".
+    expect(routineMarker({ ...ran, enabled: false }, { ...LA, editUnfinished: true })).toMatchObject({ kind: "paused", label: "Unsaved", tone: "warn", title: expect.stringContaining("save it again to resume it") });
+    expect(routineMarker(ran, { ...LA, editUnfinished: true }), "only while paused").toMatchObject({ kind: "today" });
+    expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "done", editUnfinished: true })).toMatchObject({ kind: "done" });
     expect(routineMarker({ ...ran, lastRunStatus: "running" }, LA)).toMatchObject({ kind: "running" });
     expect(routineMarker({ ...ran, lastRunStatus: "failed", lastRunError: "thread gone" }, LA)).toMatchObject({ kind: "failed", tone: "fail", title: "Failed last time: thread gone" });
   });

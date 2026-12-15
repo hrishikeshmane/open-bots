@@ -262,7 +262,8 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
   a terminal (the `./` matters: npm 11 runs a bare tarball path as a file; `--no-update-notifier`
   keeps npm's own "new version of npm" notice from coming after OpenBots' last line, for this one
   run; from a script, or with its output piped to a file, add `setup` at the end). That needs Node
-  24.13.1 or newer. Stopped halfway (Ctrl-C), the same command carries on. Or build the same
+  24.13.1 or newer. Stopped halfway (Ctrl-C), it says "Setup stopped. Run the same command again
+  to carry on.", and the same command carries on. Or build the same
   package from a checkout with `npm run setup && npm run build`, then `npm run pack`, which prints
   the tarball's path and sha256. Either way it installs OpenBots into `~/.openbots/app` and runs
   setup; from then on use `openbots`.
@@ -700,13 +701,16 @@ npm install -g corepack   # once
 npm run setup             # the installs and the pinned chat server
 npm run build             # the web app
 npm run install-cli       # the openbots command, in ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"   # for this terminal, if install-cli says it isn't on your PATH (a Mac's isn't)
 openbots setup            # starts OpenBots and opens it, signed in
 ```
 
 `npm run setup` downloads the pinned server's archive into the shared cache once (every other
 worktree reuses it). `npm run install-cli` puts a small `openbots` shim in `~/.local/bin` that
 runs that checkout's launcher (`--dir DIR` for another folder; run it again after moving the
-checkout). It never replaces a file it didn't write, and setup never replaces it either.
+checkout). When that folder isn't on your PATH it says so and names the file your shell reads at a
+new terminal (`~/.zshrc` for zsh, a Mac's default) to put the `export` line in. It never replaces a
+file it didn't write, and setup never replaces it either.
 `openbots setup` from a checkout skips the install step and runs the rest. It doesn't turn on the
 always-on service by itself: `openbots service install` does, or Settings › Computer › **Keeps
 running after a restart**. The checkout with its installs is about 1.8 GB.
@@ -904,9 +908,8 @@ browsers and sessions, and routines. It asks you to type that folder's path back
 `--confirm <path>`), and stops OpenBots first.
 
 It keeps the rest of `~/.openbots`: the Bot folders (`projects/`), Bot state, the Bots' Claude and
-Codex config dirs, the Codex Bots' login, connectors, Executor, push settings and logs. Pair your
-browser again
-afterwards. It refuses server data outside the state dir (an `OPEN_BOTS_SERVER_HOME` pointed
+Codex config dirs, the Codex Bots' login, connectors, Executor, push settings and logs. Its last
+line says how to start again: `openbots start`, which signs your browser in again. It refuses server data outside the state dir (an `OPEN_BOTS_SERVER_HOME` pointed
 elsewhere is yours to delete by hand).
 
 ## Remove OpenBots completely
@@ -916,8 +919,8 @@ elsewhere is yours to delete by hand).
    `~/.openbots/executor/`, and deleting them doesn't revoke them.
 2. `openbots uninstall` lists what it removes and asks (`--yes` for scripts): it stops
    OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote,
-   every installed version and the Node the installer brought. Your Bots, chats, the Bots' sign-ins,
-   settings and logs stay in `~/.openbots`,
+   every installed version and the Node the installer brought. Your Bots and the files they made
+   (`projects/`), chats, the Bots' sign-ins, settings and logs stay in `~/.openbots`,
    and the installer sets it up again. `openbots uninstall --purge` removes those too, and the
    download cache. It deletes only what OpenBots made: a state dir carrying its marker
    (`.openbots-state`) and exactly `~/.cache/openbots` (or `$XDG_CACHE_HOME/openbots`). A cache

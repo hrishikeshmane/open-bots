@@ -275,7 +275,9 @@ describe("normalizeBotsProviderInfo", () => {
       },
       droppedSettings: [{ key: "statusLine", expected: "an object with a string command", at: "t" }, null],
       problems: ["settings.json statusLine dropped permanently", 3],
+      setAside: [{ file: "~/s/settings.json.cut-x", at: null }, { file: "" }, { at: "t" }, "junk"],
     });
+    expect(info.setAside).toEqual([{ file: "~/s/settings.json.cut-x", at: null }]);
     expect(info.mcpServers.configuredElsewhere).toEqual([
       { file: "/h/.mcp.json", scope: "ancestor", servers: ["home-mcp", "connectors"], allowedNames: ["connectors"] },
     ]);

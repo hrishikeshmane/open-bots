@@ -232,10 +232,16 @@ export function createHandoffWorker({
       threads.clear();
       for (const project of item.projects) projects.set(project.id, project);
       for (const thread of item.threads) threads.set(thread.id, thread);
+      // What a chat gone while the shell was away left behind (soak: these two grew by every chat ever seen).
+      for (const map of [scanned, messagedAt]) for (const id of map.keys()) if (!threads.has(id)) map.delete(id);
     } else if (item.kind === "project") projects.set(item.project.id, item.project);
     else if (item.kind === "project-removed") projects.delete(item.projectId);
-    else if (item.kind === "thread-removed") threads.delete(item.threadId);
-    else if (item.kind !== "thread") return;
+    else if (item.kind === "thread-removed") {
+      threads.delete(item.threadId);
+      // Only what tells a chat to be read again: a chat back in the shell is read once more (never one missed).
+      scanned.delete(item.threadId);
+      messagedAt.delete(item.threadId);
+    } else if (item.kind !== "thread") return;
     const list = item.kind === "snapshot" ? item.threads : item.kind === "thread" ? [item.thread] : [];
     for (const thread of list) {
       threads.set(thread.id, thread);
@@ -1243,6 +1249,8 @@ export function createHandoffWorker({
     automaticRuns,
     chatInUse,
     status: () => ({ connected: lookups !== null, problem, inflight: inflight.size }),
+    /** Tests: how many chats the read-again maps remember (bounded by the chats in the shell). */
+    remembered: () => ({ scanned: scanned.size, messagedAt: messagedAt.size }),
   };
 }
 

@@ -20,18 +20,20 @@
 // install.lock (lock.mjs) and checks again under it, so a process that waited for another's
 // install finds it installed and uses it, relaying that process's download progress meanwhile.
 // What a killed install left is swept by the next one under the lock: every staging dir (only a
-// holder makes one), and a download temp file in the shared cache whose pid is dead or that
-// nothing has written for longer than a download may take.
+// holder makes one), and a download temp file in the shared cache whose writer's pid is gone
+// (downloadTemp.mjs; a stopped launcher's own exit removes its temp file before that).
 import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { childReason } from "./childReason.mjs";
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
 import { rethrowWithProxyNote } from "./downloadFetch.mjs";
+import { downloadTemp, dropTemp, sweepDeadTemps } from "./downloadTemp.mjs";
 import { compatTrial, patchExecutorTreeGently } from "./executorCompat.mjs";
 import { firstLink } from "./install.mjs";
-import { pidAlive, withLock } from "./lock.mjs";
+import { withLock } from "./lock.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
 import { parseSums, platformKey, requirePrivateDir, SERVER_PLATFORM_KEYS } from "./serverFetch.mjs";
 import { StatusError } from "./statusWords.mjs";
@@ -176,7 +178,7 @@ export async function checkReleaseSums(want, { fetchImpl } = {}) {
  */
 export async function downloadExecutorArchive(want, dest, { fetchImpl, onBytes = () => {}, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
   const max = want.size ?? MAX_EXECUTOR_ARCHIVE_BYTES;
-  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  const tmp = downloadTemp(dest);
   try {
     const { response } = await openHttps(want.url, { fetchImpl, timeoutMs });
     if (!response.ok) throw new Error(`${want.url}: HTTP ${response.status}`);
@@ -209,16 +211,16 @@ export async function downloadExecutorArchive(want, dest, { fetchImpl, onBytes =
     fs.renameSync(tmp, dest);
     return dest;
   } finally {
-    fs.rmSync(tmp, { force: true });
+    dropTemp(tmp);
   }
 }
 
-const DOWNLOAD_TEMP = /\.tgz\.tmp-(\d+)-\d+$/;
+/** downloadExecutorArchive's temp name for `<sha256>.tgz` (downloadTemp.mjs); group 1 is the writer's pid. */
+const DOWNLOAD_TEMP = /^[0-9a-f]{64}\.tgz\.tmp-(\d+)-\d+$/;
 
 /**
- * Download temp files a killed download left in the shared cache: its pid is dead, or nothing has
- * written it for longer than a download may take (a live one writes every chunk). Another state
- * dir's live download keeps both.
+ * Download temp files a killed download left in the shared cache: their writer's pid is gone.
+ * Never by age: another state dir's live download (or one paused by a sleeping laptop) stays.
  */
 function sweepDownloads(dir) {
   try {
@@ -226,11 +228,7 @@ function sweepDownloads(dir) {
   } catch {
     return; // ensureArchive says what is wrong with it when it needs the cache
   }
-  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-    const match = DOWNLOAD_TEMP.exec(name);
-    const stat = match ? fs.statSync(path.join(dir, name), { throwIfNoEntry: false }) : null;
-    if (stat && (!pidAlive(Number(match[1])) || Date.now() - stat.mtimeMs > INSTALL_WAIT_MS)) fs.rmSync(path.join(dir, name), { force: true });
-  }
+  sweepDeadTemps(dir, DOWNLOAD_TEMP);
 }
 
 /** The pinned archive in the private download cache: a cached copy checked, else OPEN_BOTS_EXECUTOR_ARCHIVE, else downloaded (sums first). */
@@ -257,7 +255,7 @@ async function ensureArchive(want, { cache, fetchImpl, offline, onBytes, log }) 
   return downloadExecutorArchive(want, cached, { fetchImpl, onBytes });
 }
 
-/** `tar` reading the archive from `fd`, without holding this process up: `{ status, stderr }`. */
+/** `tar` reading the archive from `fd`, without holding this process up: spawnSync's `{ status, signal, stderr, error }`. */
 const untarFrom = (fd, staging) =>
   new Promise((resolve) => {
     let stderr = "";
@@ -265,15 +263,15 @@ const untarFrom = (fd, staging) =>
     try {
       child = spawn("tar", ["-xzf", "-", "-C", staging, "--strip-components=1", "--no-same-owner"], { stdio: [fd, "ignore", "pipe"] });
     } catch (error) {
-      resolve({ status: 1, stderr: String(error?.message ?? error) });
+      resolve({ status: null, signal: null, stderr: "", error });
       return;
     }
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {
       if (stderr.length < 4096) stderr += chunk;
     });
-    child.on("error", (error) => resolve({ status: 1, stderr: String(error?.message ?? error) }));
-    child.on("close", (status) => resolve({ status: status ?? 1, stderr }));
+    child.on("error", (error) => resolve({ status: null, signal: null, stderr, error }));
+    child.on("close", (status, signal) => resolve({ status, signal, stderr }));
   });
 
 /**
@@ -288,7 +286,7 @@ async function unpack(file, want, parent) {
   try {
     checkFd(fd, file, want);
     const untar = await untarFrom(fd, staging);
-    if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${untar.stderr.trim().slice(0, 300)}`);
+    if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${childReason("tar", untar)}`);
     const link = firstLink(staging);
     if (link) throw new Error(`the Executor archive holds a symbolic link (${path.relative(staging, link)}); refusing it`);
     if (!fs.statSync(path.join(staging, binaryName(want)), { throwIfNoEntry: false })?.isFile()) throw new Error(`the Executor archive ${want.name} has no executable`);

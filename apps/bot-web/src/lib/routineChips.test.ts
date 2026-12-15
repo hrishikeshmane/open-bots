@@ -6,7 +6,7 @@ import type { RoutineClockEntry } from "@open-bots/bot-kit/routines";
 import { routineFeedEvents } from "@open-bots/bot-kit/chat";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chipsOnOwnClock, ownChipSchedule } from "./routineChips";
+import { chipsOnOwnClock, editUnfinished, ownChipSchedule } from "./routineChips";
 
 const OWNER = "America/New_York";
 const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -67,5 +67,33 @@ describe("the Created routine chip on the owner's clock", () => {
     const once: RoutineClockEntry = { ...entry, when: { kind: "once", at: "2026-10-22T08:30" }, wrote: { everyMs: 74_000_000 }, state: "pending" };
     const shown = chipsOnOwnClock([routine({ type: "interval", everyMs: 74_000_000 })], { "task-1": once }, OWNER);
     expect(shown[0]).toMatchObject({ schedule: { type: "once", at: "2026-10-22T08:30" }, zone: null });
+  });
+});
+
+describe("an edit cut before its record (qa-4 K-3)", () => {
+  const daily = (timeOfDay: string, enabled = false) => ({ enabled, schedule: { type: "daily", timeOfDay, weekdays: WEEKDAYS } });
+
+  it("a paused routine whose row is not what the record wrote is unfinished", () => {
+    // The edit wrote the row (paused) at 14:15 server time; the stop came before the record took it.
+    expect(editUnfinished(daily("14:15"), entry)).toBe(true);
+    expect(editUnfinished({ enabled: false, schedule: { type: "daily", timeOfDay: "12:30", weekdays: [1, 2] } }, entry)).toBe(true);
+  });
+
+  it("the row the record wrote, a running routine, no record or an old record without `wrote` are not", () => {
+    expect(editUnfinished(daily("12:30"), entry)).toBe(false);
+    expect(editUnfinished({ enabled: false, schedule: { type: "fixed_time", timeOfDay: "12:30", weekdays: WEEKDAYS } }, entry)).toBe(false);
+    expect(editUnfinished(daily("14:15", true), entry), "only a paused one: a running routine's save finished").toBe(false);
+    expect(editUnfinished(daily("14:15"), null)).toBe(false);
+    expect(editUnfinished(daily("14:15"), { ...entry, wrote: null }), "can't tell: never said").toBe(false);
+  });
+
+  it("an interval and a once reminder, by what the record wrote or names", () => {
+    const every: RoutineClockEntry = { ...entry, when: { kind: "every", minutes: 30 }, wrote: { everyMs: 1_800_000 } };
+    expect(editUnfinished({ enabled: false, schedule: { type: "interval", everyMs: 1_800_000 } }, every)).toBe(false);
+    expect(editUnfinished({ enabled: false, schedule: { type: "interval", everyMs: 3_600_000 } }, every)).toBe(true);
+    const once: RoutineClockEntry = { ...entry, when: { kind: "once", at: "2026-10-22T08:30" }, wrote: null, state: "pending" };
+    expect(editUnfinished({ enabled: false, schedule: { type: "once", runAt: "2026-10-22T12:30:00.000Z" } }, once)).toBe(false);
+    expect(editUnfinished({ enabled: false, schedule: { type: "once", runAt: "2026-10-22T13:30:00.000Z" } }, once)).toBe(true);
+    expect(editUnfinished({ enabled: false, schedule: { type: "once", runAt: "2026-10-22T13:30:00.000Z" } }, { ...once, state: "done" }), "a reminder that ran is done").toBe(false);
   });
 });

@@ -107,7 +107,7 @@ export async function runDelegations(cli, command) {
         await stopUnlocked(cli);
         fs.rmSync(cli.layout.t3Home, { recursive: true, force: true });
         clearCachedSession(cli.scriptTokenFile);
-        cli.say(`deleted ${cli.layout.t3Home}`);
+        cli.say(`deleted ${cli.layout.t3Home}. Start it again with \`openbots start\`: it signs your browser in again.`);
       });
       break;
     }

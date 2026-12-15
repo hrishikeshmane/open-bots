@@ -23,6 +23,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { childReason } from "./childReason.mjs";
 import { downloadFetch, rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { PAYLOAD, SUMS_FILE, appPaths, archiveServerPin, currentVersion, firstLink, installedServerVersions, installVersion, isReleaseVersion, newerVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
 import { pruneUnpinnedRuntimes } from "./runtime.mjs";
@@ -101,7 +102,7 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
       }
       // Its own empty dir: an archive's contents are data until checked.
       const untar = run("tar", ["-xzf", tarball, "-C", unpacked, "--no-same-owner", "--no-same-permissions"], { encoding: "utf8" });
-      if (untar.status !== 0) throw new Error(`tar failed: ${(untar.stderr ?? "").trim().slice(0, 300)}`);
+      if (untar.status !== 0) throw new Error(`tar failed: ${childReason("tar", untar)}`);
       const link = firstLink(unpacked);
       if (link) throw new Error(`the release holds a symbolic link (${path.relative(unpacked, link)}); nothing was installed`);
       dir = path.join(unpacked, "package");

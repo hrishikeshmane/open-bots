@@ -312,9 +312,40 @@ export function liveLine(write, { columns = () => process.stdout.columns } = {})
  */
 export const cliSpelling = (layout) => (layout.dev ? "npm run openbots --" : "openbots");
 
+/** What setup says when Ctrl-C stops it (qa-4 f-10): every step checks before it changes anything, so the same command carries on. */
+export const SETUP_STOPPED = "Setup stopped. Run the same command again to carry on.";
+
 export async function runSetup(ctx) {
-  const { layout, values, version } = ctx;
   const out = ctx.out ?? ((line = "") => process.stdout.write(`${line}\n`));
+  // One line redrawn in place while something takes time (a terminal only): the next row replaces it.
+  const liveRow = ctx.liveRow ?? (ctx.out === undefined && process.stdout.isTTY ? liveLine((text) => process.stdout.write(text)) : null);
+  // Ctrl-C: the live row goes and one line says how to carry on, instead of a half-drawn row and nothing.
+  const interrupted = () => {
+    liveRow?.clear();
+    out(SETUP_STOPPED);
+    (ctx.exit ?? process.exit)(130);
+  };
+  process.on("SIGINT", interrupted);
+  try {
+    return await setupSteps(ctx, { out, liveRow });
+  } finally {
+    // A Ctrl-C that also stopped a step's child (tar, a trial) ends here as a stop, not as that step's failure.
+    await letSignalsIn();
+    process.off("SIGINT", interrupted);
+  }
+}
+
+/**
+ * Two turns of the event loop, so a Ctrl-C that came during a synchronous step (unpacking the
+ * server, the sandbox trials) is handled now: Node runs a signal's handler only from the loop, and
+ * setup's awaits on finished work never return to it (a walk started the server after a Ctrl-C).
+ */
+const letSignalsIn = async () => {
+  for (let turn = 0; turn < 2; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
+async function setupSteps(ctx, { out, liveRow }) {
+  const { layout, values, version } = ctx;
   const check = values.check === true;
   // Every row where nobody is waiting on it (a script, CI, the desktop app's progress screen reads
   // them) or it was asked for; a person at a terminal reads only what changed or needs them.
@@ -326,9 +357,6 @@ export async function runSetup(ctx) {
   let printed = 0;
   const home = os.homedir();
   const short = (target) => (target && (target === home || target.startsWith(`${home}${path.sep}`)) ? `~${target.slice(home.length)}` : target);
-  // One line redrawn in place while something takes time (a terminal only): the next row replaces it.
-  const tty = ctx.out === undefined && Boolean(process.stdout.isTTY);
-  const liveRow = tty ? liveLine((text) => process.stdout.write(text)) : null;
   const live = (label, text) => void liveRow?.show(`  … ${label.padEnd(15)} ${text}`);
   const clearLive = () => liveRow?.clear();
   const print = (line = "") => {
@@ -519,17 +547,23 @@ export async function runSetup(ctx) {
 
   // The server, started: the rest needs it (the launcher's own API and the server's CLI, no browser).
   let started = false;
+  let foundRunning = false;
   if (!(await ctx.running())) {
     if (check) warn("Running", "not running (`openbots start`)");
     else {
       live("Running", "starting");
+      // A Ctrl-C during the steps above (they run synchronously) stops setup here, before anything starts.
+      await letSignalsIn();
+      let fresh;
       try {
-        await ctx.startServer();
+        fresh = await ctx.startServer();
       } catch (error) {
         return stop(`OpenBots didn't start: ${String(error?.message ?? error).split("\n")[0]}`, "SERVER_UNHEALTHY");
       }
-      started = true;
-      changes.push("started");
+      // false: another setup or start had brought it up meanwhile, so it is running, not started here (qa-4 f-20).
+      started = fresh !== false;
+      foundRunning = !started;
+      if (started) changes.push("started");
     }
   }
   if (claude !== null) live("Claude Code", "checking");
@@ -605,7 +639,7 @@ export async function runSetup(ctx) {
   if (full) nexts.push(...appNexts);
 
   const up = !check && (await ctx.running());
-  if (up) ok("Running", `${ctx.webUrl}, on this computer only${alwaysOn.running}`, started || serviceKind !== null);
+  if (up) ok("Running", `${ctx.webUrl}, on this computer only${alwaysOn.running}`, started || foundRunning || serviceKind !== null);
 
   const cli = cliSpelling(layout);
   const summary = setupSummary({ check, changes, problems });
@@ -709,7 +743,8 @@ const APPS_LATER = "apps will start the next time OpenBots starts, or now with `
  * skipped (the glibc-compat path counts as can, and `compatLine` says so). Otherwise `kick()` asks
  * the launcher to get them ready (POST /v1/executor/turn-on: its start began that already, so this
  * joins the same run) and setup goes on; `settle()`, once the rest is done, reads `read()` (GET
- * /v1/executor's `turnOn`) once and says on, or the failure and APPS_LATER. A slow download never
+ * /v1/executor's `turnOn`) once and says on, the failure and APPS_LATER, or that they are still
+ * getting ready: one row either way. A slow download never
  * holds setup up. Rows: `{ mark: ok | warn | skip | note, text }`.
  */
 const pick = (object, keys) => Object.fromEntries(keys.filter((key) => object[key] !== undefined).map((key) => [key, object[key]]));
@@ -785,8 +820,9 @@ export async function appsStep(paths, { dev = false, check = false, noApps = fal
   };
   const now = said(state);
   if (now !== null) return { rows: [...rows, ...now.rows], nexts: [...nexts, ...now.nexts], changes, ...done };
-  rows.push({ mark: "ok", text: `getting ready in the background${config === null ? " (the first start downloads them)" : where}` });
-  return { rows, nexts, changes, settle: async () => said(await read().catch(() => null)) ?? { rows: [], nexts: [] } };
+  // Said once, when the rest is done: on, failed, or still getting ready; never "getting ready" and then "on" (qa-4 f-07).
+  const pending = { mark: "ok", text: `getting ready in the background${config === null ? " (the first start downloads them)" : where}` };
+  return { rows, nexts, changes, settle: async () => said(await read().catch(() => null)) ?? { rows: [pending], nexts: [] } };
 }
 
 /**
