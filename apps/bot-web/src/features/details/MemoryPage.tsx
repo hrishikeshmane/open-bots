@@ -101,7 +101,7 @@ function FileList(props: { readonly memory: MemorySnapshot; readonly selected: s
         return (
           <button
             aria-current={props.selected === file.path ? "page" : undefined}
-            className={cn("grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-start hover:bg-row-hover max-md:min-h-11", props.selected === file.path && "bg-row-active shadow-row")}
+            className={cn("grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-start hover:bg-row-hover touch:min-h-11", props.selected === file.path && "bg-row-active shadow-row")}
             data-path={file.path}
             data-testid="memory-file"
             key={file.path}
@@ -168,7 +168,7 @@ function ImportList(props: { readonly contents: string; readonly canNeutralize: 
         ) : null}
       </div>
       {imports.map((found) => (
-        <div className="flex min-h-7 items-center gap-2 text-12.5 max-md:min-h-11" data-safe={found.safe} data-testid="memory-import" key={found.site}>
+        <div className="flex min-h-7 items-center gap-2 text-12.5 touch:min-h-11" data-safe={found.safe} data-testid="memory-import" key={found.site}>
           <code className="min-w-0 truncate font-mono text-12 text-foreground">{found.token}</code>
           <span className={cn("shrink-0", found.safe ? "text-muted-foreground" : "text-warning-foreground")}>{IMPORT_VERDICT[found.verdict]}</span>
           {props.canNeutralize ? (
@@ -573,7 +573,7 @@ function MemoryBody(props: { readonly bot: DetailsBot }) {
               </div>
               {group.matches.map((match) => (
                 <button
-                  className="block truncate rounded-md px-1 py-1 text-start text-12.5 text-foreground hover:bg-row-hover max-md:min-h-11 max-md:text-14"
+                  className="block truncate rounded-md px-1 py-1 text-start text-12.5 text-foreground hover:bg-row-hover touch:min-h-11 max-md:text-14"
                   data-line={match.line}
                   data-testid="memory-result"
                   key={`${match.path}:${match.line}`}

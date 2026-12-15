@@ -167,7 +167,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
               <p className="text-13 text-muted-foreground">No routines.</p>
             ) : (
               candidates.map((routine) => (
-                <label className="flex items-start gap-2.5 rounded-lg py-1 text-13 max-md:min-h-11 max-md:text-15" key={routine.id}>
+                <label className="flex items-start gap-2.5 rounded-lg py-1 text-13 touch:min-h-11 max-md:text-15" key={routine.id}>
                   <Checkbox
                     checked={!excluded.has(routine.id)}
                     className={`mt-0.5 ${PHONE_HIT}`}
@@ -210,7 +210,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
             {result.fileName}
           </div>
           <details className="group">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-15 [&::-webkit-details-marker]:hidden">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground touch:min-h-11 max-md:text-15 [&::-webkit-details-marker]:hidden">
               Show JSON
               <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
             </summary>

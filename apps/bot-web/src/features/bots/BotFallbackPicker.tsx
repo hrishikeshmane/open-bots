@@ -34,7 +34,7 @@ export interface BotFallbackPickerProps {
 }
 
 const PILL =
-  "inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-pill px-3 text-13 text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64 max-md:h-11";
+  "inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-pill px-3 text-13 text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64 touch:h-11";
 
 /** The picker's groups without the Bot's own model (a fallback is another model). */
 export function withoutOwnModel(groups: ReadonlyArray<ModelPickerGroup>, own: Pick<ModelRef, "instanceId" | "model"> | null): ReadonlyArray<ModelPickerGroup> {

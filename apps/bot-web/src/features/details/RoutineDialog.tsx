@@ -460,7 +460,7 @@ export function RoutineDialog(props: {
                 ) : null}
                 {routine.lastRunStatus === "failed" && routine.lastRunError ? <span className="text-error-foreground">{routine.lastRunError}</span> : null}
                 {eventTrigger !== null ? (
-                  <button className="justify-self-start text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground max-md:min-h-11" data-testid="routine-events-received" onClick={() => setReceived(true)} type="button">
+                  <button className="justify-self-start text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground touch:min-h-11" data-testid="routine-events-received" onClick={() => setReceived(true)} type="button">
                     Events received
                   </button>
                 ) : null}
@@ -603,7 +603,7 @@ export function RoutineDialog(props: {
                         variant="default"
                       >
                         {WEEK.map(([value, letter, name]) => (
-                          <Toggle aria-label={name} className="size-8 rounded-full p-0 data-pressed:bg-primary data-pressed:text-primary-foreground hover:data-pressed:bg-primary/90 max-md:size-11" key={value} title={name} value={String(value)}>
+                          <Toggle aria-label={name} className="size-8 rounded-full p-0 data-pressed:bg-primary data-pressed:text-primary-foreground hover:data-pressed:bg-primary/90 touch:size-11" key={value} title={name} value={String(value)}>
                             {letter}
                           </Toggle>
                         ))}
@@ -616,7 +616,7 @@ export function RoutineDialog(props: {
                             ["Weekends", [0, 6]],
                           ] as const
                         ).map(([label, value]) => (
-                          <button className="underline decoration-border underline-offset-2 hover:text-foreground max-md:min-h-11" key={label} onClick={() => set({ weekdays: [...value] })} type="button">
+                          <button className="underline decoration-border underline-offset-2 hover:text-foreground touch:min-h-11" key={label} onClick={() => set({ weekdays: [...value] })} type="button">
                             {label}
                           </button>
                         ))}
@@ -675,7 +675,7 @@ export function RoutineDialog(props: {
                           value={Number.isFinite(draft.every) ? draft.every : ""}
                         />
                         <Select onValueChange={(value) => set({ everyUnit: value === "minutes" ? "minutes" : "hours" })} value={draft.everyUnit}>
-                          <SelectTrigger aria-label="Unit" className="w-28 max-md:min-h-11" size="sm">
+                          <SelectTrigger aria-label="Unit" className="w-28 touch:min-h-11" size="sm">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectPopup>
@@ -717,7 +717,7 @@ export function RoutineDialog(props: {
                   </Field>
                 ) : null}
                 {clockInfo !== null && draft.cadence === "daily" && mode !== "event" ? (
-                  <label className="flex items-center justify-between gap-3 max-md:min-h-11">
+                  <label className="flex items-center justify-between gap-3 touch:min-h-11">
                     <span className="grid gap-0.5">
                       <span className="text-13 text-strong max-md:text-sm">Catch up on start</span>
                       <span className="text-xs text-muted-foreground max-md:text-13" data-testid="routine-catch-up-hint">
@@ -727,7 +727,7 @@ export function RoutineDialog(props: {
                     <Switch className={PHONE_HIT} checked={catchUp} data-testid="routine-catch-up" onCheckedChange={setCatchUp} />
                   </label>
                 ) : null}
-                <label className="flex items-center justify-between gap-3 max-md:min-h-11">
+                <label className="flex items-center justify-between gap-3 touch:min-h-11">
                   <span className="grid gap-0.5">
                     <span className="text-13 text-strong max-md:text-sm">Run in a fresh chat each time</span>
                     <span className="text-xs text-muted-foreground max-md:text-13">
@@ -737,7 +737,7 @@ export function RoutineDialog(props: {
                   <Switch className={PHONE_HIT} checked={draft.runsIn === "fresh-chat"} data-testid="routine-fresh-chat" onCheckedChange={(checked) => set({ runsIn: checked ? "fresh-chat" : "home" })} />
                 </label>
                 {routine === null ? (
-                  <label className="flex items-center justify-between gap-3 max-md:min-h-11">
+                  <label className="flex items-center justify-between gap-3 touch:min-h-11">
                     <span className="grid gap-0.5">
                       <span className="text-13 text-strong max-md:text-sm">Active from the start</span>
                       <span className="text-xs text-muted-foreground max-md:text-13">Off creates it paused</span>

@@ -118,7 +118,7 @@ function MemoryPage(props: PanelPageProps) {
   return (
     <>
       <MemorySection selection={props.selection} variant="panel" />
-      <Link className="mx-auto inline-flex min-h-9 items-center text-13 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline max-md:min-h-11" data-testid="panel-memory-all" params={{ slug: props.bot.slug }} to="/bots/$slug/memory">
+      <Link className="mx-auto inline-flex min-h-9 items-center text-13 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline touch:min-h-11" data-testid="panel-memory-all" params={{ slug: props.bot.slug }} to="/bots/$slug/memory">
         Search and edit all of its memory
       </Link>
     </>

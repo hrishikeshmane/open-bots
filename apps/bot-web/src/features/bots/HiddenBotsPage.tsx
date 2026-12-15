@@ -93,7 +93,7 @@ export function HiddenBotsPage() {
                     <HiddenBotLine record={record} />
                   </div>
                   <div className="flex items-center gap-1">
-                    <Button aria-label={`Edit ${botName(record)}`} className="max-md:size-11" render={<Link params={{ slug: record.slug }} to="/bots/$slug/edit" />} size="icon-sm" variant="ghost">
+                    <Button aria-label={`Edit ${botName(record)}`} className="touch:size-11" render={<Link params={{ slug: record.slug }} to="/bots/$slug/edit" />} size="icon-sm" variant="ghost">
                       <PencilIcon />
                     </Button>
                     <Button className={cn(PILL, "bg-control")} data-testid={`show-${record.slug}`} onClick={() => void show(record)} size="sm" variant="ghost">

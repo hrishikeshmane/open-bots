@@ -424,7 +424,7 @@ function EditForm(props: {
               Its instructions are in the fields below. Read every field before saving: a change made elsewhere could have copied the Bot's memory into
               them. Saving makes them this Bot's instructions again; until then it can't be exported.
             </p>
-            <label className="mt-2 flex items-start gap-2.5 text-13 text-text max-md:min-h-11 max-md:text-15">
+            <label className="mt-2 flex items-start gap-2.5 text-13 text-text touch:min-h-11 max-md:text-15">
               <Checkbox checked={reviewed} className={cn("mt-0.5", PHONE_HIT)} data-testid="spec-reviewed" onCheckedChange={(checked) => setReviewed(checked === true)} />
               <span>I've checked these fields; save them as this Bot's instructions.</span>
             </label>
@@ -687,7 +687,7 @@ export function DeleteDialog(props: { readonly directory: BotDirectory; readonly
         <DialogPanel className="grid gap-4">
           <Collapsible>
             <CollapsibleTrigger
-              className="-mx-1 flex min-h-8 items-center gap-1 rounded-md px-1 text-13 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-15 [&[data-panel-open]>svg]:rotate-90"
+              className="-mx-1 flex min-h-8 items-center gap-1 rounded-md px-1 text-13 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-15 [&[data-panel-open]>svg]:rotate-90"
               data-testid="delete-details-toggle"
             >
               What's removed

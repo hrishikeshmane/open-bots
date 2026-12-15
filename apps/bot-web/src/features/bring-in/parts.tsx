@@ -109,7 +109,7 @@ export function PlanPreview(props: { readonly plan: ImportPlan; readonly keeperN
                 </ul>
               </div>
             ))}
-            <label className="flex items-start gap-2.5 max-md:min-h-11 max-md:text-15">
+            <label className="flex items-start gap-2.5 touch:min-h-11 max-md:text-15">
               <Checkbox checked={props.looked} className={cn("mt-0.5", PHONE_HIT)} data-testid="bring-in-looked" onCheckedChange={(checked) => props.onLooked(checked === true)} />
               <span>I wrote these. Bring them in anyway; the Bots still ask before anything important.</span>
             </label>

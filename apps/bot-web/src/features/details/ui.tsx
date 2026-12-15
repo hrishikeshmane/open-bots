@@ -52,7 +52,7 @@ export function RowList(props: { readonly children: ReactNode; readonly classNam
   );
 }
 
-const ROW_BASE = "grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 text-start max-md:min-h-11";
+const ROW_BASE = "grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 text-start touch:min-h-11";
 const ROW: Readonly<Record<RowVariant, string>> = {
   plain: cn(ROW_BASE, "rounded-lg px-2 py-1.5 max-md:py-2.5"),
   divided: cn(ROW_BASE, "px-3 py-3 sm:px-4"),
@@ -124,7 +124,7 @@ export function PanelGroup(props: { readonly label: string; readonly hideLabel?:
  * in its group. The hover fades in; a press darkens at once and lets go on the same fade.
  */
 export const PANEL_ROW =
-  "flex min-h-10 w-full items-center gap-3 px-3.5 py-1.5 text-start outline-none transition-[background-color] duration-(--duration-color) hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset active:bg-(--panel-row-press) active:duration-0 max-md:min-h-11";
+  "flex min-h-10 w-full items-center gap-3 px-3.5 py-1.5 text-start outline-none transition-[background-color] duration-(--duration-color) hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset active:bg-(--panel-row-press) active:duration-0 touch:min-h-11";
 
 /** A row's leading icon in the panel: 18px, muted. */
 export function PanelRowIcon(props: { readonly children: ReactNode }) {

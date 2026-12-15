@@ -133,7 +133,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
       </div>
 
       <details className="group px-1" data-testid="draft-instructions">
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-13 text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-15 [&::-webkit-details-marker]:hidden">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-13 text-muted-foreground select-none hover:text-foreground touch:min-h-11 max-md:text-15 [&::-webkit-details-marker]:hidden">
           Its instructions
           <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
         </summary>
@@ -205,7 +205,7 @@ function DraftChecks(props: { readonly findings: ReadonlyArray<LintFinding>; rea
           ))}
         </ul>
         {props.dangerous ? (
-          <label className="mt-3 flex items-start gap-2.5 text-13 text-foreground max-md:min-h-11 max-md:text-15">
+          <label className="mt-3 flex items-start gap-2.5 text-13 text-foreground touch:min-h-11 max-md:text-15">
             <Checkbox checked={props.acknowledged} className={cn("mt-0.5", PHONE_HIT)} data-testid="import-acknowledge" onCheckedChange={(checked) => props.onAcknowledge(checked === true)} />
             <span>I've read this. Create it anyway: it starts with nothing connected and its routines paused.</span>
           </label>

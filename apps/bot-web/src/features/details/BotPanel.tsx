@@ -237,7 +237,7 @@ function Head(props: { readonly bot: DetailsBot }) {
           shape={(shape ?? record.spec.avatar.shape) as Parameters<typeof AvatarPicker>[0]["shape"]}
         />
         <button
-          className="press mx-auto mt-3 flex h-8 items-center rounded-full bg-pill px-4 text-13 font-medium text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
+          className="press mx-auto mt-3 flex h-8 items-center rounded-full bg-pill px-4 text-13 font-medium text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring touch:h-11"
           data-testid="bot-panel-avatar-done"
           onClick={done}
           type="button"
@@ -312,7 +312,7 @@ function PanelTabs(props: { readonly tab: PanelTab; readonly label: string; read
         />
         {PANEL_TABS.map((entry) => (
           <Toggle
-            className="relative h-8 min-w-0 rounded-[10px]! bg-transparent px-2 text-14 font-medium text-muted-foreground transition-colors duration-(--duration-color) hover:bg-transparent hover:text-foreground data-pressed:bg-transparent data-pressed:text-strong max-md:h-11"
+            className="relative h-8 min-w-0 rounded-[10px]! bg-transparent px-2 text-14 font-medium text-muted-foreground transition-colors duration-(--duration-color) hover:bg-transparent hover:text-foreground data-pressed:bg-transparent data-pressed:text-strong touch:h-11"
             data-pointer-motion=""
             data-testid={`bot-panel-tab-${entry.id}`}
             key={entry.id}

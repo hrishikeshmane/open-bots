@@ -34,7 +34,7 @@ export function FirstBotStart(props: { readonly className?: string; readonly onC
     void navigate({ to: "/bots/$slug", params: { slug } });
   };
   return (
-    <Button className={cn("rounded-full px-4 max-md:h-11", props.className)} data-testid="first-bot-start" disabled={busy || !openBot.canStart} onClick={() => void start()}>
+    <Button className={cn("rounded-full px-4 touch:h-11", props.className)} data-testid="first-bot-start" disabled={busy || !openBot.canStart} onClick={() => void start()}>
       {busy ? <Spinner className="size-4" /> : null}
       {busy ? "Setting up OpenBot…" : "Start with OpenBot"}
     </Button>
@@ -122,7 +122,7 @@ export function FirstBotOffer(props: { readonly className?: string; readonly onC
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <FirstBotStart {...(props.onCreated ? { onCreated: props.onCreated } : {})} />
-        <Button className="rounded-full max-md:h-11" data-testid="first-bot-templates" render={<Link to="/bots/new" />} variant="ghost">
+        <Button className="rounded-full touch:h-11" data-testid="first-bot-templates" render={<Link to="/bots/new" />} variant="ghost">
           Browse {BOT_TEMPLATES.length} templates
         </Button>
       </div>

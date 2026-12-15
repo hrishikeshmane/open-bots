@@ -50,7 +50,7 @@ export function RoutineEventFields(props: {
             }}
             value={draft.appId}
           >
-            <SelectTrigger aria-label="App" className="max-md:min-h-11" data-testid="routine-event-app" size="sm">
+            <SelectTrigger aria-label="App" className="touch:min-h-11" data-testid="routine-event-app" size="sm">
               <SelectValue>{sources.find((source) => source.appId === draft.appId)?.name ?? "Pick an app"}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -75,7 +75,7 @@ export function RoutineEventFields(props: {
           </Row>
           <Row label="What">
             <Select onValueChange={(value) => props.onChange({ githubKind: value as EventDraft["githubKind"] })} value={draft.githubKind}>
-              <SelectTrigger aria-label="What happens" className="max-md:min-h-11" data-testid="routine-event-kind" size="sm">
+              <SelectTrigger aria-label="What happens" className="touch:min-h-11" data-testid="routine-event-kind" size="sm">
                 <SelectValue>{GITHUB_KINDS.find(([kind]) => kind === draft.githubKind)?.[1]}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -100,7 +100,7 @@ export function RoutineEventFields(props: {
           </Row>
           <Row label="What">
             <Select onValueChange={(value) => props.onChange({ linearKind: value as EventDraft["linearKind"] })} value={draft.linearKind}>
-              <SelectTrigger aria-label="What happens" className="max-md:min-h-11" data-testid="routine-event-kind" size="sm">
+              <SelectTrigger aria-label="What happens" className="touch:min-h-11" data-testid="routine-event-kind" size="sm">
                 <SelectValue>{LINEAR_KINDS.find(([kind]) => kind === draft.linearKind)?.[1]}</SelectValue>
               </SelectTrigger>
               <SelectPopup>

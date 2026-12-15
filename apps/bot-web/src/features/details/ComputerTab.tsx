@@ -48,7 +48,7 @@ import { useSelectedBot } from "./useSelectedBot";
 
 /** A 30px round control in the browser's bar (44px on a phone). */
 const ROUND =
-  "press grid size-[30px] shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:text-faint disabled:opacity-60 max-md:size-11 [&_svg]:size-4";
+  "press grid size-[30px] shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:text-faint disabled:opacity-60 touch:size-11 [&_svg]:size-4";
 /** The status line's round controls: 28px (44px on a phone), so the words keep their room in a narrow panel. */
 const ROUND_SMALL = cn(ROUND, "size-7");
 /** The group label above a group (shell design §0: 12px medium muted, above the group). */
@@ -204,7 +204,7 @@ function InstallBrowser(props: { readonly install: ComputerBrowserInstall; reado
 function StartPill(props: { readonly icon: ReactNode; readonly label: string; readonly busy: boolean; readonly disabled?: boolean; readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void; readonly "data-testid": string; readonly "data-state"?: string }) {
   return (
     <button
-      className="press inline-flex h-10 items-center gap-2 rounded-full bg-control ps-3 pe-4 text-14 font-medium text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 max-md:h-11 [&_svg]:size-4 [&_svg]:text-muted-foreground"
+      className="press inline-flex h-10 items-center gap-2 rounded-full bg-control ps-3 pe-4 text-14 font-medium text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 touch:h-11 [&_svg]:size-4 [&_svg]:text-muted-foreground"
       data-state={props["data-state"]}
       data-testid={props["data-testid"]}
       disabled={props.disabled === true || props.busy}
@@ -277,7 +277,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-controller={live.youHaveControl ? "you" : "agent"} data-testid="computer-live">
-      <div className="mx-1 flex min-h-8 items-center gap-1 text-13 text-muted-foreground max-md:min-h-11">
+      <div className="mx-1 flex min-h-8 items-center gap-1 text-13 text-muted-foreground touch:min-h-11">
         {confirmClose ? (
           <>
             <span className="min-w-0 flex-1 truncate text-foreground" data-testid="computer-close-ask">
@@ -357,7 +357,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
             {holding ? (
               <ComputerAddress inputRef={address} onOpen={(next) => live.post({ type: "navigate", url: next })} tone="panel" url={url} />
             ) : (
-              <span className="relative flex h-[30px] min-w-0 items-center rounded-full bg-control ps-7 pe-3 text-12.5 text-muted-foreground max-md:h-11" data-testid="computer-url" title={url ?? undefined}>
+              <span className="relative flex h-[30px] min-w-0 items-center rounded-full bg-control ps-7 pe-3 text-12.5 text-muted-foreground touch:h-11" data-testid="computer-url" title={url ?? undefined}>
                 <AddressMark url={url} />
                 <span className="truncate">{shownAddress(url) || "about:blank"}</span>
               </span>
@@ -460,7 +460,7 @@ function ItsBrowser(props: { readonly bot: DetailsBot; readonly live: ComputerLi
             <div data-piece={row.id} key={row.id}>
               <button
                 aria-expanded={expanded}
-                className="press flex min-h-10 w-full items-center gap-3 rounded-row px-3 text-start text-14 text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                className="press flex min-h-10 w-full items-center gap-3 rounded-row px-3 text-start text-14 text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11"
                 data-testid={`computer-row-${row.id}`}
                 onClick={() => setOpenPiece(expanded ? null : row.id)}
                 type="button"

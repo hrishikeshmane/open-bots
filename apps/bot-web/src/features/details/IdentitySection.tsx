@@ -63,7 +63,7 @@ export function IdentitySection(props: DetailsSectionProps) {
           §6 #4). A tap opens its Rules while it has some, else its Apps. */}
       <button
         className={cn(
-          "-mx-1 flex w-[calc(100%+0.5rem)] items-start gap-1.5 rounded-md px-1 py-0.5 text-start text-xs leading-normal transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11 max-md:items-center max-md:justify-center max-md:text-center max-md:text-sm",
+          "-mx-1 flex w-[calc(100%+0.5rem)] items-start gap-1.5 rounded-md px-1 py-0.5 text-start text-xs leading-normal transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none touch:min-h-11 max-md:items-center max-md:justify-center max-md:text-center max-md:text-sm",
           line.tone === "default" ? "text-muted-foreground hover:text-foreground" : "text-warning-foreground",
         )}
         data-opens={line.opens ?? undefined}

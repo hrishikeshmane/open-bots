@@ -85,7 +85,7 @@ export function LevelRadios(props: { readonly choice: LevelChoice & { readonly l
           <button
             aria-checked={checked}
             aria-disabled={!choice.editable || undefined}
-            className="flex w-full items-start gap-3 px-3.5 py-3 text-start outline-none transition-[background-color] duration-(--duration-color) enabled:hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset max-md:min-h-11"
+            className="flex w-full items-start gap-3 px-3.5 py-3 text-start outline-none transition-[background-color] duration-(--duration-color) enabled:hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset touch:min-h-11"
             data-level={option}
             data-testid={`permissions-level-${option}`}
             key={option}

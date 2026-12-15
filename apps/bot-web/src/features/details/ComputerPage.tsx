@@ -100,7 +100,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
       data-testid="computer-view"
     >
       <div className="flex shrink-0 items-center gap-2.5 px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-3">
-        <button aria-label="Close" className="grid size-10 place-items-center rounded-full bg-computer-glass max-md:size-11" data-testid="computer-close" onClick={close} type="button">
+        <button aria-label="Close" className="grid size-10 place-items-center rounded-full bg-computer-glass touch:size-11" data-testid="computer-close" onClick={close} type="button">
           <XIcon className="size-5" />
         </button>
         <span className="inline-flex h-10 min-w-0 items-center gap-2 rounded-full bg-computer-glass ps-2 pe-3.5 text-15 font-semibold">
@@ -113,7 +113,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
             {chip.text}
           </span>
           {youHaveControl ? (
-            <button aria-label="Keyboard" className="grid size-10 place-items-center rounded-full bg-computer-glass max-md:size-11" onClick={() => keyboard.current?.focus()} type="button">
+            <button aria-label="Keyboard" className="grid size-10 place-items-center rounded-full bg-computer-glass touch:size-11" onClick={() => keyboard.current?.focus()} type="button">
               <KeyboardIcon className="size-5" />
             </button>
           ) : null}
@@ -227,7 +227,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
               {confirmSignOut ? (
                 <SignOutConfirm botName={bot.name} busy={signingOut} onCancel={() => setConfirmSignOut(false)} onConfirm={(forget) => void signOut(forget)} sites={sites.length} />
               ) : (
-                <button className="h-9 justify-self-start rounded-full bg-computer-glass px-3 text-computer-fg disabled:opacity-50 max-md:h-11" data-testid="computer-sign-out" disabled={!canOperate} onClick={() => setConfirmSignOut(true)} type="button">
+                <button className="h-9 justify-self-start rounded-full bg-computer-glass px-3 text-computer-fg disabled:opacity-50 touch:h-11" data-testid="computer-sign-out" disabled={!canOperate} onClick={() => setConfirmSignOut(true)} type="button">
                   Sign out of every site
                 </button>
               )}

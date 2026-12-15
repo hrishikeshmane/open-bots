@@ -39,7 +39,7 @@ export function DetailsLoading(props: { readonly state: DetailsBotState }) {
         <p className="font-mono text-xs break-words text-muted-foreground">{props.state.problem.replace(/^bot\.json is invalid: /, "")}</p>
         {props.state.slug !== "" ? (
           <button
-            className="w-fit text-start text-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:items-center"
+            className="w-fit text-start text-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex touch:min-h-11 max-md:items-center"
             data-testid="details-repair"
             onClick={() => setPanelPlace({ slug: props.state.status === "invalid" ? props.state.slug : "", tab: "advanced", page: "profile", dialog: null })}
             type="button"

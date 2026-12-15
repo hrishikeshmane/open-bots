@@ -297,7 +297,7 @@ function TemplatePartRow(props: { readonly part: TemplatePartChange; readonly ch
       </div>
       <Collapsible>
         <CollapsibleTrigger
-          className="ms-7.5 flex min-h-7 items-center gap-1 rounded-md px-1 text-12.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-14 [&[data-panel-open]>svg]:rotate-90"
+          className="ms-7.5 flex min-h-7 items-center gap-1 rounded-md px-1 text-12.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14 [&[data-panel-open]>svg]:rotate-90"
           data-testid="template-part-show"
         >
           {TEMPLATE_REVIEW_COPY.show}

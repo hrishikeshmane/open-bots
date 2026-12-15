@@ -244,7 +244,7 @@ export function NotificationsRow(props: { readonly bot: Pick<DetailsBot, "slug" 
             }}
           />
         ) : elsewhere !== null ? (
-          <Button className="max-md:h-11" data-testid="details-notifications-settings" render={<Link {...settingsLink(elsewhere.row)} />} size="xs" variant="outline">
+          <Button className="touch:h-11" data-testid="details-notifications-settings" render={<Link {...settingsLink(elsewhere.row)} />} size="xs" variant="outline">
             Set up
           </Button>
         ) : null

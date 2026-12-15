@@ -297,7 +297,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
   // On a phone its 44px target keeps to the heading's line (-my-2).
   const proactive = useProactive();
   const newRoutine = phone ? null : (
-    <Button aria-label="New routine" className="-me-1.5 text-muted-foreground max-md:-my-2 max-md:size-11" data-testid="routine-new" onClick={() => setOpen({ routineId: "new" })} size="icon-xs" variant="ghost">
+    <Button aria-label="New routine" className="-me-1.5 text-muted-foreground max-md:-my-2 touch:size-11" data-testid="routine-new" onClick={() => setOpen({ routineId: "new" })} size="icon-xs" variant="ghost">
       <PlusIcon />
     </Button>
   );
@@ -306,7 +306,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
     <>
       {digest ? (
         <button
-          className="flex w-full items-start gap-3 bg-warning-surface px-3 py-3 text-start text-xs text-foreground hover:bg-warning-surface/80 sm:px-4 max-md:min-h-11 max-md:items-center in-data-[routines-ready]:enter-drop"
+          className="flex w-full items-start gap-3 bg-warning-surface px-3 py-3 text-start text-xs text-foreground hover:bg-warning-surface/80 sm:px-4 touch:min-h-11 max-md:items-center in-data-[routines-ready]:enter-drop"
           data-testid="routines-digest"
           onClick={() => jumpTo(digest.firstRequestId)}
           type="button"
@@ -563,7 +563,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
           </span>
         ) : null}
         {routines.length > 0 ? (
-          <Button aria-label="This week" className="text-muted-foreground max-md:size-11" data-testid="routines-week-open" onClick={() => setWeekOpen(true)} size="icon-xs" title="This week" variant="ghost">
+          <Button aria-label="This week" className="text-muted-foreground touch:size-11" data-testid="routines-week-open" onClick={() => setWeekOpen(true)} size="icon-xs" title="This week" variant="ghost">
             <CalendarDaysIcon />
           </Button>
         ) : null}

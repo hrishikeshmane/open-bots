@@ -434,7 +434,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         >
           <Findings findings={byRisk(parsed.lint)} />
           {dangerous ? (
-            <label className="flex items-start gap-2.5 text-13 max-md:min-h-11 max-md:text-15">
+            <label className="flex items-start gap-2.5 text-13 touch:min-h-11 max-md:text-15">
               <Checkbox checked={acknowledged} className={cn("mt-0.5", PHONE_HIT)} data-testid="import-acknowledge" onCheckedChange={(checked) => setAcknowledged(checked === true)} />
               <span className="text-text">
                 I've read these{team !== null ? ", for every member" : ""}. Install {team !== null ? "them" : "it"} anyway ({team !== null ? "they start" : "it starts"} with nothing connected and every routine paused
@@ -543,7 +543,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
               </>
             )}
           </Field>
-          <label className="flex items-center gap-3 self-end pb-1 text-13 max-md:min-h-11 max-md:text-15">
+          <label className="flex items-center gap-3 self-end pb-1 text-13 touch:min-h-11 max-md:text-15">
             <Switch checked={pinned} className={PHONE_HIT} onCheckedChange={setPinned} />
             <span className="font-medium text-strong">Pinned</span>
           </label>

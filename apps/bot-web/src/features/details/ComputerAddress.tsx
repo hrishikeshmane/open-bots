@@ -10,8 +10,8 @@ import { useId, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import type { ComputerTone } from "./computerPill";
 
 const FIELD: Readonly<Record<ComputerTone, string>> = {
-  page: "h-9 w-full min-w-0 rounded-full bg-computer-glass px-4 text-13.5 text-computer-fg outline-none placeholder:text-computer-faint focus-visible:ring-2 focus-visible:ring-computer-muted/60 disabled:opacity-60 max-md:h-11 max-md:text-base",
-  panel: "h-[30px] w-full min-w-0 rounded-full bg-control ps-7 pe-3 text-12.5 text-foreground outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 max-md:h-11 max-md:text-base",
+  page: "h-9 w-full min-w-0 rounded-full bg-computer-glass px-4 text-13.5 text-computer-fg outline-none placeholder:text-computer-faint focus-visible:ring-2 focus-visible:ring-computer-muted/60 disabled:opacity-60 touch:h-11 max-md:text-base",
+  panel: "h-[30px] w-full min-w-0 rounded-full bg-control ps-7 pe-3 text-12.5 text-foreground outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 touch:h-11 max-md:text-base",
 };
 
 /** The address pill's mark: a lock on https, else a globe. */
