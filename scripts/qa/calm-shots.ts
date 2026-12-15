@@ -339,6 +339,8 @@ function auditPage(minTarget) {
         // Inside its own box under something that takes no tap (a sticky composer, a scroller's clip):
         // where it sits after a scroll, not its size. Under another control it is a miss.
         if (x >= box.left && x < box.right && y >= box.top && y < box.bottom && at.closest(CONTROL) === null) return true;
+        // Under an open menu or popover above it (it isn't tappable there until that closes).
+        if (at.closest("[role=menu],[data-slot$=-popup]:not([data-slot=dialog-popup]):not([data-slot=alert-dialog-popup])") && !element.closest("[role=menu],[data-slot$=-popup]")) return true;
         // Under a bar that floats over the scroller (the chat's header pill: its layer takes no tap,
         // only its pill does): where a scroll left it, as above. A scroll brings it out.
         for (let up = at; up && up !== document.body; up = up.parentElement) {
@@ -537,8 +539,9 @@ function auditPage(minTarget) {
   // An open dialog's buttons that act (its footer's, else its filled ones) are on screen and take a
   // tap where they are, or sit in a scroller inside the dialog that brings them into view.
   const unreachable = [];
-  for (const popup of document.querySelectorAll("[role=dialog],[role=alertdialog]")) {
-    if (!popup.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(popup.getBoundingClientRect())) continue;
+  // The topmost open dialog only (the last one shown): one under it is covered by design.
+  const open = [...document.querySelectorAll("[role=dialog],[role=alertdialog]")].filter((popup) => popup.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && inView(popup.getBoundingClientRect()));
+  for (const popup of open.slice(-1)) {
     const footer = [...popup.querySelectorAll("[data-slot=dialog-footer] button,[data-slot=alert-dialog-footer] button,[data-slot=sheet-footer] button")];
     const acts = footer.length > 0 ? footer : [...popup.querySelectorAll("button")].filter((button) => /(?:^|\s)bg-(?:primary|destructive)(?:\s|$)/.test(button.className));
     for (const button of acts) {
@@ -1188,6 +1191,8 @@ try {
     {
       name: "routine-dialog",
       dialog: true,
+      // Last: an edit left unsaved under a dialog holds every later navigation.
+      finale: true,
       path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
       ready: () => CHAT_READY,
       prepare: async (page, _width, notes) => {
@@ -1211,6 +1216,8 @@ try {
       // A dialog whose words are not in a scrolling DialogPanel: its footer is what a short screen hides.
       name: "remove-app-dialog",
       dialog: true,
+      // Last: an edit left unsaved under a dialog holds every later navigation.
+      finale: true,
       path: "/apps",
       ready: () => ["[data-testid=app-card]", "[data-testid=main-pane]"],
       prepare: async (page, _width, notes) => {
@@ -1226,6 +1233,8 @@ try {
     {
       name: "discard-dialog",
       dialog: true,
+      // Last: an edit left unsaved under a dialog holds every later navigation.
+      finale: true,
       path: homes[INBOX] ? `/bots/${INBOX}/edit?section=profile` : null,
       ready: () => ["[data-testid=bot-panel-subpage][data-page=profile] [data-testid=save-bot]", "[data-testid=main-pane]"],
       prepare: async (page, _width, notes) => {
