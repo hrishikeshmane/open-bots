@@ -203,7 +203,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
 | **Node** | Nothing to install. The desktop app brings its own runtime, and the installer uses your Node when it is 24.13.1 or newer, else brings one ([The one-line installer](#the-one-line-installer)). From a checkout: Node 26.14.0 and git. |
 | **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
-| **Codex** (optional) | For Codex Bots: the Codex CLI and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
+| **Codex** (optional) | For Codex Bots: the Codex CLI, 0.166.0 or newer (an older one is named as too old, never as ready), and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
 | **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it). Another architecture: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`, or see [the sandbox without root](sandbox-without-root.md). Ubuntu 23.10 and later: one `sudo` step, which setup prints ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 1.8 GB. |
@@ -308,7 +308,8 @@ Next time: openbots open
 
 While the server downloads, its line counts up (`downloading 92 of 172 MB`). Each step checks first,
 so running setup again repairs what's off. A second run that changes nothing says "Already set up
-and running: nothing changed." and `Open it: openbots open`, and opens nothing.
+and running: nothing changed." and `Open it: openbots open`, and opens nothing. Two setups started
+at once both finish: neither removes what the other is installing.
 
 What it does, in order:
 
@@ -530,14 +531,14 @@ works the same way. OpenBot asks no names: rename it, or tell it yours, in its s
 **Settings › General**. These first messages are OpenBots' own: no model call until you pick or
 type. OpenBot is made once per browser.
 
-Under OpenBot's first reply, on the computer, it offers once a short brief each morning
-([Your morning brief](brief.md)): **Yes, brief me** or **Not now**. Nothing else is asked before
-that first reply.
-
 Under the card, on the computer, OpenBot offers once to bring in what you had in Claude Code and
 Codex ([Bring in](import.md)). It reads nothing until you tap **See what's there**, shows what it
 would bring as counts, and after **Bring it in** says what came over as its next message. **Not
 now** hides the offer; the same thing stays in **Settings › General**.
+
+It offers one thing at a time. Once you've answered that offer, and OpenBot's first reply has
+gone through, it offers once a short brief each morning ([Your morning brief](brief.md)): **Yes,
+brief me** or **Not now**. An offer you leave unanswered stays, and the next one waits behind it.
 
 <img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then an offer to bring in your Claude Code or Codex agents">
 
@@ -765,7 +766,9 @@ browser connect to. `openbots setup` is the same as on Linux, with less to do:
 - **Ports.** Before it hands a credential to a port, OpenBots checks with `netstat` and `ps` that its
   own server holds it, as it does with `/proc` on Linux.
 - **Always on.** A login item (launchd), [Always on](#always-on).
-- **Not on a Mac yet:** the Bots' browser (the Computer) is Linux only.
+- **Not on a Mac yet:** the Bots' browser (the Computer). It runs inside a Linux sandbox
+  (bubblewrap) that walls it off from your files and your network, and a Mac has no such box for
+  it yet; the Computer tab says so ([A Bot's own browser](computer.md)).
 
 ## Ports
 
@@ -782,7 +785,9 @@ openbots start --port 4873 --web-port 5274 --control-port 4879
 - While it runs, a flag that disagrees is refused. A port variable that disagrees (one left in
   your shell) is not used: `status` says so, and `restart` keeps the recorded ports. `openbots
   restart` with new port flags moves it, and says it is moving.
-- If another program already holds a port, `start` starts nothing and says
+- On the very first start, a usual port another program holds is swapped for a free one (ten up,
+  or the next one after it) and remembered: `the usual ports are taken here, so this install uses
+  server :4783 (remembered)`. After that, or for a port you picked, `start` starts nothing and says
   `Port <n> (the server; pid …) is in use by another program. Pick free ports with --port, …`.
   If one takes a port while OpenBots starts, `start` stops everything it started and names the
   port. OpenBots also never sends a credential to a server port that another program holds.

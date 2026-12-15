@@ -70,9 +70,11 @@ entry (`@open-bots/bot-kit/<area>`).
 - `control/` is the launcher's client: one `Transport` (`transport.ts`), one file per route
   area, and every answer decoded (`decode.ts`). A wrong shape becomes a refusal at the boundary
   (each area's decode tests).
-- `readiness/index.ts` builds the readiness report from its checks. The connection words, the
-  report's shapes, the warnings, the linked-servers check, the set-aside settings check, the MCP opt-ins and the run blocker are
-  leaves it imports.
+- `readiness/index.ts` builds the readiness report from its checks. Its leaves are
+  `connection.ts` (the connection words), `reportTypes.ts` (the report's shapes), `warnings.ts`,
+  `serverLinks.ts` (the linked-servers check), `setAside.ts` (a settings file set aside),
+  `mcpOptIns.ts` and `runBlocker.ts`; the entry imports them (`check-layers.mjs`
+  fails on a leaf that imports it back).
 
 **`packages/bot-ui`**
 - It holds whole copies of T3's web components, wrapped and never edited (the "bot-ui copies"
@@ -102,12 +104,15 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   one closure over one tick's state, and its pauses, holds and refusals depend on the order of
   calls inside it. Keep the closure whole. What it reads without that state lives in leaf files
   (`handoffBots.mjs`; `boundBots.mjs` and `hostFiles.mjs`; `hostArgs.mjs`, `runLock.mjs` and
-  `pageChecks.mjs`). The channels code never reaches the handoff or rooms modules
-  (`test/channels-routes.test.mjs`). Every writer of watched state marks what it wrote, and the
+  `pageChecks.mjs`). The channels code never reaches the rules, grants, handoffs, rooms or
+  route-table modules (`test/channels-routes.test.mjs`). Every writer of watched state marks what it wrote, and the
   modules that may write it are listed with their raw writes (`test/changed.test.mjs`).
 - **The Bots' settings and sandbox:** `control/botsSettings.mjs` writes the Bots' Claude
   settings. Its fixed lists (`botsPolicy.mjs`), rules (`botsRules.mjs`) and merge
-  (`botsSettingsMerge.mjs`) are pure. `control/sandbox.mjs` finds and trusts the sandbox tools.
+  (`botsSettingsMerge.mjs`) are pure; `botsSettingsState.mjs` reads its own files, and
+  `botsProviderInfo.mjs` gathers what `GET /v1/bots-provider` shows (reads only). `control/sandbox.mjs` finds and trusts
+  the sandbox tools; the Bots' environment names are `sandboxProviderEnv.mjs`, and the verify
+  suites' check that a command ran in the sandbox is `sandboxProbe.mjs`.
   Every T3 tool is classified (`test/t3Tools.test.mjs`), and what a Bot can reach is proven by
   the offline safety suite (`npm run verify:*`, [verify-suites.md](verify-suites.md)). A change
   here keeps that suite at its full count.
@@ -166,19 +171,21 @@ while doing it.
 4. **Files over 600 lines doing several jobs: mostly split.** Each was split by a pure move,
    along a seam that holds its own state or none and calls one way. A closure that holds one
    tick's state was left whole.
-   - bot-kit `chat/feed.ts`: 3,002 lines, now 2,026, plus `feedRows.ts`, `feedRules.ts` and
+   Line counts before the split, and on `main` ba8f9f27 (2026-12-15):
+   - bot-kit `chat/feed.ts`: 3,002 lines, now 2,020, plus `feedRows.ts`, `feedRules.ts` and
      `feedChanges.ts`.
-   - `readiness/index.ts`: 1,327, now 692, plus six leaves.
+   - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
-   - `control/server.mjs`: 1,607, now 1,205, plus `<area>Api.mjs`.
-   - `control/botsSettings.mjs`: 1,786, now 417, plus five parts.
+   - `control/server.mjs`: 1,607, now 1,206, plus `<area>Api.mjs`.
+   - `control/botsSettings.mjs`: 1,786, now 377, plus five parts (`botsPolicy`, `botsRules`,
+     `botsSettingsMerge`, `botsSettingsState`, `botsProviderInfo`).
    - `control/sandbox.mjs`: 1,235, now 1,033, plus `sandboxProviderEnv.mjs` and `sandboxProbe.mjs`.
-   - `channels/host.mjs` (1,302), `control/handoffWorker.mjs` (1,277) and `computer/host.mjs`
-     (1,386) lost only their leaves. Each is one closure over shared state, and its rules depend
+   - `channels/host.mjs` (now 1,294), `control/handoffWorker.mjs` (1,261) and `computer/host.mjs`
+     (1,237) lost only their leaves. Each is one closure over shared state, and its rules depend
      on call order inside it, so cutting it would need one wide context object passed
      everywhere.
 
-   Still large: bot-web `Composer.tsx` (1,483), `Feed.tsx` (1,249) and `ChatView.tsx` (1,068). Cost M each; risk
+   Still large: bot-web `Composer.tsx` (1,483), `Feed.tsx` (1,254) and `ChatView.tsx` (1,078). Cost M each; risk
    medium, because other work changes the chat files most. A line count is not a design, so no
    check fails on size. The seams above are the rule.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and
