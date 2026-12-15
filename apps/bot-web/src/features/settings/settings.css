@@ -14,10 +14,11 @@
  * Other features' sections inside the frame (a Bot's settings pages are the Bot panel's sections
  * and the profile form, on T3's SettingsSection and SettingsGroup copies, which stay verbatim):
  * Grok's look too. The section's heading is a small muted label, its card the surface step with
- * no border in dark and no hairlines between rows, a row's title 14px and its line 13px.
+ * no border in dark and no hairlines between rows, a row's title 14px and its line 13px (the
+ * type scale's rem tokens, theme.css, so they follow the browser's text size).
  */
 [data-settings-scroll] [data-settings-scroll-target] h2 {
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 400;
   color: var(--muted-foreground);
 }
@@ -33,12 +34,12 @@
   border-top-color: transparent;
 }
 [data-settings-scroll] [data-slot="settings-row"] h3 {
-  font-size: 14px;
+  font-size: var(--text-14);
   font-weight: 400;
 }
 [data-settings-scroll] [data-slot="settings-row"] h3 ~ p,
 [data-settings-scroll] [data-slot="settings-row"] div:has(> h3) ~ p {
-  font-size: 13px;
+  font-size: var(--text-13);
 }
 
 /*
