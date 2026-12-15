@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { canonicalPath, foldName } from "../paths.mjs";
-import { PERSONA_FILES, PROTECTED_DIRS } from "./botsSettings.mjs";
+import { PERSONA_FILES, PROTECTED_DIRS } from "./botsPolicy.mjs";
 import { CODEX_FOLDER_PLANTS } from "./codexBotsConfig.mjs";
 
 export const ROLLOUT_LIMITS = Object.freeze({

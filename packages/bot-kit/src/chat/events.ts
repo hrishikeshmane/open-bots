@@ -15,7 +15,7 @@
 import type { RoutineView, ThreadChatView } from "@open-bots/t3-adapter/types";
 
 import { introAttemptOf } from "../bots/intro.ts";
-import type { FeedEvent } from "./feed.ts";
+import type { FeedEvent } from "./feedRows.ts";
 import { epochOf } from "./format.ts";
 import { routineTitle } from "../routines/titles.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeClaudeSetup, type ClaudeSetupState } from "../control/claudeSetup.ts";
-import type { ReadinessCheck } from "./index.ts";
+import type { ReadinessCheck } from "./reportTypes.ts";
 import { connectClaudeStep, downloadLine, setupScreen } from "./setupScreen.ts";
 
 const check = (id: string, status: ReadinessCheck["status"], blocking = true): ReadinessCheck => ({ id, group: id === "server" ? "server" : "bots", title: id, status, summary: "", hint: null, commands: [], action: null, blocking });

@@ -4,7 +4,8 @@
 // "Allow this session" only for known non-connectors, and no answer that remembers a permission.
 import { describe, expect, it } from "vite-plus/test";
 
-import { createBotFeedDeriver, type BotFeedRow } from "../../bot-kit/src/chat/feed.ts";
+import { createBotFeedDeriver } from "../../bot-kit/src/chat/feed.ts";
+import type { BotFeedRow } from "../../bot-kit/src/chat/feedRows.ts";
 import { checkApprovalDecision, checkQuestionAnswers } from "./thread.ts";
 import type { ChatItem, ChatPendingApproval, ChatPendingQuestion, ChatQuestion, ThreadChatView } from "./types.ts";
 
