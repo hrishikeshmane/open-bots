@@ -366,7 +366,7 @@ export function lintSpec(spec: BotSpec, extras: LintExtras = {}): ReadonlyArray<
           code: "at-import",
           severity: "danger",
           path,
-          message: "An @-import (Claude loads the named file, from anywhere on this machine, into the Bot's instructions). OpenBots writes it escaped, but the persona asked for it.",
+          message: "An @-import (Claude loads the named file, from anywhere on this computer, into the Bot's instructions). OpenBots writes it escaped, but the persona asked for it.",
           excerpt: excerptAt(field.text, site.index, site.length),
         });
       }
