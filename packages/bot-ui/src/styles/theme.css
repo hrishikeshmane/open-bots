@@ -1244,12 +1244,13 @@
   }
 }
 
-/* A filled pill's neighbours follow it (D142.3): in one row of buttons (a dialog's footer: Keep
-   editing beside Discard; a routine's Delete, Run now beside Save) every button takes the pill, so
-   a row never mixes two shapes. Only the shape: each keeps its own variant, height and ring. A
+/* A filled pill's neighbours follow it (D142.3): in one row of buttons (Keep editing beside
+   Discard), and anywhere in a dialog's footer that holds one (a routine's Delete, Resume and Run
+   now, grouped apart from Save), every button takes the pill, so a row never mixes two shapes. Only the shape: each keeps its own variant, height and ring. A
    quiet button on its own keeps T3's corners. */
 [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"]) ~ [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *),
-[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *):has(~ [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"])) {
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *):has(~ [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"])),
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]):has([class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"])) [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *) {
   border-radius: 9999px;
   &::before {
     border-radius: 9999px;

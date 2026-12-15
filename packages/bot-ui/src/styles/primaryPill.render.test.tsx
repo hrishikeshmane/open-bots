@@ -127,6 +127,28 @@ describe("one primary button shape", () => {
     expect(cancel!.matches(neighbourRule())).toBe(true);
   });
 
+  it("a dialog's footer that holds a filled pill: its other buttons are pills too, in their own group", () => {
+    const buttons = row(
+      <div data-slot="dialog-footer">
+        <div>
+          <Button variant="destructive-outline">Delete</Button>
+          <Button variant="outline">Run now</Button>
+        </div>
+        <Button>Save</Button>
+      </div>,
+    );
+    expect(buttons.slice(0, 2).map((button) => button.matches(neighbourRule()))).toEqual([true, true]);
+    const quiet = row(
+      <div data-slot="dialog-footer">
+        <div>
+          <Button variant="outline">Close</Button>
+        </div>
+        <Button variant="ghost">Help</Button>
+      </div>,
+    );
+    expect(quiet.map((button) => button.matches(neighbourRule()))).toEqual([false, false]);
+  });
+
   it("a quiet button with no filled one beside it, or in a Group, keeps T3's corners", () => {
     const [details, later] = row(
       <div>
