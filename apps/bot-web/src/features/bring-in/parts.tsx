@@ -77,7 +77,7 @@ export function PlanPreview(props: { readonly plan: ImportPlan; readonly keeperN
           summary={[already.length > 0 ? `${already.length} brought in before` : "", skipped.length > 0 ? `${skipped.length} left out` : "", unread.length > 0 ? `${unread.length} not read` : ""].filter(Boolean).join(" · ")}
           title="Not brought in"
         >
-          <ul className="grid gap-2 px-4 py-2 text-[13px]" data-testid="bring-in-left-out-list">
+          <ul className="grid gap-2 px-4 py-2 text-13" data-testid="bring-in-left-out-list">
             {already.map((row) => (
               <li className="text-muted-foreground" key={row.item.key}>
                 <span className="text-foreground">{row.item.name}</span>: brought in before.
@@ -98,7 +98,7 @@ export function PlanPreview(props: { readonly plan: ImportPlan; readonly keeperN
       ) : null}
       {flagged.length > 0 ? (
         <Section id="bring-in-look" title="Take a look first">
-          <div className="grid gap-3 px-4 py-3 text-[13px]">
+          <div className="grid gap-3 px-4 py-3 text-13">
             {flagged.map((entry) => (
               <div key={entry.what}>
                 <p className="text-foreground">{entry.what}</p>
@@ -109,7 +109,7 @@ export function PlanPreview(props: { readonly plan: ImportPlan; readonly keeperN
                 </ul>
               </div>
             ))}
-            <label className="flex items-start gap-2.5 max-md:min-h-11 max-md:text-[15px]">
+            <label className="flex items-start gap-2.5 touch:min-h-11 max-md:text-15">
               <Checkbox checked={props.looked} className={cn("mt-0.5", PHONE_HIT)} data-testid="bring-in-looked" onCheckedChange={(checked) => props.onLooked(checked === true)} />
               <span>I wrote these. Bring them in anyway; the Bots still ask before anything important.</span>
             </label>
@@ -125,8 +125,8 @@ export function OutcomeLines(props: { readonly outcome: BringInOutcome; readonly
   const lines = summaryLines(props.outcome, props.keeperName ?? undefined);
   return (
     <div className="grid gap-3" data-testid="bring-in-outcome">
-      {lines.length === 0 ? <p className="text-[14px] text-muted-foreground">Nothing new to bring in.</p> : null}
-      <ul className="grid gap-1.5 text-[14px] text-foreground">
+      {lines.length === 0 ? <p className="text-14 text-muted-foreground">Nothing new to bring in.</p> : null}
+      <ul className="grid gap-1.5 text-14 text-foreground">
         {lines.map((line) => (
           <li className="flex gap-2" key={line}>
             <span aria-hidden className="text-faint">
@@ -137,7 +137,7 @@ export function OutcomeLines(props: { readonly outcome: BringInOutcome; readonly
         ))}
       </ul>
       {props.outcome.failed.length > 0 ? (
-        <p className="text-[13px] text-destructive-foreground" data-testid="bring-in-failed" role="alert">
+        <p className="text-13 text-destructive-foreground" data-testid="bring-in-failed" role="alert">
           {props.outcome.failed.join(" ")}
         </p>
       ) : null}

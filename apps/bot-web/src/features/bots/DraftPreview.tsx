@@ -98,7 +98,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
         <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={52} />
         <div className="grid min-w-0 flex-1 gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[16px] font-semibold text-strong" data-testid="import-name">
+            <span className="text-16 font-semibold text-strong" data-testid="import-name">
               {spec.name}
             </span>
             {spec.label ? (
@@ -107,14 +107,14 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
               </span>
             ) : null}
           </div>
-          <p className="text-[13px] text-muted-foreground max-md:text-[15px]">{spec.description || "No description."}</p>
+          <p className="text-13 text-muted-foreground max-md:text-15">{spec.description || "No description."}</p>
         </div>
       </div>
 
       {summary.danger + summary.warning > 0 ? <DraftChecks acknowledged={acknowledged} dangerous={dangerous} findings={byRisk(parsed.lint)} onAcknowledge={setAcknowledged} /> : null}
 
       {said.length > 0 ? (
-        <ul className="grid gap-1 px-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="import-notices">
+        <ul className="grid gap-1 px-1 text-13 text-muted-foreground max-md:text-15" data-testid="import-notices">
           {said.map((note) => (
             <li className="flex gap-2" key={note}>
               <InfoIcon className="mt-0.5 size-3.5 shrink-0" /> {note}
@@ -133,7 +133,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
       </div>
 
       <details className="group px-1" data-testid="draft-instructions">
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-[15px] [&::-webkit-details-marker]:hidden">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-13 text-muted-foreground select-none hover:text-foreground touch:min-h-11 max-md:text-15 [&::-webkit-details-marker]:hidden">
           Its instructions
           <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
         </summary>
@@ -164,7 +164,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
         error={error}
         start={
           dangerous && !acknowledged ? (
-            <span className="text-[13px] text-warning-foreground" data-testid="import-blocked">
+            <span className="text-13 text-warning-foreground" data-testid="import-blocked">
               Tick “I've read this” above to create it.
             </span>
           ) : null
@@ -183,7 +183,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
 function Part(props: { readonly title: string; readonly children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
-      <span className="text-[13px] font-medium text-strong">{props.title}</span>
+      <span className="text-13 font-medium text-strong">{props.title}</span>
       {props.children}
     </div>
   );
@@ -200,12 +200,12 @@ function DraftChecks(props: { readonly findings: ReadonlyArray<LintFinding>; rea
           {props.findings.map((finding, index) => (
             <li className="min-w-0" data-severity={finding.severity} key={index}>
               {finding.message}
-              {finding.excerpt ? <span className={cn("mt-0.5 block font-mono text-[11.5px] text-muted-foreground", finding.severity === "danger" ? "line-clamp-2 break-all" : "truncate")}>{finding.excerpt}</span> : null}
+              {finding.excerpt ? <span className={cn("mt-0.5 block font-mono text-11.5 text-muted-foreground", finding.severity === "danger" ? "line-clamp-2 break-all" : "truncate")}>{finding.excerpt}</span> : null}
             </li>
           ))}
         </ul>
         {props.dangerous ? (
-          <label className="mt-3 flex items-start gap-2.5 text-[13px] text-foreground max-md:min-h-11 max-md:text-[15px]">
+          <label className="mt-3 flex items-start gap-2.5 text-13 text-foreground touch:min-h-11 max-md:text-15">
             <Checkbox checked={props.acknowledged} className={cn("mt-0.5", PHONE_HIT)} data-testid="import-acknowledge" onCheckedChange={(checked) => props.onAcknowledge(checked === true)} />
             <span>I've read this. Create it anyway: it starts with nothing connected and its routines paused.</span>
           </label>
