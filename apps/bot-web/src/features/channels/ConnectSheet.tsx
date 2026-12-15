@@ -113,7 +113,7 @@ function CreateStep(props: { readonly profile: SlackProfile; readonly onProfile:
             <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none" />
           </CollapsibleTrigger>
           <CollapsiblePanel>
-            <pre className="mt-1 max-h-44 min-w-0 overflow-auto rounded-lg border border-border-soft bg-surface px-3 py-2 font-mono text-[11.5px] leading-relaxed text-muted-foreground" data-testid="channels-manifest">
+            <pre className="mt-1 max-h-44 min-w-0 overflow-auto rounded-lg border border-border-soft bg-surface px-3 py-2 font-mono text-11.5 leading-relaxed text-muted-foreground" data-testid="channels-manifest">
               {manifest?.json ?? (error ? null : "…")}
             </pre>
           </CollapsiblePanel>
@@ -211,7 +211,7 @@ function TokensStep(props: {
       <BotPicker botId={props.botId} hint="Your DM talks to this Bot, in a chat of its own named Slack." label={PICKER_LABEL} onChange={(botId) => props.onChange({ botId })} testId="channels-bot-picker" />
       <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border-soft bg-surface px-3 py-3 max-md:min-h-11" htmlFor={transitId}>
         <Checkbox checked={props.transit} className="mt-0.5" data-testid="channels-transit" id={transitId} onCheckedChange={(checked) => props.onChange({ transit: checked === true })} />
-        <span className="text-[13px] leading-snug text-foreground max-md:text-[15px]">{TRANSIT_LINE}</span>
+        <span className="text-13 leading-snug text-foreground max-md:text-15">{TRANSIT_LINE}</span>
       </label>
       {props.error ? (
         <p className="text-xs text-destructive-foreground" data-testid="channels-tokens-error" role="alert">

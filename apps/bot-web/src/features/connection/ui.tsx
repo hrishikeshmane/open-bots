@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 
 /** Small buttons (`size="xs"`) grow to a 44px tap target on phones. */
-export const PHONE_TAP = "max-md:h-11 max-md:min-w-11 max-md:px-4 max-md:text-[15px]";
+export const PHONE_TAP = "max-md:h-11 max-md:min-w-11 max-md:px-4 max-md:text-15";
 
 /** bot-ui's Input puts `className` on its wrapper; this sizes the input element itself to 44px on phones. */
 export const PHONE_INPUT = "max-md:[&_[data-slot=input]]:h-11 max-md:[&_[data-slot=input]]:leading-11";
@@ -61,7 +61,7 @@ export function CommandLine(props: { readonly command: string; readonly classNam
   }, [copied]);
   return (
     <div
-      className={cn("group flex min-w-0 items-center gap-2 rounded-lg bg-control py-1 ps-2.5 pe-1 font-mono text-[11.5px] text-foreground max-md:text-[13px]", props.className)}
+      className={cn("group flex min-w-0 items-center gap-2 rounded-lg bg-control py-1 ps-2.5 pe-1 font-mono text-11.5 text-foreground max-md:text-13", props.className)}
       data-testid="command-line"
     >
       <span aria-hidden="true" className="select-none text-faint">

@@ -83,7 +83,7 @@ export function DetailsPanelLead() {
         <ChevronLeftIcon aria-hidden="true" className="size-4 rtl:-scale-x-100" />
       </button>
       {/* Centred over the panel: Back on one side, the close (as wide) on the other. */}
-      <h2 className="min-w-0 flex-1 truncate text-center text-[15px] font-semibold text-strong" data-testid="panel-page-title">
+      <h2 className="min-w-0 flex-1 truncate text-center text-15 font-semibold text-strong" data-testid="panel-page-title">
         {PANEL_PAGE_TITLES[place.page]}
       </h2>
     </span>

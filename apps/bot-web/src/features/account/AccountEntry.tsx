@@ -58,8 +58,8 @@ export function AccountFooterRow() {
         >
           <HostAvatar size="row" />
           <span className="min-w-0 flex-1">
-            <b className="block truncate text-[13px] font-medium text-strong">Not connected</b>
-            <span className="block truncate text-[12px] text-strong underline decoration-border underline-offset-2">Connect a server</span>
+            <b className="block truncate text-13 font-medium text-strong">Not connected</b>
+            <span className="block truncate text-12 text-strong underline decoration-border underline-offset-2">Connect a server</span>
           </span>
           {/* The visible line already says it; this one stays for QA (data-state). */}
           <span aria-hidden="true" className="sr-only" data-state={health.state} data-testid="connection-status">
@@ -103,7 +103,7 @@ export function AccountFooterRow() {
             data-testid="account-button"
             title={appsLine ?? name}
           >
-            <HostAvatar className="size-9! text-[12.5px]!" dot="problems" size="row" />
+            <HostAvatar className="size-9! text-12.5!" dot="problems" size="row" />
             {appsLine !== null ? <span aria-hidden="true" className="absolute end-1.5 top-1.5 size-2.5 rounded-full bg-warning shadow-[0_0_0_2px_var(--sidebar)]" data-testid="apps-attention-dot" /> : null}
             <span className="sr-only" data-state={health.state} data-testid="connection-status">
               {health.label}
@@ -120,7 +120,7 @@ export function AccountFooterRow() {
       {appsLine !== null ? (
         // Not an alert (no live region): the announcer speaks for Bots, this waits to be seen.
         <button
-          className="press flex min-h-9 min-w-0 items-center gap-2 rounded-row bg-[color-mix(in_srgb,var(--warning)_9%,transparent)] px-2.5 text-start text-[12.5px] font-medium text-warning-foreground hover:bg-[color-mix(in_srgb,var(--warning)_14%,transparent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
+          className="press flex min-h-9 min-w-0 items-center gap-2 rounded-row bg-[color-mix(in_srgb,var(--warning)_9%,transparent)] px-2.5 text-start text-12.5 font-medium text-warning-foreground hover:bg-[color-mix(in_srgb,var(--warning)_14%,transparent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
           data-testid="apps-attention"
           onClick={() => openConnectAppsFor(apps.needsYou)}
           type="button"
@@ -139,7 +139,7 @@ export function AccountFooterRow() {
             data-testid="account-button"
             title={name}
           >
-            <HostAvatar className="size-9! border-0! bg-pill! text-[13px]! font-semibold! text-strong!" dot="problems" size="row" />
+            <HostAvatar className="size-9! border-0! bg-pill! text-13! font-semibold! text-strong!" dot="problems" size="row" />
             <span className="sr-only" data-state={health.state} data-testid="connection-status">
               {health.label}
             </span>
@@ -165,7 +165,7 @@ function ConnectAppsPill(props: { readonly onOpen: () => void; readonly attentio
   return (
     <button
       aria-label={props.attention === null ? "Connect apps" : `Connect apps, ${props.attention}`}
-      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-pill px-4 text-[14px] font-medium text-strong outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring"
+      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-pill px-4 text-14 font-medium text-strong outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring"
       data-attention={props.attention !== null || undefined}
       data-testid="connect-apps"
       onClick={props.onOpen}

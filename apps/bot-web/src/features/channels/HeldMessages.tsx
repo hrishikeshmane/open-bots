@@ -15,7 +15,7 @@ import { fileTypeWord, heldIntro, heldReason, heldSendLabel, heldTime } from "./
 export function HeldList(props: { readonly messages: ChannelHeld["messages"]; readonly surface: ChannelSurface; readonly className?: string }) {
   return (
     <div className={cn("grid w-full gap-2 text-start", props.className)} data-testid="channels-held">
-      <p className="text-[13px] text-muted-foreground max-md:text-[15px]">{(() => {
+      <p className="text-13 text-muted-foreground max-md:text-15">{(() => {
           const reason = heldReason(props.messages);
           return heldIntro(props.messages.length, reason.why, props.surface, reason);
         })()}</p>
@@ -24,17 +24,17 @@ export function HeldList(props: { readonly messages: ChannelHeld["messages"]; re
           const time = heldTime(message.at);
           return (
             <li className="grid gap-0.5 rounded-xl bg-user-bubble px-3 py-2" data-testid="channels-held-message" key={message.key}>
-              <span className="line-clamp-4 text-sm break-words whitespace-pre-wrap text-strong max-md:text-[15px]" dir="auto">
+              <span className="line-clamp-4 text-sm break-words whitespace-pre-wrap text-strong max-md:text-15" dir="auto">
                 {message.text}
               </span>
               {(message.files ?? []).map((file, index) => (
                 // Two files may share a name: keyed by the message's key and the file's place in it.
-                <span className="truncate text-[12px] text-muted-foreground max-md:text-[13px]" data-testid="channels-held-file" data-type={file.type ?? undefined} key={`${message.key}:${index}`}>
+                <span className="truncate text-12 text-muted-foreground max-md:text-13" data-testid="channels-held-file" data-type={file.type ?? undefined} key={`${message.key}:${index}`}>
                   {`${fileTypeWord(file.type)} · ${file.name}`}
                 </span>
               ))}
               {/* Muted, not faint: faint is under 4.5:1 on the light bubble (theme.contrast.test.ts). */}
-              {time ? <span className="text-[11.5px] text-muted-foreground tabular-nums max-md:text-[12.5px]">{time}</span> : null}
+              {time ? <span className="text-11.5 text-muted-foreground tabular-nums max-md:text-12.5">{time}</span> : null}
             </li>
           );
         })}
@@ -45,7 +45,7 @@ export function HeldList(props: { readonly messages: ChannelHeld["messages"]; re
 
 /** Send it (them) / Discard (or one Continue when nothing waits). `busy`: the choice in flight. */
 export function HeldChoices(props: { readonly count: number; readonly busy: ChannelHeldChoice | "continue" | null; readonly onChoose: (choice: ChannelHeldChoice | null) => void; readonly className?: string; readonly tall?: boolean }) {
-  const size = props.tall ? "h-12 w-full touch-manipulation text-[16px]" : "max-md:min-h-11";
+  const size = props.tall ? "h-12 w-full touch-manipulation text-16" : "max-md:min-h-11";
   if (props.count === 0) {
     return (
       <Button className={cn(size, props.className)} data-testid="channels-continue-button" disabled={props.busy !== null} onClick={() => props.onChoose(null)}>

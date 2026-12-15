@@ -43,7 +43,7 @@ import { usePlan } from "./usePlan";
 
 /** A row in the account menu: 36px on the row radius, 14px on one line, a 16px muted icon. */
 export const ACCOUNT_ITEM =
-  "min-h-9 gap-2.5 rounded-row px-2.5 text-[14px] text-foreground sm:min-h-9 sm:text-[14px] data-highlighted:bg-row-hover data-popup-open:bg-row-hover [&>svg]:size-4 sm:[&>svg]:size-4";
+  "min-h-9 gap-2.5 rounded-row px-2.5 text-14 text-foreground sm:min-h-9 sm:text-14 data-highlighted:bg-row-hover data-popup-open:bg-row-hover [&>svg]:size-4 sm:[&>svg]:size-4";
 /**
  * The menu surface (shell design §1): the popover tone, its radius and shadow (the shadow carries
  * the hairline), no glass and no border of its own. `!`: bot-ui's popup sets glass, a border, a
@@ -52,7 +52,7 @@ export const ACCOUNT_ITEM =
 const ACCOUNT_SURFACE = "rounded-popover! border-0! bg-popover! shadow-popover! inset-ring-0! backdrop-filter-none!";
 /** A row in the phone's sheet: the menu's row at a thumb's size (44px, 15px, a 16px muted icon). */
 const SHEET_ITEM =
-  "flex min-h-11 w-full min-w-0 items-center gap-3 rounded-row px-3 py-1.5 text-start text-[15px] text-foreground outline-none active:bg-row-hover focus-visible:bg-row-hover [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
+  "flex min-h-11 w-full min-w-0 items-center gap-3 rounded-row px-3 py-1.5 text-start text-15 text-foreground outline-none active:bg-row-hover focus-visible:bg-row-hover [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
 const TRAILING = "shrink-0 text-muted-foreground tabular-nums";
 
 /** Where the rows are drawn: the desktop menu or the phone sheet. Other features' rows read it (AccountMenuLink). */
@@ -80,7 +80,7 @@ function AccountItem(props: {
       <MenuItem className={ACCOUNT_ITEM} data-testid={props.testId} onClick={props.onSelect} render={link} title={props.hint}>
         {props.icon}
         <span className="min-w-0 flex-1 truncate">{props.title}</span>
-        {props.trailing ? <span className={cn(TRAILING, "text-[13px]")}>{props.trailing}</span> : null}
+        {props.trailing ? <span className={cn(TRAILING, "text-13")}>{props.trailing}</span> : null}
         {props.shortcut ? <MenuShortcut className="tracking-normal">{formatChord(props.shortcut)}</MenuShortcut> : null}
       </MenuItem>
     );
@@ -90,9 +90,9 @@ function AccountItem(props: {
       {props.icon}
       <span className="min-w-0 flex-1">
         <span className="block truncate">{props.title}</span>
-        {props.detail ? <span className="block truncate text-[13px] text-muted-foreground">{props.detail}</span> : null}
+        {props.detail ? <span className="block truncate text-13 text-muted-foreground">{props.detail}</span> : null}
       </span>
-      {props.trailing ? <span className={cn(TRAILING, "text-[14px]")}>{props.trailing}</span> : null}
+      {props.trailing ? <span className={cn(TRAILING, "text-14")}>{props.trailing}</span> : null}
       {link ? <ChevronRightIcon aria-hidden className="size-4! text-faint!" /> : null}
     </>
   );
@@ -151,12 +151,12 @@ function AccountHead() {
   return (
     <>
       <div className="flex min-w-0 items-center gap-2.5 px-2.5 pt-2 pb-1.5" role="presentation">
-        <HostAvatar className="size-8! border-0! bg-pill! text-[12px]! font-semibold! text-strong!" dot="problems" size="row" />
+        <HostAvatar className="size-8! border-0! bg-pill! text-12! font-semibold! text-strong!" dot="problems" size="row" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] leading-5 font-medium text-strong" dir="auto" title={name}>
+          <p className="truncate text-14 leading-5 font-medium text-strong" dir="auto" title={name}>
             {name}
           </p>
-          <p className="truncate text-[12.5px] leading-[18px] text-muted-foreground" dir="auto" title={subtitle}>
+          <p className="truncate text-12.5 leading-4.5 text-muted-foreground" dir="auto" title={subtitle}>
             {subtitle}
           </p>
         </div>
@@ -223,15 +223,15 @@ function UsageItem(props: { readonly environmentId: EnvironmentId | null }) {
       <MenuSubTrigger className={ACCOUNT_ITEM} data-testid="account-usage">
         <GaugeIcon />
         <span className="min-w-0 flex-1 truncate">Usage</span>
-        {used ? <span className={cn(TRAILING, "text-[13px]")}>{used}</span> : null}
+        {used ? <span className={cn(TRAILING, "text-13")}>{used}</span> : null}
       </MenuSubTrigger>
       <MenuSubPopup className={cn("w-64", ACCOUNT_SURFACE)}>
         <div className="grid gap-0.5 px-2.5 py-2" data-testid="account-usage-detail">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 truncate text-[14px] font-medium text-strong">{meter?.account.plan ?? "Usage"}</span>
-            {used ? <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{used}</span> : null}
+            <span className="min-w-0 truncate text-14 font-medium text-strong">{meter?.account.plan ?? "Usage"}</span>
+            {used ? <span className="shrink-0 text-13 text-muted-foreground tabular-nums">{used}</span> : null}
           </div>
-          <span className={cn("text-[13px] text-muted-foreground", !window && "text-pretty")}>{line}</span>
+          <span className={cn("text-13 text-muted-foreground", !window && "text-pretty")}>{line}</span>
         </div>
         <MenuSeparator className="mx-2.5 my-1.5 bg-border-soft" />
         <MenuItem className={ACCOUNT_ITEM} data-testid="account-manage-usage" render={<Link hash="usage" to="/settings" />}>

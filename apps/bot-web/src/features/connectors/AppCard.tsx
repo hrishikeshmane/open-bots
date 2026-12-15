@@ -57,7 +57,7 @@ export async function connectCard(card: Card, status: ExecutorStatus | null, { a
  * is 44px tall (SmallButton's phone size, said again in this same argument: bot-ui's cn lets a
  * later plain `h-[26px]` replace SmallButton's own `max-md:h-11`, QA Q-17), still 97 wide.
  */
-const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-[13px] max-md:h-11 max-md:px-4 max-md:text-[15px]";
+const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-13 font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-13 max-md:h-11 max-md:px-4 max-md:text-15";
 
 /** What a card shows, by its sign-in flow first (it knows sooner than the catalog does), then its state. */
 export type CardEnd = "connect" | "add" | "sign-in-again" | "cancel" | "try-again" | "connected" | "none";
@@ -142,7 +142,7 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
         );
       case "connected":
         return (
-          <span className="text-[13px] text-success-foreground" data-testid="app-connected">
+          <span className="text-13 text-success-foreground" data-testid="app-connected">
             Connected
           </span>
         );
@@ -179,10 +179,10 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
     >
       <AppMark className="rounded-[10px]" icons={card.icons} size={40} slug={card.tile} />
       <div className="min-w-0">
-        <button className="block w-full truncate text-start text-[14px] leading-5 text-strong outline-none focus-visible:underline" onClick={(event) => (event.stopPropagation(), open())} type="button">
+        <button className="block w-full truncate text-start text-14 leading-5 text-strong outline-none focus-visible:underline" onClick={(event) => (event.stopPropagation(), open())} type="button">
           {card.name}
         </button>
-        <Crossfade className="min-w-0 text-[14px] leading-5" face={faces.line.face} faceClassName="min-w-0 truncate">
+        <Crossfade className="min-w-0 text-14 leading-5" face={faces.line.face} faceClassName="min-w-0 truncate">
           <Line line={faces.line} onShowWindow={showWindow} />
         </Crossfade>
       </div>

@@ -76,8 +76,8 @@ export function AppDetailView(props: { readonly card: AppCard; readonly status: 
       <div className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-x-3">
         <AppMark className="rounded-[12px]" icons={card.icons} size={48} slug={card.tile} />
         <div className="min-w-0">
-          <h3 className="truncate text-[16px] font-medium leading-6 text-strong">{card.name}</h3>
-          <Crossfade className="min-w-0 text-[14px] leading-5" face={flow.status === "waiting" || flow.status === "failed" ? flow.status : "line"} faceClassName="min-w-0 truncate">
+          <h3 className="truncate text-16 font-medium leading-6 text-strong">{card.name}</h3>
+          <Crossfade className="min-w-0 text-14 leading-5" face={flow.status === "waiting" || flow.status === "failed" ? flow.status : "line"} faceClassName="min-w-0 truncate">
             <p className={cn("truncate", flow.status === "failed" && !flow.quiet ? "text-destructive-foreground" : "text-muted-foreground")} title={card.description}>
               {flow.status === "waiting" ? "Finish in the window that opened" : flow.status === "failed" ? flow.error : cardLine(card)}
             </p>
@@ -85,11 +85,11 @@ export function AppDetailView(props: { readonly card: AppCard; readonly status: 
         </div>
         <Crossfade className="justify-items-end" face={connected || flow.status === "done" ? "connected" : working ? "working" : "connect"}>
           {connected || flow.status === "done" ? (
-            <span className="px-1 text-[13px] text-success-foreground" data-testid="app-connected">
+            <span className="px-1 text-13 text-success-foreground" data-testid="app-connected">
               Connected
             </span>
           ) : card.state === "down" || card.state === "unavailable" ? null : (
-            <SmallButton className="h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal sm:h-[26px] sm:text-[13px] max-md:h-11 max-md:px-4 max-md:text-[15px]" data-testid="detail-connect" disabled={working} onClick={() => void connect()} variant="ghost">
+            <SmallButton className="h-[26px] min-w-[97px] rounded-full bg-control px-3 text-13 font-normal sm:h-[26px] sm:text-13 max-md:h-11 max-md:px-4 max-md:text-15" data-testid="detail-connect" disabled={working} onClick={() => void connect()} variant="ghost">
               {working ? <Spinner className="size-3.5" /> : null} {working ? "Connecting…" : card.state === "signed_out" ? "Sign in again" : card.state === "add" ? "Add" : "Connect"}
             </SmallButton>
           )}

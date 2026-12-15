@@ -83,7 +83,7 @@ function ZonePicker(props: { readonly value: string; readonly disabled: boolean;
         aria-label="Time zone for routines"
         className={cn(
           // Grok's plain select ("Follow system ⌄"), as the rows' ghost selects (./rows SELECT).
-          "inline-flex min-h-8 max-w-72 min-w-0 items-center gap-1.5 rounded-lg px-2.5 text-[14px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-64 data-popup-open:bg-accent max-md:min-h-11 @max-[32rem]/settings-row:-ms-2.5",
+          "inline-flex min-h-8 max-w-72 min-w-0 items-center gap-1.5 rounded-lg px-2.5 text-14 text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-64 data-popup-open:bg-accent max-md:min-h-11 @max-[32rem]/settings-row:-ms-2.5",
         )}
         data-testid="routine-zone-setting"
         disabled={props.disabled}

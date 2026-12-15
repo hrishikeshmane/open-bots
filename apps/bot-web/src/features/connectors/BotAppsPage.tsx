@@ -241,15 +241,15 @@ function GrantEditor(props: {
     <div className="grid gap-7" data-testid="grant-editor">
       {policy !== null ? <SandboxNotice botName={props.botName} paused={paused === "sandbox"} policy={policy} /> : null}
       {paused === "mcp_json_changed" ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-testid="apps-paused" role="status">
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-13 text-destructive-foreground" data-testid="apps-paused" role="status">
           {props.botName}'s .mcp.json was edited outside OpenBots, so its apps don't start. Save its apps again to put back the reviewed entry.
         </div>
       ) : paused === "app_held" ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="app_held" data-testid="apps-paused" role="status">
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-13 text-destructive-foreground" data-paused="app_held" data-testid="apps-paused" role="status">
           <span className="font-semibold">Paused: another app took one of its apps' names.</span> None of its apps run until you remove that app in Connect apps (it says which).
         </div>
       ) : paused === "above_ceiling" ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="above_ceiling" data-testid="apps-paused" role="status">
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-13 text-destructive-foreground" data-paused="above_ceiling" data-testid="apps-paused" role="status">
           <span className="font-semibold">Paused: above this Bot's allowed apps.</span> Its saved grant has more than its spec now allows, so none of its apps run, reads
           included. Remove what it didn't ask for and save.
         </div>
@@ -266,15 +266,15 @@ function GrantEditor(props: {
               <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3" data-app={suggestion.slug} data-testid="suggested-app" key={suggestion.slug}>
                 <AppMark className="mt-0.5" icons={suggestion.app?.icons} slug={suggestion.slug} />
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-strong max-md:text-[15px]">
+                  <div className="flex flex-wrap items-center gap-2 text-13.5 font-medium text-strong max-md:text-15">
                     {suggestion.label}
-                    {suggestion.optional ? <span className="text-[11.5px] font-normal text-faint">optional</span> : null}
+                    {suggestion.optional ? <span className="text-11.5 font-normal text-faint">optional</span> : null}
                   </div>
-                  <div className="text-[12px] text-muted-foreground max-md:text-[13.5px]">{suggestion.reason}</div>
+                  <div className="text-12 text-muted-foreground max-md:text-13.5">{suggestion.reason}</div>
                   {/* What Add turns on, before it does. */}
                   <ClassChips className="mt-1" classes={suggestion.classes} />
                   {!canAct && actingClasses(suggestion.classes).length > 0 ? (
-                    <div className="mt-1 text-[12px] text-faint" data-testid="suggested-read-only">
+                    <div className="mt-1 text-12 text-faint" data-testid="suggested-read-only">
                       {actingClasses(suggestion.classes)
                         .map((cls) => CLASS_LABEL[cls])
                         .join(", ")}{" "}
@@ -282,9 +282,9 @@ function GrantEditor(props: {
                     </div>
                   ) : null}
                   {suggestion.app === null ? (
-                    <div className="mt-1 text-[12px] text-faint">Not added yet: add it on Connect apps first.</div>
+                    <div className="mt-1 text-12 text-faint">Not added yet: add it on Connect apps first.</div>
                   ) : suggestion.app.state !== "connected" ? (
-                    <div className="mt-1 text-[12px] text-faint">
+                    <div className="mt-1 text-12 text-faint">
                       Not connected yet:{" "}
                       <Link className="underline underline-offset-2" to="/apps">
                         connect it
@@ -322,7 +322,7 @@ function GrantEditor(props: {
                 {addable.map((app) => (
                   <MenuItem data-app={app.slug} data-testid="add-app-item" key={app.slug} onClick={() => edit(addApp(current, app.slug))}>
                     <AppMark icons={app.icons} size={16} slug={app.slug} /> {app.name}
-                    {app.state !== "connected" ? <span className="ms-auto ps-3 text-[11.5px] text-faint">not connected</span> : null}
+                    {app.state !== "connected" ? <span className="ms-auto ps-3 text-11.5 text-faint">not connected</span> : null}
                   </MenuItem>
                 ))}
               </MenuPopup>
@@ -334,7 +334,7 @@ function GrantEditor(props: {
         title={`${props.botName}'s apps`}
       >
         {current.length === 0 ? (
-          <div className="px-4 py-6 text-center text-[13px] text-muted-foreground" data-testid="no-grants">
+          <div className="px-4 py-6 text-center text-13 text-muted-foreground" data-testid="no-grants">
             No apps yet. {props.botName} can't reach Gmail, Calendar or anything else until you add an app here.
           </div>
         ) : (
@@ -361,7 +361,7 @@ function GrantEditor(props: {
       </Section>
 
       {issues.notes.length > 0 || issues.blocking.length > 0 ? (
-        <ul className="grid gap-1 px-1 text-[12.5px]" data-testid="grant-issues">
+        <ul className="grid gap-1 px-1 text-12.5" data-testid="grant-issues">
           {sandboxIssues.length > 0 ? (
             <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-destructive-foreground" data-testid="needs-sandbox">
               <span>
@@ -388,7 +388,7 @@ function GrantEditor(props: {
       ) : null}
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-border-soft bg-canvas/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6" data-testid="grant-actions">
-        <div className="min-w-0 flex-1 text-[12.5px] text-muted-foreground" role="status">
+        <div className="min-w-0 flex-1 text-12.5 text-muted-foreground" role="status">
           {error ? (
             <span className="text-destructive-foreground" data-code={error.code} data-testid="grant-error">
               {error.text}
@@ -489,8 +489,8 @@ export function GrantCard(props: {
       <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[28px_minmax(0,1fr)_auto_auto]">
         <AppMark icons={app?.icons} slug={draft.slug} />
         <div className="min-w-0">
-          <div className="truncate text-[14px] font-semibold text-strong max-md:text-[15.5px]">{name}</div>
-          <div className="truncate text-[12px] text-muted-foreground">
+          <div className="truncate text-14 font-semibold text-strong max-md:text-15.5">{name}</div>
+          <div className="truncate text-12 text-muted-foreground">
             {app === null ? "Not added yet" : app.state === "connected" ? `${app.tools.length} ${app.tools.length === 1 ? "tool" : "tools"}` : "Not connected yet"}
             {props.saved ? null : " · not saved"}
           </div>
@@ -557,19 +557,19 @@ export function GrantCard(props: {
                 data-testid="grant-class"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-strong max-md:text-[15px]">
+                  <span className="flex flex-wrap items-center gap-2 text-13 font-medium text-strong max-md:text-15">
                     {CLASS_LABEL[cls]}
                     {weighty ? (
                       <ClassChips classes={[cls]} />
                     ) : count > 0 && !denied ? (
-                      <span className="text-[11.5px] font-normal text-faint max-sm:hidden">
+                      <span className="text-11.5 font-normal text-faint max-sm:hidden">
                         {count} tool{count === 1 ? "" : "s"}
                       </span>
                     ) : null}
                     {denied ? <LockIcon aria-label="Off for now" className="size-3 text-faint" /> : null}
-                    {always ? <span className="text-[11.5px] font-normal text-faint">always on</span> : null}
+                    {always ? <span className="text-11.5 font-normal text-faint">always on</span> : null}
                   </span>
-                  <span className="block text-[12px] text-muted-foreground max-md:text-[13.5px]" data-testid="class-consequence">
+                  <span className="block text-12 text-muted-foreground max-md:text-13.5" data-testid="class-consequence">
                     {always && props.paused
                       ? // The check stays: it is what runs once the pause ends.
                         "Paused with the rest of this grant."
@@ -609,7 +609,7 @@ export function GrantCard(props: {
         />
       ) : null}
       {app !== null && app.state !== "connected" && props.signInHere !== true ? (
-        <p className="flex items-center gap-1.5 px-2 text-[12px] text-faint">
+        <p className="flex items-center gap-1.5 px-2 text-12 text-faint">
           <SparklesIcon className="size-3" /> Saved grants wait: {name}'s tools appear once you{" "}
           <Link className="underline underline-offset-2" to="/apps">
             connect it

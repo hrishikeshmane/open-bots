@@ -30,7 +30,7 @@ type Phase =
 
 /** The way out of a page that couldn't continue: Home, and Settings › Channels where this device can open it. */
 function WayOut(props: { readonly settings: boolean }) {
-  const link = "text-[14px] text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center";
+  const link = "text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center";
   return (
     <div className="flex flex-wrap justify-center gap-x-5" data-testid="channels-continue-way-out">
       <Link className={link} to="/">
@@ -98,14 +98,14 @@ export function ContinuePage() {
         <span className={cn("grid size-14 place-items-center rounded-2xl bg-control text-foreground [&_svg]:size-6", done?.ok && "enter-rise")}>{done?.ok ? <CheckIcon /> : surface === "telegram" ? <SendIcon /> : <SlackIcon />}</span>
         {done || missing ? (
           <div className="grid gap-1.5" data-testid="channels-continue-result" role={failed ? "alert" : "status"}>
-            <p className="text-[17px] font-semibold text-strong">{done?.text ?? missing}</p>
+            <p className="text-17 font-semibold text-strong">{done?.text ?? missing}</p>
             {/* Not paired: how this device gets paired (the design note: the page offered no way). */}
             {(done?.text ?? missing) === CONTINUE_NOT_PAIRED ? (
               <>
-                <p className="text-[15px] leading-relaxed text-muted-foreground" data-testid="channels-continue-how-to-pair">
+                <p className="text-15 leading-relaxed text-muted-foreground" data-testid="channels-continue-how-to-pair">
                   {continueHowToPair(surface)}
                 </p>
-                <Link className="justify-self-center text-[15px] font-medium text-strong underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="channels-continue-pair-phone" to="/pair/phone">
+                <Link className="justify-self-center text-15 font-medium text-strong underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="channels-continue-pair-phone" to="/pair/phone">
                   Connect this phone
                 </Link>
               </>
@@ -113,15 +113,15 @@ export function ContinuePage() {
           </div>
         ) : (
           <>
-            <h1 className="text-[20px] font-semibold text-strong">{continueTitle(surface)}</h1>
+            <h1 className="text-20 font-semibold text-strong">{continueTitle(surface)}</h1>
             {ready === null ? (
               <Spinner className="size-5 text-muted-foreground" />
             ) : (
               <>
-                {ready.held.length > 0 ? <HeldList messages={ready.held} surface={surface} /> : <p className="text-[15px] leading-relaxed text-muted-foreground">{continueLine(surface)}</p>}
+                {ready.held.length > 0 ? <HeldList messages={ready.held} surface={surface} /> : <p className="text-15 leading-relaxed text-muted-foreground">{continueLine(surface)}</p>}
                 <HeldChoices busy={ready.busy} count={ready.held.length} onChoose={(choice) => void choose(choice)} tall />
                 {/* The way out, in the held dialog's words: nothing moves. */}
-                <Link className="text-[14px] text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="channels-continue-not-now" to="/">
+                <Link className="text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="channels-continue-not-now" to="/">
                   Not now
                 </Link>
               </>
@@ -129,7 +129,7 @@ export function ContinuePage() {
           </>
         )}
         {done?.ok ? (
-          <Link className="text-[14px] text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" to="/">
+          <Link className="text-14 text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" to="/">
             Open OpenBots
           </Link>
         ) : failed ? (

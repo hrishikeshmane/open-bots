@@ -23,9 +23,9 @@ import { settingsSearch, settingsTarget, type SettingsTarget } from "./sections"
 /** The shell's group (§0 habit 2): `--group` on the dialog, a hairline in dark only, the dialog's tone between rows. */
 const CARD = "min-w-0 divide-y divide-dialog rounded-group border border-group-border bg-group text-foreground";
 /** A section's label (§0 habit 3): 12px medium muted, above the group, never inside it. */
-const LABEL = "px-1 pb-2 text-[12px] font-medium text-muted-foreground";
-const TITLE = "text-[14px] leading-5 font-medium text-strong [overflow-wrap:anywhere]";
-const DESCRIPTION = "max-w-2xl text-balance text-[13px] leading-[1.35] text-muted-foreground [overflow-wrap:anywhere]";
+const LABEL = "px-1 pb-2 text-12 font-medium text-muted-foreground";
+const TITLE = "text-14 leading-5 font-medium text-strong [overflow-wrap:anywhere]";
+const DESCRIPTION = "max-w-2xl text-balance text-13 leading-[1.35] text-muted-foreground [overflow-wrap:anywhere]";
 /**
  * A row's button: Grok's 32px pill ("Add account", "Update"; add `bg-control` to a ghost one). The `sm:` sizes
  * repeat the plain ones because bot-ui's Button sizes set `sm:h-7`/`sm:text-sm`, which would win
@@ -33,7 +33,7 @@ const DESCRIPTION = "max-w-2xl text-balance text-[13px] leading-[1.35] text-mute
  * own ring is drawn inside, in a tone a filled pill hides (QA a-08: "Yes, brief me" showed none).
  */
 export const PILL =
-  "h-8 rounded-full px-3.5 text-[13.5px] sm:h-8 sm:text-[13.5px] max-md:h-11 max-md:min-w-11 max-md:px-4 max-md:text-[15px] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "h-8 rounded-full px-3.5 text-13.5 sm:h-8 sm:text-13.5 max-md:h-11 max-md:min-w-11 max-md:px-4 max-md:text-15 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 /** Said wherever a setting needs the computer's controls, and this browser was paired without them. */
 export const NEEDS_CONTROLS = "Connect this browser again from your computer to change this.";
 /** Said where OpenBots on the computer is older than a setting. */
@@ -154,7 +154,7 @@ export function Segmented<T extends string>(props: {
     >
       {props.options.map(([value, label]) => (
         <ToggleGroupItem
-          className="h-7 min-w-14 rounded-full border-0 px-3 text-[13px] text-muted-foreground shadow-none before:hidden hover:bg-transparent hover:text-foreground data-pressed:bg-surface data-pressed:font-medium data-pressed:text-strong data-pressed:shadow-(--shadow-composer) dark:data-pressed:bg-control dark:data-pressed:shadow-none max-md:h-9 max-md:flex-1 forced-colors:data-pressed:outline-2 forced-colors:data-pressed:-outline-offset-2 forced-colors:data-pressed:outline-[Highlight]"
+          className="h-7 min-w-14 rounded-full border-0 px-3 text-13 text-muted-foreground shadow-none before:hidden hover:bg-transparent hover:text-foreground data-pressed:bg-surface data-pressed:font-medium data-pressed:text-strong data-pressed:shadow-(--shadow-composer) dark:data-pressed:bg-control dark:data-pressed:shadow-none max-md:h-9 max-md:flex-1 forced-colors:data-pressed:outline-2 forced-colors:data-pressed:-outline-offset-2 forced-colors:data-pressed:outline-[Highlight]"
           data-value={value}
           key={value}
           value={value}
@@ -235,7 +235,7 @@ export function Fold(props: {
         <div className="flex items-center gap-4 pe-4">
           <CollapsibleTrigger className="flex min-h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-group ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <span className={cn("shrink-0", TITLE)}>{props.title}</span>
-            <span className="min-w-0 flex-1 text-[13px] text-muted-foreground md:truncate" data-testid={`fold-${props.id}-summary`}>{props.summary}</span>
+            <span className="min-w-0 flex-1 text-13 text-muted-foreground md:truncate" data-testid={`fold-${props.id}-summary`}>{props.summary}</span>
             <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-90")} />
           </CollapsibleTrigger>
           {props.control ? <div className="flex shrink-0 items-center">{props.control}</div> : null}

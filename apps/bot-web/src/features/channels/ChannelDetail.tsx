@@ -459,7 +459,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
           <Row
             description={
               view.tokens ? (
-                <span className="font-mono text-[11.5px]" data-testid="channels-fingerprints">
+                <span className="font-mono text-11.5" data-testid="channels-fingerprints">
                   {(view.surface === "telegram" ? [view.tokens.bot, view.tokens.username] : [view.tokens.app, view.tokens.bot, view.tokens.teamName]).filter(Boolean).join(" · ")}
                 </span>
               ) : (

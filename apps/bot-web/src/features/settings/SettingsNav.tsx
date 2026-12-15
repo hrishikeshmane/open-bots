@@ -68,7 +68,7 @@ function PageNav(props: { readonly pages: ReadonlyArray<FramePage>; readonly cur
           <PageLink
             active={active}
             className={cn(
-              "flex h-8 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "flex h-8 items-center gap-2.5 rounded-[10px] px-2.5 text-14 outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active ? "bg-control text-strong dark:bg-row-active" : "text-foreground hover:bg-row-hover",
             )}
             id={page.id}
@@ -113,7 +113,7 @@ function PageChips(props: { readonly pages: ReadonlyArray<FramePage>; readonly c
       {props.pages.map((page) => (
         <PageLink
           active={page.id === props.current}
-          className={cn("inline-flex min-h-11 shrink-0 items-center rounded-full px-4 text-[15px]", page.id === props.current ? "bg-strong text-canvas" : "bg-pill text-foreground active:bg-pill-hover")}
+          className={cn("inline-flex min-h-11 shrink-0 items-center rounded-full px-4 text-15", page.id === props.current ? "bg-strong text-canvas" : "bg-pill text-foreground active:bg-pill-hover")}
           id={page.id}
           key={page.id}
           link={props.link}
@@ -194,7 +194,7 @@ export function SettingsModalFrame(props: {
   const navGroups: ReadonlyArray<SettingsNavGroup> | null =
     props.groups?.map((group) => ({ id: group.id, heading: group.heading, items: group.pages.map((page) => ({ id: page.id, title: page.title, icon: page.icon, status: page.status ?? null })) })) ?? null;
   const subtitle = props.subtitle ? (
-    <p className="text-[13px] text-muted-foreground md:truncate" data-testid={`${props.testIds.page}-subtitle`} title={typeof props.subtitle === "string" ? props.subtitle : undefined}>
+    <p className="text-13 text-muted-foreground md:truncate" data-testid={`${props.testIds.page}-subtitle`} title={typeof props.subtitle === "string" ? props.subtitle : undefined}>
       {props.subtitle}
     </p>
   ) : null;
@@ -209,9 +209,9 @@ export function SettingsModalFrame(props: {
         {phone ? null : (
           // The search field is 13px (bot-ui SettingsSidebarNav), and iOS zooms the page into a focused
           // field under 16px: on a touch screen (an iPad, a landscape phone) it reads 16px. The input's own
-          // text-[13px] beats theme.css's coarse-pointer floor, so the floor is set here, one level up.
+          // text-13 beats theme.css's coarse-pointer floor, so the floor is set here, one level up.
           <nav aria-label={`${props.label} pages`} className="flex w-[220px] shrink-0 flex-col gap-2 overflow-y-auto border-e border-border-soft p-3 pointer-coarse:[&_a]:min-h-11 pointer-coarse:[&_input]:text-base">
-            {props.navLabel ? <div className="truncate px-2.5 pt-1 text-[13px] text-muted-foreground">{props.navLabel}</div> : null}
+            {props.navLabel ? <div className="truncate px-2.5 pt-1 text-13 text-muted-foreground">{props.navLabel}</div> : null}
             {navGroups ? (
               <SettingsSidebarNav
                 current={props.current}
@@ -230,7 +230,7 @@ export function SettingsModalFrame(props: {
           {phone ? (
             <>
               <header className="flex h-14 shrink-0 items-center gap-2.5 px-4" data-slot="page-header">
-                <h1 className={cn("min-w-0 flex-1 truncate text-[17px] font-medium text-strong", navGroups && "sr-only")}>{props.label}</h1>
+                <h1 className={cn("min-w-0 flex-1 truncate text-17 font-medium text-strong", navGroups && "sr-only")}>{props.label}</h1>
                 <AppRouteModalClose className={cn(CLOSE, "ms-auto size-11! sm:size-11!")} />
               </header>
               {navGroups && props.search ? (
@@ -247,7 +247,7 @@ export function SettingsModalFrame(props: {
           ) : (
             <header className="flex shrink-0 items-start gap-3 ps-7 pe-3 pt-3" data-slot="page-header">
               <div className="min-w-0 flex-1 pt-3 pb-1">
-                <h1 className="truncate text-[18px] leading-6 font-semibold tracking-[-0.01em] text-strong" data-slot="page-title">
+                <h1 className="truncate text-18 leading-6 font-semibold tracking-[-0.01em] text-strong" data-slot="page-title">
                   {title}
                 </h1>
                 {subtitle}
@@ -259,7 +259,7 @@ export function SettingsModalFrame(props: {
             <div className="flex min-w-0 flex-col gap-6 px-7 pt-4 pb-10 max-md:px-4 max-md:pt-4" data-section={props.shown} data-testid={props.testIds.page}>
               {phone && navGroups ? (
                 <div className="min-w-0">
-                  <h2 className="truncate text-[20px] leading-7 font-semibold text-strong" data-slot="page-title">
+                  <h2 className="truncate text-20 leading-7 font-semibold text-strong" data-slot="page-title">
                     {title}
                   </h2>
                   {subtitle}
