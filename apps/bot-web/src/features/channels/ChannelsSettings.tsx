@@ -16,7 +16,7 @@ import { useState } from "react";
 import { useShell } from "../../app/shell/ShellContext";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { NEEDS_CONTROLS, Row, SECONDARY, Section, useTargeted } from "../settings/rows";
-import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
+import { PHONE_HIT } from "../connection/ui";
 import { ConnectSheet, type ConnectStep } from "./ConnectSheet";
 import { channelErrorText, disconnectedText, slackStatusLine, SURFACE_NAMES, telegramStatusLine, WHATSAPP_LINE } from "./copy";
 import { SlackDetail } from "./SlackDetail";
@@ -85,7 +85,7 @@ function SlackRow(props: { readonly view: SlackView | null; readonly phone: bool
     ) : paired ? (
       <Switch aria-label="Slack on" checked={view.enabled} className={PHONE_HIT} data-testid="channels-slack-switch" disabled={busy || props.phone} onCheckedChange={(checked) => void toggle(checked)} />
     ) : props.phone ? null : (
-      <Button className={PHONE_TAP} data-testid="channels-connect" onClick={() => props.onConnect(resumeStep(view))} size="xs" variant={view?.connected ? "outline" : "default"}>
+      <Button className={SECONDARY} data-testid="channels-connect" onClick={() => props.onConnect(resumeStep(view))} size="xs" variant="ghost">
         {view?.connected ? "Finish setup" : "Connect"}
       </Button>
     );
@@ -146,7 +146,7 @@ function TelegramRow(props: { readonly view: TelegramView | null; readonly phone
         onCheckedChange={(enabled) => client && void run(() => client.channels.update("telegram", { enabled }))}
       />
     ) : props.phone ? null : (
-      <Button className={PHONE_TAP} data-testid="channels-telegram-connect" onClick={() => props.onConnect(telegramResumeStep(view))} size="xs" variant={view?.connected ? "outline" : "default"}>
+      <Button className={SECONDARY} data-testid="channels-telegram-connect" onClick={() => props.onConnect(telegramResumeStep(view))} size="xs" variant="ghost">
         {view?.connected ? "Finish setup" : "Connect"}
       </Button>
     );
