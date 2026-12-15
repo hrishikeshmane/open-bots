@@ -178,6 +178,25 @@ export function setupSummary({ check, changes, problems }) {
   return problems === 0 ? "Already set up and running: nothing changed." : `Nothing changed. ${problems === 1 ? "One thing still needs" : `${problems} things still need`} you (above).`;
 }
 
+/** The first line of the `openbots` shim `npm run install-cli` writes (scripts/install-cli.mjs SHIM_MARKER; a test keeps them equal). */
+export const INSTALL_CLI_SHIM_MARKER = "# openbots shim, written by `npm run install-cli`";
+
+/**
+ * Whether `binDir/openbots` is the shim `npm run install-cli` wrote for this checkout's launcher
+ * (its marker, and the line naming `launcher`). Read guarded: a plain file of a few KB, never a link.
+ */
+export function checkoutShimInstalled(binDir, launcher = path.join(REPO_ROOT, "apps", "openbots", "bin", "openbots.mjs")) {
+  const file = path.join(binDir, "openbots");
+  try {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 16 * 1024) return false;
+    const text = fs.readFileSync(file, "utf8");
+    return text.includes(INSTALL_CLI_SHIM_MARKER) && text.includes(`# runs ${launcher};`);
+  } catch {
+    return false;
+  }
+}
+
 /** The login user's name for the lingering command; a uid with no password entry (a container) has none, and setup must not fail on it. */
 function loginUser() {
   try {
@@ -361,7 +380,8 @@ export async function runSetup(ctx) {
 
   const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
   if (!PACKAGED) {
-    ok("Installed", `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
+    // A person who already ran `npm run install-cli` is not told to run it again (qa-4).
+    ok("Installed", checkoutShimInstalled(binDir) ? `runs from this checkout (${short(REPO_ROOT)}), as \`openbots\` in ${short(binDir)}` : `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
   } else if (check) {
     const installed = currentVersion(layout);
     if (installed === null) warn("Installed", "not yet (`openbots setup` installs this copy)");
