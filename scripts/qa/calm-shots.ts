@@ -363,66 +363,88 @@ function auditPage(minTarget) {
     const layer = layerOf(at);
     return layer !== null && !layer.contains(element);
   };
+  // One control: measured, left out, or (scrolled out of its scroller) kept for the pass below.
+  const later = [];
+  const measure = (element, scrolled) => {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) return;
+    if (element.closest("[inert],[aria-hidden=true],[data-sonner-toaster]")) return;
+    const box = element.getBoundingClientRect();
+    if (!inView(box)) return;
+    if (element.matches("a") && element.closest("p,li,td,blockquote,[data-find-text],.prose,[data-markdown]")) return;
+    let host = null;
+    for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (node.matches(CONTROL)) break;
+      if (node.matches("label") || (getComputedStyle(node).cursor === "pointer" && getComputedStyle(node.parentElement ?? document.body).cursor !== "pointer")) {
+        host = node;
+        break;
+      }
+    }
+    const hits = (x, y) => {
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
+      const at = document.elementFromPoint(x, y);
+      // No element there: past the viewport's edge (as above).
+      if (at === null) return true;
+      if (element.contains(at) || at.closest(CONTROL) === element) return true;
+      // Inside its own box under something that takes no tap (a sticky composer, a scroller's clip):
+      // where it sits after a scroll, not its size. Under another control it is a miss.
+      if (x >= box.left && x < box.right && y >= box.top && y < box.bottom && at.closest(CONTROL) === null) return true;
+      // Under an open menu or popover above it (it isn't tappable there until that closes).
+      if (at.closest("[role=menu],[data-slot$=-popup]:not([data-slot=dialog-popup]):not([data-slot=alert-dialog-popup])") && !element.closest("[role=menu],[data-slot$=-popup]")) return true;
+      // Under a bar that floats over the scroller (the chat's header pill: its layer takes no tap,
+      // only its pill does): where a scroll left it, as above. A scroll brings it out.
+      for (let up = at; up && up !== document.body; up = up.parentElement) {
+        if (up.contains(element)) break;
+        if (getComputedStyle(up).pointerEvents === "none") return true;
+      }
+      return host !== null && host.contains(at) && (at.closest(CONTROL) === null || !host.contains(at.closest(CONTROL)));
+    };
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    if (scrolledOut(element, box)) {
+      // Measured where a scroll brings it (below), never left out for being off its scroller.
+      if (scrolled) notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "scrolled out" });
+      else later.push(element);
+      return;
+    }
+    if (coveredAtCentre(element, host, cx, cy)) {
+      notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "covered" });
+      return;
+    }
+    if (!hits(cx, cy)) return;
+    // Where a reach stops short, what the finger lands on instead (for reading the rule's findings).
+    const stops = [];
+    const reach = (dx, dy) => {
+      let steps = 0;
+      while (steps < 30 && hits(cx + dx * (steps + 1), cy + dy * (steps + 1))) steps += 1;
+      if (steps < minTarget / 2 - 1) {
+        const at = document.elementFromPoint(cx + dx * (steps + 1), cy + dy * (steps + 1));
+        stops.push(`${dx < 0 ? "left" : dx > 0 ? "right" : dy < 0 ? "up" : "down"}: ${at ? `${at.tagName.toLowerCase()}${at.getAttribute("data-testid") ? `[${at.getAttribute("data-testid")}]` : ""}${at.getAttribute("data-slot") ? `[${at.getAttribute("data-slot")}]` : ""} "${label(at).slice(0, 24)}"` : "nothing"}`);
+      }
+      return steps;
+    };
+    const hitW = reach(-1, 0) + reach(1, 0) + 1;
+    const hitH = reach(0, -1) + reach(0, 1) + 1;
+    // 1 px of slack: the probe steps whole pixels from a centre that can sit on a half pixel.
+    if (hitW < minTarget - 1 || hitH < minTarget - 1) hitTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", w: Math.round(box.width), h: Math.round(box.height), hitW, hitH, stops, ...(scrolled ? { scrolledIntoView: true } : {}) });
+  };
   if (minTarget >= 44) {
-    for (const element of document.querySelectorAll(CONTROL)) {
-      if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) continue;
-      if (element.closest("[inert],[aria-hidden=true],[data-sonner-toaster]")) continue;
-      const box = element.getBoundingClientRect();
-      if (!inView(box)) continue;
-      if (element.matches("a") && element.closest("p,li,td,blockquote,[data-find-text],.prose,[data-markdown]")) continue;
-      let host = null;
-      for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
-        if (node.matches(CONTROL)) break;
-        if (node.matches("label") || (getComputedStyle(node).cursor === "pointer" && getComputedStyle(node.parentElement ?? document.body).cursor !== "pointer")) {
-          host = node;
-          break;
+    for (const element of document.querySelectorAll(CONTROL)) measure(element, false);
+    // A control scrolled out of its scroller is not a target there, but it is one a scroll away: each
+    // is scrolled into the middle of its scrollers, measured there (`scrolledIntoView` on a finding),
+    // and every scroll position is put back at once, so the page reads as it was shot. Only one that
+    // still cannot come out whole (its scroller is smaller than it) is listed as "scrolled out".
+    for (const element of later) {
+      const saved = [];
+      for (let node = element.parentElement; node; node = node.parentElement) if (node.scrollTop !== 0 || node.scrollLeft !== 0 || node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) saved.push([node, node.scrollTop, node.scrollLeft]);
+      try {
+        element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        measure(element, true);
+      } finally {
+        for (const [node, top, left] of saved) {
+          node.scrollTop = top;
+          node.scrollLeft = left;
         }
       }
-      const hits = (x, y) => {
-        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
-        const at = document.elementFromPoint(x, y);
-        // No element there: past the viewport's edge (as above).
-        if (at === null) return true;
-        if (element.contains(at) || at.closest(CONTROL) === element) return true;
-        // Inside its own box under something that takes no tap (a sticky composer, a scroller's clip):
-        // where it sits after a scroll, not its size. Under another control it is a miss.
-        if (x >= box.left && x < box.right && y >= box.top && y < box.bottom && at.closest(CONTROL) === null) return true;
-        // Under an open menu or popover above it (it isn't tappable there until that closes).
-        if (at.closest("[role=menu],[data-slot$=-popup]:not([data-slot=dialog-popup]):not([data-slot=alert-dialog-popup])") && !element.closest("[role=menu],[data-slot$=-popup]")) return true;
-        // Under a bar that floats over the scroller (the chat's header pill: its layer takes no tap,
-        // only its pill does): where a scroll left it, as above. A scroll brings it out.
-        for (let up = at; up && up !== document.body; up = up.parentElement) {
-          if (up.contains(element)) break;
-          if (getComputedStyle(up).pointerEvents === "none") return true;
-        }
-        return host !== null && host.contains(at) && (at.closest(CONTROL) === null || !host.contains(at.closest(CONTROL)));
-      };
-      const cx = box.left + box.width / 2;
-      const cy = box.top + box.height / 2;
-      if (scrolledOut(element, box)) {
-        notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "scrolled out" });
-        continue;
-      }
-      if (coveredAtCentre(element, host, cx, cy)) {
-        notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "covered" });
-        continue;
-      }
-      if (!hits(cx, cy)) continue;
-      // Where a reach stops short, what the finger lands on instead (for reading the rule's findings).
-      const stops = [];
-      const reach = (dx, dy) => {
-        let steps = 0;
-        while (steps < 30 && hits(cx + dx * (steps + 1), cy + dy * (steps + 1))) steps += 1;
-        if (steps < minTarget / 2 - 1) {
-          const at = document.elementFromPoint(cx + dx * (steps + 1), cy + dy * (steps + 1));
-          stops.push(`${dx < 0 ? "left" : dx > 0 ? "right" : dy < 0 ? "up" : "down"}: ${at ? `${at.tagName.toLowerCase()}${at.getAttribute("data-testid") ? `[${at.getAttribute("data-testid")}]` : ""}${at.getAttribute("data-slot") ? `[${at.getAttribute("data-slot")}]` : ""} "${label(at).slice(0, 24)}"` : "nothing"}`);
-        }
-        return steps;
-      };
-      const hitW = reach(-1, 0) + reach(1, 0) + 1;
-      const hitH = reach(0, -1) + reach(0, 1) + 1;
-      // 1 px of slack: the probe steps whole pixels from a centre that can sit on a half pixel.
-      if (hitW < minTarget - 1 || hitH < minTarget - 1) hitTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", w: Math.round(box.width), h: Math.round(box.height), hitW, hitH, stops });
     }
   }
   const low = [];
@@ -623,10 +645,11 @@ function auditPage(minTarget) {
 /**
  * The phone-target probe's own check (touch-left), on a planted page a phone's size, so a change to
  * the probe can neither hide a real small target nor bring back a control a finger cannot reach yet.
- * Named: a 24 px button in view, one in view inside a scroller, one whose grown hit area a fixed bar
- * cuts at its edge. Not named: 44 px buttons, a 24 px button whose ::after makes 44 px. Not a target
- * now: a button half scrolled out of its scroller above another button, and a 24 px button with a
- * 44 px ::after under an open fixed sheet. Returns what came out wrong (empty: ok).
+ * Named: a 24 px button in view, one in view inside a scroller, one scrolled away inside it (measured
+ * where a scroll brings it), one whose grown hit area a fixed bar cuts at its edge. Not named: 44 px
+ * buttons (one of them half scrolled out of its scroller, above another button: whole once scrolled),
+ * a 24 px button whose ::after makes 44 px. Not a target now: a 24 px button with a 44 px ::after
+ * under an open fixed sheet. Returns what came out wrong (empty: ok).
  */
 async function probeSelfCheck(): Promise<Array<string>> {
   const html = `<style>
@@ -641,6 +664,7 @@ async function probeSelfCheck(): Promise<Array<string>> {
     <div style="position: relative; height: 400px">
       <button data-testid="small-in-scroller" style="left: 10px; top: 10px; width: 24px; height: 24px">d</button>
       <button data-testid="scrolled-out" style="left: 10px; top: 90px; width: 44px; height: 44px">e</button>
+      <button data-testid="small-scrolled-away" style="left: 60px; top: 300px; width: 24px; height: 24px">i</button>
     </div>
   </div>
   <button data-testid="below" style="left: 0; top: 220px; width: 300px; height: 44px">f</button>
@@ -657,8 +681,8 @@ async function probeSelfCheck(): Promise<Array<string>> {
     const named = found.hitTargets.map((target) => target.testid).toSorted();
     const skipped = found.notTargets.map((target) => `${target.testid} (${target.why})`).toSorted();
     const problems: Array<string> = [];
-    const wantNamed = ["edge-under-bar", "small", "small-in-scroller"];
-    const wantSkipped = ["scrolled-out (scrolled out)", "under-sheet (covered)"];
+    const wantNamed = ["edge-under-bar", "small", "small-in-scroller", "small-scrolled-away"];
+    const wantSkipped = ["under-sheet (covered)"];
     if (named.join() !== wantNamed.join()) problems.push(`named ${JSON.stringify(named)}, want ${JSON.stringify(wantNamed)}`);
     if (skipped.join() !== wantSkipped.join()) problems.push(`not targets ${JSON.stringify(skipped)}, want ${JSON.stringify(wantSkipped)}`);
     return problems;
