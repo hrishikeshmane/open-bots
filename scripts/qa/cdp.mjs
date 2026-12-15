@@ -174,6 +174,10 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
         const { requestId, request, type } = message.params;
         // The origin and path only: a query or a fragment can carry a token.
         if (/^https?:/.test(request.url)) inflight.set(`${sessionId} ${requestId}`, { page: pageNumber, type: type ?? "Other", url: `${request.method} ${request.url.split(/[?#]/)[0]}`, at: Date.now() });
+      } else if (message.method === "Network.webSocketCreated") {
+        inflight.set(`${sessionId} ${message.params.requestId}`, { page: pageNumber, type: "WebSocket", url: `WS ${String(message.params.url).split(/[?#]/)[0]}`, at: Date.now(), loader: "" });
+      } else if (message.method === "Network.webSocketClosed") {
+        inflight.delete(`${sessionId} ${message.params.requestId}`);
       } else if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") {
         inflight.delete(`${sessionId} ${message.params.requestId}`);
       }

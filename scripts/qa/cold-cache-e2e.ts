@@ -157,6 +157,7 @@ type Page = {
   waitFor: (selectorOrFn: string | (() => unknown), options?: { timeout?: number }) => Promise<boolean>;
   goto: (url: string) => Promise<unknown>;
   screenshot: (file: string) => Promise<string>;
+  openRequests: () => Array<string>;
 };
 
 /** Polls `expression` in the page until it is truthy (true) or `ms` pass (false). */
@@ -398,7 +399,9 @@ try {
   await other.evaluate(pressJs("[data-testid=devices-sign-out-others-confirm]"));
   const saidSignedOut = await until(page, SIGNED_OUT_JS, 20_000);
   await page.screenshot(path.join(out, "signed-out-live.png"));
-  check("signed out from another browser: this one says so, with no reload", saidSignedOut === true);
+  // What this page showed instead, and its connections then (a WebSocket the server never closed, a request waiting).
+  const notSaid = saidSignedOut === true ? null : { notice: await page.evaluate(`(() => { const node = document.querySelector('[data-testid=connection-notice]'); return node ? { state: node.getAttribute('data-state'), text: node.textContent?.slice(0, 120) } : null; })()`).catch(() => null), open: page.openRequests() };
+  check("signed out from another browser: this one says so, with no reload", saidSignedOut === true, notSaid ?? undefined);
   check("signed out: the cache database is empty (every chat, the shell, the server config)", await emptied(page), db);
   await sleep(2_500);
   const keptAfterSignOut = JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>;

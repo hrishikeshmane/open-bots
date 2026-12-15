@@ -127,12 +127,13 @@ try {
     await page.evaluate(`document.querySelector('[data-testid=composer-input]').focus(), 'noop'`);
     await page.send("Input.insertText", { text });
     await sleep(300);
+    const typed = await page.evaluate(`(() => { const input = document.querySelector('[data-testid=composer-input]'); return { value: input?.value ?? input?.textContent ?? null, focused: document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null, hasFocus: document.hasFocus() }; })()`);
     // Escape closes the composer's slash menu ("/fail" opens it); the words stay.
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(200);
     const facts = (await page.evaluate(`(() => { const input = document.querySelector('[data-testid=composer-input]'); const button = document.querySelector('[data-testid=composer-send]'); const value = input?.value ?? input?.textContent ?? null; if (!button || button.disabled) return { sent: false, value, button: button ? 'disabled' : 'none' }; button.click(); return { sent: true, value }; })()`)) as { sent: boolean };
-    if (!facts.sent) say(`composer: ${JSON.stringify(facts)}`);
+    if (!facts.sent) say(`composer: ${JSON.stringify(facts)}; right after typing: ${JSON.stringify(typed)}`);
     return facts.sent;
   };
   const settled = async (count: number, label: string) => {
