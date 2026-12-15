@@ -266,6 +266,8 @@ function fakeT3() {
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     },
     emit,
+    /** Any shell item, as the server sends it (a chat removed, a fresh snapshot). */
+    push: (item) => onItem(item),
   };
   return api;
 }
@@ -441,6 +443,35 @@ describe("the handoff rule (identity-bound, owner-chains only)", () => {
     assert.throws(() => addRule(m.paths, from.botId, { identity: from.identity, kind: "handoff", match: { to: to.botId, toIdentity: to.identity, scope: "all" }, origin: { threadId: "thread-a", requestId: "ho_0000000000000002" } }), /owner-chains/);
     assert.throws(() => addRule(m.paths, from.botId, { identity: from.identity, kind: "handoff", match: { to: to.botId, toIdentity: to.identity, scope: "owner-chains", hop: 2 }, origin: { threadId: "thread-a", requestId: "ho_0000000000000003" } }), /owner-chains/);
     assert.equal(readRules(m.paths, from.botId, { identity: from.identity }).rules.length, 1);
+  });
+});
+
+describe("the worker's memory of chats (soak)", () => {
+  it("forgets a chat the shell removed, and every chat a fresh snapshot no longer has: bounded by the chats there are", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    const worker = await workerOn(m, t3);
+    try {
+      const chat = (id, index) => ({ kind: "thread", thread: { id, projectId: "project-b", activeRunId: null, latestRunId: `run-${index}`, latestUserMessageAt: new Date(1_800_000_000_000 + index).toISOString(), pendingRuntimeRequest: null } });
+      // 300 side chats come (a routine's fresh chat, a handoff's, a group chat's wake) and are removed.
+      for (let index = 0; index < 300; index += 1) {
+        t3.push(chat(`side-${index}`, index));
+        if (index % 50 === 0) await worker.tick();
+        t3.push({ kind: "thread-removed", threadId: `side-${index}` });
+      }
+      await worker.tick();
+      const afterRemoved = worker.remembered();
+      assert.ok(afterRemoved.scanned <= 2 && afterRemoved.messagedAt <= 2, JSON.stringify(afterRemoved));
+      // 100 more go while the shell is away: the next snapshot (only the two home chats) drops them.
+      for (let index = 300; index < 400; index += 1) t3.push(chat(`side-${index}`, index));
+      await worker.tick();
+      assert.ok(worker.remembered().messagedAt >= 100, "remembered while they are in the shell");
+      t3.push({ kind: "snapshot", projects: [{ id: "project-a", title: "Research Analyst" }, { id: "project-b", title: "Inbox Concierge" }], threads: ["thread-a", "thread-b"].map((id) => ({ id, projectId: id === "thread-a" ? "project-a" : "project-b", activeRunId: null, latestRunId: null })) });
+      const afterSnapshot = worker.remembered();
+      assert.ok(afterSnapshot.scanned <= 2 && afterSnapshot.messagedAt <= 2, JSON.stringify(afterSnapshot));
+    } finally {
+      worker.stop();
+    }
   });
 });
 
