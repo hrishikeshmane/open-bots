@@ -88,8 +88,8 @@ export function FileCard(props: {
           {props.busy ? <Spinner className="size-4" /> : <Icon aria-hidden="true" />}
         </span>
         <span className="grid min-w-0 gap-px">
-          <FileName className="text-[13px] font-medium text-strong max-md:text-sm" name={props.name} testId="file-card-name" />
-          <span className={cn("truncate text-[11.5px] max-md:text-[12.5px]", props.problem ? "text-warning-foreground" : "text-faint")} data-testid="file-card-meta">
+          <FileName className="text-13 font-medium text-strong max-md:text-sm" name={props.name} testId="file-card-name" />
+          <span className={cn("truncate text-11.5 max-md:text-12.5", props.problem ? "text-warning-foreground" : "text-faint")} data-testid="file-card-meta">
             {props.problem ?? props.meta ?? " "}
           </span>
         </span>

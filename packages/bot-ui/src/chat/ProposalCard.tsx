@@ -53,7 +53,7 @@ function Line(props: { readonly label: string; readonly children: ReactNode; rea
 /** Plain text on purpose: a proposal's prompt never renders as Markdown or HTML. */
 function PromptText(props: { readonly prompt: string }) {
   return (
-    <p className="mt-1 max-h-48 overflow-y-auto rounded-lg bg-control px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm" data-testid="proposal-prompt" dir="auto">
+    <p className="mt-1 max-h-48 overflow-y-auto rounded-lg bg-control px-3 py-2 text-13 leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm" data-testid="proposal-prompt" dir="auto">
       {props.prompt}
     </p>
   );
@@ -77,7 +77,7 @@ export function RoutineProposalCard(props: {
       <ChatCard data-state="invalid" data-testid="proposal-card" tone="error">
         <ChatCardHeader icon={<CircleSlashIcon />} subtitle="Nothing was created" title="This routine proposal can't be used" tone="error" />
         <ChatCardBody className="pb-3">
-          <p className="text-[13px] text-muted-foreground max-md:text-sm" data-testid="proposal-problem">
+          <p className="text-13 text-muted-foreground max-md:text-sm" data-testid="proposal-problem">
             {state.kind === "invalid" ? state.reason : "It couldn't be read."}
           </p>
         </ChatCardBody>
@@ -96,7 +96,7 @@ export function RoutineProposalCard(props: {
         }
       />
       <ChatCardBody>
-        <dl className="grid gap-1 text-[13px] max-md:text-sm">
+        <dl className="grid gap-1 text-13 max-md:text-sm">
           <Line label="When" testId="proposal-when">
             {view.when}
             {view.zone ? <span className="text-muted-foreground"> ({view.zone})</span> : null}
@@ -115,11 +115,11 @@ export function RoutineProposalCard(props: {
         </dl>
         {view.summary ? (
           <>
-            <p className="mt-2.5 text-[13px] leading-relaxed text-foreground max-md:text-sm" data-testid="proposal-summary" dir="auto">
+            <p className="mt-2.5 text-13 leading-relaxed text-foreground max-md:text-sm" data-testid="proposal-summary" dir="auto">
               {view.summary}
             </p>
             <details className="group mt-1.5" data-testid="proposal-details">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-[13px] [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-13 [&::-webkit-details-marker]:hidden">
                 {view.once ? "What it sends" : "What it sends each time"}
                 <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
               </summary>
@@ -128,23 +128,23 @@ export function RoutineProposalCard(props: {
           </>
         ) : (
           <>
-            <p className="mt-2.5 text-xs text-muted-foreground max-md:text-[13px]">{view.once ? "It sends this:" : "It sends this each time:"}</p>
+            <p className="mt-2.5 text-xs text-muted-foreground max-md:text-13">{view.once ? "It sends this:" : "It sends this each time:"}</p>
             <PromptText prompt={view.prompt} />
           </>
         )}
         {state.kind === "blocked" ? (
-          <p className="mt-2 text-xs text-warning-foreground max-md:text-[13px]" data-testid="proposal-blocked" role="status">
+          <p className="mt-2 text-xs text-warning-foreground max-md:text-13" data-testid="proposal-blocked" role="status">
             {state.reason}
           </p>
         ) : state.kind === "ready" && state.warning ? (
-          <p className="mt-2 text-xs text-warning-foreground max-md:text-[13px]" data-testid="proposal-warning">
+          <p className="mt-2 text-xs text-warning-foreground max-md:text-13" data-testid="proposal-warning">
             {state.warning}
           </p>
         ) : state.kind === "created" && state.note ? (
-          <p className="mt-2 text-xs text-muted-foreground max-md:text-[13px]">{state.note}</p>
+          <p className="mt-2 text-xs text-muted-foreground max-md:text-13">{state.note}</p>
         ) : null}
         {props.error ? (
-          <p className="mt-2 text-xs text-error-foreground max-md:text-[13px]" data-testid="proposal-error" role="alert">
+          <p className="mt-2 text-xs text-error-foreground max-md:text-13" data-testid="proposal-error" role="alert">
             {props.error}
           </p>
         ) : null}

@@ -19,7 +19,7 @@
       "local": "src/chat/ComposerCommandMenu.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the drawer on the composer's top edge (ComposerBanner Attachment and Surface), rows, scroll-into-view, press that keeps the field's focus and the empty line as upstream; a plain listbox the textarea drives instead of Base UI's Command; OpenBots' items (bot-ui composer/composerSlashCommandSearch); files, pull requests, threads, machines and skill badges dropped; a one-time rise from the composer's edge"
+      "note": "the drawer on the composer's top edge (ComposerBanner Attachment and Surface), rows, scroll-into-view, press that keeps the field's focus and the empty line as upstream; a plain listbox the textarea drives instead of Base UI's Command; OpenBots' items (bot-ui composer/composerSlashCommandSearch); files, pull requests, threads, machines and skill badges dropped; a one-time rise from the composer's edge; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/chat/ComposerControl.tsx",
@@ -65,7 +65,7 @@
       "local": "src/chat/DockAlsoWaiting.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "line style only (lineClassName, icon, cut text, inline action with its touch hit area), for the dock's \"Also waiting: \u2026 \u00b7 Show\" line (research 29 WP4); not centred in the timeline's column, no NoticeText details popover"
+      "note": "line style only (lineClassName, icon, cut text, inline action with its touch hit area), for the dock's \"Also waiting: \u2026 \u00b7 Show\" line (research 29 WP4); not centred in the timeline's column, no NoticeText details popover; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/chat/TimelineUserMessageRow.tsx",
@@ -100,21 +100,21 @@
       "local": "src/chat/PendingApproval.tsx",
       "mode": "adapted",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
-      "note": "docked presentation kept (research 29 arena A): upstream deleted ComposerPendingApprovalPanel.tsx (#26255) and shows approvals on timeline rows; its whole, selectable command block (max-h-40, scrolls, never cut) taken, credentials masked in what is shown; with ComposerPendingApprovalActions.tsx, our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope"
+      "note": "docked presentation kept (research 29 arena A): upstream deleted ComposerPendingApprovalPanel.tsx (#26255) and shows approvals on timeline rows; its whole, selectable command block (max-h-40, scrolls, never cut) taken, credentials masked in what is shown; with ComposerPendingApprovalActions.tsx, our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/chat/ComposerPendingApprovalActions.tsx",
       "local": "src/chat/PendingApproval.tsx",
       "mode": "adapted",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
-      "note": "merged into PendingApproval.tsx (see the TimelinePendingApprovalRow.tsx entry: ComposerPendingApprovalPanel.tsx is gone upstream); the More menu is MenuPopup width=\"content\" (#22566), our max width kept for long scoped labels on a phone"
+      "note": "merged into PendingApproval.tsx (see the TimelinePendingApprovalRow.tsx entry: ComposerPendingApprovalPanel.tsx is gone upstream); the More menu is MenuPopup width=\"content\" (#22566), our max width kept for long scoped labels on a phone; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/chat/ComposerPendingUserInputPanel.tsx",
       "local": "src/chat/PendingUserInput.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "our question rows (Cards.tsx QuestionFields): #23255's radio (OptionRadio, ported) or CheckboxMark first and the key in Kbd last, unpicked rows dimmed, the folded header's separator; lettered keys (digits are the composer's), free text in the card (the composer stays the chat's), Answer for what a tap can't finish"
+      "note": "our question rows (Cards.tsx QuestionFields): #23255's radio (OptionRadio, ported) or CheckboxMark first and the key in Kbd last, unpicked rows dimmed, the folded header's separator; lettered keys (digits are the composer's), free text in the card (the composer stays the chat's), Answer for what a tap can't finish; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/chat/WorkLog.tsx",
@@ -171,7 +171,7 @@
       "local": "src/components/button.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "as upstream; the caller's className is cn's last argument instead of folded into buttonVariants, so a caller's size wins at every width (lib/utils.ts cn); press and focus-ring timing come from theme.css \"Primitives\""
+      "note": "as upstream; the caller's className is cn's last argument instead of folded into buttonVariants, so a caller's size wins at every width (lib/utils.ts cn); press and focus-ring timing come from theme.css \"Primitives\"; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/ui/checkbox.tsx",
@@ -401,7 +401,7 @@
       "local": "src/components/SettingsSidebarNav.tsx",
       "mode": "adapted",
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
-      "note": "the search field over the groups, the results listbox (arrows, Return, Escape clears the field first, \"No settings found\") and each group's heading kept outside its group, as upstream; the index, routes, prefetch, compact rail and sign-in footer are props or dropped (OpenBots' own pages and rows, shell-s5); an item's status (an amber dot and one line under its label) added"
+      "note": "the search field over the groups, the results listbox (arrows, Return, Escape clears the field first, \"No settings found\") and each group's heading kept outside its group, as upstream; the index, routes, prefetch, compact rail and sign-in footer are props or dropped (OpenBots' own pages and rows, shell-s5); an item's status (an amber dot and one line under its label) added; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/ui/shared-tooltip.tsx",
@@ -755,7 +755,7 @@
       "local": "src/markdown/MarkdownCodeBlock.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "MarkdownCodeBlockFrame and MarkdownCodeBlock as upstream (header, wrap toggle on by default as T3 wordWrap, copy, view toggle, diagram mode); the fence title or language as text (no Pierre file icons), no Run in terminal; the body is CodeBlock.tsx HighlightedCode (plain until the highlighter loads, same geometry) instead of the Suspense SuspenseShikiCodeBlock; replaces our CodeBlock frame; under a coarse pointer the header buttons sit 16px apart so their 44px hit areas do not overlap, and the header has 8px above and beside them so the frame's overflow-hidden never cuts those hit areas"
+      "note": "MarkdownCodeBlockFrame and MarkdownCodeBlock as upstream (header, wrap toggle on by default as T3 wordWrap, copy, view toggle, diagram mode); the fence title or language as text (no Pierre file icons), no Run in terminal; the body is CodeBlock.tsx HighlightedCode (plain until the highlighter loads, same geometry) instead of the Suspense SuspenseShikiCodeBlock; replaces our CodeBlock frame; under a coarse pointer the header buttons sit 16px apart so their 44px hit areas do not overlap, and the header has 8px above and beside them so the frame's overflow-hidden never cuts those hit areas; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "components/chat/MarkdownDetails.tsx",
@@ -860,7 +860,7 @@
       "local": "src/chat/ProviderInstanceIcon.tsx",
       "mode": "adapted",
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
-      "note": "the logo table (Claude, OpenAI), their colours and the initials fallback as upstream, the driver as a plain string; the ACP-registry icon fetch, provider package icons, custom-endpoint tiles, accent colours and the instance badge dropped (Bots run on Claude, Codex and, in dev, the fake agent)"
+      "note": "the logo table (Claude, OpenAI), their colours and the initials fallback as upstream, the driver as a plain string; the ACP-registry icon fetch, provider package icons, custom-endpoint tiles, accent colours and the instance badge dropped (Bots run on Claude, Codex and, in dev, the fake agent); text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
     },
     {
       "upstream": "speech/requestMicrophone.ts",

@@ -115,10 +115,10 @@ export function VoiceTiles(props: {
                   </span>
                 )}
               </span>
-              <span className={cn("max-w-full truncate text-[13px]", checked ? "font-medium text-strong" : "text-foreground")} dir="auto">
+              <span className={cn("max-w-full truncate text-13", checked ? "font-medium text-strong" : "text-foreground")} dir="auto">
                 {option.name}
               </span>
-              <span className={cn("-mt-1.5 max-w-full truncate text-[12px]", option.online ? "text-warning-foreground" : "text-muted-foreground")} dir="auto">
+              <span className={cn("-mt-1.5 max-w-full truncate text-12", option.online ? "text-warning-foreground" : "text-muted-foreground")} dir="auto">
                 {option.online ? `Online · ${option.detail}` : option.detail}
               </span>
             </button>

@@ -131,7 +131,7 @@ export function DraftEditFields(props: {
 /** "You edited this · Reset" under an edited body: the Bot's version is one tap back. */
 export function EditedLine(props: { readonly onReset: () => void; readonly disabled: boolean; readonly botName?: string | undefined }) {
   return (
-    <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground max-md:text-[13px]" data-testid="draft-edited">
+    <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground max-md:text-13" data-testid="draft-edited">
       <span>You edited this.</span>
       <button
         aria-label={`Reset to ${props.botName ? `${props.botName}'s` : "the Bot's"} version`}

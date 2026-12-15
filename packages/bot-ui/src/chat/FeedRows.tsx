@@ -80,7 +80,7 @@ export function BotRow(props: {
       {props.named ? (
         <div
           // 4px in from the bubble's edge, as Grok's (roomsfix: ps-4 put it right of the reply text).
-          className="mb-1 truncate ps-1 text-[13.5px] text-muted-foreground transition-colors duration-(--duration-color) hover:text-bot-text"
+          className="mb-1 truncate ps-1 text-13.5 text-muted-foreground transition-colors duration-(--duration-color) hover:text-bot-text"
           data-testid="bot-row-name"
           dir="auto"
           style={props.bot.color ? ({ "--bot": props.bot.color } as CSSProperties) : undefined}
@@ -121,7 +121,7 @@ export function foldKey(text: string): string {
 }
 
 /** A reply's type in its bubble (Grok: 15px on a tighter 1.38 leading; phones keep 16px). */
-const REPLY_TYPE = "text-[15px] leading-[22px] max-md:text-[16px] max-md:leading-[1.45]";
+const REPLY_TYPE = "text-15 leading-5.5 max-md:text-16 max-md:leading-[1.45]";
 
 /**
  * Assistant text, in the type of the reply bubble around it (bot-web MessageRows ReplyMessage).
@@ -200,7 +200,7 @@ export const AssistantBody = memo(function AssistantBody(props: {
         <button
           aria-controls={bodyId}
           aria-expanded={!folded}
-          className="mt-1 flex items-center text-[13px] font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[14px]"
+          className="mt-1 flex items-center text-13 font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-14"
           data-testid="assistant-message-more"
           onClick={() => setExpanded((value) => !value)}
           type="button"
@@ -290,7 +290,7 @@ export const UserBubble = memo(function UserBubble(props: {
         <button
           aria-controls={bodyId}
           aria-expanded={expanded}
-          className="mt-1 flex items-center text-[13px] font-medium whitespace-normal text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[14px]"
+          className="mt-1 flex items-center text-13 font-medium whitespace-normal text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-14"
           data-testid="user-message-more"
           onClick={() => setExpanded((value) => !value)}
           type="button"
@@ -302,7 +302,7 @@ export const UserBubble = memo(function UserBubble(props: {
   );
   return (
     <div className="group/message relative flex flex-col items-end gap-1" data-local={props.local ?? undefined} data-testid="user-message" onFocus={props.onIntent} onPointerOver={props.onIntent}>
-      {props.attribution && !folded ? <span className="text-[11.5px] text-faint max-md:text-[12.5px]">{props.attribution}</span> : null}
+      {props.attribution && !folded ? <span className="text-11.5 text-faint max-md:text-12.5">{props.attribution}</span> : null}
       {props.attachments}
       {/* Only files (their cards are `attachments`): no empty bubble. */}
       {props.text === "" && props.attachments && !props.quote && !folded ? null : props.folded ? (
@@ -338,7 +338,7 @@ export const UserBubble = memo(function UserBubble(props: {
         {...props.holdProps}
         {...(props.focusable ? ROW_FOCUS : null)}
         className={cn(
-          "relative max-w-[75%] rounded-bubble bubble-accent px-3.5 py-2.5 text-[15px] leading-[22px] break-words whitespace-pre-wrap max-md:max-w-[82%] max-md:text-base",
+          "relative max-w-[75%] rounded-bubble bubble-accent px-3.5 py-2.5 text-15 leading-5.5 break-words whitespace-pre-wrap max-md:max-w-[82%] max-md:text-base",
           ROW_RING,
           // Dimmed only once a send is slow, as "Sending…" shows (a quick one never flickers,
           // MOTION-REVIEW-2 N8): mounted at full, it dims after 600 ms and brightens back at once
@@ -380,7 +380,7 @@ export const UserBubble = memo(function UserBubble(props: {
       ) : props.local === "sending" ? (
         // Hung in the gap under the bubble (the next row's top margin), so it moves nothing when it
         // goes; it shows only once a send is slow (a quick one never flashes it).
-        <span className="pointer-events-none absolute top-full end-0 mt-0.5 text-[11.5px] text-faint sending-late" data-testid="user-message-sending">
+        <span className="pointer-events-none absolute top-full end-0 mt-0.5 text-11.5 text-faint sending-late" data-testid="user-message-sending">
           Sending…
         </span>
       ) : null}
@@ -472,7 +472,7 @@ export const EventChip = memo(function EventChip(props: {
 }) {
   const Icon = CHIP_ICONS[props.icon] ?? InfoIcon;
   const className = cn(
-    "flex flex-wrap items-center justify-center gap-[7px] self-center text-center text-[12.5px] text-muted-foreground max-md:text-[13px]",
+    "flex flex-wrap items-center justify-center gap-[7px] self-center text-center text-12.5 text-muted-foreground max-md:text-13",
     props.tone === "warn" && "text-warning-foreground",
     props.tone === "fail" && "text-destructive-foreground",
   );
@@ -535,7 +535,7 @@ export const EventChip = memo(function EventChip(props: {
 export function ContextBoundary(props: { readonly text: string; readonly note: string; readonly next: boolean; readonly onUndo?: (() => void) | undefined }) {
   return (
     // A centred faint caption like the day's: no hairlines (Grok draws none in a DM).
-    <div className="flex w-full items-center justify-center text-xs text-faint max-md:text-[13px]" data-next={props.next || undefined} data-testid="context-boundary" role={props.onUndo ? undefined : "separator"} title={props.note}>
+    <div className="flex w-full items-center justify-center text-xs text-faint max-md:text-13" data-next={props.next || undefined} data-testid="context-boundary" role={props.onUndo ? undefined : "separator"} title={props.note}>
       <span className="flex shrink-0 items-center gap-2">
         <span>{props.text}</span>
         <span className="sr-only">{props.note}</span>
@@ -575,7 +575,7 @@ export function PeerCaption(props: { readonly senders: ReadonlyArray<BotIdentity
   return (
     <div
       aria-label={peerCaptionText(props.senders.map((sender) => sender.name))}
-      className="self-center text-center text-xs text-faint max-md:text-[13px]"
+      className="self-center text-center text-xs text-faint max-md:text-13"
       data-testid="peer-caption"
       role="separator"
     >
@@ -623,7 +623,7 @@ export const WorkedToggle = memo(function WorkedToggle(props: {
         aria-expanded={props.expanded}
         data-testid="worked-toggle"
         label={
-          <span className="text-[12.5px] text-faint group-hover/timeline-row:text-muted-foreground max-md:text-[13.5px]">
+          <span className="text-12.5 text-faint group-hover/timeline-row:text-muted-foreground max-md:text-13.5">
             {props.label}
             {props.summary ? <span data-testid="worked-summary"> · {props.summary}</span> : null}
           </span>
@@ -695,7 +695,7 @@ export const StepList = memo(function StepList(props: {
   return (
     <div
       // Phones: every expandable line is a 44px target (WorkLog rows are 24px and take no className).
-      className="mb-1 border-s border-border-soft ps-3 text-[13px] max-md:ps-2.5 max-md:[&_[role=button]]:flex max-md:[&_[role=button]]:min-h-11 max-md:[&_[role=button]]:flex-col max-md:[&_[role=button]]:justify-center"
+      className="mb-1 border-s border-border-soft ps-3 text-13 max-md:ps-2.5 max-md:[&_[role=button]]:flex max-md:[&_[role=button]]:min-h-11 max-md:[&_[role=button]]:flex-col max-md:[&_[role=button]]:justify-center"
       data-testid="step-list"
       id={props.id}
     >
@@ -705,7 +705,7 @@ export const StepList = memo(function StepList(props: {
             aria-expanded={groupOpen}
             data-testid="step-group"
             icon={<ListIcon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={1.75} />}
-            label={<span className="text-[13px] text-muted-foreground max-md:text-[14px]">{props.summary}</span>}
+            label={<span className="text-13 text-muted-foreground max-md:text-14">{props.summary}</span>}
             onClick={() => setGroupOpen((value) => !value)}
             trailing={<ChevronRightIcon aria-hidden="true" className={cn("size-3 shrink-0 text-faint transition-transform motion-reduce:transition-none", groupOpen && "rotate-90")} strokeWidth={2.25} />}
           />
@@ -723,10 +723,10 @@ export const StepList = memo(function StepList(props: {
               icon={step.app ? <AppTile app={step.app} /> : <Icon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={1.75} />}
               key={step.key}
               label={
-                <span className="text-[13px] text-muted-foreground max-md:text-[14px]">
+                <span className="text-13 text-muted-foreground max-md:text-14">
                   {step.app ? <span className="me-1.5 font-medium text-foreground">{step.app.label}</span> : null}
                   {step.label}
-                  {step.mono ? <code className="ms-1.5 font-mono text-[12px] text-foreground">{step.mono}</code> : null}
+                  {step.mono ? <code className="ms-1.5 font-mono text-12 text-foreground">{step.mono}</code> : null}
                 </span>
               }
               onClick={hasDetail ? () => toggle(step.key) : undefined}
@@ -748,7 +748,7 @@ export const StepList = memo(function StepList(props: {
                 ) : step.status === "running" ? (
                   <Spinner className="size-3.5 shrink-0 text-faint" />
                 ) : step.durationMs !== null && step.durationMs >= 1_000 ? (
-                  <span className="shrink-0 font-mono text-[11px] text-faint tabular-nums">{formatStepDuration(step.durationMs)}</span>
+                  <span className="shrink-0 font-mono text-11 text-faint tabular-nums">{formatStepDuration(step.durationMs)}</span>
                 ) : step.status === "ok" && step.icon === "app" ? (
                   <CheckIcon aria-label="Done" className="size-3.5 shrink-0 text-faint" />
                 ) : null
@@ -760,7 +760,7 @@ export const StepList = memo(function StepList(props: {
                   {step.markdown ? (
                     <BotMarkdown text={step.detail!} variant="muted" />
                   ) : (
-                    <pre className="font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">{step.detail}</pre>
+                    <pre className="font-mono text-12 leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">{step.detail}</pre>
                   )}
                 </WorkLogDetails>
               ) : null}
@@ -795,7 +795,7 @@ function MoreStepsRow(props: { readonly anchorId: string; readonly count: number
       data-state={state.loading ? "loading" : state.error ? "error" : "idle"}
       data-testid="more-steps"
       icon={<ListIcon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={1.75} />}
-      label={<span className="text-[13px] text-muted-foreground max-md:text-[14px]">{state.loading ? `Loading ${steps}…` : state.error ? `Couldn't load ${steps} · Try again` : steps}</span>}
+      label={<span className="text-13 text-muted-foreground max-md:text-14">{state.loading ? `Loading ${steps}…` : state.error ? `Couldn't load ${steps} · Try again` : steps}</span>}
       onClick={load}
       trailing={state.loading ? <Spinner className="size-3.5 shrink-0 text-faint" /> : <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0 text-faint" strokeWidth={2} />}
     />
@@ -949,7 +949,7 @@ export const PendingRow = memo(function PendingRow(props: {
     </span>
   );
   return (
-    <div className="grid grid-cols-[28px_1fr] items-center gap-3 text-[13px] text-muted-foreground max-md:grid-cols-[20px_1fr] max-md:gap-2.5 max-md:text-[14.5px]" data-testid="pending-row" ref={rowRef}>
+    <div className="grid grid-cols-[28px_1fr] items-center gap-3 text-13 text-muted-foreground max-md:grid-cols-[20px_1fr] max-md:gap-2.5 max-md:text-14.5" data-testid="pending-row" ref={rowRef}>
       <BotAvatar className="ms-1 max-md:ms-0" color={props.bot.color} shape={props.bot.shape} size={20} state="working" />
       {canToggle ? (
         <button
@@ -993,7 +993,7 @@ export const OutcomeLine = memo(function OutcomeLine(props: {
             ? CircleSlashIcon
             : CircleXIcon;
   return (
-    <div className="flex min-w-0 items-center gap-2 text-[13px] max-md:text-[14px]" data-testid="outcome-line">
+    <div className="flex min-w-0 items-center gap-2 text-13 max-md:text-14" data-testid="outcome-line">
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", positive ? "text-success" : "text-faint")} data-outcome-icon="" strokeWidth={2.25} />
       {props.app ? <AppTile app={props.app} /> : null}
       {/* The label never shrinks: beside a long preview it stays on one line ("You answered") and the

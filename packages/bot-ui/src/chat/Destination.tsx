@@ -26,7 +26,7 @@ const useFinePointer = () => useSyncExternalStore(subscribeFinePointer, () => fi
 
 function Badge(props: { readonly children: string; readonly testId: string }) {
   return (
-    <span className="shrink-0 rounded-[5px] bg-warning-surface px-1 text-[11px] leading-4 font-medium text-warning-foreground max-md:text-[12px]" data-testid={props.testId}>
+    <span className="shrink-0 rounded-[5px] bg-warning-surface px-1 text-11 leading-4 font-medium text-warning-foreground max-md:text-12" data-testid={props.testId}>
       {props.children}
     </span>
   );
@@ -75,7 +75,7 @@ export function DraftDestinationPanel(props: {
     const loading = view.status === "truncated";
     return (
       <div
-        className="mx-3.5 mt-2.5 rounded-[10px] border border-dashed border-border px-3 py-2 text-[12.5px] max-md:text-[13.5px]"
+        className="mx-3.5 mt-2.5 rounded-[10px] border border-dashed border-border px-3 py-2 text-12.5 max-md:text-13.5"
         data-state={loading ? "loading" : props.reviewed ? "reviewed" : "review"}
         data-testid="draft-destination"
       >
@@ -105,7 +105,7 @@ export function DraftDestinationPanel(props: {
   });
   return (
     <div
-      className={cn("mx-3.5 mt-2.5 rounded-[10px] border px-3 py-2 text-[12.5px] max-md:text-[13.5px]", (view.needsConfirm && !props.confirmed) || (view.needsReview && !props.reviewed) ? "border-warning/40" : "border-border-soft")}
+      className={cn("mx-3.5 mt-2.5 rounded-[10px] border px-3 py-2 text-12.5 max-md:text-13.5", (view.needsConfirm && !props.confirmed) || (view.needsReview && !props.reviewed) ? "border-warning/40" : "border-border-soft")}
       data-review={view.needsReview ? (props.reviewed ? "reviewed" : "required") : undefined}
       data-state={view.needsConfirm ? (props.confirmed ? "confirmed" : "confirm") : "clear"}
       data-testid="draft-destination"

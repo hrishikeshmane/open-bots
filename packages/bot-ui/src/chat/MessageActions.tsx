@@ -65,7 +65,7 @@ export function ReactionRow(props: {
           aria-pressed={props.current === emoji}
           className={cn(
             "press grid place-items-center rounded-full leading-none hover:bg-row-hover",
-            large ? "size-12 text-[24px]" : "size-7 text-[16px]",
+            large ? "size-12 text-24" : "size-7 text-16",
             props.current === emoji && "bg-bot-tint",
           )}
           data-testid="reaction-pick"
@@ -278,7 +278,7 @@ export function ReactionPill(props: { readonly emoji: string; readonly onRemove:
       aria-label={`Your reaction ${props.emoji}. Remove it`}
       className={cn(
         props.animate && "chip-pop",
-        "absolute -bottom-4 z-[1] inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-bot-bubble px-2 text-[13px] leading-none ring-2 ring-canvas select-none hover:bg-row-hover",
+        "absolute -bottom-4 z-[1] inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-bot-bubble px-2 text-13 leading-none ring-2 ring-canvas select-none hover:bg-row-hover",
         "before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-['']",
         props.align === "end" ? "end-2.5" : "start-2.5",
       )}
@@ -310,8 +310,8 @@ export function QuoteCard(props: {
     <>
       <span aria-hidden="true" className="w-[3px] shrink-0 self-stretch rounded-full bg-[color-mix(in_srgb,var(--bot)_70%,transparent)]" />
       <span className="grid min-w-0 gap-0.5 text-start">
-        {props.author ? <span className="truncate text-[11.5px] font-medium text-muted-foreground max-md:text-[12.5px]">{props.author}</span> : null}
-        <span className={cn("text-[13px] leading-[1.45] text-foreground/85 max-md:text-[14px]", props.variant === "composer" ? "line-clamp-2" : "line-clamp-3")} dir="auto">
+        {props.author ? <span className="truncate text-11.5 font-medium text-muted-foreground max-md:text-12.5">{props.author}</span> : null}
+        <span className={cn("text-13 leading-[1.45] text-foreground/85 max-md:text-14", props.variant === "composer" ? "line-clamp-2" : "line-clamp-3")} dir="auto">
           {props.text}
         </span>
       </span>

@@ -136,9 +136,9 @@ export const PendingApproval = memo(function PendingApproval(props: {
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
           <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
-            <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-[13px]">
+            <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-13">
               {/* The card's question, at the handoff card's title size: the strongest words in it (design-2). */}
-              <span className="shrink-0 text-[13.5px] font-semibold text-strong max-md:text-[14.5px]" data-testid="approval-title" id={titleId}>
+              <span className="shrink-0 text-13.5 font-semibold text-strong max-md:text-14.5" data-testid="approval-title" id={titleId}>
                 {row.title}
               </span>
               {row.subtitle ? <span className="min-w-0 truncate">{row.subtitle}</span> : null}
@@ -149,7 +149,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
                 </span>
               ) : null}
             </span>
-            {row.meta ? <span className="text-[12.5px] text-muted-foreground">{row.meta}</span> : null}
+            {row.meta ? <span className="text-12.5 text-muted-foreground">{row.meta}</span> : null}
             {row.detail && !editShown ? (
               // Phones: "⋯" sits beside the target's View full request line, not on a row of its own,
               // and over it only: the target keeps the card's full width (QA v0.6: a long command wrapped
@@ -159,9 +159,9 @@ export const PendingApproval = memo(function PendingApproval(props: {
                     (on a phone with the keyboard up, less: the dock's room keeps Deny and Allow once in view). */}
                 <Detail
                   className={cn(
-                    "block w-full min-w-0 overflow-auto rounded-sm text-[13px] text-foreground select-text! [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none focus-visible:ring-inset max-md:text-[14px]",
+                    "block w-full min-w-0 overflow-auto rounded-sm text-13 text-foreground select-text! [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none focus-visible:ring-inset max-md:text-14",
                     row.detailIsCommand
-                      ? "max-h-40 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere max-md:max-h-[min(10rem,max(3.75rem,calc(var(--dock-room,24rem)-12rem)))] max-md:text-[12.5px]"
+                      ? "max-h-40 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere max-md:max-h-[min(10rem,max(3.75rem,calc(var(--dock-room,24rem)-12rem)))] max-md:text-12.5"
                       : "max-h-20 whitespace-pre-line [overflow-wrap:anywhere]",
                   )}
                   data-approval-detail="complete"
@@ -218,9 +218,9 @@ export const PendingApproval = memo(function PendingApproval(props: {
           {visible.filter((action) => action.decision === primary).map(decisionButton)}
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
-      <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-[13px]">
+      <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-13">
         {editShown && editable !== null && textField !== null ? (
-          <div className="grid gap-0.5 text-[13px] text-foreground max-md:text-[14px]" data-edited={changed || undefined}>
+          <div className="grid gap-0.5 text-13 text-foreground max-md:text-14" data-edited={changed || undefined}>
             {edit.editing ? (
               <DraftEditFields disabled={disabled} editable={editable} state={edit} />
             ) : (
@@ -258,7 +258,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
             <button
               aria-controls={full ? requestId : undefined}
               aria-expanded={full}
-              className="text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
+              className="text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-13"
               data-testid="approval-view-request"
               onClick={() => setFull(!full)}
               type="button"
@@ -269,7 +269,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
           {editable !== null ? (
             <button
               aria-expanded={edit.editing}
-              className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 max-md:min-h-11 max-md:text-[13px]"
+              className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 max-md:min-h-11 max-md:text-13"
               data-testid="draft-edit"
               disabled={disabled}
               onClick={() => edit.setEditing(!edit.editing)}
@@ -285,7 +285,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
           <ComposerBanner.Scroll>
             <div className="grid gap-2.5 pb-1" data-testid="approval-request" id={requestId}>
               {row.note === FILE_CONTENT_NOTE ? <p data-testid="approval-note">{row.note}</p> : null}
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12.5px]">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-12.5">
                 {request.tool ? (
                   <>
                     <dt className="text-muted-foreground">Tool</dt>
@@ -305,18 +305,18 @@ export const PendingApproval = memo(function PendingApproval(props: {
               </dl>
               {request.input !== null ? (
                 <div className="grid gap-1">
-                  <div className="text-[12px] text-muted-foreground">
+                  <div className="text-12 text-muted-foreground">
                     {request.inputLabel}
                     {changed ? " · with your edit" : null}
                     {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : props.loadingFull ? " (preview, loading the rest…)" : " (preview)") : null}
                   </div>
-                  <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="approval-input">
+                  <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-12 leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="approval-input">
                     {/* Once edited: what will go, the Bot's arguments with your text in place. */}
                     {changed && editable !== null ? editedInputText(editable, edit.changed) : request.input}
                   </pre>
                 </div>
               ) : (
-                <p className="text-[12.5px] text-muted-foreground">The provider sent no arguments with this request.</p>
+                <p className="text-12.5 text-muted-foreground">The provider sent no arguments with this request.</p>
               )}
             </div>
           </ComposerBanner.Scroll>

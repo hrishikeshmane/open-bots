@@ -89,7 +89,7 @@ export function useRunner() {
  */
 export function EndedLine(props: { readonly text: string; readonly detail: string }) {
   return (
-    <p className="flex items-center gap-2 px-3.5 pt-2.5 pb-3 text-[13px] text-muted-foreground max-md:text-sm" data-testid="card-ended" role="status">
+    <p className="flex items-center gap-2 px-3.5 pt-2.5 pb-3 text-13 text-muted-foreground max-md:text-sm" data-testid="card-ended" role="status">
       <PowerIcon aria-hidden="true" className="size-3.5 shrink-0" />
       <span>
         <span className="font-medium text-foreground">{props.text}</span> · {props.detail}
@@ -101,7 +101,7 @@ export function EndedLine(props: { readonly text: string; readonly detail: strin
 export function CardError(props: { readonly error: string | null }) {
   if (!props.error) return null;
   return (
-    <p className="px-3.5 pb-3 text-xs text-destructive-foreground max-md:text-[13px]" role="alert">
+    <p className="px-3.5 pb-3 text-xs text-destructive-foreground max-md:text-13" role="alert">
       {props.error}
     </p>
   );
@@ -247,15 +247,15 @@ export const DraftCard = memo(function DraftCard(props: {
       </ChatCardBody>
       {open ? (
         <ChatCardBody className="grid gap-1" data-testid="draft-request" id={requestId}>
-          <div className="text-[12px] text-muted-foreground">
+          <div className="text-12 text-muted-foreground">
             {[request.tool, request.inputLabel, changed ? "with your edit" : null].filter(Boolean).join(" · ")}
             {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : " (preview, loading the rest…)") : null}
           </div>
           {request.input !== null ? (
             // Once edited: what will go, the Bot's arguments with your text in place.
-            <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground">{changed && editable !== null ? editedInputText(editable, edit.changed) : request.input}</pre>
+            <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-12 leading-relaxed whitespace-pre-wrap break-all text-foreground">{changed && editable !== null ? editedInputText(editable, edit.changed) : request.input}</pre>
           ) : (
-            <p className="text-[12.5px] text-muted-foreground">The provider sent no arguments with this request.</p>
+            <p className="text-12.5 text-muted-foreground">The provider sent no arguments with this request.</p>
           )}
         </ChatCardBody>
       ) : null}
@@ -267,7 +267,7 @@ export const DraftCard = memo(function DraftCard(props: {
         <button
           aria-controls={open ? requestId : undefined}
           aria-expanded={open}
-          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
+          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-13"
           data-testid="draft-view-request"
           onClick={() => (open ? setOpen(false) : showRequest())}
           type="button"
@@ -420,7 +420,7 @@ export function NextTimeOffer(props: { readonly offer: AlwaysAllowOffer; readonl
   const frame = props.inCard ? "px-3.5 pb-3" : "mt-1.5";
   if (offer.saved) {
     return (
-      <p className={cn("flex items-start gap-1.5 text-xs text-muted-foreground max-md:text-[13px]", frame)} data-testid="next-time-saved" role="status">
+      <p className={cn("flex items-start gap-1.5 text-xs text-muted-foreground max-md:text-13", frame)} data-testid="next-time-saved" role="status">
         <CheckIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-success" />
         <span>
           Rule saved: next time, exactly <span className="font-mono break-all text-foreground">{maskedText(offer.exact)}</span> is allowed without asking.
@@ -443,12 +443,12 @@ export function NextTimeOffer(props: { readonly offer: AlwaysAllowOffer; readonl
           {busy === "always" ? "Allow next time…" : "Allow next time"}
         </ChatCardButton>
       </div>
-      <p className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="approval-always-exact">
+      <p className="text-xs text-muted-foreground max-md:text-13" data-testid="approval-always-exact">
         Saves a rule for exactly <span className="font-mono break-all text-foreground">{maskedText(offer.exact)}</span>, and nothing else: the next time the Bot asks for it, it's allowed. Nothing runs now.
         {offer.note ? <> {offer.note}</> : null}
       </p>
       {error ? (
-        <p className="text-xs text-destructive-foreground max-md:text-[13px]" role="alert">
+        <p className="text-xs text-destructive-foreground max-md:text-13" role="alert">
           {error}
         </p>
       ) : null}
@@ -468,7 +468,7 @@ export const KIND_ICON: Readonly<Record<string, typeof TerminalIcon>> = {
  */
 export function ApprovalReason(props: { readonly reason: string; readonly className?: string }) {
   return (
-    <p className={cn("line-clamp-3 text-xs text-muted-foreground [overflow-wrap:anywhere] max-md:text-[13px]", props.className)} data-testid="approval-reason" dir="auto">
+    <p className={cn("line-clamp-3 text-xs text-muted-foreground [overflow-wrap:anywhere] max-md:text-13", props.className)} data-testid="approval-reason" dir="auto">
       The Bot says: {props.reason}
     </p>
   );
@@ -481,7 +481,7 @@ export function ApprovalReason(props: { readonly reason: string; readonly classN
  */
 export function FullAccessWhy(props: { readonly fullAccess: { readonly why: string; readonly reason: string | null }; readonly className?: string }) {
   return (
-    <span className={cn("flex min-w-0 flex-col items-start gap-0.5 text-xs text-muted-foreground max-md:text-[13px]", props.className)} data-testid="approval-full-access">
+    <span className={cn("flex min-w-0 flex-col items-start gap-0.5 text-xs text-muted-foreground max-md:text-13", props.className)} data-testid="approval-full-access">
       {props.fullAccess.reason ? (
         <span className="select-text [overflow-wrap:anywhere]" data-testid="approval-full-access-reason" dir="auto">
           {props.fullAccess.reason}
@@ -555,13 +555,13 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
         </ChatCardBody>
       ) : null}
       {row.note ? (
-        <p className="px-3.5 pt-1 pb-1 text-xs text-muted-foreground max-md:text-[13px]" data-testid="approval-note">
+        <p className="px-3.5 pt-1 pb-1 text-xs text-muted-foreground max-md:text-13" data-testid="approval-note">
           {row.note}
         </p>
       ) : null}
       {full ? (
         <ChatCardBody className="grid gap-2.5" data-testid="approval-request" id={requestId}>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12.5px]">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-12.5">
             {request.tool ? (
               <>
                 <dt className="text-muted-foreground">Tool</dt>
@@ -581,16 +581,16 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
           </dl>
           {request.input !== null ? (
             <div className="grid gap-1">
-              <div className="text-[12px] text-muted-foreground">
+              <div className="text-12 text-muted-foreground">
                 {request.inputLabel}
                 {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : props.loadingFull ? " (preview, loading the rest…)" : " (preview)") : null}
               </div>
-              <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="approval-input">
+              <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-12 leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="approval-input">
                 {request.input}
               </pre>
             </div>
           ) : (
-            <p className="text-[12.5px] text-muted-foreground">The provider sent no arguments with this request.</p>
+            <p className="text-12.5 text-muted-foreground">The provider sent no arguments with this request.</p>
           )}
         </ChatCardBody>
       ) : null}
@@ -610,7 +610,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
         <button
           aria-controls={full ? requestId : undefined}
           aria-expanded={full}
-          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:order-last max-md:min-h-11 max-md:basis-full max-md:text-[13px]"
+          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:order-last max-md:min-h-11 max-md:basis-full max-md:text-13"
           data-testid="approval-view-request"
           onClick={() => setFull((value) => !value)}
           type="button"
@@ -883,7 +883,7 @@ const keyCount = (question: QuestionRow["request"]["questions"][number]): number
  * fill on hover and keyboard focus.
  */
 export const QUESTION_ROW =
-  "group/option grid min-h-11 w-full items-start gap-3 rounded-row px-2 py-[9px] text-start text-[15px] leading-[22px] text-foreground transition-colors duration-(--duration-color) outline-none hover:bg-pill-hover focus-visible:bg-pill-hover focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:ring-inset dark:hover:bg-row-hover dark:focus-visible:bg-row-hover";
+  "group/option grid min-h-11 w-full items-start gap-3 rounded-row px-2 py-[9px] text-start text-15 leading-5.5 text-foreground transition-colors duration-(--duration-color) outline-none hover:bg-pill-hover focus-visible:bg-pill-hover focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:ring-inset dark:hover:bg-row-hover dark:focus-visible:bg-row-hover";
 export const QUESTION_KEY = "size-[26px] shrink-0 rounded-lg text-xs font-semibold transition-colors duration-(--duration-color)";
 const QUESTION_KEY_IDLE = "bg-border text-muted-foreground dark:bg-control";
 const QUESTION_KEY_PICKED = "bg-primary text-primary-foreground";
@@ -895,7 +895,7 @@ const QUESTION_KEY_PICKED = "bg-primary text-primary-foreground";
 export function QuestionHead(props: { readonly title: ReactNode; readonly titleId: string; readonly meta: ReactNode; readonly truncate?: boolean; readonly className?: string }) {
   return (
     <span className={cn("grid min-w-0 gap-0.5", props.className)}>
-      <span className={cn("text-[15px] leading-[22px] font-semibold text-strong", props.truncate ? "truncate" : "wrap-anywhere")} dir="auto" id={props.titleId}>
+      <span className={cn("text-15 leading-5.5 font-semibold text-strong", props.truncate ? "truncate" : "wrap-anywhere")} dir="auto" id={props.titleId}>
         {props.title}
       </span>
       <span
@@ -935,7 +935,7 @@ export function QuestionFields(props: {
         return (
           <fieldset className="grid gap-0.5" disabled={disabled} key={question.id} onKeyDown={(event) => form.onKeyDown(event, question.id)}>
             {single ? null : (
-              <legend className="mb-1 px-2 text-[15px] leading-[22px] font-semibold text-strong" dir="auto">
+              <legend className="mb-1 px-2 text-15 leading-5.5 font-semibold text-strong" dir="auto">
                 {question.question}
                 {question.header && question.header !== question.question ? <span className="ms-1.5 text-xs font-normal text-faint">{question.header}</span> : null}
               </legend>
@@ -981,7 +981,7 @@ export function QuestionFields(props: {
                           ) : null}
                         </span>
                         {option.description && option.description !== option.label ? (
-                          <span className="text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
+                          <span className="text-xs text-muted-foreground max-md:text-13" dir="auto">
                             {option.description}
                           </span>
                         ) : null}
@@ -1120,7 +1120,7 @@ export const SecretCard = memo(function SecretCard(props: {
             value={value}
           />
         </form>
-        <p className="mt-1.5 text-xs text-muted-foreground max-md:text-[13px]">
+        <p className="mt-1.5 text-xs text-muted-foreground max-md:text-13">
           {props.row.answerable ? "Stored securely. The Bot never sees it." : "Waiting for an answer in the chat that asked"}
         </p>
       </ChatCardBody>
@@ -1159,7 +1159,7 @@ export const ErrorCard = memo(function ErrorCard(props: { readonly row: ErrorRow
             <button
               aria-controls={detailsId}
               aria-expanded={open}
-              className="press inline-flex items-center gap-0.5 text-xs text-faint hover:text-muted-foreground max-md:min-h-11 max-md:text-[13px]"
+              className="press inline-flex items-center gap-0.5 text-xs text-faint hover:text-muted-foreground max-md:min-h-11 max-md:text-13"
               data-testid="error-details-toggle"
               onClick={() => setOpen((value) => !value)}
               type="button"

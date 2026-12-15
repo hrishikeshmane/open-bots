@@ -57,7 +57,7 @@ function RemoteImage(props: { readonly src: string; readonly alt: string; readon
   return (
     <button
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-soft bg-control px-2 py-1 align-middle text-[12.5px] text-muted-foreground hover:text-foreground max-md:min-h-11",
+        "inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-soft bg-control px-2 py-1 align-middle text-12.5 text-muted-foreground hover:text-foreground max-md:min-h-11",
         props.standalone && "my-2",
       )}
       data-testid="markdown-image-gate"
@@ -257,13 +257,13 @@ const COMPONENTS = {
   // right). Lines inside a list or quote follow their block; inline code is isolated left to right.
   p: ({ node: _node, ...props }) => <p {...props} className="mb-2 last:mb-0" />,
   h1: ({ node: _node, ...props }) => (
-    <h1 {...props} className={cn(HEADING, "text-[16px] max-md:text-[18px]")} />
+    <h1 {...props} className={cn(HEADING, "text-16 max-md:text-18")} />
   ),
   h2: ({ node: _node, ...props }) => (
-    <h2 {...props} className={cn(HEADING, "text-[15px] max-md:text-[17px]")} />
+    <h2 {...props} className={cn(HEADING, "text-15 max-md:text-17")} />
   ),
   h3: ({ node: _node, ...props }) => (
-    <h3 {...props} className={cn(HEADING, "text-[14.5px] max-md:text-[16px]")} />
+    <h3 {...props} className={cn(HEADING, "text-14.5 max-md:text-16")} />
   ),
   h4: ({ node: _node, ...props }) => <h4 {...props} className={HEADING} />,
   h5: ({ node: _node, ...props }) => <h5 {...props} className={HEADING} />,
@@ -550,8 +550,8 @@ export const BotMarkdown = memo(function BotMarkdown({
         "chat-markdown min-w-0 [overflow-wrap:anywhere]",
         MARKDOWN_PIECES_CLASS_NAME,
         muted
-          ? "text-[13px] leading-[1.6] text-muted-foreground max-md:text-[14.5px]"
-          : "text-[14.5px] leading-[1.65] text-foreground max-md:text-[16px] max-md:leading-[1.6]",
+          ? "text-13 leading-[1.6] text-muted-foreground max-md:text-14.5"
+          : "text-14.5 leading-[1.65] text-foreground max-md:text-16 max-md:leading-[1.6]",
         // Blocks that arrive while streaming fade in once (T3 web's index.css), on the UI tokens
         // (--duration-enter, --ease-out: a 600 ms fade on a weak curve read as lag behind the text);
         // @starting-style only applies on insertion, so a finished reply never replays it.
