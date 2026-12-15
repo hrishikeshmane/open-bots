@@ -159,23 +159,25 @@ describe("OpenBot's first run", () => {
 
 describe("what it sees", () => {
   it("reads well when everything is nothing yet", () => {
-    expect(firstRunNoticed(NOTHING)).toBe("I'm your only Bot so far, and no apps are connected yet.");
-    expect(firstRunNoticed(facts({ connectable: [GMAIL] }))).toBe("I'm your only Bot so far, and no apps are connected yet. Connect one whenever you like, and I can do more for you.");
+    expect(firstRunNoticed(NOTHING)).toBe("No apps are connected yet.");
+    // D142.5: the second hello line, ten words (was 25, two ideas).
+    expect(firstRunNoticed(facts({ connectable: [GMAIL] }))).toBe("No apps are connected yet. Connect one whenever you like.");
   });
 
   it("counts the other Bots", () => {
     expect(firstRunNoticed(facts({ otherBots: 1 }))).toMatch(/^You have one other Bot, /);
     expect(firstRunNoticed(facts({ otherBots: 4 }))).toMatch(/^You have 4 other Bots, /);
+    expect(firstRunNoticed(facts({ otherBots: 1, connectable: [GMAIL] }))).toBe("You have one other Bot, and no apps are connected yet. Connect one whenever you like.");
   });
 
   it("names what is connected", () => {
-    expect(firstRunNoticed(facts({ connected: [GMAIL] }))).toBe("I'm your only Bot so far, and I can already use Gmail.");
-    expect(firstRunNoticed(facts({ connected: [GMAIL, CALENDAR] }))).toBe("I'm your only Bot so far, and I can already use Gmail and Google Calendar.");
-    expect(firstRunNoticed(facts({ connected: [GMAIL, CALENDAR, NOTION, { slug: "linear", name: "Linear" }] }))).toBe("I'm your only Bot so far, and I can already use Gmail, Google Calendar and 2 more apps.");
+    expect(firstRunNoticed(facts({ connected: [GMAIL] }))).toBe("I can already use Gmail.");
+    expect(firstRunNoticed(facts({ connected: [GMAIL, CALENDAR] }))).toBe("I can already use Gmail and Google Calendar.");
+    expect(firstRunNoticed(facts({ connected: [GMAIL, CALENDAR, NOTION, { slug: "linear", name: "Linear" }] }))).toBe("I can already use Gmail, Google Calendar and 2 more apps.");
   });
 
   it("says so when this computer can't run apps, and offers no app", () => {
-    expect(firstRunNoticed(facts({ appsHere: false, connectable: [GMAIL] }))).toBe("I'm your only Bot so far, and apps can't be connected on this computer. I can still research, plan and write with you.");
+    expect(firstRunNoticed(facts({ appsHere: false, connectable: [GMAIL] }))).toBe("Apps can't be connected on this computer. I can still research, plan and write with you.");
   });
 
   it("is at most two sentences, whatever the facts", () => {
