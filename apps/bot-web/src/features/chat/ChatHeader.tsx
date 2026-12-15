@@ -177,7 +177,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
         <>
           {/* The Bot's face and name float in a pill (Grok) centred over the chat; a press opens its
               panel, whose header holds the chats menu (features/details/BotPanel). */}
-          <div className="pointer-events-auto absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0" data-testid="chat-header-pill">
+          <div className="pointer-events-auto absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0" data-one-line="" data-testid="chat-header-pill">
             <h1 className="flex min-w-0">
               <PanelPill bot={bot} panel={slug !== null} status={props.status} />
             </h1>

@@ -210,7 +210,7 @@ export function SettingsModalFrame(props: {
           // The search field is 13px (bot-ui SettingsSidebarNav), and iOS zooms the page into a focused
           // field under 16px: on a touch screen (an iPad, a landscape phone) it reads 16px. The input's own
           // text-13 beats theme.css's coarse-pointer floor, so the floor is set here, one level up.
-          <nav aria-label={`${props.label} pages`} className="flex w-[220px] shrink-0 flex-col gap-2 overflow-y-auto border-e border-border-soft p-3 pointer-coarse:[&_a]:min-h-11 pointer-coarse:[&_input]:text-base">
+          <nav aria-label={`${props.label} pages`} className="flex w-55 shrink-0 flex-col gap-2 overflow-y-auto border-e border-border-soft p-3 pointer-coarse:[&_a]:min-h-11 pointer-coarse:[&_input]:text-base">
             {props.navLabel ? <div className="truncate px-2.5 pt-1 text-13 text-muted-foreground">{props.navLabel}</div> : null}
             {navGroups ? (
               <SettingsSidebarNav
