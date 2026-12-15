@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { buildBotsSettings, managedRules, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
+import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
+import { buildBotsSettings } from "../src/control/botsSettingsMerge.mjs";
 import { T3_CODEX_APPROVED_TOOLS, T3_CODEX_DISABLED_TOOLS, T3_CODEX_ENABLED_TOOLS } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { GROUPS } from "../src/control/t3Guard/index.mjs";
@@ -44,7 +46,7 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     const lists = { denied: bare(T3_DENIED_TOOLS), ask: bare(T3_ASK_TOOLS), allowed: bare(T3_ALLOWED_TOOLS), guarded: bare(T3_GUARDED_TOOLS) };
     const classified = Object.values(lists).flat();
     const unclassified = pinned.names.filter((name) => !classified.includes(name));
-    assert.deepEqual(unclassified, [], `new T3 tools to classify for Bots in botsSettings.mjs (deny unless a Bot needs it): ${unclassified.join(", ")}`);
+    assert.deepEqual(unclassified, [], `new T3 tools to classify for Bots in botsPolicy.mjs (deny unless a Bot needs it): ${unclassified.join(", ")}`);
     const stale = classified.filter((name) => !pinned.names.includes(name));
     assert.deepEqual(stale, [], `tools the pinned T3 no longer defines: ${stale.join(", ")}`);
     const twice = classified.filter((name, index) => classified.indexOf(name) !== index);

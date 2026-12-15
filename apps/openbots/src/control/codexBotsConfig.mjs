@@ -22,12 +22,13 @@ import * as path from "node:path";
 
 import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mjs";
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
-import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsSettings.mjs";
+import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
 import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
-import { botsPath, findOnPath, homePointers, providerExtraEnvironment, sandboxToolsBin } from "./sandbox.mjs";
+import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
+import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
 

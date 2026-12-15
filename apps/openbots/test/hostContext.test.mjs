@@ -5,7 +5,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { botsProviderInfo, buildBotsSettings, ensureBotsSettings, MANAGED_ENV, managedRules, SELF_DRIVING_TOOLS, shellStartupEnv } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { MANAGED_ENV, SELF_DRIVING_TOOLS } from "../src/control/botsPolicy.mjs";
+import { managedRules, shellStartupEnv } from "../src/control/botsRules.mjs";
+import { buildBotsSettings } from "../src/control/botsSettingsMerge.mjs";
+import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { codexHomeSecretDir, controlPaths } from "../src/control/config.mjs";
 import { discoverHostAgents, discoverHostSkills, discoverNestedBotSkills, evaluateHostContext, hostMemoryExcludes, hostMemoryFiles, inheritedDirs, transcriptsContext } from "../src/control/hostContext.mjs";
 import { dropInvalidPreservedSettings } from "../src/control/settingsShape.mjs";
