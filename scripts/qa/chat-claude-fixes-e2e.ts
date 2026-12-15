@@ -321,6 +321,9 @@ try {
   };
   const seen = new Map((report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Seen).map((entry) => [entry.label, entry]));
   fs.writeFileSync(path.join(out, "seen.json"), JSON.stringify(Object.fromEntries(seen), null, 2));
+  // The server's own record of the chat (its requests and runs, in its order), for a line that is missing.
+  const projected = await withT3Script(t3(), (client) => client.projection(threadId)).catch((error: unknown) => ({ error: String(error) }));
+  fs.writeFileSync(path.join(out, "projection.json"), JSON.stringify(projected, null, 2));
   const at = (label: string) => seen.get(label);
   // The note sits under View full request since simplify-v04 §1.7 (explainer text out of the card).
   check("the file-change card says the server sent no content (under View full request)", at("card-desktop")?.cards[0]?.note === null && at("card-phone-full")?.cards[0]?.request?.includes("The server doesn't send the file's new content with this request, so it can't be shown here.") === true, { desktop: at("card-desktop")?.cards, opened: at("card-phone-full")?.cards });
