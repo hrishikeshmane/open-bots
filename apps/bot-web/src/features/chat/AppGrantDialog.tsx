@@ -150,7 +150,7 @@ function GrantEditorBody(props: DialogProps) {
             </div>
           ) : null}
           {app.state !== "connected" && requirement !== null ? (
-            <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid="app-grant-sign-in">
+            <div className="flex flex-wrap items-center gap-2 text-12.5 text-muted-foreground max-md:text-13.5" data-testid="app-grant-sign-in">
               <span className="min-w-0 flex-1">
                 {flow.flow.status === "done" ? `Signed in${flow.flow.account ? ` as ${flow.flow.account.label}` : ""}.` : `Nobody is signed in to ${label} yet: its tools appear once you are.`}
               </span>
@@ -166,17 +166,17 @@ function GrantEditorBody(props: DialogProps) {
             </div>
           ) : null}
           {flow.flow.status === "failed" ? (
-            <p className="text-[12.5px] text-destructive-foreground" role="alert">
+            <p className="text-12.5 text-destructive-foreground" role="alert">
               {flow.flow.error}
             </p>
           ) : null}
           {blocking.map((issue) => (
-            <p className="text-[12.5px] text-destructive-foreground" data-testid="app-grant-issue" key={`${issue.kind}:${issue.slug}`}>
+            <p className="text-12.5 text-destructive-foreground" data-testid="app-grant-issue" key={`${issue.kind}:${issue.slug}`}>
               {issue.message}
             </p>
           ))}
           {error ? (
-            <p className="text-[12.5px] text-destructive-foreground" data-testid="app-grant-error" role="alert">
+            <p className="text-12.5 text-destructive-foreground" data-testid="app-grant-error" role="alert">
               {error}
             </p>
           ) : null}
