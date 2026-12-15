@@ -107,7 +107,11 @@ function report(slug: string | null, threadId: string | null, options: { readonl
     // No `cache` mode: "no-store" skips Chrome's CORS preflight cache, so every report sent an OPTIONS too.
     // The last report as the page goes away must still leave.
     keepalive: options.gone === true,
-  }).catch(() => undefined);
+  })
+    // Its answer is never read, so it is let go: an unread body keeps the request's loader and
+    // stream alive in the tab (the soak counted 148 left open after 40 minutes, one per report).
+    .then((response) => response.body?.cancel())
+    .catch(() => undefined);
 }
 
 /** `/bots/<slug>` (the home chat) or `/bots/<slug>/chats/<thread>` (a side chat), else null. */
