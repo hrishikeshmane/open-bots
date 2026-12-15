@@ -286,7 +286,7 @@ bot-web relaxes the browser-global ones like T3's apps/web does.
 
 ## Rules from the December 2026 work
 
-Each rule came out of a review or a defect found between 2026-12-11 and 2026-12-14
+Each rule came out of a review or a defect found between 2026-12-11 and 2026-12-15
 ([the decision record](../build/decisions-2026-12.md)). Each is stated once, here, with why and
 where the code holds it today.
 
@@ -369,7 +369,7 @@ where the code holds it today.
   whole with why a cut copy is harmless; a new one fails it. A reader that finds a file cut anyway
   moves it aside as `<name>.cut-<time>` (`setAsideCut`, never deleted), starts on defaults only where
   defaults are the safe side, and says so once (`SETTINGS_SET_ASIDE`). The cut server settings stay
-  listed by `openbots status` and Settings › Diagnostics until the person deletes them (`setAside.mjs`:
+  listed by `openbots status` and Settings › Advanced › Diagnostics until the person deletes them (`setAside.mjs`:
   the file itself is the record).
 - **A guard's exception names the smallest file that needs it.** A move that would widen an exception
   to a whole module moves the excepted code out instead. Why: an exception hides everything beside
@@ -386,7 +386,9 @@ where the code holds it today.
   drawn, remove each guard in turn and show which test fails; a guard no test holds gets one. A cache
   of a trust decision is accepted only when removing each of its comparisons fails a test. Why:
   reviews found guards nothing held (a body-shape check, a no-double-send rule, painter rules, a
-  folder trust check).
+  folder trust check). Take a guard out where the control is drawn: find the component's callers
+  first (`git grep`), not only the file it lives in. Why: a removal on a screen that never draws
+  the control fails nothing and proves nothing.
 - **A test never depends on what the host has installed** (a browser, sandbox tools, a display, a
   cache, the real home, a live port): inject what it reads. Why: it passes on one machine and fails
   on CI (`apps/openbots/test/standInPath.mjs`, `scripts/test/hostIsolation.test.mjs`).
@@ -403,7 +405,31 @@ where the code holds it today.
   `grep -l <test id or route> scripts/qa/*`. Why: CI runs only a sample of them (`.github/workflows/ci.yml`,
   "End-to-end sample"), and a stale step once sat unseen and failed 14 checks.
 - **A failing script is compared with `main` before anyone calls it a regression or pre-existing.**
-  A guess about load is checked by a re-run at low load before it is written down.
+  A guess about load is checked by a re-run at low load before it is written down. A script that
+  failed in a whole-suite run is run again alone, one script at a time, before it is compared. Why:
+  scripts that start their own dev server collide when several run at once in one checkout, and a
+  run like that is void on both trees.
+- **A browser script is fixed only when it passes with a plain `PATH` and no extra shell
+  variables.** Say which Codex, Claude Code and Node the run found. A cause "inferred from the pass"
+  is a guess and is labelled so, until taking the fix out makes the script fail again on the same
+  setup. Why: a script once passed in one shell and failed in a clean one, and the cause first
+  written down for it was wrong.
+- **A safety suite's header is read before its number.** The tools it found, how many checks ran and
+  how many were skipped come first (`scripts/verify-bots-offline.mjs` prints each skip with its
+  reason and counts ran, passed, failed, N/A and skipped). A run with skips the last passing run did
+  not have is void. Why: the same suite run without its sandbox tools skips whole groups of checks,
+  and its number then means nothing.
+- **A check that reports no data is neither pass nor fail.** Explain it by measurement (copy the
+  probe out and run it alone) before the change it judges is called safe. When two runs of a safety
+  check disagree, compare their exact settings first (`NO_PROXY`, ports, state folder). Why: one
+  check once reported nothing because its own probe threw under a proxy setting, not because the
+  sandbox let anything through.
+- **An exit code is read before a number is believed.** A step that exits non-zero makes its run
+  void, never a partial result (`exit 127` is "command not found", not a failing test).
+- **A check with more than one step runs from a script file**, never typed into an interactive
+  shell, and keeps its logs until its result has been read. Text put into a shell command goes
+  through a quoted heredoc or a file. Why: shells split an unquoted list of flags differently (zsh
+  passes it as one word), and a backtick inside a double-quoted string runs as a command.
 - **A slow test's coverage is not cut without something else running the rest.** Why: CI sets
   `OPEN_BOTS_FEED_SEEDS: all` for the feed's generated cases; run bot-kit with it before pushing a
   feed change.
