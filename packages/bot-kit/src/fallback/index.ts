@@ -522,6 +522,9 @@ type ChatLike = {
       readonly senderThreadId?: string | null;
       readonly resetAt?: string | null;
       readonly retry?: unknown;
+      readonly status?: string;
+      readonly completedAt?: string | null;
+      readonly updatedAt?: string | null;
     } & Partial<ProviderFailure>
   >;
 };
@@ -552,13 +555,30 @@ export function fallbackFailedMessage(chat: ChatLike, fallback: BotFallback | nu
   return { run, user, items, failure, cause, resetAt: Number.isFinite(resetAt) ? resetAt : null, endedAt: Number.isFinite(endedAt) ? endedAt : null };
 }
 
+/** ChatRun.status values of a run that has not ended. */
+const LIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+/**
+ * The chat with its newest run read as failed when that run is still live but its last item is a
+ * failed error: T3's error item comes a render before the run's own status, and in that beat the
+ * failure card offered Try again for a frame (qa-5: in 15 of 20 runs of fallback-e2e's race). For
+ * the app's reading only: the launcher's switch waits for the run itself (`fallbackFailedMessage`).
+ */
+function endingAsEnded(chat: ChatLike): ChatLike {
+  const run = chat.runs.at(-1);
+  if (run === undefined || !LIVE_RUN.has(run.status)) return chat;
+  const last = chat.items.findLast((item) => item.runId === run.id);
+  if (last === undefined || last.kind !== "error" || last.status !== "failed") return chat;
+  return { ...chat, runs: [...chat.runs.slice(0, -1), { ...run, status: "failed", completedAt: last.completedAt ?? last.updatedAt ?? run.completedAt ?? null }] };
+}
+
 /**
  * While the launcher's switch is due (the failure is named, the chat has a fallback, it ended less
  * than FALLBACK_ANSWER_WAIT_MS ago): the failed run, why, and when the wait is over. The failure card
  * then offers no Try again, so a press can't race the switch; after the wait, today's card. Pure.
  */
 export function fallbackAnswering(chat: ChatLike, fallback: BotFallback | null | undefined, now: number): { readonly runId: string; readonly cause: FallbackCause; readonly until: number } | null {
-  const failed = fallbackFailedMessage(chat, fallback);
+  const failed = fallbackFailedMessage(endingAsEnded(chat), fallback);
   if (failed === null || failed.endedAt === null) return null;
   const until = failed.endedAt + FALLBACK_ANSWER_WAIT_MS;
   return now < until ? { runId: failed.run.id, cause: failed.cause, until } : null;
