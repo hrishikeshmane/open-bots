@@ -1244,6 +1244,18 @@
   }
 }
 
+/* A filled pill's neighbours follow it (D142.3): in one row of buttons (a dialog's footer: Keep
+   editing beside Discard; a routine's Delete, Run now beside Save) every button takes the pill, so
+   a row never mixes two shapes. Only the shape: each keeps its own variant, height and ring. A
+   quiet button on its own keeps T3's corners. */
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"]) ~ [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *),
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:not([data-slot="group"] > *):has(~ [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:is([class~="bg-primary"], [class~="bg-destructive"])) {
+  border-radius: 9999px;
+  &::before {
+    border-radius: 9999px;
+  }
+}
+
 /* Switches (switch.tsx and menu.tsx's switch item share the knob's class): the knob slides and the
    track colours together on --duration-color, --ease-out; a press held past --duration-press
    stretches the knob (a tap never does). Transform only: the knob's corners step once instead of

@@ -94,6 +94,57 @@ describe("one primary button shape", () => {
     expect(rendered(make()).matches(pillRule().selector)).toBe(false);
   });
 
+  /** The rule for a filled pill's neighbours: the one whose comment says so, after the pill rule. */
+  function neighbourRule(): string {
+    const at = css.indexOf("A filled pill's neighbours follow it");
+    expect(at, "theme.css has no rule for a filled pill's neighbours").toBeGreaterThan(-1);
+    const close = css.indexOf("*/", at) + 2;
+    return css.slice(close, css.indexOf("{", close)).trim();
+  }
+  function row(element: ReactElement): ReadonlyArray<HTMLElement> {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(element));
+    return [...host.querySelectorAll<HTMLElement>("button")];
+  }
+
+  it("a row of buttons never mixes two shapes: a filled pill's neighbours, before or after it, are pills too", () => {
+    const [keep, discard] = row(
+      <div>
+        <Button variant="outline">Keep editing</Button>
+        <Button variant="destructive">Discard</Button>
+      </div>,
+    );
+    expect(discard!.matches(pillRule().selector)).toBe(true);
+    expect(keep!.matches(neighbourRule())).toBe(true);
+    const [, cancel] = row(
+      <div>
+        <Button>Save</Button>
+        <Button variant="ghost">Cancel</Button>
+      </div>,
+    );
+    expect(cancel!.matches(neighbourRule())).toBe(true);
+  });
+
+  it("a quiet button with no filled one beside it, or in a Group, keeps T3's corners", () => {
+    const [details, later] = row(
+      <div>
+        <Button variant="outline">Details</Button>
+        <Button variant="ghost">Later</Button>
+      </div>,
+    );
+    expect(details!.matches(neighbourRule())).toBe(false);
+    expect(later!.matches(neighbourRule())).toBe(false);
+    const grouped = row(
+      <Group>
+        <Button variant="outline">Run now</Button>
+        <Button>Schedule</Button>
+      </Group>,
+    );
+    expect(grouped[0]!.matches(neighbourRule())).toBe(false);
+  });
+
   it("rounds the inner edge too and draws the keyboard ring outside the pill", () => {
     const { body } = pillRule();
     expect(body).toMatch(/&::before\s*\{\s*border-radius:\s*9999px;/);
