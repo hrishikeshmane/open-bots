@@ -20,15 +20,15 @@ Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchai
 
 ### `npm run dev`
 
-Starts the isolated T3 (if needed) and bot-web Vite on http://127.0.0.1:5174 (`OPEN_BOTS_WEB_PORT` for another port). Stopping it (Ctrl-C, SIGTERM, SIGHUP) stops Vite and every process under it: pnpm runs `vp dev` in a process group of its own, so `scripts/dev.mjs` stops the whole process tree. The shared server keeps running. When that server already runs on another web port (a worktree's own Vite), `npm run dev` skips `start`, which would refuse the port, and prints the `pair --web-port` command for this Vite.
+Starts the isolated T3 (if needed) and bot-web Vite on http://127.0.0.1:5174 (`OPEN_BOTS_WEB_PORT` for another port). Stopping it (Ctrl-C, SIGTERM, SIGHUP) is meant to stop Vite and every process under it: pnpm runs `vp dev` in a process group of its own, so `scripts/dev.mjs` signals the whole process tree. A SIGTERM or SIGINT sent to it from a script has left Vite running: after a stop, check the port (`ss -ltnp`) and stop what is left by its PID. The shared server keeps running. When that server already runs on another web port (a worktree's own Vite), `npm run dev` skips `start`, which would refuse the port, and prints the `pair --web-port` command for this Vite.
 
 ### `npm run dev:web`
 
-bot-web Vite only (`OPEN_BOTS_WEB_PORT=5175 npm run dev:web` for a second one)
+bot-web Vite only (`OPEN_BOTS_WEB_PORT=5175 npm run dev:web` picks the port). One per checkout: a second in the same checkout stops with "Found another Vite dev process for this project", so a second one runs from another worktree. Its `/openbots.json` names the server at `OPEN_BOTS_DEFAULT_SERVER_URL` (default `http://127.0.0.1:4773`): for a server on another port set it too, or `pair --web-port` refuses the link (`NOT_THIS_INSTALL`). It is a plain npm script, so a SIGTERM to npm leaves Vite running: stop Vite by its PID.
 
 ### `npm run preview:web`
 
-bot-web's production build (`apps/bot-web/dist`; build it first) on `OPEN_BOTS_WEB_PORT`, `/openbots.json` as a dev launcher answers it (any provider, no service worker). What e2e runs use (see [Testing and QA](qa.md))
+bot-web's production build (`apps/bot-web/dist`; build it first) on `OPEN_BOTS_WEB_PORT`, `/openbots.json` as a dev launcher answers it (any provider, no service worker). What e2e runs use (see [Testing and QA](qa.md)). As with `dev:web`, a SIGTERM to npm leaves the preview server running: stop it by its PID.
 
 ### `npm run openbots -- executor setup [--external --url U --key-file F | --fake] | start | stop | status | off`
 
