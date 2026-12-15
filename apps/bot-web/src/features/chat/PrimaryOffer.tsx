@@ -152,7 +152,7 @@ export function PrimaryOfferRow(props: { readonly context: PrimaryOfferContext |
       ref={rowRef}
     >
       {/* Grok's bot bubble, as OpenBot's first run draws it: OpenBots' own words on the surface colour. */}
-      <div className="flex w-fit max-w-full items-start gap-2 rounded-2xl border border-border-soft bg-surface px-4 py-3 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]" data-testid="primary-offer-bubble">
+      <div className="flex w-fit max-w-full items-start gap-2 rounded-2xl border border-border-soft bg-surface px-4 py-3 text-14.5 leading-relaxed text-foreground max-md:text-15" data-testid="primary-offer-bubble">
         <p className="min-w-0 flex-1" dir="auto">
           {PRIMARY_OFFER_COPY.bubble}
         </p>

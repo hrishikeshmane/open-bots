@@ -12,7 +12,7 @@ export function UnreadLine(props: { readonly text?: string }) {
   return (
     <div aria-label="New messages" className="flex w-full items-center gap-2 text-info-foreground" data-testid="unread-line" role="separator">
       <span aria-hidden="true" className="h-px min-w-0 flex-1 bg-current opacity-30" />
-      <span aria-hidden="true" className="shrink-0 text-xs leading-4 font-medium max-md:text-[13px]">
+      <span aria-hidden="true" className="shrink-0 text-xs leading-4 font-medium max-md:text-13">
         {props.text ?? UNREAD_TEXT}
       </span>
     </div>

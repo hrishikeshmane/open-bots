@@ -191,7 +191,7 @@ export function ModelBlockedCard(props: { readonly modelName: string; readonly b
     <div
       // It rises in like the status slot's other lines (the queue, the edit chip), only once the chat
       // has rendered: a chat that opens on it just shows it.
-      className="mx-auto flex w-full items-start gap-3 rounded-2xl surface-edge bg-surface px-3.5 py-3 text-[13px] shadow-float max-md:flex-col max-md:text-[15px] in-data-[chat-ready]:enter-rise"
+      className="mx-auto flex w-full items-start gap-3 rounded-2xl surface-edge bg-surface px-3.5 py-3 text-13 shadow-float max-md:flex-col max-md:text-15 in-data-[chat-ready]:enter-rise"
       data-model={action?.current ?? undefined}
       data-testid="model-blocked"
       role="status"

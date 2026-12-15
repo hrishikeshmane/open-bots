@@ -473,12 +473,12 @@ export function DecisionDock(props: {
         {announcement}
       </span>
       {props.note ? (
-        <p className="mb-1.5 px-3 text-xs text-muted-foreground max-md:text-[13px]" data-testid={props.noteTestId ?? "dock-sent-note"} role="status">
+        <p className="mb-1.5 px-3 text-xs text-muted-foreground max-md:text-13" data-testid={props.noteTestId ?? "dock-sent-note"} role="status">
           {props.note}
         </p>
       ) : null}
       {lostHere !== null ? (
-        <p className="mb-1.5 px-3 text-xs text-foreground max-md:text-[13px]" data-testid="dock-not-sent" role="status">
+        <p className="mb-1.5 px-3 text-xs text-foreground max-md:text-13" data-testid="dock-not-sent" role="status">
           {lostPressNote(lostHere)}
         </p>
       ) : null}

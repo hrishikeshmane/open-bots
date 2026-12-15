@@ -45,6 +45,22 @@
     @slot;
   }
 }
+/* A screen a finger uses: a phone's width, or any coarse pointer at any width (a phone on its side
+   gets the tablet layout at 844px; a touch tablet the desktop's at 1024px). Hit areas and the 44px
+   touch sizes key on this (`touch:min-h-11`, `touch:after:-inset-3`), never on the width alone, so
+   a mouse sees no change and a finger always gets 44px. Text sizes stay on the width (`max-md:`). */
+@custom-variant touch {
+  @media (max-width: 767px), (pointer: coarse) {
+    @slot;
+  }
+}
+/* A finger past a phone's width (a phone on its side, a touch tablet): `finger:` tunes a hit area there
+   without moving anything a phone's width or a mouse sees (finger-hit below). */
+@custom-variant finger {
+  @media (pointer: coarse) and (min-width: 768px) {
+    @slot;
+  }
+}
 @custom-variant motion-safe {
   @media (prefers-reduced-motion: no-preference) {
     &:not([data-motion="reduced"], [data-motion="reduced"] *) {
@@ -523,6 +539,47 @@
   --ease-spring: linear(0, 0.036, 0.126, 0.245, 0.375, 0.505, 0.625, 0.731, 0.82, 0.892, 0.947, 0.987, 1.015, 1.033, 1.042, 1.046, 1.045, 1.042, 1.036, 1.03, 1.024, 1.019, 1.014, 1.009, 1.006, 1.003, 1.001, 1, 0.999, 0.998, 0.998, 0.998, 1);
 }
 
+/*
+ * The type scale: every size the app sets its words in, in rem, so they follow the browser's text
+ * size (Chrome's Font size, Firefox's Zoom text only, an OS's larger text passed to the browser).
+ * Each is named by its px at the 16px default, so nothing moves there: `text-13` is 13px until a
+ * person asks for larger text. Use these, never `text-[13px]` (scripts/test/type-scale.test.mjs);
+ * registered with tailwind-merge in lib/utils.ts (TYPE_SCALE). Line heights take the spacing scale
+ * (`leading-4.5` is 18px), which is rem too. Static, so plain CSS can use `var(--text-13)`.
+ */
+@theme static {
+  --text-9: 0.5625rem;
+  --text-10: 0.625rem;
+  --text-10\.5: 0.65625rem;
+  --text-11: 0.6875rem;
+  --text-11\.5: 0.71875rem;
+  --text-12: 0.75rem;
+  --text-12\.5: 0.78125rem;
+  --text-13: 0.8125rem;
+  --text-13\.5: 0.84375rem;
+  --text-14: 0.875rem;
+  --text-14\.5: 0.90625rem;
+  --text-15: 0.9375rem;
+  --text-15\.5: 0.96875rem;
+  --text-16: 1rem;
+  --text-17: 1.0625rem;
+  --text-18: 1.125rem;
+  --text-19: 1.1875rem;
+  --text-20: 1.25rem;
+  --text-22: 1.375rem;
+  --text-24: 1.5rem;
+  --text-28: 1.75rem;
+  --text-34: 2.125rem;
+  /* Tailwind's breakpoints, in px: in a media query rem is the browser's default text size, so at
+     20px `md` (48rem) would start at 960px while the shell's tablet layout starts at 768px
+     (bot-web app/shell/layout.ts). The same widths as Tailwind's at 16px. */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+}
+
 @theme inline {
   /* Dense UI sizes, as in T3 (registered with tailwind-merge in lib/utils.ts). */
   --text-2xs: 0.6875rem;
@@ -729,6 +786,24 @@
 /* T3's surface grain (`@utility surface-grain`) is not ported: Grok's surfaces are flat
    (grok-parity-2 item 7). */
 
+/* A finger's 44px without a new look (type-scale): on a touch screen past a phone's width (a phone on
+   its side, a touch tablet) an invisible ::after centred on the control is at least 44px each way,
+   as bot-ui Button's pointer-coarse hit area is. The control must be positioned (`relative`). A phone's
+   width has its own 44px boxes (`touch:`); a mouse sees nothing. */
+@utility finger-hit {
+  @media (pointer: coarse) and (min-width: 768px) {
+    &::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 2.75rem);
+      height: max(100%, 2.75rem);
+      translate: -50% -50%;
+    }
+  }
+}
+
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -902,14 +977,15 @@
     margin: 0;
     background: var(--canvas);
     color: var(--text);
-    font: 400 14px/1.5 var(--font-sans);
+    /* 14px at the browser's default text size, and larger when a person asks (the type scale). */
+    font: 400 0.875rem/1.5 var(--font-sans);
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "cv11", "ss01";
   }
   /* Phones read at 16px (and iOS does not zoom into 16px inputs). */
   @media (max-width: 767px) {
     body {
-      font-size: 16px;
+      font-size: 1rem;
     }
   }
   /* Taps fire at once: no wait to see whether a double-tap zoom follows. */
@@ -930,7 +1006,7 @@
   }
   /* iOS zooms into a focused field under 16px and stays zoomed. On touch screens no field is
      smaller: a landscape phone gets the tablet layout, where T3's controls are 14px (sm:text-sm).
-     `!important` because a size utility on the field itself (`text-[13.5px]`, `[&_input]:text-[14px]`)
+     `!important` because a size utility on the field itself (`text-13.5`, `[&_input]:text-14`)
      is in a later layer and beat this floor (Connect apps' search read 14px under a finger; the
      find bar 13.5px on a tablet). An important declaration in this early layer beats every normal
      one. 1em is the parent's size, so a field in a larger wrapper keeps it (Pair this phone's 18px
@@ -1370,6 +1446,38 @@
   }
 }
 
+/* A dialog on a short screen (type-scale): a phone on its side has 390px of height, so a dialog's
+   own words could push its footer, and its one button that acts, off the screen, with nothing to
+   scroll. There the popup is at most the screen's height and scrolls, and the footer stays at its
+   bottom, opaque so the words scroll under it. A taller screen keeps the copies as they are (they
+   fit, or their DialogPanel scrolls). On a touch screen from 640px (a phone on its side, a tablet)
+   the dialog keeps clear of the notch and the home indicator: the viewport's 16px margins are at
+   least the safe-area insets (the route modal does its own, AppRouteModal.tsx). */
+@media (max-height: 640px) {
+  :is([data-slot="dialog-popup"]:not([data-app-modal]), [data-slot="alert-dialog-popup"]) {
+    max-height: calc(100dvh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background-color: var(--popover);
+  }
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]).border-t {
+    background-image: linear-gradient(color-mix(in srgb, var(--muted) 72%, transparent), color-mix(in srgb, var(--muted) 72%, transparent));
+  }
+}
+@media (min-width: 640px) and (pointer: coarse) {
+  :is([data-slot="dialog-viewport"], [data-slot="alert-dialog-viewport"]) {
+    padding-top: max(1rem, env(safe-area-inset-top, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  }
+}
+
 /* The tablet panel's sheet (T3 sheet.tsx, through RightPanelSheet) moves like every sheet and
    drawer: --ease-drawer, in --duration-panel and out --duration-panel-exit unless its owner passes
    a duration (an inline style wins: AppShell passes both, and 0 from the keyboard). Its backdrop
@@ -1576,9 +1684,17 @@
 /* One menu density (Polish 4): every menu row is 32px of 14px text, as the account menu's (Grok's
    rows are 32px); the copy's 28px rows made the row, title and Share menus a second size. A
    phone's touch rows keep their 40px. */
-@media (width >= 40rem) {
+@media (width >= 640px) {
   :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"]):not([data-density="touch"]) {
     min-height: 2rem;
+  }
+}
+/* A finger's row (type-scale): on a touch screen past a phone's width (a phone on its side, a touch
+   tablet) every menu row is 44px, as iOS's are; a mouse keeps 32px, a phone its own rows. */
+@media (pointer: coarse) and (min-width: 768px) {
+  :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"]):not([data-density="touch"]),
+  :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"])[data-density="touch"] {
+    min-height: 2.75rem;
   }
 }
 

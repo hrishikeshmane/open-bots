@@ -119,7 +119,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
               <button
                 aria-label={`${bot.name} chats`}
                 className={cn(
-                  "group/title inline-flex min-w-0 max-w-full items-center gap-2 rounded-md py-1 ps-1 pe-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-row-hover",
+                  "group/title finger-hit relative inline-flex min-w-0 max-w-full items-center gap-2 rounded-md py-1 ps-1 pe-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-row-hover",
                   className,
                 )}
                 data-testid="chat-title"
@@ -166,7 +166,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
           <WorkspaceBreadcrumbItem className="min-w-0 flex-1" current>
             <h1 className="flex min-w-0">
               {trigger(
-                <span className="truncate text-[14.5px] font-semibold text-strong" data-testid="side-chat-title" dir="auto">
+                <span className="truncate text-14.5 font-semibold text-strong" data-testid="side-chat-title" dir="auto">
                   {sideChat.title}
                 </span>,
               )}
@@ -177,7 +177,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
         <>
           {/* The Bot's face and name float in a pill (Grok) centred over the chat; a press opens its
               panel, whose header holds the chats menu (features/details/BotPanel). */}
-          <div className="pointer-events-auto absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0" data-testid="chat-header-pill">
+          <div className="pointer-events-auto absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0" data-one-line="" data-testid="chat-header-pill">
             <h1 className="flex min-w-0">
               <PanelPill bot={bot} panel={slug !== null} status={props.status} />
             </h1>
@@ -200,7 +200,7 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
   const body = (
     <>
       <PillFace color={props.bot.color} shape={props.bot.shape} size={24} status={props.status} />
-      <span className="block min-w-0 truncate text-[15px] font-medium text-strong" data-testid="chat-header-name" dir="auto" title={props.bot.name}>
+      <span className="block min-w-0 truncate text-15 font-medium text-strong" data-testid="chat-header-name" dir="auto" title={props.bot.name}>
         {props.bot.name}
       </span>
     </>
@@ -211,7 +211,7 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
     <button
       aria-label={`${props.bot.name}: ${shell.detailsOpen ? "hide" : "show"} panel`}
       aria-pressed={shell.detailsOpen}
-      className={cn(pill, "press outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring")}
+      className={cn(pill, "press finger-hit relative outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring")}
       data-testid="chat-pill-toggle"
       onClick={shell.toggleDetails}
       type="button"
@@ -266,7 +266,7 @@ export function ChatShareMenu(props: { readonly slug: string; readonly name: str
               "press inline-flex shrink-0 items-center justify-center outline-none transition-colors duration-(--duration-color) focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-pill-hover",
               PANEL_CIRCLE,
               // The 36px circle keeps its look; on a phone an invisible ::after makes it 44px to a finger.
-              "relative max-md:after:absolute max-md:after:-inset-1",
+              "relative touch:after:absolute touch:after:-inset-1",
               props.className,
             )}
             data-testid="chat-share"
@@ -425,7 +425,8 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
               aria-haspopup={slug === null ? undefined : "dialog"}
               aria-label={slug === null ? named : `${named}: ${shell.detailsOpen ? "hide" : "show"} panel`}
               aria-pressed={slug === null ? undefined : shell.detailsOpen}
-              className="press inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-[15px] font-semibold text-strong"
+              className="press finger-hit relative inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-15 font-semibold text-strong"
+              data-one-line=""
               data-testid="chat-pill-toggle"
               disabled={slug === null}
               onClick={shell.toggleDetails}

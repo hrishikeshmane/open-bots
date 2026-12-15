@@ -36,7 +36,7 @@ export function AccountSheetButton({ mode }: ToolbarItemProps) {
     <>
       {/* A 36px avatar in a 44px target (shell design §8). */}
       <button aria-label="Account" className="press grid size-11 shrink-0 place-items-center rounded-full" data-testid="account-sheet-button" onClick={() => setOpen(true)} type="button">
-        <HostAvatar className="size-9! text-[12.5px]!" size="bar" />
+        <HostAvatar className="size-9! text-12.5!" size="bar" />
       </button>
       <Drawer
         onOpenChange={setOpen}
@@ -53,10 +53,10 @@ export function AccountSheetButton({ mode }: ToolbarItemProps) {
           <div className="flex min-w-0 items-center gap-3 px-5 pt-3 pb-2">
             <HostAvatar size="lg" />
             <div className="min-w-0 flex-1">
-              <DrawerTitle className="truncate text-[17px] font-medium text-strong" data-testid="account-name" dir="auto" title={name}>
+              <DrawerTitle className="truncate text-17 font-medium text-strong" data-testid="account-name" dir="auto" title={name}>
                 {name}
               </DrawerTitle>
-              <p className="truncate text-[13.5px] text-muted-foreground" dir="auto" title={subtitle}>
+              <p className="truncate text-13.5 text-muted-foreground" dir="auto" title={subtitle}>
                 {subtitle}
               </p>
             </div>
