@@ -121,6 +121,23 @@ describe("homeShort: a path as `status` and `start` both write it", () => {
     assert.equal(homeShort("/srv/openbots", "/Users/sam"), "/srv/openbots");
     assert.equal(homeShort("/srv/openbots", "/"), "/srv/openbots", "a home of / shortens nothing");
   });
+
+  it("is ~/… under either spelling of a home reached through a link (mac-2: /var/… is /private/var/… on a Mac)", () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-home-link-"));
+    try {
+      fs.mkdirSync(path.join(base, "real"));
+      const real = fs.realpathSync(path.join(base, "real"));
+      const link = path.join(base, "link");
+      fs.symlinkSync(real, link);
+      assert.equal(homeShort(path.join(real, ".openbots"), link), "~/.openbots");
+      assert.equal(homeShort(path.join(link, ".openbots"), link), "~/.openbots");
+      assert.equal(homeShort(`${real}x/.openbots`, link), `${real}x/.openbots`, "a longer name is another folder");
+      fs.symlinkSync("/", path.join(base, "root"));
+      for (const p of ["/srv/openbots", "/"]) assert.equal(homeShort(p, path.join(base, "root")), p, "a home that is / through a link shortens nothing");
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the server's data dir (fix/cli-polish)", () => {
