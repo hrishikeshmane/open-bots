@@ -143,6 +143,7 @@ export function RoomsSection() {
               </span>
               <span
                 className={cn("block min-w-0 truncate", loud ? "text-foreground" : "text-muted-foreground", phone ? "mt-px min-h-[1.5em] text-14.5 leading-normal" : cn("min-h-[18px]", ROW_LINE))}
+                data-one-line=""
                 data-status={view.badge ?? undefined}
                 data-testid="room-row-status"
                 dir="auto"
