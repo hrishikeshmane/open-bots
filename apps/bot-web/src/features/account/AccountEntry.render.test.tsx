@@ -25,7 +25,7 @@ vi.mock("../connectors/appsModel", () => ({ useAppCards: () => ({ cards: ["gmail
 vi.mock("../connectors/parts", () => ({ AppMark: (props: { readonly slug: string }) => createElement("span", { "data-app": props.slug }) }));
 vi.mock("./usePlan", () => ({ usePlan: () => ({ meter: { account: { plan: "Max" }, window: { id: "w", usedPercent: 38, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), kind: "weekly", label: "Weekly" }, windows: [] }, fallback: null }) }));
 vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<object>()), useIsPhoneCredential: () => state.phone }));
-vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", sidebarForm: state.form }) }));
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", sidebarForm: state.form, pathname: state.path }) }));
 vi.mock("../connection/health", () => ({
   useActiveServer: () => ({ environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: "http://127.0.0.1:4773" }, health: { state: "connected", label: "Connected" } }),
   shortHostLabel: (label: string) => label,
@@ -35,7 +35,6 @@ vi.mock("../../lib/owner", () => ({ useOwnerName: () => ({ name: "Ada Lovelace",
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   Link: ({ to: _to, hash: _hash, ...props }: Record<string, unknown>) => createElement("a", props),
-  useRouterState: (options: { readonly select: (router: { readonly location: { readonly pathname: string } }) => unknown }) => options.select({ location: { pathname: state.path } }),
 }));
 vi.mock("../settings/useRegistry", () => ({ useRegistry: () => null }));
 vi.mock("../../connection/client", () => ({ t3: {} }));

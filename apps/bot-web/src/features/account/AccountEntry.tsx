@@ -1,6 +1,6 @@
 import { recommendedCards } from "@open-bots/bot-kit/connectors";
 import { Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -33,9 +33,10 @@ export function AccountFooterRow() {
   const registry = useRegistry();
   const apps = useConnectApps();
   const phoneCredential = useIsPhoneCredential();
-  const rail = useShell().sidebarForm === "rail";
-  // Setup's one screen (Connect Claude, or the one other thing that blocks): nothing can run yet, so no Connect apps pill beside it (D142.4).
-  const onSetup = useRouterState({ select: (router) => router.location.pathname === "/welcome" });
+  const shell = useShell();
+  const rail = shell.sidebarForm === "rail";
+  // Setup's one screen (Connect Claude, or the one other thing that blocks) on screen: nothing can run yet, so no Connect apps pill beside it (D142.4).
+  const onSetup = shell.pathname === "/welcome";
   if (environment === null && rail) {
     return (
       <Link aria-label="Not connected: connect a server" className="grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring" data-testid="account-connect" title="Not connected" to="/connect">
