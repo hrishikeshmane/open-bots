@@ -25,6 +25,7 @@ import { requestComposerFocus } from "../chat/composerDraft";
 import { useBotDirectory } from "../../lib/bots";
 import { createRoom, useRooms } from "../../lib/rooms";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { clearNewRoomDraft, readNewRoomDraft, writeNewRoomDraft } from "./newRoomDraft";
 import { createBlocker, roomCandidates } from "./roomCandidates";
 
 /** The line under the picker: what a group chat costs. */
@@ -65,15 +66,25 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
   const directory = useBotDirectory();
   const { rooms, max, maxBots } = useRooms();
   const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [purpose, setPurpose] = useState("");
-  const [picked, setPicked] = useState<ReadonlyArray<string>>([]);
+  // What was filled in before a tap outside, Esc or a reload closed it comes back (newRoomDraft.ts).
+  const [kept] = useState(readNewRoomDraft);
+  const [name, setName] = useState(kept?.name ?? "");
+  const [purpose, setPurpose] = useState(kept?.purpose ?? "");
+  const [picked, setPicked] = useState<ReadonlyArray<string>>(kept?.picked ?? []);
   const [usage, setUsage] = useState(false);
-  const [budget, setBudget] = useState(String(DEFAULT_ROOM_BUDGET / 1000));
+  const [budget, setBudget] = useState(kept?.budget ?? String(DEFAULT_ROOM_BUDGET / 1000));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const candidates = roomCandidates(directory, { codexInstanceId: CODEX_BOTS_INSTANCE_ID });
   const bots = candidates.status === "ready" ? candidates.bots : [];
+  // A kept pick of a Bot that is gone (deleted, hidden, now a Codex Bot) is dropped once the Bots are read.
+  useEffect(() => {
+    if (candidates.status !== "ready") return;
+    const here = new Set(bots.map((bot) => bot.slug));
+    setPicked((current) => (current.every((slug) => here.has(slug)) ? current : current.filter((slug) => here.has(slug))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidates.status, bots.map((bot) => bot.slug).join("\u0000")]);
+  useEffect(() => writeNewRoomDraft({ name, purpose, picked, budget }, String(DEFAULT_ROOM_BUDGET / 1000)), [name, purpose, picked, budget]);
   const toggle = (slug: string) => setPicked((current) => (current.includes(slug) ? current.filter((entry) => entry !== slug) : current.length >= maxBots ? current : [...current, slug]));
   const lead = picked[0] ?? null;
   const full = rooms.length >= max;
@@ -95,6 +106,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
       setError(result.error);
       return;
     }
+    clearNewRoomDraft();
     // The new group chat opens ready to type in, as a new chat does (qa-4 a11y A7).
     requestComposerFocus(`room:${result.value.slug}`);
     props.onMade();
