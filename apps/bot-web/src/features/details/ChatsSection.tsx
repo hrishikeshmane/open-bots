@@ -51,6 +51,7 @@ import { useNewChat } from "./useNewChat";
 import { useSelectedBot } from "./useSelectedBot";
 import { PanelTypeContext, RowBody, RowList, useMinuteNow } from "./ui";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 /** The owner's side chats shown before "Show all". */
 const FIRST_CHATS = 6;
 
@@ -62,7 +63,7 @@ function whenText(iso: string, nowMs: number): string {
   if (Number.isNaN(at.getTime())) return "";
   const today = new Date(nowMs);
   const sameDay = at.toDateString() === today.toDateString();
-  return sameDay ? at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(at.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
+  return sameDay ? at.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" }) : at.toLocaleDateString(appLocale(), { month: "short", day: "numeric", ...(at.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 const subtitleOf = (chat: BotChat, nowMs: number) => {

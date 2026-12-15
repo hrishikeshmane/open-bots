@@ -12,7 +12,8 @@ import { PILL, SECONDARY } from "../settings/rows";
 import { OutcomeLines, PlanPreview } from "./parts";
 import { useBringIn } from "./useBringIn";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+import { appLocale } from "@open-bots/bot-kit/locale";
+const day = (iso: string) => new Date(iso).toLocaleDateString(appLocale(), { month: "short", day: "numeric" });
 
 /** The newest run that still made something (for its Undo). */
 function useLastRun(refreshKey: unknown): ImportRun | null {

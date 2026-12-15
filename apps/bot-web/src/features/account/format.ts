@@ -3,6 +3,7 @@ import type { PlanMeter, UsageForecast } from "@open-bots/bot-kit/usage";
 import type { PlanWindowView } from "@open-bots/t3-adapter";
 
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 /** 1234 → "1.2k", 1_234_567 → "1.2M". */
 export function formatTokens(count: number): string {
   if (!Number.isFinite(count) || count < 1000) return String(Math.max(0, Math.round(count || 0)));
@@ -54,9 +55,9 @@ export function formatReset(
   }
   const base = { ...(options.timeZone ? { timeZone: options.timeZone } : {}) };
   if (ms < 7 * 24 * 3600_000) {
-    return `Resets ${new Intl.DateTimeFormat(options.locale, { ...base, weekday: "short", hour: "numeric", minute: "2-digit" }).format(at)}`;
+    return `Resets ${new Intl.DateTimeFormat(options.locale ?? appLocale(), { ...base, weekday: "short", hour: "numeric", minute: "2-digit" }).format(at)}`;
   }
-  return `Resets ${new Intl.DateTimeFormat(options.locale, { ...base, month: "short", day: "numeric" }).format(at)}`;
+  return `Resets ${new Intl.DateTimeFormat(options.locale ?? appLocale(), { ...base, month: "short", day: "numeric" }).format(at)}`;
 }
 
 /** The window's period as the footer reads it: "of this week", "of this session"… */
@@ -76,8 +77,8 @@ export function windowPeriod(kind: string, label: string): string {
 /** "Sat 3:30 AM" within the next week, "Oct 30" beyond: when a window resets, inside a sentence. */
 export function resetMoment(atMs: number, nowMs: number, options: { readonly locale?: string; readonly timeZone?: string } = {}): string {
   const base = { ...(options.timeZone ? { timeZone: options.timeZone } : {}) };
-  if (atMs - nowMs < 7 * 24 * 3600_000) return new Intl.DateTimeFormat(options.locale, { ...base, weekday: "short", hour: "numeric", minute: "2-digit" }).format(atMs);
-  return new Intl.DateTimeFormat(options.locale, { ...base, month: "short", day: "numeric" }).format(atMs);
+  if (atMs - nowMs < 7 * 24 * 3600_000) return new Intl.DateTimeFormat(options.locale ?? appLocale(), { ...base, weekday: "short", hour: "numeric", minute: "2-digit" }).format(atMs);
+  return new Intl.DateTimeFormat(options.locale ?? appLocale(), { ...base, month: "short", day: "numeric" }).format(atMs);
 }
 
 /** The forecast's two lines (settings-plus §1.9): a title that answers "does it fit", and the numbers. */

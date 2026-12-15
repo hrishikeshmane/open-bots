@@ -9,6 +9,7 @@
 import type { Digest } from "../status/digest.ts";
 import { clockWords } from "./day.ts";
 
+import { appLocale } from "../locale/index.ts";
 export type CardKind = "approval" | "question" | "sign-in";
 
 export interface WaitingCard {
@@ -183,7 +184,7 @@ export function waitedWords(ms: number): string {
   return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`;
 }
 
-const timeIn = (at: number, zone: string, locale: string) => new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: zone }).format(at);
+const timeIn = (at: number, zone: string, locale: string) => new Intl.DateTimeFormat(locale ?? appLocale(), { hour: "numeric", minute: "2-digit", timeZone: zone }).format(at);
 
 function capped<T>(items: ReadonlyArray<T>, line: (item: T) => string): ReadonlyArray<string> {
   const shown = items.slice(0, MAX_LINES_PER_SECTION).map((item) => `- ${line(item)}`);
@@ -203,7 +204,7 @@ export interface LinesOptions {
 /** The brief's facts as plain lines (the routine prompt's `{{body.facts}}`). Never empty. */
 export function briefLines(facts: ProactiveFacts, options: LinesOptions): string {
   const locale = options.locale ?? "en-US";
-  const day = new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: options.zone }).format(options.now);
+  const day = new Intl.DateTimeFormat(locale ?? appLocale(), { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: options.zone }).format(options.now);
   const lines: Array<string> = [`Now: ${day} (${options.zone}).`];
   const waiting = [
     ...facts.cards.map((card) => `${card.bot}: ${KIND_WORDS[card.kind]} "${card.label}" in ${card.chat}${card.since === null ? "" : `, waiting ${waitedWords(options.now - card.since)}`}`),

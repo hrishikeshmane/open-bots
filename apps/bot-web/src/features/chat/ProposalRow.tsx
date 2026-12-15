@@ -35,6 +35,7 @@ import { browserTimeZone, clockReadiness, createFromCard, installZone, useRoutin
 import { requestRoutineDialog } from "../details/intents";
 import { useIsPhoneCredential } from "../../connection/control";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 /** What a Bot's home chat knows for its proposal cards; null in a chat that is no Bot's own. */
 export interface ProposalContext {
   readonly slug: string;
@@ -59,7 +60,7 @@ const DEFAULT_CAP = 48;
  */
 export function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, summary: string | null = null, state: RoutineClockEntry["state"] = null): RoutineProposalView {
   const text = whenText(when, zone, { viewerZone: browserTimeZone(), state });
-  const format = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
+  const format = new Intl.DateTimeFormat(appLocale(), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
   const perDay = runsPerDay(when);
   return {
     title,
