@@ -273,7 +273,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
         />
         <span className="min-w-0">
           <span className="block text-xs font-medium text-foreground">My ntfy server is on my own network</span>
-          <span className="block text-xs text-faint">LAN, Tailscale or this machine. Off, private addresses are refused.</span>
+          <span className="block text-xs text-faint">LAN, Tailscale or this computer. Off, private addresses are refused.</span>
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
