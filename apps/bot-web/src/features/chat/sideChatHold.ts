@@ -4,11 +4,10 @@
  * the archive read before it was made, is in neither list for a moment. The page keeps the chat it
  * showed, or a quiet loading state, and asks again; only past `SIDE_CHAT_GRACE_MS` of missing does
  * it say the chat isn't the Bot's. A chat this page never showed (an old or mistyped address) waits
- * only `SIDE_CHAT_UNSEEN_GRACE_MS`, one read of the archive: a link to a chat that is gone says so
- * at once instead of loading for good (QA Q-11).
+ * only for one read of the archive made after the miss: once that read has answered without it,
+ * the page says so (QA Q-11), with no timer on top.
  */
 export const SIDE_CHAT_GRACE_MS = 15_000;
-export const SIDE_CHAT_UNSEEN_GRACE_MS = 2_000;
 /** How often the archive is read again meanwhile. */
 export const SIDE_CHAT_RETRY_MS = 2_000;
 
@@ -26,12 +25,16 @@ export function sideChatLookup<C>(input: {
   readonly settled: boolean;
   /** Since when a settled read has missed it (null: not missing). */
   readonly missingSinceMs: number | null;
+  /** A read of the archive asked for since that miss has answered (and the lists still miss it). */
+  readonly readSinceMiss: boolean;
   readonly nowMs: number;
 }): SideChatLookup<C> {
   if (input.found !== null) return { kind: "chat", chat: input.found, held: false };
-  const grace = input.lastSeen !== null ? SIDE_CHAT_GRACE_MS : SIDE_CHAT_UNSEEN_GRACE_MS;
-  const graceOver = input.settled && input.missingSinceMs !== null && input.nowMs - input.missingSinceMs >= grace;
-  if (graceOver) return { kind: "missing" };
+  const since = input.settled ? input.missingSinceMs : null;
+  const graceOver = since !== null && input.nowMs - since >= SIDE_CHAT_GRACE_MS;
+  // One it never showed: the fresh read is all there is to wait for.
+  const readOver = since !== null && input.lastSeen === null && input.readSinceMiss;
+  if (graceOver || readOver) return { kind: "missing" };
   if (input.lastSeen !== null) return { kind: "chat", chat: input.lastSeen, held: true };
   return { kind: "waiting" };
 }

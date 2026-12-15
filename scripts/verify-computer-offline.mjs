@@ -44,7 +44,8 @@
 //       two-label rule gets several of them wrong.
 //   (l) Off (native Claude): a session that started while on keeps the tools and its next call
 //       answers "The computer is off for this Bot."; the folder denies only preview_confirm and the
-//       read/act tools stay allowed; a new session lists no computer tools. Control: phase 1's
+//       read/act tools stay allowed; a new session lists no computer tools (a request's tools are its
+//       `tools` plus the deferred ones its text names, nativeClaude.mjs offeredTools). Control: phase 1's
 //       whole-server folder deny (`mcp__computer`) makes Claude itself refuse the same call.
 // Ports (private, verify's range 4541-4549/5541-5549): the fixture, the canary, the control debug
 // port and the Claude stub on this host's loopback; the Codex stub in its own namespace.
@@ -155,7 +156,7 @@ const { controlPaths } = await import(path.join(REPO, "apps/openbots/src/control
 const { botsPath, botsProviderEnvironment, sandboxToolsBin, TOOLS_MANIFEST, usableToolsBin } = await import(path.join(REPO, "apps/openbots/src/control/sandbox.mjs"));
 const { launcherT3Settings } = await import(path.join(REPO, "apps/openbots/src/t3Settings.mjs"));
 const { resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
-const { findNativeClaude, offlineEnv } = await import(path.join(REPO, "scripts/lib/nativeClaude.mjs"));
+const { findNativeClaude, offeredTools, offlineEnv } = await import(path.join(REPO, "scripts/lib/nativeClaude.mjs"));
 const { findNativeCodex, reapProcessesUnder } = await import(path.join(REPO, "scripts/lib/codexOffline.mjs"));
 
 const started = Date.now();
@@ -897,7 +898,8 @@ async function claudeSession(folder, steps, { between = async () => {} } = {}) {
         if (block?.type === "tool_result") results[block.tool_use_id.replace(/^toolu_/, "")] = { text: JSON.stringify(block.content ?? ""), isError: block.is_error === true };
       }
     }
-    const toolsOf = (index) => (bodies[index]?.tools ?? []).map((tool) => tool.name).filter((name) => name.startsWith("mcp__computer"));
+    // What each request offers: its `tools` and, on Claude 2.1.335 and later, the deferred MCP tools its text names.
+    const toolsOf = (index) => (bodies[index] ? offeredTools(bodies[index]) : []).filter((name) => name.startsWith("mcp__computer"));
     return { results, output, toolsFirst: toolsOf(0), toolsLast: toolsOf(bodies.length - 1), requests: bodies.length };
   } finally {
     await new Promise((resolve) => api.close(resolve));
@@ -983,7 +985,8 @@ async function offCheck() {
   const offUser = JSON.parse(fs.readFileSync(path.join(paths.claudeBotsDir, "settings.json"), "utf8"));
   check("l", `Off writes the folder deny of ${COMPUTER_OFF_DENY} only (not the whole server); the bots settings keep the read and act tools allowed while a Bot is turned off`, offFolder.includes(COMPUTER_OFF_DENY) && !offFolder.includes("mcp__computer") && [...READ, ...ACT].every((name) => (offUser.permissions?.allow ?? []).includes(claudeToolRule(name))), JSON.stringify({ folder: offFolder.filter((rule) => rule.startsWith("mcp__")), allow: (offUser.permissions?.allow ?? []).filter((rule) => rule.startsWith("mcp__computer")).length }));
   const fresh = await claudeSession(botDir("off-1"), [STATUS("l_new")]);
-  check("l", "a new session after Off lists no computer tools (no .mcp.json entry), so its call gets nothing from the host", fresh.toolsFirst.length === 0 && !(fresh.results.l_new?.text ?? "").includes("running:"), `${resultLine(fresh.results, "l_new")} | tools ${fresh.toolsFirst.join(",")}`);
+  // Only meaningful where the same reader saw the running session's computer tools (else it reads nothing on this Claude).
+  check("l", "a new session after Off lists no computer tools (no .mcp.json entry), so its call gets nothing from the host", running.toolsFirst.includes("mcp__computer__preview_status") && fresh.toolsFirst.length === 0 && !(fresh.results.l_new?.text ?? "").includes("running:"), `${resultLine(fresh.results, "l_new")} | tools ${fresh.toolsFirst.join(",")} | the running session's first request offered ${running.toolsFirst.length}`);
   // Control: phase 1's Off (the folder settings deny the whole server, mcp__computer) drops the tools mid-session.
   const phase1 = await claudeSession(botDir("off-2"), [STATUS("l_p1_on"), STATUS("l_p1_off")], {
     between: async (n) => {

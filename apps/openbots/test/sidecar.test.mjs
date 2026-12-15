@@ -11,12 +11,12 @@ import { APP_DIR } from "../src/paths.mjs";
 import { managedCommand, managedKeyStorage } from "../src/control/executorSidecar.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const until = async (check, timeoutMs = 10_000) => {
+const until = async (check, timeoutMs = 10_000, everyMs = 50) => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const value = check();
     if (value) return value;
-    await sleep(50);
+    await sleep(everyMs);
   }
   return null;
 };
@@ -225,12 +225,30 @@ test("the sidecar rotates its log: at most the live log and two copies, whatever
     const out = fs.openSync(config.logFile, "a", 0o600);
     sidecar = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), configFile], { detached: true, stdio: ["ignore", out, out] });
     fs.closeSync(out);
+    // While it rotates, every listing holds the live log and at most its two copies, never another
+    // name. (A listing can land between rotateLog's rename of `.1` to `.2` and its copy of the live
+    // log to `.1`, so `.1` may be missing for that moment: no reader of the logs reads the copies,
+    // only the live log, which is never missing and is truncated only after its copy is made.)
+    const allowed = new Set(["executor.log", "executor.log.1", "executor.log.2"]);
+    const listings = [];
+    const listing = () => {
+      const names = fs.readdirSync(dir).filter((name) => name.startsWith("executor.log")).sort();
+      listings.push(names);
+      return names;
+    };
     // Rotated at least three times: `.2` exists and was itself replaced once (its content moved on).
-    const second = await until(() => fs.existsSync(`${config.logFile}.2`));
+    const second = await until(() => listing().includes("executor.log.2"), 10_000, 5);
     assert.ok(second, "the log was rotated twice");
     const firstSecond = fs.statSync(`${config.logFile}.2`).mtimeMs;
-    assert.ok(await until(() => fs.existsSync(`${config.logFile}.2`) && fs.statSync(`${config.logFile}.2`).mtimeMs !== firstSecond), "and again");
-    const files = fs.readdirSync(dir).filter((name) => name.startsWith("executor.log")).sort();
+    assert.ok(await until(() => listing().includes("executor.log.2") && fs.statSync(`${config.logFile}.2`).mtimeMs !== firstSecond, 10_000, 5), "and again");
+    const strays = listings.filter((names) => names.some((name) => !allowed.has(name)));
+    assert.deepEqual(strays, [], `two copies kept, never a third, in each of ${listings.length} listings while it rotated`);
+    // At a moment no rotation is under way (the sidecar stopped: a rotation is one synchronous step,
+    // so its SIGTERM is handled between rotations), the live log and both copies are there, 0600.
+    process.kill(sidecar.pid, "SIGTERM");
+    await new Promise((resolve) => sidecar.once("exit", resolve));
+    sidecar = null;
+    const files = listing();
     assert.deepEqual(files, ["executor.log", "executor.log.1", "executor.log.2"], "two copies kept, never a third");
     for (const name of files) assert.equal(fs.statSync(path.join(dir, name)).mode & 0o777, 0o600, `${name} stays 0600`);
   } finally {

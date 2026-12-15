@@ -26,9 +26,8 @@ when the machine is busy: rerun a file that failed only on a timeout alone befor
 scripts skip it there (CI runs it on Linux). The connectors-mcp tests need a real-path `TMPDIR` on
 macOS (`TMPDIR=/private/tmp/<dir>/`), because `/var` is a symlink.
 
-Three things neither bump script nor `npm run check` covers. Each has a step below:
+Two things neither bump script nor `npm run check` covers. Each has a step below:
 - the desktop app's tests and build (`apps/desktop`, installed with npm in its own folder);
-- the docs coverage check (`node docs/dev/check-coverage.mjs`);
 - an installed OpenBots (the command or the desktop app) carries its own copy of both pins. It moves to new pins only when a newer **version** is installed over it.
 
 ## 1. Start clean
@@ -85,7 +84,6 @@ Run all of these and get them green; fix and repeat until they are:
 - the launcher tests;
 - the script tests (the `SCRIPT_TESTS` list in `scripts/check.mjs`);
 - `node scripts/scan-private.mjs`;
-- `node docs/dev/check-coverage.mjs`, when a doc under `docs/dev` or `AGENTS.md` changed;
 - the desktop app's tests: `npm --prefix apps/desktop test`. CI doesn't run these.
 
 ## 5. The desktop app
