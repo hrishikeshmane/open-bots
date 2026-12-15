@@ -26,7 +26,7 @@ export function BotPageHeader(props: { readonly slug: string; readonly bot: Deta
           <ChevronLeftIcon />
         </Button>
         <span className="flex min-w-0 flex-1">
-          <span className="inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-surface ps-1.5 pe-3.5 shadow-float">
+          <span className="inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-surface ps-1.5 pe-3.5 shadow-float" data-one-line="">
             {face(26)}
             <span className="grid min-w-0 text-start leading-tight">
               <span className="truncate text-sm font-semibold text-strong" dir="auto">
