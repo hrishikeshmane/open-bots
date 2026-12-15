@@ -58,7 +58,7 @@ export function collect(from, to) {
   const results = fs.existsSync(path.join(from, "results.json")) ? JSON.parse(fs.readFileSync(path.join(from, "results.json"), "utf8")) : [];
   const rows = Array.isArray(results) ? results : (results.results ?? []);
   for (const row of rows) {
-    if (row.status !== "fail" && row.status !== "timeout") continue;
+    if (row.status !== "fail" && row.status !== "timeout" && row.status !== "quarantined") continue;
     const base = String(row.script).replace(/\.(?:ts|mjs)$/u, "");
     for (const name of fs.readdirSync(from)) {
       if (name === base || name.startsWith(`${base}.`)) copy(path.join(from, name), path.join(to, name), written);
