@@ -127,7 +127,10 @@ atomic rename): `config.json`, `principals.json`, `pairing.json`, `session.json`
 `instance.lock`, `journal/<surface>.jsonl`, `cursors.json`, `seen.json` (7-day dedup),
 `outbox.jsonl`, `status.json`. Secrets in `secrets/` (0700): `slack.json { appToken, botToken,
 teamId, botUserId }`, `telegram.json`, `link-key` (the re-arm HMAC key). No route returns a
-token; views show fingerprints (`xoxb-…3f9a`).
+token; views show fingerprints (`xoxb-…3f9a`). The host's own files (`host-<surface>.json`,
+`outbox-<surface>.json`, `words.json`) keep finished entries a week (words: the newest 20,000) and
+are never written past 768 KB, three quarters of what their reader takes (1 MB): past it the oldest
+finished entries go first, and nothing still waiting or under way (`host.mjs` `FILE_BUDGET_BYTES`).
 
 ### 3.2 Inbound: journal first, ack second
 
