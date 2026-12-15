@@ -5,7 +5,11 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { botClaudeTempDirs, botFolderDenyPlan, botFolderReadDenies, botFolderTempPlan, botShellPaths, MAX_DENIED_TEMP_DIRS, transcriptDirNames, writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
-import { botsProviderInfo, buildBotsSettings, CLAUDE_SHARED_DATA_DIRS, CLAUDE_SHARED_DATA_FILES, ensureBotsSettings, managedRules } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { CLAUDE_SHARED_DATA_DIRS, CLAUDE_SHARED_DATA_FILES } from "../src/control/botsPolicy.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
+import { buildBotsSettings } from "../src/control/botsSettingsMerge.mjs";
+import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { controlPaths, hostClaudeTemps } from "../src/control/config.mjs";
 import { canonicalPath, resolveLayout } from "../src/paths.mjs";
 
