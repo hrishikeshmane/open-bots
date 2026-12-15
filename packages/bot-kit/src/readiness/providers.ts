@@ -5,7 +5,7 @@
  */
 import type { BotsProviderStatus } from "@open-bots/t3-adapter/types";
 
-import type { ReadinessCheck, ReadinessReport } from "./index.ts";
+import type { ReadinessCheck, ReadinessReport } from "./reportTypes.ts";
 import type { ReadinessAction } from "./runFailure.ts";
 
 export type ProviderRowId = "claude" | "codex";

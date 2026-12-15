@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 import { heldArrivals, levelMayAnswer, SELF_ANSWER_GRACE_MS, withCardsHeld } from "./selfAnswer.ts";
 
 type CardRow = Extract<BotFeedRow, { readonly kind: "approval" | "draft" }>;

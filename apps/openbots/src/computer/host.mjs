@@ -17,6 +17,11 @@ import { createLocalProvider } from "./provider.mjs";
 import { createProxy } from "./proxy.mjs";
 import { betweenPages, clearSecretFields, friendlyError, jpegSize, SHOT_NAME, snapshot, targetLocator } from "./snapshot.mjs";
 import { peerInodeOf, peerProblem, serveSocket } from "./socket.mjs";
+import { badArgs, DEFAULT_TIMEOUT_MS, finite, HostError, isText, oneOptionalTarget, pointerTarget, timeoutOf } from "./hostArgs.mjs";
+import { fieldFacts, hitTest, labelOf } from "./pageChecks.mjs";
+import { acquireRunLock, releaseRunLock } from "./runLock.mjs";
+
+export { HostError };
 
 export const IDLE_STOP_MS = 10 * 60 * 1000;
 export const LAUNCH_TIMEOUT_MS = 5000;
@@ -24,8 +29,6 @@ export const LAUNCH_TIMEOUT_MS = 5000;
 export const VIEWER_IDLE_MS = 15_000;
 /** Frames at most this often (ack-paced): ≤5 fps. */
 const FRAME_INTERVAL_MS = 200;
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_TIMEOUT_MS = 60_000;
 /** After an act, how long requests it caused get to reach the gates before the answer goes back. */
 const SETTLE_MS = 250;
 const OWNER_HAS_CONTROL = Object.freeze({ code: "owner_has_control", message: "The owner is using the computer. Wait, then try again." });
@@ -52,43 +55,6 @@ const MODIFIERS = ["Alt", "Control", "Meta", "Shift"];
 
 const noop = () => {};
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** A refusal the socket answers as `{ ok: false, error: { code, message } }`. */
-export class HostError extends Error {
-  constructor(code, message, { status } = {}) {
-    super(message);
-    this.code = code;
-    if (status) this.status = status;
-  }
-}
-const badArgs = (message) => new HostError("bad_args", message);
-
-// ---------------------------------------------------------------- argument checks (T3's shapes)
-
-const isText = (value) => typeof value === "string" && value.trim() !== "";
-const finite = (value) => typeof value === "number" && Number.isFinite(value);
-
-function timeoutOf(args) {
-  if (args.timeoutMs === undefined) return DEFAULT_TIMEOUT_MS;
-  if (!Number.isInteger(args.timeoutMs) || args.timeoutMs <= 0 || args.timeoutMs > MAX_TIMEOUT_MS) throw badArgs("timeoutMs must be a whole number of milliseconds, at most 60000.");
-  return args.timeoutMs;
-}
-
-function oneOptionalTarget(args) {
-  for (const key of ["locator", "selector"]) if (args[key] !== undefined && !isText(args[key])) throw badArgs(`${key} must be a non-empty string.`);
-  if (args.locator !== undefined && args.selector !== undefined) throw badArgs("Provide at most one of selector or locator.");
-}
-
-/** Click and hover: exactly one of locator, selector, or the x/y pair (T3's singlePointerTarget). */
-function pointerTarget(args) {
-  oneOptionalTarget(args);
-  const hasX = args.x !== undefined;
-  const hasY = args.y !== undefined;
-  if (hasX !== hasY) throw badArgs("Coordinates require both x and y.");
-  if (hasX && (!finite(args.x) || !finite(args.y))) throw badArgs("x and y must be numbers.");
-  const modes = Number(args.locator !== undefined) + Number(args.selector !== undefined) + Number(hasX);
-  if (modes !== 1) throw badArgs("Provide exactly one target.");
-}
 
 // ---------------------------------------------------------------- the host
 
@@ -171,39 +137,6 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     const peerInode = peerInodeOf(socket, sockPath);
     if (peerInode === null) log(`computer ${botId}: the socket table can't be read; the connecting process is checked by its pid alone`);
     return peerProblem({ pid, peerInode, folders: botFolders(botId) });
-  };
-
-  // -------------------------------------------------------------- the run lock (one browser per profile)
-
-  function acquireRunLock(cp) {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        fs.writeFileSync(cp.runJson, `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`, { flag: "wx", mode: 0o600 });
-        return;
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-      }
-      let held = null;
-      try {
-        held = JSON.parse(fs.readFileSync(cp.runJson, "utf8"));
-      } catch {
-        // torn or empty: stale
-      }
-      if (held && Number.isInteger(held.pid) && held.pid !== process.pid && launcherAlive(held.pid)) {
-        throw new HostError("browser_failed", "This Bot's browser is already open in another OpenBots launcher.");
-      }
-      fs.rmSync(cp.runJson, { force: true });
-    }
-    throw new HostError("browser_failed", "This Bot's browser could not be locked.");
-  }
-
-  const releaseRunLock = (cp) => {
-    try {
-      const held = JSON.parse(fs.readFileSync(cp.runJson, "utf8"));
-      if (held?.pid === process.pid) fs.rmSync(cp.runJson, { force: true });
-    } catch {
-      // gone
-    }
   };
 
   // -------------------------------------------------------------- start and stop
@@ -665,67 +598,6 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
   }
 
   const pageSite = (browser) => siteOf(browser.page.url());
-
-  /** Whether the element is the one under its own centre, visible, and not in another site's frame: null when it is, else why not. */
-  async function hitTest(browser, handle) {
-    const page = browser.page;
-    const box = await handle.boundingBox();
-    if (!box || box.width < 1 || box.height < 1) return { why: "It isn't visible." };
-    const visible = await handle.evaluate((element) => {
-      const style = getComputedStyle(element);
-      const shown = typeof element.checkVisibility === "function" ? element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : style.visibility !== "hidden";
-      return shown && Number(style.opacity) >= 0.1;
-    });
-    if (!visible) return { why: "It isn't visible." };
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    const mainOrigin = originOf(page.url());
-    let frame = await handle.ownerFrame();
-    let target = handle;
-    for (let depth = 0; frame && depth < 8; depth += 1) {
-      if (frame !== page.mainFrame() && originOf(frame.url()) !== mainOrigin) return { why: "It is inside another site's frame." };
-      let offset = { x: 0, y: 0 };
-      if (frame !== page.mainFrame()) {
-        // The frame's content box in page coordinates: its element's border box plus border and padding.
-        const element = await frame.frameElement();
-        const outer = await element.boundingBox();
-        if (!outer) return { why: "It isn't visible." };
-        const inset = await element.evaluate((node) => {
-          const style = getComputedStyle(node);
-          return { x: node.clientLeft + parseFloat(style.paddingLeft || "0"), y: node.clientTop + parseFloat(style.paddingTop || "0") };
-        });
-        offset = { x: outer.x + inset.x, y: outer.y + inset.y };
-      }
-      const hit = await target.evaluate((element, point) => {
-        const root = element.getRootNode();
-        const under = (typeof root.elementFromPoint === "function" ? root : document).elementFromPoint(point.x, point.y);
-        return under !== null && (under === element || element.contains(under));
-      }, { x: x - offset.x, y: y - offset.y });
-      if (!hit) return { why: "Something else covers it." };
-      if (frame === page.mainFrame()) return { point: { x, y } };
-      target = await frame.frameElement();
-      frame = frame.parentFrame();
-    }
-    return { why: "It is nested too deep in frames." };
-  }
-
-  async function labelOf(handle) {
-    return handle
-      .evaluate((element) => (element.getAttribute("aria-label") || element.innerText || element.value || element.getAttribute("title") || element.tagName.toLowerCase()).trim().replace(/\s+/g, " ").slice(0, 60))
-      .catch(() => "it");
-  }
-
-  /** The DOM facts the secret-field check reads, of the target (`locator`) or else the focused element. */
-  async function fieldFacts(page, locator, timeout) {
-    const read = (element) => {
-      let field = element;
-      while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
-      if (!field || field === document.body || field === document.documentElement) return null;
-      const label = field.getAttribute?.("aria-label") || (field.labels && field.labels[0] ? field.labels[0].textContent : "") || "";
-      return { type: field.type ?? "", autocomplete: field.getAttribute?.("autocomplete") ?? "", name: field.getAttribute?.("name") ?? "", id: field.id ?? "", label: String(label).slice(0, 120), placeholder: field.getAttribute?.("placeholder") ?? "", tag: field.tagName };
-    };
-    return locator ? locator.evaluate(read, undefined, { timeout }) : page.evaluate(`(${read.toString()})(document.activeElement)`);
-  }
 
   // -------------------------------------------------------------- the tools
 
@@ -1352,30 +1224,8 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
   };
 }
 
-/** Whether `pid` is a live launcher (a node process) that may hold a run lock. */
-function launcherAlive(pid) {
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if (error.code !== "EPERM") return false;
-  }
-  try {
-    return /node/.test(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8"));
-  } catch {
-    return true;
-  }
-}
-
 /** What the Bot reads when a page it acted on downloaded a file. */
 const downloadNote = (name) => `The page downloaded ${name}; the owner can save it to your folder.`;
-
-function originOf(url) {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return "";
-  }
-}
 
 function readSignedIn(cp) {
   try {

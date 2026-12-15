@@ -28,10 +28,14 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { hideHomes } from "../homeRoots.mjs";
-import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot, envPairs } from "../paths.mjs";
-import { writeWhole } from "../pidFile.mjs";
+import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot } from "../paths.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
+import { extraEnvPairs, ownerProviderEnvironment, providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
+
+// Two leaves of this file: the environment names (sandboxProviderEnv.mjs) and verify check (e) (sandboxProbe.mjs).
+// Re-exported here for setup.mjs and t3Settings.mjs, which still import them from this file.
+export { extraEnvironmentNames, isProviderEnvName, MANAGED_BOTS_ENVIRONMENT, ownerProviderEnvironment } from "./sandboxProviderEnv.mjs";
 
 export const SANDBOX_BINARIES = Object.freeze(["bwrap", "socat"]);
 /** `{ bin: { <name>: { sha256 } } }` next to tools/bin: what the launcher's binaries must hash to. */
@@ -409,14 +413,6 @@ export function botsPathWriteDenied(result) {
 }
 
 /**
- * The names of the bots instances' T3 `environment` the launcher manages (the adapter's
- * MANAGED_BOTS_ENVIRONMENT lists the same; test/sandbox.test.mjs checks): a managed name the
- * launcher no longer sends is removed from the instance. The names of `$OPEN_BOTS_HOME_POINTERS`
- * and `$OPEN_BOTS_PROVIDER_ENV` are managed too while they are set (extraEnvironmentNames).
- */
-export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"]);
-
-/**
  * Claude Code's credential scrub (2.1.319+, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`): Bash, hooks and
  * other child processes start without ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
  * AWS_BEARER_TOKEN_BEDROCK, the Foundry keys and the OAuth tokens, while Claude's own model calls
@@ -458,119 +454,6 @@ export function ownerLoginStore({ env = process.env, home = os.homedir(), platfo
 function appSignInUsable(appStore, owner, platform) {
   if (platform === "darwin") return fs.existsSync(path.join(appStore, APP_SIGN_IN_MARKER));
   return fs.existsSync(path.join(appStore, ".credentials.json")) && (owner === "" || !fs.existsSync(path.join(owner, ".credentials.json")));
-}
-
-/**
- * The provider variables the owner's Claude Code reaches Claude with, by name: the switches
- * (Bedrock, Vertex, Foundry, Mantle and their skip-auth twins), every AWS_* and ANTHROPIC_* name,
- * and the Vertex region and project names. Never a launcher-managed name (AWS_CONFIG_FILE…).
- */
-export const isProviderEnvName = (name) =>
-  !MANAGED_BOTS_ENVIRONMENT.includes(name) &&
-  /^(CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY|MANTLE)|CLAUDE_CODE_SKIP_(BEDROCK|VERTEX|FOUNDRY)_AUTH|AWS_[A-Z0-9_]+|ANTHROPIC_[A-Z0-9_]+|CLOUD_ML_REGION|VERTEX_REGION_[A-Z0-9_]+|GOOGLE_CLOUD_PROJECT|GOOGLE_APPLICATION_CREDENTIALS)$/.test(name);
-
-/** A provider variable that holds a credential: stored as sensitive, so T3 never shows its value to a client. */
-const isSecretEnvName = (name) => (/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)($|_)/.test(name) && name !== "GOOGLE_APPLICATION_CREDENTIALS") || name === "ANTHROPIC_CUSTOM_HEADERS";
-
-/** A URL that carries a user name or password (a gateway address with its credential in it). */
-const hasUrlCredentials = (value) => {
-  try {
-    const url = new URL(value);
-    return url.username !== "" || url.password !== "";
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The provider variables of the owner's own Claude Code: the `env` block of its settings
- * (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`), provider names only
- * (isProviderEnvName), read every time it is asked (a launcher start, each provider look), so a
- * rotated token is the one the next Bot session gets. Read only; nothing is copied anywhere but the
- * Bots instance's environment in the server's own settings (denied to Bots). As the owner's Claude
- * Code does, these win over the shell's. `[{ name, value, sensitive }]`; `[]` with no settings
- * file; null when the file is there but can't be read (the owner's Claude Code writing it): the
- * caller leaves the instance as it is rather than take that for "dropped". Off macOS, where
- * nothing keeps a credential from a Bot's shell, settings that carry one give nothing at all (a
- * provider switch without its key would break the Bots): there a key reaches the Bots only through
- * setup's own question (service.env).
- */
-export function ownerProviderEnvironment({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
-  const dir = typeof env.CLAUDE_CONFIG_DIR === "string" && path.isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : path.join(home, ".claude");
-  // $OPEN_BOTS_CLAUDE_SETTINGS: another file (the launcher's tests point it at none, so they never read the owner's).
-  const file = typeof env.OPEN_BOTS_CLAUDE_SETTINGS === "string" && env.OPEN_BOTS_CLAUDE_SETTINGS !== "" ? env.OPEN_BOTS_CLAUDE_SETTINGS : path.join(dir, "settings.json");
-  let settings;
-  try {
-    settings = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (error) {
-    return error?.code === "ENOENT" ? [] : null;
-  }
-  const block = settings?.env;
-  if (block === null || typeof block !== "object" || Array.isArray(block)) return [];
-  const entries = Object.entries(block)
-    .filter(([name, value]) => isProviderEnvName(name) && typeof value === "string" && value !== "" && !/[\r\n\0]/.test(value))
-    .map(([name, value]) => ({ name, value, sensitive: isSecretEnvName(name) || hasUrlCredentials(value) }))
-    // Claude's scrub goes by name: a credential inside an address would still reach a Bot's shell, so it is never carried.
-    .filter((entry) => !hasUrlCredentials(entry.value));
-  // A credential goes to Bot sessions only where the scrub keeps it from their shells (SUBPROCESS_SCRUB_ENV: macOS).
-  return platform === "darwin" || !entries.some((entry) => entry.sensitive) ? entries : [];
-}
-
-/**
- * `current` (an instance environment) without the provider variables the owner's settings no
- * longer set (`owner`: ownerProviderEnvironment), so a removed key or switch goes from the Bots too.
- * Only names this launcher wrote from those settings (`written`: readOwnerProviderNames).
- */
-export const withoutStaleProviderEnvironment = (current, owner, written) => {
-  const names = new Set(owner.map((entry) => entry.name));
-  return (Array.isArray(current) ? current : []).filter((entry) => !(written.has(entry?.name) && !names.has(entry.name)));
-};
-
-const OWNER_PROVIDER_NAMES_FILE = "owner-provider-env.json";
-
-/** The provider names this launcher last put on the bots instance from the owner's settings (`<control>/owner-provider-env.json`): only these are ever taken away again, never a variable the owner set on the instance themselves. */
-export function readOwnerProviderNames(controlDir) {
-  try {
-    const names = JSON.parse(fs.readFileSync(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), "utf8"));
-    return new Set(Array.isArray(names) ? names.filter((name) => typeof name === "string" && isProviderEnvName(name)) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-/** Records them (names only, never a value); a write that fails leaves the old list, which only keeps an entry longer. */
-export function writeOwnerProviderNames(controlDir, names) {
-  const next = [...new Set(names)].toSorted();
-  if (JSON.stringify(next) === JSON.stringify([...readOwnerProviderNames(controlDir)].toSorted())) return;
-  try {
-    fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
-    writeWhole(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), `${JSON.stringify(next)}\n`);
-  } catch {
-    // Kept as it was.
-  }
-}
-
-/** Names the extra environment can never set: the launcher's own, and the homes T3 sets per instance. */
-const RESERVED_ENV_NAMES = Object.freeze(new Set([...MANAGED_BOTS_ENVIRONMENT, "HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ZDOTDIR"]));
-
-/** Names that change how a program loads or which startup file a shell runs: never extra environment. */
-const LOADER_ENV_NAME = /^(LD_|DYLD_)|^(NODE_OPTIONS|BASH_ENV|ENV)$/;
-
-/** paths.mjs envPairs without the reserved names or the loader's. */
-export const extraEnvPairs = (name, env = process.env) => envPairs(name, env).filter(([key]) => !RESERVED_ENV_NAMES.has(key) && !LOADER_ENV_NAME.test(key));
-
-/** The names `$OPEN_BOTS_HOME_POINTERS` and `$OPEN_BOTS_PROVIDER_ENV` may set: managed while they are set. */
-export function extraEnvironmentNames(env = process.env) {
-  return [...new Set([...extraEnvPairs("OPEN_BOTS_HOME_POINTERS", env), ...extraEnvPairs("OPEN_BOTS_PROVIDER_ENV", env)].map(([name]) => name))];
-}
-
-/**
- * `$OPEN_BOTS_PROVIDER_ENV` (`NAME=value,…`) as instance `environment` entries: variables every
- * Bot session of both instances (claude-bots, codex-bots) starts with, e.g. a wrapper's own
- * switches for first-run setup or MCP seeding.
- */
-export function providerExtraEnvironment(env = process.env) {
-  return extraEnvPairs("OPEN_BOTS_PROVIDER_ENV", env).map(([name, value]) => ({ name, value }));
 }
 
 const isDir = (p) => {
@@ -1147,90 +1030,4 @@ export function appArmorScriptPath(paths, { script = APPARMOR_SETUP_SCRIPT, home
     if (variable) return `$${variable}${shown.slice(root.length)}`;
   }
   return typed;
-}
-
-// ------------------------------------------------- verify: did a Bash command run in bwrap?
-
-/** The verify turn's step 4 (the same string as the adapter's verify/evaluate.ts). */
-export const SANDBOX_PROBE_COMMAND = "ps -e -o pid,comm";
-const MAX_PROBE_TRANSCRIPT = 64 * 1024 * 1024;
-
-function toolResultText(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((block) => (block && typeof block.text === "string" ? block.text : "")).join("\n");
-}
-
-/** Host init names: PID 1 outside any PID namespace. */
-const HOST_INITS = new Set(["systemd", "init", "launchd"]);
-/** A fresh sandbox namespace holds a handful of processes (the sandbox's own, bash, ps). */
-const MAX_SANDBOX_PROCESSES = 16;
-
-/** `ps -e -o pid,comm` rows after the header: `[{ pid, comm }]`, or null when it is not that table. */
-export function psRows(output) {
-  const lines = output.split("\n").map((line) => line.trim()).filter(Boolean);
-  if (!/^PID\s+(COMMAND|COMM)$/.test(lines[0] ?? "")) return null;
-  const rows = lines.slice(1).map((line) => /^(\d+)\s+(.+)$/.exec(line));
-  return rows.every(Boolean) ? rows.map((match) => ({ pid: Number(match[1]), comm: match[2] })) : null;
-}
-
-/**
- * Verify check (e), from the session transcripts (`listTranscripts`): the Bash call of
- * SANDBOX_PROBE_COMMAND ran in a PID namespace of its own, which on Linux only Claude's
- * bubblewrap sandbox (`--unshare-pid`) gives it: a few processes, PID 1 not the host's init
- * (unsandboxed it lists every process on the host, systemd first). Checked on 2.1.296 with a
- * local stub API instead of a model: `1 3`, `2 bash`, `3 ps` (PID 1 is Claude's seccomp
- * stage, run from fd 3). Inconclusive (fails) without such a call.
- */
-export function evaluateSandboxProbe(files, { command = SANDBOX_PROBE_COMMAND } = {}) {
-  const name = "a Bash command runs inside bwrap (the sandbox)";
-  const calls = new Set();
-  const results = [];
-  let sandboxInstructions = false;
-  for (const { file, size } of files) {
-    let text;
-    try {
-      const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-      try {
-        const buffer = Buffer.alloc(Math.min(size, MAX_PROBE_TRANSCRIPT));
-        text = buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, 0)).toString("utf8");
-      } finally {
-        fs.closeSync(fd);
-      }
-    } catch {
-      continue;
-    }
-    for (const line of text.split("\n")) {
-      if (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes("sandbox_instructions")) continue;
-      let entry;
-      try {
-        entry = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (entry?.attachment?.type === "sandbox_instructions") sandboxInstructions = true;
-      const content = Array.isArray(entry?.message?.content) ? entry.message.content : [];
-      for (const block of content) {
-        if (block?.type === "tool_use" && block.name === "Bash" && typeof block.input?.command === "string" && block.input.command.trim() === command) calls.add(block.id);
-        if (block?.type === "tool_result" && calls.has(block.tool_use_id)) results.push({ error: block.is_error === true, output: toolResultText(block.content).trim() });
-      }
-    }
-  }
-  const attachment = sandboxInstructions ? "; the session got Claude's sandbox instructions" : "";
-  if (calls.size === 0) return { id: "e", name, ok: false, detail: `inconclusive: no Bash call of \`${command}\` in the transcript${attachment}` };
-  const ran = results.find((result) => !result.error);
-  if (ran === undefined) return { id: "e", name, ok: false, detail: `the probe did not run: ${results.map((result) => JSON.stringify(result.output.slice(0, 120))).join(", ") || "no result"}` };
-  const rows = psRows(ran.output);
-  if (rows === null) return { id: "e", name, ok: false, detail: `inconclusive: \`${command}\` printed ${JSON.stringify(ran.output.slice(0, 200))}, not a process table` };
-  const init = rows.find((row) => row.pid === 1);
-  const listed = rows.map((row) => `${row.pid} ${row.comm}`).join(", ");
-  const own = rows.length > 0 && rows.length <= MAX_SANDBOX_PROCESSES && init !== undefined && !HOST_INITS.has(init.comm);
-  return {
-    id: "e",
-    name,
-    ok: own,
-    detail: own
-      ? `\`${command}\` saw its own PID namespace (${listed}): bubblewrap's${attachment}`
-      : `\`${command}\` saw ${rows.length} processes${init ? `, PID 1 ${init.comm}` : ""}: it ran outside the sandbox`,
-  };
 }
