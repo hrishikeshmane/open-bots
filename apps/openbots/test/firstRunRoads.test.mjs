@@ -235,19 +235,23 @@ describe("Ctrl-C during setup (qa-4 f-10)", () => {
     const written = [];
     const exits = [];
     const before = process.listenerCount("SIGINT");
-    const { lines } = await setupOnStandIns(() => ({
+    const lines = [];
+    await setupOnStandIns(() => ({
+      out: (line = "") => lines.push(line),
       liveRow: liveLine((text) => written.push(text), { columns: () => 80 }),
-      exit: (code) => exits.push(code),
+      // What was on the terminal when it exited: the row's erase came first (the stand-in exit lets setup go on).
+      exit: (code) => exits.push({ code, written: [...written], lines: [...lines] }),
       installServer: async (options) => {
         options.log("unpacking");
         process.emit("SIGINT");
         return { installed: false, version: "1.0.0", dir: "/nowhere" };
       },
     }));
-    assert.deepEqual(written.slice(0, 2), ["\r\x1b[2K  … Server          getting it ready", "\r\x1b[2K"], "the live row is erased before the line");
-    assert.equal(lines[1], SETUP_STOPPED, lines.join("\n"));
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0].code, 130);
+    assert.deepEqual(exits[0].written, ["\r\x1b[2K  … Server          getting it ready", "\r\x1b[2K"], "the live row is erased before the line");
+    assert.deepEqual(exits[0].lines, ["OpenBots 9.9.9", SETUP_STOPPED]);
     assert.equal(SETUP_STOPPED, "Setup stopped. Run the same command again to carry on.");
-    assert.deepEqual(exits, [130]);
     assert.equal(process.listenerCount("SIGINT"), before, "the handler goes with the setup");
   });
 });
