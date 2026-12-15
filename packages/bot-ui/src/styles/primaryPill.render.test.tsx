@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+/**
+ * One primary shape (D142.3): every filled button is a pill, decided once in theme.css and never by
+ * a screen. jsdom draws no Tailwind, so each button is rendered as a screen renders it and asked
+ * whether theme.css's pill rule picks it: filled ones (Save, Connect Claude, a red Delete, a dialog
+ * opened from a filled button) yes, quiet ones (ghost, outline, secondary) no.
+ */
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as fs from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { act, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { ChatCardButton } from "../chat/ChatCard";
+import { Button } from "../components/button";
+import { Dialog, DialogTrigger } from "../components/dialog";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "theme.css"), "utf8");
+
+/** The top-level rule that rounds a filled button: its selector and its body, nested rules included. */
+function pillRule(): { readonly selector: string; readonly body: string } {
+  const at = css.indexOf("border-radius: 9999px;");
+  expect(at, "theme.css has no rule that makes a button a pill").toBeGreaterThan(-1);
+  const open = css.lastIndexOf("{", at);
+  const start = css.lastIndexOf("}", open) + 1;
+  const selector = css.slice(start, open).replace(/\/\*[\s\S]*?\*\//g, "").trim();
+  let depth = 0;
+  let end = open;
+  for (; end < css.length; end += 1) {
+    if (css[end] === "{") depth += 1;
+    if (css[end] === "}" && --depth === 0) break;
+  }
+  return { selector, body: css.slice(open + 1, end) };
+}
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+});
+
+function rendered(element: ReactElement): HTMLElement {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(element));
+  const button = host.querySelector<HTMLElement>("button,a");
+  expect(button).not.toBeNull();
+  return button!;
+}
+
+describe("one primary button shape", () => {
+  const FILLED: ReadonlyArray<readonly [string, () => ReactElement]> = [
+    ["Button (Save, Connect Claude)", () => <Button>Save</Button>],
+    ["Button size lg", () => <Button size="lg">Connect Claude</Button>],
+    ["Button destructive (Delete)", () => <Button variant="destructive">Delete</Button>],
+    ["Button as a link", () => <Button render={<a href="/x" />}>Open</Button>],
+    ["a dialog's trigger drawn by a filled Button", () => (
+      <Dialog>
+        <DialogTrigger render={<Button />}>New routine</DialogTrigger>
+      </Dialog>
+    )],
+    ["a chat card's primary", () => <ChatCardButton tone="primary">Allow once</ChatCardButton>],
+  ];
+  const QUIET: ReadonlyArray<readonly [string, () => ReactElement]> = [
+    ["ghost", () => <Button variant="ghost">Cancel</Button>],
+    ["outline", () => <Button variant="outline">Details</Button>],
+    ["secondary", () => <Button variant="secondary">Later</Button>],
+    ["destructive-outline", () => <Button variant="destructive-outline">Remove</Button>],
+    ["ghost-destructive", () => <Button variant="ghost-destructive">Remove</Button>],
+    ["a filled Button a screen made quiet", () => <Button className="bg-control">Not now</Button>],
+    ["a chat card's secondary", () => <ChatCardButton>Deny</ChatCardButton>],
+  ];
+
+  it.each(FILLED)("draws %s as a pill", (_name, make) => {
+    expect(rendered(make()).matches(pillRule().selector)).toBe(true);
+  });
+
+  it.each(QUIET)("leaves a %s button's shape alone", (_name, make) => {
+    expect(rendered(make()).matches(pillRule().selector)).toBe(false);
+  });
+
+  it("rounds the inner edge too and draws the keyboard ring outside the pill", () => {
+    const { body } = pillRule();
+    expect(body).toMatch(/&::before\s*\{\s*border-radius:\s*9999px;/);
+    expect(body).toMatch(/&:focus-visible\s*\{\s*outline:\s*2px solid var\(--ring\);\s*outline-offset:\s*2px;/);
+  });
+});
