@@ -22,7 +22,9 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
                        BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs);
                        the T3 guard (t3Guard/: the hook's route and the routines, helpers, pages and secrets groups)
-  src/computer/        a Bot's own browser (docs/hld/computer-use.md): the box, its proxy, the computer MCP server
+  src/computer/        a Bot's own browser (docs/hld/computer-use.md): the box, its proxy, the computer MCP server;
+                       host.mjs the browser host (hostArgs.mjs its refusals and argument checks, runLock.mjs one
+                       browser per profile, pageChecks.mjs what it reads of a page before an act)
   src/remote/          remote access over Tailscale Serve: the router, the gate, phones' device sessions
   src/skills/          the `openbots` skill pack that `openbots skills install` copies into an agent's skills folder
   src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
