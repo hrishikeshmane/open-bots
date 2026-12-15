@@ -1446,6 +1446,38 @@
   }
 }
 
+/* A dialog on a short screen (type-scale): a phone on its side has 390px of height, so a dialog's
+   own words could push its footer, and its one button that acts, off the screen, with nothing to
+   scroll. There the popup is at most the screen's height and scrolls, and the footer stays at its
+   bottom, opaque so the words scroll under it. A taller screen keeps the copies as they are (they
+   fit, or their DialogPanel scrolls). On a touch screen from 640px (a phone on its side, a tablet)
+   the dialog keeps clear of the notch and the home indicator: the viewport's 16px margins are at
+   least the safe-area insets (the route modal does its own, AppRouteModal.tsx). */
+@media (max-height: 640px) {
+  :is([data-slot="dialog-popup"]:not([data-app-modal]), [data-slot="alert-dialog-popup"]) {
+    max-height: calc(100dvh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background-color: var(--popover);
+  }
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]).border-t {
+    background-image: linear-gradient(color-mix(in srgb, var(--muted) 72%, transparent), color-mix(in srgb, var(--muted) 72%, transparent));
+  }
+}
+@media (min-width: 640px) and (pointer: coarse) {
+  :is([data-slot="dialog-viewport"], [data-slot="alert-dialog-viewport"]) {
+    padding-top: max(1rem, env(safe-area-inset-top, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  }
+}
+
 /* The tablet panel's sheet (T3 sheet.tsx, through RightPanelSheet) moves like every sheet and
    drawer: --ease-drawer, in --duration-panel and out --duration-panel-exit unless its owner passes
    a duration (an inline style wins: AppShell passes both, and 0 from the keyboard). Its backdrop
