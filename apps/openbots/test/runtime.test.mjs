@@ -67,14 +67,31 @@ describe("installRuntime", () => {
     const { root, layout, cleanup } = setup();
     try {
       const first = installRuntime({ layout, pkgDir: fakePackage(path.join(root, "a")), version: "2.0.0", compat: false });
-      const running = spawn(path.join(first.dir, first.binary), [], { stdio: "ignore" });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Its own process group: the stand-in is a shell script whose `sleep 30` is a child of its own,
+      // and both are stopped below (a SIGKILL of the shell alone left the sleep running past the file).
+      const binary = path.join(first.dir, first.binary);
+      const running = spawn(binary, [], { stdio: "ignore", detached: true });
+      // Running once the shell has the script (its command line names it), not after a fixed wait.
+      const cmdline = () => {
+        try {
+          return fs.readFileSync(`/proc/${running.pid}/cmdline`, "utf8");
+        } catch {
+          return "";
+        }
+      };
+      for (const deadline = Date.now() + 10_000; fs.existsSync("/proc") && !cmdline().includes(binary); ) {
+        assert.ok(Date.now() < deadline, `the stand-in binary never started: ${JSON.stringify(cmdline())}`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      if (!fs.existsSync("/proc")) await new Promise((resolve) => setTimeout(resolve, 100));
       // A different build of the same version (size differs): installed beside it, old one moved aside.
       const next = installRuntime({ layout, pkgDir: fakePackage(path.join(root, "b"), "2.0.0", "a longer body changes the size"), version: "2.0.0", compat: false });
       assert.equal(next.dir, first.dir);
       const names = fs.readdirSync(layout.runtimeDir);
       assert.ok(names.some((name) => name.includes(".stale-")), names.join(","));
-      running.kill("SIGKILL");
+      const exited = new Promise((resolve) => running.once("exit", resolve));
+      process.kill(-running.pid, "SIGKILL");
+      await exited;
       assert.deepEqual(pruneRuntimes(layout).length, 1);
     } finally {
       cleanup();
