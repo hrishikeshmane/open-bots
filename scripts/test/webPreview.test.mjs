@@ -52,10 +52,12 @@ describe("webPreview", () => {
     const ours = await listener(200, JSON.stringify({ buildId: "abc123" }));
     const stale = await listener(200, JSON.stringify({ buildId: "old" }));
     const page = await listener(404, "<html>not found</html>");
+    const failing = await listener(500, JSON.stringify({ buildId: "abc123" }));
     const none = await freePort();
     assert.deepEqual(await webOnPort(`http://127.0.0.1:${ours}`, "abc123"), { kind: "ours" });
     assert.equal((await webOnPort(`http://127.0.0.1:${stale}`, "abc123")).kind, "other");
     assert.equal((await webOnPort(`http://127.0.0.1:${page}`, "abc123")).kind, "other");
+    assert.equal((await webOnPort(`http://127.0.0.1:${failing}`, "abc123")).kind, "other");
     assert.deepEqual(await webOnPort(`http://127.0.0.1:${none}`, "abc123"), { kind: "none" });
   });
   it("keeps a server that already serves this build, and never stops it", async () => {
