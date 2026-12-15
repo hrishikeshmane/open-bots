@@ -415,7 +415,12 @@ try {
     { mouseClick: "[data-qa-click]" },
     { sleep: 2_500 },
     json("downloads", "return window.__downloads;"),
-    json("pdf-tab", "return { tabs: window.__tabs, blobs: window.__blobs, visibility: document.visibilityState, focused: document.hasFocus() };"),
+    json("pdf-tab", "return { tabs: window.__tabs, blobs: window.__blobs, visibility: document.visibilityState };"),
+    // Back to the app, as a person would: the PDF's tab put this one behind it (hidden, and a hidden
+    // tab can't be screenshot in a full Chrome).
+    { closeOpenedTabs: true },
+    { sleep: 300 },
+    json("after-pdf", "return document.visibilityState;"),
     // Light theme, the details pane, and the Files page.
     ...theme(false),
     { sleep: 500 },
