@@ -512,8 +512,11 @@ describe("the router's limits (security review of M4)", () => {
       const socket = net.connect(router.address().port, "127.0.0.1", () => resolve(socket));
       socket.on("error", () => {});
     })));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const open = sockets.filter((socket) => !socket.destroyed && !socket.readableEnded).length;
+    // The router closes the ones over its cap: waited for (a busy machine closes them late), not a
+    // fixed 200 ms; a router without the cap keeps all five open and fails at the deadline.
+    const openNow = () => sockets.filter((socket) => !socket.destroyed && !socket.readableEnded).length;
+    for (const deadline = Date.now() + 10_000; openNow() > 3 && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 10));
+    const open = openNow();
     for (const socket of sockets) socket.destroy();
     assert.ok(open <= 3, `${open} open`);
   });
