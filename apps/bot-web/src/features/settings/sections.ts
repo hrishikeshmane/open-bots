@@ -44,7 +44,7 @@ export const SECTION_SUBTITLES: Readonly<Record<SettingsSectionId, string>> = {
   permissions: "What your Bots may do without asking.",
   channels: "Talk to your Bots from Slack and Telegram.",
   computer: "This computer, your devices, and where Bots work.",
-  updates: "Versions, and newer builds of this app.",
+  updates: "Which version you have, and when a newer one is ready.",
   advanced: "Diagnostics, connections, and power-user switches.",
 };
 
