@@ -104,6 +104,34 @@ describe("the pinned Executor release", () => {
     }
   });
 
+  it("an unpack stopped by a signal (`openbots stop` during a first start) says so: the reason is never empty", async () => {
+    const s = scratch();
+    const savedPath = process.env.PATH;
+    try {
+      const archive = makeArchive(s.root);
+      const served = release(archive);
+      // The stop signals the launcher's whole process group, tar with it: a tar that is stopped mid-unpack and prints nothing.
+      const bin = path.join(s.root, "bin");
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+      process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+      await assert.rejects(
+        ensureExecutorRuntime(s.paths, { pin: pinFor(archive, served.sums), key: KEY, cache: s.cache, fetchImpl: served.fetchImpl, offline: null }),
+        (error) => {
+          assert.match(error.message, /doesn't unpack: tar was stopped by SIGTERM before it finished$/);
+          return true;
+        },
+      );
+      fs.writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+      await assert.rejects(ensureExecutorRuntime(s.paths, { pin: pinFor(archive, served.sums), key: KEY, cache: s.cache, fetchImpl: served.fetchImpl, offline: null }), /doesn't unpack: tar exited 2 and printed nothing$/);
+      assert.equal(installedExecutorRuntime(s.paths, executorArchivePin(pinFor(archive, served.sums), KEY)), null);
+      assert.deepEqual(leftovers(path.join(s.paths.executorDir, "runtime")).filter((name) => name.startsWith(".executor-staging-")), [], "no staging dir left");
+    } finally {
+      process.env.PATH = savedPath;
+      s.cleanup();
+    }
+  });
+
   it("a bad checksum installs nothing: no runtime, no staging dir, nothing in the cache", async () => {
     const s = scratch();
     try {

@@ -27,6 +27,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { childReason } from "./childReason.mjs";
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
 import { rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { compatTrial, patchExecutorTreeGently } from "./executorCompat.mjs";
@@ -257,7 +258,7 @@ async function ensureArchive(want, { cache, fetchImpl, offline, onBytes, log }) 
   return downloadExecutorArchive(want, cached, { fetchImpl, onBytes });
 }
 
-/** `tar` reading the archive from `fd`, without holding this process up: `{ status, stderr }`. */
+/** `tar` reading the archive from `fd`, without holding this process up: spawnSync's `{ status, signal, stderr, error }`. */
 const untarFrom = (fd, staging) =>
   new Promise((resolve) => {
     let stderr = "";
@@ -265,15 +266,15 @@ const untarFrom = (fd, staging) =>
     try {
       child = spawn("tar", ["-xzf", "-", "-C", staging, "--strip-components=1", "--no-same-owner"], { stdio: [fd, "ignore", "pipe"] });
     } catch (error) {
-      resolve({ status: 1, stderr: String(error?.message ?? error) });
+      resolve({ status: null, signal: null, stderr: "", error });
       return;
     }
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {
       if (stderr.length < 4096) stderr += chunk;
     });
-    child.on("error", (error) => resolve({ status: 1, stderr: String(error?.message ?? error) }));
-    child.on("close", (status) => resolve({ status: status ?? 1, stderr }));
+    child.on("error", (error) => resolve({ status: null, signal: null, stderr, error }));
+    child.on("close", (status, signal) => resolve({ status, signal, stderr }));
   });
 
 /**
@@ -288,7 +289,7 @@ async function unpack(file, want, parent) {
   try {
     checkFd(fd, file, want);
     const untar = await untarFrom(fd, staging);
-    if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${untar.stderr.trim().slice(0, 300)}`);
+    if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${childReason("tar", untar)}`);
     const link = firstLink(staging);
     if (link) throw new Error(`the Executor archive holds a symbolic link (${path.relative(staging, link)}); refusing it`);
     if (!fs.statSync(path.join(staging, binaryName(want)), { throwIfNoEntry: false })?.isFile()) throw new Error(`the Executor archive ${want.name} has no executable`);

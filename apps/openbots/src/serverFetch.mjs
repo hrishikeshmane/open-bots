@@ -18,6 +18,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { childReason } from "./childReason.mjs";
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
 import { rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { firstLink } from "./install.mjs";
@@ -306,7 +307,7 @@ function untarFd(fd, want, parent) {
   const staging = fs.mkdtempSync(path.join(parent, ".server-staging-"));
   try {
     const untar = spawnSync("tar", ["-xzf", "-", "-C", staging, "--strip-components=1", "--no-same-owner"], { encoding: "utf8", stdio: [fd, "pipe", "pipe"] });
-    if (untar.status !== 0) throw new Error(`the chat server archive ${want.name} doesn't unpack: ${(untar.stderr || untar.error?.message || "").trim().slice(0, 300)}`);
+    if (untar.status !== 0) throw new Error(`the chat server archive ${want.name} doesn't unpack: ${childReason("tar", untar)}`);
     const link = firstLink(staging);
     if (link) throw new Error(`the chat server archive holds a symbolic link (${path.relative(staging, link)}); refusing it`);
     const exe = path.join(staging, want.key.startsWith("win32-") ? "t3.exe" : "t3");

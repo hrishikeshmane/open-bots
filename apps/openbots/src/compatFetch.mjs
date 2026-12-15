@@ -20,6 +20,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as zlib from "node:zlib";
 
+import { childReason } from "./childReason.mjs";
 import { downloadFetch, proxyNote } from "./downloadFetch.mjs";
 import { StatusError } from "./statusWords.mjs";
 
@@ -271,7 +272,7 @@ export async function fetchGlibcRuntime(target, { arch = process.arch, cache = c
       fs.mkdirSync(into);
       const flag = data.name.endsWith(".xz") ? "-xJf" : data.name.endsWith(".gz") ? "-xzf" : "--zstd -xf";
       const untar = spawnSync("tar", [...flag.split(" "), tarball, "-C", into], { encoding: "utf8" });
-      if (untar.status !== 0) throw new Error(`tar could not unpack ${path.basename(pkg.path)} (it needs xz): ${(untar.stderr || untar.error?.message || "").trim()}`);
+      if (untar.status !== 0) throw new Error(`tar could not unpack ${path.basename(pkg.path)} (it needs xz): ${childReason("tar", untar)}`);
       for (const dir of [path.join(into, "lib", runtime.triplet), path.join(into, "usr", "lib", runtime.triplet)]) {
         if (!fs.existsSync(dir)) continue;
         for (const name of fs.readdirSync(dir)) {
