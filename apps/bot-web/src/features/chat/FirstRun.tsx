@@ -46,6 +46,7 @@ import { useAppCards } from "../connectors/appsModel";
 import { openConnectApps } from "../connectors/dialogStore";
 import { BringInOffer } from "../bring-in/BringInOffer";
 import { dismissFirstRunBringIn, firstRunBringIn, keepFirstRunImport } from "./firstRunImport";
+import type { OfferState } from "./offerQueue";
 import { CHUNK_ATTR, SPACER_ATTR } from "./useFeedWindow";
 
 /** A card that counts as connected: signed in, or added and needing no sign-in. */
@@ -151,6 +152,9 @@ export function useFirstRun(input: {
   const summary = imported?.slug === slug ? imported.summary : null;
   const [answered, setAnswered] = useState<string | null>(null);
   const bringIn = slug !== null && !phone && imported?.slug === slug && !imported.answered && answered !== slug;
+  // For the home chat's one-offer rule (offerQueue.ts): while this offer is read or waits, the later ones wait.
+  const bringInState: OfferState =
+    slug === null || phase === null || phone ? "none" : imported?.slug !== slug ? "reading" : bringIn && !(summary !== null && summary.title.trim() !== "") ? "waiting" : "answered";
   const cameOver = useCallback(
     (markdown: string) => {
       if (slug !== null) setImported({ slug, summary: keepFirstRunImport(slug, markdown), answered: true });
@@ -272,7 +276,7 @@ export function useFirstRun(input: {
   }, [store]);
 
   const context = useMemo((): FirstRunContext | null => (current === null ? null : { pick, other, sending, error, cameOver, notNow }), [current, pick, other, sending, error, cameOver, notNow]);
-  return { rows, active: bubbles.length > 0, end, context };
+  return { rows, active: bubbles.length > 0, end, context, bringIn: bringInState };
 }
 
 /** The reply bubble itself (MessageRows' bubble): the script's words read like the Bot's own. */

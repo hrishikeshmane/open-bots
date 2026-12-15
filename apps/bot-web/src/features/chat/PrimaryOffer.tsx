@@ -51,8 +51,16 @@ const NO_ROWS: ReadonlyArray<BotFeedRow> = [];
 
 
 /** The offer's row and what it needs, for the Bot's home chat (null record: not one). */
-export function usePrimaryOffer(input: { readonly record: BotRecord | null; readonly threadId: string; readonly environmentId: EnvironmentId; readonly replyHeld: boolean }) {
+export function usePrimaryOffer(input: {
+  readonly record: BotRecord | null;
+  readonly threadId: string;
+  readonly environmentId: EnvironmentId;
+  readonly replyHeld: boolean;
+  /** An earlier offer still waits for its answer (offerQueue.ts): this one waits too, and comes after. */
+  readonly offerHeld?: boolean;
+}) {
   const { record, threadId, environmentId, replyHeld } = input;
+  const offerHeld = input.offerHeld === true;
   const directory = useBotDirectory();
   const clock = useRoutineClock();
   const routines = useAtomValue(t3.routines.listAtom(environmentId));
@@ -74,16 +82,17 @@ export function usePrimaryOffer(input: { readonly record: BotRecord | null; read
   const { kind, eligible, fresh } = primaryOfferPlan({ primary, state: record?.state ?? null, answered, proactiveReady: proactive.status === "ready", briefOn, phone, known, routine, replyHeld });
   // Once shown, it stays while this chat is open: Create routine turns it into "Created", not gone.
   const [shown, setShown] = useState(false);
+  // Held behind an earlier offer, it isn't shown yet: whether it still may show is asked again when it comes.
   useEffect(() => {
-    if (fresh) setShown(true);
-  }, [fresh]);
+    if (fresh && !offerHeld) setShown(true);
+  }, [fresh, offerHeld]);
   // Another Bot, or the star gone: what this chat said or showed starts over.
   useEffect(() => {
     if (primary) return;
     setShown(false);
     setAnswered(false);
   }, [slug, primary]);
-  const visible = eligible && (fresh || shown);
+  const visible = !offerHeld && eligible && (fresh || shown);
 
   // The other Bots, named in the prompt, so a handoff card has someone to go to.
   const team = useMemo(
