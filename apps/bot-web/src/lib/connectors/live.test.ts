@@ -3,24 +3,20 @@
  * cache: a kept page lets go of the feed (it would hold one of the six connections the browser
  * allows to the launcher), and opens it again when shown, only while something still reads it.
  */
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.doUnmock("../../connection/control");
-  vi.resetModules();
-});
+vi.mock("../../connection/control", async (actual) => ({
+  ...(await actual<typeof import("../../connection/control")>()),
+  readLauncherControl: () => ({ environmentId: "env", url: "http://127.0.0.1:4901", token: "t", device: false }),
+}));
 
-/** The module as a page loads it: a window to listen on, a launcher record, a feed that stays open. */
-async function page() {
-  vi.resetModules();
-  const win = new EventTarget();
+// The page's window (the module listens on it when it loads) and a feed that stays open until aborted.
+const win = new EventTarget();
+let feeds: Array<AbortSignal> = [];
+let holdAppsLive: () => () => void;
+
+beforeAll(async () => {
   vi.stubGlobal("window", win);
-  vi.doMock("../../connection/control", async (actual) => ({
-    ...(await actual<typeof import("../../connection/control")>()),
-    readLauncherControl: () => ({ environmentId: "env", url: "http://127.0.0.1:4901", token: "t", device: false }),
-  }));
-  const feeds: Array<AbortSignal> = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL, init?: RequestInit) => {
@@ -29,14 +25,21 @@ async function page() {
       return new Response(new ReadableStream({ start: () => {} }), { status: 200, headers: { "content-type": "text/event-stream" } });
     }),
   );
-  const { holdAppsLive } = await import("./index");
-  const event = (type: "pagehide" | "pageshow", persisted: boolean) => win.dispatchEvent(Object.assign(new Event(type), { persisted }));
-  return { holdAppsLive, feeds, event };
-}
+  ({ holdAppsLive } = await import("./index"));
+}, 30_000);
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+beforeEach(() => {
+  feeds = [];
+});
+
+const event = (type: "pagehide" | "pageshow", persisted: boolean) => win.dispatchEvent(Object.assign(new Event(type), { persisted }));
 
 describe("the live apps feed and the back/forward cache", () => {
   it("a page kept in the cache lets the feed go, an unload leaves it to the browser, and shown again it opens anew", async () => {
-    const { holdAppsLive, feeds, event } = await page();
     const release = holdAppsLive();
     await vi.waitFor(() => expect(feeds).toHaveLength(1));
     event("pagehide", false);
@@ -51,7 +54,6 @@ describe("the live apps feed and the back/forward cache", () => {
   });
 
   it("shown again with nothing reading it, the feed stays closed", async () => {
-    const { holdAppsLive, feeds, event } = await page();
     const release = holdAppsLive();
     await vi.waitFor(() => expect(feeds).toHaveLength(1));
     event("pagehide", true);
