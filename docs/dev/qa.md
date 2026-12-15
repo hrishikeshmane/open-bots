@@ -690,8 +690,13 @@ each page in its own window with focus emulation (a second tab of one window is 
 hidden and throttled), and both launchers pass `--disable-background-networking`,
 `--disable-component-update` and Playwright's flags against backgrounding covered windows. A script's
 private launcher sees nothing of the host when it starts it with `scripts/lib/privateStack.mjs`
-`hostFreeEnv`: a throwaway HOME, a PATH of node and the system folders, and, when asked, a stand-in
-`claude` that says a version and runs nothing (fresh-install-app and env-pointers do).
+`hostFreeEnv`: a throwaway HOME, a PATH of node and the system folders, none of the caller's
+`OPEN_BOTS_*` settings (bar the deny lists `OPEN_BOTS_SECRET_DIRS`, `OPEN_BOTS_LIVE_T3_DIRS`,
+`OPEN_BOTS_DENY_MCP`), `NODE_OPTIONS` or `NODE_PATH`, and, when asked, a stand-in `claude` that says
+a version and runs nothing (env-pointers does). A script that needs this checkout's built bot-web on
+its `--web-port` can take it from `scripts/lib/webPreview.mjs` `ensureWebPreview`: it keeps a server
+that already serves this build (e2e-all's), starts `vp preview` when nothing answers, and refuses a
+port that answers with anything else (env-pointers does).
 
 `browser.mjs` gives Chrome 60 seconds to print its DevTools address
 (`OPEN_BOTS_QA_CHROME_START_MS` changes it). A Chrome that is missing, exits at once or never
