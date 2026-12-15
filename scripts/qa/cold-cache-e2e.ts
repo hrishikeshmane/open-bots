@@ -394,13 +394,15 @@ try {
   check("before the sign-out: the first browser keeps its chats and its Bot directory", db.kinds.filter((kind: string) => kind === "thread").length >= 2 && (JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>).length >= 1, db);
   await other.goto(`${web}/settings#devices`);
   await other.waitFor("[data-testid=devices-sign-out-others]", { timeout: 30_000 });
+  // The browsers the Devices page listed when the button was pressed (it signs out those).
+  const listed = await other.evaluate(`[...document.querySelectorAll('[data-testid=device-row]')].map((row) => (row.hasAttribute('data-current') ? 'this: ' : '') + (row.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 60))`).catch(() => null);
   await other.evaluate(pressJs("[data-testid=devices-sign-out-others]"));
   await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
   await other.evaluate(pressJs("[data-testid=devices-sign-out-others-confirm]"));
   const saidSignedOut = await until(page, SIGNED_OUT_JS, 20_000);
   await page.screenshot(path.join(out, "signed-out-live.png"));
   // What this page showed instead, and its connections then (a WebSocket the server never closed, a request waiting).
-  const notSaid = saidSignedOut === true ? null : { notice: await page.evaluate(`(() => { const node = document.querySelector('[data-testid=connection-notice]'); return node ? { state: node.getAttribute('data-state'), text: node.textContent?.slice(0, 120) } : null; })()`).catch(() => null), open: page.openRequests() };
+  const notSaid = saidSignedOut === true ? null : { listed, said: await other.evaluate(`document.querySelector('[data-testid=devices-message]')?.textContent ?? null`).catch(() => null), notice: await page.evaluate(`(() => { const node = document.querySelector('[data-testid=connection-notice]'); return node ? { state: node.getAttribute('data-state'), text: node.textContent?.slice(0, 120) } : null; })()`).catch(() => null), open: page.openRequests() };
   check("signed out from another browser: this one says so, with no reload", saidSignedOut === true, notSaid ?? undefined);
   check("signed out: the cache database is empty (every chat, the shell, the server config)", await emptied(page), db);
   await sleep(2_500);
