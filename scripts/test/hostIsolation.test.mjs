@@ -116,7 +116,9 @@ it("probe", async () => {
     result["fetch " + port] = await fetch("http://127.0.0.1:" + port + "/").then(() => "answered", (e) => e.cause?.code ?? e.code ?? String(e));
     result["listen " + port] = await outcome((done) => { const s = net.createServer(); s.on("error", (e) => done(e.code)); s.listen(port, "127.0.0.1", () => s.close(() => done("listened"))); });
   }
-  result.free = await outcome((done) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const c = net.connect(s.address().port, "127.0.0.1", () => { c.end(); s.close(() => done("ok")); }); }); });
+  // The server ends the connection it accepted and closes once the client has seen that end: closing
+  // it before accepting resets the client on macOS (a connection still in the listen backlog).
+  result.free = await outcome((done) => { const s = net.createServer((socket) => socket.end()); s.listen(0, "127.0.0.1", () => { const c = net.connect(s.address().port, "127.0.0.1"); c.on("error", (e) => done(e.code)); c.on("end", () => { c.end(); s.close(() => done("ok")); }); }); });
   console.log("PROBE " + JSON.stringify(result));
 });`,
     );
