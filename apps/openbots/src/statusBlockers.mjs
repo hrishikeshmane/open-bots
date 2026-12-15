@@ -15,6 +15,9 @@
 //   apps     a managed Executor this computer can't run, or one that keeps crashing (executorCli.mjs)
 //   codex    the Codex that Codex Bots run is too old for them (codexFloor.mjs): every Codex Bot's
 //            turn would fail, so it is said here instead of nothing (the version the last ensure read)
+//   set-aside the server's settings were cut off (a full disk, a crash mid-write), so a start kept
+//            them as `settings.json.cut-<time>` and went on with defaults (setAside.mjs): said until
+//            the person deletes that file, since under the service the start's notice went only to the log
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -24,6 +27,8 @@ import { CODEX_UPDATE_HINT, codexTooOldWords } from "./control/codexFloor.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { botsSandboxSupport, botTmpTooLong, ownerLoginStore } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";
+import { homeShort } from "./paths.mjs";
+import { setAsideFiles } from "./setAside.mjs";
 import { readServiceEnv } from "./serviceEnv.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
 
@@ -68,7 +73,7 @@ export function botsTurnedOff(layout, id = "claude-bots") {
 }
 
 /**
- * `[{ id: "sandbox" | "sign-in" | "bots-off" | "apps" | "codex", text }]`, most basic first; empty when nothing local blocks.
+ * `[{ id: "sandbox" | "sign-in" | "bots-off" | "apps" | "codex" | "set-aside", text }]`, most basic first; empty when nothing local blocks.
  * `sandbox`, `executorTrouble`, `serviceEnv` and `codexTooOld` are for tests.
  */
 export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv, codexTooOld = codexBotsTooOld } = {}) {
@@ -118,5 +123,8 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
   })();
   // Not where codex-bots is turned off (a dev launcher without --with-codex): no Codex Bot runs there.
   if (oldCodex && !botsTurnedOff(layout, "codex-bots")) blockers.push({ id: "codex", text: `${codexTooOldWords(oldCodex)}, so Codex Bots can't reply: ${CODEX_UPDATE_HINT}, then \`openbots setup\`` });
+  for (const { file } of setAsideFiles([paths.t3SettingsFile])) {
+    blockers.push({ id: "set-aside", text: `the server's settings were cut off, so OpenBots kept them as ${homeShort(file, layout.userHome)} and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it` });
+  }
   return blockers;
 }

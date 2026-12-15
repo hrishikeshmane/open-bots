@@ -17,11 +17,13 @@ import { writeT3Settings } from "../src/cli/lifecycle.mjs";
 import { appendAudit } from "../src/computer/audit.mjs";
 import { writeBox, writeManagedPrefs } from "../src/computer/box.mjs";
 import { DESTINATION_SALT_FILE, destinationSalt } from "../src/control/bots.mjs";
+import { botsProviderInfo } from "../src/control/botsSettings.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { readOwnerProviderNames, writeOwnerProviderNames } from "../src/control/sandbox.mjs";
-import { resolveLayout } from "../src/paths.mjs";
+import { homeShort, resolveLayout } from "../src/paths.mjs";
 import { setAsideCut, writeWhole } from "../src/pidFile.mjs";
 import { markRestartIntent, RESTART_INTENT } from "../src/restartIntent.mjs";
+import { statusBlockers } from "../src/statusBlockers.mjs";
 import { STATUS_WORDS } from "../src/statusWords.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -162,6 +164,15 @@ for (const dev of [false, true]) {
       // The next start reads its own file: nothing more is set aside, nothing said.
       assert.equal(stderrOf(() => write(cli)), "");
       assert.deepEqual(asides(cli.settingsFile), [path.basename(aside)]);
+      // Under the service that notice went only to the log: `status` says it until the file is deleted.
+      const setAside = () => statusBlockers(cli.layout, { env: {}, platform: "linux", sandbox: { available: true, missing: [] }, executorTrouble: () => null, serviceEnv: {}, codexTooOld: () => null }).filter((blocker) => blocker.id === "set-aside");
+      assert.deepEqual(setAside(), [{ id: "set-aside", text: `the server's settings were cut off, so OpenBots kept them as ${homeShort(aside, cli.layout.userHome)} and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it` }]);
+      // … and Settings › Diagnostics, through the Bots provider's info (GET /v1/bots-provider).
+      const info = () => botsProviderInfo(controlPaths(cli.layout), { env: {} }).setAside;
+      assert.deepEqual(info(), [{ file: homeShort(aside), at: "2026-12-14T10:05:03.123Z" }]);
+      fs.rmSync(aside);
+      assert.deepEqual(setAside(), []);
+      assert.deepEqual(info(), []);
     });
 
     it("a full disk while it is written leaves the old file whole", () => {

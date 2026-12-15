@@ -31,7 +31,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { canonicalPath } from "../paths.mjs";
+import { canonicalPath, homeShort } from "../paths.mjs";
+import { setAsideFiles } from "../setAside.mjs";
 import { recordAuditHeads } from "./auditChain.mjs";
 import { MAX_DENIED_TEMP_DIRS, writeBotFolderSettings } from "./botFolderSettings.mjs";
 import { botFolderPaths, botIdentity, ceilingViolation, importCeiling, projectsTempDir, readBotMcpJson, storedBotState } from "./bots.mjs";
@@ -1782,5 +1783,7 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     problems: [...(state.problem ? [`launcher state unreadable (${state.problem})`] : []), ...list(state.lastEnsure?.problems)],
     /** Every preserved settings key an ensure dropped (permanent: nothing re-adds them), last 20: `{ key, expected, at }`. */
     droppedSettings: list(state.droppedSettings),
+    /** The server's settings a start set aside as cut (`settings.json.cut-<time>`, setAside.mjs), until the person deletes them. */
+    setAside: paths.t3SettingsFile ? setAsideFiles([paths.t3SettingsFile]).map(({ file, at }) => ({ file: homeShort(file), at })) : [],
   };
 }

@@ -463,7 +463,7 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
     return check({
       ...base,
       status: "warning",
-      summary: `${bots.instanceId}${where} · settings.json: ${dropped > 0 ? `${plural(dropped, "key")} dropped permanently` : plural(issues.length, "problem")}`,
+      summary: `${bots.instanceId}${where} · ${issues.every((warning) => warning.id.startsWith("set-aside:")) ? "the server's settings were cut off" : `settings.json: ${dropped > 0 ? `${plural(dropped, "key")} dropped permanently` : plural(issues.length, "problem")}`}`,
       hint: "The launcher keeps the policy valid; a dropped key stays dropped until you restore a valid value by hand.",
     });
   }
@@ -948,6 +948,18 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
     items: drop.at ? [drop.at] : [],
     permanent: true,
   }));
+  // The server's settings a start found cut off (a full disk, a crash mid-write): it kept them aside and
+  // went on with defaults. Said until the file is deleted: under the service the start's own notice reached only the log.
+  for (const aside of info.setAside ?? []) {
+    out.push({
+      id: `set-aside:${aside.file}`,
+      severity: "warning",
+      title: "The server's settings were cut off",
+      detail: "OpenBots kept them in a file of their own (Details names it) and started on its defaults. Set your Bots up again, copy back anything else you need from that file, then delete it.",
+      items: [aside.file],
+      permanent: false,
+    });
+  }
   const dropped = new Set(info.droppedSettings.map((drop) => drop.key));
   // Over the per-Bot cap some Bots' temp dirs stay open to other Bots' shells: said plainly, as an error.
   const temp = info.tempIsolation ?? { cap: 0, notDenied: 0 };

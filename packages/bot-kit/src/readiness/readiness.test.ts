@@ -587,6 +587,17 @@ describe("MCP and settings warnings", () => {
     expect(warnings[1]?.detail).toContain("enableAllProjectMcpServers, allowedMcpServers (command/url)");
   });
 
+  it("says the server's settings were cut off and set aside, with the file, until it is deleted (#195)", () => {
+    const info = devInfo({ setAside: [{ file: "~/.openbots/t3/userdata/settings.json.cut-2026-12-14T10-05-03-123Z", at: "2026-12-14T10:05:03.123Z" }] });
+    const [warning] = settingsWarnings(info);
+    expect(warning).toMatchObject({ severity: "warning", title: "The server's settings were cut off", items: ["~/.openbots/t3/userdata/settings.json.cut-2026-12-14T10-05-03-123Z"], permanent: false });
+    expect(warning?.detail).toContain("then delete it");
+    const report = readinessReport(input({ control: okControl({ ...info, sandbox: { available: true, missing: [], required: true, reported: true } }) }));
+    expect(byId(report, "bots-instance")).toMatchObject({ status: "warning" });
+    expect(byId(report, "bots-instance")?.summary).toContain("the server's settings were cut off");
+    expect(settingsWarnings(devInfo({ setAside: [] }))).toEqual(settingsWarnings(devInfo()));
+  });
+
   it("keeps permanent drops visible once, with the problems the last ensure reported", () => {
     const info = devInfo({
       droppedSettings: [{ key: "statusLine", expected: "an object with a string command", at: "2026-10-14T10:00:00.000Z" }],
