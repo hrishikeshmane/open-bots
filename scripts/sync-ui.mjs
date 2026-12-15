@@ -67,7 +67,19 @@ function ensureCommit(sha) {
   const present = capture("git", ["cat-file", "-t", sha], { cwd: t3Root, allowFailure: true });
   if (present === "commit") return;
   log(`fetching T3 commit ${sha.slice(0, 10)} (the submodule is shallow) …`);
-  capture("git", ["fetch", "--depth", "1", "origin", sha], { cwd: t3Root });
+  // A network fetch: GitHub now and then refuses one anonymous fetch of a public repo ("could not
+  // read Username", CI run 49542914223 on main, the next five runs fine), so a refused fetch is
+  // tried twice more, 5 s and 15 s later, before the check fails on it.
+  for (const waitS of [5, 15, null]) {
+    try {
+      capture("git", ["fetch", "--depth", "1", "origin", sha], { cwd: t3Root });
+      return;
+    } catch (error) {
+      if (waitS === null) throw error;
+      log(`the fetch failed (${String(error.message).split("\n").at(-1).slice(0, 200)}); trying again in ${waitS} s`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitS * 1000);
+    }
+  }
 }
 
 function upstreamAt(sha, upstream) {
