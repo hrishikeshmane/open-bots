@@ -23,7 +23,7 @@
 //   DIR/manifest.json  every shot (status, what it waited for, errors) and the seeding steps
 //   DIR/counts.json    per shot, the visible elements counted as quiet-e2e.ts counts them
 //
-//   node scripts/qa/calm-shots.ts --out DIR [--t3-port 4615 --control-port 4616 --web-port 5015] [--keep]
+//   node scripts/qa/calm-shots.ts --out DIR [--t3-port 4615 --control-port 4616 --web-port 5015] [--executor-port N] [--keep]
 //     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface;
 //                 a phone on its side is WIDTHxHEIGHT, e.g. 844x390: touch and the phone's insets at that size)
 //     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
@@ -60,6 +60,8 @@ const { values } = parseArgs({
     "t3-port": { type: "string", default: "4615" },
     "control-port": { type: "string", default: "4616" },
     "web-port": { type: "string", default: "5015" },
+    // The fake Executor's port. Unset, the launcher picks one moved from its default by the server port's offset.
+    "executor-port": { type: "string" },
     keep: { type: "boolean", default: false },
     widths: { type: "string", default: "1440,390" },
     surfaces: { type: "string" },
@@ -79,7 +81,7 @@ if (sizes.some((size) => !Number.isInteger(size.width) || size.width < 320 || (s
 const widths = sizes.map((size) => size.width);
 const only = values.surfaces ? new Set(values.surfaces.split(",").map((name) => name.trim())) : null;
 if (!values.out) throw new Error("--out <dir> is required");
-const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
+const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]!, ...(values["executor-port"] ? { executor: values["executor-port"] } : {}) };
 for (const port of Object.values(ports)) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
 }
@@ -624,7 +626,7 @@ try {
     if (fixture.accountInfo.acc_fake_work_mail) fixture.accountInfo.acc_fake_work_mail = { ...fixture.accountInfo.acc_fake_work_mail, label: "alex@example.com" };
     const fixtureFile = path.join(scratch, "executor-fixture.json");
     fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
-    openbots("executor", "setup", "--fake", "--fixture", fixtureFile);
+    openbots("executor", "setup", "--fake", "--fixture", fixtureFile, ...(ports.executor ? ["--executor-port", ports.executor] : []));
     await until("the fake Executor answers", () => control.executor(), (read) => read.ok && read.value.configured && read.value.reachable, 60_000);
   });
   await sleep(1500);
