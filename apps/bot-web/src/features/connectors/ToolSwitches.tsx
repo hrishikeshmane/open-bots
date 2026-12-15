@@ -50,10 +50,10 @@ export function ToolSwitches(props: {
                     <li key={row.tool.appTool}>
                       <label className="flex min-h-9 min-w-0 items-center gap-3 rounded-lg px-2 py-1 hover:bg-row-hover" data-on={row.on} data-testid="tool-switch" data-tool={row.tool.appTool}>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] text-foreground" title={row.tool.appTool}>
+                          <span className="block truncate text-13 text-foreground" title={row.tool.appTool}>
                             {title}
                           </span>
-                          {row.lock === null ? null : <span className="block text-[11.5px] text-faint">{LOCK_LINE[row.lock]}</span>}
+                          {row.lock === null ? null : <span className="block text-11.5 text-faint">{LOCK_LINE[row.lock]}</span>}
                         </span>
                         <Switch
                           aria-label={`${title} in ${props.appName}`}

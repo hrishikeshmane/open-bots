@@ -172,7 +172,7 @@ function RemoteRow(props: {
       ) : view.kind === "command-only" ? (
         <CommandLine className="enter-fade" command={launcherCli().phoneUrlCommand} />
       ) : view.kind === "on" ? (
-        <div className="grid gap-1.5 text-[13px] text-muted-foreground enter-fade" data-testid="remote-phone-note">
+        <div className="grid gap-1.5 text-13 text-muted-foreground enter-fade" data-testid="remote-phone-note">
           <p>{`Your phone needs Tailscale too, signed in${view.owner ? ` as ${view.owner}` : " as you"}.`}</p>
           {warning ? (
             <p className="[overflow-wrap:anywhere]" data-testid="remote-warning">
@@ -362,12 +362,12 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
           type="button"
         >
           <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-          <span className="flex min-w-0 flex-1 items-center gap-2 text-[14px] leading-5 text-foreground">
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-14 leading-5 text-foreground">
             {/* Two lines at most: a phone keeps what tells two rows apart, a desktop has room for one. */}
             <span className="line-clamp-2 [overflow-wrap:anywhere]" dir="auto" title={props.title}>{props.title}</span>
-            {item.current ? <span className="shrink-0 rounded-full bg-control px-2 py-px text-[11.5px] text-muted-foreground">This device</span> : null}
+            {item.current ? <span className="shrink-0 rounded-full bg-control px-2 py-px text-11.5 text-muted-foreground">This device</span> : null}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground tabular-nums" data-testid="device-seen">
+          <span className="flex shrink-0 items-center gap-1.5 text-13 leading-4.5 text-muted-foreground tabular-nums" data-testid="device-seen">
             <span aria-hidden className={cn("size-1.5 rounded-full", online ? "bg-success" : "bg-faint")} />
             {seen}
           </span>
@@ -376,7 +376,7 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
       </div>
       {open ? (
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 pr-4 pb-3 pl-[50px] enter-fade" data-testid="device-details" id={detailsId}>
-          <ul className="grid min-w-0 gap-0.5 text-[13px] leading-[18px] text-muted-foreground">
+          <ul className="grid min-w-0 gap-0.5 text-13 leading-4.5 text-muted-foreground">
             {details.map((line) => (
               <li className="[overflow-wrap:anywhere]" key={line}>
                 {line}
@@ -643,7 +643,7 @@ function ComputerDevices() {
           />
         ) : null}
         {message ? (
-          <p className="enter-fade px-4 pt-1 pb-3 text-[13px] text-muted-foreground" data-testid="devices-message" role="status">
+          <p className="enter-fade px-4 pt-1 pb-3 text-13 text-muted-foreground" data-testid="devices-message" role="status">
             {message}
           </p>
         ) : null}

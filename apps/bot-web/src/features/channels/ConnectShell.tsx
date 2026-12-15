@@ -176,7 +176,7 @@ export function PairStep(props: {
   if (candidate !== null) {
     return (
       <div className="grid justify-items-center gap-4 py-2 text-center enter-rise" data-testid="channels-pair-candidate">
-        <p className="text-[17px] font-semibold text-strong">{props.words.question(candidate)}</p>
+        <p className="text-17 font-semibold text-strong">{props.words.question(candidate)}</p>
         <p className="max-w-xs text-sm text-muted-foreground">{props.words.candidateLine}</p>
         <div className="flex w-full justify-center gap-2 max-md:grid">
           <Button className={PHONE_TAP} data-testid="channels-pair-not-me" disabled={props.busy} onClick={props.onNotMe} variant="outline">
@@ -213,7 +213,7 @@ export function PairStep(props: {
   const column = (
     <div className="grid justify-items-center gap-3">
       <p className="text-sm text-muted-foreground">{props.words.send}</p>
-      <p className={cn("font-mono text-[34px] font-semibold tracking-[0.18em] text-strong tabular-nums transition-opacity", (expired || burned) && "opacity-30")} data-testid="channels-pair-code">
+      <p className={cn("font-mono text-34 font-semibold tracking-[0.18em] text-strong tabular-nums transition-opacity", (expired || burned) && "opacity-30")} data-testid="channels-pair-code">
         {props.code?.code ?? <Spinner className="size-5" />}
       </p>
       <p className={cn("text-xs tabular-nums", expired || burned ? "text-warning-foreground" : "text-faint")} role="status">
@@ -250,7 +250,7 @@ export function DoneStep(props: { readonly line: string }) {
       <span className="grid size-10 place-items-center rounded-full bg-control text-strong">
         <CheckIcon className="size-5" />
       </span>
-      <p className="text-[17px] font-semibold text-strong">Paired</p>
+      <p className="text-17 font-semibold text-strong">Paired</p>
       <p className="max-w-xs text-sm text-muted-foreground">{props.line}</p>
     </div>
   );
@@ -274,7 +274,7 @@ export function ConnectFrame(props: {
   const current = Math.min(props.step, props.steps.length - 1);
   const stepping = props.step < props.steps.length;
   const stepName = (
-    <p className="text-[13px] font-medium text-muted-foreground sm:hidden" data-testid="channels-step-name">
+    <p className="text-13 font-medium text-muted-foreground sm:hidden" data-testid="channels-step-name">
       Step {current + 1} of {props.steps.length}: {props.steps[current]}
     </p>
   );
@@ -286,9 +286,9 @@ export function ConnectFrame(props: {
         <DrawerHandle />
         <DrawerContent className="grid content-start gap-4 px-5 pt-3 pb-2">
           <div className="grid gap-1">
-            <DrawerTitle className="text-[17px] font-semibold text-strong">{props.title}</DrawerTitle>
+            <DrawerTitle className="text-17 font-semibold text-strong">{props.title}</DrawerTitle>
             {stepping ? stepName : null}
-            <p className="text-[15px] text-muted-foreground">{props.line}</p>
+            <p className="text-15 text-muted-foreground">{props.line}</p>
           </div>
           {props.body}
           {/* The step's own button first (ConsentSheet's order), the way out under it. */}

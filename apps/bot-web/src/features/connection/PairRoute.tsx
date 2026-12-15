@@ -132,7 +132,7 @@ export function PairRoute() {
           title="Couldn't connect"
         />
       ) : (
-        <p className="flex items-center gap-2 text-[14px] text-muted-foreground" data-testid="pair-pending">
+        <p className="flex items-center gap-2 text-14 text-muted-foreground" data-testid="pair-pending">
           <Spinner className="size-4" /> Connecting to OpenBots…
         </p>
       )}
