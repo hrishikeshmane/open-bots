@@ -13,7 +13,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { RoutineView } from "@open-bots/t3-adapter";
 import { useMemo } from "react";
 
-const BLOCK = "grid w-full min-w-0 gap-px rounded-md bg-control px-2 py-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring max-md:min-h-11 max-md:grid-cols-[5.5rem_minmax(0,1fr)] max-md:items-center max-md:gap-2 max-md:px-3";
+const BLOCK = "grid w-full min-w-0 gap-px rounded-md bg-control px-2 py-1.5 text-start outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring touch:min-h-11 max-md:grid-cols-[5.5rem_minmax(0,1fr)] touch:items-center max-md:gap-2 max-md:px-3";
 
 export function RoutineWeek(props: {
   readonly open: boolean;
@@ -43,7 +43,7 @@ export function RoutineWeek(props: {
       <DialogPopup className="max-w-6xl" data-testid="routine-week" data-total={week?.total}>
         <DialogHeader>
           <DialogTitle className="text-lg">This week</DialogTitle>
-          <DialogDescription className="text-[13px]">
+          <DialogDescription className="text-13">
             {props.botName}'s routine runs over the next seven days, on your clock. Tap one to open it.
           </DialogDescription>
         </DialogHeader>
@@ -55,7 +55,7 @@ export function RoutineWeek(props: {
                   const empty = day.runs.length === 0 && day.repeats.length === 0;
                   return (
                     <li className="grid min-w-0 content-start gap-1" data-day={day.key} data-testid="week-day" key={day.key}>
-                      <h3 className="flex items-baseline gap-1.5 px-0.5 pb-1 text-xs max-md:text-[13.5px] md:border-b md:border-border-soft">
+                      <h3 className="flex items-baseline gap-1.5 px-0.5 pb-1 text-xs max-md:text-13.5 md:border-b md:border-border-soft">
                         <span className={cn("font-medium", index === 0 ? "text-strong" : "text-muted-foreground")}>{day.label}</span>
                         <span className="text-faint tabular-nums">{day.date}</span>
                       </h3>
@@ -71,11 +71,11 @@ export function RoutineWeek(props: {
                           title={`${repeat.title}: ${repeat.every}, ${repeat.count} ${repeat.count === 1 ? "run" : "runs"}${costOf(repeat.routineId) === null ? "" : ` · ${costOf(repeat.routineId)}`}`}
                           type="button"
                         >
-                          <span className="truncate text-[11.5px] text-muted-foreground max-md:text-[13px]">
+                          <span className="truncate text-11.5 text-muted-foreground max-md:text-13">
                             <span className="max-md:hidden">{repeat.every}</span>
                             <span className="md:hidden">{repeat.everyShort}</span>
                           </span>
-                          <span className="truncate text-xs font-medium text-strong max-md:text-[14.5px]">
+                          <span className="truncate text-xs font-medium text-strong max-md:text-14.5">
                             {repeat.title}
                             <span className="font-normal text-muted-foreground"> · {repeat.count}</span>
                           </span>
@@ -93,26 +93,26 @@ export function RoutineWeek(props: {
                           title={`${run.title}, ${day.label === "Today" || day.label === "Tomorrow" ? day.label.toLowerCase() : day.label} at ${run.time}${costOf(run.routineId) === null ? "" : ` · ${costOf(run.routineId)}`}`}
                           type="button"
                         >
-                          <span className="text-[11.5px] text-muted-foreground tabular-nums max-md:text-[13px]">{run.time}</span>
+                          <span className="text-11.5 text-muted-foreground tabular-nums max-md:text-13">{run.time}</span>
                           <span className="grid min-w-0">
-                            <span className="truncate text-xs font-medium text-strong max-md:text-[14.5px]">{run.title}</span>
+                            <span className="truncate text-xs font-medium text-strong max-md:text-14.5">{run.title}</span>
                             {/* A phone has no hover: the cost reads under the name there, on a line of its own so the
                                 name never pushes it out (cut with a tooltip if it ever can't fit); the tooltip says it on a wide screen. */}
                             {costShort(props.costs?.[run.routineId]) === null ? null : (
-                              <span className="truncate text-[13px] font-normal text-faint md:hidden" data-testid="week-run-cost" title={costTitle(props.costs?.[run.routineId]) ?? undefined}>
+                              <span className="truncate text-13 font-normal text-faint md:hidden" data-testid="week-run-cost" title={costTitle(props.costs?.[run.routineId]) ?? undefined}>
                                 {costShort(props.costs?.[run.routineId])}
                               </span>
                             )}
                           </span>
                         </button>
                       ))}
-                      {empty ? <p className="px-0.5 text-xs text-faint max-md:text-[13px]">Nothing</p> : null}
+                      {empty ? <p className="px-0.5 text-xs text-faint max-md:text-13">Nothing</p> : null}
                     </li>
                   );
                 })}
               </ol>
               {week.paused.length > 0 || week.unscheduled.length > 0 ? (
-                <p className="mt-5 text-xs text-muted-foreground max-md:text-[13px]" data-testid="week-off">
+                <p className="mt-5 text-xs text-muted-foreground max-md:text-13" data-testid="week-off">
                   {week.paused.length > 0 ? `Paused: ${week.paused.map((entry) => entry.title).join(", ")}.` : ""}
                   {week.paused.length > 0 && week.unscheduled.length > 0 ? " " : ""}
                   {week.unscheduled.length > 0 ? `No set time: ${week.unscheduled.map((entry) => entry.title).join(", ")}.` : ""}

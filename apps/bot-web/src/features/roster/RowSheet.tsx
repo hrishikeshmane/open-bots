@@ -40,7 +40,7 @@ import { useIsPhoneCredential } from "../../connection/control";
 function SheetRow(props: { readonly icon: ReactNode; readonly children: ReactNode; readonly onClick: () => void; readonly end?: ReactNode; readonly testId?: string }) {
   return (
     <button
-      className="grid min-h-13 w-full grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 text-start text-[15.5px] text-strong active:bg-row-hover"
+      className="grid min-h-13 w-full grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 text-start text-15.5 text-strong active:bg-row-hover"
       data-testid={props.testId}
       onClick={props.onClick}
       type="button"
@@ -102,10 +102,10 @@ export function RowSheet(props: { readonly row: RosterRow | null; readonly secti
                 <RosterAvatar badge="none" row={row} size={40} />
               )}
               <div className="min-w-0 flex-1">
-                <DrawerTitle className="truncate text-[17px] font-semibold text-strong" dir={view === "sections" ? undefined : "auto"}>
+                <DrawerTitle className="truncate text-17 font-semibold text-strong" dir={view === "sections" ? undefined : "auto"}>
                   {view === "sections" ? "Move to section" : row.name}
                 </DrawerTitle>
-                <p className="truncate text-[13.5px] text-muted-foreground" dir="auto">
+                <p className="truncate text-13.5 text-muted-foreground" dir="auto">
                   {view === "sections" ? row.name : row.statusLine}
                 </p>
               </div>
@@ -136,7 +136,7 @@ export function RowSheet(props: { readonly row: RosterRow | null; readonly secti
                     <SheetRow
                       end={
                         // Capped like the Tag row, so a long section truncates instead of squeezing "Section" (B10).
-                        <span className="flex max-w-[45vw] items-center gap-1 text-[14px] text-muted-foreground">
+                        <span className="flex max-w-[45vw] items-center gap-1 text-14 text-muted-foreground">
                           <span className="truncate">{row.section ?? "None"}</span>
                           <ChevronRightIcon className="size-4 shrink-0" />
                         </span>
@@ -149,7 +149,7 @@ export function RowSheet(props: { readonly row: RosterRow | null; readonly secti
                     </SheetRow>
                     <SheetRow
                       end={
-                        <span className="flex max-w-[45vw] items-center gap-1 text-[14px] text-muted-foreground">
+                        <span className="flex max-w-[45vw] items-center gap-1 text-14 text-muted-foreground">
                           <span className="truncate" dir={row.label ? "auto" : undefined}>
                             {row.label ?? "None"}
                           </span>
@@ -198,7 +198,7 @@ export function RowSheet(props: { readonly row: RosterRow | null; readonly secti
                       <PlusIcon className="size-[18px] shrink-0 text-muted-foreground" />
                       <Input
                         aria-label="New section"
-                        className={cn("min-w-0 flex-1 text-[16px]", PHONE_INPUT)}
+                        className={cn("min-w-0 flex-1 text-16", PHONE_INPUT)}
                         data-testid="sheet-new-section"
                         enterKeyHint="done"
                         maxLength={SECTION_MAX}

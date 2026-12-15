@@ -61,7 +61,7 @@ export function PairPhoneRoute() {
           <Spinner /> Opening…
         </div>
       ) : step === "not-remote" ? (
-        <p className="max-w-xs text-center text-[15px] text-muted-foreground" data-testid="pair-phone-not-remote" role="alert">
+        <p className="max-w-xs text-center text-15 text-muted-foreground" data-testid="pair-phone-not-remote" role="alert">
           {NOT_REMOTE}
         </p>
       ) : step === "install-first" ? (
@@ -69,18 +69,18 @@ export function PairPhoneRoute() {
           <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-control text-muted-foreground [&_svg]:size-6">
             <ShareIcon />
           </span>
-          <h1 className="text-[20px] font-semibold text-strong">Add OpenBots to your Home Screen first</h1>
-          <p className="text-[15px] leading-relaxed text-muted-foreground">Tap Share, then Add to Home Screen, then open it from there. Pushes reach an iPhone only through the Home Screen app.</p>
+          <h1 className="text-20 font-semibold text-strong">Add OpenBots to your Home Screen first</h1>
+          <p className="text-15 leading-relaxed text-muted-foreground">Tap Share, then Add to Home Screen, then open it from there. Pushes reach an iPhone only through the Home Screen app.</p>
           {code.current ? (
             <>
-              <p className="font-mono text-[22px] font-semibold tracking-[0.12em] text-strong" data-testid="pair-phone-code-shown">
+              <p className="font-mono text-22 font-semibold tracking-[0.12em] text-strong" data-testid="pair-phone-code-shown">
                 {code.current}
               </p>
-              <Button className="h-12 w-full touch-manipulation text-[16px]" data-testid="pair-phone-copy" onClick={() => void copy()} variant="outline">
+              <Button className="h-12 w-full touch-manipulation text-16" data-testid="pair-phone-copy" onClick={() => void copy()} variant="outline">
                 <CopyIcon />
                 {copied ? "Copied" : "Copy code"}
               </Button>
-              <p className="text-[13px] text-faint">The app asks for it when it opens. It works once, for 10 minutes.</p>
+              <p className="text-13 text-faint">The app asks for it when it opens. It works once, for 10 minutes.</p>
             </>
           ) : null}
         </div>

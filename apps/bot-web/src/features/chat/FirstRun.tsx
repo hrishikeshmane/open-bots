@@ -283,7 +283,7 @@ export function useFirstRun(input: {
 function Bubble(props: { readonly children: ReactNode; readonly id: string }) {
   return (
     <div
-      className="w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 text-[15px] leading-[22px] text-foreground max-md:max-w-[88%] max-md:text-[16px] max-md:leading-[1.45]"
+      className="w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 text-15 leading-5.5 text-foreground max-md:max-w-[88%] max-md:text-16 max-md:leading-[1.45]"
       data-bubble={props.id}
       data-message-target=""
       data-testid="first-run"
@@ -387,7 +387,7 @@ function JobsCard(props: { readonly bubble: Extract<FirstRunBubble, { id: "jobs"
   return (
     // The chat's question card, as the shell design draws it (bot-ui Cards QUESTION_*): full column width.
     <ChatCard aria-labelledby={titleId} className={QUESTION_CARD} data-bubble="jobs" data-testid="first-run" ref={card} role="group">
-      <p className="px-2 pb-2.5 text-[15px] leading-[22px] font-semibold text-strong" dir="auto" id={titleId}>
+      <p className="px-2 pb-2.5 text-15 leading-5.5 font-semibold text-strong" dir="auto" id={titleId}>
         {bubble.question}
       </p>
       <div className="grid">
@@ -415,7 +415,7 @@ function JobsCard(props: { readonly bubble: Extract<FirstRunBubble, { id: "jobs"
               </span>
               <span className="min-w-0 [overflow-wrap:anywhere]" dir="auto">
                 {job?.label ?? bubble.other}
-                {job?.needs ? <span className="block text-[13px] leading-5 text-muted-foreground">{FIRST_RUN_COPY.needs(job.needs.name)}</span> : null}
+                {job?.needs ? <span className="block text-13 leading-5 text-muted-foreground">{FIRST_RUN_COPY.needs(job.needs.name)}</span> : null}
               </span>
               {busy ? <Spinner className="mt-1 size-3.5 text-muted-foreground" /> : <span aria-hidden="true" className="size-3.5" />}
             </button>

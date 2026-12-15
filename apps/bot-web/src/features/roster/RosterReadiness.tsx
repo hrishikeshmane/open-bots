@@ -20,7 +20,7 @@ export function RosterReadiness(props: { readonly phone?: boolean }) {
     <Link
       className={cn(
         "flex min-w-0 items-center text-muted-foreground",
-        props.phone ? "min-h-11 gap-2.5 rounded-xl px-2 text-sm active:bg-row-hover" : "mx-1 mb-2 min-h-8 gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] hover:bg-row-hover hover:text-foreground",
+        props.phone ? "min-h-11 gap-2.5 rounded-xl px-2 text-sm active:bg-row-hover" : "mx-1 mb-2 min-h-8 gap-2 rounded-lg px-2.5 py-1.5 text-12.5 hover:bg-row-hover hover:text-foreground",
       )}
       data-testid="roster-readiness"
       data-variant={props.phone ? "phone" : "sidebar"}

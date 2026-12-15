@@ -265,7 +265,8 @@ try {
     const open = window.open;
     window.open = function (...args) {
       const tab = open.apply(window, args);
-      const record = { opened: args[0] ?? null, assigned: null };
+      // returned: whether the browser gave a tab (a popup blocker gives null).
+      const record = { opened: args[0] ?? null, assigned: null, returned: tab !== null };
       window.__tabs.push(record);
       if (!tab) return tab;
       return {
@@ -409,10 +410,17 @@ try {
     ...closeViewer,
     clickIn(card("chart.png"), "[data-testid=file-card-download]"),
     // The user's PDF: Preview opens the browser's viewer in a new tab from a PDF Blob.
-    clickIn(card("Q3 report.pdf"), "[data-testid=file-card-preview]"),
+    // A person's click (a real mouse event): a full Chrome blocks a tab opened from el.click(), which has no user activation.
+    { eval: `(() => { (${card("Q3 report.pdf")})?.querySelector("[data-testid=file-card-preview]")?.setAttribute("data-qa-click", ""); return 'noop'; })()` },
+    { mouseClick: "[data-qa-click]" },
     { sleep: 2_500 },
     json("downloads", "return window.__downloads;"),
-    json("pdf-tab", "return { tabs: window.__tabs, blobs: window.__blobs };"),
+    json("pdf-tab", "return { tabs: window.__tabs, blobs: window.__blobs, visibility: document.visibilityState };"),
+    // Back to the app, as a person would: the PDF's tab put this one behind it (hidden, and a hidden
+    // tab can't be screenshot in a full Chrome).
+    { closeOpenedTabs: true },
+    { sleep: 300 },
+    json("after-pdf", "return document.visibilityState;"),
     // Light theme, the details pane, and the Files page.
     ...theme(false),
     { sleep: 500 },

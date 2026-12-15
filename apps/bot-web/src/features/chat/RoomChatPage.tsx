@@ -145,7 +145,7 @@ function BudgetCard(props: { readonly room: RoomView }) {
     <ChatCard data-testid="room-budget-card">
       <ChatCardHeader icon={<GaugeIcon />} subtitle={`${shortTokens(props.room.budget.spent)} used. The budget is ${shortTokens(props.room.budget.limit)}.`} title={`${props.room.name} used its budget for today`} />
       <ChatCardBody>
-        <p className="text-[13px] text-muted-foreground max-md:text-[15px]">Nothing more runs here today unless you raise it. It starts again tomorrow either way.</p>
+        <p className="text-13 text-muted-foreground max-md:text-15">Nothing more runs here today unless you raise it. It starts again tomorrow either way.</p>
       </ChatCardBody>
       <ChatCardFooter>
         {phone ? (
@@ -167,7 +167,7 @@ function UsageCard(props: { readonly room: RoomView }) {
     <ChatCard data-testid="room-usage-card">
       <ChatCardHeader icon={<GaugeIcon />} title="This group chat paused" />
       <ChatCardBody>
-        <p className="text-[13px] text-muted-foreground max-md:text-[15px]">It couldn't count what the last reply used. Resume to go on.</p>
+        <p className="text-13 text-muted-foreground max-md:text-15">It couldn't count what the last reply used. Resume to go on.</p>
       </ChatCardBody>
       <ChatCardFooter>
         <ChatCardButton data-testid="room-usage-resume" onClick={() => void resumeRoom(props.room.slug).then((result) => (result.ok ? undefined : toast({ type: "error", title: result.error })))} tone="primary">
@@ -187,8 +187,8 @@ function RoomQueue(props: { readonly texts: ReadonlyArray<string>; readonly room
   const more = props.texts.length - shown.length;
   const waitsFor = (props.room.state === "paused" && props.room.pausedReason !== null ? QUEUE_WAITS_FOR[props.room.pausedReason] : undefined) ?? "this reply ends";
   return (
-    <div className="grid gap-1 rounded-2xl border border-border-soft bg-surface px-3 py-2 text-[13px] shadow-float max-md:text-[14px]" data-testid="room-queued">
-      <p className="text-xs text-muted-foreground max-md:text-[13px]">
+    <div className="grid gap-1 rounded-2xl border border-border-soft bg-surface px-3 py-2 text-13 shadow-float max-md:text-14" data-testid="room-queued">
+      <p className="text-xs text-muted-foreground max-md:text-13">
         {props.texts.length === 1 ? "1 message waits" : `${props.texts.length} messages wait`} until {waitsFor}.
       </p>
       {more > 0 ? <p className="text-xs text-faint">+{more} more</p> : null}
@@ -591,7 +591,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
                 <p className="text-base font-semibold [overflow-wrap:anywhere] text-strong" dir="auto">
                   {room.name}
                 </p>
-                {room.purpose ? <p className="mt-1 text-[13px] leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{room.purpose}</p> : null}
+                {room.purpose ? <p className="mt-1 text-13 leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{room.purpose}</p> : null}
               </div>
               <p className="text-xs text-faint">{lead} answers unless you @mention someone.</p>
             </div>

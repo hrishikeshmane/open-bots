@@ -142,7 +142,7 @@ function Inlines(props: { readonly nodes: ReadonlyArray<PeerInline> }) {
   );
 }
 
-const HEADING = ["text-[16px] max-md:text-[18px]", "text-[15px] max-md:text-[17px]", "text-[14.5px] max-md:text-[16px]"];
+const HEADING = ["text-16 max-md:text-18", "text-15 max-md:text-17", "text-14.5 max-md:text-16"];
 
 function Blocks(props: { readonly blocks: ReadonlyArray<PeerBlock> }) {
   return (
@@ -173,11 +173,11 @@ function Blocks(props: { readonly blocks: ReadonlyArray<PeerBlock> }) {
               <div className="my-2 min-w-0 rounded-[10px] border border-border-soft bg-control first:mt-0 last:mb-0" data-peer-code="" key={index}>
                 {block.info.length > 0 ? (
                   // The info string as written, wrapped, never cut and never read as a language.
-                  <div className="border-b border-border-soft px-3 py-1 font-mono text-[11.5px] break-all text-faint" data-peer-info="">
+                  <div className="border-b border-border-soft px-3 py-1 font-mono text-11.5 break-all text-faint" data-peer-info="">
                     <Runs code text={block.info} />
                   </div>
                 ) : null}
-                <pre className="m-0 px-3 py-2 font-mono text-[12.5px] leading-[1.6] break-words whitespace-pre-wrap">
+                <pre className="m-0 px-3 py-2 font-mono text-12.5 leading-[1.6] break-words whitespace-pre-wrap">
                   <code>
                     <Runs code text={block.text} />
                   </code>
@@ -236,7 +236,7 @@ export const PeerMarkdown = memo(function PeerMarkdown(props: { readonly text: s
   const blocks = useMemo(() => peerMarkdown(peerText(props.text).text), [props.text]);
   const matcher = useMemo(() => (props.mentions === undefined ? null : mentionMatcher(props.mentions)), [props.mentions]);
   return (
-    <div className={cn("min-w-0 text-[14px] leading-[1.6] text-foreground [overflow-wrap:anywhere] max-md:text-[15.5px]", props.className)} data-testid={props.testId ?? "peer-markdown"}>
+    <div className={cn("min-w-0 text-14 leading-[1.6] text-foreground [overflow-wrap:anywhere] max-md:text-15.5", props.className)} data-testid={props.testId ?? "peer-markdown"}>
       <MentionsContext value={matcher}>
         <Blocks blocks={blocks} />
       </MentionsContext>

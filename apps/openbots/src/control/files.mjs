@@ -433,8 +433,47 @@ export function attachmentHeaders(name, mime) {
   };
 }
 
-/** Saves an upload into `inbox/` under the name the server makes; refuses past the quota. */
+/** botRoot -> the last upload into that Bot's inbox (settled or not): uploads into one inbox go one at a time. */
+const uploadsInTurn = new Map();
+
+/**
+ * Saves an upload into `inbox/` under the name the server makes; refuses past the quota. A promise:
+ * the bytes are written and fsynced off the launcher's thread (an fsync took 88 ms in a soak, a
+ * 25 MB write more), and the file gets its name only after its fsync, as before. Uploads into one
+ * Bot's inbox run one after another, so the quota is checked against every earlier upload, exactly
+ * as when this was one synchronous step.
+ */
 export function uploadFile(paths, botId, rawName, bytes) {
+  let key;
+  try {
+    key = botRoot(paths, botId);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  const mine = (uploadsInTurn.get(key) ?? Promise.resolve()).then(() => saveUpload(paths, botId, rawName, bytes));
+  const settled = mine.then(
+    () => undefined,
+    () => undefined,
+  );
+  uploadsInTurn.set(key, settled);
+  settled.then(() => {
+    if (uploadsInTurn.get(key) === settled) uploadsInTurn.delete(key);
+  });
+  return mine;
+}
+
+/** fs.write until every byte is written, on libuv's pool (fs.write may write fewer than asked). */
+async function writeAllAsync(fd, bytes) {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const written = await new Promise((resolve, reject) => fs.write(fd, bytes, offset, bytes.length - offset, null, (error, count) => (error ? reject(error) : resolve(count))));
+    if (written === 0) throw new Error("the upload's write made no progress");
+    offset += written;
+  }
+}
+const fsyncAsync = (fd) => new Promise((resolve, reject) => fs.fsync(fd, (error) => (error ? reject(error) : resolve())));
+
+async function saveUpload(paths, botId, rawName, bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) throw new GuardError(400, "an empty file");
   if (bytes.length > MAX_UPLOAD_BYTES) throw new GuardError(413, `a file is at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`);
   const folder = botRoot(paths, botId);
@@ -482,8 +521,8 @@ export function uploadFile(paths, botId, rawName, bytes) {
     let final = null;
     try {
       try {
-        fs.writeSync(fd, bytes);
-        fs.fsyncSync(fd);
+        await writeAllAsync(fd, bytes);
+        await fsyncAsync(fd);
       } finally {
         fs.closeSync(fd);
       }

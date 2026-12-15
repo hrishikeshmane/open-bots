@@ -85,12 +85,12 @@ export function ConsentSheet(props: { readonly kind: ConsentKind | "server-setup
   );
   const body = copy?.body ?? "";
   const allow = (
-    <Button className="max-md:min-h-11" data-testid="voice-consent-allow" disabled={copy?.busy} onClick={props.onAllow} type="button">
+    <Button className="touch:min-h-11" data-testid="voice-consent-allow" disabled={copy?.busy} onClick={props.onAllow} type="button">
       {copy?.allow}
     </Button>
   );
   const notNow = (
-    <Button className="max-md:min-h-11" data-testid="voice-consent-not-now" onClick={props.onNotNow} type="button" variant="ghost">
+    <Button className="touch:min-h-11" data-testid="voice-consent-not-now" onClick={props.onNotNow} type="button" variant="ghost">
       Not now
     </Button>
   );
@@ -101,8 +101,8 @@ export function ConsentSheet(props: { readonly kind: ConsentKind | "server-setup
         <DrawerPopup className="pb-[calc(env(safe-area-inset-bottom)+12px)]" data-kind={kind ?? undefined} data-testid="voice-consent" side="bottom">
           <DrawerHandle />
           <DrawerContent className="grid gap-3 px-5 pt-3 pb-2">
-            <DrawerTitle className="text-[17px] font-semibold text-strong">{copy?.title}</DrawerTitle>
-            <p className="text-[15px] text-muted-foreground">{body}</p>
+            <DrawerTitle className="text-17 font-semibold text-strong">{copy?.title}</DrawerTitle>
+            <p className="text-15 text-muted-foreground">{body}</p>
             {whereLine}
             <div className="grid gap-2 pt-2">
               {allow}

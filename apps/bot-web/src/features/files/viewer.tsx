@@ -110,7 +110,7 @@ function CsvTable(props: { readonly text: string; readonly delimiter: string }) 
   return (
     <div className="grid gap-2">
       <div className="max-h-[60vh] overflow-auto rounded-lg border border-border-soft" data-testid="file-viewer-table">
-        <table className="w-max min-w-full border-collapse text-[12.5px] max-md:text-[13px]">
+        <table className="w-max min-w-full border-collapse text-12.5 max-md:text-13">
           <thead className="sticky top-0 bg-control">
             <tr>
               {Array.from({ length: columns }, (_, index) => (
@@ -191,7 +191,7 @@ function Body(props: { readonly loaded: Loaded; readonly name: string; readonly 
     case "markdown":
       return (
         <div className="grid gap-2">
-          <div className="text-[14px] leading-[1.6] text-foreground" data-testid="file-viewer-markdown">
+          <div className="text-14 leading-[1.6] text-foreground" data-testid="file-viewer-markdown">
             <Suspense fallback={<Opening />}>
               <BotMarkdown text={preview.text} />
             </Suspense>
@@ -203,7 +203,7 @@ function Body(props: { readonly loaded: Loaded; readonly name: string; readonly 
       // Hidden characters (bidi overrides, zero-width) are spelled out: ⟦U+202E …⟧.
       return (
         <div className="grid gap-2">
-          <pre className="max-h-[60vh] overflow-auto rounded-lg bg-control p-3 font-mono text-[12.5px] leading-[1.55] break-words whitespace-pre-wrap text-foreground" data-testid="file-viewer-text" dir="auto">
+          <pre className="max-h-[60vh] overflow-auto rounded-lg bg-control p-3 font-mono text-12.5 leading-[1.55] break-words whitespace-pre-wrap text-foreground" data-testid="file-viewer-text" dir="auto">
             {revealText(preview.text)}
           </pre>
           {preview.truncated ? <p className="text-xs text-faint">Showing the first 512 KB.</p> : null}
@@ -228,7 +228,7 @@ export function FileViewerOverlay() {
           <DialogTitle className="truncate text-lg" dir="auto">
             {target?.name ?? ""}
           </DialogTitle>
-          <DialogDescription className="truncate font-mono text-[12px]">
+          <DialogDescription className="truncate font-mono text-12">
             {target?.path ?? ""}
             {meta ? ` · ${meta}` : ""}
           </DialogDescription>

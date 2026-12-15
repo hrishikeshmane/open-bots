@@ -15,7 +15,7 @@ import * as fs from "node:fs";
 
 import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
-import { mintWithT3Cli, revokeWithT3Cli } from "../limits/t3.mjs";
+import { mintWithT3CliAsync, revokeWithT3CliAsync } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
 import { botsLauncherPlan, cliInstallDirs, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -183,12 +183,13 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
  * probes, then the session revoked.
  */
 export function createProviderSync({ url, t3, guard }) {
-  const mint = mintWithT3Cli(t3, PICKUP_SESSION);
-  const revoke = revokeWithT3Cli(t3);
+  // Off the launcher's thread: each run of the server's CLI took about 0.9 s (a soak's profile, perf-4).
+  const mint = mintWithT3CliAsync(t3, PICKUP_SESSION);
+  const revoke = revokeWithT3CliAsync(t3);
   return async ({ upserts, refresh }) => {
     const verdict = guard.check();
     if (!verdict.ok) throw new Error(`not now: ${verdict.reason}`);
-    const session = mint();
+    const session = await mint();
     try {
       const { withT3Script } = await loadScriptClient();
       const options = { url, token: session.token };
@@ -196,7 +197,7 @@ export function createProviderSync({ url, t3, guard }) {
       for (const instanceId of refresh) await withT3Script(options, (client) => client.refreshProvider(instanceId)).catch(() => {});
     } finally {
       try {
-        revoke(session.sessionId);
+        await revoke(session.sessionId);
       } catch {
         // it lapses in 10 minutes anyway
       }
