@@ -8,8 +8,8 @@
  *     needs-you ones for what the request is about ("Wants to use Notes"); working rows say what
  *     they do from the shell;
  *   - one fetch per revision of a thread (its `latestRunCompletedAt`, plus the pending request's
- *     id while it waits), at most two at a time; a fetch at least as new that also read the
- *     request serves an ask without it, so two lists asking one chat differently never fetch it
+ *     id while it waits), at most two at a time, a sidebar row on screen first (never behind a long
+ *     list's asks: Tasks with hundreds of rows); a fetch at least as new that also read the request serves an ask without it, so two lists asking one chat differently never fetch it
  *     in turn forever (qa-2 d-14: Tasks asked a card's chat with and without the card);
  *   - the last value stays until a newer one arrives, across route changes and remounts;
  *   - queued fetches are dropped when no roster list is mounted.
@@ -92,18 +92,36 @@ const serves = (have: Revision | undefined, want: Revision) =>
   (want.completedAt === null || (have.completedAt !== null && have.completedAt >= want.completedAt)) &&
   (want.pendingRequestId === null || have.pendingRequestId === want.pendingRequestId);
 
-/** Asks for a thread's preview unless the cache already serves this revision (or a fetch on the way will). */
-export function requestPreview(environmentId: EnvironmentId, threadId: ThreadId, completedAt: number | null, pendingRequestId: string | null = null): void {
+/**
+ * Asks for a thread's preview unless the cache already serves this revision (or a fetch on the way will).
+ * `first`: a row on screen in the sidebar asks; its fetch goes before every queued one, so it never
+ * waits behind a long list's (Tasks with hundreds of rows).
+ */
+export function requestPreview(environmentId: EnvironmentId, threadId: ThreadId, completedAt: number | null, pendingRequestId: string | null = null, first = false): void {
   const want = { completedAt, pendingRequestId };
   const key = keyOf(environmentId, threadId);
   const cached = cache.get(key);
   const queued = wanted.get(key);
-  if (serves(cached, want) || serves(queued, want) || serves(inFlight.get(key), want)) return;
+  if (serves(cached, want) || serves(inFlight.get(key), want)) return;
+  if (serves(queued, want)) {
+    if (first) queueFirst(key, queued!);
+    return;
+  }
   // One fetch that serves this ask and the one queued before it, never as old as what is cached:
   // asks that differ then meet in one answer instead of each fetching over the other.
   const newest = [completedAt, queued?.completedAt ?? null, cached?.completedAt ?? null].reduce<number | null>((max, at) => (at !== null && (max === null || at > max) ? at : max), null);
-  wanted.set(key, { environmentId, threadId, completedAt: newest, pendingRequestId: pendingRequestId ?? queued?.pendingRequestId ?? null });
+  const job = { environmentId, threadId, completedAt: newest, pendingRequestId: pendingRequestId ?? queued?.pendingRequestId ?? null };
+  if (first) queueFirst(key, job);
+  else wanted.set(key, job);
   pump();
+}
+
+/** Puts a job at the front of the queue (`wanted` keeps insertion order). */
+function queueFirst(key: string, job: Job) {
+  const after = [...wanted].filter(([other]) => other !== key);
+  wanted.clear();
+  wanted.set(key, job);
+  for (const [other, queued] of after) wanted.set(other, queued);
 }
 
 /** The last fetched preview of a thread (possibly of an older revision), or undefined. */
@@ -182,7 +200,7 @@ export function usePreviewRequest(
   const visible = useOnScreen(ref, wants);
   const completedAt = threadId === row.threadId ? row.latestRunCompletedAt : null;
   useEffect(() => {
-    if (wants && visible && environmentId !== null && threadId !== null) requestPreview(environmentId, threadId as ThreadId, completedAt, pendingRequestId);
+    if (wants && visible && environmentId !== null && threadId !== null) requestPreview(environmentId, threadId as ThreadId, completedAt, pendingRequestId, true);
   }, [wants, visible, environmentId, threadId, completedAt, pendingRequestId]);
   return ref;
 }

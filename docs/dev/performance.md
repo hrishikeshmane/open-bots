@@ -276,6 +276,42 @@ It is the same binary for both apps, so this is attribution only, for an upstrea
     shell watchers (rooms, handoffs, channels, limits).
 - It settles within about two minutes: sampled every 30 s from `/proc`, the server was at 2 ms/s 120 s after its start.
 
+### The Tasks page with many rows
+
+The Tasks page drew every row it listed and asked a preview for each one, two fetches at a time
+shared with the sidebar. It now draws the rows near the view and a screen each side (every row of a
+list of 80 or fewer), keeps the focused row drawn so ↑/↓/Home/End reach every row, and asks previews
+only for the rows it draws; a sidebar row on screen asks ahead of everything queued
+(`features/tasks/window.ts`, `features/roster/previews.ts`).
+
+`perf.ts --only tasks --tasks-rows 20,517,2000 --runs 3 --profiles fast --ab before=… --ab after=…`
+on a state dir of its own (a tenth of the rows waiting on you, the rest done today, 10 Bots), from a
+Bot's chat, a tap on the sidebar's Tasks row. Before is `main` 2f05009f, after is the change;
+medians of 3 interleaved runs. Load 16 to 18 at 20 rows, 8 to 12 at 517, 28 to 32 at 2,000 (after
+only: see below).
+
+| rows | metric | before | after |
+| --- | --- | --- | --- |
+| 20 | longest main-thread task on open | 0 ms | 0 ms |
+| 20 | rows in the DOM | 20 | 20 |
+| 517 | rows shown after the tap | 374 ms (364–597) | 67 ms (65–170) |
+| 517 | longest main-thread task on open | 222 ms (219–225) | 0 ms (no task over 50 ms) |
+| 517 | main-thread busy while opening | 1,499 ms | 671 ms |
+| 517 | rows in the DOM / DOM nodes | 517 / 13,727 | 30 / 1,576 |
+| 517 | End until the last row has the focus | 25.5 ms | 11.9 ms |
+| 517 | wheel, frame p95 | 95 ms | 59 ms |
+| 2,000 | rows shown after the tap | never went quiet in 120 s, then did not answer for 200 s | 80 ms (71–99) |
+| 2,000 | longest main-thread task on open | (no answer) | 0 ms |
+| 2,000 | rows in the DOM / DOM nodes | (no answer) | 30 / 1,576 |
+| 2,000 | wheel, frame p95 / rows in the DOM after | (no answer) | 92 ms / 50 |
+
+At 2,000 rows the build before froze the tab: its watch never saw a quiet second in 120 s and the
+page then answered no evaluation for 200 s, so the run stopped there (one run, load 9 to 12). The
+cause is inferred, not profiled: every preview that arrives re-renders all 2,000 rows, and it had
+asked for 2,000 previews. Still behind: scrolling a long list costs 59 to 92 ms a frame at p95
+against 17 ms with 20 rows. Each new row drawn asks its preview and each answer rebuilds the
+page's lists from every chat (`useTasks`), guessed and not yet profiled.
+
 ## Guards
 
 - `apps/openbots/test/static.test.mjs` "compressed answers": the bundle goes out compressed, and
