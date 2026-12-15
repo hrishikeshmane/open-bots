@@ -11,6 +11,7 @@
  * someone else's words into your run (research 29 arena E).
  */
 import { foldSummary, messageSender, senderAuthor, withoutQuote } from "@open-bots/bot-kit/chat";
+import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { stripBudgetLine } from "@open-bots/bot-kit/limits";
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -134,9 +135,7 @@ export function QueueTray(props: {
                     <span className="text-muted-foreground"> · {foldSummary(message.text)}</span>
                   </span>
                 ) : (
-                  <span className="min-w-0 flex-1 truncate text-foreground" title={withoutQuote(stripBudgetLine(message.text))}>
-                    {withoutQuote(stripBudgetLine(message.text))}
-                  </span>
+                  <OwnQueued text={message.text} />
                 )}
                 {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId && sender === null ? (
                   <Button className="max-md:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
@@ -152,5 +151,21 @@ export function QueueTray(props: {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Your own queued message: its words, then the files it carries by name, as the chat shows them on
+ * a card, never the `[file] inbox/…` lines the Bot reads (qa-5: "… [file] inbox/notes.txt · Text · 3.9 MB").
+ */
+function OwnQueued(props: { readonly text: string }) {
+  const { text, files } = splitFileTrailers(withoutQuote(stripBudgetLine(props.text)));
+  const named = files.length === 0 ? "" : files.length === 1 ? files[0]!.name : `${files.length} files`;
+  const whole = [text, named].filter((part) => part !== "").join(" · ");
+  return (
+    <span className="min-w-0 flex-1 truncate text-foreground" title={whole}>
+      {text}
+      {named !== "" ? <span className="text-muted-foreground">{text !== "" ? " · " : ""}{named}</span> : null}
+    </span>
   );
 }

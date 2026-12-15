@@ -51,6 +51,21 @@ describe("QueueTray", () => {
   });
 
   // H8: T3 holds the queue after a reply fails too, not only after Stop; the tray says which.
+  it("shows a queued message's files by name, never the [file] lines the Bot reads (qa-5)", () => {
+    const [one, two, only] = rows(
+      tray([
+        { text: "Here is a file\n\n[file] inbox/notes.txt · Text · 3.9 MB", createdBy: "user", creationSource: "web" },
+        { text: "Both\n\n[file] inbox/a.pdf · PDF · 1 KB\n[file] inbox/b.csv · CSV · 2 KB", createdBy: "user", creationSource: "web" },
+        { text: "[file] inbox/photo.png · Image · 3 KB", createdBy: "user", creationSource: "web" },
+      ]),
+    );
+    for (const row of [one, two, only]) expect(row).not.toContain("[file]");
+    expect(one).toContain("Here is a file");
+    expect(one).toContain("notes.txt");
+    expect(two).toContain("2 files");
+    expect(only).toContain("photo.png");
+  });
+
   it("says what paused a held queue: a Stop, or a reply that failed", () => {
     const held = (heldAfter: "stop" | "error") =>
       renderToStaticMarkup(<QueueTray heldAfter={heldAfter} onCancel={() => {}} onResume={() => {}} onSteer={() => {}} queue={{ messages: [{ runId: "r0", messageId: "m0", text: "Then B", createdBy: "user", creationSource: "web" }] as never, held: true, canPromoteToSteer: false }} />);
