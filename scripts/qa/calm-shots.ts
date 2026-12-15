@@ -1210,10 +1210,12 @@ try {
       // A dialog whose words are not in a scrolling DialogPanel: its footer is what a short screen hides.
       name: "remove-app-dialog",
       dialog: true,
-      path: "/apps?app=gmail",
-      ready: () => ["[data-testid=detail-remove]", "[data-testid=main-pane]"],
+      path: "/apps",
+      ready: () => ["[data-testid=app-card]", "[data-testid=main-pane]"],
       prepare: async (page, _width, notes) => {
-        if (!(await clickFirst(page, ["[data-testid=detail-remove]"]))) {
+        // Gmail's card opens its page by its name (AppCard's first button).
+        const named = await page.evaluate(`(() => { const card = [...document.querySelectorAll("[data-testid=app-card]")].find((el) => /Gmail/.test(el.textContent ?? "")); const button = card?.querySelector("button"); button?.click(); return Boolean(button); })()`);
+        if (!named || !(await firstOf(page, ["[data-testid=detail-remove]"], 15_000)) || !(await clickFirst(page, ["[data-testid=detail-remove]"]))) {
           notes.push("no Remove");
           return false;
         }
