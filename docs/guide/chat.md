@@ -26,6 +26,8 @@
   place. Tap its face to change its look. **Share** in the panel's top bar has **Copy link to this
   chat**, **Export chat**, **Export {Name}…** and **Duplicate…**.
 - A small time stamp ("Today 3:38 PM") opens each stretch of messages more than an hour apart.
+  Dates, times and numbers are in English, like the rest of the app; a browser set to UK English
+  (or another English) keeps its own style, such as a 24-hour clock.
 - Open a chat that got messages since you last looked, and a thin **New** line marks where they
   begin. The chat opens there when they run past the screen; **Jump to latest** takes you to the
   end. The line stays while you're in the chat and is gone the next time you open it.

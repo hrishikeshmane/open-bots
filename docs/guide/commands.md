@@ -9,7 +9,7 @@ The commands you use day to day, then the rarer options. `openbots help` lists e
 | `openbots start` | Start OpenBots and open it in this computer's browser, signed in, or print the link where there is no browser: over SSH, no desktop, not at a terminal, or with `--print` (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. Claude Code and Codex need no restart: OpenBots picks them up within a minute. Open chats say **Restarting…** until it's back; a reply that was being written stops where it was, marked **Cut short by a restart** with **Try again**. Open tabs reconnect by themselves, so it prints no new link; `openbots pair` gives one for a new browser (a restart onto other ports, `--port`, prints the link, since tabs on the old ports can't follow). |
-| `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
+| `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor, a Codex too old for Bots, a settings file that was cut off and set aside, with what to do), then: is it running, on which ports, where its data is, and what keeps it running. |
 | `openbots status --bots` | One line per Bot: its health in one word (failing, paused, waiting, working, ok), its last run and how it went, today's automatic runs against the cap, its next routine; then what waits on you (approvals and questions in any of its chats, held Slack or Telegram messages, handoffs, or a last reply that asks you something). `--json` for scripts. |
 | `openbots answer <card> --preview` | Show exactly what an approval card asks for, and its hash, sending nothing. The card is its id as `openbots status --bots` shows it (`…5f0664aba0dc`, with or without the `…`). |
 | `openbots answer <card> --decision decline` | Decline the card. |
@@ -53,6 +53,10 @@ The commands you use day to day, then the rarer options. `openbots help` lists e
 | `openbots run` | OpenBots in the foreground, in this terminal: what the always-on service runs. |
 | `openbots pair --forget-origin <port\|origin>` | Stop allowing a web app address you paired once (`--force` for OpenBots' own). |
 | `openbots url --https-port N --label L --no-qr --no-apply` | Another HTTPS port for the phone address, a label for the phone it pairs, no QR code, or print the `tailscale serve` line instead of running it. |
+| `openbots remote enable --https-port N --router-port N --no-apply` | The same choices for `remote`, plus the local port of the small router that puts the phone address's parts behind one origin. |
+| `openbots tools install --force` | Install OpenBots' own sandbox tools even where your system's work. |
+| `openbots sign <file> --out <file>` | Write the signed copy to another file instead of replacing the one you sign. |
+| `--json` | `status`, `routines`, `receipts`, `sessions`, `devices`, `token`, `service status`, `remote status` and `executor status`: one JSON document, for scripts. |
 | `openbots executor setup --external --url U --key-file F` | Use an Executor you run yourself; `--catalog-url U` reads the app list from another feed, `--executor-port N` moves OpenBots' own Executor to another port. |
 | `--port N`, `--web-port N`, `--control-port N` | Any command: the server's, the web app's and OpenBots' own API's port (4773, 5174 and 4779 by default, or what the last start used). |
 | `--no-web` | `start` without serving the web app. |
