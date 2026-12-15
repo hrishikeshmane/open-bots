@@ -71,3 +71,26 @@ export function chipsOnOwnClock<R extends { readonly id: string; readonly schedu
   });
   return changed ? next : routines;
 }
+
+/**
+ * A paused routine whose server row is not what its record wrote into it: an edit that wrote the
+ * row (paused, `saveRoutine`'s first step) and was cut before the record took the new time, so the
+ * row and the dialog show the older one (qa-4 K-3). Its row says so (`MarkerOptions.editUnfinished`).
+ * Only where the record says what it wrote (a daily time, an interval) or names an instant (a once
+ * reminder); an older record that doesn't is never called unfinished.
+ */
+export function editUnfinished(routine: { readonly enabled: boolean; readonly schedule: unknown }, entry: RoutineClockEntry | null): boolean {
+  if (routine.enabled || entry === null || entry.state === "done" || entry.state === "missed") return false;
+  const row = (routine.schedule ?? {}) as { readonly type?: unknown; readonly timeOfDay?: unknown; readonly weekdays?: unknown; readonly everyMs?: unknown; readonly runAt?: unknown };
+  const { when, wrote } = entry;
+  if (when.kind === "daily") {
+    if (wrote === null || !("timeOfDay" in wrote)) return false;
+    return !((row.type === "daily" || row.type === "fixed_time") && minutesOf(row.timeOfDay) === minutesOf(wrote.timeOfDay) && daysOf(row.weekdays) === daysOf(wrote.weekdays));
+  }
+  if (when.kind === "every") {
+    if (wrote === null || !("everyMs" in wrote)) return false;
+    return !(row.type === "interval" && row.everyMs === wrote.everyMs);
+  }
+  if (row.type !== "once" || typeof row.runAt !== "string") return false;
+  return Date.parse(row.runAt) !== onceInstant(when.at, entry.timeZone);
+}

@@ -45,6 +45,12 @@ export interface MarkerOptions {
    * launcher pauses it, and then it is done, not "Paused" (QA pass 2 design note).
    */
   readonly once?: "pending" | "done" | "missed" | null;
+  /**
+   * The routine is paused and the server's row is not what the launcher's record saved
+   * (`editUnfinished` in bot-web's routineChips): an edit wrote the row paused and was cut before
+   * its record (a stop mid-save, qa-4 K-3), so the row shows the record's older time.
+   */
+  readonly editUnfinished?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -96,6 +102,7 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
       const resumes = options.pausedByLimit.resumesAt ? ` · resumes ${relativeAt(options.pausedByLimit.resumesAt, options)}` : "";
       return { kind: "limit-paused", label: "Limit", tone: "warn", title: `Paused by today's automatic-run limit${resumes}` };
     }
+    if (options.editUnfinished) return { kind: "paused", label: "Unsaved", tone: "warn", title: "Its last edit didn't finish, so it's paused at the time it had before. Open it and save it again to resume it." };
     return { kind: "paused", label: "Paused", tone: "muted", title: routine.lastRunAt ? `Paused · last ran ${relativeAt(routine.lastRunAt, options)}` : "Paused · never ran" };
   }
   const overdue = options.overdue ?? null;

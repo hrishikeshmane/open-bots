@@ -51,6 +51,7 @@ import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useBotEvents } from "../../lib/events";
 import { refreshBotLimits, useBotLimits } from "../../lib/limits";
+import { editUnfinished } from "../../lib/routineChips";
 import { installZone, useRoutineClock } from "../../lib/routineClock";
 import { clearRoutineIntent, scrollToRequest, useRoutineIntent } from "./intents";
 import { RoutineDialog } from "./RoutineDialog";
@@ -213,7 +214,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
   // A row's marker, with a once routine's state on that clock (done after it ran, never "Paused").
   const markerFor = (routine: (typeof routines)[number]) => {
     const record = clockInfo?.routines[routine.id] ?? null;
-    return routineMarker(routine, { ...(markerOptions.get(routine.id) ?? { nowMs, timeZone: zone }), once: record?.when.kind === "once" ? record.state : null, missedQuietly: record?.catchUp !== true });
+    return routineMarker(routine, { ...(markerOptions.get(routine.id) ?? { nowMs, timeZone: zone }), once: record?.when.kind === "once" ? record.state : null, missedQuietly: record?.catchUp !== true, editUnfinished: editUnfinished(routine, record) });
   };
   const [note, setNote] = useState<string | null>(null);
   const [weekOpen, setWeekOpen] = useState(false);
