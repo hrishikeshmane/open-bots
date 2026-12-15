@@ -73,6 +73,15 @@ function usePaletteSourceCommands(
   return { ranked: listed.ranked, keyed: listed.keyed, matched, statuses };
 }
 
+/** The result list's name (the field is named by its placeholder). */
+export const RESULTS_LABEL = "Results";
+/**
+ * The popup: the safe-area insets are added to the viewport's own room (a margin on the popup, as
+ * the viewport is a T3 copy), and the height leaves them out too.
+ */
+export const PALETTE_POPUP =
+  "mt-[env(safe-area-inset-top,0px)] mb-[env(safe-area-inset-bottom,0px)] max-h-[min(38rem,calc(85dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)))] max-w-[640px] rounded-palette bg-surface";
+
 /** ⌘K / Ctrl+K. Lists every registered command that applies right now. */
 export function CommandPalette() {
   const shell = useShell();
@@ -111,8 +120,10 @@ export function CommandPalette() {
       }}
     >
       {/* Taller than the T3 default (max-h-105) so the empty palette shows its Bots, actions and settings.
-          Opened all day: no motion at all (theme.css, OPPORTUNITIES.md K1). */}
-      <CommandDialogPopup aria-label="Command palette" className="max-h-[min(38rem,85dvh)] max-w-[640px] rounded-palette bg-surface" data-testid="command-palette" finalFocus={focusAfter}>
+          Opened all day: no motion at all (theme.css, OPPORTUNITIES.md K1). On a phone it starts below
+          the status bar and the notch (the viewport's own top room is 4vh, under an iPhone's 59 px) and
+          stops above the home indicator. */}
+      <CommandDialogPopup aria-label="Command palette" className={PALETTE_POPUP} data-testid="command-palette" finalFocus={focusAfter}>
         <PaletteBody execute={execute} query={query} setQuery={setQuery} />
       </CommandDialogPopup>
     </CommandDialog>
@@ -153,14 +164,15 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
         className="*:data-[slot=autocomplete-input]:h-14 *:data-[slot=autocomplete-input]:text-[22px] *:data-[slot=autocomplete-input]:tracking-[-0.01em]"
         placeholder="Search Bots, chats and settings…"
       />
-      <CommandPanel className="max-h-[min(32rem,74dvh)]">
+      <CommandPanel className="max-h-[min(32rem,calc(74dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)))]">
         {groups.length === 0 ? (
           <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="palette-empty">
             {statuses[0] ?? (parsed.messagesOnly ? `No messages match “${parsed.text.trim()}”.` : `No results for “${parsed.text.trim()}”.`)}
           </div>
         ) : (
           // Grok's palette list: rows 10px in from the edges, 2px apart (a 58px pitch).
-          <CommandList className="not-empty:p-2.5">
+          // Named for a screen reader: the field says what to type, the list what it lists.
+          <CommandList aria-label={RESULTS_LABEL} className="not-empty:p-2.5">
             {groups.map((group) => (
               <CommandGroup items={group.items as Array<PaletteItem>} key={group.value}>
                 <CommandGroupLabel>{group.value}</CommandGroupLabel>
