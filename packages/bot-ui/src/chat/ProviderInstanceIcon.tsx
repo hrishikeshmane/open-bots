@@ -38,7 +38,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       {Mark ? (
         <Mark aria-hidden className={cn("size-5 shrink-0", PROVIDER_TEXT_COLOR_BY_DRIVER[props.driverKind], props.iconClassName)} />
       ) : (
-        <span aria-hidden className={cn("inline-flex size-5 items-center justify-center rounded-[5px] bg-pill text-[9px] font-semibold leading-none text-muted-foreground", props.iconClassName)}>
+        <span aria-hidden className={cn("inline-flex size-5 items-center justify-center rounded-[5px] bg-pill text-9 font-semibold leading-none text-muted-foreground", props.iconClassName)}>
           {providerInitials(props.displayName)}
         </span>
       )}

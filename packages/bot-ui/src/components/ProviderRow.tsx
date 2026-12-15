@@ -57,7 +57,7 @@ export function ProviderRow(props: {
             <button
               type="button"
               // On a phone an invisible ::after takes the row's padding too: the whole 72px row opens it.
-              className="pointer-events-auto absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-3"
+              className="pointer-events-auto absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3"
               onClick={() => props.onOpenChange?.(!props.open)}
               aria-label={`${props.displayName}: ${props.headline}`}
               aria-expanded={props.open === true}

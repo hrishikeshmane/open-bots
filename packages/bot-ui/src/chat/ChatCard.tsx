@@ -52,11 +52,11 @@ export function ChatCardHeader(props: {
       </span>
       <div className="min-w-0">
         {/* Titles can quote the Bot (a question's header): each reads in its own direction (B7). */}
-        <h3 className="text-[13.5px] leading-[1.3] font-semibold text-strong" dir="auto" id={props.titleId}>
+        <h3 className="text-13.5 leading-[1.3] font-semibold text-strong" dir="auto" id={props.titleId}>
           {props.title}
         </h3>
         {props.subtitle ? (
-          <p className="text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
+          <p className="text-xs text-muted-foreground max-md:text-13" dir="auto">
             {props.subtitle}
           </p>
         ) : null}
@@ -67,12 +67,12 @@ export function ChatCardHeader(props: {
 }
 
 export function ChatCardBody({ className, ...props }: ComponentProps<"div">) {
-  return <div {...props} className={cn("px-3.5 pt-2.5 text-[13.5px] leading-[1.6] text-foreground max-md:text-[15px]", className)} />;
+  return <div {...props} className={cn("px-3.5 pt-2.5 text-13.5 leading-[1.6] text-foreground max-md:text-15", className)} />;
 }
 
 /** "To **Lilet Park** · Re: Q4 renewal" (mockup `.card-b .meta`). */
 export function ChatCardMeta({ className, ...props }: ComponentProps<"div">) {
-  return <div {...props} className={cn("mb-1.5 text-[12.5px] text-muted-foreground max-md:text-[13.5px] [&_b]:font-medium [&_b]:text-foreground", className)} />;
+  return <div {...props} className={cn("mb-1.5 text-12.5 text-muted-foreground max-md:text-13.5 [&_b]:font-medium [&_b]:text-foreground", className)} />;
 }
 
 /**
@@ -120,10 +120,10 @@ export function ChatCardButton({
     <Button
       {...props}
       className={cn(
-        "rounded-full px-3.5 text-[13.5px] font-medium shadow-none before:rounded-full disabled:opacity-40 sm:text-[13.5px]",
+        "rounded-full px-3.5 text-13.5 font-medium shadow-none before:rounded-full disabled:opacity-40 sm:text-13.5",
         icon ? "size-8 sm:size-8" : "h-auto min-h-8 max-w-full whitespace-normal py-1 text-center [overflow-wrap:anywhere] sm:h-auto sm:min-h-8",
-        "max-md:flex-1 max-md:text-[15px]",
-        icon ? "max-md:size-11" : "max-md:min-h-11 max-md:py-2",
+        "max-md:flex-1 max-md:text-15",
+        icon ? "touch:size-11" : "touch:min-h-11 max-md:py-2",
         icon && "px-0 text-muted-foreground max-md:flex-none",
         tone === "secondary" && "bg-control",
         // A phone has no hover: there a ghost action is a pill like the rest.

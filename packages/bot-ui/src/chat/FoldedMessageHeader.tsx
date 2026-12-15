@@ -32,7 +32,7 @@ export function FoldedMessageHeader(props: {
       aria-expanded={props.expanded}
       data-testid="folded-message-header"
       onClick={props.onToggle}
-      className="flex w-full min-w-0 items-center gap-1.5 rounded-2xl px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11"
+      className="flex w-full min-w-0 items-center gap-1.5 rounded-2xl px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring touch:min-h-11"
     >
       {props.prefix ? <span className="sr-only">{props.prefix}</span> : null}
       <Icon aria-hidden="true" className="size-4 shrink-0 stroke-2 text-muted-foreground" />

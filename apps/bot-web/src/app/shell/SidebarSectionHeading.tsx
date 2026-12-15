@@ -12,7 +12,7 @@ export function SidebarSectionHeading(props: { readonly children: React.ReactNod
       className={cn("flex min-w-0 items-center", props.phone ? cn("px-5 pt-3 pb-0.5", props.first && "pt-0") : cn("px-3 pt-[22px] pb-2", props.first && "pt-2"))}
       data-testid="sidebar-section-label"
     >
-      <h2 className={cn("min-w-0 truncate", props.phone ? "text-[14px] leading-5 font-normal text-muted-foreground" : "text-[12px] leading-4 font-medium text-faint")}>{props.children}</h2>
+      <h2 className={cn("min-w-0 truncate", props.phone ? "text-14 leading-5 font-normal text-muted-foreground" : "text-12 leading-4 font-medium text-faint")}>{props.children}</h2>
       {props.action ? <div className="ms-auto">{props.action}</div> : null}
     </div>
   );

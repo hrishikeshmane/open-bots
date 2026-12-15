@@ -87,7 +87,7 @@ export function AppChip(props: { readonly app: AppTileApp; readonly className?: 
   return (
     <span
       className={cn(
-        "inline-flex h-5.5 shrink-0 items-center gap-1.5 rounded-full border border-border ps-1 pe-2 text-[11.5px] font-medium text-muted-foreground",
+        "inline-flex h-5.5 shrink-0 items-center gap-1.5 rounded-full border border-border ps-1 pe-2 text-11.5 font-medium text-muted-foreground",
         props.className,
       )}
     >

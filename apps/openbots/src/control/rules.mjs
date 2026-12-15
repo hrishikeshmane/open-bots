@@ -182,7 +182,7 @@ const headFile = (paths, botId) => path.join(rulesDir(paths), `${botId}.head.jso
 /** The largest audit read for a check (a busy Bot's year of rule uses, with room). */
 export const MAX_AUDIT_BYTES = 32 * 1024 * 1024;
 
-function readPrivate(file, maxBytes) {
+function readPrivate(file, maxBytes, { bytes = false } = {}) {
   let stat;
   try {
     stat = fs.lstatSync(file);
@@ -195,19 +195,68 @@ function readPrivate(file, maxBytes) {
   if (stat.size > maxBytes) return { problem: `${path.basename(file)} too large` };
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
-    return { text: fs.readFileSync(fd, "utf8") };
+    return bytes ? { bytes: fs.readFileSync(fd) } : { text: fs.readFileSync(fd, "utf8") };
   } finally {
     fs.closeSync(fd);
   }
 }
 
 /**
+ * The audit's lines read and chained, from `from` (`{ count, prev }`: the lines before `text`, and
+ * the hash of the last of them): `{ entries, prev }` or `{ reason }`. A left fold, so the state after
+ * a run of bytes depends on those bytes alone.
+ */
+function chainLines(text, from) {
+  const lines = text.split("\n");
+  if (lines.at(-1) !== "") return { reason: "the last line is cut" };
+  lines.pop();
+  ruleAuditWork.lines += lines.length;
+  const entries = [];
+  let prev = from.prev;
+  for (const [offset, line] of lines.entries()) {
+    const index = from.count + offset;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      return { reason: `line ${index + 1} does not parse` };
+    }
+    if (!isRecord(entry) || entry.seq !== index || entry.prev !== prev) return { reason: `line ${index + 1} breaks the chain` };
+    prev = lineHash(line);
+    entries.push(deepFreeze(entry));
+  }
+  return { entries, prev };
+}
+
+function deepFreeze(value) {
+  if (value !== null && typeof value === "object") {
+    for (const inner of Object.values(value)) deepFreeze(inner);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/**
+ * The bytes of each audit whose lines last chained, with what they chained to (audit file ->
+ * `{ bytes, entries, prev }`), so a read of a file that only grew chains only the new lines. Every
+ * read still reads the whole file and compares those bytes with the remembered ones byte for byte:
+ * any other change (a line edited, cut, removed or reordered, the file replaced) chains the whole
+ * file again, as every read did before. The head is read and checked on every read. Audits over
+ * MAX_REMEMBERED_AUDIT_BYTES are not remembered (each read chains them whole).
+ */
+const chainedAudits = new Map();
+export const MAX_REMEMBERED_AUDIT_BYTES = 4 * 1024 * 1024;
+/** Lines chained so far (tests count the work a read does). */
+export const ruleAuditWork = { lines: 0 };
+
+/**
  * The Bot's audit, checked: `{ status: "none" }` (nothing yet), `{ status: "verified", entries,
- * head }` or `{ status: "altered", reason }`.
+ * head }` or `{ status: "altered", reason }`. `entries` are frozen (they may be shared by reads).
  */
 export function readRuleAudit(paths, botId) {
   assertBotId(botId);
-  const audit = readPrivate(auditFile(paths, botId), MAX_AUDIT_BYTES);
+  const file = auditFile(paths, botId);
+  const audit = readPrivate(file, MAX_AUDIT_BYTES, { bytes: true });
   const head = readPrivate(headFile(paths, botId), 4096);
   if (audit.problem) return { status: "altered", reason: audit.problem };
   if (head.problem) return { status: "altered", reason: head.problem };
@@ -219,22 +268,17 @@ export function readRuleAudit(paths, botId) {
   } catch {
     return { status: "altered", reason: "the head does not parse" };
   }
-  const lines = audit.text.split("\n");
-  if (lines.at(-1) !== "") return { status: "altered", reason: "the last line is cut" };
-  lines.pop();
-  const entries = [];
-  let prev = null;
-  for (const [index, line] of lines.entries()) {
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      return { status: "altered", reason: `line ${index + 1} does not parse` };
-    }
-    if (!isRecord(entry) || entry.seq !== index || entry.prev !== prev) return { status: "altered", reason: `line ${index + 1} breaks the chain` };
-    prev = lineHash(line);
-    entries.push(entry);
-  }
+  const known = chainedAudits.get(file);
+  // The remembered bytes are a prefix of the file's bytes now, byte for byte: chain only what follows.
+  const grew = known !== undefined && audit.bytes.subarray(0, known.bytes.length).equals(known.bytes);
+  const chained = grew
+    ? chainLines(audit.bytes.subarray(known.bytes.length).toString("utf8"), { count: known.entries.length, prev: known.prev })
+    : chainLines(audit.bytes.toString("utf8"), { count: 0, prev: null });
+  if (chained.reason !== undefined) return { status: "altered", reason: chained.reason };
+  const entries = grew ? (chained.entries.length === 0 ? known.entries : Object.freeze([...known.entries, ...chained.entries])) : Object.freeze(chained.entries);
+  if (audit.bytes.length <= MAX_REMEMBERED_AUDIT_BYTES) chainedAudits.set(file, { bytes: audit.bytes, entries, prev: chained.prev });
+  else chainedAudits.delete(file);
+  const prev = chained.prev;
   if (!isRecord(recorded) || recorded.seq !== entries.length - 1 || recorded.hash !== prev) return { status: "altered", reason: "the chain does not end at its recorded head" };
   return { status: "verified", entries, head: { seq: recorded.seq, hash: recorded.hash } };
 }
