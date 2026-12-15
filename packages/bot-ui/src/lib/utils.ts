@@ -8,11 +8,14 @@ import { type CxOptions, cx } from "class-variance-authority";
 import * as Hex from "effect/encoding/Hex";
 import { extendTailwindMerge } from "tailwind-merge";
 
+/** The type scale (styles/theme.css): `text-13` is 13px at the browser's default text size, in rem. */
+export const TYPE_SCALE = ["9", "10", "10.5", "11", "11.5", "12", "12.5", "13", "13.5", "14", "14.5", "15", "15.5", "16", "17", "18", "19", "20", "22", "24", "28", "34"] as const;
+
 // Register extra font sizes and background images (styles/theme.css) so tailwind-merge does not
-// treat text-2xs or bg-composer-seam-below as colors.
+// treat text-2xs, text-13 or bg-composer-seam-below as colors.
 const twMerge = extendTailwindMerge({
   extend: {
-    theme: { text: ["2xs", "3xs", "4xs", "5xs"] },
+    theme: { text: ["2xs", "3xs", "4xs", "5xs", ...TYPE_SCALE] },
     classGroups: { "bg-image": [{ bg: ["composer-seam-below", "composer-seam-above"] }] },
   },
 });
