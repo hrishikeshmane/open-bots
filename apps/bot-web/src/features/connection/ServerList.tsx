@@ -88,7 +88,7 @@ function ServerRow(props: { readonly environment: SavedEnvironment; readonly act
       <HealthDot state={health.state} />
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 max-w-full truncate text-[13px] font-medium text-strong max-md:text-[15px]" title={environment.label}>
+          <span className="min-w-0 max-w-full truncate text-13 font-medium text-strong max-md:text-15" title={environment.label}>
             {shortHostLabel(environment.label)}
           </span>
           {active ? <Badge variant="secondary">Active</Badge> : null}
@@ -98,7 +98,7 @@ function ServerRow(props: { readonly environment: SavedEnvironment; readonly act
             </Badge>
           ) : null}
         </div>
-        <div className="truncate font-mono text-[11.5px] text-muted-foreground max-md:text-[12.5px]" title={skew?.message}>
+        <div className="truncate font-mono text-11.5 text-muted-foreground max-md:text-12.5" title={skew?.message}>
           {hostOf(environment.httpBaseUrl) ?? environment.environmentId}
           {info?.serverVersion ? ` · ${info.serverVersion}` : ""}
           <span className={health.state === "connected" ? "" : down || health.state === "unauthorized" ? "text-destructive-foreground" : ""}>

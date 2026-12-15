@@ -35,7 +35,7 @@ function Days(props: { readonly slug: string; readonly area: "inbox" | "out"; re
     <div className="grid gap-4">
       {days.map((day) => (
         <div className="grid gap-1" data-day={day.key} data-testid="files-day" key={day.key}>
-          <h3 className="text-xs font-medium text-muted-foreground max-md:text-[13px]" data-testid="files-day-caption">
+          <h3 className="text-xs font-medium text-muted-foreground max-md:text-13" data-testid="files-day-caption">
             {day.caption}
           </h3>
           <FileRows area={props.area} files={day.files} label={`${props.label}, ${day.caption}`} slug={props.slug} time="clock" {...(props.messages ? { messages: props.messages } : {})} />
@@ -62,7 +62,7 @@ function Area(props: {
   return (
     <section aria-labelledby={`files-${props.area}`} className="grid gap-2" data-testid={`files-${props.area}`}>
       <div className="flex items-baseline gap-2">
-        <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]" id={`files-${props.area}`}>
+        <h2 className="text-13 font-semibold text-strong max-md:text-15" id={`files-${props.area}`}>
           {props.title}
         </h2>
         {list.status === "ready" ? (
@@ -77,7 +77,7 @@ function Area(props: {
         <p className="text-sm text-error-foreground">{list.error}</p>
       ) : list.files.length === 0 ? (
         // An empty list is a sentence in its place, with the way to fill it (grok-visual-gap §11).
-        <p className="text-[14px] text-muted-foreground max-md:text-[15px]" data-testid="files-empty">
+        <p className="text-14 text-muted-foreground max-md:text-15" data-testid="files-empty">
           {props.empty}{" "}
           <Link className="font-medium text-foreground underline-offset-4 hover:underline" params={{ slug: props.slug }} to="/bots/$slug">
             Open the chat
@@ -127,7 +127,7 @@ export function FilesPage() {
     <>
       <BotPageHeader
         actions={
-          <Button aria-label="Refresh" data-testid="files-refresh" onClick={refresh} size={shell.mode === "phone" ? "icon-xl" : "icon-sm"} variant="ghost">
+          <Button aria-label="Refresh" className="finger:me-3" data-testid="files-refresh" onClick={refresh} size={shell.mode === "phone" ? "icon-xl" : "icon-sm"} variant="ghost">
             <RefreshCwIcon />
           </Button>
         }
@@ -143,7 +143,7 @@ export function FilesPage() {
               <SearchField label="Search files" onValueChange={setQuery} testId="files-search" value={query} />
             ) : null}
             {noMatch ? (
-              <p className="rounded-lg border border-dashed border-border-soft px-3 py-4 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="files-none">
+              <p className="rounded-lg border border-dashed border-border-soft px-3 py-4 text-13 text-muted-foreground max-md:text-15" data-testid="files-none">
                 No files match “{query.trim()}”.
               </p>
             ) : null}
@@ -152,7 +152,7 @@ export function FilesPage() {
             {phone ? (
               searching ? null : (
                 <section className="grid gap-2" data-testid="files-inbox-computer">
-                  <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]">You sent</h2>
+                  <h2 className="text-13 font-semibold text-strong max-md:text-15">You sent</h2>
                   <LocalOnlyNote />
                 </section>
               )

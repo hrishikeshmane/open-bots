@@ -17,9 +17,9 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 /** F4's phone sizes: small buttons grow to a 44px tap target on phones. */
 export { PHONE_TAP } from "../connection/ui";
 /** A switch's touch area grows to 44px on coarse pointers (F3's pattern), its look unchanged. */
-export const SWITCH_HIT = "relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5";
+export const SWITCH_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5";
 /** A text link in a small line: a 44px tall target on phones. */
-export const LINK_TAP = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
+export const LINK_TAP = "touch:inline-flex touch:min-h-11 touch:items-center";
 import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
 import { useAppIconSrc } from "../../lib/connectors/icons";
 
@@ -94,7 +94,7 @@ export function ClassChips(props: { readonly classes: ReadonlyArray<ToolClassNam
       {classes.map((cls) => (
         <span
           className={cn(
-            "rounded-md px-1.5 py-px text-[11px] font-medium whitespace-nowrap",
+            "rounded-md px-1.5 py-px text-11 font-medium whitespace-nowrap",
             cls === "read" ? "bg-control text-muted-foreground" : cls === "write" ? "bg-control text-foreground" : "bg-warning-surface text-warning-foreground",
           )}
           data-class={cls}
@@ -117,8 +117,8 @@ export function Notice(props: { readonly title: string; readonly children: React
   return (
     <Empty className="rounded-xl border border-border-soft bg-surface py-10 shadow-card" data-testid={props.testId}>
       <EmptyHeader>
-        <EmptyTitle className="text-[15px] font-semibold text-strong">{props.title}</EmptyTitle>
-        <EmptyDescription className="text-[13px]">{props.children}</EmptyDescription>
+        <EmptyTitle className="text-15 font-semibold text-strong">{props.title}</EmptyTitle>
+        <EmptyDescription className="text-13">{props.children}</EmptyDescription>
       </EmptyHeader>
       {props.action ? <div className="mt-4 grid w-full max-w-md gap-2">{props.action}</div> : null}
     </Empty>
@@ -150,8 +150,8 @@ export function Section(props: {
     <section className="grid gap-2" data-testid={props.testId}>
       <div className="flex items-end gap-3 px-1 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]">{props.title}</h2>
-          {props.description ? <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]">{props.description}</p> : null}
+          <h2 className="text-13 font-semibold text-strong max-md:text-15">{props.title}</h2>
+          {props.description ? <p className="text-12 text-muted-foreground max-md:text-13.5">{props.description}</p> : null}
         </div>
         {props.actions}
       </div>
@@ -225,7 +225,7 @@ export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
 }
 
 export function SmallButton(props: React.ComponentProps<typeof Button>) {
-  return <Button size="xs" {...props} className={cn("max-md:h-11 max-md:px-4 max-md:text-[15px]", props.className)} />;
+  return <Button size="xs" {...props} className={cn("touch:h-11 max-md:px-4 max-md:text-15", props.className)} />;
 }
 
 type SandboxPolicy = NonNullable<ConnectorsOverview["policy"]>;
@@ -258,7 +258,7 @@ export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly 
     setBusy(false);
   };
   return (
-    <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-[13px] text-warning-foreground" data-state={policy.nonReadAllowed ? "allowed" : "read-only"} data-testid="sandbox-notice" role="status">
+    <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-13 text-warning-foreground" data-state={policy.nonReadAllowed ? "allowed" : "read-only"} data-testid="sandbox-notice" role="status">
       <div className="flex items-start gap-2.5">
         <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
         <div className="grid min-w-0 gap-1">
@@ -270,7 +270,7 @@ export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly 
                 : `Apps are read-only here: ${(policy.escapes?.length ?? 0) > 0 ? "the sandbox has exceptions" : optionalOnly(policy) ? "the sandbox is not required" : "Bash runs without the sandbox"}`}
           </span>
           <span data-testid="sandbox-warning">{policy.warning}</span>
-          <span className="text-[12.5px] opacity-90" data-testid="sandbox-remedy">
+          <span className="text-12.5 opacity-90" data-testid="sandbox-remedy">
             {policy.nonReadAllowed
               ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Computer › Sandbox and tools)" : "the sandbox works on the computer your Bots live on"}.`
               : props.paused
@@ -323,7 +323,7 @@ export function AllowUnsandboxedDialog(props: { readonly policy: Pick<SandboxPol
           </DialogDescription>
         </DialogHeader>
         {error ? (
-          <p className="px-6 text-[13px] text-destructive-foreground" role="alert">
+          <p className="px-6 text-13 text-destructive-foreground" role="alert">
             {error}
           </p>
         ) : null}

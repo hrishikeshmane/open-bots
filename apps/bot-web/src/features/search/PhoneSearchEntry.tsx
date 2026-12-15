@@ -37,7 +37,7 @@ export function PhoneSearchEntry({ mode }: ToolbarItemProps) {
   return (
     <button
       aria-label="Search Bots and messages"
-      className="press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl bg-control px-3.5 text-start text-[15px] text-faint"
+      className="press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl bg-control px-3.5 text-start text-15 text-faint"
       data-testid="phone-search-entry"
       onClick={() => {
         holdKeyboard();

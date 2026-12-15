@@ -72,7 +72,7 @@ function StopAllDialog() {
         </AlertDialogHeader>
         <ul className="grid gap-1 px-6 pb-2">
           {list.map((row) => (
-            <li className="flex min-w-0 items-center gap-2.5 text-[13.5px]" key={row.slug}>
+            <li className="flex min-w-0 items-center gap-2.5 text-13.5" key={row.slug}>
               <RosterAvatar badge="none" row={row} size={20} />
               <span className="truncate font-medium text-strong" dir="auto">
                 {row.name}

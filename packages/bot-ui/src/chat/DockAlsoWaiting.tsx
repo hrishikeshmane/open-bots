@@ -12,7 +12,7 @@ import { cn } from "../lib/utils";
 
 /** As upstream's `lineClassName`, less its centring in the timeline's column. */
 const lineClassName = cn(
-  "flex w-full min-w-0 items-center gap-1.5 px-3 pb-1.5 text-xs text-muted-foreground max-md:text-[13px] [&_svg]:size-3.5 [&_svg]:shrink-0",
+  "flex w-full min-w-0 items-center gap-1.5 px-3 pb-1.5 text-xs text-muted-foreground max-md:text-13 [&_svg]:size-3.5 [&_svg]:shrink-0",
   // Inline actions keep their text size but get a finger-sized hit area on touch.
   "pointer-coarse:[&_[data-slot=inline-button]]:relative pointer-coarse:[&_[data-slot=inline-button]]:after:absolute pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-x-1.5 pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-y-3.5",
   "transition-opacity duration-150 ease-out in-data-[chat-ready]:starting:opacity-0 motion-reduce:transition-none",

@@ -831,7 +831,7 @@ export function ChatView(props: {
         <div className={STATUS_BANNER} data-testid="side-chat-archived" role="status">
           <ArchiveRestoreIcon aria-hidden="true" className={STATUS_ICON} />
           <span className="min-w-0 flex-1">{unarchiving !== null && unarchiving !== "…" ? unarchiving : "This chat is archived. Unarchive it to continue."}</span>
-          <Button className="max-md:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
+          <Button className="touch:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
             <ArchiveRestoreIcon /> Unarchive
           </Button>
         </div>,
@@ -854,7 +854,7 @@ export function ChatView(props: {
         <div className={cn(STATUS_BANNER, "flex-nowrap py-2 pe-2")} data-testid="editing-chip">
           <PencilIcon aria-hidden="true" className={STATUS_ICON} />
           <span className="min-w-0 flex-1">{editing.label}</span>
-          <button aria-label="Cancel editing" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11" onClick={() => setEditing(null)} type="button">
+          <button aria-label="Cancel editing" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground touch:size-11" onClick={() => setEditing(null)} type="button">
             <XIcon className="size-3.5" />
           </button>
         </div>,
@@ -899,7 +899,7 @@ export function ChatView(props: {
       // (on a phone with cards waiting, inside the dock instead: design r2).
       add(
         "handoff-note",
-        <p className="px-1 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-chat-note">
+        <p className="px-1 text-xs text-muted-foreground max-md:text-13" data-testid="handoff-chat-note">
           {handoffNote}
         </p>,
       );
@@ -1007,15 +1007,15 @@ export function ChatView(props: {
               {/* A long name or an unbreakable URL wraps instead of clipping at both edges (QA-038). */}
               <div className="w-full max-w-sm min-w-0">
                 <p className="text-base font-semibold [overflow-wrap:anywhere] text-strong" dir="auto">{bot.name}</p>
-                {bot.description ? <p className="mt-1 text-[13px] leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{bot.description}</p> : null}
+                {bot.description ? <p className="mt-1 text-13 leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{bot.description}</p> : null}
               </div>
               {sideChat !== null && !archived ? (
-                <p className="max-w-sm text-[13px] text-muted-foreground" data-testid="side-chat-hint">
+                <p className="max-w-sm text-13 text-muted-foreground" data-testid="side-chat-hint">
                   A separate chat. Same instructions, memory, apps and rules; it doesn't see the home chat.
                 </p>
               ) : null}
               {startedFresh ? (
-                <p className="max-w-sm text-[13px] text-muted-foreground" data-testid="fresh-start-hint">
+                <p className="max-w-sm text-13 text-muted-foreground" data-testid="fresh-start-hint">
                   A fresh start. Memory, routines and apps carried over; the earlier chat is in Chats.
                 </p>
               ) : null}

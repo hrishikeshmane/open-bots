@@ -107,8 +107,8 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
       <div className="flex items-center gap-3 px-1">
         <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={40} />
         <div className="min-w-0">
-          <div className="truncate text-[15px] font-semibold text-strong">{spec.name}</div>
-          <div className="truncate text-[13px] text-muted-foreground">{spec.description || "No description."}</div>
+          <div className="truncate text-15 font-semibold text-strong">{spec.name}</div>
+          <div className="truncate text-13 text-muted-foreground">{spec.description || "No description."}</div>
         </div>
       </div>
 
@@ -148,7 +148,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         <FormSection inset title="Included">
-          <ul className="grid gap-1.5 text-[13px] max-md:text-[15px]">
+          <ul className="grid gap-1.5 text-13 max-md:text-15">
             <Included>Identity: name, description, avatar</Included>
             <Included>Instructions: rules and personality</Included>
             <Included>{spec.requiredConnectors.length} suggested app{spec.requiredConnectors.length === 1 ? "" : "s"} (requests only)</Included>
@@ -164,10 +164,10 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
           <div className="grid gap-1">
             <div className="pt-1 text-xs font-medium text-muted-foreground">Routines, paused when imported</div>
             {candidates.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">No routines.</p>
+              <p className="text-13 text-muted-foreground">No routines.</p>
             ) : (
               candidates.map((routine) => (
-                <label className="flex items-start gap-2.5 rounded-lg py-1 text-[13px] max-md:min-h-11 max-md:text-[15px]" key={routine.id}>
+                <label className="flex items-start gap-2.5 rounded-lg py-1 text-13 touch:min-h-11 max-md:text-15" key={routine.id}>
                   <Checkbox
                     checked={!excluded.has(routine.id)}
                     className={`mt-0.5 ${PHONE_HIT}`}
@@ -191,7 +191,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
           </div>
         </FormSection>
         <FormSection inset title="Never included">
-          <ul className="grid gap-2 text-[13px] max-md:text-[15px]" data-testid="export-never">
+          <ul className="grid gap-2 text-13 max-md:text-15" data-testid="export-never">
             {NEVER.map(([title, detail]) => (
               <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-2" key={title}>
                 <BanIcon className="mt-0.5 size-3.5 text-faint" />
@@ -206,15 +206,15 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
 
       {result.ok && blocked === null ? (
         <FormSection inset aside={<span data-testid="export-size">{formatFileSize(new TextEncoder().encode(result.text).length)}</span>} title="File">
-          <div className="text-[13px] break-all text-strong max-md:text-[15px]" data-testid="export-file-name">
+          <div className="text-13 break-all text-strong max-md:text-15" data-testid="export-file-name">
             {result.fileName}
           </div>
           <details className="group">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-[15px] [&::-webkit-details-marker]:hidden">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground touch:min-h-11 max-md:text-15 [&::-webkit-details-marker]:hidden">
               Show JSON
               <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
             </summary>
-            <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-control p-3 font-mono text-[11.5px] leading-relaxed text-text" data-testid="export-json">
+            <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-control p-3 font-mono text-11.5 leading-relaxed text-text" data-testid="export-json">
               {result.text}
             </pre>
           </details>
