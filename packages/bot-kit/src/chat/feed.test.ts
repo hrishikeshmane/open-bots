@@ -15,7 +15,9 @@ import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
 import { RESTART_CUT_WORDS } from "./providerErrors.ts";
 import { foldSummary } from "./sender.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
-import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, steerCutReplies, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow, FeedOptions } from "./feedRows.ts";
+import { CODEX_GATE_CHECKING, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, steerCutReplies, unnamedTargetDetail, waitingMs } from "./feedRules.ts";
 import { derivePendingLabel, derivePendingStatus, stepFor } from "./steps.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

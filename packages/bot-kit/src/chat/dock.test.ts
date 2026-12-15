@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { approvalActions, type ApprovalAction } from "./approvals.ts";
 import { alsoWaitingText, alwaysAllowLabel, decisionAnnouncement, dockAnnouncement, decisionLabel, redirectsSend, splitApprovalActions, splitDecisions, waitsOnYou, type DockedRow } from "./dock.ts";
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 
 const row = (value: Record<string, unknown>) => value as unknown as BotFeedRow;
 const approval = (key: string, live = true, ended: string | null = null) => row({ kind: "approval", key, approval: { live }, ended });
