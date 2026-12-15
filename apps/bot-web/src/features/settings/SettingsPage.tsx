@@ -195,7 +195,7 @@ function ThemeRow() {
     <Row
       description={
         <>
-          Each tile shows the look. System follows this computer between Light and Dark.<span className={KEY_HINT_CLASS}> {formatChord("mod+shift+l")} switches.</span>
+          System follows this computer between Light and Dark.<span className={KEY_HINT_CLASS}> {formatChord("mod+shift+l")} switches.</span>
         </>
       }
       icon={PaletteIcon}
@@ -287,7 +287,7 @@ function UpdatesRow() {
   };
   const line = ready
     ? "An update is ready."
-    : { idle: "Looks for a newer build of this app.", checking: "Checking…", current: "Up to date.", "no-worker": "This build updates when its server does." }[state];
+    : { idle: "Looks for a newer version of this app.", checking: "Checking…", current: "Up to date.", "no-worker": "This page updates with OpenBots on your computer." }[state];
   return (
     <Row
       control={
@@ -512,7 +512,7 @@ function AdvancedPage() {
         <SidebarOrderRow order={prefs.roster.sidebarOrder} />
         <SwitchRow
           checked={prefs.roster.showRawT3Projects}
-          description="List the server's chats that belong to no Bot."
+          description="Chats on your computer that belong to no Bot, in the sidebar."
           onCheckedChange={(checked) => writePrefs({ roster: { showRawT3Projects: checked } })}
           testId="show-raw-t3-projects"
           title="Show other chats"
