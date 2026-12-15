@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { TIME_GAP_MS, timeCaption } from "./feed.ts";
+import { TIME_GAP_MS, timeCaption } from "./feedRules.ts";
 
 // The chat's time stamp (shell design §3): the day and the time, always; a new run after an hour.
 const now = Date.UTC(2026, 11, 11, 15, 38);

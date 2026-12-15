@@ -24,7 +24,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { PERSONA_FILES } from "./botsSettings.mjs";
+import { PERSONA_FILES } from "./botsPolicy.mjs";
 import { GuardError, namedAsTarget, namedByFolders, noLinkFlags } from "./fsguard.mjs";
 import { canonicalPath } from "../paths.mjs";
 import { botRoot } from "./memory.mjs";

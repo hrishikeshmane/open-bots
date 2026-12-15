@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BotFeedRow } from "./feed.ts";
+import type { BotFeedRow } from "./feedRows.ts";
 import { composerTurn, computerUnreachable, UNREACHABLE_PENDING, withUnreachablePending } from "./feedReach.ts";
 
 const reply: BotFeedRow = { kind: "assistant", key: "assistant:a", itemId: "a", runId: "run", text: "Fake agent here", streaming: true, attachments: [], at: "2026-12-14T00:00:00.000Z", header: null, continues: false } as BotFeedRow;
