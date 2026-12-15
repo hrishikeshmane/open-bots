@@ -140,6 +140,12 @@ export function parseTopics(url) {
 const readingNow = new AsyncLocalStorage();
 
 /**
+ * A topic whose read broke unexpectedly, as a person reads it: what to do, with its status word, as
+ * the launcher's HTTP answer says it (server.mjs UNEXPECTED_FAILURE); the error itself goes to the log.
+ */
+export const UNEXPECTED_TOPIC_FAILURE = Object.freeze({ error: "Something went wrong in OpenBots on your computer. Try again; if it keeps happening, `openbots logs` says why.", word: "INTERNAL" });
+
+/**
  * The hub. `read(topic, context)` resolves the topic's result for that caller. `viewOf(context)`:
  * which callers see the same answers (the master token, or one phone). `intervalOf(topic)`: its
  * WATCHABLE interval (ms) or null; `deadlineOf(topic)`: its DEADLINES function or null. Timers are unref'd.
@@ -194,7 +200,7 @@ export function createEventHub({ read, viewOf = (context) => context?.deviceId ?
         result = await read(group.topic, group.context);
       } catch (error) {
         onError(error);
-        result = { ok: false, status: 500, error: "internal error" };
+        result = { ok: false, status: 500, ...UNEXPECTED_TOPIC_FAILURE };
       }
       if (group.closed) return;
       const json = JSON.stringify(result);

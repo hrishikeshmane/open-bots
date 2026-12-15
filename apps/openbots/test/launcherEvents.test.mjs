@@ -8,7 +8,7 @@ import { readChannelsConfig, writeChannelsConfig } from "../src/channels/config.
 import { controlPaths } from "../src/control/config.mjs";
 import { readClock, writeClock } from "../src/limits/clock.mjs";
 import { markChanged } from "../src/control/changed.mjs";
-import { createEventHub, DEADLINES, parseTopics, RELATED, touches, WATCHABLE } from "../src/control/launcherEvents.mjs";
+import { createEventHub, DEADLINES, parseTopics, RELATED, touches, UNEXPECTED_TOPIC_FAILURE, WATCHABLE } from "../src/control/launcherEvents.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
@@ -43,6 +43,24 @@ describe("the launcher's event hub", () => {
     const tab = recorder();
     await hub.open(["/v1/health", "/v1/missing"], {}, tab.send);
     assert.deepEqual(tab.events, [{ event: "snapshot", seq: 1, topics: { "/v1/health": { ok: true, value: { ok: true } }, "/v1/missing": { ok: false, status: 404, error: "not found" } } }]);
+    hub.close();
+  });
+
+  it("a read that breaks answers in words a person can act on, with its status word, and the error goes to the log", async () => {
+    const logged = [];
+    const hub = createEventHub({
+      read: async () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'botId')");
+      },
+      onError: (error) => logged.push(error.message),
+    });
+    const tab = recorder();
+    await hub.open(["/v1/health"], {}, tab.send);
+    const result = tab.events[0].topics["/v1/health"];
+    assert.deepEqual(result, { ok: false, status: 500, error: "Something went wrong in OpenBots on your computer. Try again; if it keeps happening, `openbots logs` says why.", word: "INTERNAL" });
+    assert.deepEqual(result, { ok: false, status: 500, ...UNEXPECTED_TOPIC_FAILURE });
+    assert.doesNotMatch(result.error, /internal error|botId|undefined/);
+    assert.deepEqual(logged, ["Cannot read properties of undefined (reading 'botId')"]);
     hub.close();
   });
 

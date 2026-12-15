@@ -10,7 +10,7 @@ import { createControlCall } from "../controlCall.mjs";
 import { diskProblem } from "../diskSpace.mjs";
 import { managedAppsLine } from "../executorCli.mjs";
 import { readInstall } from "../install.mjs";
-import { importKit } from "../kit.mjs";
+import { importKit, PACKAGED } from "../kit.mjs";
 import { redactLog, serverLogText } from "../logRedact.mjs";
 import { nativeSettingNotes } from "../nativeHints.mjs";
 import { homeShort } from "../paths.mjs";
@@ -35,6 +35,15 @@ export async function statusBots(cli) {
   }
   const { digestText } = await importKit("bot-kit/status");
   process.stdout.write(`${digestText(digest, digest.timeZone ? { timeZone: digest.timeZone } : {})}\n`);
+}
+
+/**
+ * `status`'s channels line. A checkout before `npm run setup` has no dependencies, so the channels'
+ * files can't be read: said as what to run, never as a missing module and its path (qa-4 words).
+ */
+export function channelsLine(summaries, { packaged = PACKAGED } = {}) {
+  const unset = !packaged && summaries.some((summary) => /^Cannot find (package|module) /u.test(summary.error ?? ""));
+  return unset ? "channels: can't be read until this checkout is set up: run `npm run setup`" : channelsStatusText(summaries);
 }
 
 export async function status(cli) {
@@ -109,7 +118,7 @@ export async function status(cli) {
   const appsLine = managedAppsLine(cli.layout);
   if (!cli.values.json) {
     if (appsLine) show(appsLine);
-    show(channelsStatusText(channels));
+    show(channelsLine(channels));
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
     // Only when there are some: "host settings: 0" was a line nobody could use (release-check).
