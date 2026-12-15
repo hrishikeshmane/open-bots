@@ -164,6 +164,8 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,…]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
+| `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop | used by other scripts | runs inside the scripts that use it |
+| `soak-lib.mjs` | imported | The soak's readings and summary | used by other scripts | runs inside the scripts that use it |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
 ## Behind a proxy (`proxy-record.mjs`)
@@ -251,8 +253,9 @@ the computer).
 
 Every `--sample-seconds` (30) it appends one line to `DIR/samples.jsonl`: per process role RSS,
 open fds, children and threads; the launcher's CPU ms per second and event-loop delay (a 250 ms
-probe of `GET /v1/health`: the longest answer in the window is the longest block, give or take the
-probe's own 1 to 2 ms); the page's JS heap after a forced GC, DOM nodes in and out of the
+probe of `GET /v1/health` from a worker thread, `scripts/qa/soak-probe.mjs`: the longest answer in
+the window is the longest block, give or take the probe's own 1 to 2 ms; the soak's own delay is
+sampled beside it as `soak.*`, so a stall of the soak's is never read as the launcher's); the page's JS heap after a forced GC, DOM nodes in and out of the
 document, event listeners, layout count and lottie's avatar players against the avatars on the
 page (CDP); the state folder's bytes and files per folder
 and by kind (databases, WAL, logs, temp, set-aside); the sockets and listeners the stack holds.

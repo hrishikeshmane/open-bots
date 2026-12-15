@@ -46,6 +46,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { monitorEventLoopDelay } from "node:perf_hooks";
+import { Worker } from "node:worker_threads";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
@@ -302,21 +304,13 @@ say("tab open on Chief of Staff's chat");
 
 // ---- the sampler -----------------------------------------------------------------------------------
 const seenPids = new Map(); // pid -> { role, startTicks }
-const probe = { latencies: [], errors: 0 };
-let probing = true;
-(async () => {
-  while (probing) {
-    const started = performance.now();
-    try {
-      const response = await fetch(`${controlUrl}/v1/health`, { headers: { authorization: `Bearer ${controlToken}` } });
-      await response.arrayBuffer();
-      probe.latencies.push(performance.now() - started);
-    } catch {
-      probe.errors += 1;
-    }
-    await sleep(Math.max(0, 250 - (performance.now() - started)));
-  }
-})();
+// The probe runs in a worker thread (scripts/qa/soak-probe.mjs): the soak's own work (its /proc scan,
+// its CDP calls) would otherwise show up as the launcher's delay. The soak's own delay is kept too.
+const probeWorker = new Worker(new URL("./soak-probe.mjs", import.meta.url), { workerData: { url: controlUrl, token: controlToken } });
+probeWorker.unref();
+const takeProbe = () => new Promise((resolve) => { probeWorker.once("message", resolve); probeWorker.postMessage("take"); });
+const ownDelay = monitorEventLoopDelay({ resolution: 10 });
+ownDelay.enable();
 
 const CLK_TCK = Number(spawnSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).stdout.trim()) || 100;
 let lastTicks = null;
@@ -393,7 +387,10 @@ const takeSample = async () => {
     if (lastTicks !== null && lastTicks.pid === launcher.pid) cpuMsPerS = (((launcher.ticks - lastTicks.ticks) / CLK_TCK) * 1000) / ((at - lastTicks.at) / 1000);
     lastTicks = { pid: launcher.pid, ticks: launcher.ticks, at };
   }
-  const loop = latencyStats(probe.latencies.splice(0));
+  const probed = await takeProbe();
+  const loop = latencyStats(probed.latencies);
+  const own = { maxMs: ownDelay.max / 1e6, p99Ms: ownDelay.percentile(99) / 1e6 };
+  ownDelay.reset();
   const read = (file) => {
     try {
       return fs.readFileSync(file, "utf8");
@@ -410,7 +407,8 @@ const takeSample = async () => {
     load: os.loadavg()[0],
     metrics: {
       proc: roles,
-      launcher: { cpuMsPerS, loopMaxMs: loop.maxMs, loopP99Ms: loop.p99Ms, loopP50Ms: loop.p50Ms, probes: loop.count, probeErrors: probe.errors },
+      launcher: { cpuMsPerS, loopMaxMs: loop.maxMs, loopP99Ms: loop.p99Ms, loopP50Ms: loop.p50Ms, probes: loop.count, probeErrors: probed.errors },
+      soak: { loopMaxMs: own.maxMs, loopP99Ms: own.p99Ms },
       page: pageNow,
       disk: { bytes: disk.bytes, files: disk.files, top: disk.top, second: disk.second, kinds: disk.kinds },
       sockets: { tcp: sockets.tcp, unix: sockets.unix, unixListening: sockets.unixListening, listeners: sockets.listeners.length, ...Object.fromEntries(Object.entries(sockets.tcpByState).map(([key, n]) => [`tcp_${key}`, n])) },
@@ -647,14 +645,14 @@ try {
   clearInterval(sampler);
   await sampling;
   await takeSample();
-  probing = false;
+  probeWorker.postMessage("stop");
 }
 
 // ---- the summary ----------------------------------------------------------------------------------
 const summary = summarize(samples);
 // Counters that only go up by design, and numbers a run is meant to grow (a chat's history lives in
 // the server's database; the Bots' folders take the uploads): named in the summary, judged by hand.
-const MONOTONE = /^(page\.layoutCount|page\.recalcStyleCount|traffic\.|launcher\.probes|launcher\.probeErrors)/;
+const MONOTONE = /^(page\.layoutCount|page\.recalcStyleCount|traffic\.|launcher\.probes|launcher\.probeErrors|soak\.)/;
 const growing = Object.entries(summary.metrics)
   .filter(([key, metric]) => !MONOTONE.test(key) && grows(metric, { hours: 24, share: 0.1, floor: key.includes("bytes") || key.endsWith(".rss") || key.startsWith("page.heap") ? 1_000_000 : 1 }))
   .map(([key, metric]) => ({ key, ...metric }));
