@@ -69,6 +69,7 @@ const { values } = parseArgs({
     "executor-port": { type: "string", default: "7085" },
     "no-executor": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
+    "heap-snapshot-minutes": { type: "string" },
   },
 });
 if (!values.out || !values.state) throw new Error("--out DIR and --state DIR are required");
@@ -138,8 +139,12 @@ const sidecarPid = () => {
 };
 
 say(`private stack: server :${ports.t3}, launcher API :${ports.control}, web :${ports.web}, Executor :${ports.executor} (state ${state}); stub Telegram ${tg.url}; ntfy :${ntfyPort}; ${minutes} min, a sample every ${sampleMs / 1000} s`);
+// The very first start installs the server's runtime copy (once per version): stopped and started
+// again, the timed start is a warm one, as every later start is.
+const installStartMs = timedStart();
+openbots("stop");
 const firstStartMs = timedStart();
-say(`first start: ${firstStartMs} ms`);
+say(`first start (installs the runtime): ${installStartMs} ms; then a warm start: ${firstStartMs} ms`);
 const t3Url = `http://127.0.0.1:${ports.t3}`;
 const controlUrl = `http://127.0.0.1:${ports.control}`;
 const controlToken = fs.readFileSync(path.join(state, "control", "token"), "utf8").trim();
@@ -278,7 +283,7 @@ say(`Executor: ${executorOn ? `on (sidecar ${sidecarPid()})` : "off"}`);
 
 // ---- the tab ---------------------------------------------------------------------------------------
 const web = `http://127.0.0.1:${ports.web}`;
-const chrome = await launchChrome();
+const chrome = await launchChrome({ timeoutMs: 120_000 });
 const page = await chrome.newPage({ width: 1440, height: 900 });
 const pairLink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", String(ports.web)))?.[0];
 if (!pairLink) throw new Error("no pairing link");
@@ -317,8 +322,24 @@ const pageMetrics = async () => {
     const counters = await page.send("Memory.getDOMCounters").catch(() => null);
     const inDocument = await page.evaluate("(() => { let n = 0; const walker = document.createTreeWalker(document, NodeFilter.SHOW_ALL); while (walker.nextNode()) n += 1; return n + 1; })()");
     let detached = null;
+    let detachedKinds = null;
     try {
-      detached = (await page.send("DOM.getDetachedDomNodes")).detachedNodes?.length ?? null;
+      const found = (await page.send("DOM.getDetachedDomNodes")).detachedNodes ?? [];
+      detached = found.length;
+      // What they are: each detached tree's root by tag and test id (or first class), with the nodes it retains.
+      const kinds = {};
+      for (const entry of found) {
+        const attrs = entry.treeNode?.attributes ?? [];
+        const attr = (name) => {
+          const index = attrs.indexOf(name);
+          return index >= 0 && index % 2 === 0 ? attrs[index + 1] : null;
+        };
+        const key = `${String(entry.treeNode?.nodeName ?? "?").toLowerCase()}${attr("data-testid") ? `[${attr("data-testid")}]` : attr("data-slot") ? `[slot=${attr("data-slot")}]` : attr("class") ? `.${String(attr("class")).split(/\s+/)[0]}` : ""}`;
+        const kind = (kinds[key] ??= { trees: 0, retained: 0 });
+        kind.trees += 1;
+        kind.retained += entry.retainedNodeIds?.length ?? 0;
+      }
+      detachedKinds = Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1].trees - a[1].trees).slice(0, 12));
     } catch {
       // older Chrome: nodes alive minus nodes in the document stands in
     }
@@ -334,6 +355,7 @@ const pageMetrics = async () => {
       documents: counters?.documents ?? perf.Documents ?? null,
       layoutCount: perf.LayoutCount ?? null,
       recalcStyleCount: perf.RecalcStyleCount ?? null,
+      detachedKinds,
     };
   } catch (error) {
     return { error: String(error.message ?? error).slice(0, 200) };
@@ -496,6 +518,14 @@ const activities = {
   },
   async room() {
     if (roomSlug === null) throw new Error("no group chat");
+    // A group chat that paused itself (its spend unread twice in a row, a fail-closed rule) is resumed from its card, as a person would.
+    const before = await control.rooms.get(roomSlug);
+    if (before.ok && before.value.state === "paused") {
+      tally("roomResumed", true);
+      say(`group chat paused (${before.value.pausedReason ?? "?"}): resumed`);
+      const resumed = await control.rooms.resume(roomSlug);
+      if (!resumed.ok) throw new Error(`resume: ${resumed.error}`);
+    }
     const id = `rm_${Date.now().toString(32).toUpperCase().padStart(10, "0").replace(/[ILOU]/g, "0")}${String(++serial).padStart(16, "0")}`;
     const posted = await control.rooms.post(roomSlug, { id, text: serial % 3 === 0 ? `@Writer @Editor a short update for the week, please (${serial})` : `What is the plan for item ${serial}?` });
     if (!posted.ok) throw new Error(`post: ${posted.error}`);
@@ -522,7 +552,7 @@ const activities = {
     const clicked = await page.evaluate(`(() => { const link = document.querySelector(${JSON.stringify(`a[href="${target}"]`)}); if (link) { link.click(); return true; } history.pushState({}, "", ${JSON.stringify(target)}); dispatchEvent(new PopStateEvent("popstate")); return false; })()`);
     await page.waitFor(() => location.pathname !== "", { timeout: 10_000 });
     await sleep(1500);
-    if (!clicked) counts.navigate && (counts.navigate.byHistory = (counts.navigate.byHistory ?? 0) + 1);
+    if (!clicked) tally("navigateByHistory", true);
   },
   async panel() {
     const slug = nextSlug();
@@ -577,6 +607,22 @@ const schedule = [
 ].map(([name, every, first]) => ({ name, every, due: startedAt + first }));
 
 const deadline = startedAt + minutes * 60_000;
+// --heap-snapshot-minutes M: the page's heap (after a GC) written to DIR/heap-<minute>.heapsnapshot every M minutes, to diff by hand.
+const snapshotEvery = values["heap-snapshot-minutes"] ? Number(values["heap-snapshot-minutes"]) * 60_000 : null;
+let nextSnapshot = snapshotEvery === null ? Infinity : startedAt + 60_000;
+const heapSnapshot = async () => {
+  const file = path.join(out, `heap-${Math.round((Date.now() - startedAt) / 60_000)}.heapsnapshot`);
+  const stream = fs.createWriteStream(file);
+  const off = page.on((message) => {
+    if (message.method === "HeapProfiler.addHeapSnapshotChunk") stream.write(message.params.chunk);
+  });
+  await page.send("HeapProfiler.enable");
+  await page.send("HeapProfiler.collectGarbage");
+  await page.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false, captureNumericValue: false });
+  off();
+  await new Promise((resolve) => stream.end(resolve));
+  say(`heap snapshot: ${file}`);
+};
 let sampling = Promise.resolve();
 const sampler = setInterval(() => {
   sampling = sampling.then(takeSample).catch((error) => say(`sample failed: ${error.message}`));
@@ -586,6 +632,11 @@ let exitCode = 0;
 try {
   while (Date.now() < deadline) {
     const now = Date.now();
+    if (now >= nextSnapshot) {
+      nextSnapshot = now + snapshotEvery;
+      await heapSnapshot().catch((error) => say(`heap snapshot failed: ${error.message}`));
+      continue;
+    }
     const due = schedule.filter((entry) => entry.due <= now).sort((a, b) => a.due - b.due)[0];
     if (!due) {
       await sleep(500);
@@ -704,7 +755,7 @@ if (!values.keep) {
   const clean = after.stops.every((stop) => stop.left.procs.length === 0 && stop.left.portsLeft.length === 0 && stop.left.runFiles.length === 0);
   if (!clean) exitCode = 1;
 }
-fs.writeFileSync(path.join(out, "after.json"), `${JSON.stringify({ firstStartMs, ...after }, null, 2)}\n`);
+fs.writeFileSync(path.join(out, "after.json"), `${JSON.stringify({ installStartMs, firstStartMs, ...after }, null, 2)}\n`);
 await tg.close?.();
 await new Promise((resolve) => ntfy.close(resolve));
 logFile.end();
