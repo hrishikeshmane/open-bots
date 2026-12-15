@@ -204,6 +204,8 @@ The launcher's API needs a key on every call. Who holds one:
   keeps only a fingerprint of it.
 - **Each phone gets its own key** too, with fewer rights (it can use and answer Bots, not change
   what they may do).
+- **A browser's or phone's key unused for 60 days opens nothing**, and that device leaves the
+  list: connect it again with a new link or code.
 
 So **Sign out others** (Settings › Computer › Manage devices) ends every other browser's and
 phone's key at once, as well as its sign-in to the chat server: from then on they can't reach
