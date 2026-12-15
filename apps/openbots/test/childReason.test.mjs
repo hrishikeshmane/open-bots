@@ -3,9 +3,13 @@
 // signal that stopped it, or its exit code.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { childReason } from "../src/childReason.mjs";
+import { patchElf } from "../src/runtime.mjs";
 
 describe("childReason", () => {
   it("says what the program printed", () => {
@@ -34,6 +38,21 @@ describe("childReason", () => {
       const reason = childReason("tar", run);
       assert.ok(reason.trim().length > 0, JSON.stringify(run));
       assert.ok(reason.length <= 360, JSON.stringify(run));
+    }
+  });
+});
+
+describe("patchelf on Executor's programs (a stop during a first start on an old glibc)", () => {
+  it("a patchelf stopped by the stop, or one that fails, says why", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-patchelf-"));
+    try {
+      const patchelf = path.join(dir, "patchelf");
+      fs.writeFileSync(patchelf, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+      assert.throws(() => patchElf(patchelf, "/glibc", path.join(dir, "executor")), /--set-rpath .* failed: patchelf was stopped by SIGTERM before it finished$/);
+      fs.writeFileSync(patchelf, "#!/bin/sh\necho 'cannot find section .dynamic' >&2\nexit 1\n", { mode: 0o755 });
+      assert.throws(() => patchElf(patchelf, "/glibc", path.join(dir, "executor")), /failed: cannot find section \.dynamic$/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
