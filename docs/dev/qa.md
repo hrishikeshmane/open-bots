@@ -364,16 +364,38 @@ shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `
 `node scripts/qa/calm-shots.ts --out DIR [--t3-port N --control-port N --web-port N]` seeds a
 private stack on the fake agent (six Bots from the templates, cards of every kind, a long and a
 failed chat, a group chat, memory, apps on the fake Executor; computer `openbots-demo`, owner Alex)
-and shoots about forty screens at 1440 and 390, dark and light: chats in every state, the Bot
+and shoots about fifty screens at 1440 and 390, dark and light: chats in every state, the Bot
 panel and its pages, Tasks, every Settings page, the palette, the menus and the sheets. Build the
 web app first; run it on the old build and the new one and the file names line up. `counts.json`
-holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
-desktop) and text under WCAG AA contrast against the background behind it. `rules.json` lists
-the shots that break a taste rule: more than one primary (filled) button in view, a Settings group
-whose rows disagree about the icon tile (their titles start at two places), a line of words between
-a card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
-or a page wider than
-its window. `--strict` exits 1 when any is broken.
+holds, per shot, the visible elements and an audit: control boxes under 44 px on a phone (24 px on a
+desktop, `smallTargets`), what a finger really hits on a phone (`hitTargets`, below) and text under
+WCAG AA contrast against the background behind it. `rules.json` lists the shots that break a taste
+rule: more than one primary (filled) button in view, a filled button (the primary or the
+destructive fill) whose corners are less than half its height ("filled buttons are pills",
+D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Settings group whose
+rows disagree about the icon tile (their titles start at two places), a line of words between a
+card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
+or a page wider than its window. `--strict` exits 1 when any is broken.
+
+"Phone targets" measures the hit area, not the box: from each control's centre it steps out 1 px at
+a time with `elementFromPoint` while the point still lands on the control, so a grown `::after`
+(bot-web's `PHONE_HIT`, bot-ui Button's `pointer-coarse` hit area) counts and a neighbour on top does
+not. A label or a clickable row around the control forwards the tap; a point inside the control's
+own box under something that takes no tap (a sticky composer, a scroller's clip) counts, since that
+is where a scroll left it; a control whose centre is covered is left out. Each finding names where
+a reach stopped (`stops`). Two named exceptions (`PHONE_TARGET_EXCEPTIONS` in the script, each with
+its reason): the composer's one-line field (a tap anywhere on the composer's surface focuses it) and
+New Bot's model chip (44 px tall, under the category chips' grown hit areas).
+
+Shots that need a state set up first: `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
+long-press on the row's sheet on a phone's home), `account-menu` (the account sheet from a phone's
+home), `answered-elsewhere` (a question in Expense Manager's side chat "Venues" whose answer from
+this page is held on its socket until the script's own answer was taken: "Answered elsewhere
+first"), `upload-retry` (a file whose upload into the inbox is cut like a dropped connection:
+"didn't answer" with Retry). Last, once nothing waits on the owner (the script answers every card,
+declines the handoff and lets the failed chat reply), `tasks-offline` (the browser offline:
+"Offline · showing what was saved") and `new-room-full` (group chats up to the cap of 8 for the
+shot, removed after).
 
 ## Phone audit (safe areas, targets, zoom)
 
