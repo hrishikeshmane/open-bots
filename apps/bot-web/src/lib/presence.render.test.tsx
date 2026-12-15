@@ -83,3 +83,22 @@ describe("presence: a chat on screen stays watched", () => {
     expect(longestLapse(arrived, start, start + 300_000)).toBeLessThan(LAUNCHER_TTL_MS);
   });
 });
+
+describe("presence: an answer nobody reads is let go (soak)", () => {
+  it("cancels every report's answer body, so no request stays open in the tab", async () => {
+    let sent = 0;
+    let cancelled = 0;
+    vi.stubGlobal("fetch", () => {
+      sent += 1;
+      return Promise.resolve({ ok: true, status: 200, body: { cancel: () => ((cancelled += 1), Promise.resolve()) } } as unknown as Response);
+    });
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(createElement(Reporter)));
+    // Ten minutes of beats.
+    for (let minute = 0; minute < 10; minute += 1) await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(sent).toBeGreaterThanOrEqual(30);
+    expect(cancelled).toBe(sent);
+  });
+});
