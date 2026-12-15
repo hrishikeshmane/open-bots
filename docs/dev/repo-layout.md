@@ -16,7 +16,7 @@ apps/bot-mobile/       the OpenBots app for iPhone and Android (Expo, React Nati
 apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server (serverFetch.mjs, runtime.mjs), serves bot-web
   src/cli/             the `openbots` command's groups (bin/openbots.mjs reads the options and picks one):
                        context.mjs (the state they share), lifecycle, status, pairing, install, delegations,
-                       devFakeAgent.mjs (the dev stack's provider path)
+                       bareCommand.mjs (what `openbots` alone runs), devFakeAgent.mjs (the dev stack's provider path)
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
                        ledger, handoffWorker.mjs, handoffBots.mjs who a handoff can name, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
@@ -59,7 +59,7 @@ packages/bot-kit/      pure TS domain logic (no React/DOM), one folder per area 
                        slugs), roster, control (typed client for the launcher control API, one file per route area),
                        bots (lifecycle: templates, persona files, plans, .openbots.json export/import, lint), chat
                        (the feed: feed.ts the deriver, feedRows.ts its row and option types, feedRules.ts the
-                       cards' words and small rules, feedChanges.ts the checks of the streamed-reply patch), channels, connectors, events, fallback, files, handoffs, importer, limits, memory,
+                       cards' words and small rules, feedChanges.ts the checks of the streamed-reply patch), channels, connectors, events, fallback, files, handoffs, importer, limits, locale (the language dates and numbers are written in), memory,
                        notify, permissions, prefs, proactive, readiness, rooms, routines, search, secrets, status,
                        tasks, usage, voice
 packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md; the Bot
@@ -85,7 +85,7 @@ docs/                  guide/ (for people who use OpenBots), dev/ (these guides)
 
 At the root: `install.sh` (the one-command installer), `t3-pin.json` and `executor-pin.json` (the
 pinned chat server and Executor), `.nvmrc` / `.node-version` (the development Node),
-`assets/icon.svg` (the app icon's source), CONTRIBUTING.md, NOTICES.md.
+`assets/icon.svg` (the app icon's source), CONTRIBUTING.md, CHANGELOG.md, LICENSE, NOTICES.md.
 
 How it fits together: `apps/*` and `packages/*` (except the launcher and the desktop app, which
 opt out with `"openBots": { "overlay": false }` in their package.json) are **mounted into T3's
