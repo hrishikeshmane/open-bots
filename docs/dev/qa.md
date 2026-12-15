@@ -368,6 +368,30 @@ the core count and load average. A wait that gives up saves a screenshot in `--o
 an error; a page load that says "There's no Bot called …" for a Bot that exists is loaded again
 and counted under "work done" instead of timed.
 
+## The offline safety suites (`scripts/verify-*.mjs`)
+
+They prove a Bot's sandbox and permissions against the installed Claude Code and Codex, with a local
+stub for the model API (no model call); [verify-suites.md](verify-suites.md) says what each checks.
+Neither CI nor a nightly job runs them. Read a run's header before its number: the Claude, Codex,
+browser and sandbox tools it found, and its skipped count. A run with skips is not a pass:
+computer-offline exits 2 then. "Time here" is one run on `main` on a 48-core Linux
+host at the 1-minute load shown.
+
+| Suite | Needs | Checks | Time here | Run it |
+| --- | --- | --- | --- | --- |
+| `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>`, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
+| `npm run verify:codex-bots-offline -- --no-stamp` | native Codex, `unshare -Urn` | 62 | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
+| `npm run verify:computer-offline -- --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin`, `unshare -Urn` | 65 | 55 s (load 20) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
+| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` | 32 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
+| `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | after a Claude update; before landing a change to the MCP pins in the bots settings |
+| `npm run verify:bots-permissions` | one real model turn, a signed-in Claude | | | the owner only, after a Claude update; never from an agent or CI |
+
+Why not CI: they test the installed Claude and Codex, which change every week on their own. A
+check on every PR would turn red on an upstream release that no PR caused. The right place is a
+nightly job (follow-up, not built yet: the runner needs native Claude from the launcher's signed
+installer, Codex, and `openbots --dev tools install` for the sandbox tools and the browser, proven on a
+runner first). Until then, a person runs the matching suite at the times in the last column.
+
 ## Unit tests
 
 Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
