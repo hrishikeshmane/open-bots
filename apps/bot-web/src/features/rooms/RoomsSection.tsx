@@ -98,7 +98,7 @@ export function RoomsSection() {
                   <span className="font-medium" dir="auto">
                     {room.name}
                   </span>
-                  <span className="truncate opacity-80" dir="auto">
+                  <span className="truncate opacity-80" data-one-line="" dir="auto">
                     {view.line}
                   </span>
                 </span>

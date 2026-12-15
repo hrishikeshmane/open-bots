@@ -555,6 +555,7 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
             row.unread ? "text-foreground" : "text-muted-foreground",
             !row.statusLine && "opacity-0",
           )}
+          data-one-line=""
           data-testid="roster-status-line"
           dir="auto"
         >
