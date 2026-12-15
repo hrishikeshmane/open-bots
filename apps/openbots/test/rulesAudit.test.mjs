@@ -2,6 +2,7 @@
 // last read whose lines chained, and only while the bytes before them are the same, byte for byte:
 // every other change is read exactly as a first read of the file would read it (perf-4).
 import assert from "node:assert/strict";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -162,5 +163,53 @@ describe("the rules audit's read", () => {
     const second = work(() => readRuleAudit(at.paths, "scout"));
     assert.equal(second.result.status, "verified");
     assert.equal(second.lines, lines.length);
+  });
+});
+
+// Each line carries its own number (`seq`), and a read refuses a line whose number is not its place
+// in the file even when every hash chains and the head agrees. No test held that check before: with
+// it removed the whole launcher suite passed (coordinator, 2026-12-15).
+describe("the rules audit's line numbers", () => {
+  const hash = (line) => `sha256:${crypto.createHash("sha256").update(line).digest("hex")}`;
+  /** The audit written again with `number(place)` as each line's seq, every hash and the head chained anew. */
+  function renumber(at, number) {
+    const lines = fs.readFileSync(at.audit, "utf8").split("\n").filter((line) => line !== "");
+    let prev = null;
+    const out = lines.map((line, place) => {
+      const next = JSON.stringify({ ...JSON.parse(line), seq: number(place), prev });
+      prev = hash(next);
+      return next;
+    });
+    fs.writeFileSync(at.audit, `${out.join("\n")}\n`);
+    fs.writeFileSync(at.head, `${JSON.stringify({ seq: out.length - 1, hash: prev })}\n`);
+  }
+
+  it("control: an audit written again with the same numbers still verifies", () => {
+    const at = stateDir();
+    for (let n = 0; n < 6; n += 1) use(at.paths, n);
+    renumber(at, (place) => place);
+    assert.equal(readRuleAudit(at.paths, "scout").status, "verified");
+  });
+
+  it("a first read refuses a line numbered out of place, though its hashes chain and the head agrees", () => {
+    const at = stateDir();
+    for (let n = 0; n < 6; n += 1) use(at.paths, n);
+    renumber(at, (place) => (place === 3 ? 7 : place));
+    assert.deepEqual(readRuleAudit(at.paths, "scout"), { status: "altered", reason: "line 4 breaks the chain" });
+  });
+
+  it("a read of a file that only grew refuses a new line numbered out of place", () => {
+    const at = stateDir();
+    for (let n = 0; n < 5; n += 1) use(at.paths, n);
+    assert.equal(readRuleAudit(at.paths, "scout").status, "verified");
+    // One more line by hand: chained to the last line, named by the head, but numbered 3 (a number already used).
+    const text = fs.readFileSync(at.audit, "utf8");
+    const last = text.split("\n").filter((line) => line !== "").at(-1);
+    const added = JSON.stringify({ ...JSON.parse(last), seq: 3, prev: hash(last), requestId: "runtime-request:again" });
+    fs.writeFileSync(at.audit, `${text}${added}\n`);
+    fs.writeFileSync(at.head, `${JSON.stringify({ seq: 5, hash: hash(added) })}\n`);
+    const now = readRuleAudit(at.paths, "scout");
+    assert.deepEqual(now, { status: "altered", reason: "line 6 breaks the chain" });
+    assert.deepEqual(now, firstRead(at));
   });
 });
