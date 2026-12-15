@@ -3,7 +3,7 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, reactionKey, UNREAD_KEY, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, isPlaceholderLabel, linkIdOf, memoryEditLine, reactionKey, UNREAD_KEY, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -45,10 +45,12 @@ import { UnreadLine } from "./UnreadLine";
 import { onlyFirstRun, useFirstRunTop } from "./firstRunTop";
 import { useOpenAtLine } from "./useUnreadLine";
 import { useTypingHold } from "./typingHold";
-import { holdAt, useFeedWindow, type HeldRow } from "./useFeedWindow";
+import { holdAt, isPrinting, useFeedWindow, type HeldRow } from "./useFeedWindow";
+import { copyWithSpeakers } from "./copyTranscript";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 const BOTTOM_SLACK_PX = 48;
 /** Away from the bottom this long before the jump pill shows (T3's delay): a nudge never flashes it. */
 const JUMP_PILL_DELAY_MS = 150;
@@ -316,7 +318,7 @@ export function foldSummary(steps: Extract<BotFeedRow, { kind: "worked" }>["step
   // A long chat's collapsed group (#26240) shows only its first step until loaded: say the rest.
   const more = work.reduce((sum, step) => sum + (step.deferred?.more ?? 0), 0);
   if (more === 0) return said;
-  const rest = `${more.toLocaleString()} more ${more === 1 ? "step" : "steps"}`;
+  const rest = `${more.toLocaleString(appLocale())} more ${more === 1 ? "step" : "steps"}`;
   return said ? `${said} and ${rest}` : rest;
 }
 
@@ -533,6 +535,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
           onToggle={row.runId ? () => controller.toggleRun(row.runId!) : undefined}
           progress={row.progress}
           startedAt={row.startedAt}
+          placeholder={isPlaceholderLabel(row.label)}
           stepCount={row.stepCount}
           waitedMs={row.waitedMs}
         />
@@ -1146,7 +1149,7 @@ export function Feed(props: {
     if (!target || !root || !hasMore) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting) || loadingEarlier.current) return;
+        if (!entries.some((entry) => entry.isIntersecting) || loadingEarlier.current || isPrinting()) return;
         loadingEarlier.current = true;
         prepend.current = { height: root.scrollHeight, top: root.scrollTop, firstKey };
         void controller.loadEarlier().finally(() => {
@@ -1176,6 +1179,8 @@ export function Feed(props: {
         className="relative h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)] md:in-data-[reach-banner]:[mask-image:linear-gradient(to_bottom,transparent,black_24px)]"
         data-testid="chat-feed"
         onBlurCapture={view.onBlur}
+        // A copy across messages says who said what (copyTranscript.ts).
+        onCopyCapture={copyWithSpeakers}
         onFocusCapture={view.onFocus}
         onClickCapture={view.onPress}
         onKeyDownCapture={view.onPress}

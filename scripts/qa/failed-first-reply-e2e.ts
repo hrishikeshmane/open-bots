@@ -11,7 +11,8 @@
 // provider words a plain failure). Then:
 //   - the error card shows, the first run is over (its state says so: the offer may show from here),
 //     and the offer does NOT show under the failed reply (watched for 12 s and after a focus);
-//   - the person writes again, the reply goes through, and the offer shows, after that reply;
+//   - the person writes again, the reply goes through; while the bring-in offer waits the brief
+//     waits too (one offer at a time, D142.1); Not now on it, and the offer shows, after that reply;
 //   - after a reload the offer is still there, and the failed reply's card is still above it.
 // Screenshots: the failed reply (1440 light), the offer after the reply (1440 light and dark, 390 light).
 //
@@ -189,8 +190,18 @@ try {
   check("2. the composer sends the second message", (await write("Thanks, what can you do?")) === true);
   const good = await settled(2, "the second reply");
   check("2. the second reply went through", good.runStatus !== "failed", good.runStatus);
+  // One offer at a time (D142.1, features/chat/offerQueue.ts): while the bring-in offer waits for its
+  // answer, the brief waits too, so two offers never stack under one reply.
+  const bringInShown = (await page.evaluate("!!document.querySelector('[data-testid=first-run-bring-in] [data-testid=bring-in-offer]')")) === true;
+  if (bringInShown) {
+    let early: unknown = null;
+    for (const started = Date.now(); Date.now() - started < 8_000 && early === null; await sleep(250)) early = await offerFacts();
+    check("2. while the bring-in offer is unanswered, the brief waits (watched 8 s)", early === null, early);
+    await page.evaluate("document.querySelector('[data-testid=first-run-bring-in] [data-testid=bring-in-offer-not-now]')?.click(), 'noop'");
+  } else say("2. no bring-in offer on this stack: the one-offer step has nothing to hold");
   let shown = null as Awaited<ReturnType<typeof offerFacts>>;
   for (const started = Date.now(); Date.now() - started < 30_000 && shown === null; await sleep(250)) shown = await offerFacts();
+  if (bringInShown) check("2. Not now on the bring-in offer: it goes, and the brief comes in its turn", (await page.evaluate("!!document.querySelector('[data-testid=first-run-bring-in]')")) === false && shown !== null);
   check("2. the offer shows once a reply went through", shown !== null, shown);
   check("2. it sits after that reply, below the failed one", shown !== null && shown.row > shown.lastReplyRow && shown.lastReplyRow > shown.errorRow && shown.errorRow >= 0, shown);
   say(`offer: ${JSON.stringify(shown)}`);

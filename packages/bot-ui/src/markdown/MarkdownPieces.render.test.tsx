@@ -140,4 +140,13 @@ describe("a code block", () => {
     await vi.waitFor(() => expect(copied).toEqual(["npm run deploy -- --region eu-west-1"]));
     await settle();
   });
+
+  it("leaves its 28px buttons' 44px hit areas whole under a finger (the frame clips: 8px above and beside them)", () => {
+    const view = mount("```sh\nnpm test\n```");
+    const frame = view.querySelector<HTMLElement>('[data-testid="code-block"]')!;
+    expect(frame.className).toContain("overflow-hidden");
+    const header = frame.querySelector<HTMLElement>(".chat-markdown-codeblock-header")!;
+    expect(header.className.split(" ")).toEqual(expect.arrayContaining(["pointer-coarse:pt-2", "pointer-coarse:pr-2"]));
+    for (const name of ["Disable line wrap", "Copy code"]) expect(button(name)!.className.split(" ")).toEqual(expect.arrayContaining(["size-7", "pointer-coarse:after:min-h-11", "pointer-coarse:after:min-w-11"]));
+  });
 });

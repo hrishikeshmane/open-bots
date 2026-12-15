@@ -12,7 +12,8 @@
 //   input-zoom  a field under 16 px: iOS zooms the page into it and stays zoomed
 //   hidden-tap  a control that is invisible (opacity 0 up its tree) but still takes taps: a
 //               hover-only control, which a touch screen never shows
-//   safe-area   a control under the status bar or the home indicator (the insets given)
+//   safe-area   a control under the status bar or the home indicator (the insets given); one in a
+//               list that can still scroll it up clear of the home indicator is the list's next row
 //   squeezed    a truncated text cut to almost nothing (its box under 40 px, its text longer):
 //               a layout that ran out of room, such as two columns where one fits
 //
@@ -47,6 +48,14 @@ export function phoneAudit(insets) {
   };
   // Message text, code and Markdown links are content: a link in a sentence is not a button.
   const inProse = (el) => el.tagName === "A" && el.closest("p, li, td, blockquote, [data-find-text], .prose, [data-markdown]") !== null;
+  // How far the nearest list that scrolls up and down can still move `el` up (px).
+  const scrollRoomBelow = (el) => {
+    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) return node.scrollHeight - node.clientHeight - node.scrollTop;
+    }
+    const page = document.scrollingElement;
+    return page ? page.scrollHeight - page.clientHeight - page.scrollTop : 0;
+  };
   const scrollsSideways = (el) => {
     for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
       const style = getComputedStyle(node);
@@ -113,7 +122,11 @@ export function phoneAudit(insets) {
       const y = rect.top < insets.top ? Math.max(1, rect.top + 2) : Math.min(H - 2, rect.bottom - 2);
       const x = rect.left < insets.left ? rect.left + 2 : rect.right > W - insets.right ? rect.right - 2 : rect.left + rect.width / 2;
       const at = document.elementFromPoint(Math.max(0, Math.min(W - 1, x)), Math.max(0, Math.min(H - 1, y)));
-      if (at !== null && (el.contains(at) || at.closest(CONTROL) === el)) found.push({ rule: "safe-area", what: label(el), box: boxOf(rect) });
+      // Past the home indicator in a list that can still scroll it up clear is a list's next row,
+      // as on iOS; one that stays there at the list's end (no room under it) is under the bar.
+      const below = rect.bottom - (H - insets.bottom);
+      const scrollsClear = rect.top >= insets.top && below > 0 && scrollRoomBelow(el) >= below;
+      if (!scrollsClear && at !== null && (el.contains(at) || at.closest(CONTROL) === el)) found.push({ rule: "safe-area", what: label(el), box: boxOf(rect) });
     }
   }
   for (const el of document.querySelectorAll("body *")) {

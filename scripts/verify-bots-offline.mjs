@@ -183,7 +183,8 @@ import { controlPaths, HOST_SECRET_DIRS, HOST_SECRET_FILES } from "../apps/openb
 import { discoverHostSkills, evaluateHostContext, hostMemoryFiles, transcriptsContext } from "../apps/openbots/src/control/hostContext.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
-import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, evaluateSandboxProbe, findOnPath, ownershipProblem, ROOT_TOOLS_DIR, SANDBOX_PROBE_COMMAND, sandboxSupport, TOOLS_MANIFEST } from "../apps/openbots/src/control/sandbox.mjs";
+import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, findOnPath, ownershipProblem, ROOT_TOOLS_DIR, sandboxSupport, TOOLS_MANIFEST } from "../apps/openbots/src/control/sandbox.mjs";
+import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../apps/openbots/src/control/sandboxProbe.mjs";
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";

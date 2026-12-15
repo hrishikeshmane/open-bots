@@ -15,6 +15,7 @@ import { useState } from "react";
 import { removeUpload } from "../../lib/files";
 import { downloadFile, previewBotFile } from "./viewer";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 const ICONS: Readonly<Record<ReturnType<typeof fileCardIcon>, LucideIcon>> = {
   image: FileImageIcon,
   video: FileVideoIcon,
@@ -28,7 +29,7 @@ const ICONS: Readonly<Record<ReturnType<typeof fileCardIcon>, LucideIcon>> = {
 const when = (iso: string) => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return date.toLocaleString(appLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
 
 const ICON_ACTION = "press grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground max-md:size-11 [&_svg]:size-3.5 max-md:[&_svg]:size-4";

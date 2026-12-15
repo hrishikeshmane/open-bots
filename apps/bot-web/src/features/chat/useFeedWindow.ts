@@ -7,7 +7,8 @@
  *
  * Kept with content whatever the window: the row with the focus, rows you pressed or typed in (their
  * own state, Show more or an open step group, would be lost with their content), the rows `keep`
- * names (the find bar's match), and every row while text is selected in the feed.
+ * names (the find bar's match), every row while text is selected in the feed, and every row while
+ * the page prints.
  */
 import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
@@ -50,6 +51,49 @@ export interface FeedWindow {
   readonly topOf: (key: string) => number | null;
   /** The rows as last committed, in order, and whether each has its content in the DOM (a row in a spacer has no element). */
   readonly shown: () => ReadonlyArray<{ readonly key: string; readonly filled: boolean }>;
+}
+
+/**
+ * True while the page prints: from the browser's beforeprint (rendered at once, before it lays the
+ * page out) or a print media match, until afterprint.
+ */
+let printingPage = false;
+/** Whether the page prints now: a feed's scroll and its history paging stand still meanwhile. */
+export function isPrinting(): boolean {
+  return printingPage;
+}
+
+function usePrinting(onStart: () => void): boolean {
+  const [printing, setPrinting] = useState(false);
+  const started = useRef(onStart);
+  started.current = onStart;
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("print");
+    const start = () => {
+      printingPage = true;
+      started.current();
+      flushSync(() => setPrinting(true));
+    };
+    // Not while the page still matches print: a print to PDF sends afterprint while print media
+    // stays on (the browser's own print, and print media turned on by a tool), and the page is
+    // still laid out for paper then; its change back ends the print.
+    const end = () => {
+      if (media.matches) return;
+      printingPage = false;
+      setPrinting(false);
+    };
+    const change = () => (media.matches ? start() : end());
+    window.addEventListener("beforeprint", start);
+    window.addEventListener("afterprint", end);
+    media.addEventListener?.("change", change);
+    return () => {
+      window.removeEventListener("beforeprint", start);
+      window.removeEventListener("afterprint", end);
+      media.removeEventListener?.("change", change);
+    };
+  }, []);
+  return printing;
 }
 
 /** The attribute on a box of older rows (feedWindow `assignChunks`). */
@@ -192,6 +236,22 @@ export function useFeedWindow(options: {
   const frame = useRef<number | null>(null);
 
   spanNow.current = span;
+  // Where the reader was: the last scroll seen before a print (reading scrollTop as it starts would
+  // lay the page out for paper first, where the feed doesn't scroll).
+  const readTop = useRef<number | null>(null);
+  const printTop = useRef<number | null>(null);
+  const printing = usePrinting(() => {
+    printTop.current ??= readTop.current;
+  });
+  // The first commit after a print: the reader's own scroll back, and no row held through paper
+  // layout (the feed's commit would move it back to where paper put it).
+  useLayoutEffect(() => {
+    if (printing || printTop.current === null) return;
+    if (scroller.current !== null) scroller.current.scrollTop = printTop.current;
+    printTop.current = null;
+    held.current = null;
+  }, [printing, scroller]);
+
   const keep = options.keep;
   const keepSet = keep === undefined || keep.length === 0 ? null : new Set(keep);
   // Each row's index by key, kept from where the rows changed (a streamed chunk: the last rows).
@@ -227,6 +287,8 @@ export function useFeedWindow(options: {
   for (const key of toMeasure(arrived, (key) => heights.current.has(key))) measuring.current.add(key);
   const pinnedIndexes: Array<number> = [];
   for (const set of [pinnedKeys, pressed.current, measuring.current]) for (const key of set) pinnedIndexes.push(indexOf(key));
+  // Printing: every row has its content, so the page prints the whole chat (index.css @media print).
+  if (printing) for (let index = 0; index < rows.length; index += 1) pinnedIndexes.push(index);
   const mounted = mountedRows({ count: rows.length, span: spanIndexes, pinned: pinnedIndexes });
   // Older rows in boxes: kept between renders by row key.
   const chunkOf = useRef(new Map<string, string>());
@@ -703,6 +765,7 @@ export function useFeedWindow(options: {
   );
 
   const onScroll = useCallback(() => {
+    readTop.current = scroller.current?.scrollTop ?? null;
     if (scroller.current?.scrollTop !== committedTop.current) {
       committedTop.current = null;
       scrolled.current = true;

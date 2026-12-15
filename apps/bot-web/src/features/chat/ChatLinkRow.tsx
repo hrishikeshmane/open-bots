@@ -4,11 +4,12 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { Repeat2Icon } from "lucide-react";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 type ChatLinkFeedRow = Extract<BotFeedRow, { kind: "chat-link" }>;
 
 const timeOf = (iso: string) => {
   const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? null : at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return Number.isNaN(at.getTime()) ? null : at.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
 };
 
 /**

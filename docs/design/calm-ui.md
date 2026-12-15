@@ -20,6 +20,8 @@ I love it. And the screenshot I sent of the Grok Bot desktop app: look at how si
 1. **Where Grok and T3 differ, T3's feel with Grok's restraint.** T3 gives the type, colours, radius,
    spacing and components (`bg-message` bubbles, ghost `ComposerControl`, `Empty`, `Dialog`, `Menu`,
    `Tooltip`, the 8px control radius, `text-sm` rows). Grok decides how much is on screen.
+   One primary shape: every filled button (primary or red) is a pill, as Grok's and the chat cards'
+   are, set once in bot-ui's theme.css, never by a screen (D142.3).
 2. **At rest, a surface shows who and what, never how.** Names, faces, one preview line, the words
    of the conversation. Model, mode, "Asks first", apps, budget, times, tags and status words move
    one tap (or hover) away. Nothing a person needs disappears.
@@ -61,7 +63,7 @@ the words, times, tags and dots removed *inside* rows show in the per-surface no
 | Section headings (Daily, Personal, Work): groups keep their order, split by a 10px gap | The section's name: the row menu (Move to…) and the palette | Big face (36px), name, one preview line |
 | Status words ("Approval", "Handoff", "Working"), times, the unread dot, tag chips ("Pri…") | The word: the badge's tooltip and the row's accessible name; the tag: the row's tooltip and the Bot panel | A badge on the face: needs you (amber), failed (red), working (green) |
 | The brand row's pencil and magnifier as square icons | | Search and New as two round 32px buttons (Grok), the OpenBots wordmark |
-| Machine name and the settings gear in the footer | Settings, theme, readiness: the avatar's menu | Your avatar and one "Connect apps" pill with the connected apps' icons (Grok) |
+| Machine name and the settings gear in the footer | Settings, theme, readiness: the avatar's menu | Your avatar and one "Connect apps" pill with the connected apps' icons (Grok); not while setup's screen is up (Connect Claude: nothing can run yet, D142.4) |
 
 Unread: the name goes `font-semibold` and the preview `text-foreground` (no dot). Hover keeps Pin and
 "⋯" in the row's end (T3), over nothing now. Before ~31, after ~13 (4 rows).

@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 const { Feed } = await import("./Feed");
 
 const ROW_PX = 100;
+const printMedia = { on: false };
 const VIEW_PX = 500;
 type Resized = (entries: Array<{ target: Element; borderBoxSize: Array<{ blockSize: number }> }>) => void;
 const observers = new Set<RowObserver>();
@@ -45,7 +46,8 @@ beforeAll(() => {
   globalThis.ResizeObserver = RowObserver as never;
   globalThis.IntersectionObserver ??= Quiet as never;
   Element.prototype.scrollTo ??= function scrollTo() {};
-  globalThis.matchMedia ??= (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as never;
+  // Print media matches only while a test says the page prints (beforeprint to afterprint).
+  globalThis.matchMedia ??= ((query: string) => ({ get matches() { return query === "print" ? printMedia.on : true; }, addEventListener() {}, removeEventListener() {} })) as never;
   globalThis.CSS ??= { escape: (value: string) => value, supports: () => false } as never;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   stub(HTMLElement.prototype, "offsetTop", {
@@ -131,13 +133,13 @@ async function settle() {
 
 describe("the feed's window", () => {
   const rows = Array.from({ length: 300 }, (_, index) => user(index));
-  const mount = async (keep?: ReadonlyArray<string>) => {
+  const mount = async (keep?: ReadonlyArray<string>, list: ReadonlyArray<BotFeedRow> = rows) => {
     const element = document.createElement("div");
     document.body.append(element);
     const root = createRoot(element);
     const render = (next?: ReadonlyArray<string>) =>
       act(async () =>
-        root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never, keep: next })),
+        root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: { ...controller, rows: list } as never, empty: null, environmentId: "env" as never, keep: next })),
       );
     await render(keep);
     await settle();
@@ -238,6 +240,98 @@ describe("the feed's window", () => {
     expect(changed.length).toBeGreaterThan(0);
     expect(changed.filter((node) => !live.contains(node))).toEqual([]);
     await act(async () => root.unmount());
+  });
+
+  it("draws every row while the page prints, and only those near the view again after", async () => {
+    const feed = await mount();
+    await feed.scrollTo(300 * ROW_PX - VIEW_PX);
+    expect(feed.filled().length).toBeLessThanOrEqual(30);
+    // Drawn before the browser lays the page out, in the event itself (no act, no settle).
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(feed.filled()).toEqual(rows.map((row) => row.key));
+    await act(async () => undefined);
+    // A print to PDF sends afterprint while the page still matches print: still laid out for paper.
+    printMedia.on = true;
+    await act(async () => window.dispatchEvent(new Event("afterprint")));
+    await settle();
+    expect(feed.filled()).toEqual(rows.map((row) => row.key));
+    printMedia.on = false;
+    await act(async () => window.dispatchEvent(new Event("afterprint")));
+    await settle();
+    expect(feed.filled().length).toBeLessThanOrEqual(30);
+    await feed.unmount();
+  });
+
+  it("keeps the reader's place across a print, and pages no history in while printing", async () => {
+    // The top sentinel's observer, driven by hand: it fires as paper layout puts every row in view.
+    const fired: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+    const before = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        fired.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    let earlier = 0;
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const paging = { ...controller, chat: { ...controller.chat, history: { hasMore: true, loading: false, error: null } }, loadEarlier: async () => ((earlier += 1), "noop"), rows };
+    await act(async () => root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: paging as never, empty: null, environmentId: "env" as never })));
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    feed.scrollTop = 120 * ROW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await settle();
+    window.dispatchEvent(new Event("beforeprint"));
+    // Paper: the feed no longer scrolls, so its scroll is 0, and the sentinel is in view.
+    feed.scrollTop = 0;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await act(async () => fired.at(-1)?.([{ isIntersecting: true }]));
+    expect(earlier).toBe(0);
+    await act(async () => window.dispatchEvent(new Event("afterprint")));
+    await settle();
+    expect(feed.scrollTop).toBe(120 * ROW_PX);
+    // Not printing, the sentinel pages history in as before.
+    await act(async () => fired.at(-1)?.([{ isIntersecting: true }]));
+    expect(earlier).toBe(1);
+    await act(async () => root.unmount());
+    globalThis.IntersectionObserver = before;
+  });
+
+  it("copies a stretch of messages with who said each", async () => {
+    // The selection starts in a reply, whose Markdown has its own copy (bot-ui BotMarkdown): the feed's wins.
+    const reply: BotFeedRow = { kind: "assistant", key: "user:298", itemId: "r298", runId: "r1", text: "Message number 298 is sorted.", streaming: false, attachments: [], header: null, continues: false } as never;
+    const feed = await mount(undefined, [...rows.slice(0, 298), reply, rows[299]!]);
+    await feed.scrollTo(300 * ROW_PX - VIEW_PX);
+    const bubble = (key: string) => feed.feed.querySelector<HTMLElement>(`[data-row-key="${key}"] [data-message-target]`)!;
+    const words = (element: HTMLElement) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (node.textContent!.includes("Message number")) return node;
+      throw new Error("no words in the bubble");
+    };
+    const range = document.createRange();
+    range.setStart(words(bubble("user:298")), "Message ".length);
+    range.setEnd(words(bubble("user:299")), "Message number".length);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    const copied = new Map<string, string>();
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { setData: (type: string, text: string) => copied.set(type, text) } });
+    // A copy's target is where the selection starts: inside the reply's Markdown.
+    await act(async () => words(bubble("user:298")).parentElement!.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    expect(copied.get("text/plain")).toBe("Bot: number 298 is sorted.\n\nYou: Message number");
+    // Inside one message the page's own copy stands.
+    range.setStart(words(bubble("user:299")), 0);
+    const inOne = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(inOne, "clipboardData", { value: { setData: () => undefined } });
+    await act(async () => bubble("user:299").dispatchEvent(inOne));
+    expect(inOne.defaultPrevented).toBe(false);
+    document.getSelection()!.removeAllRanges();
+    await feed.unmount();
   });
 
   it("keeps the rows it is told to keep (the find bar's match)", async () => {

@@ -22,6 +22,7 @@ import { useDetailsAttention } from "./fold";
 import { PaneNote, PaneSection, RowList, RowStatic } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 /** A rule unused this long gets a hint (ageing is a hint in v1: Fable round 1, Q7). */
 const UNUSED_HINT_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -89,7 +90,7 @@ export function RuleKindIcon(props: { readonly kind: string }) {
   return props.kind === "edit" ? <FilePenIcon /> : props.kind === "command" ? <TerminalIcon /> : props.kind === "web-host" ? <GlobeIcon /> : props.kind === "destination" ? <SendIcon /> : props.kind === "handoff" ? <WaypointsIcon /> : props.kind === "browser-site" ? <MonitorIcon /> : <ShieldCheckIcon />;
 }
 
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : null);
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(appLocale(), { month: "short", day: "numeric", year: "numeric" }) : null);
 
 /** One rule: its kind and exact bytes, uses, where it came from, Revoke (and Resume when paused). `bot`: the Bot's name, in the all-Bots view. */
 export function RuleRow(props: { readonly rule: SavedRule; readonly onRevoke: () => Promise<string | null>; readonly onResume: () => Promise<string | null>; readonly nowMs: number; readonly bot?: string | undefined; readonly botSlug?: string | undefined }) {

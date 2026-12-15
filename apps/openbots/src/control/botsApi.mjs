@@ -13,7 +13,7 @@
 //   GET|PUT /v1/bots/:botId/memory/<path>              a memory file (MEMORY.md, USER.md, memory/**/*.md): never
 //                                                      through a symlink, atomic, If-Match on its revision
 import * as Bots from "./bots.mjs";
-import { uncoveredBotFolders } from "./botsSettings.mjs";
+import { uncoveredBotFolders } from "./botsSettingsState.mjs";
 import * as Memory from "./memory.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
 

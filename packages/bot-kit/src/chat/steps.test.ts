@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { stepFor } from "./steps.ts";
+import type { ThreadChatView } from "@open-bots/t3-adapter/types";
+
+import { derivePendingLabel, isPlaceholderLabel, stepFor, WORKING } from "./steps.ts";
+
+describe("the pending row's placeholder labels", () => {
+  const chat = (runStatus: string) =>
+    ({ items: [], pending: { approvals: [], questions: [] }, activity: { working: true, workStartedAt: null, runStatus, activeRunId: "run-1", interruptibleRunId: null, lastError: null } }) as unknown as ThreadChatView;
+
+  // The row lets a placeholder go at once (bot-ui FeedRows `useDwellLabel`): held, "Starting 2s"
+  // stayed under the reply's first words (design-2, taste-3).
+  it("names each start-up phase and Working, and no step", () => {
+    for (const status of ["queued", "preparing", "starting", "running"]) expect(isPlaceholderLabel(derivePendingLabel(chat(status))!), status).toBe(true);
+    expect(isPlaceholderLabel(WORKING)).toBe(true);
+    for (const label of ["Writing", "Comparing offsite venues", "Retrying (2/5)", "Sign-in needed", "Tidying up"]) expect(isPlaceholderLabel(label), label).toBe(false);
+  });
+});
 
 describe("a Bot's own routine save (schedule_task, B-DESIGN §3 B1)", () => {
   const call = (value: Record<string, unknown>, status = "completed") =>

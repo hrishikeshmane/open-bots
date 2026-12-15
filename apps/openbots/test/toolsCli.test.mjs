@@ -86,6 +86,14 @@ describe("openbots tools on macOS: nothing to install, the Seatbelt trial says h
     return { text: lines.join("\n"), code };
   };
 
+  it("refuses an unknown subcommand on a Mac too, before any trial (the CLI's `tools go`)", () => {
+    const refused = [];
+    let trials = 0;
+    toolsCommand("go", {}, macLayout(), { say: () => assert.fail("nothing is said"), die: (message, word) => refused.push([message, word]), platform: "darwin", macTrial: () => { trials += 1; return null; } });
+    assert.deepEqual(refused, [['unknown tools command "go": tools status | tools install [--from <dir | URL>] [--force] | tools record --bwrap <file> --socat <file>', "USAGE"]]);
+    assert.equal(trials, 0);
+  });
+
   for (const [label, uid] of [["this user's uid", undefined], ["a 4-digit uid", 1234], ["an 8-digit uid", 12345678], ["a 10-digit uid", 4294967295]]) {
     it(`says no tools are needed when Seatbelt passes, and why not with exit 1 when it fails, for every subcommand (${label})`, () => {
       const layout = macLayout(uid);

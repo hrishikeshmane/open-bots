@@ -173,6 +173,16 @@ carries a question's text and options and an approval's run id (`ThreadPendingPr
 row: A–D pick a question's option, Y is Allow once, S is Stop. Each key is shown on the focused row
 only. ⌥T opens the page from anywhere.
 
+## Many rows
+
+A list of 80 rows or fewer draws every row. A longer one draws the rows near the view and a screen
+each side; each run of rows not drawn is one empty box of their height (measured when last drawn,
+else the measured average), so the scroll bar, the headings and the counts are the whole list's
+(`features/tasks/window.ts`). The focused row is always drawn, so ↑/↓/Home/End reach every row, and
+a row the window reaches for the first time counts as just moved for the settle rule. Only drawn
+rows ask for their chat's preview, and a sidebar row on screen asks ahead of them. The browser's
+own Find sees only drawn rows, as in a long chat.
+
 ## Motion
 
 A row that is answered leaves: it fades over `--duration-exit` and its height closes over

@@ -9,7 +9,9 @@ import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { FEED_READS, createBotFeedDeriver, dayCaptionHolds, type FeedEvent, type FeedOptions, type LocalMessage } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { FeedEvent, FeedOptions, LocalMessage } from "./feedRows.ts";
+import { FEED_READS, dayCaptionHolds } from "./feedChanges.ts";
 import { dayCaption, dayKey } from "./format.ts";
 
 /**

@@ -34,6 +34,7 @@ import { HeldChoices, HeldList } from "./HeldMessages";
 import { ReachableRow } from "./ReachableBots";
 import { refreshChannels, setChannelView } from "./store";
 
+import { appLocale } from "@open-bots/bot-kit/locale";
 export const PRIVACY_LINES: Readonly<Record<ChannelPrivacy, string>> = {
   "title-only": "Which Bot needs you, nothing of what it's doing.",
   summary: "A one-line summary of what the Bot asks.",
@@ -42,7 +43,7 @@ export const PRIVACY_LINES: Readonly<Record<ChannelPrivacy, string>> = {
 
 export const pairedDay = (iso: string) => {
   const at = Date.parse(iso);
-  return Number.isFinite(at) ? new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
+  return Number.isFinite(at) ? new Date(at).toLocaleDateString(appLocale(), { month: "short", day: "numeric" }) : null;
 };
 
 /** What differs between the surfaces' details, in words. */

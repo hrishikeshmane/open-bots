@@ -94,8 +94,8 @@ the real tokens and never a picture. System is Light with Dark clipped in on a d
 tile has a 2px ring in `--strong` outside a 2px gap; the label under it turns strong and medium. No
 radio circles: the ring is the selection. The row is a `radiogroup`: arrows move and choose, as
 radios do. The pick applies at once to the whole app, through today's one-frame `.no-transitions`
-switch. The page subtitle says what is showing: "Dark theme, whatever this computer is set to." or "Light or Dark, as this
-computer is set. Now Dark."
+switch. The chosen tile says what is showing. (The page's line said it too, "Light or Dark, as this computer is set. Now
+Dark.", until 2026-12-15: General holds eight things, so its line now says what the page holds, taste-3/D142.)
 
 **1.3 Chat width** is a segmented control. Narrow is 38rem, Medium 46rem (today's value), Wide
 60rem. It sets `html[data-chat-width]`, which sets `--chat-max-width`, which the feed, find bar,

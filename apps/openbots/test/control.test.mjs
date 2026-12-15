@@ -7,7 +7,11 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { buildBotsSettings, currentUnexpected, ensureBotsSettings, managedRules, T3_DENIED_TOOLS, T3_GUARDED_TOOLS, UNEXPECTED_WINDOW_MS } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
+import { buildBotsSettings } from "../src/control/botsSettingsMerge.mjs";
+import { currentUnexpected, UNEXPECTED_WINDOW_MS } from "../src/control/botsProviderInfo.mjs";
 import { CHALLENGE_PATH, challengeControl, challengeProof } from "../src/control/challenge.mjs";
 import { assertManagedRoots, controlPaths } from "../src/control/config.mjs";
 import { forgetPairingOrigins } from "../src/control/launcher.mjs";

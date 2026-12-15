@@ -64,7 +64,7 @@ Per package, all `@open-bots/*` (`node scripts/ws.mjs <script> @open-bots/bot-ki
 
 `test/cliOutput.test.mjs` holds what `openbots` prints, byte for byte: every help text, the typo suggestions and each command's refusal on an install that never started (stdout, stderr and the exit code), one file per case in `test/fixtures/cli-output/`. A change people see changes those files on purpose: rewrite them with `node --import ./test/standInPath.mjs test/cliOutput.test.mjs --update` and commit them with it.
 
-bot-kit's `chat/feed.incremental.test.ts` checks the streamed-reply patch on eight of its 60 generated chats; `OPEN_BOTS_FEED_SEEDS=all node scripts/ws.mjs test @open-bots/bot-kit` checks all of them (about 20 s more): run it after a change to `chat/feed.ts`.
+bot-kit's `chat/feed.incremental.test.ts` checks the streamed-reply patch on eight of its 60 generated chats; `OPEN_BOTS_FEED_SEEDS=all node scripts/ws.mjs test @open-bots/bot-kit` checks all of them (about 20 s more): run it after a change to `chat/feed.ts` or one of its parts (`feedRows.ts`, `feedRules.ts`, `feedChanges.ts`).
 
 ### `npm run check`
 

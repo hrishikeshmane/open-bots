@@ -2,7 +2,8 @@
 /**
  * A Bot panel's routine row (QA d-15): when it runs shows always, and today's marker after it, as
  * the mockup's "Morning scan · Weekdays · 7:30 AM · ✓ Today". The marker used to take the when's
- * place, so a routine that had run read only "Morning scan · Today".
+ * place, so a routine that had run read only "Morning scan · Today". A paused routine is the one
+ * exception: it won't run then, so it says "Paused" alone (D142.2).
  */
 import type { RoutineMarker } from "@open-bots/bot-kit/routines";
 import { act, createElement } from "react";
@@ -35,8 +36,13 @@ function end(marker: RoutineMarker | null, modelMissing = false) {
 describe("a panel routine row's end", () => {
   it("keeps the schedule beside today's marker once it has run", () => {
     expect(end({ kind: "today", label: "Today", tone: "ok", title: "Ran today" })).toEqual({ when: "Weekdays 9:00 AM", marker: "Today", unavailable: false });
-    expect(end({ kind: "paused", label: "Paused", tone: "muted", title: "Paused" })).toEqual({ when: "Weekdays 9:00 AM", marker: "Paused", unavailable: false });
     expect(end({ kind: "failed", label: "Failed", tone: "fail", title: "Failed last time" })).toEqual({ when: "Weekdays 9:00 AM", marker: "Failed", unavailable: false });
+  });
+
+  it("says only Paused for a paused routine, which won't run at that time, so its name is whole (D142.2)", () => {
+    expect(end({ kind: "paused", label: "Paused", tone: "muted", title: "Paused" })).toEqual({ when: null, marker: "Paused", unavailable: false });
+    // Its name takes every column but the word's; the when stays in the row's title.
+    expect(panelRowColumns(true, false, true)).toBe("grid-cols-[1rem_minmax(0,1fr)_auto]");
   });
 
   it("shows the schedule alone with no marker, and only \"Model unavailable\" when its model is gone", () => {

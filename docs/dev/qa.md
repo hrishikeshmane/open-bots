@@ -72,6 +72,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `quiet-e2e.ts` | `--only quiet` | Quiet at rest | the suite | 22 min (load 3-3, suite) |
 | `quiet-hours-e2e.ts` | `--only quiet-hours` | Settings › Notifications and quiet hours | the suite | 69 s (load 4-4, suite) |
 | `redirect-e2e.ts` | `--only redirect` | Deny and send | the suite | 48 s (load 4-4, suite) |
+| `reading-e2e.ts` | `--only reading` | A chat printed (whole, no sidebar or composer, dark ink), in forced colours (bubbles edged) and copied (who said what) | the suite | about 3 min (load ~30, alone) |
 | `rooms-e2e.ts` | `--only rooms` | Group chats phase 1 | the suite | 11 min (load 4-2, suite) |
 | `roster-e2e.mjs` | `--only roster` | The roster | the suite | 50 s (load 5-5, suite) |
 | `routine-calendar-e2e.ts` | `--only routine-calendar` | The routine calendar and Catch up on start | the suite | 16 min (load 5-3, suite) |
@@ -117,7 +118,7 @@ running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`
 | `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
 | `proxy-record.mjs` | `node scripts/qa/proxy-record.mjs --port P --log F.jsonl` (stop it with `kill <pid>`), then `--summary F.jsonl` | What a person's proxy sees: each CONNECT host and bytes; nothing to this computer, no plain request ([Behind a proxy](#behind-a-proxy-proxy-recordmjs)) | by hand | setup + start + tools install: 30 s (load 11), 5 hosts |
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
-| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
+| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state` | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
 | `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
 | `bots-scale.ts` | `node scripts/qa/bots-scale.ts --count 40 --out M.json`; `--cleanup M.json` (stack up) | Seeds many real Bots for the perf scripts | by hand | 62 s (load 34), 40 Bots; --cleanup 102 s |
@@ -364,16 +365,38 @@ shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `
 `node scripts/qa/calm-shots.ts --out DIR [--t3-port N --control-port N --web-port N]` seeds a
 private stack on the fake agent (six Bots from the templates, cards of every kind, a long and a
 failed chat, a group chat, memory, apps on the fake Executor; computer `openbots-demo`, owner Alex)
-and shoots about forty screens at 1440 and 390, dark and light: chats in every state, the Bot
+and shoots about fifty screens at 1440 and 390, dark and light: chats in every state, the Bot
 panel and its pages, Tasks, every Settings page, the palette, the menus and the sheets. Build the
 web app first; run it on the old build and the new one and the file names line up. `counts.json`
-holds, per shot, the visible elements and an audit: controls under 44 px on a phone (24 px on a
-desktop) and text under WCAG AA contrast against the background behind it. `rules.json` lists
-the shots that break a taste rule: more than one primary (filled) button in view, a Settings group
-whose rows disagree about the icon tile (their titles start at two places), a line of words between
-a card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
-or a page wider than
-its window. `--strict` exits 1 when any is broken.
+holds, per shot, the visible elements and an audit: control boxes under 44 px on a phone (24 px on a
+desktop, `smallTargets`), what a finger really hits on a phone (`hitTargets`, below) and text under
+WCAG AA contrast against the background behind it. `rules.json` lists the shots that break a taste
+rule: more than one primary (filled) button in view, a filled button (the primary or the
+destructive fill) whose corners are less than half its height ("filled buttons are pills",
+D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Settings group whose
+rows disagree about the icon tile (their titles start at two places), a line of words between a
+card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
+or a page wider than its window. `--strict` exits 1 when any is broken.
+
+"Phone targets" measures the hit area, not the box: from each control's centre it steps out 1 px at
+a time with `elementFromPoint` while the point still lands on the control, so a grown `::after`
+(bot-web's `PHONE_HIT`, bot-ui Button's `pointer-coarse` hit area) counts and a neighbour on top does
+not. A label or a clickable row around the control forwards the tap; a point inside the control's
+own box under something that takes no tap (a sticky composer, a scroller's clip) counts, since that
+is where a scroll left it; a control whose centre is covered is left out. Each finding names where
+a reach stopped (`stops`). Two named exceptions (`PHONE_TARGET_EXCEPTIONS` in the script, each with
+its reason): the composer's one-line field (a tap anywhere on the composer's surface focuses it) and
+New Bot's model chip (44 px tall, under the category chips' grown hit areas).
+
+Shots that need a state set up first: `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
+long-press on the row's sheet on a phone's home), `account-menu` (the account sheet from a phone's
+home), `answered-elsewhere` (a question in Expense Manager's side chat "Venues" whose answer from
+this page is held on its socket until the script's own answer was taken: "Answered elsewhere
+first"), `upload-retry` (a file whose upload into the inbox is cut like a dropped connection:
+"didn't answer" with Retry). Last, once nothing waits on the owner (the script answers every card,
+declines the handoff and lets the failed chat reply), `tasks-offline` (the browser offline:
+"Offline · showing what was saved") and `new-room-full` (group chats up to the cap of 8 for the
+shot, removed after).
 
 ## Phone audit (safe areas, targets, zoom)
 
@@ -386,7 +409,7 @@ bottom in portrait, 59 each side and 21 bottom on its side) with touch and a 3x 
 scrolls sideways or an element pokes out), `target` (the four points 20 px around a control's
 centre do not all land on it, so a thumb misses or hits a neighbour), `input-zoom` (a field under
 16px: iOS zooms into it), `hidden-tap` (a control at opacity 0 that still takes taps: hover-only)
-`safe-area` (a control under the status bar or the home indicator) and `squeezed` (a truncated text
+`safe-area` (a control under the status bar or the home indicator, except a row its list can still scroll up clear of the indicator) and `squeezed` (a truncated text
 cut to almost nothing, under 40 px: a layout that ran out of room). It reads only; headless
 Chrome has no software keyboard, no Safari toolbar and no WebKit, so the keyboard, 100dvh and
 Add to Home Screen still need a real Safari (a Simulator).
