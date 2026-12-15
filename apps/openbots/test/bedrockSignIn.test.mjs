@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { botsProviderInfo, usesBedrock } from "../src/control/botsSettings.mjs";
+import { botsProviderInfo, usesBedrock } from "../src/control/botsProviderInfo.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 

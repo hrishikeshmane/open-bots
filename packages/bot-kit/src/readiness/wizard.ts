@@ -4,7 +4,7 @@
  * machine; the web wizard shows what is left of it, one step at a time, and folds what passed.
  * The full checklist stays in Settings › Advanced › Diagnostics.
  */
-import type { ReadinessCheck, ReadinessReport } from "./index.ts";
+import type { ReadinessCheck, ReadinessReport } from "./reportTypes.ts";
 import { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 
 export type SetupStepId = "connect" | "sign-in" | "first-bot";

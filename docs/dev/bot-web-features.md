@@ -511,7 +511,8 @@ rows in the flat tail changed and no box ends at or holds a changed row). A row'
 when it is drawn (`rowElements.ts` returns a getter; `group` asks only for rows outside spacers),
 and its joins are read per drawn row (`rowJoin.ts` `joinBelow`). Left per far row: each spacer's
 check of its rows' keys (`spacerLayout`). The deriver's own shortcuts are in `bot-kit/src/chat/feed.ts`
-(`keepRows`, `patchStream`, `appendReply`).
+(`keepRows`, `patchStream`, `appendReply`); the checks that pick one (`onlyStreamedTextChanged`,
+`sameOptions` and the rest) are in `feedChanges.ts`.
 
 So code outside the window never finds a row by a `[data-row-key]` query alone: a far row may have
 no element. `lib/feedRows.ts` (`feedRow`, `whenRow`) looks in the page, and else asks the feed that

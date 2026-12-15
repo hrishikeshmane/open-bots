@@ -10,12 +10,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { ensureBotsSettings, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
 import * as Bots from "../src/control/bots.mjs";
 import { ensureCodexBotsConfig } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { onHandoffEvent } from "../src/control/handoffEvents.mjs";
-import { createHandoffWorker, pairRule, usedApps } from "../src/control/handoffWorker.mjs";
+import { pairRule } from "../src/control/handoffBots.mjs";
+import { createHandoffWorker, usedApps } from "../src/control/handoffWorker.mjs";
 import { ledgerAttribution, ledgerNearLimit, loadHandoffsKit, MAX_NAMED_CHATS, readLedger, WARN_NAMED_CHATS, writeHandoffSettings, writeLedger } from "../src/control/handoffs.mjs";
 import { handoffsRoutes } from "../src/control/handoffsApi.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
