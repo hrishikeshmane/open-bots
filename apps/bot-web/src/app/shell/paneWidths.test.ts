@@ -5,6 +5,7 @@ import {
   keyboardPaneWidth,
   layoutModeForWidth,
   paneMaxWidth,
+  paneWidth,
   parseStoredWidth,
   rosterDragOutcome,
   sidebarBesidePanelMinWidth,
@@ -33,6 +34,14 @@ describe("pane widths", () => {
     expect(formAt(1440, DEFAULT_PANE_WIDTHS, true)).toBe("open");
     expect(formAt(1033, DEFAULT_PANE_WIDTHS, true)).toBe("rail");
     expect(formAt(900, DEFAULT_PANE_WIDTHS, false)).toBe("open");
+  });
+
+  it("grows the panes' default widths with the browser's text size, never a user's width (type-scale)", () => {
+    // At a 20px text size (1.25) a Bot's name in the 292px sidebar was cut ("Chief of St…").
+    expect(paneWidth(DEFAULT_PANE_WIDTHS, "roster", 1.25)).toBe(365);
+    expect(paneWidth(DEFAULT_PANE_WIDTHS, "details", 1.25)).toBe(398);
+    expect(paneWidth({ roster: 300, details: null }, "roster", 1.25)).toBe(300);
+    expect(paneWidth(DEFAULT_PANE_WIDTHS, "roster", 1)).toBe(292);
   });
 
   it("moves the thresholds with a user's widths", () => {

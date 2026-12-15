@@ -394,7 +394,7 @@ export function BotForm(props: {
       </FormSection>
       <Collapsible data-testid="more-options">
         <CollapsibleTrigger
-          className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
+          className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
           data-testid="more-options-toggle"
         >
           More options

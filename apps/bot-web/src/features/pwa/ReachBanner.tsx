@@ -124,8 +124,8 @@ export function ReachBanner() {
       >
         <Icon aria-hidden className={cn("mt-0.5 size-4", waiting !== null ? "text-warning" : "text-muted-foreground")} />
         <div className="min-w-0">
-          <p className="text-[13.5px] font-medium text-strong max-md:text-[15px]">{copy.title}</p>
-          <p className="mt-0.5 text-[12.5px] text-muted-foreground max-md:text-[14px]">
+          <p className="text-13.5 font-medium text-strong max-md:text-15">{copy.title}</p>
+          <p className="mt-0.5 text-12.5 text-muted-foreground max-md:text-14">
             <CodeText text={copy.body} />
           </p>
           {copy.command ? <CommandLine className="mt-2" command={copy.command} /> : null}

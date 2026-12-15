@@ -48,13 +48,13 @@ import { useSelectedBot } from "./useSelectedBot";
 
 /** A 30px round control in the browser's bar (44px on a phone). */
 const ROUND =
-  "press grid size-[30px] shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:text-faint disabled:opacity-60 max-md:size-11 [&_svg]:size-4";
+  "press grid size-[30px] shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:text-faint disabled:opacity-60 touch:size-11 [&_svg]:size-4";
 /** The status line's round controls: 28px (44px on a phone), so the words keep their room in a narrow panel. */
 const ROUND_SMALL = cn(ROUND, "size-7");
 /** The group label above a group (shell design §0: 12px medium muted, above the group). */
-const GROUP_LABEL = "m-0 mx-1 mb-2 text-[12px] leading-4 font-medium text-faint";
+const GROUP_LABEL = "m-0 mx-1 mb-2 text-12 leading-4 font-medium text-faint";
 /** A sentence under a control: 13px muted. */
-const NOTE = "m-0 mx-1 text-[13px] leading-[19px] text-muted-foreground text-pretty";
+const NOTE = "m-0 mx-1 text-13 leading-4.75 text-muted-foreground text-pretty";
 
 export function ComputerTab(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
@@ -180,7 +180,7 @@ function InstallBrowser(props: { readonly install: ComputerBrowserInstall; reado
             {/* Constant motion: linear, and short, so it follows the bytes. */}
             <div className="h-full origin-left rounded-full bg-strong transition-transform duration-(--duration-color) ease-linear motion-reduce:transition-none" style={{ transform: `scaleX(${fraction})` }} />
           </div>
-          <p className="m-0 mx-1 flex justify-between gap-3 text-[13px] leading-[19px] text-muted-foreground tabular-nums">
+          <p className="m-0 mx-1 flex justify-between gap-3 text-13 leading-4.75 text-muted-foreground tabular-nums">
             <span>Installing the browser…</span>
             <span>{downloadLine(install.receivedBytes, install.totalBytes)}</span>
           </p>
@@ -204,7 +204,7 @@ function InstallBrowser(props: { readonly install: ComputerBrowserInstall; reado
 function StartPill(props: { readonly icon: ReactNode; readonly label: string; readonly busy: boolean; readonly disabled?: boolean; readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void; readonly "data-testid": string; readonly "data-state"?: string }) {
   return (
     <button
-      className="press inline-flex h-10 items-center gap-2 rounded-full bg-control ps-3 pe-4 text-[14px] font-medium text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 max-md:h-11 [&_svg]:size-4 [&_svg]:text-muted-foreground"
+      className="press inline-flex h-10 items-center gap-2 rounded-full bg-control ps-3 pe-4 text-14 font-medium text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 touch:h-11 [&_svg]:size-4 [&_svg]:text-muted-foreground"
       data-state={props["data-state"]}
       data-testid={props["data-testid"]}
       disabled={props.disabled === true || props.busy}
@@ -277,7 +277,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-controller={live.youHaveControl ? "you" : "agent"} data-testid="computer-live">
-      <div className="mx-1 flex min-h-8 items-center gap-1 text-[13px] text-muted-foreground max-md:min-h-11">
+      <div className="mx-1 flex min-h-8 items-center gap-1 text-13 text-muted-foreground touch:min-h-11">
         {confirmClose ? (
           <>
             <span className="min-w-0 flex-1 truncate text-foreground" data-testid="computer-close-ask">
@@ -301,13 +301,13 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
                 <button aria-label="Keyboard" className={cn(ROUND_SMALL, "md:hidden")} onClick={() => keyboard.current?.focus()} type="button">
                   <KeyboardIcon />
                 </button>
-                <button className={cn(PANEL_PILL, "ms-1 h-7 bg-foreground px-2.5 text-[12.5px] font-medium text-background hover:bg-foreground/90")} data-testid="computer-release" onClick={live.giveBack} type="button">
+                <button className={cn(PANEL_PILL, "ms-1 h-7 bg-foreground px-2.5 text-12.5 font-medium text-background hover:bg-foreground/90")} data-testid="computer-release" onClick={live.giveBack} type="button">
                   Give back
                 </button>
               </>
             ) : (
               <button
-                className={cn(PANEL_PILL, "ms-1 h-7 px-2.5 text-[12.5px] font-medium")}
+                className={cn(PANEL_PILL, "ms-1 h-7 px-2.5 text-12.5 font-medium")}
                 data-state={live.taking ? "taking" : "idle"}
                 data-testid="computer-take"
                 disabled={live.taking || !live.canOperate || !live.stream.connected}
@@ -357,7 +357,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
             {holding ? (
               <ComputerAddress inputRef={address} onOpen={(next) => live.post({ type: "navigate", url: next })} tone="panel" url={url} />
             ) : (
-              <span className="relative flex h-[30px] min-w-0 items-center rounded-full bg-control ps-7 pe-3 text-[12.5px] text-muted-foreground max-md:h-11" data-testid="computer-url" title={url ?? undefined}>
+              <span className="relative flex h-[30px] min-w-0 items-center rounded-full bg-control ps-7 pe-3 text-12.5 text-muted-foreground touch:h-11" data-testid="computer-url" title={url ?? undefined}>
                 <AddressMark url={url} />
                 <span className="truncate">{shownAddress(url) || "about:blank"}</span>
               </span>
@@ -372,7 +372,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
             title={holding ? undefined : offNav}
             {...live.canvasProps}
           />
-          {!live.stream.painted ? <p className="absolute inset-0 m-0 grid place-items-center text-[12.5px] text-computer-muted">{live.starting || live.youHaveControl ? "Opening the browser…" : "Connecting to the browser…"}</p> : null}
+          {!live.stream.painted ? <p className="absolute inset-0 m-0 grid place-items-center text-12.5 text-computer-muted">{live.starting || live.youHaveControl ? "Opening the browser…" : "Connecting to the browser…"}</p> : null}
         </div>
       </div>
       {live.youHaveControl ? (
@@ -420,7 +420,7 @@ function ItsBrowser(props: { readonly bot: DetailsBot; readonly live: ComputerLi
       label: "Sites it signed in to",
       count: info.signedIn.length,
       body: (
-        <div className="grid gap-2 text-[13px]" data-testid="computer-signed-in">
+        <div className="grid gap-2 text-13" data-testid="computer-signed-in">
           <ul className="m-0 grid list-none gap-1 p-0 text-muted-foreground">
             {info.signedIn.map((site) => (
               <li className="truncate" key={site} title={site}>
@@ -460,13 +460,13 @@ function ItsBrowser(props: { readonly bot: DetailsBot; readonly live: ComputerLi
             <div data-piece={row.id} key={row.id}>
               <button
                 aria-expanded={expanded}
-                className="press flex min-h-10 w-full items-center gap-3 rounded-row px-3 text-start text-[14px] text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                className="press flex min-h-10 w-full items-center gap-3 rounded-row px-3 text-start text-14 text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11"
                 data-testid={`computer-row-${row.id}`}
                 onClick={() => setOpenPiece(expanded ? null : row.id)}
                 type="button"
               >
                 <span className="min-w-0 flex-1 truncate">{row.label}</span>
-                <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{row.count}</span>
+                <span className="shrink-0 text-13 text-muted-foreground tabular-nums">{row.count}</span>
                 <ChevronRightIcon aria-hidden="true" className={cn("size-3.5 shrink-0 text-faint transition-transform duration-(--duration-color)", expanded && "rotate-90")} />
               </button>
               {expanded ? <div className="enter-fade px-3 pt-1 pb-3">{row.body}</div> : null}
@@ -481,8 +481,8 @@ function ItsBrowser(props: { readonly bot: DetailsBot; readonly live: ComputerLi
 /** The last, muted card: where it keeps working (shell design §4.1; docs/guide/remote-access.md). No upsell. */
 function KeepCard(props: { readonly bot: DetailsBot }) {
   return (
-    <div className="mt-4 rounded-card border border-group-border bg-group p-4 text-[13px] leading-[19px] text-muted-foreground" data-testid="computer-keep">
-      <b className="mb-1 block text-[14px] font-semibold text-foreground">It works while this computer is awake</b>
+    <div className="mt-4 rounded-card border border-group-border bg-group p-4 text-13 leading-4.75 text-muted-foreground" data-testid="computer-keep">
+      <b className="mb-1 block text-14 font-semibold text-foreground">It works while this computer is awake</b>
       Run OpenBots on a computer that stays on, and {props.bot.name} keeps going while your laptop sleeps. Your phone reaches it there.
     </div>
   );

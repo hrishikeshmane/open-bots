@@ -5,7 +5,7 @@
 // in <state>/run/launcher-t3-session.json (0600), re-minted an hour before it ends or when T3 says
 // it is no longer valid. The session it replaces is revoked, and so is the current one when the
 // launcher stops (`close()`). `openbots token --prune` only ever revokes `openbots-scripts` sessions.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 
 import { diskFullText, LOW_DISK_BYTES, roomWords } from "../diskSpace.mjs";
@@ -21,6 +21,31 @@ const RENEW_BEFORE_MS = 3_600_000;
 
 const t3Run = ({ command, env = {}, t3Home }, args, timeout) =>
   spawnSync(command, [...args, "--base-dir", t3Home], { cwd: t3Home, encoding: "utf8", env: cleanEnv({ ...env, T3CODE_TELEMETRY_ENABLED: "false" }), timeout });
+
+/**
+ * t3Run off the launcher's thread: the same command, cwd, environment and timeout, and spawnSync's
+ * `{ status, signal, stdout, stderr, error }`. A run of the server's CLI boots its 170 MB binary
+ * (about 0.9 s here), which held every Bot's permission check while it ran.
+ */
+const t3RunAsync = ({ command, env = {}, t3Home }, args, timeout) =>
+  new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(command, [...args, "--base-dir", t3Home], { cwd: t3Home, env: cleanEnv({ ...env, T3CODE_TELEMETRY_ENABLED: "false" }), timeout, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      resolve({ status: null, signal: null, stdout: "", stderr: "", error });
+      return;
+    }
+    const out = [];
+    const err = [];
+    let failed;
+    child.stdout.on("data", (chunk) => out.push(chunk));
+    child.stderr.on("data", (chunk) => err.push(chunk));
+    child.on("error", (error) => {
+      failed = error;
+    });
+    child.on("close", (status, signal) => resolve({ status, signal, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), ...(failed === undefined ? {} : { error: failed }) }));
+  });
 
 const DISK_FULL_WORDS = "its disk is full";
 
@@ -48,27 +73,39 @@ export function failureWords(result) {
   return lines.at(-1) ?? `exit ${result.status}`;
 }
 
+const issueArgs = ({ label, scopes, ttl }) => ["auth", "session", "issue", "--json", "--ttl", ttl, "--label", label, ...scopes.flatMap((scope) => ["--scope", scope])];
+const issued = (result) => {
+  if (result.status !== 0) {
+    const words = failureWords(result);
+    const error = new Error(`the server's \`auth session issue\` failed: ${words}`);
+    // cachedSession backs off on this code; a worker's shell watch leaves it unsaid (the session says it once).
+    if (words === DISK_FULL_WORDS) error.code = "disk_full";
+    throw error;
+  }
+  return parseIssuedSession(result.stdout);
+};
+const revoked = (result) => {
+  if (result.status !== 0) throw new Error(`the server's \`auth session revoke\` failed: ${failureWords(result)}`);
+};
+
 /** Mints a session with the pinned `t3` (the supervisor's command and env), against the isolated home: the launcher's own by default. */
 export function mintWithT3Cli(t3, { label = LAUNCHER_SESSION_LABEL, scopes = LAUNCHER_SESSION_SCOPES, ttl = SESSION_TTL } = {}) {
-  return () => {
-    const result = t3Run(t3, ["auth", "session", "issue", "--json", "--ttl", ttl, "--label", label, ...scopes.flatMap((scope) => ["--scope", scope])], 60_000);
-    if (result.status !== 0) {
-      const words = failureWords(result);
-      const error = new Error(`the server's \`auth session issue\` failed: ${words}`);
-      // cachedSession backs off on this code; a worker's shell watch leaves it unsaid (the session says it once).
-      if (words === DISK_FULL_WORDS) error.code = "disk_full";
-      throw error;
-    }
-    return parseIssuedSession(result.stdout);
-  };
+  return () => issued(t3Run(t3, issueArgs({ label, scopes, ttl }), 60_000));
 }
 
 /** Revokes one session by id with the pinned `t3` (best effort: a session already gone is fine). */
 export function revokeWithT3Cli(t3) {
-  return (sessionId) => {
-    const result = t3Run(t3, ["auth", "session", "revoke", sessionId], 15_000);
-    if (result.status !== 0) throw new Error(`the server's \`auth session revoke\` failed: ${failureWords(result)}`);
-  };
+  return (sessionId) => revoked(t3Run(t3, ["auth", "session", "revoke", sessionId], 15_000));
+}
+
+/** mintWithT3Cli off the launcher's thread: a promise of the same session, or of the same error. */
+export function mintWithT3CliAsync(t3, { label = LAUNCHER_SESSION_LABEL, scopes = LAUNCHER_SESSION_SCOPES, ttl = SESSION_TTL } = {}) {
+  return async () => issued(await t3RunAsync(t3, issueArgs({ label, scopes, ttl }), 60_000));
+}
+
+/** revokeWithT3Cli off the launcher's thread. */
+export function revokeWithT3CliAsync(t3) {
+  return async (sessionId) => revoked(await t3RunAsync(t3, ["auth", "session", "revoke", sessionId], 15_000));
 }
 
 /**

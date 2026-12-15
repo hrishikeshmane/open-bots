@@ -158,7 +158,7 @@ export function ConnectPage() {
             </div>
           </form>
           <section className="grid gap-2">
-            <h2 className="px-1 text-[11.5px] font-medium text-faint">Saved servers</h2>
+            <h2 className="px-1 text-11.5 font-medium text-faint">Saved servers</h2>
             <ServerList empty={<p className="px-1 text-sm text-muted-foreground">None yet. This browser remembers every server it pairs with.</p>} />
           </section>
         </div>

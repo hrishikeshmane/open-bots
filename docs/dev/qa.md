@@ -150,10 +150,13 @@ fail](#checks-that-sometimes-fail).
 | `wave3-real.ts` | `node scripts/qa/wave3-real.ts` | Batch approvals and the usage question on real Claude | the owner only | not run by agents |
 | `wave4-real.ts` | `node scripts/qa/wave4-real.ts` | Edited drafts and event routines on real Claude | the owner only | not run by agents |
 | `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags) | The runner: every `*-e2e` script on private lanes, results.md | CI (every PR) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
+| `e2e-artifacts.mjs` | `node scripts/qa/e2e-artifacts.mjs --from DIR --to DIR` | Copies an e2e-all run's results and only the failing (or quarantined) scripts' logs and shots, every pairing link, pairing code, bearer and credential shape masked; refuses to upload a leftover | the nightly workflow (e2e-nightly.yml) | seconds |
+| `e2eQuarantine.mjs` | imported | The named quarantine: a runner-unstable check with its cause and the PR or issue that fixes it (empty list) | used by e2e-all.mjs | runs inside e2e-all.mjs |
 | `browser.mjs` | `node scripts/qa/browser.mjs --steps FILE` | Headless Chrome steps runner (used by most scripts) | used by other scripts | runs inside the scripts that use it |
 | `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
 | `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon | used by other scripts | runs inside the scripts that use it |
+| `chromeProfile.mjs` | imported | The QA browsers' flags and seeded throwaway profile: none of a full Chrome's own calls home | used by other scripts | runs inside the scripts that use it |
 | `pairing.mjs` | imported | One-time pairing links | used by other scripts | runs inside the scripts that use it |
 | `roster-lib.mjs` | imported | Shared roster and pairing helpers | used by other scripts | runs inside the scripts that use it |
 | `perf-page.mjs` | imported | perf.ts's in-page probe | used by other scripts | runs inside the scripts that use it |
@@ -173,6 +176,7 @@ fail](#checks-that-sometimes-fail).
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `systemd-e2e.mjs` | `node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball T` | Always on under a real systemd user manager: install, restart, stop, uninstall ([Always on](#always-on-against-a-real-systemd-ci-runners-only)) | CI (the always-on workflow); in the suite it always skips (exit 2): it runs only with `--on-a-throwaway-runner` on a GitHub runner | about 4½ min on a runner; it makes a user, so never on a computer you use |
 | `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop | used by other scripts | runs inside the scripts that use it |
+| `soak-prof.mjs` | `node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130`, `stop …`, `read --out DIR [--samples FILE]` | A CPU profile of a running launcher for hours, and every block over 50 ms with its stack | by hand | ~15 ms of the launcher's thread a 20 s chunk |
 | `soak-lib.mjs` | imported | The soak's readings and summary | used by other scripts | runs inside the scripts that use it |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
@@ -279,7 +283,17 @@ node scripts/qa/soak.mjs --out /tmp/soak-30 --state ~/opne-bots-dev/u-soak --min
 ```
 
 `--heap-snapshot-minutes M` writes the page's heap every M minutes; `scripts/qa/soak-heap.mjs` names
-the detached nodes in one, diffs two, and prints what holds a node. The sampler never calls
+the detached nodes in one, diffs two, and prints what holds a node.
+
+Every probe answer over 50 ms is kept with its time (`launcherSlow` in each sample), so a CPU
+profile can name it. `scripts/qa/soak-prof.mjs attach --pid <the launcher's pid> --expect
+supervisor.mjs --out DIR --minutes 130` opens the launcher's inspector by SIGUSR1 (loopback 9229;
+it refuses when another process holds the port), puts a profiler inside the launcher (5 ms samples,
+20 s chunks written to `DIR`), and closes the inspector again within a second. `stop` ends it
+early. `read --out DIR --samples SOAK/samples.jsonl` lists every block over 50 ms with the functions
+that spent it and its stack, and matches each slow probe answer to its block (`DIR/blocks.md`). A
+chunk's stop costs the launcher about 3 µs a sample (200 ms for 60 s at 1 ms sampling, which is why
+the chunks are short and the samples sparse); `read` labels those blocks the profiler's own. The sampler never calls
 `DOM.getDetachedDomNodes`: the DevTools DOM agent keeps every node it reports alive, even after
 `DOM.disable`, so the reading would grow what it measures (nodes outside the document stand in).
 
@@ -429,7 +443,21 @@ destructive fill) whose corners are less than half its height ("filled buttons a
 D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Settings group whose
 rows disagree about the icon tile (their titles start at two places), a line of words between a
 card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
-or a page wider than its window. `--strict` exits 1 when any is broken.
+or a page wider than its window. `--strict` exits 1 when any is broken; with no `--widths` it shoots
+1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
+insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
+
+Larger text: `--text-size 20` sets the browser's default text size (as Chrome's Font size setting
+does, through `Page.setFontSizes`), which every rem size and the body follow; the file names stay
+the same. With `--baseline DIR` (a run at the default size) two rules join: "no clipped words" (a
+text reaching past an ancestor that hides its overflow and does not scroll) and "labels cut" (an
+ellipsis or a line clamp cutting a label), each only where the baseline's same shot had none. The
+gate for a type change is `--text-size 20 --baseline <the default run> --strict` at 1440 and 390.
+Every shot also holds "dialog actions": an open dialog's footer buttons (else its filled ones) are on
+screen and take a tap there, or sit in a scroller inside the dialog. `--dialogs` adds two dialog
+shots (a routine's dialog, removing an app, unsaved changes); with
+`--widths 844x390 --dialogs --audit` they show a dialog on a phone held sideways (390 px of height,
+the notch on either side: phoneAudit's `safe-area`).
 
 "Phone targets" measures the hit area, not the box: from each control's centre it steps out 1 px at
 a time with `elementFromPoint` while the point still lands on the control, so a grown `::after`
@@ -769,7 +797,14 @@ Chromium. With none, a script stops with "no Chrome found" and says how to give 
 A full Chrome (a CI runner's) and the headless shell behave alike for the scripts: `cdp.mjs` opens
 each page in its own window with focus emulation (a second tab of one window is a background tab,
 hidden and throttled), and both launchers pass `--disable-background-networking`,
-`--disable-component-update` and Playwright's flags against backgrounding covered windows. A script's
+`--disable-component-update` and Playwright's flags against backgrounding covered windows. A full
+Chrome also calls home on its own (sign-in, Safe Browsing, spell-check, autofill, search preconnects,
+network time): `scripts/qa/chromeProfile.mjs` gives both launchers flags and a seeded profile that
+stop each one, as seen through a logging proxy on a runner. A tab a click opens (a PDF) puts the
+script's own tab behind it, hidden, where a screenshot never answers: browser.mjs's
+`{"closeOpenedTabs": true}` goes back, and `{"mouseClick": selector}` is a person's click (a tab
+opened from `el.click()` is popup-blocked). A timed-out wait in `cdp.mjs` names the requests still
+open and the browser's sockets by state and port (six to one port is Chrome's limit). A script's
 private launcher sees nothing of the host when it starts it with `scripts/lib/privateStack.mjs`
 `hostFreeEnv`: a throwaway HOME, a PATH of node and the system folders, none of the caller's
 `OPEN_BOTS_*` settings (bar the deny lists `OPEN_BOTS_SECRET_DIRS`, `OPEN_BOTS_LIVE_T3_DIRS`,
@@ -959,7 +994,17 @@ and the owner's own sign-ins, so it runs only with `--with-real-home`.
 How long, on a 48-core host at load 5-15: the whole suite on 4 lanes is about 50 minutes (the longest
 scripts are routine-calendar ~16 min, handoffs and missed-run ~14 min, rooms ~11 min). CI runs a
 sample of eight fast scripts on two lanes (`.github/workflows/ci.yml` "End-to-end sample", about 3
-minutes). A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
+minutes). The whole suite runs nightly and by hand (Actions › e2e-nightly › Run workflow, with an optional
+`only` list) on four runners, each `--shard K/4` on two lanes; never on pull requests and never a
+required check. Each runner first runs `openbots tools install` (OpenBots' pinned sandbox tools, as a
+person's setup does) and lifts Ubuntu's user-namespace restriction (a throwaway runner). Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
+screenshots, through `scripts/qa/e2e-artifacts.mjs`, which masks every pairing link, bearer and
+credential shape and refuses to upload when one is left (the artifacts are public). A check that
+is not yet stable on a runner can be quarantined in `scripts/qa/e2eQuarantine.mjs` with its script,
+check, measured cause and the PR or issue that will fix it (an entry without them fails
+`scripts/test/e2eQuarantine.test.mjs`). The script still runs, after the others; if every check it
+failed is a named one, its row reads `quarantined` and the night stays green, while any other
+failure, a crash or a timeout still fails it. A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
 2 with their reason, and a failure is a product defect to fix or to name in the release notes.
 
 What CI runs: the `ci` workflow, the eight scripts above on every pull request, and the launcher's own
@@ -989,9 +1034,10 @@ means read from the code and not yet shown by a run.
 
 | Script | Check | Seen | What is known |
 | --- | --- | --- | --- |
-| `phone-loop-e2e.ts` | "Settings lists the device as This device" | 2 of 5 runs of the script alone on `main`; passed 3 of 3 in later comparisons | Guess: the check reads the first `[data-testid=device-row]` once, in the script's "This device" phase. Two lists draw rows with that test id (Settings' push list, `DevicePush.tsx`, and the devices list, `DevicesSettings.tsx`), and the "This device" label can come with a later read than the row. A fix belongs in the script: wait until the row says "This device". |
-| `phone-loop-e2e.ts` | "a reminder: the fixed words with since when…" | every run whose card is made before midnight and its reminder after | Measured: the reminder then says "waiting since yesterday, 11:59 PM", which is right, and the check's `/waiting since \d{1,2}:\d{2}/` does not allow "yesterday, ". The fix belongs in the script. |
-| `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (the run reads "Stopped before you answered") | about 1 run in 4 on `main` | Measured in a failing run: the stale turn ended, but no outcome line for its request came within the 20 s wait. Guess: the fake agent's `ask.leaveOpen` (`packages/fake-agent/src/script/engine.ts`) sends the request detached and yields once, so the turn's end can reach the server first and the request is never recorded as open. Proof would be the server's event order in a failing run. |
+| `phone-loop-e2e.ts` | "Settings lists the device as This device"; "a reminder: the fixed words with since when…" | 2 of 5 runs alone on `main`; every run that crossed midnight | Fixed in the script: it reads the push list's own rows (`[data-testid=device-list] [data-testid=device-row]`) and waits up to 10 s for "This device", and the reminder pattern allows "yesterday, " (bot-kit `sinceText` says "yesterday, 9:14 PM"). Not seen since. |
+| `phone-loop-e2e.ts` | "the launcher stopped: the saved app opens and says who is waiting…" | once in a whole-suite run on a GitHub runner (`waiting: false`); not in the next two | The banner reads the service worker's note of the notification click once, when the chat mounts (`useWaitingName`, `lib/reach.ts` `readLastOpen`: 10 minutes at most, and the note's path must match). Not traced: the check now records the note (present, path, age) when the banner names nobody. |
+| `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (only the earlier Stop's "Stopped before you answered" is there) | about 4 of 30 runs alone on one machine; none in the last whole-suite runs on runners | Measured, with the fake agent's protocol trace and the server's projection of the chat, in failing and passing runs alike: the agent sends `session/request_permission` before the turn's end, the server records the run `completed` and the request `cancel` about 50 ms later, and the page draws the run's fold line. So the fake-agent theory (the turn's end reaching the server first) is refuted. What differs is that the page draws no outcome line for the request: the cause is in how the app builds the feed (`packages/bot-kit/src/chat/feed.ts`), and unit qa-5 has it. The check records the page's own requests, approvals and runs when the line is missing (dev server only). |
+| `cold-cache-e2e.ts` | "computer stopped, confirmed a minute ago: the second browser still shows its last chat" (and "computer back…") | 2 of 12 runs on a runner once, then 0 of 24 | Not traced: the second browser's cache database did not exist then (`exists: false`). The check now records what it kept right after the sign-out and when it paints nothing. (The sign-out phase's own failures, 3 of 12, were a product gap, fixed: Sign out other browsers missed a session opened just before the press.) |
 | `computer-e2e.ts` | "panel: Give back in the tab hands it back to the Bot" | about 1 in 6 runs before a fix; since then once in four runs, and 3 of 3 alone both before and after the changes that run had | One cause was found and fixed: a frame reply that left before Give back could put "you" back as the controller (`launcherComputer.test.ts` "a frame from before a Give back never puts control back to you"). The cause of the later failure is not known. |
 | `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` (it saw one Try again) | Not known. Guess: the page can draw the failed reply's Try again for a moment before it learns a switch is due; if so a person can see it too, so treat a failure as a lead, not noise. |
 | `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |

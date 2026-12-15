@@ -58,7 +58,7 @@ function PanelPill(props: RoomHeaderProps & { readonly phone?: boolean }) {
       aria-label={`${props.name}: ${shell.detailsOpen ? "hide" : "show"} panel`}
       aria-pressed={shell.detailsOpen}
       className={cn(
-        "press inline-flex min-w-0 items-center rounded-full bg-surface outline-none [--row-surface:var(--surface)] focus-visible:ring-2 focus-visible:ring-ring",
+        "press finger-hit relative inline-flex min-w-0 items-center rounded-full bg-surface outline-none [--row-surface:var(--surface)] focus-visible:ring-2 focus-visible:ring-ring",
         props.phone ? "pointer-events-auto h-11 max-w-full gap-1.5 ps-1.5 pe-3 shadow-float" : "h-10 gap-2 ps-1.5 pe-3.5 hover:bg-control",
       )}
       data-testid="room-pill-toggle"
@@ -66,7 +66,7 @@ function PanelPill(props: RoomHeaderProps & { readonly phone?: boolean }) {
       type="button"
     >
       <RoomFaces badge={props.badge} faces={props.faces} size={props.phone ? 30 : 28} />
-      <span className={cn("block min-w-0 truncate text-strong", props.phone ? "text-[15px] font-semibold" : "text-[15px] font-medium")} data-testid="room-header-name" dir="auto" title={props.name}>
+      <span className={cn("block min-w-0 truncate text-strong", props.phone ? "text-15 font-semibold" : "text-15 font-medium")} data-testid="room-header-name" dir="auto" title={props.name}>
         {props.name}
       </span>
     </button>
@@ -86,7 +86,7 @@ function ShareButton(props: { readonly name: string }) {
     <button
       aria-label={shell.detailsOpen ? `Copy link to ${props.name}` : undefined}
       className={cn(
-        "press inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-surface text-[14px] text-foreground outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring",
+        "press finger-hit relative inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-surface text-14 text-foreground outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring",
         shell.detailsOpen ? "w-9" : "px-4",
       )}
       data-testid="room-share"

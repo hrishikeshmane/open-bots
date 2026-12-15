@@ -49,22 +49,22 @@ export function BringInPage() {
         <div className="grid gap-5" data-step={state.step} data-testid="bring-in">
           {state.step === "idle" || state.step === "looking" || state.step === "error" ? (
             <div className="grid gap-4">
-              <p className="text-[14px] leading-relaxed text-muted-foreground max-md:text-[15px]">
+              <p className="text-14 leading-relaxed text-muted-foreground max-md:text-15">
                 OpenBots looks in Claude Code and Codex on this computer once, when you tap. You see what it found before anything is made. Credentials are never copied, and nothing gets new access.
               </p>
               {state.step === "error" ? (
-                <p className="text-[13px] text-destructive-foreground" data-testid="bring-in-error" role="alert">
+                <p className="text-13 text-destructive-foreground" data-testid="bring-in-error" role="alert">
                   {state.error}
                 </p>
               ) : null}
-              {flow.why ? <p className="text-[13px] text-muted-foreground">{flow.why}</p> : null}
+              {flow.why ? <p className="text-13 text-muted-foreground">{flow.why}</p> : null}
               <div className="flex items-center gap-3">
                 <Button className={PILL} data-testid="bring-in-look" disabled={!flow.ready || working} onClick={() => void flow.look()}>
                   {state.step === "looking" ? <Spinner className="size-4" /> : null}
                   {state.step === "looking" ? "Looking…" : "Look for them"}
                 </Button>
                 {lastRun !== null && state.step !== "looking" ? (
-                  <span className="text-[13px] text-muted-foreground" data-testid="bring-in-last">
+                  <span className="text-13 text-muted-foreground" data-testid="bring-in-last">
                     Brought in on {day(lastRun.at)} ·{" "}
                     <button className="font-medium text-foreground underline-offset-4 hover:underline" data-testid="bring-in-undo-last" onClick={() => void flow.undo(lastRun)} type="button">
                       Undo
@@ -114,16 +114,16 @@ export function BringInPage() {
           ) : null}
 
           {state.step === "undoing" ? (
-            <p className="flex items-center gap-2 text-[14px] text-muted-foreground">
+            <p className="flex items-center gap-2 text-14 text-muted-foreground">
               <Spinner className="size-4" /> Taking it back…
             </p>
           ) : null}
 
           {state.step === "undone" ? (
             <div className="grid gap-3" data-testid="bring-in-undone">
-              <p className="text-[14px] text-foreground">{state.undone.removed === 0 ? "Nothing to take back." : `Took back ${state.undone.removed === 1 ? "1 thing" : `${state.undone.removed} things`}.`}</p>
+              <p className="text-14 text-foreground">{state.undone.removed === 0 ? "Nothing to take back." : `Took back ${state.undone.removed === 1 ? "1 thing" : `${state.undone.removed} things`}.`}</p>
               {state.undone.kept.map((line) => (
-                <p className="text-[13px] text-muted-foreground" key={line}>
+                <p className="text-13 text-muted-foreground" key={line}>
                   {line}
                 </p>
               ))}

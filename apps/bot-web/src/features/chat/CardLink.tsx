@@ -100,13 +100,13 @@ export function CardLinkNotice(props: { readonly text: string; readonly onDismis
   const Icon = props.kind === "message" ? InfoIcon : CheckIcon;
   return (
     <div
-      className="mx-auto flex w-full items-center gap-2.5 rounded-2xl surface-edge bg-surface px-3.5 py-2.5 text-[13px] shadow-float enter-rise max-md:text-[15px]"
+      className="mx-auto flex w-full items-center gap-2.5 rounded-2xl surface-edge bg-surface px-3.5 py-2.5 text-13 shadow-float enter-rise max-md:text-15"
       data-testid={props.kind === "message" ? "message-link-missing" : "card-link-closed"}
       role="status"
     >
       <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 text-strong">{props.text}</span>
-      <button aria-label="Dismiss" className="press -m-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-strong max-md:size-11" onClick={props.onDismiss} type="button">
+      <button aria-label="Dismiss" className="press -m-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-strong touch:size-11" onClick={props.onDismiss} type="button">
         <XIcon className="size-4" />
       </button>
     </div>

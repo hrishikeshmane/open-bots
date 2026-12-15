@@ -93,7 +93,8 @@ export function PageHeader(props: {
           </>
         ) : null}
         <WorkspaceBreadcrumbItem className="min-w-10 flex-1" current>
-          <h1 className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-strong">
+          {/* One line by design, at any text size: the page below says the rest (type-scale). */}
+          <h1 className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-strong" data-one-line="">
             <WorkspaceBreadcrumbText className="shrink-0 max-w-full">{props.title}</WorkspaceBreadcrumbText>
             {props.subtitle ? <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">{props.subtitle}</span> : null}
           </h1>
