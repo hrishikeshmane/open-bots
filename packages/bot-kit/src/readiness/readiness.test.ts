@@ -587,6 +587,17 @@ describe("MCP and settings warnings", () => {
     expect(warnings[1]?.detail).toContain("enableAllProjectMcpServers, allowedMcpServers (command/url)");
   });
 
+  it("a Server settings row says the server's settings were cut off and set aside, with the file, until it is deleted (#195)", () => {
+    const file = "~/.openbots/t3/userdata/settings.json.cut-2026-12-14T10-05-03-123Z";
+    const info = devInfo({ setAside: [{ file, at: "2026-12-14T10:05:03.123Z" }] });
+    const report = readinessReport(input({ control: okControl({ ...info, sandbox: { available: true, missing: [], required: true, reported: true } }), formatTime: () => "today at 10:05 AM" }));
+    expect(byId(report, "set-aside")).toMatchObject({ group: "server", status: "warning", title: "Server settings", summary: "They were cut off today at 10:05 AM, so OpenBots kept them aside and started on its defaults.", blocking: false });
+    expect(byId(report, "set-aside")?.hint).toBe(`Set your Bots up again, copy back anything else you need from that file, then delete it: ${file}`);
+    expect(report.ready).toBe(true);
+    const gone = readinessReport(input({ control: okControl({ ...devInfo({ setAside: [] }), sandbox: { available: true, missing: [], required: true, reported: true } }) }));
+    expect(byId(gone, "set-aside")).toBeUndefined();
+  });
+
   it("keeps permanent drops visible once, with the problems the last ensure reported", () => {
     const info = devInfo({
       droppedSettings: [{ key: "statusLine", expected: "an object with a string command", at: "2026-10-14T10:00:00.000Z" }],
