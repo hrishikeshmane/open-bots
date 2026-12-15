@@ -577,22 +577,27 @@ if (typeof window !== "undefined") {
   });
 }
 
+/** One more reader of the launcher's live feed (one stream per tab, shared); the returned function lets go. */
+export function holdAppsLive(): () => void {
+  liveUsers += 1;
+  if (liveUsers === 1) openLive();
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    liveUsers -= 1;
+    if (liveUsers === 0) {
+      liveAbort?.abort();
+      liveAbort = null;
+    }
+  };
+}
+
 /** Keeps the launcher's live feed open while mounted (one stream per tab, shared). */
 export function useAppsLive(): void {
   const control = useLauncherControl();
   const owner = ownerOf(control);
-  useEffect(() => {
-    if (owner === null) return;
-    liveUsers += 1;
-    if (liveUsers === 1) openLive();
-    return () => {
-      liveUsers -= 1;
-      if (liveUsers === 0) {
-        liveAbort?.abort();
-        liveAbort = null;
-      }
-    };
-  }, [owner]);
+  useEffect(() => (owner === null ? undefined : holdAppsLive()), [owner]);
 }
 
 /** A sign-in finished (its connection is no longer pending): the catalog and the Bots it unlocked, read again. */
