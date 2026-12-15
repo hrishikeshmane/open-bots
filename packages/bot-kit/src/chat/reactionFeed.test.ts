@@ -7,7 +7,8 @@ import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deliveredMessages, type HandoffRecord } from "../handoffs/record.ts";
-import { createBotFeedDeriver, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver } from "./feed.ts";
+import type { BotFeedRow, FeedOptions } from "./feedRows.ts";
 
 const T0 = "2026-10-16T10:00:00.000Z";
 const at = (seconds: number) => `2026-10-16T10:${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}.000Z`;

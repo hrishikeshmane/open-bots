@@ -5,7 +5,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { buildBotsSettings, managedRules } from "../src/control/botsSettings.mjs";
+import { managedRules } from "../src/control/botsRules.mjs";
+import { buildBotsSettings } from "../src/control/botsSettingsMerge.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import {
   ancestorDirs,

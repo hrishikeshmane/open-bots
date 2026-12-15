@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ReadinessCheck } from "./index.ts";
+import type { ReadinessCheck } from "./reportTypes.ts";
 import { setupWizard } from "./wizard.ts";
 
 const check = (id: string, status: ReadinessCheck["status"], fields: Partial<ReadinessCheck> = {}): ReadinessCheck => ({
