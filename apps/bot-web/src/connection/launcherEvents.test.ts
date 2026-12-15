@@ -324,6 +324,9 @@ describe("a page put away in the back/forward cache", () => {
     const off = registry.subscribe(healthTopic.atom(control(), true), () => {}, { immediate: true });
     await vi.waitFor(() => expect(stub.streams).toHaveLength(1));
     const first = (stub.fetchStub.mock.calls.at(-1)![1] as RequestInit).signal!;
+    // A pagehide that keeps nothing (an unload) leaves it to the browser.
+    win.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
+    expect(first.aborted).toBe(false);
     win.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
     // Its connection to the launcher is let go (a kept page's fetch would hold it).
     expect(first.aborted).toBe(true);

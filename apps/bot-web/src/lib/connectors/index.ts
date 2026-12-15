@@ -567,7 +567,8 @@ function openLive() {
 // Put away in the back/forward cache, the page's feed closes (it would hold one of the browser's six
 // connections to the launcher; launcherEvents.ts), and opens again if the page is shown.
 if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => {
+  window.addEventListener("pagehide", (event) => {
+    if (!(event as PageTransitionEvent).persisted) return;
     liveAbort?.abort();
     liveAbort = null;
   });
