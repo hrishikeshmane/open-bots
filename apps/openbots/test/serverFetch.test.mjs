@@ -164,6 +164,7 @@ describe("checking an archive", () => {
     const parent = fresh("stage");
     const dir = extractArchive(archive.file, want, parent);
     assert.deepEqual(fs.readdirSync(dir).sort(), ["client", "node_modules", "t3"]);
+    assert.ok(path.basename(dir).startsWith(`.server-staging-${process.pid}-`), "its pid in the name, so another process's prune leaves it alone");
     const empty = fresh("empty");
     fs.mkdirSync(path.join(empty, "top", "client"), { recursive: true });
     const bad = path.join(empty, "bad.tar.gz");
