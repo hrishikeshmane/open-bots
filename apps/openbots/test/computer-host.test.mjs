@@ -382,8 +382,10 @@ describe("the host", () => {
     try {
       await host.listen("bot-1");
       const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
-      await bot.call("preview_snapshot");
-      assert.equal(host.status("bot-1").running, true);
+      assert.equal((await bot.call("preview_snapshot")).ok, true);
+      // The call started it (not "running now": with a 40 ms idle time a busy machine can be past it
+      // before the next line, and the stop below is the point).
+      assert.equal(fake.calls.open, 1);
       // Past its idle time with nobody using it, it stops by itself: waited for (the stop awaits the
       // cookies, the browser's close and the proxy's before it gives the run lock back), not a fixed
       // sleep a busy machine outruns. Nothing else here stops it, so a host that never stops fails.
