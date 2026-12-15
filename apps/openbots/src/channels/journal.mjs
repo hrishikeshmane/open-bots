@@ -30,7 +30,12 @@ export const SEEN_FILE = "seen.json";
 export const CURSORS_FILE = "cursors.json";
 export const HOST_FILE = "host.json";
 export const REDACT_FILE = "redact.json";
-export const JOURNAL_MAX_BYTES = 10 * 1024 * 1024;
+/**
+ * Past this the gateway drops the lines the host has read. The host reads the whole journal every
+ * 1 to 2 s on the launcher's one thread (`readJournal`), so this bounds that read: measured in the
+ * soak, 7.5 ms a megabyte (about 2,000 messages), 67 ms at the old 10 MB.
+ */
+export const JOURNAL_MAX_BYTES = 512 * 1024;
 export const SEEN_TTL_MS = 7 * 24 * 60 * 60_000;
 const MAX_READ = 256 * 1024 * 1024;
 const MAX_STATE = 8 * 1024 * 1024;
