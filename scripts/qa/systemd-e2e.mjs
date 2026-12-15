@@ -187,7 +187,8 @@ check(`the release site copy is up on ${base}`, siteUp);
 // What the user's processes and sockets are, read from outside (ps and ss see every user's).
 /** The test user's processes: `{ pid, ppid, cgroup, args }`, the user manager's own left out. */
 function userProcesses() {
-  const listed = run("ps", ["-u", String(uid), "-o", "pid=,ppid=,cgroup:512=,args:512="], { quiet: true });
+  // One -o per column: procps-ng 3.3 reads "pid=,ppid=,…" as one pid column (scripts/lib/processTree.mjs).
+  const listed = run("ps", ["-u", String(uid), "-o", "pid=", "-o", "ppid=", "-o", "cgroup:512=", "-o", "args:512="], { quiet: true });
   return listed.stdout
     .split("\n")
     .map((line) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line))
