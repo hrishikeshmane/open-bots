@@ -441,7 +441,7 @@ function TemplatePreview(props: {
   return (
     <Dialog onOpenChange={(open) => (open || props.busy ? undefined : props.onClose())} open={props.template !== null}>
       {/* A phone's close is 44px, as the Settings modal's (QA Q-17). */}
-      <DialogPopup className="max-md:[&>button[aria-label=Close]]:size-11" data-testid="template-preview">
+      <DialogPopup className="touch:[&>button[aria-label=Close]]:size-11" data-testid="template-preview">
         {template === null ? null : (
           <>
             <DialogHeader>
