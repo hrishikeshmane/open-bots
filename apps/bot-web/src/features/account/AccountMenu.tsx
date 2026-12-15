@@ -89,7 +89,8 @@ function AccountItem(props: {
     <>
       {props.icon}
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{props.title}</span>
+        {/* A label wraps rather than cut at a larger text size (type-scale); its detail stays one line. */}
+        <span className="block">{props.title}</span>
         {props.detail ? <span className="block truncate text-13 text-muted-foreground">{props.detail}</span> : null}
       </span>
       {props.trailing ? <span className={cn(TRAILING, "text-14")}>{props.trailing}</span> : null}
