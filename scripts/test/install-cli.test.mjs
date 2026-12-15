@@ -83,3 +83,27 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
     assert.match(shimText("/a b/it's $x/openbots.mjs"), /exec node '\/a b\/it'\\''s \$x\/openbots\.mjs' "\$@"/);
   });
 });
+
+describe("setup knows the shim install-cli wrote (qa-4: it told a person who had run it to run it again)", async () => {
+  const { checkoutShimInstalled, INSTALL_CLI_SHIM_MARKER } = await import("../../apps/openbots/src/setup.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-shim-seen-"));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const launcher = path.join(dir, "checkout", "apps", "openbots", "bin", "openbots.mjs");
+  const file = path.join(dir, "bin", "openbots");
+
+  it("uses the same marker", () => assert.equal(INSTALL_CLI_SHIM_MARKER, SHIM_MARKER));
+
+  it("is the shim for this checkout's launcher, and nothing else is", () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    assert.equal(checkoutShimInstalled(path.dirname(file), launcher), false, "no file");
+    fs.writeFileSync(file, shimText(launcher), { mode: 0o755 });
+    assert.equal(checkoutShimInstalled(path.dirname(file), launcher), true);
+    assert.equal(checkoutShimInstalled(path.dirname(file), path.join(dir, "other", "openbots.mjs")), false, "another checkout's shim");
+    fs.writeFileSync(file, "#!/bin/sh\nexec something-else \"$@\"\n", { mode: 0o755 });
+    assert.equal(checkoutShimInstalled(path.dirname(file), launcher), false, "a file install-cli didn't write");
+    fs.rmSync(file);
+    fs.writeFileSync(path.join(dir, "shim"), shimText(launcher));
+    fs.symlinkSync(path.join(dir, "shim"), file);
+    assert.equal(checkoutShimInstalled(path.dirname(file), launcher), false, "never through a link");
+  });
+});
