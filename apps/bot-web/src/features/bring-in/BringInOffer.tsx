@@ -12,6 +12,7 @@
 import { bringInSummary, plannedOutcome, summaryLines, type BringInOutcome } from "@open-bots/bot-kit/importer";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
@@ -89,11 +90,12 @@ export function BringInOffer(props: BringInOfferProps) {
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button className={PILL} data-testid="bring-in-offer-look" disabled={!flow.ready || state.step === "looking"} onClick={() => void flow.look()}>
+        {/* An offer, not a decision: its yes is the quiet pill too, so a card waiting on the owner stays the one filled button (taste-3). */}
+        <Button className={SECONDARY} data-testid="bring-in-offer-look" disabled={!flow.ready || state.step === "looking"} onClick={() => void flow.look()} variant="ghost">
           {state.step === "looking" ? <Spinner className="size-4" /> : null}
           {state.step === "looking" ? "Looking…" : "See what's there"}
         </Button>
-        <Button className={SECONDARY} data-testid="bring-in-offer-not-now" onClick={props.onDismiss} variant="ghost">
+        <Button className={cn(PILL, "text-muted-foreground")} data-testid="bring-in-offer-not-now" onClick={props.onDismiss} variant="ghost">
           Not now
         </Button>
       </div>

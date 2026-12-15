@@ -440,10 +440,10 @@ describe("pushRefusalText (R3-012: refusals as sentences, not launcher internals
   it("says each refusal in words, under the field it is about", () => {
     const cases: ReadonlyArray<readonly [string, string | undefined, string, string]> = [
       ["private_address", "private", "server", "That address is on your private network. Turn on “My ntfy server is on my own network” if that's intended."],
-      ["private_address", "loopback", "server", "That address is this machine. Turn on “My ntfy server is on my own network” if your ntfy server runs here."],
+      ["private_address", "loopback", "server", "That address is this computer. Turn on “My ntfy server is on my own network” if your ntfy server runs here."],
       ["blocked_address", "metadata", "server", "That address is a cloud metadata service: not allowed."],
       ["blocked_address", "launcher_port", "server", "That port is OpenBots' own. Use your ntfy server's address."],
-      ["blocked_address", "user_t3_port", "server", "That port belongs to another app on this machine (3773 and 3774 are kept free for it). Use your ntfy server's address."],
+      ["blocked_address", "user_t3_port", "server", "That port belongs to another app on this computer (3773 and 3774 are kept free for it). Use your ntfy server's address."],
       ["blocked_address", "reserved", "server", "That address can't be a ntfy server (it's a reserved range). Check the address."],
       ["https_required", undefined, "server", "A server on the internet needs https://. Plain http:// only works with “My ntfy server is on my own network” on."],
       ["bad_url", "credentials", "server", "Leave the user name and password out of the address; add an access token below instead."],
