@@ -75,7 +75,7 @@ function PageRow(props: { readonly slug: string; readonly page: PageEntry; reado
       <span aria-hidden="true" className="grid place-items-center text-muted-foreground [&_svg]:size-3.5 max-md:[&_svg]:size-4">
         <LayoutDashboardIcon />
       </span>
-      <button className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:flex touch:min-h-11 max-md:flex-col max-md:justify-center" data-testid="page-row-open" onClick={() => void openPage(props.slug, page)} title={`Open ${page.title}`} type="button">
+      <button className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring touch:flex touch:min-h-11 touch:flex-col touch:justify-center" data-testid="page-row-open" onClick={() => void openPage(props.slug, page)} title={`Open ${page.title}`} type="button">
         <span className="block truncate text-sm font-medium text-foreground max-md:text-15" dir="auto">
           {page.title}
         </span>

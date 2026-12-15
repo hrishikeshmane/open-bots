@@ -100,7 +100,7 @@ function FileRow(props: { readonly slug: string; readonly area: FileArea; readon
         <Icon />
       </span>
       <button
-        className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:flex touch:min-h-11 max-md:flex-col max-md:justify-center"
+        className="min-w-0 text-start outline-none focus-visible:ring-1 focus-visible:ring-ring touch:flex touch:min-h-11 touch:flex-col touch:justify-center"
         data-testid="file-row-open"
         onClick={() => (canPreview ? previewBotFile(target) : void downloadFile(target))}
         type="button"
