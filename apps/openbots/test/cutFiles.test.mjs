@@ -17,7 +17,7 @@ import { writeT3Settings } from "../src/cli/lifecycle.mjs";
 import { appendAudit } from "../src/computer/audit.mjs";
 import { writeBox, writeManagedPrefs } from "../src/computer/box.mjs";
 import { DESTINATION_SALT_FILE, destinationSalt } from "../src/control/bots.mjs";
-import { botsProviderInfo } from "../src/control/botsSettings.mjs";
+import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { readOwnerProviderNames, writeOwnerProviderNames } from "../src/control/sandboxProviderEnv.mjs";
 import { homeShort, resolveLayout } from "../src/paths.mjs";
