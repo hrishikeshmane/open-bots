@@ -54,7 +54,7 @@ export function SettingsNavStatusDot(props: { readonly className?: string }) {
   return <span aria-hidden className={cn("size-2 shrink-0 rounded-full bg-warning", props.className)} data-testid="settings-nav-status-dot" />;
 }
 
-const ITEM = "flex min-h-[34px] items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const ITEM = "flex min-h-[34px] items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-14 outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function SettingsSidebarNav(props: {
   readonly label: string;
@@ -109,7 +109,7 @@ export function SettingsSidebarNav(props: {
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={props.testIds.nav}>
       {search ? (
-        <div className="flex h-[34px] shrink-0 items-center gap-2 rounded-full bg-pill px-3 text-[13px] text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
+        <div className="flex h-[34px] shrink-0 items-center gap-2 rounded-full bg-pill px-3 text-13 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
           <SearchIcon aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
           <input
             aria-activedescendant={isSearching && results[active] ? `settings-search-result-${results[active].id}` : undefined}
@@ -117,7 +117,7 @@ export function SettingsSidebarNav(props: {
             aria-controls={isSearching && hasResults ? "settings-search-results" : undefined}
             aria-expanded={isSearching && hasResults}
             aria-label="Search settings"
-            className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+            className="h-full min-w-0 flex-1 bg-transparent text-13 text-foreground outline-none placeholder:text-muted-foreground"
             data-testid="settings-search"
             onChange={(event) => {
               search.onQueryChange(event.currentTarget.value);
@@ -147,7 +147,7 @@ export function SettingsSidebarNav(props: {
         </div>
       ) : null}
       {isSearching && !hasResults ? (
-        <p className="px-2.5 py-1 text-[13px] text-muted-foreground" data-testid="settings-search-empty" role="status">
+        <p className="px-2.5 py-1 text-13 text-muted-foreground" data-testid="settings-search-empty" role="status">
           No settings found
         </p>
       ) : null}
@@ -168,8 +168,8 @@ export function SettingsSidebarNav(props: {
                 tabIndex={-1}
                 type="button"
               >
-                <span className="truncate text-[14px] text-foreground">{result.title}</span>
-                <span className="truncate text-[12px] text-faint">{result.description}</span>
+                <span className="truncate text-14 text-foreground">{result.title}</span>
+                <span className="truncate text-12 text-faint">{result.description}</span>
               </button>
             ))}
           </div>
@@ -179,7 +179,7 @@ export function SettingsSidebarNav(props: {
           {props.groups.map((group, index) => (
             <div className="flex flex-col gap-0.5" key={group.id}>
               {group.heading === null ? null : (
-                <h3 className="px-2.5 pb-1 text-[12px] font-medium text-muted-foreground" id={`settings-nav-group-${index}`}>
+                <h3 className="px-2.5 pb-1 text-12 font-medium text-muted-foreground" id={`settings-nav-group-${index}`}>
                   {group.heading}
                 </h3>
               )}
@@ -200,7 +200,7 @@ export function SettingsSidebarNav(props: {
                         <span className="min-w-0 flex-1">
                           <span className="block truncate">{item.title}</span>
                           {item.status ? (
-                            <span className="block truncate text-[12px] text-warning-foreground" data-testid="settings-nav-status">
+                            <span className="block truncate text-12 text-warning-foreground" data-testid="settings-nav-status">
                               {item.status}
                             </span>
                           ) : null}

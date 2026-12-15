@@ -87,11 +87,11 @@ function FoldedMarkdown(props: { readonly text: string; readonly testId: string;
   return (
     <div>
       <div className={cn("rounded-lg bg-control px-3 py-2", long && !open && "max-h-44 overflow-hidden [mask-image:linear-gradient(to_bottom,black_75%,transparent)]")} id={id}>
-        <PeerMarkdown className="text-[13px] leading-relaxed max-md:text-sm" testId={props.testId} text={props.text} />
+        <PeerMarkdown className="text-13 leading-relaxed max-md:text-sm" testId={props.testId} text={props.text} />
         {props.note ? <p className="mt-1 text-xs text-muted-foreground">{props.note}</p> : null}
       </div>
       {long ? (
-        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]" onClick={() => setOpen((value) => !value)} type="button">
+        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-13" onClick={() => setOpen((value) => !value)} type="button">
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -121,7 +121,7 @@ function PlainText(props: { readonly text: string; readonly testId: string; read
   return (
     <div>
       <p
-        className={cn("rounded-lg bg-control px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm", long && !open && "line-clamp-6")}
+        className={cn("rounded-lg bg-control px-3 py-2 text-13 leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm", long && !open && "line-clamp-6")}
         data-testid={props.testId}
         dir="auto"
         id={id}
@@ -129,7 +129,7 @@ function PlainText(props: { readonly text: string; readonly testId: string; read
         <PeerRuns text={props.text} />
       </p>
       {long ? (
-        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]" onClick={() => setOpen((value) => !value)} type="button">
+        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11 max-md:text-13" onClick={() => setOpen((value) => !value)} type="button">
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -154,7 +154,7 @@ function Files(props: { readonly files: ReadonlyArray<string> }) {
       {props.files.map((file) => (
         <li className="inline-flex max-w-full items-center gap-1 rounded-md border border-border-soft px-2 py-0.5 text-xs text-muted-foreground" key={file}>
           <FileIcon aria-hidden className="size-3 shrink-0" />
-          <span className="truncate font-mono text-[11.5px]">{file}</span>
+          <span className="truncate font-mono text-11.5">{file}</span>
         </li>
       ))}
     </ul>
@@ -185,7 +185,7 @@ export function HandoffCard(props: {
       <ChatCard data-state="invalid" data-testid="handoff-card" tone="error">
         <ChatCardHeader icon={<CornerDownRightIcon />} subtitle="Nothing was sent" title="This handoff can't be used" tone="error" />
         <ChatCardBody className="pb-3">
-          <p className="text-[13px] text-muted-foreground max-md:text-sm" data-testid="handoff-problem">
+          <p className="text-13 text-muted-foreground max-md:text-sm" data-testid="handoff-problem">
             {view.invalid}
           </p>
         </ChatCardBody>
@@ -200,7 +200,7 @@ export function HandoffCard(props: {
   // scrolls in the dock never hides it under them (QA v0.4 bug 10).
   const trustLine =
     compact || view.tone === "refused" ? null : (
-      <p className={cn("text-xs text-muted-foreground max-md:text-[13px]", props.actions.length > 0 ? "basis-full" : "mt-2")} data-testid="handoff-answer-line">
+      <p className={cn("text-xs text-muted-foreground max-md:text-13", props.actions.length > 0 ? "basis-full" : "mt-2")} data-testid="handoff-answer-line">
         {view.answerLine}
         <span data-testid="handoff-trust">
           {view.answerLine ? " " : ""}
@@ -237,7 +237,7 @@ export function HandoffCard(props: {
       />
       <ChatCardBody className={compact ? "pb-3" : undefined}>
         {view.task === "" ? null : compact ? (
-          <p className="line-clamp-2 text-[13px] break-words text-muted-foreground max-md:text-sm" data-testid="handoff-task" dir="auto" title={peerText(view.task).text}>
+          <p className="line-clamp-2 text-13 break-words text-muted-foreground max-md:text-sm" data-testid="handoff-task" dir="auto" title={peerText(view.task).text}>
             <PeerRuns text={view.task} />
           </p>
         ) : (
@@ -252,13 +252,13 @@ export function HandoffCard(props: {
         {compact ? null : <Files files={view.files} />}
         {trustInFooter ? null : trustLine}
         {view.removed && !compact ? (
-          <p className="mt-1 text-xs text-warning-foreground max-md:text-[13px]" data-testid="handoff-removed">
+          <p className="mt-1 text-xs text-warning-foreground max-md:text-13" data-testid="handoff-removed">
             Hidden characters and text that looked like OpenBots' own markers are shown as marks: you see exactly what {view.to.name} gets.
           </p>
         ) : null}
         {view.answer ? (
           <div className="mt-3" data-testid="handoff-answer">
-            <p className="mb-1 text-xs text-muted-foreground max-md:text-[13px]">
+            <p className="mb-1 text-xs text-muted-foreground max-md:text-13">
               {view.answer.apps ? `${view.to.name} used ${view.answer.apps} while working on this. ` : ""}
               {answerWaits ? `Its answer, before it goes back to ${view.from.name}:` : `${view.to.name}'s answer:`}
             </p>
@@ -266,28 +266,28 @@ export function HandoffCard(props: {
           </div>
         ) : null}
         {view.reason ? (
-          <p className={cn("mt-2 text-xs max-md:text-[13px]", view.tone === "refused" ? "text-error-foreground" : "text-muted-foreground")} data-testid="handoff-reason">
+          <p className={cn("mt-2 text-xs max-md:text-13", view.tone === "refused" ? "text-error-foreground" : "text-muted-foreground")} data-testid="handoff-reason">
             {view.reason}
           </p>
         ) : null}
         {view.note && !compact ? (
-          <p className="mt-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-note">
+          <p className="mt-2 text-xs text-muted-foreground max-md:text-13" data-testid="handoff-note">
             {view.note}
           </p>
         ) : null}
 
         {props.hint ? (
-          <p className="mt-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-hint">
+          <p className="mt-2 text-xs text-muted-foreground max-md:text-13" data-testid="handoff-hint">
             {props.hint}
           </p>
         ) : null}
         {props.pausedLink ? (
-          <p className="mt-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-paused-link">
+          <p className="mt-2 text-xs text-muted-foreground max-md:text-13" data-testid="handoff-paused-link">
             {props.pausedLink}
           </p>
         ) : null}
         {props.error ? (
-          <p className="mt-2 text-xs text-error-foreground max-md:text-[13px]" data-testid="handoff-error" role="alert">
+          <p className="mt-2 text-xs text-error-foreground max-md:text-13" data-testid="handoff-error" role="alert">
             {props.error}
           </p>
         ) : null}
@@ -383,7 +383,7 @@ export function PeerBubble(props: {
           {/* The sender's name in its own colour (DESIGN §7), as the caption above and the reply below name it. */}
           <span
             // No colour of its own: the chat's --bot would be another Bot's, so the plain strong text.
-            className={cn("min-w-0 truncate text-[13.5px] font-semibold", props.from.color ? "text-bot-text" : "text-strong")}
+            className={cn("min-w-0 truncate text-13.5 font-semibold", props.from.color ? "text-bot-text" : "text-strong")}
             data-testid="peer-name"
             style={props.from.color ? ({ "--bot": props.from.color } as CSSProperties) : undefined}
             title={props.from.name}
@@ -395,7 +395,7 @@ export function PeerBubble(props: {
           </span>
           {props.at ? <time className="shrink-0 text-xs whitespace-nowrap text-faint tabular-nums">{props.at}</time> : null}
         </div>
-        <div className="max-w-[85%] rounded-[6px_18px_18px_18px] surface-edge bg-surface px-3.5 py-2.5 text-[14.5px] leading-[1.55] max-md:max-w-full max-md:text-base">
+        <div className="max-w-[85%] rounded-[6px_18px_18px_18px] surface-edge bg-surface px-3.5 py-2.5 text-14.5 leading-[1.55] max-md:max-w-full max-md:text-base">
           {props.markdown ? (
             <div data-find-text="">
               <PeerMarkdown testId="peer-text" text={props.task} />
@@ -405,16 +405,16 @@ export function PeerBubble(props: {
               <PeerRuns text={props.task} />
             </p>
           )}
-          {props.note ? <p className="mt-1 text-xs text-muted-foreground max-md:text-[13px]">{props.note}</p> : null}
+          {props.note ? <p className="mt-1 text-xs text-muted-foreground max-md:text-13">{props.note}</p> : null}
           {props.context ? (
-            <div className="mt-2 border-t border-border-soft pt-2 text-[13px] max-md:text-sm">
+            <div className="mt-2 border-t border-border-soft pt-2 text-13 max-md:text-sm">
               <PlainContext text={props.context} />
             </div>
           ) : null}
           <Files files={props.files} />
         </div>
         {props.consent || props.link ? (
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="peer-consent">
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground max-md:text-13" data-testid="peer-consent">
             {props.consent ? <span>{props.consent}</span> : null}
             {props.link}
           </p>
@@ -434,7 +434,7 @@ function PlainContext(props: { readonly text: string }) {
         <PeerRuns text={props.text} />
       </p>
       {long ? (
-        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11" onClick={() => setOpen((value) => !value)} type="button">
+        <button aria-controls={id} aria-expanded={open} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11" onClick={() => setOpen((value) => !value)} type="button">
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -456,7 +456,7 @@ export function HandoffAnswerLine(props: {
   const status = useFocusAfterTap(props.busy);
   return (
     // Phones: Send back takes its own row, so a long Bot name never makes it taller than Keep here (QA v0.4 B15).
-    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground max-md:text-[13px] max-md:[&>[data-tone]]:basis-full" data-testid="handoff-answer-row">
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground max-md:text-13 max-md:[&>[data-tone]]:basis-full" data-testid="handoff-answer-row">
       <CornerDownRightIcon aria-hidden className="size-3.5 text-faint" />
       <span className="outline-none" data-testid="handoff-answer-status" ref={status} role="status" tabIndex={-1}>
         {props.text}
@@ -464,7 +464,7 @@ export function HandoffAnswerLine(props: {
       {props.hint ? <span data-testid="handoff-answer-hint">{props.hint}</span> : null}
       {props.actions.map((action) => (
         <ChatCardButton
-          className="min-h-6.5 px-2 py-0.5 text-xs sm:min-h-6.5 max-md:min-h-11"
+          className="min-h-6.5 px-2 py-0.5 text-xs sm:min-h-6.5 touch:min-h-11"
           data-testid={`handoff-row-${action}`}
           disabled={props.busy !== null && props.busy !== undefined}
           key={action}

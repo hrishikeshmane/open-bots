@@ -175,3 +175,27 @@ e2e's S4 ("Asks first" in every chat header) becomes: in every chat's pill, the 
 titled "Asks first · No apps", in view; with a saved rule its words show in full ("Asks first · 1
 rule · No apps", not the shield alone) and a tap opens Rules. "Needs you" becomes the face's badge,
 said in words by the row's line and accessible name, on the sidebar, the phone home and the pill.
+
+## 5. Size: words that grow, targets a finger can hit (type-scale, 2026-12-15)
+
+- **Every text size is a rem token** from bot-ui theme.css's type scale, named by its px at the
+  browser's 16px default (`text-13` is 13px there, larger when a person raises the browser's or the
+  computer's text size). Line heights take Tailwind's spacing scale (`leading-4.5`). Never
+  `text-[13px]`: `scripts/test/type-scale.test.mjs` fails on a px text size or line height in
+  bot-web or bot-ui. One px on purpose, named there: the phone's invisible 16px search stand-in (iOS
+  zooms into a smaller field). The body is 0.875rem (1rem on phones).
+- **Boxes grow with the words.** The sidebar's and the Bot panel's default widths follow the text
+  size (bot-web app/shell/layout.ts `readTextScale`; a width a person dragged stays theirs);
+  Tailwind's breakpoints stay px so the CSS layout switches where the shell does. A label (a name, a
+  title, a control's words) wraps rather than cut; a secondary line in the muted or faint ink (a
+  chat's last message, a group's members, a row's detail) stays one line by design, and so does
+  text inside `[data-one-line]` (a page's title in its one-line header, the chat's header pill).
+- **44px wherever a finger is.** Touch sizes and hit areas key on `touch:` (a phone's width or any
+  coarse pointer: a phone held sideways, a touch tablet), never on the width alone; text sizes stay
+  on the width (`max-md:`). A mouse sees no change.
+- **A dialog on a short screen** (390px tall, a phone on its side) is at most the screen's height
+  and scrolls, its footer stays at the bottom, and on a touch screen it keeps clear of the notch on
+  either side.
+- **The checks:** `calm-shots --strict` (1440, 390, 844x390, 1024x768-touch) holds the 44px; at
+  `--text-size 20 --baseline <a default run>` it holds no clipped words and no label cut that the
+  default had whole (docs/dev/qa.md).

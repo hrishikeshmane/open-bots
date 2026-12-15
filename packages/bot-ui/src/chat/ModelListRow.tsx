@@ -21,7 +21,7 @@ export function parseModelPickerModelKey(key: string): { readonly instanceId: st
   return instanceId && slug ? { instanceId, slug } : null;
 }
 
-export const PICKER_ROW = "min-h-[34px] rounded-row px-3 text-sm sm:min-h-[34px] max-md:min-h-11";
+export const PICKER_ROW = "min-h-[34px] rounded-row px-3 text-sm sm:min-h-[34px] touch:min-h-11";
 
 export const ModelListRow = memo(function ModelListRow(props: {
   readonly index?: number;

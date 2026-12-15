@@ -981,7 +981,7 @@
   }
   /* iOS zooms into a focused field under 16px and stays zoomed. On touch screens no field is
      smaller: a landscape phone gets the tablet layout, where T3's controls are 14px (sm:text-sm).
-     `!important` because a size utility on the field itself (`text-[13.5px]`, `[&_input]:text-[14px]`)
+     `!important` because a size utility on the field itself (`text-13.5`, `[&_input]:text-14`)
      is in a later layer and beat this floor (Connect apps' search read 14px under a finger; the
      find bar 13.5px on a tablet). An important declaration in this early layer beats every normal
      one. 1em is the parent's size, so a field in a larger wrapper keeps it (Pair this phone's 18px
