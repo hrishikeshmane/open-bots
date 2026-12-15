@@ -67,11 +67,11 @@ export function StatusDot(props: { readonly status: RosterStatus; readonly class
 export function StatusSlot(props: { readonly row: Pick<RosterRow, "status" | "statusWord">; readonly time: string | null }) {
   const { row } = props;
   return row.statusWord ? (
-    <span className={cn("text-[12px] leading-normal font-medium whitespace-nowrap", WORD_TONE[row.status])} data-testid="roster-status-word">
+    <span className={cn("text-12 leading-normal font-medium whitespace-nowrap", WORD_TONE[row.status])} data-testid="roster-status-word">
       {row.statusWord}
     </span>
   ) : props.time ? (
-    <time className="text-[12px] leading-normal whitespace-nowrap text-faint">{props.time}</time>
+    <time className="text-12 leading-normal whitespace-nowrap text-faint">{props.time}</time>
   ) : null;
 }
 

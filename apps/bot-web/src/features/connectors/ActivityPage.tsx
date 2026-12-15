@@ -53,7 +53,7 @@ export function ActivityPage() {
           </Notice>
         ) : page === null ? (
           audit.status === "error" ? (
-            <p className="px-1 text-[13px] text-destructive-foreground">{audit.error}</p>
+            <p className="px-1 text-13 text-destructive-foreground">{audit.error}</p>
           ) : (
             <p className="inline-flex items-center gap-2 px-1 text-sm text-muted-foreground">
               <Spinner className="size-4" /> Loading
@@ -67,7 +67,7 @@ export function ActivityPage() {
           <div className="grid gap-3" data-testid="activity-page">
             {page.archived ? (
               // An earlier grant's calls, never shown as current (C-004).
-              <p className="rounded-xl border border-border-soft bg-surface px-4 py-3 text-[13px] text-muted-foreground" data-testid="activity-archived">
+              <p className="rounded-xl border border-border-soft bg-surface px-4 py-3 text-13 text-muted-foreground" data-testid="activity-archived">
                 <span className="font-medium text-strong">Earlier activity.</span> These calls are from before {name}'s apps were removed
                 {page.archivedAt ? ` (${formatAuditTime(page.archivedAt)})` : ""}. Calls from its current apps show up here as it makes them.
               </p>
@@ -80,20 +80,20 @@ export function ActivityPage() {
                     <AppMark size={16} slug={row.appSlug ?? "other"} />
                     <div className="min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-medium text-strong max-md:text-[15px]">
+                        <span className="text-13 font-medium text-strong max-md:text-15">
                           {row.app}: {row.action}
                         </span>
                         <ClassChip cls={row.cls} />
                       </div>
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12px] max-md:text-[13px]">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-12 max-md:text-13">
                         <span className={cn(TONE[row.tone])}>{row.label}</span>
                         {row.durationMs !== null ? <span className="text-faint">{row.durationMs < 1000 ? `${row.durationMs} ms` : `${(row.durationMs / 1000).toFixed(1)} s`}</span> : null}
-                        <code className="truncate font-mono text-[11px] text-faint" title={entry.tool}>
+                        <code className="truncate font-mono text-11 text-faint" title={entry.tool}>
                           {entry.tool}
                         </code>
                       </div>
                     </div>
-                    <time className="text-[12px] text-faint tabular-nums" dateTime={row.at} title={row.at}>
+                    <time className="text-12 text-faint tabular-nums" dateTime={row.at} title={row.at}>
                       {formatAuditTime(row.at)}
                     </time>
                   </div>
@@ -101,9 +101,9 @@ export function ActivityPage() {
               })}
             </div>
             <ChainState chain={page.chain ?? null} />
-            <p className="px-1 text-[12px] text-faint">
+            <p className="px-1 text-12 text-faint">
               {page.truncated ? `The newest ${page.entries.length} of a long log. ` : `${page.total} call${page.total === 1 ? "" : "s"}. `}
-              The whole log is on the server at <code className="font-mono text-[11.5px]">{page.file}</code> (one JSON line per call).
+              The whole log is on the server at <code className="font-mono text-11.5">{page.file}</code> (one JSON line per call).
             </p>
           </div>
         )}
@@ -118,12 +118,12 @@ function ChainState(props: { readonly chain: NonNullable<ConnectorAuditPage["cha
   if (chain === null || chain.status === "too_large") return null;
   if (chain.status === "altered") {
     return (
-      <div className="grid gap-1 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-[13px] text-warning-foreground" data-state="altered" data-testid="activity-chain" role="status">
+      <div className="grid gap-1 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-13 text-warning-foreground" data-state="altered" data-testid="activity-chain" role="status">
         <span className="inline-flex items-center gap-1.5 font-semibold">
           <TriangleAlertIcon className="size-4" /> Log altered
         </span>
         <span>{chain.breaks[0]}</span>
-        <span className="text-[12px] opacity-90">
+        <span className="text-12 opacity-90">
           Lines were changed or removed after they were written. The check catches edits by an agent or by accident, not by someone who can act as your user on the server.
         </span>
       </div>
@@ -131,13 +131,13 @@ function ChainState(props: { readonly chain: NonNullable<ConnectorAuditPage["cha
   }
   if (chain.status === "unchained") {
     return (
-      <p className="px-1 text-[12px] text-faint" data-state="unchained" data-testid="activity-chain">
+      <p className="px-1 text-12 text-faint" data-state="unchained" data-testid="activity-chain">
         These lines are from before the log was chained, so they can't be verified.
       </p>
     );
   }
   return (
-    <p className="inline-flex items-center gap-1.5 px-1 text-[12px] text-muted-foreground" data-state="verified" data-testid="activity-chain">
+    <p className="inline-flex items-center gap-1.5 px-1 text-12 text-muted-foreground" data-state="verified" data-testid="activity-chain">
       <ShieldCheckIcon className="size-3.5 text-success-foreground" /> Verified: no recorded line was changed
       {chain.unchained > 0 ? ` (${chain.unchained} older line${chain.unchained === 1 ? "" : "s"} from before chaining not checked)` : ""}.
     </p>

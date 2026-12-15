@@ -176,10 +176,10 @@ export function ConnectClaude(props: {
     <section aria-labelledby="connect-claude-title" className="grid justify-items-center gap-5 text-center" data-step={step.kind} data-testid="connect-claude">
       <ClaudeMark connected={step.kind === "connected"} />
       <div className="grid gap-1.5">
-        <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-strong max-md:text-[22px]" id="connect-claude-title" tabIndex={-1}>
+        <h1 className="text-20 font-semibold tracking-[-0.01em] text-strong max-md:text-22" id="connect-claude-title" tabIndex={-1}>
           {step.kind === "connected" ? "Connected" : "Connect Claude"}
         </h1>
-        <p className="max-w-[34ch] text-[14px] text-balance text-muted-foreground max-md:text-[15px]">
+        <p className="max-w-[34ch] text-14 text-balance text-muted-foreground max-md:text-15">
           {step.kind === "connected" ? (props.connectedLine ?? "Your Bots can think now.") : "Your Bots think with Claude. Connect it once and they're ready."}
         </p>
       </div>
@@ -205,7 +205,7 @@ function StepBody(props: {
 }) {
   const { step } = props;
   const errorLine = props.error ? (
-    <p className="text-[13px] text-destructive-foreground max-md:text-[14px]" data-testid="connect-claude-error" role="alert">
+    <p className="text-13 text-destructive-foreground max-md:text-14" data-testid="connect-claude-error" role="alert">
       {props.error}
     </p>
   ) : null;
@@ -217,7 +217,7 @@ function StepBody(props: {
             {props.busy ? <Spinner className="size-4" /> : null}
             Connect Claude
           </Button>
-          <p className="text-[13px] text-balance text-muted-foreground max-md:text-[14px]">{step.then === "sign-in" ? "You'll sign in to your Claude account in your browser." : "OpenBots gets Claude Code for your Bots, then you sign in."}</p>
+          <p className="text-13 text-balance text-muted-foreground max-md:text-14">{step.then === "sign-in" ? "You'll sign in to your Claude account in your browser." : "OpenBots gets Claude Code for your Bots, then you sign in."}</p>
           {errorLine}
           {props.unsupported || props.error ? <OtherWay environmentId={props.environmentId} loginCommand={props.loginCommand} url={null} /> : null}
         </>
@@ -237,7 +237,7 @@ function StepBody(props: {
             {/* Constant motion: linear, and short, so it follows the bytes. */}
             <div className="h-full origin-left rounded-full bg-strong transition-transform duration-(--duration-color) ease-linear motion-reduce:transition-none" style={{ transform: `scaleX(${fraction})` }} />
           </div>
-          <p className="flex justify-between gap-3 text-[13px] text-muted-foreground tabular-nums max-md:text-[14px]">
+          <p className="flex justify-between gap-3 text-13 text-muted-foreground tabular-nums max-md:text-14">
             <span>Getting Claude Code…</span>
             <span>{downloadLine(step.receivedBytes, step.totalBytes)}</span>
           </p>
@@ -263,8 +263,8 @@ function StepBody(props: {
       return (
         <>
           <div className="grid gap-1" data-testid="connect-claude-failed" role="alert">
-            <p className="text-[14px] font-medium text-strong max-md:text-[15px]">{step.message}</p>
-            <p className="text-[13px] text-muted-foreground max-md:text-[14px]">{step.next}</p>
+            <p className="text-14 font-medium text-strong max-md:text-15">{step.message}</p>
+            <p className="text-13 text-muted-foreground max-md:text-14">{step.next}</p>
           </div>
           <Button className={cn("min-w-32", PHONE_TAP)} data-testid="connect-claude-retry" disabled={props.busy} onClick={() => void props.begin(step.retry)} size="lg">
             Try again
@@ -280,7 +280,7 @@ function StepBody(props: {
 
 function Waiting(props: { readonly text: string }) {
   return (
-    <p className="flex items-center gap-2 text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="connect-claude-waiting" role="status">
+    <p className="flex items-center gap-2 text-13 text-muted-foreground max-md:text-14" data-testid="connect-claude-waiting" role="status">
       <Spinner className="size-4" /> {props.text}
     </p>
   );
@@ -315,7 +315,7 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
   );
   return (
     <div className="grid w-full justify-items-center gap-3" data-testid="connect-claude-browser">
-      <p className="text-[14px] text-strong max-md:text-[15px]">{props.opened ? "Finish signing in on the page that opened." : "Sign in to Claude in your browser."}</p>
+      <p className="text-14 text-strong max-md:text-15">{props.opened ? "Finish signing in on the page that opened." : "Sign in to Claude in your browser."}</p>
       {codeFirst ? null : openPage}
       {props.needsCode ? (
         <form
@@ -325,7 +325,7 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
             void send();
           }}
         >
-          <label className="text-start text-[13px] text-muted-foreground max-md:text-[14px]" htmlFor="connect-claude-code">
+          <label className="text-start text-13 text-muted-foreground max-md:text-14" htmlFor="connect-claude-code">
             If the page shows a code, paste it here.
           </label>
           <div className="flex gap-2">
@@ -336,7 +336,7 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
             </Button>
           </div>
           {error ? (
-            <p className="text-start text-[13px] text-destructive-foreground" role="alert">
+            <p className="text-start text-13 text-destructive-foreground" role="alert">
               {error}
             </p>
           ) : null}
@@ -374,7 +374,7 @@ function OtherWay(props: { readonly url: string | null; readonly loginCommand: s
   const [open, setOpen] = useState(false);
   if (!open) {
     return (
-      <button className="min-h-9 rounded-md px-2 text-[13px] text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[14px]" data-testid="connect-claude-other-way" onClick={() => setOpen(true)} type="button">
+      <button className="min-h-9 rounded-md px-2 text-13 text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14" data-testid="connect-claude-other-way" onClick={() => setOpen(true)} type="button">
         Try another way
       </button>
     );
@@ -382,7 +382,7 @@ function OtherWay(props: { readonly url: string | null; readonly loginCommand: s
   const command = props.loginCommand || "claude";
   return (
     <div className="grid w-full gap-2 rounded-xl bg-control/50 p-3 text-start enter-drop" data-testid="connect-claude-other">
-      <p className="text-[13px] text-muted-foreground max-md:text-[14px]">On the computer OpenBots runs on, open a terminal, run this, then type /login. This page moves on by itself.</p>
+      <p className="text-13 text-muted-foreground max-md:text-14">On the computer OpenBots runs on, open a terminal, run this, then type /login. This page moves on by itself.</p>
       <ClaudeSignInAction environmentId={props.environmentId} fallback={<CommandLine command={command} />} probes provider="claude" />
     </div>
   );

@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { descendants, diskSummary, fileKind, flatten, grows, latencyStats, parseNetTcp, parseNetUnix, parseStat, parseStatus, roleOf, slope, socketSummary, summarize } from "../qa/soak-lib.mjs";
+import { descendants, diskSummary, fileKind, flatten, grows, latencyStats, parseNetTcp, parseNetUnix, parseStat, parseStatus, profileBlocks, roleOf, slope, socketSummary, summarize } from "../qa/soak-lib.mjs";
 
 describe("soak-lib", () => {
   it("names each of the stack's processes by its command line", () => {
@@ -96,5 +96,29 @@ describe("soak-lib", () => {
     const stats = latencyStats([1, 2, 3, 100]);
     assert.equal(stats.maxMs, 100);
     assert.equal(stats.count, 4);
+  });
+  it("finds the thread's blocks in a CPU profile: a busy run over the bound, a system call's late sample, never idle time", () => {
+    const frame = (functionName, url = "", lineNumber = 0) => ({ functionName, url, lineNumber, columnNumber: 0, scriptId: "0" });
+    const profile = {
+      nodes: [
+        { id: 1, callFrame: frame("(root)"), children: [2, 3, 6] },
+        { id: 2, callFrame: frame("(idle)") },
+        { id: 3, callFrame: frame("serve", "file:///x/apps/openbots/src/supervisor.mjs", 9), children: [4, 5] },
+        { id: 4, callFrame: frame("readRuleAudit", "file:///x/apps/openbots/src/control/rules.mjs", 99) },
+        { id: 5, callFrame: frame("fsyncSync", "node:fs", 1) },
+        { id: 6, callFrame: frame("(garbage collector)") },
+      ],
+      // idle 10 ms, a 60 ms run (55 in readRuleAudit, 5 GC), idle, a 3 ms run, idle, an 88 ms fsync in one sample
+      samples: [2, 4, 4, 4, 4, 4, 6, 2, 4, 2, 5, 2],
+      timeDeltas: [10_000, 11_000, 11_000, 11_000, 11_000, 11_000, 5_000, 20_000, 3_000, 1_000, 88_000, 1_000],
+    };
+    const blocks = profileBlocks(profile, { overMs: 50 });
+    assert.equal(blocks.length, 2);
+    assert.deepEqual([blocks[0].startMs, blocks[0].ms, blocks[0].longestSampleMs], [10, 60, 11]);
+    assert.deepEqual(blocks[0].functions.map((entry) => [entry.name, entry.ms]), [["readRuleAudit apps/openbots/src/control/rules.mjs:100", 55], ["(garbage collector)", 5]]);
+    assert.deepEqual(blocks[0].stack, ["readRuleAudit apps/openbots/src/control/rules.mjs:100", "serve apps/openbots/src/supervisor.mjs:10"]);
+    assert.deepEqual([blocks[1].startMs, blocks[1].ms, blocks[1].longestSampleMs], [94, 88, 88]);
+    assert.equal(blocks[1].stack[0], "fsyncSync node:fs:2");
+    assert.equal(profileBlocks(profile, { overMs: 100 }).length, 0);
   });
 });

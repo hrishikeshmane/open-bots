@@ -205,7 +205,7 @@ describe("the chat header", () => {
   it("Share keeps its 36px circle and is 44px to a finger on a phone (an invisible ::after)", async () => {
     await mountShare();
     const share = q("[data-testid=chat-share]")!;
-    expect(share.className.split(" ")).toEqual(expect.arrayContaining(["size-9", "relative", "max-md:after:absolute", "max-md:after:-inset-1"]));
+    expect(share.className.split(" ")).toEqual(expect.arrayContaining(["size-9", "relative", "touch:after:absolute", "touch:after:-inset-1"]));
   });
 
   it("Share (the Bot panel's top bar) holds Copy link, Export chat and Export {Bot}…, then the panel's own items", async () => {

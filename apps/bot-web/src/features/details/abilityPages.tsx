@@ -63,7 +63,7 @@ export function AbilityCard(props: { readonly bot: Pick<DetailsBot, "slug" | "mo
         )}
         {line.levelDecides ? (
           <button
-            className="mt-1 inline-flex text-xs text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:items-center"
+            className="mt-1 inline-flex text-xs text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 touch:items-center"
             data-testid="ability-level-link"
             onClick={() => setPanelPlace({ slug: bot.slug, tab: "advanced", page: "permissions", dialog: null })}
             type="button"
@@ -159,11 +159,11 @@ function HelperRow(props: { readonly bot: DetailsBot; readonly row: BotHelperRow
       data-testid="bot-helper-row"
       end={
         action === "stop" ? (
-          <Button className="max-md:h-11" data-testid="bot-helper-stop" disabled={props.stopping} onClick={props.onStop} size="xs" variant="outline">
+          <Button className="touch:h-11" data-testid="bot-helper-stop" disabled={props.stopping} onClick={props.onStop} size="xs" variant="outline">
             Stop
           </Button>
         ) : (
-          <Button className="max-md:h-11" data-testid={`bot-helper-${action}`} render={<Link {...chat} />} size="xs" variant={action === "answer" ? "default" : "ghost"}>
+          <Button className="touch:h-11" data-testid={`bot-helper-${action}`} render={<Link {...chat} />} size="xs" variant={action === "answer" ? "default" : "ghost"}>
             {action === "answer" ? "Answer" : "Open chat"}
           </Button>
         )

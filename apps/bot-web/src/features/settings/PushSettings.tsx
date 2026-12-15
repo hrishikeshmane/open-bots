@@ -186,7 +186,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
           hint={warning ? <span className="text-warning-foreground">{warning}</span> : "Subscribe to it in the ntfy app on your phone."}
           label="Topic"
           trailing={
-            <button className="inline-flex h-5 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:-my-3 max-md:min-h-11" data-testid="push-generate-topic" onClick={generate} type="button">
+            <button className="inline-flex h-5 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:-my-3 touch:min-h-11" data-testid="push-generate-topic" onClick={generate} type="button">
               <RefreshCwIcon className="size-3" />
               Generate
             </button>
@@ -229,7 +229,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
         trailing={
           tokenSet ? (
             <button
-              className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:min-h-11"
+              className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground touch:min-h-11"
               data-testid="push-remove-token"
               disabled={busy !== null}
               onClick={() => void save({ token: null })}
@@ -258,7 +258,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
           />
         )}
       </Field>
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-control/50 px-3 py-2.5 max-md:min-h-11">
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-control/50 px-3 py-2.5 touch:min-h-11">
         <Switch
           aria-label="My ntfy server is on my own network"
           checked={allowPrivate}

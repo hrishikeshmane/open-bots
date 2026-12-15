@@ -23,11 +23,11 @@ function PlanWarning(props: { readonly notice: PlanNotice }) {
   const { notice } = props;
   if (notice.state !== "warn") return null;
   return (
-    <div className="flex items-start gap-2 rounded-xl bg-warning-surface px-4 py-3 text-[13px] text-strong" data-state={notice.state} data-testid="home-plan" role="status">
+    <div className="flex items-start gap-2 rounded-xl bg-warning-surface px-4 py-3 text-13 text-strong" data-state={notice.state} data-testid="home-plan" role="status">
       <GaugeIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning-foreground" />
       <span className="min-w-0">
         <span className="block font-medium">{notice.label ? `${notice.label}: ${notice.text}` : notice.text}</span>
-        {notice.detail ? <span className="block text-[12.5px] text-foreground/80">{notice.detail}</span> : null}
+        {notice.detail ? <span className="block text-12.5 text-foreground/80">{notice.detail}</span> : null}
       </span>
     </div>
   );

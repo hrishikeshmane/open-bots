@@ -67,7 +67,7 @@ function AttachmentFile(props: { readonly environmentId: EnvironmentId; readonly
   const size = formatSize(props.attachment.sizeBytes);
   return (
     <a
-      className="inline-flex max-w-64 items-center gap-2 rounded-xl surface-edge bg-surface px-2.5 py-1.5 text-[12.5px] text-foreground hover:bg-row-hover"
+      className="inline-flex max-w-64 items-center gap-2 rounded-xl surface-edge bg-surface px-2.5 py-1.5 text-12.5 text-foreground hover:bg-row-hover"
       href={url.status === "ready" ? url.url : undefined}
       rel="noopener noreferrer"
       target="_blank"

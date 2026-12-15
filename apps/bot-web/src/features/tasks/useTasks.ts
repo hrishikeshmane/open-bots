@@ -21,7 +21,7 @@ import { useRooms } from "../../lib/rooms";
 import { useChannels } from "../channels/store";
 import { useComputerUnreachable } from "../connection/health";
 import { browserZone } from "../details/ui";
-import { cachedPreview, requestPreview, usePreviewVersion } from "../roster/previews";
+import { cachedPreview, previewVersion, requestPreview, subscribePreviews } from "../roster/previews";
 
 /** A minute is the finest time the page shows: "today", a hand-back's day and the waiting times move on it. */
 const minuteListeners = new Set<() => void>();
@@ -71,6 +71,57 @@ function heldCards(threads: ReadonlyArray<{ readonly pendingRuntimeRequest: { re
   return { held, until };
 }
 
+/**
+ * Previews arrive one at a time while a long list is drawn (each row the window reaches asks for
+ * its own), and every one rebuilds every task (bot-kit `buildTasks` reads every chat). The tasks
+ * follow them at once after a quiet spell, then at most once every PREVIEW_BATCH_MS: a scroll
+ * through 2,000 rows rebuilds them a few times a second instead of once a preview.
+ */
+export const PREVIEW_BATCH_MS = 100;
+const batch = { version: 0, listeners: new Set<() => void>(), at: -Infinity, timer: undefined as ReturnType<typeof setTimeout> | undefined, stop: null as (() => void) | null };
+function flushBatch() {
+  batch.timer = undefined;
+  if (batch.version === previewVersion()) return;
+  batch.at = Date.now();
+  batch.version = previewVersion();
+  for (const listener of batch.listeners) listener();
+}
+function onPreview() {
+  if (batch.timer !== undefined) return;
+  const wait = batch.at + PREVIEW_BATCH_MS - Date.now();
+  if (wait <= 0) flushBatch();
+  else batch.timer = setTimeout(flushBatch, wait);
+}
+function subscribeBatch(listener: () => void) {
+  batch.listeners.add(listener);
+  if (batch.stop === null) {
+    batch.stop = subscribePreviews(onPreview);
+    batch.version = previewVersion();
+  }
+  return () => {
+    batch.listeners.delete(listener);
+    if (batch.listeners.size > 0) return;
+    batch.stop?.();
+    batch.stop = null;
+  };
+}
+/** The preview version the tasks are built from (`PREVIEW_BATCH_MS`). */
+function usePreviewBatch(): number {
+  return useSyncExternalStore(subscribeBatch, () => batch.version);
+}
+
+/**
+ * The last build and what it was built from: a hook whose inputs are all the same values (by
+ * identity) takes it as it is. Module-wide, one entry: every reader shows the same moment.
+ */
+let last: { readonly inputs: ReadonlyArray<unknown>; readonly tasks: Tasks } | null = null;
+function shared(inputs: ReadonlyArray<unknown>, build: () => Tasks): Tasks {
+  if (last !== null && last.inputs.length === inputs.length && last.inputs.every((input, index) => Object.is(input, inputs[index]))) return last.tasks;
+  const tasks = build();
+  last = { inputs, tasks };
+  return tasks;
+}
+
 /** `unreachable`: the computer can't be reached, so the lists are what was saved (`useComputerUnreachable`). */
 /** A row of the page: a task and the group it is listed in. */
 export type Task = (WaitingTask & { readonly group: "waiting" }) | (WorkingTask & { readonly group: "working" }) | (DoneTask & { readonly group: "done" });
@@ -83,9 +134,11 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
   const channels = useChannels();
   const rooms = useRooms().rooms;
   const routines = useAtomValue(t3.routines.listAtom(environmentId));
-  const previews = usePreviewVersion();
+  const previews = usePreviewBatch();
   const now = useMinute();
-  const zone = browserZone();
+  // The zone is read once a minute, not on every render (each read builds an Intl formatter).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const zone = useMemo(() => browserZone(), [now]);
   // While the computer can't be reached nothing is listed as at work (the chat's own test).
   const unreachable = useComputerUnreachable();
   // A held card's hold ending wakes the list.
@@ -101,7 +154,12 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
     return () => clearTimeout(timer);
   }, [hold]);
 
-  const tasks = useMemo(() => {
+  // The page, the sidebar's Tasks row and the tab's badge each read this hook: with the same inputs
+  // they share one build (`shared`), so a preview arriving costs one pass over every chat, not three.
+  const heldKey = [...hold.held].sort().join("\n");
+  const inputs = [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, heldKey, unreachable] as const;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const tasks = useMemo(() => shared(inputs, () => {
     const held = new Map<string, number>();
     for (const view of channels.list?.surfaces ?? []) if (view.bot && !view.bot.gone && view.session.held > 0) held.set(view.bot.botId, (held.get(view.bot.botId) ?? 0) + view.session.held);
     const seats = new Map<string, { slug: string; name: string }>();
@@ -122,8 +180,7 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
       unreachable,
     });
     // `previews`: a preview arrived; `now`: the minute moved (today, a hand-back's day).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, hold, unreachable]);
+  }), inputs);
 
   // What the page says about a waiting card or a finished reply is the chat's newest message: one
   // bounded read each, the sidebar's own cache. Asked only by a row the page draws (TasksPage), so a

@@ -70,10 +70,10 @@ export function TasksPage() {
             <Link aria-label="Back" className="press grid size-11 place-items-center rounded-full text-strong" to="/">
               <ChevronLeftIcon className="size-5.5" />
             </Link>
-            <h1 className="text-[18px] leading-6 font-semibold text-strong">Tasks</h1>
+            <h1 className="text-18 leading-6 font-semibold text-strong">Tasks</h1>
           </div>
         ) : (
-          <h1 className="mx-3 text-[18px] leading-6 font-semibold text-strong">Tasks</h1>
+          <h1 className="mx-3 text-18 leading-6 font-semibold text-strong">Tasks</h1>
         )}
         {!tasks.ready ? null : empty ? (
           <div className="grid flex-1 place-content-center justify-items-center gap-3 px-6 text-center">
@@ -99,6 +99,9 @@ export function TasksPage() {
     </div>
   );
 }
+
+/** How long the list stays still before the rows in view ask for their previews (a wheel's events come every 16-50 ms). */
+export const SETTLE_MS = 150;
 
 const LABEL = "flex gap-1.5 px-3 pt-[22px] pb-2 text-xs font-medium text-muted-foreground";
 
@@ -164,25 +167,40 @@ function TaskList(props: {
     const top = view.scrollTop - listTop.current;
     setSpan((current) => nextSpan(current, placed.current, (group) => groupTops.current.get(group), top, top + screen, screen));
   }, [props.scroller]);
+  // While the list moves, the rows it passes don't ask for their previews yet (`askPreview` below):
+  // a fling through 2,000 rows would read every chat it passes and rebuild every task as each read
+  // came back. `moving` is set by a scroll and cleared, with one render, SETTLE_MS after the last.
+  const moving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [stills, setStills] = useState(0);
   useEffect(() => {
     const view = props.scroller.current;
     if (!many || view === null) return;
-    view.addEventListener("scroll", place, { passive: true });
+    const scrolled = () => {
+      if (moving.current !== null) clearTimeout(moving.current);
+      moving.current = setTimeout(() => {
+        moving.current = null;
+        setStills((count) => count + 1);
+      }, SETTLE_MS);
+      place();
+    };
+    view.addEventListener("scroll", scrolled, { passive: true });
     window.addEventListener("resize", place);
     return () => {
-      view.removeEventListener("scroll", place);
+      view.removeEventListener("scroll", scrolled);
       window.removeEventListener("resize", place);
     };
   }, [many, place, props.scroller]);
   const focusIndex = focusKey === null ? -1 : shown.findIndex((entry) => entry.task.key === focusKey);
   const drawn = (index: number) => !many || index === focusIndex || (span === null ? index < FIRST_ROWS : index >= span.from && index <= span.to);
   const drawnKeys = shown.flatMap((entry, index) => (drawn(index) ? [entry.task.key] : [])).join("\n");
-  // Only the rows drawn ask for their previews (one bounded read each, the sidebar's cache).
+  // Only the rows drawn ask for their previews (one bounded read each, the sidebar's cache), once
+  // the list is still (`moving`).
   const { askPreview } = props;
   useEffect(() => {
+    if (moving.current !== null) return;
     for (const [index, entry] of shown.entries()) if (!entry.leaving && drawn(index)) askPreview(entry.task);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawnKeys, shown, askPreview]);
+  }, [drawnKeys, shown, askPreview, stills]);
 
   // A key or a tap acts only on a row that has stayed put (and, from the keyboard, stayed focused)
   // for ACT_SETTLE_MS: rows arrive, leave and re-sort while the page is open, so nothing may act on
@@ -331,7 +349,7 @@ function TaskList(props: {
         const first = shown.findIndex((entry) => entry.task.group === group.id);
         if (first < 0) {
           return group.id === "waiting" ? (
-            <p className="px-3 pt-1 text-[13px] text-muted-foreground" data-testid="tasks-nothing-waits" key={group.id}>
+            <p className="px-3 pt-1 text-13 text-muted-foreground" data-testid="tasks-nothing-waits" key={group.id}>
               {props.unreachable ? TASKS_OFFLINE : NOTHING_WAITS}
             </p>
           ) : null;
@@ -351,7 +369,7 @@ function TaskList(props: {
         );
       })}
       {props.next ? (
-        <p className="px-3 pt-[22px] text-[13px] text-faint" data-testid="tasks-next">
+        <p className="px-3 pt-[22px] text-13 text-faint" data-testid="tasks-next">
           Next: {props.next.title} at {whenText(props.next.at, props.now, true)} · {botName(records.get(props.next.slug) ?? null, props.next.slug)}
         </p>
       ) : null}
@@ -443,15 +461,15 @@ function TaskRow(props: {
           {live !== null ? <LiveCard threadId={live} /> : null}
           <RosterAvatar badge="list" className="mt-px" row={face} size={36} />
           <div className="min-w-0">
-            <div className="flex min-w-0 items-baseline gap-1.5 text-[14px] leading-[18px]">
+            <div className="flex min-w-0 items-baseline gap-1.5 text-14 leading-4.5">
               <span className="min-w-0 truncate font-medium text-strong" title={name}>
                 {name}
               </span>
-              {where ? <span className="shrink-0 text-[13px] text-faint">{where}</span> : null}
+              {where ? <span className="shrink-0 text-13 text-faint">{where}</span> : null}
               {task.group === "working" && time ? <span className="shrink-0 text-xs text-faint tabular-nums">{time}</span> : null}
             </div>
             <div
-              className={cn("mt-px text-[13px] leading-[18px]", question ? "whitespace-normal break-words" : "truncate", task.group === "done" && task.unread ? "text-foreground" : "text-muted-foreground")}
+              className={cn("mt-px text-13 leading-4.5", question ? "whitespace-normal break-words" : "truncate", task.group === "done" && task.unread ? "text-foreground" : "text-muted-foreground")}
               data-testid="task-line"
               title={line}
             >
@@ -464,12 +482,12 @@ function TaskRow(props: {
           </div>
           {task.group === "working" && task.runId !== null ? (
             // 28px to the eye, 44px under a finger (QA d-08): an invisible ::after, so the desktop row stays light.
-            <button aria-keyshortcuts={keys ? "S" : undefined} className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-[13px] text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
+            <button aria-keyshortcuts={keys ? "S" : undefined} className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-13 text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
               {/* The key is said by aria-keyshortcuts, so the name stays "Stop", not "Stop S" (qa-5). */}
               Stop{keys ? <Kbd aria-hidden className="ms-1.5">S</Kbd> : null}
             </button>
           ) : time && task.group !== "working" ? (
-            <span className="flex items-center gap-1 ps-2 text-xs leading-[18px] whitespace-nowrap text-faint tabular-nums">
+            <span className="flex items-center gap-1 ps-2 text-xs leading-4.5 whitespace-nowrap text-faint tabular-nums">
               {finishedHere ? <CheckIcon aria-label="Just finished" className="enter-pop size-3.5 text-success" data-testid="task-done-check" strokeWidth={2.25} /> : null}
               {time}
             </span>
@@ -502,7 +520,7 @@ function TaskRow(props: {
             <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
               {question?.options.map((option, index) => (
                 <Chip data-testid="task-option" key={option.value + index} onPress={(event) => press(event, { kind: "answer", index })} wraps>
-                  <span aria-hidden className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-[11px] font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
+                  <span aria-hidden className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-11 font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
                   {/* Read whole before it is picked: the label and its description wrap, nothing is cut. */}
                   <span className="min-w-0 break-words whitespace-normal">
                     {option.label}
@@ -517,7 +535,7 @@ function TaskRow(props: {
               ) : null}
               {allow ? (
                 <>
-                  <button aria-keyshortcuts={keys ? "Y" : undefined} className="press h-7 rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground max-md:h-11 max-md:px-4 max-md:text-[15px]" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
+                  <button aria-keyshortcuts={keys ? "Y" : undefined} className="press h-7 rounded-full bg-primary px-3 text-13 font-medium text-primary-foreground touch:h-11 max-md:px-4 max-md:text-15" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
                     Allow once{keys ? <Kbd aria-hidden className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
                   </button>
                   <Chip muted onPress={(event) => press(event, { kind: "open" })}>
@@ -548,9 +566,9 @@ function Chip(props: { readonly children: ReactNode; readonly muted?: boolean; r
   return (
     <button
       className={cn(
-        "press inline-flex max-w-full min-w-0 items-center gap-1.5 bg-pill text-start text-[13px] hover:bg-pill-hover",
+        "press inline-flex max-w-full min-w-0 items-center gap-1.5 bg-pill text-start text-13 hover:bg-pill-hover",
         // A phone's finger: 44px tall (calm-shots' phone audit found 28).
-        props.wraps ? "min-h-7 rounded-[14px] py-[5px] leading-[18px] max-md:min-h-11 max-md:rounded-[22px] max-md:py-2.5 max-md:text-[15px]" : "h-7 rounded-full max-md:h-11 max-md:text-[15px]",
+        props.wraps ? "min-h-7 rounded-[14px] py-[5px] leading-4.5 touch:min-h-11 max-md:rounded-[22px] max-md:py-2.5 max-md:text-15" : "h-7 rounded-full touch:h-11 max-md:text-15",
         props.muted ? "px-3 text-muted-foreground" : "ps-[5px] pe-3 text-foreground",
       )}
       data-testid={props["data-testid"]}
