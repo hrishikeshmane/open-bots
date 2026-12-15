@@ -429,7 +429,21 @@ destructive fill) whose corners are less than half its height ("filled buttons a
 D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Settings group whose
 rows disagree about the icon tile (their titles start at two places), a line of words between a
 card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
-or a page wider than its window. `--strict` exits 1 when any is broken.
+or a page wider than its window. `--strict` exits 1 when any is broken; with no `--widths` it shoots
+1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
+insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
+
+Larger text: `--text-size 20` sets the browser's default text size (as Chrome's Font size setting
+does, through `Page.setFontSizes`), which every rem size and the body follow; the file names stay
+the same. With `--baseline DIR` (a run at the default size) two rules join: "no clipped words" (a
+text reaching past an ancestor that hides its overflow and does not scroll) and "labels cut" (an
+ellipsis or a line clamp cutting a label), each only where the baseline's same shot had none. The
+gate for a type change is `--text-size 20 --baseline <the default run> --strict` at 1440 and 390.
+Every shot also holds "dialog actions": an open dialog's footer buttons (else its filled ones) are on
+screen and take a tap there, or sit in a scroller inside the dialog. `--dialogs` adds two dialog
+shots (a routine's dialog, removing an app, unsaved changes); with
+`--widths 844x390 --dialogs --audit` they show a dialog on a phone held sideways (390 px of height,
+the notch on either side: phoneAudit's `safe-area`).
 
 "Phone targets" measures the hit area, not the box: from each control's centre it steps out 1 px at
 a time with `elementFromPoint` while the point still lands on the control, so a grown `::after`
