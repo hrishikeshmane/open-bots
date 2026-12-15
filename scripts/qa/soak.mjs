@@ -327,31 +327,10 @@ const pageMetrics = async () => {
     const perf = Object.fromEntries((await page.send("Performance.getMetrics")).metrics.map((metric) => [metric.name, metric.value]));
     const counters = await page.send("Memory.getDOMCounters").catch(() => null);
     const inDocument = await page.evaluate("(() => { let n = 0; const walker = document.createTreeWalker(document, NodeFilter.SHOW_ALL); while (walker.nextNode()) n += 1; return n + 1; })()");
-    let detached = null;
-    let detachedKinds = null;
-    try {
-      const found = (await page.send("DOM.getDetachedDomNodes")).detachedNodes ?? [];
-      detached = found.length;
-      // What they are: each detached tree's root by tag and test id (or first class), with the nodes it retains.
-      const kinds = {};
-      for (const entry of found) {
-        const attrs = entry.treeNode?.attributes ?? [];
-        const attr = (name) => {
-          const index = attrs.indexOf(name);
-          return index >= 0 && index % 2 === 0 ? attrs[index + 1] : null;
-        };
-        const key = `${String(entry.treeNode?.nodeName ?? "?").toLowerCase()}${attr("data-testid") ? `[${attr("data-testid")}]` : attr("data-slot") ? `[slot=${attr("data-slot")}]` : attr("class") ? `.${String(attr("class")).split(/\s+/)[0]}` : ""}`;
-        const kind = (kinds[key] ??= { trees: 0, retained: 0 });
-        kind.trees += 1;
-        kind.retained += entry.retainedNodeIds?.length ?? 0;
-      }
-      detachedKinds = Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1].trees - a[1].trees).slice(0, 12));
-      // The DOM agent keeps every node it reported (its node ids): turned off again, so the reading
-      // never keeps a detached node alive itself (a heap snapshot showed InspectorDOMAgent retaining them).
-      await page.send("DOM.disable").catch(() => undefined);
-    } catch {
-      // older Chrome: nodes alive minus nodes in the document stands in
-    }
+    // No DOM-agent reading here (DOM.getDetachedDomNodes): the agent keeps every node it reports alive,
+    // even after DOM.disable (a heap snapshot showed InspectorDOMAgent holding them), so it would grow
+    // what it measures. Nodes alive outside the document stand in; --heap-snapshot-minutes and
+    // scripts/qa/soak-heap.mjs name the detached ones and what holds them.
     const nodes = counters?.nodes ?? perf.Nodes ?? null;
     // The avatar players: lottie's registered animations (each holds its own SVG) against the avatars on the page.
     const avatars = await page.evaluate("(() => { const regs = window.bodymovin?.getRegisteredAnimations?.() ?? []; return { registered: regs.length, detachedWrappers: regs.filter((a) => a.wrapper && !a.wrapper.isConnected).length, stages: document.querySelectorAll('[data-avatar-stage]').length }; })()").catch(() => null);
@@ -361,12 +340,10 @@ const pageMetrics = async () => {
       nodes,
       inDocument,
       outOfDocument: nodes === null ? null : nodes - inDocument,
-      detached,
       listeners: counters?.jsEventListeners ?? perf.JSEventListeners ?? null,
       documents: counters?.documents ?? perf.Documents ?? null,
       layoutCount: perf.LayoutCount ?? null,
       recalcStyleCount: perf.RecalcStyleCount ?? null,
-      detachedKinds,
       avatars,
     };
   } catch (error) {
