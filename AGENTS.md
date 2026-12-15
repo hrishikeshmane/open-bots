@@ -108,7 +108,7 @@ Run them from the repo root. A checkout needs Node 26.14.0, T3's development Nod
 | `npm run openbots -- start \| stop \| restart \| status \| logs \| pair \| token` | The dev server (:4773) and its control API (:4779). `pair [--web-port N]` prints a one-time pairing link. |
 | `npm run typecheck` / `npm test` / `npm run build` | Every `@open-bots/*` package (`node scripts/ws.mjs test @open-bots/bot-kit` for one). `npm test` also runs the launcher's suite. |
 | `npm run check` | The gate before handoff: vendor clean, mounts, lockstep, the T3 import boundary, the layer rules, the copy and status-word checks, the environment page, bot-ui copies, the avatars, the private-word scan, typecheck, every test (`-- --build --smoke` for more; the list: [commands.md](docs/dev/commands.md#npm-run-check)). |
-| `node scripts/scan-private.mjs [--release]` | The private-word scan. Without a list it prints SKIPPED and passes; `--release` refuses to skip. |
+| `node scripts/scan-private.mjs [--release]` | The private-word scan, of tracked files and of the commits `github/main` (else `origin/main`) doesn't have yet: their addresses must be GitHub noreply ones. Without a list the term part prints SKIPPED and passes (addresses are still checked); `--release` refuses to skip. |
 | `npm run smoke:fake` | One fake-agent turn end to end against :4773. |
 | `npm run verify:*` | Sandbox and permission checks against the real Claude and Codex binaries, most offline. |
 | `npm run sync-ui` | Upstream changes to the copied T3 UI files. |
@@ -246,5 +246,7 @@ sentence of the last long AGENTS.md (`23bf84d`) that no longer appears in AGENTS
 - Small, logical commits on your branch; Conventional Commit titles
   (`feat(bot-web): …`, `fix(bot-kit): …`, `build: …`, `docs: …`, `test: …`, `chore(t3): …`).
 - End messages with `Co-Authored-By: Claude <noreply@anthropic.com>`.
+- Author and committer are a GitHub noreply address (`…@users.noreply.github.com`), never a work or
+  personal one: the repo is public, and the private-word scan refuses any other on a new commit.
 - Never commit `node_modules`, `dist`, `.cache`, `~/opne-bots-dev` content, tokens or pairing links.
 - Don't push unless asked.

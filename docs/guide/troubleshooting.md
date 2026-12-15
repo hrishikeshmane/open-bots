@@ -67,6 +67,8 @@ whole text and stack, for a bug report.
 | `PRIVATE_WORDS_FOUND` | Generalise or remove each private term the scan names, then run it again. |
 | `PRIVATE_WORDS_BAD_RULE` | Fix the /regex/flags line the scan names in your private-word list. |
 | `PRIVATE_SCAN_SKIP_REFUSED` | A release is always scanned: unset OPEN_BOTS_PRIVATE_SCAN and keep your private-word list in place. |
+| `PRIVATE_COMMITS_FOUND` | Set your GitHub noreply address with git config user.email, then make the commits the scan names again before you push. |
+| `PRIVATE_COMMITS_UNREADABLE` | Look at the commit the scan names with git cat-file commit, and make it again with git commit. |
 | `BAD_REQUEST` | The request was malformed: update the app or the script that sent it. |
 | `FORBIDDEN` | That isn't allowed with this sign-in. |
 | `NOT_FOUND` | It isn't there any more: reload the app, or list it again. |

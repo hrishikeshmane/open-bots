@@ -111,7 +111,7 @@ export function isPublishableEmail(email) {
 }
 
 const git = (repo, args) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-const unreadable = (repo, why) => new Error(`could not read the commits in ${repo} (${why})`);
+const unreadable = (repo, why) => Object.assign(new Error(`could not read the commits in ${repo} (${why})`), { code: "PRIVATE_COMMITS_UNREADABLE" });
 
 /**
  * One raw commit object as `{ sha, authorName, authorEmail, committerName, committerEmail, message }`:
@@ -165,7 +165,7 @@ export function newCommits(repo) {
   for (const sha of shas) {
     const eol = out.indexOf(10, at);
     const header = eol === -1 ? null : /^([0-9a-f]+) commit (\d+)$/.exec(out.subarray(at, eol).toString("utf8"));
-    if (header === null || header[1] !== sha) throw unreadable(repo, `${sha.slice(0, 10)} is not a readable commit`);
+    if (header === null) throw unreadable(repo, `${sha.slice(0, 10)} is not a readable commit`);
     const size = Number(header[2]);
     commits.push(parseCommit(repo, sha, out.subarray(eol + 1, eol + 1 + size)));
     at = eol + 1 + size + 1;
@@ -246,7 +246,13 @@ function main() {
 
 /** The commit half of the scan: prints what it checked; returns its failure messages. */
 function checkCommits(repo, rules) {
-  const found = newCommits(repo);
+  let found;
+  try {
+    found = newCommits(repo);
+  } catch (error) {
+    if (error?.code === "PRIVATE_COMMITS_UNREADABLE") return [`PRIVATE_COMMITS_UNREADABLE: ${error.message}`];
+    throw error;
+  }
   if (!found.git) {
     // Reached only when the term scan was skipped: the file scan needs git too, so with a list (and
     // so always with --release) a tree that isn't a git checkout already fails there.

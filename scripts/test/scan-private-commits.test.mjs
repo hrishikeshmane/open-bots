@@ -210,7 +210,8 @@ describe("scan-private: commits", () => {
       run(where.repo, ["update-ref", "HEAD", sha]);
       const result = scan(where);
       assert.equal(result.status, 1, result.out);
-      assert.match(result.out, /could not read the commits in /);
+      assert.match(result.out, /PRIVATE_COMMITS_UNREADABLE: could not read the commits in /);
+      assert.doesNotMatch(result.out, /    at /); // a reason, not a stack
       assert.match(result.out, why);
       assert.doesNotMatch(result.out, /corp\.example|commit check: clean/);
     }
