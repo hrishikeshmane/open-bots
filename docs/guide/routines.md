@@ -58,6 +58,10 @@ Tap a routine in the Bot's panel: its dialog has **Run now**, **Pause** or **Res
 **Delete routine**. With a
 Bot's chat open, Ctrl+K (⌘K on a Mac) also lists "Run <routine> now" for its routines.
 
+A paused routine's row in the panel says **Paused**, without its time (the time is in the row's
+tooltip and its dialog). A row that says **Unsaved** is a routine whose last edit OpenBots stopped
+in the middle of: it is paused at the time it had before. Open it and save it again to resume it.
+
 A webhook routine made outside OpenBots shows up too. You can run, pause or delete it, but not
 edit it.
 
