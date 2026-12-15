@@ -89,7 +89,7 @@ export function MarkdownCodeBlockFrame({
         className={cn(
           // Under a finger 8px above and beside the 28px buttons, so the frame's overflow-hidden never cuts
           // their 44px hit areas (ui/button's pointer-coarse ::after).
-          "chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 text-muted-foreground select-none pointer-coarse:pt-2 pointer-coarse:pr-2",
+          "chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 text-muted-foreground select-none pointer-coarse:pt-2 pointer-coarse:pr-2 finger:pt-2.5 finger:pr-2.5",
           headerProps?.className,
         )}
       >

@@ -127,7 +127,7 @@ export function FilesPage() {
     <>
       <BotPageHeader
         actions={
-          <Button aria-label="Refresh" data-testid="files-refresh" onClick={refresh} size={shell.mode === "phone" ? "icon-xl" : "icon-sm"} variant="ghost">
+          <Button aria-label="Refresh" className="finger:me-3" data-testid="files-refresh" onClick={refresh} size={shell.mode === "phone" ? "icon-xl" : "icon-sm"} variant="ghost">
             <RefreshCwIcon />
           </Button>
         }

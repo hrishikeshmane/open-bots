@@ -135,7 +135,7 @@ export function AccountFooterRow() {
         <Menu onOpenChange={setOpen} open={open}>
           <MenuTrigger
             aria-label={`Account: ${name}`}
-            className="press shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:ring-2 data-popup-open:ring-border"
+            className="press finger-hit relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:ring-2 data-popup-open:ring-border"
             data-testid="account-button"
             title={name}
           >
@@ -165,7 +165,7 @@ function ConnectAppsPill(props: { readonly onOpen: () => void; readonly attentio
   return (
     <button
       aria-label={props.attention === null ? "Connect apps" : `Connect apps, ${props.attention}`}
-      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-pill px-4 text-14 font-medium text-strong outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring"
+      className="press finger-hit relative flex h-9 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-pill px-4 text-14 font-medium text-strong outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring"
       data-attention={props.attention !== null || undefined}
       data-testid="connect-apps"
       onClick={props.onOpen}

@@ -128,7 +128,7 @@ export function SidebarSearchField() {
 
 /** A 36px round top control (an 18px glyph) on `--pill`; it dips on press. */
 const ROUND =
-  "press grid size-9 shrink-0 place-items-center rounded-full bg-pill text-muted-foreground outline-none hover:bg-pill-hover hover:text-strong focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[18px]";
+  "press finger-hit relative grid size-9 shrink-0 place-items-center rounded-full bg-pill text-muted-foreground outline-none hover:bg-pill-hover hover:text-strong focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[18px]";
 
 /** A round top control that is a button (Search, New Bot). */
 function RoundButton(props: {

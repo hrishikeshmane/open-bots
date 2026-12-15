@@ -49,4 +49,13 @@ describe("the type scale", () => {
     // A phone on its side (844px) and a touch tablet (1024px) are past `md` and got desktop targets.
     expect(css).toMatch(/@custom-variant touch \{\s*@media \(max-width: 767px\), \(pointer: coarse\) \{\s*@slot;/);
   });
+
+  it("gives a finger 44px past a phone's width without a new look: `finger:`, finger-hit and 44px menu rows", () => {
+    // A phone on its side and a touch tablet kept the desktop's 32px menu rows and 36px round buttons.
+    expect(css).toMatch(/@custom-variant finger \{\s*@media \(pointer: coarse\) and \(min-width: 768px\) \{\s*@slot;/);
+    expect(css).toMatch(/@utility finger-hit \{\s*@media \(pointer: coarse\) and \(min-width: 768px\) \{\s*&::after \{\s*content: "";\s*position: absolute;\s*left: 50%;\s*top: 50%;\s*width: max\(100%, 2\.75rem\);\s*height: max\(100%, 2\.75rem\);\s*translate: -50% -50%;/);
+    expect(css).toMatch(/@media \(pointer: coarse\) and \(min-width: 768px\) \{\s*:is\(\[data-slot="menu-item"\], \[data-slot="menu-checkbox-item"\], \[data-slot="menu-radio-item"\], \[data-slot="menu-sub-trigger"\]\) \{\s*min-height: 2\.75rem;/);
+    // The one menu density's breakpoint is px like every other (rem in a media query is the browser's text size).
+    expect(css).toContain("@media (width >= 640px) {\n  :is([data-slot=\"menu-item\"]");
+  });
 });

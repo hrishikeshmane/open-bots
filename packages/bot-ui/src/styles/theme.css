@@ -54,6 +54,13 @@
     @slot;
   }
 }
+/* A finger past a phone's width (a phone on its side, a touch tablet): `finger:` tunes a hit area there
+   without moving anything a phone's width or a mouse sees (finger-hit below). */
+@custom-variant finger {
+  @media (pointer: coarse) and (min-width: 768px) {
+    @slot;
+  }
+}
 @custom-variant motion-safe {
   @media (prefers-reduced-motion: no-preference) {
     &:not([data-motion="reduced"], [data-motion="reduced"] *) {
@@ -778,6 +785,24 @@
 /* Utilities T3's primitives use (ported from apps/web/src/index.css). */
 /* T3's surface grain (`@utility surface-grain`) is not ported: Grok's surfaces are flat
    (grok-parity-2 item 7). */
+
+/* A finger's 44px without a new look (type-scale): on a touch screen past a phone's width (a phone on
+   its side, a touch tablet) an invisible ::after centred on the control is at least 44px each way,
+   as bot-ui Button's pointer-coarse hit area is. The control must be positioned (`relative`). A phone's
+   width has its own 44px boxes (`touch:`); a mouse sees nothing. */
+@utility finger-hit {
+  @media (pointer: coarse) and (min-width: 768px) {
+    &::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 2.75rem);
+      height: max(100%, 2.75rem);
+      translate: -50% -50%;
+    }
+  }
+}
 
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
@@ -1627,9 +1652,16 @@
 /* One menu density (Polish 4): every menu row is 32px of 14px text, as the account menu's (Grok's
    rows are 32px); the copy's 28px rows made the row, title and Share menus a second size. A
    phone's touch rows keep their 40px. */
-@media (width >= 40rem) {
+@media (width >= 640px) {
   :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"]):not([data-density="touch"]) {
     min-height: 2rem;
+  }
+}
+/* A finger's row (type-scale): on a touch screen past a phone's width (a phone on its side, a touch
+   tablet) every menu row is 44px, as iOS's are; a mouse keeps 32px, a phone its own rows. */
+@media (pointer: coarse) and (min-width: 768px) {
+  :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"]) {
+    min-height: 2.75rem;
   }
 }
 

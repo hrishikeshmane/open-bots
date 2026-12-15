@@ -356,7 +356,7 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
         <button
           aria-controls={detailsId}
           aria-expanded={open}
-          className="press flex min-w-0 flex-1 items-center gap-3.5 px-4 py-2.5 text-left outline-none focus-visible:bg-control"
+          className="press flex min-w-0 flex-1 items-center gap-3.5 px-4 py-2.5 text-left outline-none focus-visible:bg-control finger:self-stretch"
           data-testid="device-open"
           onClick={() => setOpen((was) => !was)}
           type="button"

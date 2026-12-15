@@ -151,7 +151,7 @@ export function NewBotStep() {
 
 /** A category chip, as Connect apps draws them (Grok's pills: grey, the chosen one white). */
 // A phone's chip is a 36px pill inside a clear 4px border: the tap is 44px (QA Q-17), the look and the gaps as before.
-const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-14 font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground touch:h-11 max-md:border-4 max-md:bg-clip-padding md:h-7 md:min-w-0 md:px-3 md:text-13.5";
+const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-14 font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground touch:h-11 max-md:border-4 max-md:bg-clip-padding md:h-7 finger:h-11 finger:min-w-11 finger:border-4 finger:bg-clip-padding md:min-w-0 md:px-3 md:text-13.5";
 
 /** The catalog (a search, category chips, a preview per template), "Start blank" and "Describe". */
 function TemplateGallery() {
