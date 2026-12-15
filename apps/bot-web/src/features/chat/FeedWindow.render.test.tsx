@@ -131,13 +131,13 @@ async function settle() {
 
 describe("the feed's window", () => {
   const rows = Array.from({ length: 300 }, (_, index) => user(index));
-  const mount = async (keep?: ReadonlyArray<string>) => {
+  const mount = async (keep?: ReadonlyArray<string>, list: ReadonlyArray<BotFeedRow> = rows) => {
     const element = document.createElement("div");
     document.body.append(element);
     const root = createRoot(element);
     const render = (next?: ReadonlyArray<string>) =>
       act(async () =>
-        root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never, keep: next })),
+        root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: { ...controller, rows: list } as never, empty: null, environmentId: "env" as never, keep: next })),
       );
     await render(keep);
     await settle();
@@ -238,6 +238,53 @@ describe("the feed's window", () => {
     expect(changed.length).toBeGreaterThan(0);
     expect(changed.filter((node) => !live.contains(node))).toEqual([]);
     await act(async () => root.unmount());
+  });
+
+  it("draws every row while the page prints, and only those near the view again after", async () => {
+    const feed = await mount();
+    await feed.scrollTo(300 * ROW_PX - VIEW_PX);
+    expect(feed.filled().length).toBeLessThanOrEqual(30);
+    // Drawn before the browser lays the page out, in the event itself (no act, no settle).
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(feed.filled()).toEqual(rows.map((row) => row.key));
+    await act(async () => undefined);
+    await act(async () => window.dispatchEvent(new Event("afterprint")));
+    await settle();
+    expect(feed.filled().length).toBeLessThanOrEqual(30);
+    await feed.unmount();
+  });
+
+  it("copies a stretch of messages with who said each", async () => {
+    // The selection starts in a reply, whose Markdown has its own copy (bot-ui BotMarkdown): the feed's wins.
+    const reply: BotFeedRow = { kind: "assistant", key: "user:298", itemId: "r298", runId: "r1", text: "Message number 298 is sorted.", streaming: false, attachments: [], header: null, continues: false } as never;
+    const feed = await mount(undefined, [...rows.slice(0, 298), reply, rows[299]!]);
+    await feed.scrollTo(300 * ROW_PX - VIEW_PX);
+    const bubble = (key: string) => feed.feed.querySelector<HTMLElement>(`[data-row-key="${key}"] [data-message-target]`)!;
+    const words = (element: HTMLElement) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (node.textContent!.includes("Message number")) return node;
+      throw new Error("no words in the bubble");
+    };
+    const range = document.createRange();
+    range.setStart(words(bubble("user:298")), "Message ".length);
+    range.setEnd(words(bubble("user:299")), "Message number".length);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    const copied = new Map<string, string>();
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { setData: (type: string, text: string) => copied.set(type, text) } });
+    // A copy's target is where the selection starts: inside the reply's Markdown.
+    await act(async () => words(bubble("user:298")).parentElement!.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    expect(copied.get("text/plain")).toBe("Bot: number 298 is sorted.\n\nYou: Message number");
+    // Inside one message the page's own copy stands.
+    range.setStart(words(bubble("user:299")), 0);
+    const inOne = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(inOne, "clipboardData", { value: { setData: () => undefined } });
+    await act(async () => bubble("user:299").dispatchEvent(inOne));
+    expect(inOne.defaultPrevented).toBe(false);
+    document.getSelection()!.removeAllRanges();
+    await feed.unmount();
   });
 
   it("keeps the rows it is told to keep (the find bar's match)", async () => {

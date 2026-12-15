@@ -7,7 +7,8 @@
  *
  * Kept with content whatever the window: the row with the focus, rows you pressed or typed in (their
  * own state, Show more or an open step group, would be lost with their content), the rows `keep`
- * names (the find bar's match), and every row while text is selected in the feed.
+ * names (the find bar's match), every row while text is selected in the feed, and every row while
+ * the page prints.
  */
 import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
@@ -50,6 +51,30 @@ export interface FeedWindow {
   readonly topOf: (key: string) => number | null;
   /** The rows as last committed, in order, and whether each has its content in the DOM (a row in a spacer has no element). */
   readonly shown: () => ReadonlyArray<{ readonly key: string; readonly filled: boolean }>;
+}
+
+/**
+ * True while the page prints: from the browser's beforeprint (rendered at once, before it lays the
+ * page out) or a print media match, until afterprint.
+ */
+function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("print");
+    const start = () => flushSync(() => setPrinting(true));
+    const end = () => setPrinting(false);
+    const change = () => (media.matches ? start() : end());
+    window.addEventListener("beforeprint", start);
+    window.addEventListener("afterprint", end);
+    media.addEventListener?.("change", change);
+    return () => {
+      window.removeEventListener("beforeprint", start);
+      window.removeEventListener("afterprint", end);
+      media.removeEventListener?.("change", change);
+    };
+  }, []);
+  return printing;
 }
 
 /** The attribute on a box of older rows (feedWindow `assignChunks`). */
@@ -192,6 +217,7 @@ export function useFeedWindow(options: {
   const frame = useRef<number | null>(null);
 
   spanNow.current = span;
+  const printing = usePrinting();
   const keep = options.keep;
   const keepSet = keep === undefined || keep.length === 0 ? null : new Set(keep);
   // Each row's index by key, kept from where the rows changed (a streamed chunk: the last rows).
@@ -227,6 +253,8 @@ export function useFeedWindow(options: {
   for (const key of toMeasure(arrived, (key) => heights.current.has(key))) measuring.current.add(key);
   const pinnedIndexes: Array<number> = [];
   for (const set of [pinnedKeys, pressed.current, measuring.current]) for (const key of set) pinnedIndexes.push(indexOf(key));
+  // Printing: every row has its content, so the page prints the whole chat (index.css @media print).
+  if (printing) for (let index = 0; index < rows.length; index += 1) pinnedIndexes.push(index);
   const mounted = mountedRows({ count: rows.length, span: spanIndexes, pinned: pinnedIndexes });
   // Older rows in boxes: kept between renders by row key.
   const chunkOf = useRef(new Map<string, string>());
