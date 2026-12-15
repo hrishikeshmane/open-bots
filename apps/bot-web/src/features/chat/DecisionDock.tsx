@@ -8,7 +8,7 @@
  * can say "no, do X instead" while a card waits (§2.2): with only approvals waiting, Enter denies
  * them and steers the message in ("Deny and send", useChat `redirect`, research 29 WP7).
  */
-import { alsoWaitingText, decisionLabel, dockAnnouncement, dockPositionLabel, groupDecisions, type DecisionBatch, type DockedRow, type DockEntry } from "@open-bots/bot-kit/chat";
+import { alsoWaitingText, ANSWERED_ELSEWHERE as ANSWERED_ELSEWHERE_FIRST, decisionLabel, dockAnnouncement, dockPositionLabel, groupDecisions, type DecisionBatch, type DockedRow, type DockEntry } from "@open-bots/bot-kit/chat";
 import { BatchApproval } from "@open-bots/bot-ui/chat/BatchApproval";
 import { DockedCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { ComposerBanner } from "@open-bots/bot-ui/chat/ComposerBanner";
@@ -142,6 +142,13 @@ export function DockFrame(props: { readonly cardKey: string; readonly kind?: str
 
 const NO_ANSWERS: ReadonlySet<string> = new Set();
 
+/**
+ * How long a failed Allow once or Deny waits for the server to say the card closed before it calls
+ * the answer lost: another tab (or a rule) that answered first closes the card a moment before or
+ * after this page's answer is refused, and the refusal is no reason to say "Try again".
+ */
+export const ANSWERED_ELSEWHERE_WAIT_MS = 1500;
+
 /** The request a docked card answers, for a remembered press (connection/pressedAnswers.ts). */
 export function requestIdOf(row: DockedRow): string | null {
   return row.kind === "approval" || row.kind === "draft" ? row.approval.requestId : row.kind === "question" ? row.request.requestId : null;
@@ -186,6 +193,31 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
   const pressedHere = useRef(new Set<string>());
   const latestRows = useRef(rows);
   latestRows.current = rows;
+  // Failed answers waiting to learn whether the card closed meanwhile (answered elsewhere first).
+  const closing = useRef(new Set<() => void>());
+  useEffect(() => {
+    for (const check of [...closing.current]) check();
+  }, [rows]);
+  /** Resolves true once the request no longer waits here (the server closed it), false after the wait. */
+  const closedMeanwhile = useCallback(
+    (requestId: string) =>
+      new Promise<boolean>((resolve) => {
+        const open = () => latestRows.current.some((row) => requestIdOf(row) === requestId && (row.kind !== "approval" && row.kind !== "draft" ? true : row.approval.live));
+        if (!open()) return resolve(true);
+        const timer = setTimeout(() => {
+          closing.current.delete(check);
+          resolve(false);
+        }, ANSWERED_ELSEWHERE_WAIT_MS);
+        const check = () => {
+          if (open()) return;
+          clearTimeout(timer);
+          closing.current.delete(check);
+          resolve(true);
+        };
+        closing.current.add(check);
+      }),
+    [],
+  );
   const { respond, respondEdited, answer, dismiss, alwaysAllow } = controller;
   const remembered = useCallback(
     async (requestId: string, choice: (row: DockedRow | undefined) => string | null, edited: boolean, send: () => Promise<string | null>): Promise<string | null> => {
@@ -200,11 +232,16 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
       setAnswered((current) => new Set(current).add(requestId));
       const failure = await remembered(requestId, choice, edited, send);
       if (failure === null) return null;
+      // Another tab or a rule answered first: the card is closed, so there is nothing to try again.
+      if (await closedMeanwhile(requestId)) {
+        toast({ title: ANSWERED_ELSEWHERE_FIRST, description: "The chat shows what was decided." });
+        return "";
+      }
       setAnswered((current) => new Set([...current].filter((id) => id !== requestId)));
       toast({ type: "error", title: "Couldn't send your answer. Try again." });
       return "";
     },
-    [remembered],
+    [remembered, closedMeanwhile],
   );
   const handlers = useMemo(
     () => ({
