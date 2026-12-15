@@ -536,7 +536,10 @@ try {
   await page.goto(`${web}/bots/${slug}`);
   await page.waitFor("[data-testid=app-shell]", { timeout: 20_000 }).catch(() => undefined);
   const unreachable = await until("the unreachable banner", () => page.evaluate(`(() => { const b = ${q("[data-testid=reach-banner]")}; return b ? { state: b.dataset.state, waiting: b.dataset.waiting !== undefined, text: b.textContent } : null; })()`), (value) => value !== null && (value as { state: string }).state === "computer-unreachable", 40_000).catch(() => null);
-  check("the launcher stopped: the saved app opens and says who is waiting and that OpenBots isn't running", unreachable !== null && (unreachable as { waiting: boolean }).waiting && /Chief of Staff is waiting/.test((unreachable as { text: string }).text), unreachable);
+  const saidWaiting = unreachable !== null && (unreachable as { waiting: boolean }).waiting && /Chief of Staff is waiting/.test((unreachable as { text: string }).text);
+  // What the worker's note of the click held then (written at all, its path, how old), and the page's path.
+  const lastOpen = saidWaiting ? null : await page.evaluate(`(async () => { const response = await caches.match("/__openbots/last-open", { cacheName: "openbots-meta" }); const note = response ? await response.json() : null; return { note: note && { path: note.path, name: note.name, kind: note.kind, ageS: Math.round((Date.now() - note.openedAt) / 1000) }, page: location.pathname, controlled: !!navigator.serviceWorker?.controller }; })()`).catch((error: unknown) => String(error));
+  check("the launcher stopped: the saved app opens and says who is waiting and that OpenBots isn't running", saidWaiting, { unreachable, lastOpen });
   if (shots) {
     for (const [width, height, name] of [[1440, 900, "1440"], [390, 844, "390"]] as const) {
       for (const dark of [false, true]) {
