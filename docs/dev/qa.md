@@ -472,10 +472,12 @@ still counts): it is scrolled into the middle of its scrollers, measured there (
 a finding) and every scroll put back, so a small control cannot hide below a fold; one that cannot
 come out whole is listed in `notTargets` as "scrolled out". Covered (what its centre hits belongs to
 another layer that does not hold it: an open sheet, dialog, menu or popover, or a fixed or sticky
-bar): listed as "covered"; its own shot without that layer measures it. Every run with a touch size
-first checks the probe on a planted page (named: a 24 px button in view, one in a scroller, one
-scrolled away in it, one whose hit area a fixed bar cuts; not named: a 44 px button half scrolled out
-over another; covered: one under an open sheet) and stops if it names the wrong ones; `--self-check`
+bar): scrolled into view the same way, so one a sticky composer hid is measured; one still covered
+after that (an open sheet) is listed as "covered" with what covers it (`by`), and its own shot
+without that layer measures it. Every run with a touch size first checks the probe on a planted page
+(named: a 24 px button in view, one in a scroller, one scrolled away in it, one scrolled under its
+scroller's sticky bar, one whose hit area a fixed bar cuts; not named: a 44 px button half scrolled
+out over another; covered: one under an open sheet) and stops if it names the wrong ones; `--self-check`
 runs only that (seconds, no stack, no build). Each finding names where
 a reach stopped (`stops`). Two named exceptions (`PHONE_TARGET_EXCEPTIONS` in the script, each with
 its reason): the composer's one-line field (a tap anywhere on the composer's surface focuses it) and

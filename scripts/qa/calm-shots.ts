@@ -363,8 +363,9 @@ function auditPage(minTarget) {
     const layer = layerOf(at);
     return layer !== null && !layer.contains(element);
   };
-  // One control: measured, left out, or (scrolled out of its scroller) kept for the pass below.
+  // One control: measured, left out, or (scrolled out of its scroller, or under a bar) kept for the pass below.
   const later = [];
+  const describe = (at) => (at ? `${at.tagName.toLowerCase()}${at.getAttribute("data-testid") ? `[${at.getAttribute("data-testid")}]` : ""}${at.getAttribute("data-slot") ? `[${at.getAttribute("data-slot")}]` : ""} "${label(at).slice(0, 24)}"` : "nothing");
   const measure = (element, scrolled) => {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) return;
     if (element.closest("[inert],[aria-hidden=true],[data-sonner-toaster]")) return;
@@ -407,7 +408,9 @@ function auditPage(minTarget) {
       return;
     }
     if (coveredAtCentre(element, host, cx, cy)) {
-      notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "covered" });
+      // A bar it scrolled under (a sticky composer) lets go of it after a scroll; an open sheet does not.
+      if (scrolled) notTargets.push({ control: label(element), testid: element.getAttribute("data-testid") ?? "", why: "covered", by: describe(document.elementFromPoint(cx, cy)) });
+      else later.push(element);
       return;
     }
     if (!hits(cx, cy)) return;
@@ -429,10 +432,11 @@ function auditPage(minTarget) {
   };
   if (minTarget >= 44) {
     for (const element of document.querySelectorAll(CONTROL)) measure(element, false);
-    // A control scrolled out of its scroller is not a target there, but it is one a scroll away: each
-    // is scrolled into the middle of its scrollers, measured there (`scrolledIntoView` on a finding),
-    // and every scroll position is put back at once, so the page reads as it was shot. Only one that
-    // still cannot come out whole (its scroller is smaller than it) is listed as "scrolled out".
+    // A control scrolled out of its scroller, or scrolled under a bar, is not a target there, but it is
+    // one a scroll away: each is scrolled into the middle of its scrollers, measured there
+    // (`scrolledIntoView` on a finding), and every scroll position is put back at once, so the page
+    // reads as it was shot. Only one that still cannot come out whole (its scroller is smaller than
+    // it) is listed as "scrolled out", and one still covered (an open sheet) as "covered".
     for (const element of later) {
       const saved = [];
       for (let node = element.parentElement; node; node = node.parentElement) if (node.scrollTop !== 0 || node.scrollLeft !== 0 || node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) saved.push([node, node.scrollTop, node.scrollLeft]);
@@ -645,8 +649,9 @@ function auditPage(minTarget) {
 /**
  * The phone-target probe's own check (touch-left), on a planted page a phone's size, so a change to
  * the probe can neither hide a real small target nor bring back a control a finger cannot reach yet.
- * Named: a 24 px button in view, one in view inside a scroller, one scrolled away inside it (measured
- * where a scroll brings it), one whose grown hit area a fixed bar cuts at its edge. Not named: 44 px
+ * Named: a 24 px button in view, one in view inside a scroller, one scrolled away inside it and one
+ * scrolled under its scroller's sticky bar (each measured where a scroll brings it), one whose grown
+ * hit area a fixed bar cuts at its edge. Not named: 44 px
  * buttons (one of them half scrolled out of its scroller, above another button: whole once scrolled),
  * a 24 px button whose ::after makes 44 px. Not a target now: a 24 px button with a 44 px ::after
  * under an open fixed sheet. Returns what came out wrong (empty: ok).
@@ -668,6 +673,12 @@ async function probeSelfCheck(): Promise<Array<string>> {
     </div>
   </div>
   <button data-testid="below" style="left: 0; top: 220px; width: 300px; height: 44px">f</button>
+  <div data-scrolled="140" style="position: absolute; left: 240px; top: 100px; width: 140px; height: 120px; overflow-y: auto">
+    <div style="position: sticky; z-index: 1; top: 0; height: 40px; margin-bottom: -40px; background: #eee"></div>
+    <div style="position: relative; height: 400px">
+      <button data-testid="small-under-sticky" style="left: 10px; top: 150px; width: 24px; height: 24px">j</button>
+    </div>
+  </div>
   <button class="grown" data-testid="edge-under-bar" style="left: 20px; top: 330px; width: 24px; height: 24px">g</button>
   <div style="position: fixed; left: 0; right: 0; top: 300px; height: 26px; background: #eee"></div>
   <button class="grown" data-testid="under-sheet" style="left: 20px; top: 560px; width: 24px; height: 24px">h</button>
@@ -676,12 +687,12 @@ async function probeSelfCheck(): Promise<Array<string>> {
   try {
     const page = await browser.newPage({ width: 390, height: 844, mobile: true });
     // A phone's layout viewport (390 px wide), as the app's own meta tag gives it.
-    await page.evaluate(`(document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1">', document.body.innerHTML = ${JSON.stringify(html)}, "noop")`);
+    await page.evaluate(`(document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1">', document.body.innerHTML = ${JSON.stringify(html)}, document.querySelectorAll("[data-scrolled]").forEach((node) => (node.scrollTop = Number(node.dataset.scrolled))), "noop")`);
     const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }> };
     const named = found.hitTargets.map((target) => target.testid).toSorted();
     const skipped = found.notTargets.map((target) => `${target.testid} (${target.why})`).toSorted();
     const problems: Array<string> = [];
-    const wantNamed = ["edge-under-bar", "small", "small-in-scroller", "small-scrolled-away"];
+    const wantNamed = ["edge-under-bar", "small", "small-in-scroller", "small-scrolled-away", "small-under-sticky"];
     const wantSkipped = ["under-sheet (covered)"];
     if (named.join() !== wantNamed.join()) problems.push(`named ${JSON.stringify(named)}, want ${JSON.stringify(wantNamed)}`);
     if (skipped.join() !== wantSkipped.join()) problems.push(`not targets ${JSON.stringify(skipped)}, want ${JSON.stringify(wantSkipped)}`);
