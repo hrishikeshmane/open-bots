@@ -154,7 +154,7 @@ const LINKED_TOP_GAP_PX = 64;
  * at it at once (no travel: the page opens there), it rings like a quote's jump (theme.css
  * `[data-attention]`, --duration-attention; a fade only under reduced motion), and the row keeps
  * `data-linked` until another link. While the chat settles (replies above it rendering, the feed
- * keeping to the bottom) it is put back twice in the first second, unless the reader scrolled.
+ * keeping to the bottom) it is held there for the first second, unless the reader scrolled.
  * Returns false when it never rendered.
  */
 export function scrollToLinkedMessage(rowKey: string): Promise<boolean> {
@@ -176,12 +176,20 @@ export function scrollToLinkedMessage(rowKey: string): Promise<boolean> {
         let touched = false;
         const touch = () => (touched = true);
         for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) scroller?.addEventListener(type, touch, { once: true, passive: true });
-        for (const at of [300, 900]) {
-          window.setTimeout(() => {
-            const again = document.querySelector<HTMLElement>(selector);
-            if (!touched && again && !topInView(again)) place(again);
-          }, at);
-        }
+        const putBack = () => {
+          const again = document.querySelector<HTMLElement>(selector);
+          if (!touched && again && !topInView(again)) place(again);
+        };
+        // Held there every frame of the first second, so the settling chat never shows it moving
+        // away and back (a slow computer drew it out of view for a moment between two put-backs);
+        // the two timed ones stay for a tab that draws no frames.
+        const holdUntil = performance.now() + 1_000;
+        const hold = () => {
+          putBack();
+          if (!touched && performance.now() < holdUntil) requestAnimationFrame(hold);
+        };
+        requestAnimationFrame(hold);
+        for (const at of [300, 900]) window.setTimeout(putBack, at);
         resolve(true);
         return;
       }
