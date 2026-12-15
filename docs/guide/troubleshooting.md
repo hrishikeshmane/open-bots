@@ -98,10 +98,10 @@ you", and **Settings › Advanced › Diagnostics** shows it as **Server setting
 when OpenBots runs as a service (`SETTINGS_SET_ASIDE`).
 
 **`openbots status` says "the server keeps exiting".**
-OpenBots tries the server again every few seconds (at most every 30). When another program holds
-the server's port, status says so (and names it when it can): stop that program, or move OpenBots with
-`openbots restart --port N`. Otherwise `openbots logs` shows why it exits; `openbots stop` stops
-the tries.
+OpenBots tries the server again every few seconds (at most every 30). When another program holds the
+server's port, status says so (and names it when it can): stop that program, or move OpenBots with
+`openbots restart --port N`. Otherwise `openbots logs` shows why it exits; `openbots stop` stops the
+tries.
 
 **The installer says "there is no OpenBots release yet".**
 OpenBots has no published release so far, so there is nothing to download yet, and the installer
@@ -151,9 +151,9 @@ While the disk is full, OpenBots says so once in `openbots logs` and waits longe
 (up to five minutes); once there is room again it picks up by itself, with no restart.
 
 **Setup says Bots' commands "can't run safely from a folder this deep".**
-OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose`
-says by how much, for the `bot-tmp` folder inside it; a link in it counts as the real path). Pick
-a state folder you own whose full path is 64 characters or less, run
+OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says
+by how much, for the `bot-tmp` folder inside it; a link in it counts as the real path). Pick a state
+folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
@@ -229,19 +229,21 @@ it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude
 running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
 
 **`openbots setup` or `openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
-Another program holds that port: the message names it, and nothing was started (setup checks
-before it downloads anything). This happens only for a port you chose, or one a start already recorded: on a first start the
-usual ports move to free ones by themselves ("the usual ports are taken here, so this install uses
-… (remembered)"). Pick free ones:
+Another program holds that port: the message names it, and nothing was started (setup checks before
+it downloads anything). This happens only for a port you chose, or one a start already recorded: on
+a first start the usual ports move to free ones by themselves ("the usual ports are taken here, so
+this install uses … (remembered)"). Pick free ones:
 `openbots start --port 4873 --web-port 5274 --control-port 4879` (or `OPEN_BOTS_SERVER_PORT`,
 `OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
 port while OpenBots starts, `start` stops everything it started and says which port.
 
 **The signed-in link doesn't work.**
-It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new
-one (`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type
-it on the app's Connect page. Or skip the link: a browser that isn't connected shows a
-code; type it where OpenBots is already signed in on this computer. From your laptop, use `openbots connect` ([From your laptop](install.md#from-your-laptop)). To use another device, set up [remote access](remote-access.md).
+It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one
+(`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type it on
+the app's Connect page. Or skip the link: a browser that isn't connected shows a code; type it where
+OpenBots is already signed in on this computer. From your laptop, use `openbots connect`
+([From your laptop](install.md#from-your-laptop)). To use another device, set up
+[remote access](remote-access.md).
 
 **My phone can't reach OpenBots.**
 **Settings › Computer › Remote access** (or `openbots url status`) should say it's on; while it's
@@ -252,8 +254,8 @@ the address. If `openbots url` says Tailscale needs you as its operator, run
 from Safari, for pushes.
 
 **A Bot says your provider doesn't offer its model on this account.**
-Your account can't use that model. The card offers a
-model that worked here; or pick another in the Bot's panel (**Details › Model**).
+Your account can't use that model. The card offers a model that worked here; or pick another in the
+Bot's panel (**Details › Model**).
 
 **"Codex 0.144.3 is too old for Bots".**
 Codex Bots need Codex 0.166.0 or newer: an older one refuses the settings OpenBots writes for
@@ -262,12 +264,12 @@ installed it), then **Re-check** on the **Codex** row in **Settings › Models a
 `openbots setup`). Claude Bots are not affected.
 
 **Codex cards only offer Allow once.**
-Run `npm run verify:codex-bots-offline` in the checkout (no model call). Run it
-again after every Codex update.
+Run `npm run verify:codex-bots-offline` in the checkout (no model call). Run it again after every
+Codex update.
 
 **A Bot's routines are paused.**
-Routines from templates and imports start paused; resume them in the Bot's panel
-(**Routines**). If the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
+Routines from templates and imports start paused; resume them in the Bot's panel (**Routines**). If
+the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
 
 **`openbots: command not found`.**
 Add `export PATH="$HOME/.local/bin:$PATH"` to your shell's rc file and open a new shell.
