@@ -424,11 +424,11 @@ export function derivePendingStatus(chat: Pick<ThreadChatView, "items" | "activi
   }
   switch (chat.activity.runStatus) {
     case "queued":
-      return { label: "Queued", since: runStart };
+      return { label: START_UP.queued, since: runStart };
     case "preparing":
-      return { label: "Getting ready", since: runStart };
+      return { label: START_UP.preparing, since: runStart };
     case "starting":
-      return { label: "Starting", since: runStart };
+      return { label: START_UP.starting, since: runStart };
     default:
       // Nothing says whether it thinks or writes yet (a Claude turn shows nothing until its first
       // block ends): "Working" is true either way, "Thinking" only sometimes.
@@ -438,6 +438,19 @@ export function derivePendingStatus(chat: Pick<ThreadChatView, "items" | "activi
 
 /** The pending row's label while nothing says more (a run's start-up, a reply not yet shown). */
 export const WORKING = "Working";
+
+/** The labels of a run's start-up phases, each true only until the work begins. */
+const START_UP = { queued: "Queued", preparing: "Getting ready", starting: "Starting" } as const;
+const START_UP_LABELS: ReadonlySet<string> = new Set(Object.values(START_UP));
+
+/**
+ * A pending label that names the run's start-up ("Queued", "Getting ready", "Starting"), not a
+ * step: the row lets the next label replace it at once instead of holding it to be read, as it
+ * stops being true the moment the work begins (the reply's words can already be up).
+ */
+export function isStartUpLabel(label: string): boolean {
+  return START_UP_LABELS.has(label);
+}
 
 /** The newest time anything of the run moved (epoch ms): an item's update, end or start. */
 function latestActivityAt(items: ReadonlyArray<ChatItem>): number {
