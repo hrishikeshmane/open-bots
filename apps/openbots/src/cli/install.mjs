@@ -46,6 +46,8 @@ export async function runInstall(cli, command) {
           // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
           cli.die(error.message, wordOf(error, "SETUP_FAILED"));
         }
+        // Ctrl-C reaches the installed copy too, which says how to carry on and exits: this one waits for that line (qa-4 f-10).
+        process.on("SIGINT", () => {});
         const handed = spawnSync(process.execPath, [appPaths(cli.layout).launcher, ...cli.handedArgs], {
           stdio: "inherit",
           env: { ...process.env, OPEN_BOTS_SETUP_CHANGES: JSON.stringify(installed.changes) },
@@ -87,7 +89,8 @@ export async function runInstall(cli, command) {
           try {
             if (managedService(cli)) return void (await serviceCli(cli).through("start"));
             markStopped(cli.layout.runDir, false);
-            await locked(cli, () => startUnlocked(cli));
+            // null: another setup or start had it up already (startUnlocked waited for it): nothing started here (qa-4 f-20).
+            return (await locked(cli, () => startUnlocked(cli))) !== null;
           } finally {
             cli.hushed = false;
           }
@@ -230,8 +233,15 @@ export async function runInstall(cli, command) {
           markStopped(cli.layout.runDir, true);
           // The Tailscale Serve mapping this install made goes too (as at a stop): nothing would answer it.
           await remoteCli(cli).releaseForStop();
-          if (managedService(cli)) await serviceCli(cli).through("stop").catch(() => {});
-          await locked(cli, () => stopUnlocked(cli));
+          // Through the service manager when one runs it, and said as `openbots stop` says it: it read "not running" right after (qa-4 u-03).
+          let stopped = false;
+          if (managedService(cli)) {
+            const before = supervisorAlive(cli, readPid(cli)) ? readPid(cli) : null;
+            await serviceCli(cli).through("stop").catch(() => {});
+            stopped = before !== null && !supervisorAlive(cli, before);
+            if (stopped && cli.saidStopped !== before) cli.say(`stopped (supervisor pid ${before}, through the service)`);
+          }
+          await locked(cli, () => stopUnlocked(cli, { quietIfStopped: stopped }));
           await stopManagedExecutor(cli.layout, cli.say);
         },
         removeService: () => serviceCli(cli).uninstall(),
