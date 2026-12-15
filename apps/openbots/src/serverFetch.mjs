@@ -21,6 +21,7 @@ import * as path from "node:path";
 import { childReason } from "./childReason.mjs";
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
 import { rethrowWithProxyNote } from "./downloadFetch.mjs";
+import { downloadTemp, dropTemp, sweepDeadTemps } from "./downloadTemp.mjs";
 import { firstLink } from "./install.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
 import { StatusError } from "./statusWords.mjs";
@@ -206,7 +207,7 @@ export async function fetchSums(tag, { fetchImpl } = {}) {
 export async function downloadArchive(want, dest, { fetchImpl, log = () => {}, onProgress = () => {}, timeoutMs = 30 * 60_000 } = {}) {
   const max = want.size ?? MAX_ARCHIVE_BYTES;
   fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  const tmp = downloadTemp(dest);
   try {
     const { response } = await openHttps(want.url, { fetchImpl, timeoutMs });
     if (!response.ok) throw new Error(`${want.url}: HTTP ${response.status}`);
@@ -242,9 +243,12 @@ export async function downloadArchive(want, dest, { fetchImpl, log = () => {}, o
     fs.renameSync(tmp, dest);
     return dest;
   } finally {
-    fs.rmSync(tmp, { force: true });
+    dropTemp(tmp);
   }
 }
+
+/** The temp name of a download or copy into server/ (`<sha256>.tar.gz.tmp-<pid>-<ms>`, downloadTemp.mjs); group 1 is the writer's pid. */
+const ARCHIVE_TEMP = /^[0-9a-f]{64}\.tar\.gz\.tmp-(\d+)-\d+$/;
 
 /** The offline archive a person supplied: `--server-archive`, else OPEN_BOTS_SERVER_ARCHIVE, else null. */
 export const offlineArchive = (given, env = process.env) => (given || env.OPEN_BOTS_SERVER_ARCHIVE ? path.resolve(given || env.OPEN_BOTS_SERVER_ARCHIVE) : null);
@@ -253,10 +257,11 @@ export const offlineArchive = (given, env = process.env) => (given || env.OPEN_B
  * The pinned archive `want` in the cache, checked whole (cachedArchive's path). From `offline` (a
  * file a person supplied: checked, then copied into the cache, never downloaded around), else the
  * cache, else downloaded. A cached file that fails its check is removed and downloaded again.
+ * A temp file a killed download or copy left there is removed first, once its writer is gone.
  * Only `openbots setup`, `openbots update`, `npm run setup` and the bump call this.
  */
 export async function ensureServerArchive(want, { offline = null, cache = cacheDir(), fetchImpl, log = () => {}, onProgress = () => {} } = {}) {
-  privateServerCache(cache);
+  sweepDeadTemps(privateServerCache(cache), ARCHIVE_TEMP);
   const cached = cachedArchive(want, cache);
   if (offline !== null) {
     checkArchiveFile(offline, want);

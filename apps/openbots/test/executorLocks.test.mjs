@@ -225,19 +225,25 @@ describe("one Executor install at a time per state dir (install.lock)", () => {
     assert.deepEqual(list(w.runtimeDir), [`${VERSION}-${KEY}`]);
   });
 
-  it("another process's live download in the shared cache stays; one nothing has written for 40 minutes goes", async () => {
+  it("another process's live download in the shared cache stays, however long nothing wrote it; a dead writer's goes; other names stay", async () => {
     const w = world();
-    const sleeper = spawn("sleep", ["30"]);
+    const dead = spawn(process.execPath, ["-e", "0"]);
+    await new Promise((resolve) => dead.once("exit", resolve));
+    const sleeper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
     try {
       fs.mkdirSync(w.cacheDir, { recursive: true, mode: 0o700 });
-      const live = path.join(w.cacheDir, `${"c".repeat(64)}.tgz.tmp-${sleeper.pid}-${Date.now()}`);
-      const stuck = path.join(w.cacheDir, `${"d".repeat(64)}.tgz.tmp-${sleeper.pid}-${Date.now() - 40 * 60_000}`);
-      fs.writeFileSync(live, "partial");
-      fs.writeFileSync(stuck, "partial");
-      age(stuck, 40 * 60_000);
+      const at = (name) => path.join(w.cacheDir, name);
+      const live = `${"c".repeat(64)}.tgz.tmp-${sleeper.pid}-${Date.now()}`;
+      const quiet = `${"d".repeat(64)}.tgz.tmp-${sleeper.pid}-${Date.now() - 40 * 60_000}`;
+      const gone = `${"e".repeat(64)}.tgz.tmp-${dead.pid}-${Date.now()}`;
+      const others = [`${"e".repeat(64)}.tgz.tmp-${dead.pid}-1.part`, `notes.tgz.tmp-${dead.pid}-1`, `${"e".repeat(64)}.tar.gz.tmp-${dead.pid}-1`];
+      for (const name of [live, quiet, gone, ...others]) fs.writeFileSync(at(name), "partial");
+      age(at(quiet), 40 * 60_000);
       await ensureExecutorRuntime(w.paths, ensureOptions(w));
-      assert.ok(fs.existsSync(live), "a live pid's fresh download is kept");
-      assert.equal(fs.existsSync(stuck), false, "a download no one has written to for 40 minutes is removed");
+      assert.ok(fs.existsSync(at(live)), "a live pid's fresh download is kept");
+      assert.ok(fs.existsSync(at(quiet)), "a live pid's download nothing has written for 40 minutes is kept (never by age)");
+      assert.equal(fs.existsSync(at(gone)), false, "a dead writer's download is removed");
+      for (const name of others) assert.ok(fs.existsSync(at(name)), `${name} is not a download temp of this cache: kept`);
     } finally {
       sleeper.kill();
     }
