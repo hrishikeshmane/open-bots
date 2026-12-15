@@ -5,7 +5,8 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { botShellPaths, transcriptDirNames } from "../src/control/botFolderSettings.mjs";
-import { ensureBotsSettings, seatsNotIsolated, uncoveredBotFolders } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { seatsNotIsolated, uncoveredBotFolders } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { importKit } from "../src/kit.mjs";
 import { roomSeatFolders, SEAT_FILES_VERSION, seatLinks, seatSourceDigest, seatDenyPlan, seatFolder, seatOf, strangersIn, underRoomsRoot, writeSeatFolder } from "../src/control/roomSeats.mjs";
