@@ -335,8 +335,9 @@ round.
 ### 4.6 Rate and budget
 
 Channel turns count against the 48/day; adapters honour `Retry-After` and a 1/s post floor; the
-journal holds, never drops, on 429; it is bounded (10 MB per surface, oldest `replied`/`dropped`
-pruned first).
+journal holds, never drops, on 429; it is bounded: past 512 KB per surface the gateway drops the
+lines the host has read, never one it has not (`JOURNAL_MAX_BYTES`: the host reads the whole file
+every tick on the launcher's thread, about 7.5 ms a megabyte).
 
 ### 4.7 The two-gateways trap
 
