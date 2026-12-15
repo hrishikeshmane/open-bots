@@ -700,13 +700,16 @@ npm install -g corepack   # once
 npm run setup             # the installs and the pinned chat server
 npm run build             # the web app
 npm run install-cli       # the openbots command, in ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"   # for this terminal, if install-cli says it isn't on your PATH (a Mac's isn't)
 openbots setup            # starts OpenBots and opens it, signed in
 ```
 
 `npm run setup` downloads the pinned server's archive into the shared cache once (every other
 worktree reuses it). `npm run install-cli` puts a small `openbots` shim in `~/.local/bin` that
 runs that checkout's launcher (`--dir DIR` for another folder; run it again after moving the
-checkout). It never replaces a file it didn't write, and setup never replaces it either.
+checkout). When that folder isn't on your PATH it says so and names the file your shell reads at a
+new terminal (`~/.zshrc` for zsh, a Mac's default) to put the `export` line in. It never replaces a
+file it didn't write, and setup never replaces it either.
 `openbots setup` from a checkout skips the install step and runs the rest. It doesn't turn on the
 always-on service by itself: `openbots service install` does, or Settings › Computer › **Keeps
 running after a restart**. The checkout with its installs is about 1.8 GB.
