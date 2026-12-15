@@ -132,7 +132,7 @@ export function openSignInPopup(providerName: string): Window | null {
   if (popup === null) return null;
   try {
     popup.document.title = `Opening ${providerName}…`;
-    popup.document.body.style.cssText = "margin:0;display:grid;place-items:center;height:100vh;font:15px system-ui,sans-serif;color:#666";
+    popup.document.body.style.cssText = "margin:0;display:grid;place-items:center;height:100vh;font:0.9375rem system-ui,sans-serif;color:#666";
     popup.document.body.textContent = `Opening ${providerName}…`;
   } catch {
     // nothing to write into: it still goes on
