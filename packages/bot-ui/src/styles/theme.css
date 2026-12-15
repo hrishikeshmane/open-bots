@@ -529,9 +529,9 @@
  * Each is named by its px at the 16px default, so nothing moves there: `text-13` is 13px until a
  * person asks for larger text. Use these, never `text-[13px]` (scripts/test/type-scale.test.mjs);
  * registered with tailwind-merge in lib/utils.ts (TYPE_SCALE). Line heights take the spacing scale
- * (`leading-4.5` is 18px), which is rem too.
+ * (`leading-4.5` is 18px), which is rem too. Static, so plain CSS can use `var(--text-13)`.
  */
-@theme {
+@theme static {
   --text-9: 0.5625rem;
   --text-10: 0.625rem;
   --text-10\.5: 0.65625rem;
