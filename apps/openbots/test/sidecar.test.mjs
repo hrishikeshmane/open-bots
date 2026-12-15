@@ -200,3 +200,44 @@ test("the sidecar gives up on a child that keeps dying young, and says so in its
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the sidecar rotates its log: at most the live log and two copies, whatever the child writes (soak)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sidecar-rotate-"));
+  let sidecar = null;
+  try {
+    // A child that writes a 200-byte line every 5 ms: far past the 1,000-byte cap between rotations.
+    const script = `setInterval(() => process.stdout.write("x".repeat(199) + "\\n"), 5);`;
+    const config = {
+      name: "executor",
+      command: process.execPath,
+      args: ["-e", script],
+      cwd: dir,
+      env: {},
+      logFile: path.join(dir, "executor.log"),
+      pidFile: path.join(dir, "sidecar.pid"),
+      stateFile: path.join(dir, "state.json"),
+      rotateAtBytes: 1_000,
+      rotateEveryMs: 100,
+    };
+    const configFile = path.join(dir, "sidecar.json");
+    fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
+    // Its own stdout goes to the same log, as executorSidecar.mjs starts it.
+    const out = fs.openSync(config.logFile, "a", 0o600);
+    sidecar = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), configFile], { detached: true, stdio: ["ignore", out, out] });
+    fs.closeSync(out);
+    // Rotated at least three times: `.2` exists and was itself replaced once (its content moved on).
+    const second = await until(() => fs.existsSync(`${config.logFile}.2`));
+    assert.ok(second, "the log was rotated twice");
+    const firstSecond = fs.statSync(`${config.logFile}.2`).mtimeMs;
+    assert.ok(await until(() => fs.existsSync(`${config.logFile}.2`) && fs.statSync(`${config.logFile}.2`).mtimeMs !== firstSecond), "and again");
+    const files = fs.readdirSync(dir).filter((name) => name.startsWith("executor.log")).sort();
+    assert.deepEqual(files, ["executor.log", "executor.log.1", "executor.log.2"], "two copies kept, never a third");
+    for (const name of files) assert.equal(fs.statSync(path.join(dir, name)).mode & 0o777, 0o600, `${name} stays 0600`);
+  } finally {
+    if (sidecar !== null) {
+      process.kill(sidecar.pid, "SIGTERM");
+      await new Promise((resolve) => sidecar.once("exit", resolve));
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
