@@ -35,13 +35,13 @@ version with rough edges.
   both finish.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
-  shell's startup file (`~/.zshrc` on a Mac).
+  shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).
 - **Clearer words in the terminal.** `openbots uninstall` says what it stopped and that the files
   your Bots made are in the folder it would delete. `openbots reset` says how to start again.
   `openbots restart` no longer prints a new pairing link: open tabs reconnect by themselves. A
   download that fails to unpack always says why.
 - **A settings file cut by a full disk or a crash no longer stops the next start.** OpenBots keeps
-  the cut file beside it and starts on its defaults. `openbots status` and Settings › Diagnostics
+  the cut file beside it and starts on its defaults. `openbots status` and Settings › Advanced › Diagnostics
   name that file until you delete it.
 - **A full disk is said once**, in the log and in `openbots status`, and OpenBots picks up by itself
   when there is room again.

@@ -74,7 +74,7 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **A settings file cut mid-write is set aside, never deleted, and named until the person deletes
   it.** Every file another process or the next start reads is replaced whole. A server
   `settings.json` cut anyway is kept as `settings.json.cut-<time>`, the start goes on with the
-  server's defaults, and `openbots status` and Settings › Diagnostics name the file. Why: a full disk
+  server's defaults, and `openbots status` and Settings › Advanced › Diagnostics name the file. Why: a full disk
   mid-write left a cut file that stopped every later start, and under the always-on service a
   one-time warning reached only the log. The file itself is the record, so nothing can go stale.
   #195, #225
