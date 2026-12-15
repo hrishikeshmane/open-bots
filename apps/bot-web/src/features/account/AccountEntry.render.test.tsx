@@ -9,7 +9,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1, featuredConnected: false };
+const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1, featuredConnected: false, path: "/" };
 const ready = <A,>(value: A) => ({ status: "ready" as const, value, at: 0 });
 const gmail = () => ({ id: "app_g", slug: "gmail", name: "Gmail", state: "connected", status: state.signedOut ? "signed_out" : "connected", requirements: [], accounts: [], tools: [], filtered: [], classes: {} });
 
@@ -35,6 +35,7 @@ vi.mock("../../lib/owner", () => ({ useOwnerName: () => ({ name: "Ada Lovelace",
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   Link: ({ to: _to, hash: _hash, ...props }: Record<string, unknown>) => createElement("a", props),
+  useRouterState: (options: { readonly select: (router: { readonly location: { readonly pathname: string } }) => unknown }) => options.select({ location: { pathname: state.path } }),
 }));
 vi.mock("../settings/useRegistry", () => ({ useRegistry: () => null }));
 vi.mock("../../connection/client", () => ({ t3: {} }));
@@ -52,7 +53,7 @@ afterEach(async () => {
   root = null;
   host = null;
   opened.length = 0;
-  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1, featuredConnected: false });
+  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1, featuredConnected: false, path: "/" });
   document.body.innerHTML = "";
 });
 async function render(element: ReactElement = createElement(AccountFooterRow)) {
@@ -176,5 +177,18 @@ describe("the phone's account sheet", () => {
     const view = await render(createElement(AccountSheetButton, { mode: "desktop" }));
     expect(view.querySelector("[data-testid=account-sheet-button]")).toBeNull();
   });
-});
 
+  it("shows no Connect apps pill while setup's screen (Connect Claude) is up: nothing can run yet (D142.4)", async () => {
+    state.signedOut = false;
+    state.path = "/welcome";
+    const view = await render();
+    expect(view.querySelector("[data-testid=account-button]")).not.toBeNull();
+    expect(view.querySelector("[data-testid=connect-apps]")).toBeNull();
+  });
+
+  it("shows the pill again everywhere else", async () => {
+    state.signedOut = false;
+    state.path = "/bots/openbot";
+    expect((await render()).querySelector("[data-testid=connect-apps]")).not.toBeNull();
+  });
+});

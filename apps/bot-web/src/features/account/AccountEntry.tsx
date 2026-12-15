@@ -1,6 +1,6 @@
 import { recommendedCards } from "@open-bots/bot-kit/connectors";
 import { Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -34,6 +34,8 @@ export function AccountFooterRow() {
   const apps = useConnectApps();
   const phoneCredential = useIsPhoneCredential();
   const rail = useShell().sidebarForm === "rail";
+  // Setup's one screen (Connect Claude, or the one other thing that blocks): nothing can run yet, so no Connect apps pill beside it (D142.4).
+  const onSetup = useRouterState({ select: (router) => router.location.pathname === "/welcome" });
   if (environment === null && rail) {
     return (
       <Link aria-label="Not connected: connect a server" className="grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring" data-testid="account-connect" title="Not connected" to="/connect">
@@ -143,8 +145,8 @@ export function AccountFooterRow() {
           </MenuTrigger>
           {menu}
         </Menu>
-        {/* A phone's token can't connect apps: the face alone. */}
-        {phoneCredential ? null : <ConnectAppsPill attention={appsLine} onOpen={() => openConnectAppsFor(apps.needsYou)} />}
+        {/* A phone's token can't connect apps, and on setup's screen nothing runs yet: the face alone. */}
+        {phoneCredential || onSetup ? null : <ConnectAppsPill attention={appsLine} onOpen={() => openConnectAppsFor(apps.needsYou)} />}
       </div>
       {forgetDialog}
     </div>

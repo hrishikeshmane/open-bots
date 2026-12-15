@@ -61,7 +61,7 @@ the words, times, tags and dots removed *inside* rows show in the per-surface no
 | Section headings (Daily, Personal, Work): groups keep their order, split by a 10px gap | The section's name: the row menu (Move to…) and the palette | Big face (36px), name, one preview line |
 | Status words ("Approval", "Handoff", "Working"), times, the unread dot, tag chips ("Pri…") | The word: the badge's tooltip and the row's accessible name; the tag: the row's tooltip and the Bot panel | A badge on the face: needs you (amber), failed (red), working (green) |
 | The brand row's pencil and magnifier as square icons | | Search and New as two round 32px buttons (Grok), the OpenBots wordmark |
-| Machine name and the settings gear in the footer | Settings, theme, readiness: the avatar's menu | Your avatar and one "Connect apps" pill with the connected apps' icons (Grok) |
+| Machine name and the settings gear in the footer | Settings, theme, readiness: the avatar's menu | Your avatar and one "Connect apps" pill with the connected apps' icons (Grok); not while setup's screen is up (Connect Claude: nothing can run yet, D142.4) |
 
 Unread: the name goes `font-semibold` and the preview `text-foreground` (no dot). Hover keeps Pin and
 "⋯" in the row's end (T3), over nothing now. Before ~31, after ~13 (4 rows).
