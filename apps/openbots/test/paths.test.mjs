@@ -241,14 +241,23 @@ describe("the dedicated $HOME OpenBots' T3 runs with (FOUNDATION §11h)", () => 
   it("on this Mac: the dedicated home finds the login keychain, as Claude's `security` calls do", { skip: process.platform !== "darwin" && "macOS only: the login keychain" }, () => {
     const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-keychain-")));
     try {
-      const layout = { dedicatedHome: true, userHome: os.homedir(), serverHome: path.join(scratch, "home") };
+      // A stand-in user home with a login keychain file planted (the tests' HOME is a stranger's, and
+      // the real one is never read): `security` finds a default keychain only through
+      // $HOME/Library/Keychains, and this asks where it is, never what it holds.
+      const userHome = path.join(scratch, "user");
+      const login = path.join(userHome, "Library", "Keychains", "login.keychain-db");
+      fs.mkdirSync(path.dirname(login), { recursive: true });
+      fs.writeFileSync(login, "");
+      const layout = { dedicatedHome: true, userHome, serverHome: path.join(scratch, "home") };
       const keychain = (homeDir) => spawnSync("/usr/bin/security", ["default-keychain", "-d", "user"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: homeDir } });
       fs.mkdirSync(path.join(scratch, "bare"));
       assert.notEqual(keychain(path.join(scratch, "bare")).status, 0, "control: a moved $HOME alone finds no keychain");
+      assert.equal(keychain(userHome).status, 0, "control: the stand-in user home has one");
       ensureServerHome(layout, { platform: "darwin" });
       const found = keychain(layout.serverHome);
       assert.equal(found.status, 0, found.stderr);
-      assert.match(found.stdout, /login\.keychain/);
+      assert.match(found.stdout, /login\.keychain-db/);
+      assert.ok(found.stdout.includes(login), `the user's keychain, through the link: ${found.stdout}`);
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });
     }
