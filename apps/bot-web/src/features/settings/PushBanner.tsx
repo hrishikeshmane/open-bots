@@ -130,7 +130,7 @@ export function PushBanner(props: { readonly source?: PermissionSource; readonly
           ) : shown === "denied" ? (
             <Popover>
               <PopoverTrigger
-                className="shrink-0 rounded-sm text-13 font-medium text-strong underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                className="shrink-0 rounded-sm text-13 font-medium text-strong underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11"
                 data-testid="push-banner-how"
               >
                 How to allow

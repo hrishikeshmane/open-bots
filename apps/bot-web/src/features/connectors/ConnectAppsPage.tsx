@@ -128,7 +128,7 @@ export function ConnectAppsDialog() {
             </>
           ) : (
             <>
-              <button aria-label="Back" className="press -ms-1.5 inline-flex h-8 min-w-0 items-center gap-1 rounded-full pe-2 ps-1 text-14 text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11" data-testid="apps-back" onClick={popView} type="button">
+              <button aria-label="Back" className="press -ms-1.5 inline-flex h-8 min-w-0 items-center gap-1 rounded-full pe-2 ps-1 text-14 text-muted-foreground hover:bg-row-hover hover:text-foreground touch:min-h-11" data-testid="apps-back" onClick={popView} type="button">
                 <ChevronLeftIcon className="size-4 shrink-0" />
                 <DialogTitle className="min-w-0 truncate text-14 font-normal text-inherit">{crumb(view)}</DialogTitle>
               </button>
@@ -180,7 +180,7 @@ function AboutApps() {
     <Popover>
       <PopoverTrigger
         render={
-          <button aria-label="About apps" className="press grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11" data-testid="apps-about" type="button">
+          <button aria-label="About apps" className="press grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground touch:size-11" data-testid="apps-about" type="button">
             <CircleHelpIcon className="size-4" />
           </button>
         }
@@ -208,7 +208,7 @@ function ConnectedSummary() {
   return (
     <button
       aria-label={`${count} connected${signedOut.length > 0 ? `, ${signedOut.map((card) => card.name).join(", ")} signed out` : ""}`}
-      className="press enter-fade -me-2 flex h-8 shrink-0 items-center gap-2 rounded-full ps-1 pe-2 text-13 text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11"
+      className="press enter-fade -me-2 flex h-8 shrink-0 items-center gap-2 rounded-full ps-1 pe-2 text-13 text-muted-foreground hover:bg-row-hover hover:text-foreground touch:min-h-11"
       data-testid="apps-connected-summary"
       onClick={() => pushView({ kind: "yours" })}
       type="button"
@@ -238,7 +238,7 @@ function ConnectAppsBody(props: { readonly page?: boolean }) {
     <>
       {/* The page's back crumb (the dialog's is in its header). */}
       {props.page && view.kind !== "grid" ? (
-        <button className="press mb-4 inline-flex items-center gap-1 rounded-full px-1 text-14 text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="apps-back" onClick={popView} type="button">
+        <button className="press mb-4 inline-flex items-center gap-1 rounded-full px-1 text-14 text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="apps-back" onClick={popView} type="button">
           <ChevronLeftIcon className="size-4" /> {crumb(view)}
         </button>
       ) : null}
@@ -381,7 +381,7 @@ function Grid(props: {
     <Tooltip>
       <TooltipTrigger
         render={
-          <button aria-description={ADD_OWN_FORMATS} className="press grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-2.5 rounded-[12px] px-2.5 py-[13px] text-start hover:bg-foreground/[0.035] max-md:min-h-11" data-testid="add-from-url" onClick={() => pushView({ kind: "url", url: "" })} type="button">
+          <button aria-description={ADD_OWN_FORMATS} className="press grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-2.5 rounded-[12px] px-2.5 py-[13px] text-start hover:bg-foreground/[0.035] touch:min-h-11" data-testid="add-from-url" onClick={() => pushView({ kind: "url", url: "" })} type="button">
             <span aria-hidden="true" className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
               <PlusIcon className="size-4" />
             </span>
@@ -517,7 +517,7 @@ function CatalogList(props: { readonly section: CatalogSection; readonly onViewA
         <div className="mb-3 flex min-h-5 items-center gap-3">
           <h3 className="min-w-0 flex-1 text-14.5 font-medium leading-5 text-strong">{section.title}</h3>
           {section.viewAll !== null ? (
-            <button className="press -my-1 -me-2 rounded-full px-2 py-1 text-13 text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="apps-view-all" onClick={() => props.onViewAll(section.viewAll!)} type="button">
+            <button className="press -my-1 -me-2 rounded-full px-2 py-1 text-13 text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="apps-view-all" onClick={() => props.onViewAll(section.viewAll!)} type="button">
               View all
             </button>
           ) : null}
@@ -597,7 +597,7 @@ function Manage(props: { readonly cards: ReadonlyArray<AppCard>; readonly skills
           </div>
         )}
         {installed.length > list.length ? (
-          <button className="press -ms-1 mt-1 justify-self-start rounded-full px-1 py-1 text-13 text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="your-apps-show-all" onClick={() => setAll(true)} type="button">
+          <button className="press -ms-1 mt-1 justify-self-start rounded-full px-1 py-1 text-13 text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="your-apps-show-all" onClick={() => setAll(true)} type="button">
             Show all {installed.length} apps
           </button>
         ) : null}

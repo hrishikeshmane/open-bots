@@ -504,7 +504,7 @@ export function GrantCard(props: {
           >
             <SelectTrigger
               aria-label={`${name} account`}
-              className="w-64 max-md:min-h-11 max-sm:order-last max-sm:col-span-3 max-sm:w-full"
+              className="w-64 touch:min-h-11 max-sm:order-last max-sm:col-span-3 max-sm:w-full"
               data-testid="grant-account"
               size="sm"
               // A long address truncates here: the full one on hover, and wrapped in the list (C-008).

@@ -19,7 +19,7 @@ export { PHONE_TAP } from "../connection/ui";
 /** A switch's touch area grows to 44px on coarse pointers (F3's pattern), its look unchanged. */
 export const SWITCH_HIT = "relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5";
 /** A text link in a small line: a 44px tall target on phones. */
-export const LINK_TAP = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
+export const LINK_TAP = "max-md:inline-flex touch:min-h-11 max-md:items-center";
 import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
 import { useAppIconSrc } from "../../lib/connectors/icons";
 
@@ -225,7 +225,7 @@ export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
 }
 
 export function SmallButton(props: React.ComponentProps<typeof Button>) {
-  return <Button size="xs" {...props} className={cn("max-md:h-11 max-md:px-4 max-md:text-15", props.className)} />;
+  return <Button size="xs" {...props} className={cn("touch:h-11 max-md:px-4 max-md:text-15", props.className)} />;
 }
 
 type SandboxPolicy = NonNullable<ConnectorsOverview["policy"]>;

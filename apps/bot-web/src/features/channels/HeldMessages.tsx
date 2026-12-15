@@ -45,7 +45,7 @@ export function HeldList(props: { readonly messages: ChannelHeld["messages"]; re
 
 /** Send it (them) / Discard (or one Continue when nothing waits). `busy`: the choice in flight. */
 export function HeldChoices(props: { readonly count: number; readonly busy: ChannelHeldChoice | "continue" | null; readonly onChoose: (choice: ChannelHeldChoice | null) => void; readonly className?: string; readonly tall?: boolean }) {
-  const size = props.tall ? "h-12 w-full touch-manipulation text-16" : "max-md:min-h-11";
+  const size = props.tall ? "h-12 w-full touch-manipulation text-16" : "touch:min-h-11";
   if (props.count === 0) {
     return (
       <Button className={cn(size, props.className)} data-testid="channels-continue-button" disabled={props.busy !== null} onClick={() => props.onChoose(null)}>

@@ -33,7 +33,7 @@ const LINES: Readonly<Record<ConnectStep, string>> = {
 };
 
 // Both picks share the row; on a phone a long name wraps instead of running out of its half.
-const TOGGLE = "min-w-0 flex-1 max-md:h-auto max-md:min-h-11 max-md:whitespace-normal max-md:py-1.5 max-md:leading-tight";
+const TOGGLE = "min-w-0 flex-1 max-md:h-auto touch:min-h-11 max-md:whitespace-normal max-md:py-1.5 max-md:leading-tight";
 
 const PICKER_LABEL = "The Bot this DM talks to";
 
@@ -108,7 +108,7 @@ function CreateStep(props: { readonly profile: SlackProfile; readonly onProfile:
           </p>
         ) : null}
         <Collapsible onOpenChange={setShowManifest} open={showManifest}>
-          <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="channels-manifest-toggle">
+          <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="channels-manifest-toggle">
             Show the manifest
             <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none" />
           </CollapsibleTrigger>
@@ -138,7 +138,7 @@ function CreateStep(props: { readonly profile: SlackProfile; readonly onProfile:
         <p className="text-xs text-faint">Or on api.slack.com/apps: Create New App › From a manifest, pick your workspace, paste it. Change nothing but the name.</p>
       </div>
       <Collapsible>
-        <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="channels-scopes-toggle">
+        <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground touch:min-h-11" data-testid="channels-scopes-toggle">
           Why each scope
           <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none" />
         </CollapsibleTrigger>
@@ -209,7 +209,7 @@ function TokensStep(props: {
         )}
       </Field>
       <BotPicker botId={props.botId} hint="Your DM talks to this Bot, in a chat of its own named Slack." label={PICKER_LABEL} onChange={(botId) => props.onChange({ botId })} testId="channels-bot-picker" />
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border-soft bg-surface px-3 py-3 max-md:min-h-11" htmlFor={transitId}>
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border-soft bg-surface px-3 py-3 touch:min-h-11" htmlFor={transitId}>
         <Checkbox checked={props.transit} className="mt-0.5" data-testid="channels-transit" id={transitId} onCheckedChange={(checked) => props.onChange({ transit: checked === true })} />
         <span className="text-13 leading-snug text-foreground max-md:text-15">{TRANSIT_LINE}</span>
       </label>

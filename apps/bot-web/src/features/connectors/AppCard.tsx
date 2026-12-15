@@ -55,9 +55,9 @@ export async function connectCard(card: Card, status: ExecutorStatus | null, { a
 /**
  * Grok's grey pill (97 × 26, 13px): one width for Connect, Add, Try again and Cancel. Below md it
  * is 44px tall (SmallButton's phone size, said again in this same argument: bot-ui's cn lets a
- * later plain `h-[26px]` replace SmallButton's own `max-md:h-11`, QA Q-17), still 97 wide.
+ * later plain `h-[26px]` replace SmallButton's own `touch:h-11`, QA Q-17), still 97 wide.
  */
-const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-13 font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-13 max-md:h-11 max-md:px-4 max-md:text-15";
+const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-13 font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-13 touch:h-11 max-md:px-4 max-md:text-15";
 
 /** What a card shows, by its sign-in flow first (it knows sooner than the catalog does), then its state. */
 export type CardEnd = "connect" | "add" | "sign-in-again" | "cancel" | "try-again" | "connected" | "none";

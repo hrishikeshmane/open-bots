@@ -33,7 +33,7 @@ const DESCRIPTION = "max-w-2xl text-balance text-13 leading-[1.35] text-muted-fo
  * own ring is drawn inside, in a tone a filled pill hides (QA a-08: "Yes, brief me" showed none).
  */
 export const PILL =
-  "h-8 rounded-full px-3.5 text-13.5 sm:h-8 sm:text-13.5 max-md:h-11 max-md:min-w-11 max-md:px-4 max-md:text-15 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "h-8 rounded-full px-3.5 text-13.5 sm:h-8 sm:text-13.5 touch:h-11 touch:min-w-11 max-md:px-4 max-md:text-15 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 /** Said wherever a setting needs the computer's controls, and this browser was paired without them. */
 export const NEEDS_CONTROLS = "Connect this browser again from your computer to change this.";
 /** Said where OpenBots on the computer is older than a setting. */
@@ -42,7 +42,7 @@ export const NEEDS_UPDATE = "OpenBots on your computer is older than this. Updat
 /** Settings' one secondary button (with `variant="ghost"`): on a group in light the surface with a hairline (settings-plus §4 #7), the control tone in dark; disabled, it dims. */
 export const SECONDARY = cn(PILL, "bg-surface ring-1 ring-border-soft focus-visible:ring-1 focus-visible:ring-border-soft dark:bg-control dark:ring-0 dark:focus-visible:ring-0");
 /** A row's select (with `variant="ghost"`): Grok's plain "Follow system ⌄", sized to its value; under the text (a narrow row) its value lines up with the title. */
-export const SELECT = "w-auto min-w-0 max-w-72 justify-end text-foreground max-md:min-h-11 @max-[32rem]/settings-row:-ms-2.5";
+export const SELECT = "w-auto min-w-0 max-w-72 justify-end text-foreground touch:min-h-11 @max-[32rem]/settings-row:-ms-2.5";
 
 /** A section: its label, then one card of rows. `data-settings-section`: QA counts the card's rows. */
 export function Section(props: { readonly id: string; readonly title: string; readonly children: ReactNode }) {

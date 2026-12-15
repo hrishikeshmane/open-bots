@@ -75,7 +75,7 @@ export function DetailsPanelLead() {
     <span className="flex min-w-0 flex-1 items-center gap-2">
       <button
         aria-label="Back"
-        className="press grid size-9 shrink-0 place-items-center rounded-full bg-pill text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-11"
+        className="press grid size-9 shrink-0 place-items-center rounded-full bg-pill text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring touch:size-11"
         data-testid="panel-back"
         onClick={back}
         type="button"

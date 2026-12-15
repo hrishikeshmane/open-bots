@@ -150,11 +150,11 @@ export function SetupScreen() {
         {screen.kind === "claude" && codexLogin !== null ? <CodexInstead loginCommand={codexLogin} /> : null}
         {showLinks ? (
         <nav aria-label="Setup" className="flex items-center gap-1 text-13 text-muted-foreground max-md:text-14">
-          <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
+          <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
             Not now
           </button>
           <span aria-hidden="true">·</span>
-          <Link className="inline-flex min-h-9 items-center rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-all-checks" hash="diagnostics" onClick={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} to="/settings">
+          <Link className="inline-flex min-h-9 items-center rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11" data-testid="wizard-all-checks" hash="diagnostics" onClick={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} to="/settings">
             Details
           </Link>
         </nav>
@@ -174,7 +174,7 @@ function CodexInstead(props: { readonly loginCommand: string }) {
     <section className="grid w-full max-w-[24rem] justify-items-center gap-3 text-center" data-testid="setup-codex">
       <button
         aria-expanded={open}
-        className="min-h-9 rounded-md px-2 text-13 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-14"
+        className="min-h-9 rounded-md px-2 text-13 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14"
         data-testid="setup-codex-toggle"
         onClick={() => setOpen((was) => !was)}
         type="button"

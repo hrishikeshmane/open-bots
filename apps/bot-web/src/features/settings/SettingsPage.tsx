@@ -63,7 +63,7 @@ import { SettingsFrame } from "./SettingsNav";
 
 /** Starting model's pill: the picker's value pill, sized to its row. */
 const STARTING_PILL =
-  "inline-flex h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-pill px-3 text-13 text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11";
+  "inline-flex h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-pill px-3 text-13 text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring touch:h-11";
 
 /**
  * The Bots on another model or effort than the one new Bots start on (bot-kit prefs

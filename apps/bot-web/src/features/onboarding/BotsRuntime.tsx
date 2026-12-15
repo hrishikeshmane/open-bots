@@ -42,7 +42,7 @@ function Chip(props: { readonly children: string; readonly tone?: "allowed" | "d
       {props.onRemove ? (
         <button
           aria-label={`Remove ${props.children}`}
-          className="-me-1.5 grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground max-md:-me-2 max-md:size-11"
+          className="-me-1.5 grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground max-md:-me-2 touch:size-11"
           onClick={props.onRemove}
           type="button"
         >
@@ -141,7 +141,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
                 : "Off: commands run outside the sandbox here. Their permissions still apply; the sandbox's file and network limits don't."}
           </span>
         </span>
-        <span className="grid shrink-0 place-items-center max-md:size-11">
+        <span className="grid shrink-0 place-items-center touch:size-11">
           <Switch
             aria-label="Require the sandbox"
             checked={required}

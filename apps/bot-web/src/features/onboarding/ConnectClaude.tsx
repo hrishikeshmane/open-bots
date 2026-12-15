@@ -374,7 +374,7 @@ function OtherWay(props: { readonly url: string | null; readonly loginCommand: s
   const [open, setOpen] = useState(false);
   if (!open) {
     return (
-      <button className="min-h-9 rounded-md px-2 text-13 text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-14" data-testid="connect-claude-other-way" onClick={() => setOpen(true)} type="button">
+      <button className="min-h-9 rounded-md px-2 text-13 text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14" data-testid="connect-claude-other-way" onClick={() => setOpen(true)} type="button">
         Try another way
       </button>
     );
