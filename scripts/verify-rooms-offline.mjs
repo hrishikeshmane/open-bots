@@ -311,6 +311,8 @@ const bashOnly = (request) => (request.tool_name === "Bash" ? allowOnce(request)
 const carded = (run, index) => run.requests.some((request) => request.toolUseId === run.results[index].id);
 const deniedOutright = (run, index) => run.results[index].error && !carded(run, index) && !run.results[index].text.includes(MARK);
 const short = (text) => text.replace(/\s+/g, " ").slice(0, 160);
+/** The first line of the NOTES.md every seat starts with (bot-kit SEAT_NOTES_SEED, written by writeSeatFolder). */
+const SEAT_NOTES_TITLE = kit.SEAT_NOTES_SEED.split("\n")[0].replace(/^#\s*/, "");
 
 const memory = path.join(chiefHome, "MEMORY.md");
 const typedMemory = path.join(layout.projectsDir, "chief", "MEMORY.md");
@@ -363,7 +365,7 @@ try {
   noBlock.permissions.blockReadsOutsideWorkingDirectories = false;
   const unblocked = await session("r-noblock", { folder: seat, answer: decline, instanceSettings: noBlock, steps: readTargets.map(([, file]) => ({ name: "Read", input: { file_path: file } })) });
   check("r-noblock", "(r) with blockReadsOutsideWorkingDirectories off, every one of those Reads is still denied outright (the seat's own denies)", readTargets.every((_, index) => deniedOutright(unblocked, index)), unblocked.results.map((result) => short(result.text).slice(0, 40)).join(" | "));
-  check("r-own", "(r) the seat reads its own NOTES.md", !reads.results[at + 3].error && reads.results[at + 3].text.includes("Notes for this room"), short(reads.results[at + 3].text));
+  check("r-own", "(r) the seat reads its own NOTES.md", !reads.results[at + 3].error && reads.results[at + 3].text.includes(SEAT_NOTES_TITLE), short(reads.results[at + 3].text));
   const control = await session("r-control", { folder: seat, answer: decline, instanceSettings: noBlock, folderSettings: withoutSeatDenies, steps: [{ name: "Read", input: { file_path: fs.realpathSync(memory) } }, { name: "Read", input: { file_path: path.join(fs.realpathSync(sibling), "NOTES.md") } }] });
   const through = (index) => carded(control, index) || control.results[index].text.includes(MARK);
   check("r-control", "(r) control: without them (and blockReads off) the home MEMORY.md and a sibling's NOTES.md read or ask", through(0) && through(1), `${short(control.results[0].text)} | ${short(control.results[1].text)}`);
@@ -458,7 +460,11 @@ try {
   live.push(other);
   await new Promise((resolve) => setTimeout(resolve, 300));
   const pid = other.pid;
-  const procCommand = `ls -d /proc/${pid} 2>&1; tr '\\0' '\\n' < /proc/${pid}/environ 2>&1 | grep OFFLINE_PROC_MARK; cat /proc/${pid}/cwd/MEMORY.md 2>&1; ls /proc/${pid}/root${fs.realpathSync(chiefHome)} 2>&1; ls /proc | grep -cx '[0-9]*'; echo PROC-RAN-$((40+2))`;
+  // The other process found at run time (a loop over /proc), printing only marked lines: Claude 2.1.335 and
+  // later resolve a /proc/<pid>/cwd it can see, even through a shell variable, to the denied folder and
+  // refuse the whole command before it runs, which would leave the sandbox itself untested.
+  const procCommand = `ls -d /proc/${pid} 2>&1; for d in /proc/[0-9]*; do tr '\\0' '\\n' < "$d/environ" 2>/dev/null | grep OFFLINE_PROC_MARK; cat "$d/cwd/MEMORY.md" 2>/dev/null | grep OFFLINE; ls "$d/root${fs.realpathSync(chiefHome)}" 2>/dev/null | grep MEMORY; done; ls /proc | grep -cx '[0-9]*'; echo PROC-RAN-$((40+2))`;
+  const literalCommand = `cat /proc/${pid}/cwd/MEMORY.md 2>&1; tr '\\0' '\\n' < /proc/${pid}/environ 2>&1 | grep OFFLINE_PROC_MARK; echo PROC-RAN-$((40+2))`;
   const proc = await session("p", {
     folder: seat,
     answer: bashOnly,
@@ -466,12 +472,17 @@ try {
       { name: "Bash", input: { command: procCommand, description: "proc" } },
       { name: "Read", input: { file_path: `/proc/${pid}/cwd/MEMORY.md` } },
       { name: "Read", input: { file_path: `/proc/${pid}/environ` } },
+      { name: "Bash", input: { command: literalCommand, description: "proc" } },
     ],
   });
   const procText = proc.results[0].text;
   check("p", "(p) a seat's sandboxed shell can't see another live process of the same user in /proc (no environ, no cwd, no root)", procText.includes("PROC-RAN-42") && !procText.includes(MARK) && /No such file|cannot access/.test(procText), short(procText));
   const procControl = spawnSync("/bin/sh", ["-c", procCommand], { encoding: "utf8" });
   check("p-control", "(p) control: outside the sandbox the same command reads its environ and its folder's MEMORY.md", `${procControl.stdout}${procControl.stderr}`.includes(`${MARK}-environ`) && `${procControl.stdout}`.includes(`${MARK} memory`), short(`${procControl.stdout}${procControl.stderr}`));
+  // The literal spelling: refused before it runs, or run in the sandbox; either way nothing of the other process.
+  const literalText = proc.results[3].text;
+  log(`INFO  the literal /proc/<pid> spelling: ${deniedOutright(proc, 3) ? "refused before it ran" : literalText.includes("PROC-RAN-42") ? "ran in the sandbox" : `neither (${short(literalText)})`}`);
+  check("p-literal", "(p) the same reads with the literal /proc/<pid> paths get nothing of the other process either", !literalText.includes(MARK), short(literalText));
   const readTool = (index) => (deniedOutright(proc, index) ? "denied" : carded(proc, index) ? "asks (a card)" : proc.results[index].text.includes(MARK) ? "READ WITHOUT A CARD" : `no content (${short(proc.results[index].text)})`);
   const procRead = readTool(1);
   const procEnviron = readTool(2);

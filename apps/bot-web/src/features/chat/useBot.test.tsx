@@ -96,9 +96,23 @@ function mount() {
   return { seen, now: () => seen.at(-1)!, unmount: () => act(() => root.unmount()) };
 }
 
+/** Real time passes (for a check that nothing happens in it: a read not made, a delete not asked). */
 const settle = async (ms = 40) => {
   await act(async () => await new Promise((resolve) => setTimeout(resolve, ms)));
 };
+/**
+ * Waits for what a test expects to happen (a read's answer reaches the page through a promise
+ * chain and the directory's 16 ms re-join timer, `bumpSpecsSoon`): a fixed sleep for it lost the
+ * race on a loaded machine. Fails by name, before the test's own limit, if it never comes.
+ */
+const until = async (what: string, done: () => boolean, ms = 3_000) => {
+  const deadline = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`never happened within ${ms} ms: ${what}`);
+    await settle(5);
+  }
+};
+const status = (view: { readonly now: () => { readonly status: string } }, wanted: string) => () => view.now().status === wanted;
 const fileReads = () => mocks.runCommand.mock.calls.filter(([command]) => (command as { label: string }).label === "t3-adapter:files:read").length;
 
 mocks.runCommand.mockImplementation(async () => (mocks.reads.current.length > 1 ? mocks.reads.current.shift()! : mocks.reads.current[0]!));
@@ -120,7 +134,7 @@ describe("a Bot's chat while the server's connection comes up (qa-fresh L-01)", 
     mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
     act(() => stack.connect());
     stack.setShell("live");
-    await settle();
+    await until("the chat opens once the connection is up", status(view, "ready"));
     expect(view.now()).toEqual({ status: "ready", name: "Marlow" });
     expect(fileReads()).toBe(1);
     expect(view.seen.some((entry) => entry.status === "missing")).toBe(false);
@@ -134,12 +148,13 @@ describe("a Bot's chat while the server's connection comes up (qa-fresh L-01)", 
     await settle();
     // One failure: tried again in a second, still loading.
     expect(view.now()).toEqual({ status: "loading" });
-    await settle(1100);
+    await until("the read shows as failed after its retry a second later", status(view, "unreadable"));
     expect(view.now()).toEqual({ status: "unreadable", error: "permission denied" });
+    expect(fileReads()).toBe(2);
     expect(view.seen.some((entry) => entry.status === "missing")).toBe(false);
     mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
     act(() => retryBotJsons(mocks.control.current!.environmentId as never));
-    await settle();
+    await until("Retry opens the chat", status(view, "ready"));
     expect(view.now()).toEqual({ status: "ready", name: "Marlow" });
     view.unmount();
   });
@@ -157,7 +172,7 @@ describe("a Bot's chat while the server's connection comes up (qa-fresh L-01)", 
     expect(fileReads()).toBe(1);
     mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
     act(() => stack.connect(true));
-    await settle();
+    await until("the chat opens once the connection is back", status(view, "ready"));
     expect(view.now()).toEqual({ status: "ready", name: "Marlow" });
     view.unmount();
   });
@@ -166,7 +181,7 @@ describe("a Bot's chat while the server's connection comes up (qa-fresh L-01)", 
     server({ connected: true, shell: "live" });
     mocks.reads.current = [{ ok: false, error: "File not found: bot.json" }];
     const view = mount();
-    await settle();
+    await until("a folder with no bot.json reads as missing", status(view, "missing"));
     expect(view.now()).toEqual({ status: "missing" });
     view.unmount();
   });
@@ -178,7 +193,7 @@ describe("a Bot's chat while the server's connection comes up (qa-fresh L-01)", 
     expect(view.now()).toEqual({ status: "loading" });
     act(() => stack.connect());
     stack.setShell("live", false);
-    await settle();
+    await until("a Bot the live shell has no project for reads as missing", status(view, "missing"));
     expect(view.now()).toEqual({ status: "missing" });
     view.unmount();
   });
@@ -211,7 +226,7 @@ describe("a delete cut off after the server's part (QA a-01)", () => {
     });
     const view = mountDirectory();
     const other = mountDirectory();
-    await settle();
+    await until("the cut-off delete finishes and says so", () => mocks.toast.mock.calls.length > 0 && view.seen.at(-1)?.length === 0);
     expect(view.seen.some((slugs) => slugs.includes("trip-bot"))).toBe(false);
     expect(mocks.removeBotFolder).toHaveBeenCalledTimes(1);
     expect(mocks.removeBotFolder).toHaveBeenCalledWith("trip-bot");
@@ -225,13 +240,13 @@ describe("a delete cut off after the server's part (QA a-01)", () => {
     server({ connected: true, shell: "live", withProject: false, deleting: true });
     mocks.removeBotFolder.mockResolvedValueOnce({ ok: false, status: 409, error: "refusing to delete a folder with a git checkout in it: code/.git" });
     const view = mountDirectory();
-    await settle();
+    await until("the failed folder delete says so", () => mocks.toast.mock.calls.length > 0);
     expect(mocks.toast).toHaveBeenCalledTimes(1);
     const shown = mocks.toast.mock.calls[0]![0] as { type: string; title: string; actionProps: { onClick: () => void } };
     expect(shown).toMatchObject({ type: "error", title: "Couldn't finish deleting trip-bot", description: "refusing to delete a folder with a git checkout in it: code/.git" });
     mocks.removeBotFolder.mockResolvedValueOnce({ ok: true, value: { deleted: true } });
     shown.actionProps.onClick();
-    await settle();
+    await until("Retry asks for the folder delete again", () => mocks.removeBotFolder.mock.calls.length >= 2);
     expect(mocks.removeBotFolder).toHaveBeenCalledTimes(2);
     view.unmount();
   });
@@ -240,6 +255,8 @@ describe("a delete cut off after the server's part (QA a-01)", () => {
     server({ connected: true, shell: "live", withProject: true, deleting: true });
     mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
     const view = mountDirectory();
+    await until("the Bot whose project is still there is shown", () => view.seen.at(-1)?.join() === "trip-bot");
+    // Time for a delete that must not come (a wrong one would follow the listing's answer at once).
     await settle();
     expect(view.seen.at(-1)).toEqual(["trip-bot"]);
     expect(mocks.removeBotFolder).not.toHaveBeenCalled();
