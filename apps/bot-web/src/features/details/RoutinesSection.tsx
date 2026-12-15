@@ -81,20 +81,23 @@ const DOT_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "mis
 /**
  * A panel row's columns. The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"):
  * its column grows to the whole name; the when keeps at least 4.5rem (with a marker, 3.5rem and the
- * marker) and is cut instead (the row's title says it in full); a marker is short and never cut.
+ * marker) and is cut instead (the row's title says it in full); a marker is short and never cut. A
+ * paused row has no when: the name takes all but its word.
  */
-export function panelRowColumns(marked: boolean, modelMissing: boolean): string {
-  if (modelMissing) return "grid-cols-[1rem_minmax(0,1fr)_auto]";
+export function panelRowColumns(marked: boolean, modelMissing: boolean, paused = false): string {
+  // Model unavailable or paused: a short word at the end, the name takes the rest.
+  if (modelMissing || paused) return "grid-cols-[1rem_minmax(0,1fr)_auto]";
   return marked ? "grid-cols-[1rem_minmax(0,max-content)_minmax(auto,1fr)]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]";
 }
 
 const WHEN = "truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums";
 
 /**
- * A panel row's end: when it runs, always, and today's marker after it while one applies
- * ("Weekdays 9:00 AM ✓", the mockup's row; "✓ Today" is the check alone here, its word for a
- * screen reader). The marker used to take the when's place, so a routine that had run read
- * "Morning scan · Today" and hid its schedule (QA d-15).
+ * A panel row's end: when it runs, and today's marker after it while one applies ("Weekdays
+ * 9:00 AM ✓", the mockup's row; "✓ Today" is the check alone here, its word for a screen reader).
+ * The marker used to take the when's place, so a routine that had run read "Morning scan · Today"
+ * and hid its schedule (QA d-15). A paused routine won't run at that time, so its row says
+ * "Paused" alone and its name has the room (D142.2); the when stays in the row's title and the dialog.
  */
 export function RoutineRowEnd(props: { readonly line: string; readonly marker: RoutineMarker | null; readonly modelMissing: boolean }) {
   if (props.modelMissing) {
@@ -104,6 +107,7 @@ export function RoutineRowEnd(props: { readonly line: string; readonly marker: R
       </span>
     );
   }
+  if (props.marker?.kind === "paused") return <Marker key={props.marker.kind} marker={props.marker} />;
   const when = props.line.replace(/ · /g, " ");
   if (props.marker === null) {
     return (
@@ -363,7 +367,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
               const marked = PANEL_MARKERS.has(marker.kind);
               return (
                 <button
-                  className={cn(PANEL_ROW, "grid gap-2.5", panelRowColumns(marked, modelMissing), fresh.has(routine.id) && "fresh-highlight")}
+                  className={cn(PANEL_ROW, "grid gap-2.5", panelRowColumns(marked, modelMissing, marker.kind === "paused"), fresh.has(routine.id) && "fresh-highlight")}
                   data-marker={marker.kind}
                   data-model-unavailable={modelMissing ? "" : undefined}
                   data-routine-id={routine.id}
