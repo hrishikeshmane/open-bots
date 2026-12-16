@@ -114,6 +114,9 @@ function textGenerationTitle(reason: NonNullable<BotsProviderInfo["textGeneratio
   }
 }
 
+/** The launcher's sentence for a Mac without Apple's command line tools (macDevTools.mjs; its test checks the start). */
+export const MAC_TOOLS_MISSING = /^Apple's command line tools aren't installed\b/;
+
 /** The bots settings.json: permanent drops, unverifiable keys and what the last ensure could not do. */
 export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<ReadinessWarning> {
   const out: Array<ReadinessWarning> = info.droppedSettings.map((drop) => ({
@@ -179,7 +182,9 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
     // And the lock-downs (the sandbox row and the warning above say them, with what to do).
     if (size?.locked === true && problem.startsWith("Every Bot is stopped from using tools")) continue;
     if ((size?.lockedFolders ?? 0) > 0 && /^(?:A Bot is|\d+ Bots are) stopped from using tools/.test(problem)) continue;
-    out.push({ id: `problem:${index}`, severity: "warning", title: "The last ensure reported a problem", detail: problem, items: [], permanent: false });
+    // A Mac without Apple's command line tools (the launcher's macDevTools.mjs MAC_DEV_TOOLS_MISSING): said as what it means.
+    const title = MAC_TOOLS_MISSING.test(problem) ? "A Bot's git can't run on this Mac" : "The last ensure reported a problem";
+    out.push({ id: `problem:${index}`, severity: "warning", title, detail: problem, items: [], permanent: false });
   }
   const textWarning = info.textGeneration?.warning ?? null;
   if (textWarning !== null) {

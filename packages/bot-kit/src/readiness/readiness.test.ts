@@ -627,6 +627,20 @@ describe("MCP and settings warnings", () => {
   });
 });
 
+describe("a Mac without Apple's command line tools", () => {
+  it("the launcher's problem reads as what it means, a warning that keeps the Bots ready", () => {
+    const missing = "Apple's command line tools aren't installed, so a Bot's git can't run (nor python3, unless you installed one of your own): run `xcode-select --install` once (no restart needed)";
+    const info = devInfo({ problems: [missing, "launcher state reset (unreadable)"] });
+    const warnings = settingsWarnings(info);
+    expect(warnings.map((warning) => [warning.severity, warning.title, warning.detail])).toEqual([
+      ["warning", "A Bot's git can't run on this Mac", missing],
+      ["warning", "The last ensure reported a problem", "launcher state reset (unreadable)"],
+    ]);
+    const report = readinessReport(input({ control: okControl({ ...info, sandbox: { available: true, missing: [], required: true, reported: true } }) }));
+    expect(report.ready).toBe(true);
+  });
+});
+
 describe("text generation warning", () => {
   it("warns when T3 writes titles outside the bots instance, and is quiet on the pin", () => {
     const off = devInfo({ textGeneration: { instanceId: "codex", model: null, botsInstance: false, pinned: false, projectOverrides: [{ projectId: "p", instanceId: "claudeAgent" }], warning: "T3 writes thread titles on codex" } });
