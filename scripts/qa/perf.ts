@@ -1135,6 +1135,13 @@ async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
   out[`${name}: wheel, React commits (count)`] = scrolled.commits;
   out[`${name}: wheel, longest main-thread task (ms)`] = scrolled.longestTask;
   out[`${name}: wheel, rows in the DOM after (count)`] = Number(await page.evaluate(TASK_ROWS));
+  // At rest a second later: the faces of the rows in view, and how many of them are alive (an
+  // animation drawn in the avatar's stage, not its still drawing). A build that holds faces still
+  // while the list moves must have them all alive again here.
+  await sleep(1000);
+  const faces = JSON.parse(await page.evaluate(`(() => { const rows = [...document.querySelectorAll('[data-testid=tasks-list] [data-testid=task-row]')].filter((row) => { const r = row.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }); return JSON.stringify({ shown: rows.length, alive: rows.filter((row) => row.querySelector('[data-avatar-stage] svg') !== null).length }); })()`)) as { shown: number; alive: number };
+  out[`${name}: at rest after the wheel, rows in view (count)`] = faces.shown;
+  out[`${name}: at rest after the wheel, faces alive in view (count)`] = faces.alive;
   did(`tasks scenario at ${rows} rows`);
   return out;
 }

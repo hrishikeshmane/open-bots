@@ -303,4 +303,24 @@ describe("Tasks while the list scrolls (59-92 ms frames at 517 rows)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("moves its window a few rows at a time", () => {
+    // Each move draws its new rows in one frame: half a screen of them at once (8 here) and that
+    // frame was missed now and then during a wheel. Scrolled 50 px at a time, a move draws a handful.
+    tasks.value = { ...tasks.value, done: doneRows((index) => `Done ${index}`) };
+    draw();
+    let before = keys();
+    let most = 0;
+    let moves = 0;
+    for (let step = 1; step <= 60; step += 1) {
+      scrollTo(50 * step);
+      const now = keys();
+      const added = [...now].filter((key) => !before.has(key)).length;
+      if (added > 0) moves += 1;
+      most = Math.max(most, added);
+      before = now;
+    }
+    expect(moves).toBeGreaterThan(3);
+    expect(most).toBeLessThanOrEqual(6);
+  });
 });

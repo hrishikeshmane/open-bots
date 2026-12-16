@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The avatar in a live page: it shows its still drawing until the player has drawn a frame, makes
- * a player only once it is in view, keeps it through re-renders (a chat re-renders on every
- * streamed token), and drops it for reduced motion.
+ * a player only once it is in view and the page is still (none for the rows a scroll passes), keeps
+ * it through re-renders (a chat re-renders on every streamed token), and drops it for reduced motion.
  */
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,7 +15,9 @@ const made: Array<{ shape: string; tier: string; states: Array<readonly [string 
 let seen: Array<(visible: boolean) => void> = [];
 let inView = true;
 
-vi.mock("./player", () => ({
+vi.mock("./player", async (importOriginal) => ({
+  // The real `whenStill` and `STILL_MS`: the page's scrolls decide when a player is made.
+  ...(await importOriginal<typeof import("./player")>()),
   avatarTime: (ms: number) => ms,
   setAvatarSpeed: () => undefined,
   watchVisibility: (_element: Element, notify: (visible: boolean) => void) => {
@@ -47,6 +49,7 @@ vi.mock("./player", () => ({
 import type { BotAvatarHandle } from "./BotAvatar";
 
 const { BotAvatar } = await import("./BotAvatar");
+const { STILL_MS } = await import("./player");
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -123,6 +126,44 @@ describe("BotAvatar in a page", () => {
     expect(made).toHaveLength(1);
     act(() => seen[0]!(false));
     expect(made[0]!.visible).toEqual([false]);
+  });
+
+  it("makes no player for an avatar that comes into view while the page scrolls, and makes it once the page is still", () => {
+    // From 0, so the scrolls noted here are long past for the tests on the real clock.
+    vi.useFakeTimers({ now: 0 });
+    inView = false;
+    render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
+    const scroll = () => host!.dispatchEvent(new Event("scroll"));
+    scroll();
+    act(() => seen[0]!(true));
+    expect(made).toHaveLength(0);
+    // The list keeps moving: still none.
+    act(() => vi.advanceTimersByTime(STILL_MS - 50));
+    scroll();
+    act(() => vi.advanceTimersByTime(STILL_MS - 50));
+    expect(made).toHaveLength(0);
+    expect(stills()).toBe(1);
+    act(() => vi.advanceTimersByTime(50));
+    expect(made).toHaveLength(1);
+    expect(made[0]!.states[0]).toEqual(["idle", true]);
+  });
+
+  it("makes no player for an avatar a scroll carried past, in view and out again before the page was still", () => {
+    vi.useFakeTimers({ now: 0 });
+    inView = false;
+    render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
+    host!.dispatchEvent(new Event("scroll"));
+    act(() => seen[0]!(true));
+    act(() => seen[0]!(false));
+    act(() => vi.advanceTimersByTime(STILL_MS * 4));
+    expect(made).toHaveLength(0);
+    // Unmounted while it waited: nothing is made later either.
+    host!.dispatchEvent(new Event("scroll"));
+    act(() => seen[0]!(true));
+    act(() => root!.unmount());
+    root = null;
+    act(() => vi.advanceTimersByTime(STILL_MS * 4));
+    expect(made).toHaveLength(0);
   });
 
   it("keeps one player through re-renders and state changes, and acts each change out", () => {

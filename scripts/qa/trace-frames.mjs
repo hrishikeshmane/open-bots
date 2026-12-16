@@ -22,11 +22,11 @@ const top = Number(values.top);
 
 const PHASE = new Map(
   Object.entries({
-    script: ["FunctionCall", "EvaluateScript", "TimerFire", "FireAnimationFrame", "EventDispatch", "RunMicrotasks", "FireIdleCallback", "v8.callFunction", "v8.run", "V8.Execute", "v8.compile", "v8.compileModule", "V8.DeserializeContext", "XHRReadyStateChange", "XHRLoad", "ResourceReceivedData", "IntersectionObserverController::computeIntersections", "ParseHTML", "HandlePostMessage"],
-    style: ["UpdateLayoutTree", "RecalculateStyles", "ParseAuthorStyleSheet", "InvalidateLayout", "ScheduleStyleRecalculation"],
-    layout: ["Layout", "UpdateLayerTree", "IntersectionObserverController::computeIntersections::Layout"],
-    paint: ["PrePaint", "Paint", "PaintImage", "Layerize", "UpdateLayer", "PaintSetup", "Decode Image", "Draw LazyPixelRef"],
-    composite: ["Commit", "CompositeLayers", "ProxyMain::BeginMainFrame::commit", "LayerTreeHost::UpdateLayers"],
+    script: ["FunctionCall", "EvaluateScript", "TimerFire", "FireAnimationFrame", "EventDispatch", "RunMicrotasks", "FireIdleCallback", "v8.callFunction", "v8.run", "V8.Execute", "v8.compile", "v8.compileModule", "V8.DeserializeContext", "XHRReadyStateChange", "XHRLoad", "SerializedScriptValueFactory::create", "SerializedScriptValueFactory::deserialize", "ResourceReceivedData", "IntersectionObserverController::computeIntersections", "ParseHTML", "HandlePostMessage"],
+    style: ["UpdateLayoutTree", "RecalculateStyles", "Document::recalcStyle", "Document::rebuildLayoutTree", "Document::updateStyleInvalidationIfNeeded", "ParseAuthorStyleSheet", "InvalidateLayout", "ScheduleStyleRecalculation"],
+    layout: ["Layout", "UpdateLayerTree", "LocalFrameView::performLayout", "InlineNode::ShapeTextIncludingFirstLine", "Document::UpdateStyleAndLayout", "Blink.ForcedStyleAndLayout.UpdateTime", "IntersectionObserverController::computeIntersections::Layout"],
+    paint: ["PrePaint", "Paint", "Blink.PrePaint.UpdateTime", "CullRectUpdate", "Blink.Paint.UpdateTime", "PaintImage", "UpdateLayer", "PaintSetup", "Decode Image", "Draw LazyPixelRef"],
+    composite: ["Commit", "CompositeLayers", "PaintArtifactCompositor::Update", "Blink.CompositingInputs.UpdateTime", "Blink.CompositingCommit.UpdateTime", "Layerize", "ProxyMain::BeginMainFrame::commit", "LayerTreeHost::UpdateLayers"],
     gc: ["MinorGC", "MajorGC", "V8.GCScavenger", "V8.GCCompactor", "V8.GCFinalizeMC", "V8.GCIncrementalMarking", "BlinkGC.AtomicPhase", "ThreadState::performIdleLazySweep", "V8.GC_MC_BACKGROUND_EVACUATE_COPY", "CppGC.IncrementalSweep"],
   }).flatMap(([phase, names]) => names.map((name) => [name, phase])),
 );
