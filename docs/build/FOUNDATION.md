@@ -357,7 +357,14 @@ setuid. Installed with no sudo and no system package, under `~/opne-bots-dev/too
     1 s, then 3 s (`session()`; the Bot folder stays as the try left it, so a protected write still
     fails), and for (w)'s independent writes just the failed call (`retryCalls`, the stub asks for it
     again). A third failure stays, and every check made on that session fails whatever it saw; the
-    summary counts the retries.
+    summary counts the retries. Cause, measured 2026-12-16: a root service on that host that
+    patches every running JVM mounts a folder under `/tmp` **unbindable** in the host's own mount
+    namespace, for about 0.2 s each, a few in a row, about every 30 minutes. An unprivileged bwrap
+    copies the host's mounts into a namespace of its own, where they are locked, and the kernel
+    refuses a recursive bind of `/` over a mount that is both unbindable and locked (EPERM). A bwrap
+    set up inside one of those windows fails; the next one works. Reproduced by hand: in
+    `unshare -Urm`, a tmpfs made unbindable makes `bwrap --unshare-user --ro-bind / / true` print the
+    same error; after `umount` it passes.
   - WebFetch and WebSearch run outside the sandbox and follow permission rules only;
     `allowedDomains` doesn't limit them.
   - **WebFetch redirects (measured on 2.1.296, `verify:bots-offline` (sr-web), local TLS servers
