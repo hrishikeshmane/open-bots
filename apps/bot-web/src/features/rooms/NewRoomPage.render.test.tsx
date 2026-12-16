@@ -30,6 +30,7 @@ const { takeComposerFocus } = await import("../chat/composerDraft");
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(async () => {
+  window.sessionStorage.clear();
   state.rooms = [];
   state.created = null;
   await act(async () => root?.unmount());
@@ -145,5 +146,38 @@ describe("New group chat", () => {
     await settle();
     focus.mockRestore();
     expect(document.activeElement).toBe(document.querySelector("[data-testid=new-bot]"));
+  });
+
+  it("keeps what was filled in when it closes without making one, and forgets it once made (qa-5 F6)", async () => {
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map(), created: "crew" });
+    let body = await render();
+    const name = () => body.querySelector<HTMLInputElement>("[data-testid=new-room-name]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name(), "Crew");
+      name().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-bot][data-slug=writer]")!.click());
+    // A tap outside, Esc or a reload: the dialog goes, then comes back.
+    await act(async () => root?.unmount());
+    host?.remove();
+    body = await render();
+    expect(name().value).toBe("Crew");
+    expect(body.querySelector("[data-testid=new-room-bot][data-slug=writer]")?.getAttribute("aria-pressed")).toBe("true");
+    expect(body.querySelector("[data-testid=new-room-bot][data-slug=chief]")?.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-bot][data-slug=chief]")!.click());
+    await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.click());
+    await act(async () => root?.unmount());
+    host?.remove();
+    body = await render();
+    expect(name().value).toBe("");
+    expect(body.querySelectorAll("[data-testid=new-room-bot][aria-pressed=true]").length).toBe(0);
+  });
+
+  it("drops a kept pick of a Bot that is no longer there", async () => {
+    window.sessionStorage.setItem("openbots.newroom.v1", JSON.stringify({ name: "Crew", purpose: "", picked: ["gone", "writer"], budget: "1000" }));
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
+    const body = await render();
+    expect(body.querySelector("[data-testid=new-room-why]")?.textContent).toBe("Pick at least 2 Bots.");
+    expect(body.querySelector("[data-testid=new-room-bot][data-slug=writer]")?.getAttribute("aria-pressed")).toBe("true");
   });
 });
