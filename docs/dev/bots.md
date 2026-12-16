@@ -207,7 +207,7 @@ shown up yet. The same 15 minutes and the same refusal of a phone's credential h
 judged only by a listing the launcher gave after the create began (`DirectoryCore.creating` and
 its `listedAt` exist only while the launcher's current answer is in: none while a re-read is in
 flight or the launcher is out of reach, when the page still shows the listing it read before);
-an older listing neither undoes nor drops it (qa-5 upg K-2: a restart brought the server's
+an older listing neither undoes nor drops it (found on an upgrade from 0.5: a restart brought the server's
 connection back before the launcher, and the old listing dropped the note). Tests:
 `lib/bots/cutCreates.test.ts`, `lifecycle.test.ts` ("createBot notes the create…"),
 `directorySnapshot.test.tsx` ("the creates in progress…"), and the launcher's `bots.test.mjs`
