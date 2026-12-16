@@ -54,7 +54,8 @@
 //           on you, the rest done today, over 10 Bots): from a Bot's chat, a tap on the sidebar's
 //           Tasks row until its rows and the whole waiting count show (the longest main-thread task,
 //           long tasks, rows in the DOM, preview fetches started, DOM nodes after a GC), then End
-//           (the last row focused) and the wheel over the list. Runs only when named, alone
+//           (the last row focused), the wheel over the list, and a second later the faces alive in
+//           the page's view (a face held still while the list moved is alive again). Runs only when named, alone
 //           (`--only tasks`), on a state dir of its own: its Bots would change every other
 //           scenario's numbers, so the others refuse a state dir that has them. Each count is seeded
 //           once (the seed only grows: about 0.25 s a chat), then measured over every --runs and build.
