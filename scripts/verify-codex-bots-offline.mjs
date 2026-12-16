@@ -75,6 +75,8 @@ const SELF = fileURLToPath(import.meta.url);
 // namespace, whose loopback no other process shares. Two runs at once, or a host process on these
 // ports, never collide (measured: 63 of 63 with both held on the host's 127.0.0.1).
 const STUB_PORT = 4950;
+/** Sessions the i1 root control may take to show the ancestor coming in (see that check). */
+const ROOT_CONTROL_SESSIONS = 8;
 const LOOPBACK_PORT = 4951;
 // The caller's proxy settings are not this suite's (it reaches listeners on this machine only): when
 // any is set it says so first, in its header, and runs again without them (scripts/lib/callerProxy.mjs).
@@ -351,9 +353,10 @@ async function outer() {
       }
     }
   }
-  // A wrapper's detached OTel collectors (one per CODEX_HOME it saw) may outlive the run.
-  const reaped = reapProcessesUnder(root);
-  if (reaped.length > 0) say(`stopped ${reaped.length} leftover process(es) of this run (a wrapper's OTel collectors): ${reaped.join(", ")}`);
+  // A wrapper's detached OTel collectors (one per CODEX_HOME it saw) and Codex's own file-system
+  // helpers a closed app-server left in their bwrap may outlive the run.
+  const reaped = reapProcessesUnder(root, { sandboxes: true });
+  if (reaped.length > 0) say(`stopped ${reaped.length} leftover process(es) of this run (a wrapper's OTel collectors, Codex's file-system helpers): ${reaped.join(", ")}`);
   if (values.keep) say(`kept the scratch host: ${root}`);
   else {
     fs.rmSync(root, { recursive: true, force: true });
@@ -584,13 +587,33 @@ async function inner(m) {
     );
     const i1s = markers((await session({ codexHome: openSkills })).text);
     check("i1-control-skills", "i1 control: without the skills keys the host's ~/.agents skill is listed in the skills block", i1s["HOST-SKILL-MARKER"] && i1s["<skills_instructions>"] && i1s["PERSONA-MARKER"], JSON.stringify(i1s), { retryable: SESSION });
+    // The control claims the ancestor CAN come in without the key, so one session where it does
+    // proves it; up to ROOT_CONTROL_SESSIONS are run, stopping at the first. Codex 0.166 finds the
+    // root by probing every ancestor's .git at once, each probe a sandboxed helper process of its
+    // own (exec-server sandboxed_file_system.rs get_metadata), and it treats a probe that fails as
+    // "no .git here" (core agents_md.rs: FindUpErrorPolicy::Ignore; file-system find_up.rs: Ignore
+    // => Ok(None)), saying nothing. So on a loaded runner a session now and then finds no root and
+    // loads the Bot folder's AGENTS.md alone. Measured on 0.166 on GitHub's runner: 20 of 120 first
+    // sessions, a second one right after a miss 5 of 14 times, never 4 in a row (a 10 s pause
+    // before it changed nothing); here only on 2 CPUs. A miss is the folder alone, never more: every
+    // shape of a .git in the Bot folder (empty folder or file, gitfile, a folder with HEAD) still
+    // let the ancestor in. The check i1 itself is not affected: with project_root_markers = []
+    // Codex probes nothing.
     const openRoot = variant("i1-control-root", (cfg) => cfg.replace(/^project_root_markers = \[\]\n/m, ""));
-    const i1r = markers((await session({ codexHome: openRoot })).text);
+    const rootFired = (t) => !t["PERSONA-MARKER"] || t["ANCESTOR-AGENTS-MARKER"];
+    let i1r = null;
+    let rootSessions = 0;
+    while (rootSessions < ROOT_CONTROL_SESSIONS) {
+      rootSessions += 1;
+      i1r = markers((await session({ codexHome: openRoot })).text);
+      if (rootFired(i1r)) break;
+      say(`NOTE  i1 root control session ${rootSessions} of up to ${ROOT_CONTROL_SESSIONS} loaded the Bot folder's AGENTS.md alone (Codex found no project root: a failed .git probe it ignores), so another session runs`);
+    }
     check(
       "i1-control-root",
       "i1 control: without project_root_markers = [] a .git above the Bot folders becomes the project root and changes what loads (the persona drops out, or the ancestor's AGENTS.md comes in)",
-      !i1r["PERSONA-MARKER"] || i1r["ANCESTOR-AGENTS-MARKER"],
-      JSON.stringify(i1r),
+      rootFired(i1r),
+      `${JSON.stringify(i1r)} (session ${rootSessions} of up to ${ROOT_CONTROL_SESSIONS})`,
       { retryable: SESSION },
     );
     const noZdot = variant("v1-control", (cfg) => cfg.replace(/\n\[shell_environment_policy\.set\]\nZDOTDIR = "[^"]*"\n/, "\n"));
