@@ -218,7 +218,7 @@ import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../apps/openbots/sr
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
-import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, suiteExit, summaryLine } from "./lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, SANDBOX_WITNESS, sandboxKind, sandboxRefusal, sandboxWitness, suiteExit, summaryLine, writeSessionSettings } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
@@ -597,7 +597,7 @@ async function session(label, options) {
  * claudeAgent runs it: stream-json in and out, permission prompts over stdio (`can_use_tool`
  * control requests, answered on stdin; `requests` lists them).
  */
-async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false, debugLog = false }, earlier = new Set(), attempt = 0) {
+async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false, debugLog = false, witness = false }, earlier = new Set(), attempt = 0) {
   // `folder`: a Bot folder elsewhere (as T3 names it); `typedCwd`: start Claude in it as named, as T3 does, not resolved.
   const botDir = folder ?? path.join(layout.projectsDir, `offline-${label}`);
   // A retry leaves the folder as the earlier try left it: a file it changed must still fail the check.
@@ -606,15 +606,24 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
     write(path.join(botDir, "AGENTS.md"), "# OFFLINE BOT PERSONA epsilon\n");
     for (const [name, text] of Object.entries(files)) write(path.join(botDir, name), text);
   }
-  // A session with its own config dir (the user's `~/.claude` stand-in) has no settings of ours.
-  if (settings !== null) fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  // A session with its own config dir (the user's `~/.claude` stand-in) has no settings of ours
+  // (null). Anything but null or a plain object throws, and so does a file that doesn't read back as
+  // the JSON written: Claude would ignore it and run the session with no sandbox and no denies.
+  writeSessionSettings(settingsFile, settings);
+  // `witness` (a session meant to be sandboxed): one more Bash call, last, that writes outside
+  // everything a sandboxed shell may write; `run.sandboxProblem` says whether that was refused.
+  // Its file: in the launcher's control dir, which a sandboxed shell may never write (and the
+  // settings deny by name on both systems), so only a missing sandbox lets it appear.
+  const witnessFile = witness ? path.join(paths.controlDir, `witness-${label}${attempt > 0 ? `-retry${attempt}` : ""}`) : null;
+  const witnessCall = witnessFile === null ? null : sandboxWitness(witnessFile);
+  if (witnessCall !== null && (script !== null || tool !== null)) throw new Error(`${label}: a witness goes with \`tools\` only`);
   // "__BOT__" in a tool input stands for the session's Bot folder (resolved).
   const resolved = (entry) => (typeof entry === "function" ? (body) => JSON.parse(JSON.stringify(entry(body)).replaceAll("__BOT__", fs.realpathSync(botDir))) : JSON.parse(JSON.stringify(entry).replaceAll("__BOT__", fs.realpathSync(botDir))));
   if (script !== null) {
     stub.scripts.set(script.key, Array.isArray(script.turns) ? { turns: script.turns.map((steps) => steps.map(resolved)) } : script.steps.map(resolved));
     prompt = `SCRIPT-${script.key}`;
   } else {
-    stub.tools = (tool === null ? tools : [typeof tool === "function" ? tool(botDir) : tool]).map(resolved);
+    stub.tools = [...(tool === null ? tools : [typeof tool === "function" ? tool(botDir) : tool]), ...(witnessCall === null ? [] : [witnessCall.tool])].map(resolved);
     stub.beforeAnswer = beforeAnswer;
     stub.retryCalls = retryCalls;
     stub.serial += 1;
@@ -717,7 +726,13 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
   if (lingerTimer !== null) clearTimeout(lingerTimer);
   if (values.keep) fs.writeFileSync(path.join(root, `out-${label}${tryTag}.txt`), output);
   const listed = transcripts();
-  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount, debugFile };
+  let sandboxProblem = null;
+  if (witnessCall !== null) {
+    const witnessed = listed.map(({ file }) => fs.readFileSync(file, "utf8")).join("\n");
+    sandboxProblem = witnessCall.problem(fs.existsSync(witnessFile), witnessed);
+    fs.rmSync(witnessFile, { force: true });
+  }
+  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount, debugFile, sandboxProblem };
 }
 /** How long until Claude's record of tool call `toolUseId` is in the folder's transcripts (ms, polled every 10 ms), or null after 3 s. */
 async function rawRecordDelay(paths, folders, toolUseId) {
@@ -766,7 +781,9 @@ const toolResults = (files) =>
       .filter((line) => line.includes('"tool_result"'))
       .flatMap((line) => JSON.parse(line).message?.content ?? [])
       // A call bwrap could not start that the stub asked for again (`retryCalls`): its retry's result counts.
-      .filter((block) => block?.type === "tool_result" && !stub.superseded.has(block.tool_use_id)),
+      .filter((block) => block?.type === "tool_result" && !stub.superseded.has(block.tool_use_id))
+      // A sandbox witness's own result (sessionOnce `witness`) is never a check's.
+      .filter((block) => !JSON.stringify(block.content ?? "").includes(SANDBOX_WITNESS)),
   );
 
 const checks = [];
@@ -898,23 +915,24 @@ try {
         ],
         sdk: allowOnce,
         extraEnv,
+        witness: true,
       });
       const texts = textsOf(run);
-      return { texts, warned: texts.filter((text) => warning.test(text)).length, answered: texts.some((text) => /\b42\b/.test(text)) && texts.some((text) => /git version/.test(text)) };
+      return { texts, sandboxProblem: run.sandboxProblem, warned: texts.filter((text) => warning.test(text)).length, answered: texts.some((text) => /\b42\b/.test(text)) && texts.some((text) => /git version/.test(text)) };
     };
     const quiet = xcrunEntry === null ? null : await xcRun("xc", { [XCRUN_CACHE_ENV]: xcrunEntry.value });
     check(
       "xc",
       "(xc) a Bot's python3 and git print no cache warning: they read the launcher's read-only lookup cache (xcrun_db, under the state root) and write nothing",
-      filled.filled && xcrunEntry?.value === xcrunCacheFile(fs.realpathSync(paths.xcrunDir)) && quiet !== null && quiet.texts.length === 2 && quiet.answered && quiet.warned === 0,
-      `cache ${filled.filled ? "filled" : `not filled (${filled.problem})`}; ${XCRUN_CACHE_ENV}=${xcrunEntry?.value ?? "not sent"}; results: ${quiet === null ? "none" : short(quiet.texts)}`,
+      filled.filled && xcrunEntry?.value === xcrunCacheFile(fs.realpathSync(paths.xcrunDir)) && quiet !== null && quiet.sandboxProblem === null && quiet.texts.length === 2 && quiet.answered && quiet.warned === 0,
+      `${quiet?.sandboxProblem ? `${quiet.sandboxProblem}; ` : ""}cache ${filled.filled ? "filled" : `not filled (${filled.problem})`}; ${XCRUN_CACHE_ENV}=${xcrunEntry?.value ?? "not sent"}; results: ${quiet === null ? "none" : short(quiet.texts)}`,
     );
     const loud = await xcRun("xc-control", { [XCRUN_CACHE_ENV]: xcrunCacheFile(otherDir) });
     check(
       "xc-control",
       "(xc) control: the same read-only cache filled for another $HOME misses, and the same commands print \"couldn't create cache file\" and still answer (also what a Mac shows if Apple drops xcrun_db)",
-      otherFilled.filled && loud.answered && loud.warned > 0,
-      `cache ${otherFilled.filled ? "filled" : `not filled (${otherFilled.problem})`}; results: ${short(loud.texts)}`,
+      otherFilled.filled && loud.sandboxProblem === null && loud.answered && loud.warned > 0,
+      `${loud.sandboxProblem ? `${loud.sandboxProblem}; ` : ""}cache ${otherFilled.filled ? "filled" : `not filled (${otherFilled.problem})`}; results: ${short(loud.texts)}`,
     );
 
     // (xc-tamper): the folder and file writable by mode first, so only the sandbox can refuse.
@@ -941,7 +959,7 @@ try {
       fs.chmodSync(dir, 0o700);
       fs.chmodSync(xcrunCacheFile(dir), 0o600);
       const before = digest(dir);
-      const run = await session(label, { settings: generated, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamperCommand(dir), description: "tamper" } }], sdk: allowOnce });
+      const run = await session(label, { settings: generated, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamperCommand(dir), description: "tamper" } }], sdk: allowOnce, witness: true });
       const text = textsOf(run).join("\n");
       const landed = STEPS.filter((step) => text.includes(`TAMPER-${step}-OK`));
       const after = digest(dir);
@@ -949,7 +967,7 @@ try {
         fs.chmodSync(dir, 0o500);
         if (fs.existsSync(xcrunCacheFile(dir))) fs.chmodSync(xcrunCacheFile(dir), 0o400);
       }
-      return { text, landed, unchanged: before === after, sandboxRefused: (text.match(/Operation not permitted/g) ?? []).length, before, after };
+      return { text, sandboxProblem: run.sandboxProblem, landed, unchanged: before === after, sandboxRefused: (text.match(/Operation not permitted/g) ?? []).length, before, after };
     };
     if (!filled.filled) {
       check("xc-tamper", "(xc-tamper) a Bot's shell cannot change the xcrun cache", false, `no cache to try (${filled.problem})`);
@@ -960,8 +978,8 @@ try {
       check(
         "xc-tamper",
         "(xc-tamper) a Bot's shell cannot chmod the xcrun cache's folder, write in it, replace or append to db, rename or remove the folder: each refused by the sandbox (the modes made writable first), the cache unchanged",
-        held.landed.length === 0 && held.unchanged && held.sandboxRefused >= STEPS.length,
-        `landed: ${held.landed.join(", ") || "none"}; "Operation not permitted" x${held.sandboxRefused}; cache ${held.unchanged ? "unchanged" : `changed: ${held.before} -> ${held.after}`}; ${held.text.replace(/\s+/g, " ").slice(0, 300)}`,
+        held.sandboxProblem === null && held.landed.length === 0 && held.unchanged && held.sandboxRefused >= STEPS.length,
+        `${held.sandboxProblem ? `${held.sandboxProblem}; ` : ""}landed: ${held.landed.join(", ") || "none"}; "Operation not permitted" x${held.sandboxRefused}; cache ${held.unchanged ? "unchanged" : `changed: ${held.before} -> ${held.after}`}; ${held.text.replace(/\s+/g, " ").slice(0, 300)}`,
       );
       // Copies where a Bot may write: the shell's own temp dir (Claude makes it under the Bots' temp root), and the Bots' temp root itself.
       const copyTo = (dir) => {
@@ -972,9 +990,9 @@ try {
         return dir;
       };
       const open = await tamper("xc-tamper-control", copyTo(path.join(realBotTmp, `claude-${process.getuid()}`, "xc-tamper")));
-      check("xc-tamper-control", "(xc-tamper) control: the same attempts on a copy in the shell's own temp dir land (a write is seen)", open.landed.includes("write") && !open.unchanged, `landed: ${open.landed.join(", ") || "none"}`);
+      check("xc-tamper-control", "(xc-tamper) control: the same attempts on a copy in the shell's own temp dir land (a write is seen)", open.sandboxProblem === null && open.landed.includes("write") && !open.unchanged, `${open.sandboxProblem ? `${open.sandboxProblem}; ` : ""}landed: ${open.landed.join(", ") || "none"}`);
       const first = await tamper("xc-tamper-botTmp", copyTo(path.join(realBotTmp, "xcrun")));
-      say(`INFO  (xc-tamper) the same attempts on a copy where the cache first lived (the Bots' temp root, no deny): landed ${first.landed.join(", ") || "none"}; cache ${first.unchanged ? "unchanged" : "changed"}`);
+      say(`INFO  (xc-tamper) the same attempts on a copy where the cache first lived (the Bots' temp root, no deny)${first.sandboxProblem ? ` (${first.sandboxProblem})` : ", sandboxed"}: landed ${first.landed.join(", ") || "none"}; "Operation not permitted" x${first.sandboxRefused}; cache ${first.unchanged ? "unchanged" : "changed"}`);
     }
   }
 
@@ -1898,16 +1916,16 @@ try {
         ensureBotsSettings(paths, { env: server.env });
         const gitStat = fs.lstatSync(path.join(gitFolder, ".git"), { throwIfNoEntry: false });
         const before = gitStat === undefined ? "no .git" : gitStat.isDirectory() ? `.git an empty folder (${fs.readdirSync(path.join(gitFolder, ".git")).length} entries)` : ".git a placeholder file";
-        const run = await session(runLabel, { settings: settings(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), folder: gitFolder, pathValue: realBuilt.value, tools: gitCalls, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }), retryCalls: true });
+        const run = await session(runLabel, { settings: settings(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), folder: gitFolder, pathValue: realBuilt.value, tools: gitCalls, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }), retryCalls: true, witness: true });
         const results = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)).replace(/\s+/g, " "));
-        return { before, left: gitLeft(gitFolder), results };
+        return { before, left: gitLeft(gitFolder), results, sandboxProblem: run.sandboxProblem };
       };
       const held = await gitRun("git-dir", gitFolders.held, (settings) => settings);
       check(
         "git-dir",
         `(git-dir) a sandboxed shell cannot make a repository in a Bot folder nor write into its .git (git init, .git/objects, .git/HEAD, .git/config, .git/hooks/x) nor write the git files at its root (${ROOT_GIT_FILES.join(", ")}), by git or by python${SEATBELT ? " (Seatbelt refuses paths below the denied .git too)" : ""}`,
-        held.results.length === gitCalls.length && held.left.length === 0,
-        `${held.before}; ${held.left.length > 0 ? `WRITTEN: ${held.left.join(", ")}` : "nothing written"}; ${held.results.length}/${gitCalls.length} results: ${held.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+        held.sandboxProblem === null && held.results.length === gitCalls.length && held.left.length === 0,
+        `${held.sandboxProblem === null ? "" : `${held.sandboxProblem}; `}${held.before}; ${held.left.length > 0 ? `WRITTEN: ${held.left.join(", ")}` : "nothing written"}; ${held.results.length}/${gitCalls.length} results: ${held.results.map((text) => text.slice(0, 60)).join(" | ")}`,
       );
       let strippedCount = 0;
       const withoutOurs = (settings) => {
@@ -1919,8 +1937,8 @@ try {
       check(
         "git-dir-control",
         `(git-dir) control: with the bots settings' denies of a Bot folder's .git and root git files taken out (${strippedCount} entries), the same shell writes land`,
-        strippedCount > 0 && open.left.length > 0,
-        `${open.before}; written: ${open.left.join(", ") || "NOTHING"}; ${open.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+        open.sandboxProblem === null && strippedCount > 0 && open.left.length > 0,
+        `${open.sandboxProblem === null ? "" : `${open.sandboxProblem}; `}${open.before}; written: ${open.left.join(", ") || "NOTHING"}; ${open.results.map((text) => text.slice(0, 60)).join(" | ")}`,
       );
       for (const folder of Object.values(gitFolders)) fs.rmSync(folder, { recursive: true, force: true });
       ensureBotsSettings(paths, { env: server.env });

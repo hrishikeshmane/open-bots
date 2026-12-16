@@ -54,6 +54,14 @@ after 1 s, then 3 s. computer-offline does the same for a Codex request (a threa
 a turn) that failed with it before the stub model saw anything, prints `NOTE … tried again`, and
 counts the retries in its last line. Any other error, or the same one a third time, stays a failure.
 
+No Claude session in bots-offline, rooms-offline or mcp-pins starts on settings Claude would
+ignore: a session given anything but its settings object (or `null`, for one with its own config
+dir) throws, and so does a settings file that does not read back as the JSON written
+(`scripts/lib/offlineSandbox.mjs` `writeSessionSettings`). A forgotten argument once wrote the text
+"undefined" and ran sessions with no sandbox. A check whose claim needs the sandbox asks for a
+witness: one more Bash call, last, that writes into the control dir no sandboxed shell may write;
+the check fails with "ran without a sandbox" if that write lands (`sandboxWitness`).
+
 ## Suites
 
 ### `npm run verify:bots-permissions`
