@@ -12,6 +12,7 @@
 import {
   appName,
   botsNamed,
+  freeBotName,
   byRisk,
   describeSchedule,
   convertMausbotTeam,
@@ -319,7 +320,9 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
   const navigate = useNavigate();
   const directory = useBotDirectory();
   const providers = useBotProviderChoices(directory.environmentId);
-  const [name, setName] = useState(spec.name);
+  // As a template's one tap does (TemplateTiles `freeBotName`): Install never makes a second Bot of
+  // one name silently ("Travel Planner 2" when one is here; the field and its hint say so).
+  const [name, setName] = useState(() => freeBotName(spec.name, directory.records));
   const [model, setModel] = useState<ModelRef | null>(providers.defaultModel);
   useEffect(() => {
     if (model === null && providers.defaultModel) setModel(providers.defaultModel);
