@@ -203,6 +203,7 @@ import { qualifyWebHost, resolveProgram } from "../apps/openbots/src/control/rul
 import { addRule, readRules, recordRuleUse, revokeRule, ruleUses, usableRules, writeRules } from "../apps/openbots/src/control/rules.mjs";
 import { createBotFolder, removeBotFolder } from "../apps/openbots/src/control/bots.mjs";
 import { controlPaths, HOST_SECRET_DIRS, HOST_SECRET_FILES } from "../apps/openbots/src/control/config.mjs";
+import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../apps/openbots/src/macDevTools.mjs";
 import { discoverHostSkills, evaluateHostContext, hostMemoryFiles, transcriptsContext } from "../apps/openbots/src/control/hostContext.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
@@ -247,6 +248,13 @@ const say = (message) => {
   if (message.startsWith("SKIP")) skipped += 1;
   sayLine(message);
 };
+// A Mac without Apple's command line tools: /usr/bin/git, which the checks run in a Bot's shell, is a
+// stand-in that offers to install them and fails (and /usr/bin/python3 too, unless another python3
+// is on PATH; macDevTools.mjs). Known from the developer dir, never from whether python3 ran. Not
+// applicable here, and not a pass.
+if (process.platform === "darwin" && macDeveloperTools().state === "missing") {
+  fail(`N/A on this Mac, not a pass: the checks run python3 and git in a Bot's shell, and ${MAC_DEV_TOOLS_MISSING}, then run this again`, 2);
+}
 const native = findNativeClaude(values.claude);
 if (native.error) fail(native.error, 2);
 say(`Claude Code ${native.version} (${native.path})`);
