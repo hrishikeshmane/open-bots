@@ -14,7 +14,7 @@
 //   - A wrapper around `codex` may re-force `shell_environment_policy.inherit = "all"` and
 //     `[otel] log_user_prompt = true` on every start; the env filters and the instance's launch
 //     args (`-c otel.log_user_prompt=false`) win.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -622,6 +622,53 @@ export const SANDBOX_TRIAL = Object.freeze({ attempts: 3, backoffMs: Object.free
 
 /** Blocks for `ms` (the trial itself is a synchronous spawn; only a failed run waits). */
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleepAsync = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * spawnSync's `{ status, signal, stderr, error }` for the trial's run, without holding the
+ * launcher's thread (the same file, args, environment, timeout and stdio).
+ */
+function spawnAnswer(file, args, { timeout, env, stdio }) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(file, args, { timeout, env, stdio });
+    } catch (error) {
+      resolve({ status: null, signal: null, stderr: "", error });
+      return;
+    }
+    const err = [];
+    let failed;
+    child.stderr?.on("data", (chunk) => err.push(chunk));
+    child.on("error", (error) => {
+      failed = error;
+      // It never started (no such file, no permission): there is no exit to wait for.
+      if (child.pid === undefined) resolve({ status: null, signal: null, stderr: "", error });
+    });
+    child.on("close", (status, signal) => resolve({ status, signal, stderr: Buffer.concat(err).toString("utf8"), ...(failed === undefined ? {} : { error: failed }) }));
+  });
+}
+
+/** The trial's cache key and the answer it may reuse (`{ key }`, plus `problem` when one stands), or `{ problem }` when there is no binary to try. */
+function trialLookup({ codex, configHash, fresh, now, policy }) {
+  if (codex === null) return { problem: "no `codex` on the server's PATH" };
+  let stat;
+  try {
+    stat = fs.statSync(codex.realpath);
+  } catch (error) {
+    return { problem: `cannot stat ${codex.realpath}: ${error.code ?? error.message}` };
+  }
+  const key = `${codex.realpath}\0${stat.ino}:${stat.size}:${stat.mtimeMs}\0${configHash}`;
+  const cached = trials.get(key);
+  if (cached !== undefined && (cached.problem === null || (!fresh && now() - cached.at < policy.failureTtlMs))) return { key, problem: cached.problem };
+  return { key };
+}
+
+const remember = (key, problem, now) => {
+  if (trials.size >= 32) trials.clear();
+  trials.set(key, { problem, at: now() });
+  return problem;
+};
 
 /**
  * Whether Codex's own sandbox runs here with the generated profile: `codex sandbox -P openbots
@@ -629,43 +676,70 @@ const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
  * (the last attempt's reason). See SANDBOX_TRIAL for retries and what is cached.
  */
 export function codexSandboxTrial({ codex, codexHome, pathValue, home = os.homedir(), configHash = "", extraEnv = {}, run = spawnSync, fresh = false, now = Date.now, sleep = sleepSync, policy = SANDBOX_TRIAL }) {
-  if (codex === null) return "no `codex` on the server's PATH";
-  let stat;
-  try {
-    stat = fs.statSync(codex.realpath);
-  } catch (error) {
-    return `cannot stat ${codex.realpath}: ${error.code ?? error.message}`;
-  }
-  const key = `${codex.realpath}\0${stat.ino}:${stat.size}:${stat.mtimeMs}\0${configHash}`;
-  const cached = trials.get(key);
-  if (cached !== undefined && (cached.problem === null || (!fresh && now() - cached.at < policy.failureTtlMs))) return cached.problem;
+  const found = trialLookup({ codex, configHash, fresh, now, policy });
+  if (found.key === undefined || "problem" in found) return found.problem;
   let problem = null;
   for (let attempt = 0; attempt < Math.max(1, policy.attempts); attempt += 1) {
-    if (attempt > 0) sleep(policy.backoffMs[Math.min(attempt - 1, policy.backoffMs.length - 1)] ?? 0);
-    problem = sandboxTrialOnce({ codex, codexHome, pathValue, home, extraEnv, run });
+    if (attempt > 0) sleep(backoffFor(policy, attempt));
+    const trial = trialRun({ codex, codexHome, pathValue, home, extraEnv });
+    try {
+      problem = trialAnswer(run(...trial.command));
+    } finally {
+      trial.done();
+    }
     if (problem === null) break;
   }
-  if (trials.size >= 32) trials.clear();
-  trials.set(key, { problem, at: now() });
-  return problem;
+  return remember(found.key, problem, now);
 }
 
-function sandboxTrialOnce({ codex, codexHome, pathValue, home, extraEnv, run }) {
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-trial-"));
-  try {
-    // The launch args' telemetry pins too: through a wrapper even this trial could otherwise
-    // report to the user's own ~/.codex collector (Fable round 2).
-    const result = run(codex.path, ["sandbox", "-P", CODEX_PERMISSION_PROFILE, ...CODEX_OTEL_ARGV, "-C", empty, "--", "true"], {
-      timeout: 30_000,
-      encoding: "utf8",
-      stdio: ["ignore", "ignore", "pipe"],
-      env: { ...extraEnv, PATH: pathValue, HOME: home, CODEX_HOME: codexHome },
-    });
-    const stderr = typeof result.stderr === "string" ? result.stderr.trim().split("\n").filter((line) => !/bubblewrap on PATH|bundled bubblewrap/.test(line)).at(-1) ?? "" : "";
-    return result.status === 0 ? null : result.error ? result.error.message : stderr || `exit ${result.status ?? result.signal}`;
-  } finally {
-    fs.rmSync(empty, { recursive: true, force: true });
+/**
+ * codexSandboxTrial off the launcher's thread: the same run, retries, waits, cache and answer,
+ * with the run spawned and the waits on a timer. 167 to 261 ms a run (more on a failed one, plus
+ * its 300 and 1,000 ms waits) held every Bot's permission check, once per new Bot.
+ */
+export async function codexSandboxTrialAsync({ codex, codexHome, pathValue, home = os.homedir(), configHash = "", extraEnv = {}, run = spawnAnswer, fresh = false, now = Date.now, sleep = sleepAsync, policy = SANDBOX_TRIAL }) {
+  const found = trialLookup({ codex, configHash, fresh, now, policy });
+  if (found.key === undefined || "problem" in found) return found.problem;
+  let problem = null;
+  for (let attempt = 0; attempt < Math.max(1, policy.attempts); attempt += 1) {
+    if (attempt > 0) await sleep(backoffFor(policy, attempt));
+    const trial = trialRun({ codex, codexHome, pathValue, home, extraEnv });
+    try {
+      problem = trialAnswer(await run(...trial.command));
+    } finally {
+      trial.done();
+    }
+    if (problem === null) break;
   }
+  return remember(found.key, problem, now);
+}
+
+const backoffFor = (policy, attempt) => policy.backoffMs[Math.min(attempt - 1, policy.backoffMs.length - 1)] ?? 0;
+
+/** One run's command (file, args, options) in a new empty folder, and `done()` to remove it. */
+function trialRun({ codex, codexHome, pathValue, home, extraEnv }) {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-trial-"));
+  // The launch args' telemetry pins too: through a wrapper even this trial could otherwise
+  // report to the user's own ~/.codex collector (Fable round 2).
+  return {
+    command: [
+      codex.path,
+      ["sandbox", "-P", CODEX_PERMISSION_PROFILE, ...CODEX_OTEL_ARGV, "-C", empty, "--", "true"],
+      {
+        timeout: 30_000,
+        encoding: "utf8",
+        stdio: ["ignore", "ignore", "pipe"],
+        env: { ...extraEnv, PATH: pathValue, HOME: home, CODEX_HOME: codexHome },
+      },
+    ],
+    done: () => fs.rmSync(empty, { recursive: true, force: true }),
+  };
+}
+
+/** Null when the run exited 0, else its error, its last stderr line (bwrap's PATH notes left out) or its exit. */
+function trialAnswer(result) {
+  const stderr = typeof result.stderr === "string" ? result.stderr.trim().split("\n").filter((line) => !/bubblewrap on PATH|bundled bubblewrap/.test(line)).at(-1) ?? "" : "";
+  return result.status === 0 ? null : result.error ? result.error.message : stderr || `exit ${result.status ?? result.signal}`;
 }
 
 /**
@@ -698,9 +772,52 @@ export function codexProviderEnvironment(paths, { env = process.env, installDirs
 /**
  * Creates CODEX_HOME and writes its config.toml, AGENTS.md and the empty ZDOTDIR. It must run
  * before the instance is registered or enabled (Fable round 1 item 7): a wrapper may seed
- * `approvals_reviewer = "auto_review"` and its own MCP servers into a virgin home.
+ * `approvals_reviewer = "auto_review"` and its own MCP servers into a virgin home. Synchronous,
+ * the sandbox trial included: for scripts and the offline suites. The launcher uses
+ * ensureCodexBotsConfigAsync.
  */
 export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, freshTrial = false, trialRun, versionRun } = {}) {
+  const ready = ensurePrepare(paths, { env, trial, freshTrial, versionRun });
+  const sandboxProblem = ready.runTrial ? codexSandboxTrial({ ...ready.trialInput, ...(trialRun ? { run: trialRun, sleep: () => {} } : {}) }) : null;
+  return ensureFinish(paths, ready, sandboxProblem);
+}
+
+/** The ensure under way or queued, per control dir: ensures run one at a time. */
+const ensures = new Map();
+
+/**
+ * ensureCodexBotsConfig for the launcher: the sandbox trial (a run of `codex sandbox`, its
+ * retries and waits) is awaited off the launcher's thread, everything else is the same steps in
+ * the same order. Ensures of one install run one after another, so one's config.toml is never
+ * judged by another's trial; `codexEnsureSettled` lets a reader of the answer wait for them, as
+ * it waited for the thread before. `trialRun` (tests) stands in for the async spawn.
+ */
+export function ensureCodexBotsConfigAsync(paths, { env = process.env, trial = true, freshTrial = false, trialRun, trialSleep, versionRun } = {}) {
+  const key = path.resolve(paths.controlDir);
+  const once = async () => {
+    const ready = ensurePrepare(paths, { env, trial, freshTrial, versionRun });
+    const sandboxProblem = ready.runTrial ? await codexSandboxTrialAsync({ ...ready.trialInput, ...(trialRun ? { run: trialRun } : {}), ...(trialSleep ? { sleep: trialSleep } : {}) }) : null;
+    return ensureFinish(paths, ready, sandboxProblem);
+  };
+  const result = (ensures.get(key) ?? Promise.resolve()).then(once);
+  const settled = result.then(
+    () => {},
+    () => {},
+  );
+  ensures.set(key, settled);
+  void settled.then(() => {
+    if (ensures.get(key) === settled) ensures.delete(key);
+  });
+  return result;
+}
+
+/** Resolves once every ensure of this install started so far has finished (whatever its outcome). */
+export function codexEnsureSettled(paths) {
+  return ensures.get(path.resolve(paths.controlDir)) ?? Promise.resolve();
+}
+
+/** Everything an ensure does before its sandbox trial, CODEX_HOME's config.toml written; what the trial and the rest need. */
+function ensurePrepare(paths, { env, trial, freshTrial, versionRun }) {
   ensureRoot(paths.codexBotsDir);
   ensureRoot(paths.codexZdotdir);
   // The saved rules' store and the handoff ledger's dir exist before their read denies name them.
@@ -779,7 +896,12 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
   // `trial: false` (the periodic ensure) keeps the last trial's answer, unless it was a failure:
   // that one is tried again (RC3-04). `freshTrial` (Re-check) runs it even if one just failed.
   const runTrial = trial || freshTrial || (isRecord(state.sandbox) && state.sandbox.available === false);
-  const sandboxProblem = runTrial ? codexSandboxTrial({ codex, codexHome: paths.codexBotsDir, pathValue: built.value, home: paths.homes?.[0], configHash: sha256(rendered.text), fresh: freshTrial, extraEnv: Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])), ...(trialRun ? { run: trialRun, sleep: () => {} } : {}) }) : null;
+  const trialInput = { codex, codexHome: paths.codexBotsDir, pathValue: built.value, home: paths.homes?.[0], configHash: sha256(rendered.text), fresh: freshTrial, extraEnv: Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])) };
+  return { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, trialInput };
+}
+
+/** Everything an ensure does after its sandbox trial (`sandboxProblem`: its answer, null when none ran or it passed). */
+function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial }, sandboxProblem) {
   let finalText = rendered.text;
   if (runTrial && codex?.wrapper) {
     // The trial ran through the wrapper, which may rewrite config.toml: render it again.
