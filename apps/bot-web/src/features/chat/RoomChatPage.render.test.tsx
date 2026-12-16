@@ -107,6 +107,21 @@ describe("a group chat's page", () => {
     records = [];
   });
 
+  it("a group chat left open over midnight: its \"Today\" stamp says \"Yesterday\" once the day changes, without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 8, 23, 59, 30));
+      const at = new Date(2026, 10, 8, 23, 0).toISOString();
+      await mount({}, LINES.map((entry) => ({ ...entry, createdAt: at })));
+      const stamp = () => [...host!.querySelectorAll("*")].find((node) => node.children.length === 0 && /^(Today|Yesterday) /.test(node.textContent ?? ""))?.textContent;
+      expect(stamp()).toMatch(/^Today /);
+      await act(async () => void vi.advanceTimersByTime(60_000));
+      expect(stamp()).toMatch(/^Yesterday /);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says a message waits while a member works, and shows no line while a pause card speaks", async () => {
     await mount({ working: { slug: "writer", round: 1, since: null, needsYou: false } });
     expect(q("[data-testid=room-send-line]")?.textContent).toBe("Sends after Writer finishes · 0k of 1000k tokens today");
@@ -223,6 +238,9 @@ describe("a group chat's page", () => {
       expect(window.location.hash).toBe("");
       await drain();
       expect(scrolled).toEqual([]);
+      // Once the page is gone (its midnight tick goes with it), no link timer is left.
+      act(() => root?.unmount());
+      root = null;
       expect(vi.getTimerCount(), "a timer outlives the test").toBe(0);
     } finally {
       vi.useRealTimers();
