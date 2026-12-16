@@ -12,9 +12,14 @@
 // Linux needs a display (`xvfb-run -a node scripts/launchCheck.mjs …`). An AppImage runs with
 // APPIMAGE_EXTRACT_AND_RUN=1, so the check needs no FUSE. Exit 0 = the app opened and connected.
 //
+// Nothing of whoever runs it is touched: the app runs in a throwaway HOME (on macOS with a mock
+// keychain), and a last check fails if a file of OpenBots' appeared or changed in the real home
+// meanwhile (launchHome.mjs). macOS keeps the app's defaults in the account's home whatever HOME
+// says: the check removes that file again when it made it.
+//
 // Always on (D83): the app's first run keeps no "no" for the person, and the service Settings'
 // switch would write for this install runs with the app closed. Never on the runner's own service
-// manager: a throwaway HOME, and on Linux scripts/qa/fake-systemctl.mjs first on PATH (it runs the
+// manager: the same throwaway HOME, and on Linux scripts/qa/fake-systemctl.mjs first on PATH (it runs the
 // unit's ExecStart as systemd would); on macOS the agent's ProgramArguments are run by hand.
 //
 // Beyond "it opened" (Linux, under xvfb):
@@ -35,6 +40,8 @@ import * as NodePath from "node:path";
 import * as NodeTimers from "node:timers/promises";
 import * as NodeUrl from "node:url";
 import * as NodeUtil from "node:util";
+
+import { homeChanges, launchEnv, MAC_DEFAULTS_DOMAIN, MAC_KEYCHAIN_SERVICE, macPreferencesFile, realHomes, snapshotHomes } from "./launchHome.mjs";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -65,23 +72,20 @@ const deadline = Date.now() + Number(values["timeout-s"]) * 1000;
 
 // A short path: the sandbox's sockets live under the state dir, and macOS's own temp folder is long.
 const scratch = NodeFS.mkdtempSync(NodePath.join(process.platform === "win32" ? NodeOS.tmpdir() : "/tmp", "openbots-launch-"));
-const state = NodePath.join(scratch, "state");
-const bin = NodePath.join(scratch, "bin");
-NodeFS.mkdirSync(NodePath.join(scratch, "cache"), { mode: 0o700 });
-const env = {
-  ...process.env,
-  OPEN_BOTS_HOME: state,
-  OPEN_BOTS_BIN_DIR: bin,
-  OPEN_BOTS_CACHE_DIR: NodePath.join(scratch, "cache"),
-  OPEN_BOTS_DESKTOP_USER_DATA: NodePath.join(scratch, "user-data"),
-  OPEN_BOTS_SERVER_PORT: String(serverPort),
-  OPEN_BOTS_WEB_PORT: String(webPort),
-  OPEN_BOTS_CONTROL_PORT: String(controlPort),
-  XDG_DATA_HOME: NodePath.join(scratch, "share"),
-  XDG_CONFIG_HOME: NodePath.join(scratch, "config"),
-  ...(executable.endsWith(".AppImage") ? { APPIMAGE_EXTRACT_AND_RUN: "1" } : {}),
-};
-for (const name of Object.keys(env)) if (/^(OPEN_BOTS_DEV|OPEN_BOTS_DEV_DIR|OPEN_BOTS_T3_PORT|OPEN_BOTS_SERVER_HOME|OPEN_BOTS_T3_HOME|ELECTRON_RUN_AS_NODE)$/.test(name)) delete env[name];
+// The app, its launcher and the always-on service share one throwaway HOME (launchHome.mjs): the
+// person's own home is compared before and after, and a check fails if the app wrote in it.
+const env = launchEnv({ base: process.env, scratch, ports: { server: serverPort, web: webPort, control: controlPort }, appImage: executable.endsWith(".AppImage") });
+const state = env.OPEN_BOTS_HOME;
+const bin = env.OPEN_BOTS_BIN_DIR;
+NodeFS.mkdirSync(env.OPEN_BOTS_CACHE_DIR, { mode: 0o700 });
+NodeFS.mkdirSync(env.HOME, { mode: 0o700 });
+const homesWatched = realHomes();
+const homesBefore = snapshotHomes(homesWatched, process.platform);
+// macOS: the app's defaults file (written in the account's home whatever HOME says) and its keychain item, before.
+const accountPrefs = macPreferencesFile(NodeOS.userInfo().homedir);
+const prefsBefore = process.platform === "darwin" && NodeFS.existsSync(accountPrefs);
+const keychainHas = () => NodeChildProcess.spawnSync("/usr/bin/security", ["find-generic-password", "-s", MAC_KEYCHAIN_SERVICE], { stdio: "ignore" }).status === 0;
+const keychainBefore = process.platform === "darwin" && keychainHas();
 
 const say = (message) => console.log(`[launch-check] ${message}`);
 const results = [];
@@ -164,7 +168,8 @@ const gdbus = (args) => NodeChildProcess.spawnSync("gdbus", ["call", "--session"
 
 let output = "";
 // Linux CI runners and containers don't allow the Chromium sandbox's user namespaces.
-const args = [...(process.platform === "linux" ? ["--no-sandbox"] : []), "--remote-debugging-port=0"];
+// macOS: Chromium keeps its cookie key in a mock keychain, not in the login keychain of whoever runs the check.
+const args = [...(process.platform === "linux" ? ["--no-sandbox"] : []), ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []), "--remote-debugging-port=0"];
 say(`${executable} ${args.join(" ")} (state ${state})`);
 // Its own process group: an AppImage's runtime starts the app as its child, and both must go at the end.
 // Run from the scratch folder, so nothing the app leaves in its working directory lands in a checkout.
@@ -270,7 +275,7 @@ async function cdp(target, method, params = {}) {
 let step = "waiting for the app's DevTools port";
 let failure = null;
 // Always on's throwaway HOME and stand-ins (see the header), and the login item's command run by hand.
-const serviceHome = NodePath.join(scratch, "home");
+const serviceHome = env.HOME;
 const fakeBin = NodePath.join(scratch, "fake-bin");
 let serviceEnv = null;
 let byHand = null;
@@ -502,7 +507,6 @@ try {
   // Always on, with the app closed: the service the switch writes for this install, started by a
   // service manager of this run's own (Linux) or by hand (macOS), in a throwaway HOME.
   step = "starting OpenBots as the always-on service would, with the app closed";
-  NodeFS.mkdirSync(serviceHome, { recursive: true, mode: 0o700 });
   NodeFS.mkdirSync(fakeBin, { recursive: true });
   const managerDir = NodePath.join(scratch, "manager");
   const standIn = (name, body) => NodeFS.writeFileSync(NodePath.join(fakeBin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
@@ -510,7 +514,7 @@ try {
   standIn("systemctl", `FAKE_SYSTEMD_DIR=${JSON.stringify(managerDir)} exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fakeSystemctl)} "$@"`);
   standIn("loginctl", ['case "$1" in', "  show-user) echo Linger=yes ;;", "  enable-linger) ;;", "  *) exit 1 ;;", "esac"].join("\n"));
   for (const name of ["launchctl", "crontab", "sudo"]) standIn(name, `echo "${name}: not part of this check" >&2\nexit 1`);
-  serviceEnv = { ...env, HOME: serviceHome, PATH: `${fakeBin}${NodePath.delimiter}${process.env.PATH}` };
+  serviceEnv = { ...env, PATH: `${fakeBin}${NodePath.delimiter}${process.env.PATH}` };
   const cli = (args, timeout = 180_000) => NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), args, { env: serviceEnv, encoding: "utf8", timeout });
   const said = (result) => `${result.stdout}${result.stderr}`.trim().split("\n").slice(-2).join(" | ").slice(0, 300);
   const isRunning = () => {
@@ -599,6 +603,17 @@ try {
     const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env: serviceEnv ?? env, encoding: "utf8", timeout: 120_000 });
     say(`stop: ${`${stopped.stdout}${stopped.stderr}`.trim().split("\n").at(-1) ?? ""}`);
   }
+  if (process.platform === "darwin") {
+    if (!prefsBefore && NodeFS.existsSync(accountPrefs)) {
+      // Through the preferences daemon, which would write its cached copy back over a plain unlink.
+      const removed = NodeChildProcess.spawnSync("/usr/bin/defaults", ["delete", MAC_DEFAULTS_DOMAIN], { encoding: "utf8" });
+      say(`macOS wrote the app's defaults in the account's home (it ignores HOME): defaults delete ${MAC_DEFAULTS_DOMAIN} exit ${removed.status}`);
+      if (NodeFS.existsSync(accountPrefs)) NodeFS.rmSync(accountPrefs, { force: true });
+    } else if (prefsBefore) say(`the account already had ${accountPrefs}: left as it was (macOS may have added to it)`);
+    check("no OpenBots item was added to the keychain of whoever runs the check", keychainBefore || !keychainHas());
+  }
+  const written = homeChanges(homesBefore, snapshotHomes(homesWatched, process.platform)).filter((file) => !(prefsBefore && file === accountPrefs));
+  check("nothing was written in the home of whoever runs the check", written.length === 0, written.join(", "));
   NodeFS.mkdirSync(artifacts, { recursive: true });
   NodeFS.writeFileSync(NodePath.join(artifacts, "app-output.log"), output);
   const logs = NodePath.join(state, "logs");
