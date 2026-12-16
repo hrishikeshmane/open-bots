@@ -138,7 +138,7 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
   for (const home of Object.values(builtInHomes)) fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // The bots instance's managed environment for T3's own environment (the server's PATH, the dedicated $HOME).
   // A Mac: the lookup cache Apple's git and python3 read in a Bot's sandbox, filled afresh (macDevTools.mjs).
-  fillXcrunCache(canonicalPath(cli.layout.botTmpDir));
+  fillXcrunCache(canonicalPath(cli.layout.botTmpDir), { home: cli.layout.serverHome });
   const botsPlan = botsLauncherPlan({ env: process.env, toolsBin: sandboxToolsBin(paths), home: cli.layout.userHome, serverHome: cli.layout.serverHome, botTmp: cli.layout.botTmpDir });
   const botsEnvironment = botsPlan.environment;
   // The owner's Claude settings unreadable just now (null): their variables on the instance stay as they are until the next look.

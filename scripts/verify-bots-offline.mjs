@@ -155,8 +155,8 @@
 //       or by python; on macOS that is Seatbelt refusing paths below the denied `.git` too. Control:
 //       with the bots settings' denies of those paths taken out, some of the same writes land;
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
-//       file" warning: they read the launcher's read-only lookup cache (xcrun_db). Control: without
-//       the variable they print it;
+//       file" warning: they read the launcher's read-only lookup cache (xcrun_db), filled for the
+//       Bots' $HOME. Control: the same cache filled for another $HOME misses and they print it;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -857,15 +857,22 @@ try {
   // (xc) Apple's git and python3 stand-ins keep a lookup cache in the per-user temp dir, which a
   // Bot's Seatbelt sandbox can't write: every call printed "couldn't create cache file …
   // Operation not permitted" before its output. The launcher fills a read-only cache under the
-  // Bots' temp root at start and points `xcrun_db` at it (macDevTools.mjs); a Bot writes nothing
-  // there. Control: without that variable the same commands print the warning.
+  // Bots' temp root at start, for the Bots' $HOME, and points `xcrun_db` at it (macDevTools.mjs); a
+  // Bot writes nothing there. Control: the same cache filled for another $HOME (the stand-ins key it
+  // on $HOME) misses, and the same commands print the warning. Not "without the variable": the
+  // default cache's answer depends on what ran unsandboxed on this host before.
   if (!SEATBELT) {
     na("xc", "(xc) a Bot's python3 and git print no cache warning", "Apple's xcrun stand-ins are macOS's");
   } else if (!sandboxed) {
     say(`SKIP  (xc) ${NO_SANDBOX}: the cache check runs Bash in the sandbox`);
   } else {
     const xcrunEntry = botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir, platform: "darwin" }).find((entry) => entry.name === XCRUN_CACHE_ENV) ?? null;
-    const filled = fillXcrunCache(fs.realpathSync(paths.botTmpDir));
+    // Filled for the $HOME a Bot's shell has (the dedicated home), as the launcher fills it at start.
+    const filled = fillXcrunCache(fs.realpathSync(paths.botTmpDir), { home: sessionHome });
+    // The control's: the same cache filled for another $HOME (the stand-ins key it on $HOME), readable by the Bot.
+    const otherBase = path.join(fs.realpathSync(paths.botTmpDir), "xc-control");
+    fs.mkdirSync(otherBase, { recursive: true, mode: 0o700 });
+    const otherFilled = fillXcrunCache(otherBase, { home: os.homedir() });
     const warning = /couldn't create cache file/;
     const xcRun = async (label, extraEnv) => {
       const run = await session(label, {
@@ -888,8 +895,13 @@ try {
       filled.filled && quiet !== null && quiet.texts.length === 2 && quiet.answered && quiet.warned === 0,
       `cache ${filled.filled ? "filled" : `not filled (${filled.problem})`}; ${XCRUN_CACHE_ENV}=${xcrunEntry?.value ?? "not sent"}; results: ${quiet === null ? "none" : short(quiet.texts)}`,
     );
-    const loud = await xcRun("xc-control", {});
-    check("xc-control", "(xc) control: without xcrun_db the same commands print \"couldn't create cache file\" before their output", loud.answered && loud.warned > 0, short(loud.texts));
+    const loud = await xcRun("xc-control", { [XCRUN_CACHE_ENV]: xcrunCacheFile(otherBase) });
+    check(
+      "xc-control",
+      "(xc) control: the same read-only cache filled for another $HOME (the person's, not the Bot's) misses, and the same commands print \"couldn't create cache file\" before their output",
+      otherFilled.filled && loud.answered && loud.warned > 0,
+      `cache ${otherFilled.filled ? "filled" : `not filled (${otherFilled.problem})`}; results: ${short(loud.texts)}`,
+    );
   }
 
   // (h) "Allow edits this session" lasts the Claude session (real-Claude QA RC3-08). For an edit
@@ -4144,8 +4156,10 @@ try {
   if (values.keep) say(`kept the scratch host: ${root}`);
   else {
     // (xc)'s read-only cache dir, made removable.
-    const xcrunDir = path.dirname(xcrunCacheFile(paths.botTmpDir));
-    if (fs.existsSync(xcrunDir)) fs.chmodSync(xcrunDir, 0o700);
+    for (const base of [paths.botTmpDir, path.join(paths.botTmpDir, "xc-control")]) {
+      const xcrunDir = path.dirname(xcrunCacheFile(base));
+      if (fs.existsSync(xcrunDir)) fs.chmodSync(xcrunDir, 0o700);
+    }
     fs.rmSync(root, { recursive: true, force: true });
     // macOS: the scratch's Bots temp root is the launcher's short one outside it (paths.mjs botTmpRoot).
     if (!paths.botTmpDir.startsWith(`${root}${path.sep}`)) fs.rmSync(paths.botTmpDir, { recursive: true, force: true });

@@ -41,35 +41,45 @@ describe("fillXcrunCache", () => {
   const ok = () => ({ state: "ok", dir: "/Library/Developer/CommandLineTools" });
   /** Apple's stand-ins as far as the cache goes: each run adds its line to the file `xcrun_db` names. */
   const stand = (calls) => (command, args, options) => {
-    calls.push([command, args, options.env.xcrun_db]);
+    calls.push([command, args, options.env.xcrun_db, options.env.HOME, Object.keys(options.env).sort().join(",")]);
     fs.appendFileSync(options.env.xcrun_db, `${command}\n`);
     return { status: 0 };
   };
 
-  it("fills the Bots' cache with the stand-ins' lookups, read-only, and keeps it while the developer dir is the same", () => {
+  it("fills the Bots' cache for the Bots' $HOME, read-only, and keeps it while the developer dir and the home are the same", () => {
     const calls = [];
     const file = xcrunCacheFile(scratch);
+    const home = "/state/home";
     assert.equal(file, path.join(scratch, "xcrun", "db"));
-    assert.deepEqual(fillXcrunCache(scratch, { platform: "darwin", run: stand(calls), devTools: ok }), { filled: true, kept: false, problem: null });
-    assert.deepEqual(calls.map(([command, args, db]) => [command, args.join(" "), db]), [["/usr/bin/git", "--version", file], ["/usr/bin/python3", "-c ", file], ["/usr/bin/make", "--version", file], ["/usr/bin/clang", "--version", file]]);
+    assert.deepEqual(fillXcrunCache(scratch, { home, platform: "darwin", run: stand(calls), devTools: ok }), { filled: true, kept: false, problem: null });
+    // Only what the stand-ins key the cache on: the Bots' home, the system PATH; no SDKROOT or DEVELOPER_DIR.
+    assert.deepEqual(calls.map(([command, args, db, homeSeen, names]) => [command, args.join(" "), db, homeSeen, names]), [
+      ["/usr/bin/git", "--version", file, home, "HOME,PATH,xcrun_db"],
+      ["/usr/bin/python3", "-c ", file, home, "HOME,PATH,xcrun_db"],
+      ["/usr/bin/make", "--version", file, home, "HOME,PATH,xcrun_db"],
+      ["/usr/bin/clang", "--version", file, home, "HOME,PATH,xcrun_db"],
+    ]);
     assert.equal(fs.statSync(file).mode & 0o777, 0o400);
     assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o500);
     // The next start: nothing runs (each lookup costs about 2 s the first time).
     const again = [];
-    assert.deepEqual(fillXcrunCache(scratch, { platform: "darwin", run: stand(again), devTools: ok }), { filled: true, kept: true, problem: null });
+    assert.deepEqual(fillXcrunCache(scratch, { home, platform: "darwin", run: stand(again), devTools: ok }), { filled: true, kept: true, problem: null });
     assert.deepEqual(again, []);
-    // Another developer dir (Xcode switched or moved): filled afresh, the old answers gone.
+    // Another home (the dedicated home turned off) or developer dir (Xcode switched): filled afresh, the old answers gone.
+    const other = [];
+    assert.equal(fillXcrunCache(scratch, { home: "/Users/someone", platform: "darwin", run: stand(other), devTools: ok }).kept, false);
+    assert.equal(other.length, 4);
     const moved = () => ({ state: "ok", dir: "/Applications/Xcode.app/Contents/Developer" });
-    assert.deepEqual(fillXcrunCache(scratch, { platform: "darwin", run: stand([]), devTools: moved }), { filled: true, kept: false, problem: null });
+    assert.deepEqual(fillXcrunCache(scratch, { home, platform: "darwin", run: stand([]), devTools: moved }), { filled: true, kept: false, problem: null });
     assert.equal(fs.readFileSync(file, "utf8"), "/usr/bin/git\n/usr/bin/python3\n/usr/bin/make\n/usr/bin/clang\n");
   });
 
   it("runs nothing off a Mac or without the tools (their stand-ins would offer to install them), and leaves no cache when a run fails", () => {
     const calls = [];
-    assert.deepEqual(fillXcrunCache(scratch, { platform: "linux", run: stand(calls), devTools: ok }), { filled: false, kept: false, problem: null });
-    assert.deepEqual(fillXcrunCache(scratch, { platform: "darwin", run: stand(calls), devTools: () => ({ state: "missing", dir: null }) }), { filled: false, kept: false, problem: "no developer tools" });
+    assert.deepEqual(fillXcrunCache(scratch, { home: "/h", platform: "linux", run: stand(calls), devTools: ok }), { filled: false, kept: false, problem: null });
+    assert.deepEqual(fillXcrunCache(scratch, { home: "/h", platform: "darwin", run: stand(calls), devTools: () => ({ state: "missing", dir: null }) }), { filled: false, kept: false, problem: "no developer tools" });
     assert.deepEqual(calls, []);
-    const failing = fillXcrunCache(scratch, { platform: "darwin", run: () => ({ status: 1 }), devTools: ok });
+    const failing = fillXcrunCache(scratch, { home: "/h", platform: "darwin", run: () => ({ status: 1 }), devTools: ok });
     assert.deepEqual(failing, { filled: false, kept: false, problem: "/usr/bin/git --version: exit 1" });
     assert.equal(fs.existsSync(path.join(scratch, "xcrun")), false);
   });

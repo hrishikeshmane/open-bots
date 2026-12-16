@@ -51,22 +51,26 @@ const XCRUN_FILL = Object.freeze([
   ["/usr/bin/make", ["--version"]],
   ["/usr/bin/clang", ["--version"]],
 ]);
-/** Beside the cache: the developer dir it was filled for. */
-const XCRUN_FILLED_FOR = "developer-dir";
+/** Beside the cache: the developer dir and the home it was filled for. */
+const XCRUN_FILLED_FOR = "filled-for";
 
 /**
  * The Bots' cache, filled (a Mac with the tools only: without them the stand-ins offer to install
- * them) when it is missing or was filled for another developer dir, then made read-only:
- * `{ filled, kept, problem }`. A failure leaves no cache, and the stand-ins say what they said before.
+ * them) when it is missing or was filled for another developer dir or home, then made read-only:
+ * `{ filled, kept, problem }`. `home` is the `$HOME` a Bot's shell has (the dedicated home, or the
+ * person's): the stand-ins key the whole cache on it and look up afresh under any other (measured:
+ * its first line names the developer dir and the home; another `$HOME` or an `SDKROOT` misses).
+ * A failure leaves no cache, and the stand-ins say what they said before.
  */
-export function fillXcrunCache(botTmp, { platform = process.platform, run = spawnSync, devTools = macDeveloperTools, env = process.env } = {}) {
+export function fillXcrunCache(botTmp, { home, platform = process.platform, run = spawnSync, devTools = macDeveloperTools } = {}) {
   if (platform !== "darwin") return { filled: false, kept: false, problem: null };
   const tools = devTools({ platform });
   if (tools.state !== "ok") return { filled: false, kept: false, problem: "no developer tools" };
   const file = xcrunCacheFile(botTmp);
   const dir = path.dirname(file);
+  const record = `${JSON.stringify({ developerDir: tools.dir, home })}\n`;
   try {
-    if (fs.existsSync(file) && fs.readFileSync(path.join(dir, XCRUN_FILLED_FOR), "utf8") === `${tools.dir}\n`) return { filled: true, kept: true, problem: null };
+    if (fs.existsSync(file) && fs.readFileSync(path.join(dir, XCRUN_FILLED_FOR), "utf8") === record) return { filled: true, kept: true, problem: null };
   } catch {
     // No record of what it was filled for: fill it again.
   }
@@ -74,12 +78,14 @@ export function fillXcrunCache(botTmp, { platform = process.platform, run = spaw
     if (fs.existsSync(dir)) fs.chmodSync(dir, 0o700);
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { mode: 0o700 });
+    // Only what the key reads: the Bot's home, the system PATH, no SDKROOT or DEVELOPER_DIR of the launcher's.
+    const env = { HOME: home, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", [XCRUN_CACHE_ENV]: file };
     for (const [command, args] of XCRUN_FILL) {
-      const result = run(command, args, { env: { ...env, [XCRUN_CACHE_ENV]: file }, stdio: "ignore", timeout: 30_000 });
+      const result = run(command, args, { env, cwd: dir, stdio: "ignore", timeout: 30_000 });
       if (result.error || result.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${result.error?.message ?? `exit ${result.status}`}`);
     }
     if (!fs.existsSync(file)) throw new Error("no cache was written");
-    fs.writeFileSync(path.join(dir, XCRUN_FILLED_FOR), `${tools.dir}\n`, { mode: 0o400 });
+    fs.writeFileSync(path.join(dir, XCRUN_FILLED_FOR), record, { mode: 0o400 });
     fs.chmodSync(file, 0o400);
     fs.chmodSync(dir, 0o500);
     return { filled: true, kept: false, problem: null };
