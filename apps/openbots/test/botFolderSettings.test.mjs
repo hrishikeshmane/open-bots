@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { botClaudeTempDirs, botFolderDenyPlan, ensureGitStandIn, botFolderReadDenies, botFolderTempPlan, botShellPaths, MAX_DENIED_TEMP_DIRS, transcriptDirNames, writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
+import { botClaudeTempDirs, botFolderDenyPlan, ensureGitStandIn, botFolderReadDenies, botFolderTempPlan, botShellPaths, folderFacts, MAX_DENIED_TEMP_DIRS, transcriptDirNames, writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { CLAUDE_SHARED_DATA_DIRS, CLAUDE_SHARED_DATA_FILES } from "../src/control/botsPolicy.mjs";
 import { managedRules } from "../src/control/botsRules.mjs";
@@ -523,5 +523,25 @@ describe("a Bot folder's .git is an empty read-only dir the launcher makes (git 
     const denyWrite = JSON.parse(fs.readFileSync(path.join(host.paths.claudeBotsDir, "settings.json"), "utf8")).sandbox.filesystem.denyWrite;
     assert.ok(denyWrite.includes(path.join(fresh, ".git")));
     assert.equal(ensureGitStandIn(fresh), null, "again: nothing to do");
+  });
+});
+
+describe("one ensure's folder facts join a dir and a name exactly as path.join does", () => {
+  const facts = folderFacts({ claudeBotsDir: path.join(os.tmpdir(), "facts-bots"), botTmpDir: path.join(os.tmpdir(), "facts-tmp") }, []);
+  const names = ["key", "-srv-projects-a", ".claude", "..", ".", "", "a/b", "a/../b"];
+
+  it("gives path.join's bytes for a dir that is not already normal (dot-dot, a trailing slash, //, /, relative)", () => {
+    const dirs = ["/x/a/../b", "/x/b/", "/x//b", "//x/b", "/", "x/b", "./x", "/x/./b", "/x/b/.."];
+    for (const dir of dirs) for (const name of names) assert.equal(facts.join(dir, name), path.join(dir, name), `${dir} + ${name}`);
+  });
+
+  it("gives the same bytes for the ensure's own dirs, which are normal (the shortcut's case)", () => {
+    const own = [...facts.bases, ...facts.temps];
+    assert.ok(own.length >= 2, "the projects dir and the temp root, at least one spelling each");
+    for (const dir of own) {
+      assert.equal(path.normalize(dir), dir);
+      for (const name of names) assert.equal(facts.join(dir, name), path.join(dir, name), `${dir} + ${name}`);
+      assert.equal(facts.join(dir, "key"), `${dir}/key`);
+    }
   });
 });
