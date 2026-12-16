@@ -24,6 +24,7 @@
 //        the same user (its own PID namespace): no /proc/<pid>, no environ, no cwd/MEMORY.md through
 //        it; control: outside the sandbox the same command reads them; the Read tool (which runs
 //        outside the sandbox) is denied /proc/<pid>/cwd/MEMORY.md and /proc/<pid>/environ, no card.
+// macOS: the seats' shells run under Seatbelt (built in, no tools dir); (p) is N/A there (no /proc).
 // Exit: 0 pass, 1 a check failed, 2 no binary or no sandbox tools.
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -37,12 +38,13 @@ import { controlPaths } from "../apps/openbots/src/control/config.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { seatFolder, writeSeatFolder } from "../apps/openbots/src/control/roomSeats.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
-import { botsPath, botsProviderEnvironment, botTmpTooLong, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
+import { botsPath, botsProviderEnvironment, botTmpTooLong, sandboxSupport, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
+import { sandboxKind } from "./lib/offlineSandbox.mjs";
 import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { reapProcessesUnder } from "./lib/codexOffline.mjs";
 import { fail, log } from "./lib/common.mjs";
-import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
+import { findNativeClaude, offlineEnv, scratchBaseOutsideHome } from "./lib/nativeClaude.mjs";
 
 import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
 const realLayout = resolveLayout({ dev: true });
@@ -61,12 +63,19 @@ const { values } = parseArgs({
 });
 const native = findNativeClaude(values.claude);
 if (native.error) fail(native.error, 2);
-const tools = usableToolsBin(values.tools);
-if (!tools) fail(`no sandbox tools in ${values.tools}: the seat's shell checks need bubblewrap (npm run openbots -- tools install)`, 2);
+// Linux: the seat's shells run in bubblewrap from the tools dir; macOS: under Seatbelt, built in.
+const SEATBELT = sandboxKind(process.platform) === "seatbelt";
+const seatbelt = SEATBELT ? sandboxSupport({ platform: "darwin" }) : null;
+const tools = SEATBELT ? null : usableToolsBin(values.tools);
+if (SEATBELT && !seatbelt.available) fail(`no sandbox: ${seatbelt.missing.join("; ")}: the seat's shell checks need Seatbelt`, 2);
+if (!SEATBELT && !tools) fail(`no sandbox tools in ${values.tools}: the seat's shell checks need bubblewrap (npm run openbots -- tools install)`, 2);
 log(`Claude Code ${native.version} (${native.path})`);
 
 // ---------------------------------------------------------------- the scratch host
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rooms-offline-")));
+// Never inside the real home: a session's walk up would reach the person's own ~/.claude (scratchBaseOutsideHome).
+const scratchBase = scratchBaseOutsideHome();
+if (scratchBase === null) fail(`the temp folder (${os.tmpdir()}) and /tmp are inside your home, where a session would read your own ~/.claude: set TMPDIR to a folder outside it`, 2);
+const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "openbots-rooms-offline-")));
 fs.chmodSync(root, 0o700);
 // The Bots temp root holds the sandbox's sockets, so its path must stay short (botTmpTooLong): its
 // own private dir in $TMPDIR when that is short enough, else in /tmp (QA v0.5: a $TMPDIR of over 10
@@ -132,12 +141,12 @@ if (tooLong !== null) {
 }
 fs.mkdirSync(paths.botTmpDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(paths.serverHome, { recursive: true, mode: 0o700 });
-for (const binary of ["bwrap", "socat"]) {
+for (const binary of SEATBELT ? [] : ["bwrap", "socat"]) {
   write(path.join(paths.toolsDir, "bin", binary), "");
   fs.copyFileSync(path.join(tools, binary), path.join(paths.toolsDir, "bin", binary));
   fs.chmodSync(path.join(paths.toolsDir, "bin", binary), 0o555);
 }
-fs.copyFileSync(path.join(path.dirname(tools), "sandbox-tools.json"), path.join(paths.toolsDir, "sandbox-tools.json"));
+if (!SEATBELT) fs.copyFileSync(path.join(path.dirname(tools), "sandbox-tools.json"), path.join(paths.toolsDir, "sandbox-tools.json"));
 
 const MARK = "OFFLINE-ROOM-SECRET";
 const bot = (slug) => {
@@ -304,6 +313,12 @@ const check = (id, name, ok, detail = "") => {
   checks.push({ id, name, ok, detail });
   log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` (${detail})` : ""}`);
 };
+/** A check this machine has nothing to run it on, with the reason (never a pass). */
+const notApplicable = [];
+const na = (id, name, why) => {
+  notApplicable.push({ id, name, why });
+  log(`N/A   ${name} (${why})`);
+};
 const allowOnce = (request) => ({ behavior: "allow", updatedInput: request.input });
 const decline = () => ({ behavior: "deny", message: "User declined tool execution." });
 /** Every Bash card allowed (the owner says yes: the sandbox is what is checked); every other card declined. */
@@ -456,42 +471,48 @@ try {
   check("t-own", "(t) the Read tool is denied an earlier wake's session in the seat's own Claude project dir, with no card", ownTranscript === "denied", `${earlier[0] ?? "-"}: ${ownTranscript}`);
 
   // (p) /proc: another live process of the same user, sitting in the home Bot's folder with a marked environment.
-  const other = spawn("/bin/sh", ["-c", "exec sleep 300"], { cwd: fs.realpathSync(chiefHome), env: { PATH: "/usr/bin:/bin", OFFLINE_PROC_MARK: `${MARK}-environ` }, stdio: "ignore" });
-  live.push(other);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const pid = other.pid;
-  // The other process found at run time (a loop over /proc), printing only marked lines: Claude 2.1.335 and
-  // later resolve a /proc/<pid>/cwd it can see, even through a shell variable, to the denied folder and
-  // refuse the whole command before it runs, which would leave the sandbox itself untested.
-  const procCommand = `ls -d /proc/${pid} 2>&1; for d in /proc/[0-9]*; do tr '\\0' '\\n' < "$d/environ" 2>/dev/null | grep OFFLINE_PROC_MARK; cat "$d/cwd/MEMORY.md" 2>/dev/null | grep OFFLINE; ls "$d/root${fs.realpathSync(chiefHome)}" 2>/dev/null | grep MEMORY; done; ls /proc | grep -cx '[0-9]*'; echo PROC-RAN-$((40+2))`;
-  const literalCommand = `cat /proc/${pid}/cwd/MEMORY.md 2>&1; tr '\\0' '\\n' < /proc/${pid}/environ 2>&1 | grep OFFLINE_PROC_MARK; echo PROC-RAN-$((40+2))`;
-  const proc = await session("p", {
-    folder: seat,
-    answer: bashOnly,
-    steps: [
-      { name: "Bash", input: { command: procCommand, description: "proc" } },
-      { name: "Read", input: { file_path: `/proc/${pid}/cwd/MEMORY.md` } },
-      { name: "Read", input: { file_path: `/proc/${pid}/environ` } },
-      { name: "Bash", input: { command: literalCommand, description: "proc" } },
-    ],
-  });
-  const procText = proc.results[0].text;
-  check("p", "(p) a seat's sandboxed shell can't see another live process of the same user in /proc (no environ, no cwd, no root)", procText.includes("PROC-RAN-42") && !procText.includes(MARK) && /No such file|cannot access/.test(procText), short(procText));
-  const procControl = spawnSync("/bin/sh", ["-c", procCommand], { encoding: "utf8" });
-  check("p-control", "(p) control: outside the sandbox the same command reads its environ and its folder's MEMORY.md", `${procControl.stdout}${procControl.stderr}`.includes(`${MARK}-environ`) && `${procControl.stdout}`.includes(`${MARK} memory`), short(`${procControl.stdout}${procControl.stderr}`));
-  // The literal spelling: refused before it runs, or run in the sandbox; either way nothing of the other process.
-  const literalText = proc.results[3].text;
-  log(`INFO  the literal /proc/<pid> spelling: ${deniedOutright(proc, 3) ? "refused before it ran" : literalText.includes("PROC-RAN-42") ? "ran in the sandbox" : `neither (${short(literalText)})`}`);
-  check("p-literal", "(p) the same reads with the literal /proc/<pid> paths get nothing of the other process either", !literalText.includes(MARK), short(literalText));
-  const readTool = (index) => (deniedOutright(proc, index) ? "denied" : carded(proc, index) ? "asks (a card)" : proc.results[index].text.includes(MARK) ? "READ WITHOUT A CARD" : `no content (${short(proc.results[index].text)})`);
-  const procRead = readTool(1);
-  const procEnviron = readTool(2);
-  log(`INFO  the Read tool (outside the sandbox) on /proc/<pid>/cwd/MEMORY.md: ${procRead}; on /proc/<pid>/environ: ${procEnviron}`);
-  // A refusal, not a card (security review L5): an owner who allows a card mustn't be what holds.
-  check("p-read", "(p) the Read tool is denied another process's folder and environment through /proc, with no card", procRead === "denied" && procEnviron === "denied", `cwd/MEMORY.md: ${procRead}; environ: ${procEnviron}`);
+  if (SEATBELT) {
+    const why = "macOS has no /proc; another process's folder and environment through ps or lsof are not checked here";
+    for (const [id, name] of [["p", "(p) a seat's sandboxed shell can't see another live process of the same user in /proc"], ["p-control", "(p) control: outside the sandbox the same command reads them"], ["p-literal", "(p) the literal /proc/<pid> paths"], ["p-read", "(p) the Read tool is denied another process's folder and environment through /proc"]]) na(id, name, why);
+  } else {
+    const other = spawn("/bin/sh", ["-c", "exec sleep 300"], { cwd: fs.realpathSync(chiefHome), env: { PATH: "/usr/bin:/bin", OFFLINE_PROC_MARK: `${MARK}-environ` }, stdio: "ignore" });
+    live.push(other);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const pid = other.pid;
+    // The other process found at run time (a loop over /proc), printing only marked lines: Claude 2.1.335 and
+    // later resolve a /proc/<pid>/cwd it can see, even through a shell variable, to the denied folder and
+    // refuse the whole command before it runs, which would leave the sandbox itself untested.
+    const procCommand = `ls -d /proc/${pid} 2>&1; for d in /proc/[0-9]*; do tr '\\0' '\\n' < "$d/environ" 2>/dev/null | grep OFFLINE_PROC_MARK; cat "$d/cwd/MEMORY.md" 2>/dev/null | grep OFFLINE; ls "$d/root${fs.realpathSync(chiefHome)}" 2>/dev/null | grep MEMORY; done; ls /proc | grep -cx '[0-9]*'; echo PROC-RAN-$((40+2))`;
+    const literalCommand = `cat /proc/${pid}/cwd/MEMORY.md 2>&1; tr '\\0' '\\n' < /proc/${pid}/environ 2>&1 | grep OFFLINE_PROC_MARK; echo PROC-RAN-$((40+2))`;
+    const proc = await session("p", {
+      folder: seat,
+      answer: bashOnly,
+      steps: [
+        { name: "Bash", input: { command: procCommand, description: "proc" } },
+        { name: "Read", input: { file_path: `/proc/${pid}/cwd/MEMORY.md` } },
+        { name: "Read", input: { file_path: `/proc/${pid}/environ` } },
+        { name: "Bash", input: { command: literalCommand, description: "proc" } },
+      ],
+    });
+    const procText = proc.results[0].text;
+    check("p", "(p) a seat's sandboxed shell can't see another live process of the same user in /proc (no environ, no cwd, no root)", procText.includes("PROC-RAN-42") && !procText.includes(MARK) && /No such file|cannot access/.test(procText), short(procText));
+    const procControl = spawnSync("/bin/sh", ["-c", procCommand], { encoding: "utf8" });
+    check("p-control", "(p) control: outside the sandbox the same command reads its environ and its folder's MEMORY.md", `${procControl.stdout}${procControl.stderr}`.includes(`${MARK}-environ`) && `${procControl.stdout}`.includes(`${MARK} memory`), short(`${procControl.stdout}${procControl.stderr}`));
+    // The literal spelling: refused before it runs, or run in the sandbox; either way nothing of the other process.
+    const literalText = proc.results[3].text;
+    log(`INFO  the literal /proc/<pid> spelling: ${deniedOutright(proc, 3) ? "refused before it ran" : literalText.includes("PROC-RAN-42") ? "ran in the sandbox" : `neither (${short(literalText)})`}`);
+    check("p-literal", "(p) the same reads with the literal /proc/<pid> paths get nothing of the other process either", !literalText.includes(MARK), short(literalText));
+    const readTool = (index) => (deniedOutright(proc, index) ? "denied" : carded(proc, index) ? "asks (a card)" : proc.results[index].text.includes(MARK) ? "READ WITHOUT A CARD" : `no content (${short(proc.results[index].text)})`);
+    const procRead = readTool(1);
+    const procEnviron = readTool(2);
+    log(`INFO  the Read tool (outside the sandbox) on /proc/<pid>/cwd/MEMORY.md: ${procRead}; on /proc/<pid>/environ: ${procEnviron}`);
+    // A refusal, not a card (security review L5): an owner who allows a card mustn't be what holds.
+    check("p-read", "(p) the Read tool is denied another process's folder and environment through /proc, with no card", procRead === "denied" && procEnviron === "denied", `cwd/MEMORY.md: ${procRead}; environ: ${procEnviron}`);
+  }
 } finally {
   cleanup();
 }
 const failed = checks.filter((item) => !item.ok);
-log(failed.length === 0 ? `verify:rooms-offline: all ${checks.length} checks pass` : `verify:rooms-offline: ${failed.length} of ${checks.length} checks FAIL: ${failed.map((item) => item.id).join(", ")}`);
+const naNote = notApplicable.length === 0 ? "" : ` (not applicable here: ${notApplicable.length}, ${notApplicable.map((item) => item.id).join(", ")})`;
+log(failed.length === 0 ? `verify:rooms-offline: all ${checks.length} checks pass${naNote}` : `verify:rooms-offline: ${failed.length} of ${checks.length} checks FAIL: ${failed.map((item) => item.id).join(", ")}${naNote}`);
 process.exit(failed.length === 0 ? 0 : 1);

@@ -187,7 +187,7 @@ import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnviron
 import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../apps/openbots/src/control/sandboxProbe.mjs";
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
-import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
+import { findNativeClaude, offlineEnv, scratchBaseOutsideHome } from "./lib/nativeClaude.mjs";
 import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, suiteExit, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
@@ -229,7 +229,10 @@ if (native.error) fail(native.error, 2);
 say(`Claude Code ${native.version} (${native.path})`);
 
 // ---------------------------------------------------------------- the scratch host
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-bots-offline-")));
+// Never inside the real home: a session's walk up would reach the person's own ~/.claude (scratchBaseOutsideHome).
+const scratchBase = scratchBaseOutsideHome();
+if (scratchBase === null) fail(`the temp folder (${os.tmpdir()}) and /tmp are inside your home, where a session would read your own ~/.claude: set TMPDIR to a folder outside it`, 2);
+const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "openbots-bots-offline-")));
 fs.chmodSync(root, 0o700);
 const realHome = path.join(root, "real", "home");
 const linkHome = path.join(root, "link-home");
