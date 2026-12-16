@@ -27,7 +27,7 @@ import * as path from "node:path";
 import { canonicalPath } from "../paths.mjs";
 import { assertSegment, isPlaceholder, removeManaged, writeManaged } from "./fsguard.mjs";
 import { LOCKDOWN_TOOLS } from "./lockdownTools.mjs";
-import { roomSeatFolders, seatDenyPlan, seatManagedEntry, seatManagedRule, seatOf, seatShellName } from "./roomSeats.mjs";
+import { roomSeatFolders, seatDenyPlan, seatManagedBases, seatManagedEntry, seatManagedRule, seatOf, seatShellName } from "./roomSeats.mjs";
 import { botClaudeTempDirs, claudeProjectKey } from "./transcripts.mjs";
 
 export { botClaudeTempDirs };
@@ -59,6 +59,8 @@ const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const spellings = (p) => unique([path.resolve(p), canonicalPath(p)]);
 const plainName = (key) => typeof key === "string" && key !== "" && !key.includes("/") && key !== "." && key !== "..";
+/** A dir path.join leaves as it is: joined with a plain name, it is `${dir}/${name}`. */
+const isNormalDir = (dir) => path.isAbsolute(dir) && dir !== "/" && !dir.endsWith("/") && path.normalize(dir) === dir;
 
 /** The spellings of `<claude-bots>/projects` a managed rule may start with. */
 function projectsBases(paths) {
@@ -161,11 +163,39 @@ export function existingTempEntries(paths) {
   });
 }
 
+/**
+ * What one ensure reads once instead of once per Bot folder per Bot folder (it was quadratic: 6.8 s
+ * at 100 Bots): the projects dir's and the temp root's spellings, and each Bot folder's resolved
+ * path and project dir names (and which of those dirs path.join leaves as they are). Made at the start of one ensure and dropped at its end, so a path
+ * resolves as it does at that moment, as every folder's plan then reads it; never kept between ensures.
+ */
+export function folderFacts(paths, botFolders) {
+  const real = new Map();
+  const keys = new Map();
+  for (const folder of botFolders) {
+    if (real.has(folder)) continue;
+    real.set(folder, canonicalPath(folder));
+    keys.set(folder, transcriptDirNames(folder));
+  }
+  const bases = projectsBases(paths);
+  const temps = botClaudeTempDirs(paths);
+  const normal = new Set([...bases, ...temps].filter(isNormalDir));
+  return {
+    bases,
+    temps,
+    real: (folder) => real.get(folder) ?? canonicalPath(folder),
+    keys: (folder) => keys.get(folder) ?? transcriptDirNames(folder),
+    // `path.join(dir, name)`, without normalizing the dir again for each of the many keys a plan
+    // joins: for a plain name under one of these dirs the two are the same string.
+    join: (dir, name) => (plainName(name) && normal.has(dir) ? `${dir}/${name}` : path.join(dir, name)),
+  };
+}
+
 /** Every key that is not `folder`'s own: the other Bot folders' (made yet or not) and every existing entry. */
-function otherKeys(folder, botFolders, existing) {
-  const own = canonicalPath(folder);
-  const ownKeys = new Set(transcriptDirNames(folder));
-  const others = botFolders.filter((other) => canonicalPath(other) !== own).flatMap(transcriptDirNames);
+function otherKeys(folder, botFolders, existing, facts) {
+  const own = facts.real(folder);
+  const ownKeys = new Set(facts.keys(folder));
+  const others = botFolders.filter((other) => facts.real(other) !== own).flatMap(facts.keys);
   return unique([...others, ...existing]).filter((key) => !ownKeys.has(key) && plainName(key));
 }
 
@@ -176,11 +206,11 @@ function otherKeys(folder, botFolders, existing) {
  * so nobody's tool outputs or memory there are readable by name. `{ rules, truncated }`; the
  * other Bots' come first when the cap cuts.
  */
-export function botFolderDenyPlan(paths, folder, botFolders, existing = existingProjectDirs(paths)) {
-  const keys = otherKeys(folder, botFolders, existing);
+export function botFolderDenyPlan(paths, folder, botFolders, existing = existingProjectDirs(paths), facts = folderFacts(paths, botFolders)) {
+  const keys = otherKeys(folder, botFolders, existing, facts);
   const kept = keys.slice(0, MAX_DENIED_PROJECT_DIRS);
   return {
-    rules: unique(projectsBases(paths).flatMap((base) => kept.map((key) => `Read(/${path.join(base, key)}/**)`))),
+    rules: unique(facts.bases.flatMap((base) => kept.map((key) => `Read(/${facts.join(base, key)}/**)`))),
     truncated: keys.length - kept.length,
   };
 }
@@ -204,11 +234,11 @@ export function seatOwnSessionRules(paths, folder) {
  * dir is made under; the typed one too only when Claude made that dir as well), so the cap counts
  * Bots, not spellings.
  */
-function otherTempKeys(folder, botFolders, existing) {
+function otherTempKeys(folder, botFolders, existing, facts) {
   const present = new Set(existing.filter(plainName));
-  const own = canonicalPath(folder);
-  const ownKeys = new Set(transcriptDirNames(folder));
-  const siblings = botFolders.filter((other) => canonicalPath(other) !== own).flatMap(transcriptDirNames).filter((key) => present.has(key));
+  const own = facts.real(folder);
+  const ownKeys = new Set(facts.keys(folder));
+  const siblings = botFolders.filter((other) => facts.real(other) !== own).flatMap(facts.keys).filter((key) => present.has(key));
   return unique([...siblings, ...[...present].sort()]).filter((key) => !ownKeys.has(key));
 }
 
@@ -221,13 +251,13 @@ function otherTempKeys(folder, botFolders, existing) {
  * a bwrap mount inside a write path: at most MAX_DENIED_TEMP_DIRS, verify:bots-offline (q));
  * `truncated`: how many existing entries stay readable to this Bot.
  */
-export function botFolderTempPlan(paths, folder, botFolders, existing = existingTempEntries(paths)) {
-  const temps = botClaudeTempDirs(paths);
+export function botFolderTempPlan(paths, folder, botFolders, existing = existingTempEntries(paths), facts = folderFacts(paths, botFolders)) {
+  const temps = facts.temps;
   if (temps.length === 0) return { dirs: [], sandboxDirs: [], rules: [], truncated: 0 };
-  const keys = otherTempKeys(folder, botFolders, existing);
+  const keys = otherTempKeys(folder, botFolders, existing, facts);
   const kept = keys.slice(0, MAX_DENIED_TEMP_DIRS);
-  const dirs = unique(temps.flatMap((temp) => kept.map((key) => path.join(temp, key))));
-  const sandboxDirs = kept.map((key) => path.join(temps[0], key));
+  const dirs = unique(temps.flatMap((temp) => kept.map((key) => facts.join(temp, key))));
+  const sandboxDirs = kept.map((key) => facts.join(temps[0], key));
   return { dirs, sandboxDirs, rules: dirs.flatMap((dir) => [`Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`]), truncated: keys.length - kept.length };
 }
 
@@ -237,16 +267,16 @@ export function botFolderReadDenies(paths, folder, botFolders, existing) {
 }
 
 /** A rule this module wrote (any spelling of `<claude-bots>/projects/<dir>/**`, or of a dir in the Bots' temp), so a rewrite replaces exactly those. */
-function managedRule(paths, rule) {
+function managedRule(facts, rule) {
   if (typeof rule !== "string") return false;
-  if (projectsBases(paths).some((base) => rule.startsWith(`Read(/${base}/`))) return true;
+  if (facts.bases.some((base) => rule.startsWith(`Read(/${base}/`))) return true;
   if (!rule.endsWith("/**)")) return false;
-  return botClaudeTempDirs(paths).some((temp) => ["Read", "Edit", "Write"].some((tool) => rule.startsWith(`${tool}(/${temp}/`)));
+  return facts.temps.some((temp) => ["Read", "Edit", "Write"].some((tool) => rule.startsWith(`${tool}(/${temp}/`)));
 }
 
 /** A sandbox denyRead or denyWrite entry this module wrote (a dir in the Bots' temp). */
-function managedDenyRead(paths, entry) {
-  return typeof entry === "string" && botClaudeTempDirs(paths).some((temp) => entry.startsWith(`${temp}/`));
+function managedDenyRead(facts, entry) {
+  return typeof entry === "string" && facts.temps.some((temp) => entry.startsWith(`${temp}/`));
 }
 
 function lstatOrNull(file) {
@@ -454,6 +484,9 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
   let truncated = 0;
   let tempTruncated = 0;
   const seats = roomSeatFolders(paths);
+  // Read once for this ensure (folderFacts), then by every folder's plan below.
+  const facts = folderFacts(paths, botFolders);
+  const seatBases = seatManagedBases(paths);
   /** Room seats whose deny plans were cut by a cap (Fable rooms r1 change 5): the room host won't wake them. */
   const seatsTruncated = [];
   /** Folders whose settings would be larger than Claude reads: written as the folder's lock-down. */
@@ -462,8 +495,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     // Its `.git` stand-in before anything a session could run (ensureGitStandIn).
     const gitProblem = ensureGitStandIn(folder);
     if (gitProblem !== null) problems.push(gitProblem);
-    const plan = botFolderDenyPlan(paths, folder, botFolders, projectDirs);
-    const temp = botFolderTempPlan(paths, folder, botFolders, tempEntries);
+    const plan = botFolderDenyPlan(paths, folder, botFolders, projectDirs, facts);
+    const temp = botFolderTempPlan(paths, folder, botFolders, tempEntries, facts);
     truncated = Math.max(truncated, plan.truncated);
     tempTruncated = Math.max(tempTruncated, temp.truncated);
     // A room seat: also the projects dir, the other rooms and its siblings, and its ROOM.md (roomSeats.mjs, R3).
@@ -472,8 +505,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     if (isSeat && (plan.truncated > 0 || temp.truncated > 0 || seat.truncated > 0)) seatsTruncated.push(folder);
     const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : []), ...(computerOff.has(path.basename(folder)) ? [COMPUTER_OFF_DENY] : [])];
     // The last ensure's lock-down of this folder (wasLocked) is ours too: replaced, never kept as the person's own.
-    const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule)) || (wasLocked.has(folder) && LOCKDOWN_RULES.has(rule));
-    const ownEntry = (entry) => managedDenyRead(paths, entry) || (isSeat && seatManagedEntry(paths, entry));
+    const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(facts, rule) || (isSeat && seatManagedRule(paths, rule, seatBases)) || (wasLocked.has(folder) && LOCKDOWN_RULES.has(rule));
+    const ownEntry = (entry) => managedDenyRead(facts, entry) || (isSeat && seatManagedEntry(paths, entry, seatBases));
     const dir = path.join(folder, ".claude");
     const dirStat = lstatOrNull(dir);
     if (dirStat !== null && (!dirStat.isDirectory() || dirStat.isSymbolicLink())) {
