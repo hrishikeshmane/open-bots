@@ -6,7 +6,9 @@
 // own, and the check compares the paths below in the real home before and after. One write no
 // environment moves: on macOS the preferences daemon keeps the app's defaults in
 // ~/Library/Preferences/<app id>.plist of the account's home, whatever $HOME or CFFIXED_USER_HOME
-// say (measured on a macOS 15 runner): the check removes that file again when it made it.
+// say (measured on a macOS 15 runner): the check removes that file again when it made it. The
+// `openbots://` handler is kept in the account's LaunchServices preferences the same way, so on
+// macOS the app under a check does not register itself (OPEN_BOTS_DESKTOP_NO_URL_SCHEME).
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -18,7 +20,7 @@ const DROPPED = /^(OPEN_BOTS_DEV|OPEN_BOTS_DEV_DIR|OPEN_BOTS_T3_PORT|OPEN_BOTS_S
  * The app's environment under a check: `base` (the check's own) with every home-like place inside
  * `scratch`. `home` is the throwaway HOME the app, its launcher and the always-on service share.
  */
-export function launchEnv({ base, scratch, ports, appImage = false }) {
+export function launchEnv({ base, scratch, ports, appImage = false, platform = process.platform }) {
   const home = NodePath.join(scratch, "home");
   const env = {
     ...base,
@@ -35,6 +37,10 @@ export function launchEnv({ base, scratch, ports, appImage = false }) {
     XDG_CACHE_HOME: NodePath.join(scratch, "xdg-cache"),
     XDG_STATE_HOME: NodePath.join(scratch, "xdg-state"),
     ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: "1" } : {}),
+    // macOS keeps the `openbots://` handler in the account's LaunchServices preferences whatever
+    // HOME says: the app under a check leaves it alone (src/deepLink.mjs registersUrlScheme). Linux
+    // keeps it in $XDG_CONFIG_HOME/mimeapps.list, inside the scratch folder, and --deep-link needs it.
+    ...(platform === "darwin" ? { OPEN_BOTS_DESKTOP_NO_URL_SCHEME: "1" } : {}),
   };
   for (const name of Object.keys(env)) if (DROPPED.test(name)) delete env[name];
   return env;
@@ -59,6 +65,8 @@ export function watchedPaths(platform) {
       "Library/HTTPStorages/com.openbots.desktop",
       "Library/Saved Application State/com.openbots.desktop.savedState",
       "Library/LaunchAgents/com.openbots.desktop.plist",
+      // The URL handlers (registersUrlScheme): a check must not point the person's links at its build.
+      "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist",
     ];
   }
   return [

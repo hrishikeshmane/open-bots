@@ -22,6 +22,15 @@ const KINDS = {
 
 const segment = (value) => encodeURIComponent(value);
 
+/**
+ * Whether this run makes the app the `openbots://` handler: a packaged app does, except with
+ * `OPEN_BOTS_DESKTOP_NO_URL_SCHEME=1`, which a launch check sets on macOS (scripts/launchHome.mjs
+ * launchEnv). LaunchServices keeps that choice in the account's own preferences
+ * (~/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist) whatever
+ * $HOME says, so a check of a throwaway build pointed the person's links at it (measured on a Mac).
+ */
+export const registersUrlScheme = ({ packaged, env = process.env }) => packaged && env.OPEN_BOTS_DESKTOP_NO_URL_SCHEME !== "1";
+
 /** The web app path a link opens, or null when it is not one of ours. */
 export function deepLinkPath(url, scheme) {
   let parsed;
