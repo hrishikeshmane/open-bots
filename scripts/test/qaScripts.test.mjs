@@ -95,3 +95,22 @@ describe("worst-case-e2e before it starts", () => {
     assert.match(result.stderr, /is a production build \(`preview`\), which has no \/dev\/worst-case/);
   });
 });
+
+describe("bots-settings-bytes", () => {
+  it("--help says how to run it and exits 0, before it makes anything", async () => {
+    const help = await run(script("bots-settings-bytes.mjs"), ["--help"]);
+    assert.equal(help.code, 0, help.stderr);
+    assert.match(help.stdout, /^Usage: node scripts\/qa\/bots-settings-bytes\.mjs <checkout> <bots>/m);
+    assert.match(help.stdout, /--keep DIR/);
+  });
+
+  it("--keep leaves a state whose home link resolves inside the kept copy", async () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "qa-bsb-keep-"));
+    after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+    const keep = path.join(scratch, "kept");
+    const result = await run(script("bots-settings-bytes.mjs"), [repo, "7", "--keep", keep]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(fs.realpathSync(path.join(keep, "link-home")), path.join(fs.realpathSync(keep), "real", "home"));
+    assert.ok(fs.existsSync(path.join(keep, "link-home", "dev", "control", "bots-settings.state.json")));
+  });
+});
