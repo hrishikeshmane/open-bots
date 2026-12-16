@@ -232,6 +232,44 @@ const until = async <A>(label: string, read: () => Promise<A>, ok: (value: A) =>
 // ---- page functions (plain JS: serialized with toString and run in the page) --------------------
 
 /**
+ * Installed before a page loads (Page.addScriptToEvaluateOnNewDocument): its WebSockets can hold what
+ * the server sends, as a slow connection would, until released, then hand it on in order.
+ * `window.__calmShotsHeld.hold()` / `.release()`. Nothing is held until asked.
+ */
+function holdIncoming() {
+  const Native = window.WebSocket;
+  let holding = false;
+  const held = [];
+  class HeldWebSocket extends Native {
+    constructor(...args) {
+      super(...args);
+      // The first listener, so it runs before the app's own (and its onmessage).
+      super.addEventListener("message", (event) => {
+        if (!holding || event.calmShotsReleased) return;
+        event.stopImmediatePropagation();
+        held.push(() => {
+          const again = new MessageEvent("message", { data: event.data, origin: event.origin, lastEventId: event.lastEventId });
+          again.calmShotsReleased = true;
+          this.dispatchEvent(again);
+        });
+      });
+    }
+  }
+  window.WebSocket = HeldWebSocket;
+  window.__calmShotsHeld = {
+    hold: () => {
+      holding = true;
+    },
+    release: () => {
+      holding = false;
+      const count = held.length;
+      for (const deliver of held.splice(0)) deliver();
+      return count;
+    },
+  };
+}
+
+/**
  * quiet-e2e.ts's counter, unchanged: every visible control once (what is inside it is not counted
  * again), and outside controls every visible text, icon and dot. Message text is content, not
  * chrome. Only what is in the viewport.
@@ -1217,36 +1255,52 @@ try {
     // ---- states calm-shots never reached before; last, so what they leave behind (a side
     // chat's answered card, extra group chats while one is shot) never reaches another shot ----
     {
-      // A question this tab answered when another tab's answer was taken first: the line
-      // says "Answered elsewhere first" with the answer used. card-race.ts's race: a second tab of
-      // this browser (signed in already) picks Lisbon at the instant this one picks Porto; the server
-      // takes one. Until this tab is the one refused, again with a new question (at most four).
+      // A question this tab answered when another tab's answer was taken first: the line says
+      // "Answered elsewhere first" with the answer used. As on a slow connection: this tab's page
+      // hears nothing from the server for a moment (holdIncoming), a second tab of this browser
+      // (signed in already) picks Lisbon, and once the server has taken it this tab picks Porto on
+      // the card it still shows. The server refuses Porto; then the page hears it all, in order.
       name: "answered-elsewhere",
       path: sideChat ? `/bots/${EXPENSE}/chats/${sideChat}` : null,
       ready: () => CHAT_READY,
       prepare: async (page, _width, notes) => {
         const thread = sideChat!;
+        const url = `${web}/bots/${EXPENSE}/chats/${thread}`;
         const OPTION = "[data-testid=decision-dock] [data-testid=question-option]";
-        const pickAt = (pick: string, at: number) => `(setTimeout(() => [...document.querySelectorAll(${JSON.stringify(OPTION)})].find((node) => node.textContent.includes(${JSON.stringify(pick)}))?.click(), Math.max(0, ${at} - Date.now())), 'noop')`;
+        const pick = (choice: string) => `(() => { const node = [...document.querySelectorAll(${JSON.stringify(OPTION)})].find((each) => each.textContent.includes(${JSON.stringify(choice)})); node?.click(); return node !== undefined; })()`;
         const elsewhere = () => page.evaluate(`[...document.querySelectorAll('[data-testid=outcome-line]')].some((node) => node.checkVisibility() && node.textContent.includes(${JSON.stringify(ANSWERED_ELSEWHERE)}))`);
+        const release = () => page.evaluate("(window.__calmShotsHeld?.release() ?? 0)").catch(() => undefined);
+        const { identifier } = (await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${holdIncoming.toString()})()` })) as { identifier: string };
         let other: Page | null = null;
+        let offSent: (() => void) | null = null;
         try {
+          await page.goto(url);
+          if (!(await firstOf(page, CHAT_READY, 25_000))) throw new Error("the side chat never showed again");
           other = await chrome!.newPage({ width: 1440, height: 900, dark: true });
-          await other.goto(`${web}${`/bots/${EXPENSE}/chats/${thread}`}`);
-          for (let round = 1; round <= 4; round += 1) {
-            await until("the side chat idle", () => withT3Script(t3(), (client) => client.thread(thread)), (view) => !view.running, 40_000);
-            await withT3Script(t3(), (client) => client.send(thread, `/script ${JSON.stringify(RACE)}`));
-            if (!(await firstOf(page, [OPTION], 30_000)) || !(await firstOf(other, [OPTION], 30_000))) throw new Error("the question card never showed in both tabs");
-            const at = Date.now() + 1500;
-            await Promise.all([page.evaluate(pickAt("Porto", at)), other.evaluate(pickAt("Lisbon", at))]);
-            await until("the question answered", () => withT3Script(t3(), (client) => client.threadChat(thread)), (chat) => chat.pending.questions.length === 0, 30_000);
-            const lost = await until("the answered line", elsewhere, (seen) => seen === true, 8_000).catch(() => false);
-            if (lost === true) break;
-            notes.push(`round ${round}: this tab's answer was the one taken`);
-          }
+          await other.goto(url);
+          await until("the side chat idle", () => withT3Script(t3(), (client) => client.thread(thread)), (view) => !view.running, 40_000);
+          await withT3Script(t3(), (client) => client.send(thread, `/script ${JSON.stringify(RACE)}`));
+          if (!(await firstOf(page, [OPTION], 30_000)) || !(await firstOf(other, [OPTION], 30_000))) throw new Error("the question card never showed in both tabs");
+          await page.evaluate("(window.__calmShotsHeld.hold(), 'noop')");
+          if (!(await other.evaluate(pick("Lisbon")))) throw new Error("no Lisbon in the other tab");
+          await until("the other tab's answer taken", () => withT3Script(t3(), (client) => client.threadChat(thread)), (chat) => chat.pending.questions.length === 0, 30_000);
+          // This tab's answer leaves before the page hears that the question is closed.
+          let sentAnswer: () => void = () => undefined;
+          const sent = new Promise<void>((resolve) => (sentAnswer = resolve));
+          offSent = page.on((message) => {
+            const payload = (message.params as { response?: { payloadData?: string } } | undefined)?.response?.payloadData ?? "";
+            if (message.method === "Network.webSocketFrameSent" && payload.includes("Porto")) sentAnswer();
+          });
+          if (!(await page.evaluate(pick("Porto")))) throw new Error("this tab's card closed before it answered");
+          if (!(await Promise.race([sent.then(() => true), sleep(10_000).then(() => false)]))) throw new Error("this tab's answer never left");
+          await release();
+          if ((await until("the answered line", elsewhere, (seen) => seen === true, 10_000).catch(() => false)) !== true) notes.push("this tab was told its answer was taken");
         } catch (error) {
           notes.push(`the race: ${errorText(error)}`);
         } finally {
+          offSent?.();
+          await release();
+          await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }).catch(() => undefined);
           await other?.close().catch(() => undefined);
         }
         const shown = (await elsewhere().catch(() => false)) === true;
