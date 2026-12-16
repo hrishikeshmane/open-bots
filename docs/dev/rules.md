@@ -100,7 +100,8 @@ Bot's chat reads them; `control/executor.mjs` `executorCatalog`, cached 10 s), t
 Executor's feed at `catalog.executor.sh` for the catalog and its icons (measured: the supervisor's
 own process); with apps off there is none. At start the
 launcher also runs the provider CLIs as probes, which reach nothing: `--version`, a `--help`, and
-the Codex sandbox trial (`control/codexBotsConfig.mjs` `codexSandboxTrial`: `codex sandbox -P
+the Codex sandbox trial (`control/codexBotsConfig.mjs` `codexSandboxTrialAsync`, awaited off the
+launcher's thread, one ensure at a time: `codex sandbox -P
 openbots … -- true` in an empty temp dir, which proves Codex's sandbox starts), and the server's
 own Claude capabilities probe (stream-json with no prompt, no tools, hooks off, nothing saved). No
 probe starts a session. `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
