@@ -414,6 +414,8 @@ async function setupSteps(ctx, { out, liveRow }) {
 
   const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
   if (!PACKAGED) {
+    // A clone set up before `npm run build` stops here, before the server is fetched and started for nothing.
+    if (!check && ctx.webBuilt && !ctx.webBuilt()) return stop("the web app isn't built in this checkout yet", "WEB_APP_MISSING");
     // A person who already ran `npm run install-cli` is not told to run it again.
     ok("Installed", checkoutShimInstalled(binDir) ? `runs from this checkout (${short(REPO_ROOT)}), as \`openbots\` in ${short(binDir)}` : `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
   } else if (check) {

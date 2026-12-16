@@ -882,6 +882,12 @@ describe("setup.mjs: what stops setup is one sentence with its status word, befo
     assert.deepEqual(lines, ["OpenBots 9.9.9"], "a person at a terminal reads the header, then the failure's two lines from the CLI");
   });
 
+  it("a checkout whose web app isn't built stops before the server: nothing downloaded or started, WEB_APP_MISSING", async () => {
+    const { result, calls } = await run({ webBuilt: () => false });
+    assert.deepEqual(result.failure, { message: "the web app isn't built in this checkout yet", word: "WEB_APP_MISSING" });
+    assert.deepEqual(calls, { installServer: 0, askYes: 0, startServer: 0 });
+  });
+
   it("a server that can't be installed is one sentence (its first line) with the error's own word, and nothing starts", async () => {
     const { result, calls } = await run({
       installServer: async () => {
