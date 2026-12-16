@@ -72,11 +72,14 @@ describe("install.sh --no-setup names the startup file setup names", { skip: has
     fs.rmSync(scratch, { recursive: true, force: true });
   });
 
-  for (const shell of ["/bin/zsh", "/bin/bash", "/usr/bin/fish", "/bin/sh"]) {
-    it(`with SHELL=${shell}`, () => {
-      const home = path.join(scratch, `home-${path.basename(shell)}`);
+  // Run by sh, and by dash where there is one (Debian's and Ubuntu's sh; a Mac's sh is bash), with
+  // no terminal: dash once exited 2 at install.sh's /dev/tty probe.
+  const runners = ["sh", ...(fs.existsSync("/bin/dash") ? ["/bin/dash"] : [])];
+  for (const [runner, shell] of runners.flatMap((runner) => ["/bin/zsh", "/bin/bash", "/usr/bin/fish", "/bin/sh"].map((shell) => [runner, shell]))) {
+    it(`run by ${runner}, with SHELL=${shell}`, () => {
+      const home = path.join(scratch, `home-${path.basename(runner)}-${path.basename(shell)}`);
       fs.mkdirSync(home);
-      const run = spawnSync("sh", [path.join(repo, "install.sh"), "--no-setup"], {
+      const run = spawnSync(runner, [path.join(repo, "install.sh"), "--no-setup"], {
         encoding: "utf8",
         timeout: 60_000,
         input: "",

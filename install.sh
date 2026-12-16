@@ -264,7 +264,9 @@ valid_version() {
 # While it runs, a Ctrl-C is the launcher's to explain (setup says how to carry on).
 run_handed() {
   handed=true
-  if ! "$yes" && { : </dev/tty; } 2>/dev/null; then
+  # The probe runs in a subshell: a redirection that fails on `:` (a special builtin) ends a POSIX
+  # shell, and dash (Debian's and Ubuntu's sh) then exited 2 here, silently, with no terminal.
+  if ! "$yes" && (: </dev/tty) 2>/dev/null; then
     "$@" </dev/tty
   else
     "$@" </dev/null
