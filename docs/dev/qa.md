@@ -386,7 +386,10 @@ refuse to start. Each suite's exit codes: [verify-suites.md](verify-suites.md#be
 The sandbox tools are `bwrap` and `socat` in a `bin/` folder with `sandbox-tools.json` beside it
 (`<OPEN_BOTS_DEV_DIR>/tools/bin` and `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json` after
 `npm run openbots -- tools install`); a folder without the manifest is refused. Pass the same
-`--claude` and `--codex` binaries to every run you compare. "Time here" is one run on `main` on a 48-core Linux
+`--claude` and `--codex` binaries to every run you compare. Their scratch host is never inside your
+home: with a `TMPDIR` there, bots-offline, rooms-offline and mcp-pins make it in `/tmp`
+(`scratchBaseOutsideHome`, scripts/lib/nativeClaude.mjs), since a control session without the
+exclusions would read your own `~/.claude` above it. "Time here" is one run on `main` on a 48-core Linux
 host at the 1-minute load shown.
 
 | Suite | Needs | Checks | Time here | Run it |
