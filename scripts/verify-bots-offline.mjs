@@ -254,8 +254,9 @@ const say = (message) => {
   if (message.startsWith("SKIP")) skipped += 1;
   sayLine(message);
 };
-// A Mac without Apple's command line tools: /usr/bin/python3 and /usr/bin/git, which the checks run
-// in a Bot's shell, are stand-ins that offer to install them and fail (macDevTools.mjs). Not
+// A Mac without Apple's command line tools: /usr/bin/git, which the checks run in a Bot's shell, is a
+// stand-in that offers to install them and fails (and /usr/bin/python3 too, unless another python3
+// is on PATH; macDevTools.mjs). Known from the developer dir, never from whether python3 ran. Not
 // applicable here, and not a pass.
 if (process.platform === "darwin" && macDeveloperTools().state === "missing") {
   fail(`N/A on this Mac, not a pass: the checks run python3 and git in a Bot's shell, and ${MAC_DEV_TOOLS_MISSING}, then run this again`, 2);

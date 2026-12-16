@@ -1,6 +1,8 @@
 // Apple's command line tools on a Mac. `/usr/bin/git` and `/usr/bin/python3` there are stand-ins
 // that run the real tools from the active developer dir (Xcode's or the command line tools'); with
-// neither installed they print a note, offer to install them in a dialog, and fail. A Bot's
+// neither installed, git prints a note, offers to install them in a dialog, and fails (measured on a
+// macOS 15 runner with every developer dir moved away), and python3 runs the next `python3` on PATH
+// if there is one (that runner's own /usr/local/bin/python3), else fails the same way. A Bot's
 // commands that use git or python3 then fail that way, so `openbots status` and `setup` say what
 // is missing and how to get it. Nothing here runs git or python3.
 import { spawnSync } from "node:child_process";
@@ -13,7 +15,7 @@ import { writeWhole } from "./pidFile.mjs";
 export const MAC_DEV_TOOLS_INSTALL = "xcode-select --install";
 
 /** What `status` and `setup` say when they are missing. */
-export const MAC_DEV_TOOLS_MISSING = `Apple's command line tools aren't installed, so a Bot's git and python3 can't run: run \`${MAC_DEV_TOOLS_INSTALL}\` once (no restart needed)`;
+export const MAC_DEV_TOOLS_MISSING = `Apple's command line tools aren't installed, so a Bot's git can't run (nor python3, unless you installed one of your own): run \`${MAC_DEV_TOOLS_INSTALL}\` once (no restart needed)`;
 
 /**
  * `{ state }`: `ok` (the active developer dir has git), `missing` (none, or it lacks git: removed

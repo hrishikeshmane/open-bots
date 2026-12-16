@@ -284,7 +284,7 @@ describe("setup on a Mac without Apple's command line tools", () => {
   it("says a Bot's git and python3 can't run, and the one command that installs the tools", async () => {
     const { lines, asked } = await onMac(() => ({ state: "missing", dir: null }));
     assert.deepEqual(asked, ["darwin"]);
-    assert.ok(lines.includes("  ! Mac tools       Apple's command line tools aren't installed, so a Bot's git and python3 can't run: run `xcode-select --install` once (no restart needed)"), lines.join("\n"));
+    assert.ok(lines.includes("  ! Mac tools       Apple's command line tools aren't installed, so a Bot's git can't run (nor python3, unless you installed one of your own): run `xcode-select --install` once (no restart needed)"), lines.join("\n"));
   });
 
   it("says nothing of them when they are there, or when it can't tell", async () => {
