@@ -16,7 +16,7 @@ import { writeWhole } from "../pidFile.mjs";
  * launcher no longer sends is removed from the instance. The names of `$OPEN_BOTS_HOME_POINTERS`
  * and `$OPEN_BOTS_PROVIDER_ENV` are managed too while they are set (extraEnvironmentNames).
  */
-export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"]);
+export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "xcrun_db"]);
 
 /**
  * The provider variables the owner's Claude Code reaches Claude with, by name: the switches

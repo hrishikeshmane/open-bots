@@ -13,7 +13,8 @@ import { stopManagedExecutor } from "../executorCli.mjs";
 import { keepAwakeWorks } from "../keepAwake.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
 import { checkListener, processGroup } from "../listener.mjs";
-import { APP_DIR, ensureDirs, hardenStateTree, homeShort } from "../paths.mjs";
+import { fillXcrunCache } from "../macDevTools.mjs";
+import { APP_DIR, canonicalPath, ensureDirs, hardenStateTree, homeShort } from "../paths.mjs";
 import { setAsideCut, writeWhole } from "../pidFile.mjs";
 import { busyPorts, busyPortsMessage, listenersSettled, portHolder, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../ports.mjs";
 import { tailscaleBin } from "../remote/tailscale.mjs";
@@ -136,6 +137,8 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
   const builtInHomes = builtInInstanceHomes(paths.builtInHomesDir);
   for (const home of Object.values(builtInHomes)) fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // The bots instance's managed environment for T3's own environment (the server's PATH, the dedicated $HOME).
+  // A Mac: the lookup cache Apple's git and python3 read in a Bot's sandbox, filled afresh (macDevTools.mjs).
+  fillXcrunCache(canonicalPath(cli.layout.botTmpDir));
   const botsPlan = botsLauncherPlan({ env: process.env, toolsBin: sandboxToolsBin(paths), home: cli.layout.userHome, serverHome: cli.layout.serverHome, botTmp: cli.layout.botTmpDir });
   const botsEnvironment = botsPlan.environment;
   // The owner's Claude settings unreadable just now (null): their variables on the instance stay as they are until the next look.
