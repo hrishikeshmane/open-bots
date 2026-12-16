@@ -305,7 +305,7 @@ describe("Tasks while the list scrolls (perf-4: 59-92 ms frames at 517 rows)", (
   });
 });
 
-describe("a row's line (taste-5: cut at a 20 px text size on a touch tablet)", () => {
+describe("a row's line (cut at a 20 px text size on a touch tablet)", () => {
   it("is one line by design, unread or not, and its whole words stay a hover, a screen reader and a tap away", () => {
     const long = "Fake agent here (no model was called). You said \"Thanks, that is everything for this week\".";
     tasks.value = { ...tasks.value, working: [{ ...working, line: long }], done: [{ ...done("ok"), key: "done:t2", line: long }] };
