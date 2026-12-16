@@ -26,7 +26,7 @@ import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
 import { assertSegment, removeManaged, writeManaged } from "./fsguard.mjs";
-import { LOCKDOWN_TOOLS } from "./botsPolicy.mjs";
+import { LOCKDOWN_TOOLS } from "./lockdownTools.mjs";
 import { roomSeatFolders, seatDenyPlan, seatManagedEntry, seatManagedRule, seatOf, seatShellName } from "./roomSeats.mjs";
 import { botClaudeTempDirs, claudeProjectKey } from "./transcripts.mjs";
 

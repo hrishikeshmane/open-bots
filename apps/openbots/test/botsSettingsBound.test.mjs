@@ -11,7 +11,7 @@ import { after, before, describe, it } from "node:test";
 import { MAX_BOTS, botFolderScan } from "../src/control/bots.mjs";
 import { folderLockdown } from "../src/control/botFolderSettings.mjs";
 import { assertRoomForBot, ensureBotsSettings } from "../src/control/botsSettings.mjs";
-import { LOCKDOWN_TOOLS } from "../src/control/botsPolicy.mjs";
+import { CWD_MOVING_TOOLS, LOCKDOWN_TOOLS, SELF_DRIVING_TOOLS } from "../src/control/botsPolicy.mjs";
 import { botRootDenyWrites, denyWriteBytes } from "../src/control/botsRules.mjs";
 import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, readState, STATE_FILE } from "../src/control/botsSettingsState.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
@@ -53,6 +53,10 @@ describe("the bots settings never pass what Claude reads", () => {
     full = bytesOf(settingsFile(host.paths));
   });
   after(() => host.cleanup());
+
+  it("locks down every tool the policy denies by name, too", () => {
+    for (const tool of [...SELF_DRIVING_TOOLS, ...CWD_MOVING_TOOLS]) assert.ok(LOCKDOWN_TOOLS.includes(tool), tool);
+  });
 
   it("uses Claude's limit, and a new Bot's room under it covers every learned MCP name at its cap", () => {
     assert.equal(CLAUDE_SETTINGS_MAX_BYTES, 2_097_152);
