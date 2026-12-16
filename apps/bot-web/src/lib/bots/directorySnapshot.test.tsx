@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   control: { current: null as null | { url: string; token: string; environmentId: string } },
   shells: new Map<string, unknown>(),
   connections: new Map<string, unknown>(),
-  listBots: { current: (async () => ({ ok: false, status: 0, error: "unreachable" })) as () => Promise<ListResult> },
+  listBots: { current: (async () => ({ ok: false, status: 0, error: "unreachable" })) as (control?: { readonly token: string }) => Promise<ListResult> },
   read: { current: { ok: false, error: "not connected" } as { ok: true; value: { contents: string } } | { ok: false; error: string } },
   runCommand: vi.fn(),
 }));
@@ -30,13 +30,13 @@ vi.mock("../../connection/client", () => ({
 vi.mock("../commands", () => ({ runCommand: mocks.runCommand }));
 vi.mock("@open-bots/bot-kit/control", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  makeControlClient: () => ({ listBots: () => mocks.listBots.current() }),
+  makeControlClient: (control: { readonly token: string }) => ({ listBots: () => mocks.listBots.current(control) }),
 }));
 vi.mock("../../connection/control", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readLauncherControl: () => mocks.control.current,
   useLauncherControl: () => mocks.control.current,
-  launcherControlClient: () => ({ listBots: () => mocks.listBots.current() }),
+  launcherControlClient: (control?: { readonly token: string }) => ({ listBots: () => mocks.listBots.current(control ?? mocks.control.current ?? undefined) }),
   isPhoneCredential: () => false,
 }));
 vi.mock("../../connection/hooks", async (importOriginal) => ({
@@ -48,7 +48,7 @@ vi.mock("../../connection/hooks", async (importOriginal) => ({
 const { Atom } = await import("effect/reactivity");
 const { appAtomRegistry } = await import("../atomRegistry");
 const { setLauncherControl } = await vi.importActual<typeof import("../../connection/control")>("../../connection/control");
-const { botSpecState, useBotDirectory } = await import("./directory");
+const { botSpecState, refreshBotDirectory, useBotDirectory, useCreatesInProgress } = await import("./directory");
 const { readDirectorySnapshot, writeDirectorySnapshot, SNAPSHOT_MAX_CHARS } = await import("./directorySnapshot");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -212,4 +212,96 @@ describe("the Bot directory an earlier page load kept", () => {
     writeDirectorySnapshot("big", { listing: LISTING as never, specs: [{ workspaceRoot: "/bots/x", projectId: "p", expected: null, contents: "x".repeat(SNAPSHOT_MAX_CHARS) }] });
     expect(window.localStorage.getItem(keyOf("big"))).toBeNull();
   });
+});
+
+describe("the creates in progress a cut-off create is settled by (qa-5 upg K-2)", () => {
+  function mountCreates() {
+    const seen: Array<{ creating: string | null; listedAt: number | null }> = [];
+    function Probe() {
+      // The roster reads the listing (its driver); the finisher only watches what it found.
+      useBotDirectory();
+      const { creating, listedAt } = useCreatesInProgress();
+      seen.push({ creating, listedAt });
+      return null;
+    }
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+    return { now: () => seen.at(-1)!, unmount: () => act(() => root.unmount()) };
+  }
+
+  it("are only the launcher's current answer: none while a re-read is in flight or the launcher is out of reach, never the listing kept from before", async () => {
+    server({ kept: "none", connected: true, shell: "live" });
+    mocks.listBots.current = async () => ({ ok: true, value: { ...LISTING, creating: ["old-cut"] } });
+    const view = mountCreates();
+    await settle();
+    const first = view.now();
+    expect(first.creating === null ? null : JSON.parse(first.creating)).toEqual([{ slug: "old-cut", projectIds: [] }]);
+    expect(typeof first.listedAt).toBe("number");
+    // The launcher stops (a create pressed now makes a folder this listing can't know about).
+    let answer: (result: ListResult) => void = () => undefined;
+    mocks.listBots.current = () => new Promise<ListResult>((resolve) => (answer = resolve));
+    const reading = refreshBotDirectory();
+    await settle();
+    expect(view.now(), "while the re-read is in flight").toEqual({ creating: null, listedAt: null });
+    await act(async () => answer(UNREACHABLE));
+    await reading;
+    await settle();
+    expect(view.now(), "while the launcher is out of reach").toEqual({ creating: null, listedAt: null });
+    // It is back: its own answer, read after the create, lists the new folder.
+    mocks.listBots.current = async () => ({ ok: true, value: { ...LISTING, creating: ["old-cut", "new-cut"] } });
+    await act(async () => await refreshBotDirectory());
+    await settle();
+    const back = view.now();
+    expect(back.creating === null ? null : JSON.parse(back.creating).map((entry: { slug: string }) => entry.slug)).toEqual(["old-cut", "new-cut"]);
+    expect(back.listedAt).toBeGreaterThan(first.listedAt!);
+    view.unmount();
+  });
+});
+
+describe("a new launcher token for the same computer (qa-5 upg U-3)", () => {
+  /** The roster, re-rendered on demand (a saved token re-renders it in the app). */
+  function mountRoster() {
+    const seen: Array<{ status: string; bots: ReadonlyArray<string> }> = [];
+    function Probe() {
+      const directory = useBotDirectory();
+      seen.push({ status: directory.status, bots: directory.records.map((entry) => entry.slug) });
+      return null;
+    }
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const render = () => act(() => root.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+    render();
+    return { now: () => seen.at(-1)!, rerender: render, unmount: () => act(() => root.unmount()) };
+  }
+  const OLD = "t";
+  const NEW = "obb_brw_new";
+
+  for (const order of ["refused while the swap is still on its way", "refused after the new token is saved"] as const) {
+    it(`lists the Bots with the new token when the old one's listing is ${order}`, async () => {
+      const stack = server({ kept: "none", connected: true, shell: "live" });
+      let refuse: () => void = () => undefined;
+      mocks.listBots.current = (control) =>
+        control?.token === NEW ? Promise.resolve({ ok: true, value: LISTING }) : new Promise<ListResult>((resolve) => (refuse = () => resolve({ ok: false, status: 401, error: "unauthorized" })));
+      const view = mountRoster();
+      await settle();
+      const swap = () => {
+        mocks.control.current = { url: "http://127.0.0.1:1", token: NEW, environmentId: stack.environmentId };
+        view.rerender();
+      };
+      if (order === "refused while the swap is still on its way") {
+        await act(async () => refuse());
+        await settle();
+        expect(view.now().status).toBe("no-control");
+        swap();
+      } else {
+        swap();
+        await act(async () => refuse());
+      }
+      await settle();
+      // Listed (its bot.json is still being read: "loading"), not "connect this browser again".
+      expect(view.now()).toEqual({ status: "loading", bots: ["trip-bot"] });
+      view.unmount();
+    });
+  }
 });

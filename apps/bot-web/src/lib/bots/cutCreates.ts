@@ -180,14 +180,21 @@ const finishing = new Set<string>();
 
 /**
  * Settles this tab's notes against a confirmed listing of `environmentId` (`creating`: its creates
- * in progress, with the server's projects on each folder; `projects`: the ids of every project the
- * server has now). Only the tab's own notes are read (sessionStorage); a note is acted on only
+ * in progress, with the server's projects on each folder, read at `listedAt`; `projects`: the ids
+ * of every project the server has now). A note newer than the listing waits for a newer one. Only the tab's own notes are read (sessionStorage); a note is acted on only
  * while it is fresh, for this server, and not running in this page: a create whose folder is listed
  * as in progress is undone; an `undone` one's late project is removed once the server lists it.
  * Everything else is dropped untouched. `device`: a phone's credential, which never acts and keeps the notes.
  */
 export async function settleCutCreates(
-  input: { readonly environmentId: EnvironmentId; readonly device: boolean; readonly creating: ReadonlyArray<{ readonly slug: string; readonly projectIds: ReadonlyArray<string> }>; readonly projects?: ReadonlyArray<string> },
+  input: {
+    readonly environmentId: EnvironmentId;
+    readonly device: boolean;
+    /** When the listing `creating` comes from was read (ms, this page's clock). */
+    readonly listedAt: number;
+    readonly creating: ReadonlyArray<{ readonly slug: string; readonly projectIds: ReadonlyArray<string> }>;
+    readonly projects?: ReadonlyArray<string>;
+  },
   deps: SettleDeps,
 ): Promise<void> {
   if (input.device) return;
@@ -220,6 +227,9 @@ export async function settleCutCreates(
       }
       continue;
     }
+    // A listing read before this create began can't tell about it (a launcher that stopped mid-create
+    // leaves its last answer on screen until it is back: qa-5 upg K-2): kept for a newer one.
+    if (!(input.listedAt > startedAt)) continue;
     const cut = input.creating.find((entry) => entry.slug === note.slug);
     // Not a create in progress (it finished, it never made its folder, or the folder isn't the create's).
     if (cut === undefined) {

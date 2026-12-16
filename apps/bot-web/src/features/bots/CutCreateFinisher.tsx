@@ -15,16 +15,16 @@ import { runCommand } from "../../lib/commands";
 import { toast } from "../../lib/toast";
 
 export function CutCreateFinisher() {
-  const { environmentId, creating, projectIds } = useCreatesInProgress();
+  const { environmentId, creating, listedAt, projectIds } = useCreatesInProgress();
   const control = useLauncherControl();
   const navigate = useNavigate();
   // Retry after a failure: settle again even when the listing says the same.
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (environmentId === null || control === null || creating === null) return;
+    if (environmentId === null || control === null || creating === null || listedAt === null) return;
     const client = makeControlClient(control);
     void settleCutCreates(
-      { environmentId, device: control.device, creating: JSON.parse(creating), projects: projectIds === "" ? [] : projectIds.split("\n") },
+      { environmentId, device: control.device, listedAt, creating: JSON.parse(creating), projects: projectIds === "" ? [] : projectIds.split("\n") },
       {
         control: client,
         removeBot: (input) => runCommand(t3.bots.remove, input),
@@ -35,6 +35,6 @@ export function CutCreateFinisher() {
             : toast({ type: "error", title: cutCreateFailedTitle(outcome.name), description: outcome.error, actionProps: { children: "Retry", onClick: () => setAttempt((n) => n + 1) } }),
       },
     );
-  }, [attempt, control, creating, environmentId, navigate, projectIds]);
+  }, [attempt, control, creating, environmentId, listedAt, navigate, projectIds]);
   return null;
 }
