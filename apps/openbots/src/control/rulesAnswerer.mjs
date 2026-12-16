@@ -692,7 +692,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       controller = new AbortController();
       try {
         await watchShell(
-          { url: t3Url, token: session.token() },
+          { url: t3Url, token: await session.token() },
           {
             signal: controller.signal,
             onOpen: (open) => {

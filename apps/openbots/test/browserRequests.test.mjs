@@ -196,6 +196,7 @@ describe("browser requests on the control API", () => {
   const minted = [];
   /** The browser each server pairing was labelled for (browsers.mjs browserSessionLabel). */
   const labelled = [];
+  let mintGate = null;
   let pairingFails = false;
 
   before(async () => {
@@ -227,7 +228,8 @@ describe("browser requests on the control API", () => {
         if (pairingFails) throw new Error("the server's `auth pairing create` failed");
         const code = `PAIRCODE${minted.length}`;
         minted.push(code);
-        return code;
+        // A pairing made off the launcher's thread: the answer comes once the test lets it.
+        return mintGate === null ? code : mintGate.then(() => code);
       },
     };
     server = await startControlServer({
@@ -291,6 +293,33 @@ describe("browser requests on the control API", () => {
     assert.equal(again.status, 401, "a replayed collect");
     assert.equal(again.json.code, "request_unknown");
     assert.equal(minted.length, 1, "no second pairing for a replay");
+  });
+
+  it("two collects of one approved request at once make one pairing: the second finds it collected", async () => {
+    const asked = await ask();
+    assert.equal((await collect(asked.json)).status, 202);
+    assert.equal((await approve(asked.json.code)).status, 200);
+    const before = minted.length;
+    let release;
+    mintGate = new Promise((resolve) => (release = resolve));
+    try {
+      const first = collect(asked.json);
+      while (minted.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = collect(asked.json);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(minted.length, before + 1, "the second waits while the first's pairing is made");
+      release();
+      const [one, two] = await Promise.all([first, second]);
+      assert.equal(one.status, 200);
+      assert.equal(one.json.state, "approved");
+      assert.equal(two.status, 401);
+      assert.equal(two.json.code, "request_unknown");
+      assert.equal(minted.length, before + 1, "one pairing for one approved browser");
+    } finally {
+      // Never left waiting, whatever failed above (an open request would hold the server's close).
+      release();
+      mintGate = null;
+    }
   });
 
   it("refuses an ask from another site, without an Origin, as text, through a rebinding Host or over remote access", async () => {

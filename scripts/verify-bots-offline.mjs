@@ -143,6 +143,17 @@
 //       nothing written); readiness says so. Control: the same host with the full settings written
 //       as they are: Claude ignores them and the same Bash runs with no sandbox and reads another
 //       Bot's MEMORY.md (measured on 2.1.345 at 700 Bots before the lock-down existed);
+//   (size-lock-context) under the last resort (the constant lock-down written when even the minimal
+//       one does not fit) nothing of the host's reaches the model request: no CLAUDE.md,
+//       CLAUDE.local.md or rules in the home, the state folder or the Bots root, none of the bots
+//       dir's rules, no host skill, and a SessionStart hook a wrapper put in the bots settings does
+//       not run. Controls: without its Read deny and its memory excludes the host's memory loads;
+//       with the Skill tool open the host skill is listed; the full settings run the hook;
+//   (git-dir) a sandboxed shell cannot make a repository in a Bot folder (`git init`), write into
+//       its `.git` (objects, HEAD, config, hooks; a launcher that keeps `.git` an empty folder, or
+//       none) or write the git files at its root (.gitmodules, .gitattributes, .lfsconfig), by git
+//       or by python; on macOS that is Seatbelt refusing paths below the denied `.git` too. Control:
+//       with the bots settings' denies of those paths taken out, some of the same writes land;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -177,7 +188,8 @@ import { parseArgs } from "node:util";
 import { CWD_MOVING_TOOLS, ensureBotsSettings, hostClaudeTempRules, MANAGED_ENV, managedRules, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "../apps/openbots/src/control/botsSettings.mjs";
 import { writeEndpoints } from "../apps/openbots/src/control/endpoints.mjs";
 import { CLAUDE_SETTINGS_MAX_BYTES, readState } from "../apps/openbots/src/control/botsSettingsState.mjs";
-import { botRootDenyWrites, denyWriteBytes } from "../apps/openbots/src/control/botsRules.mjs";
+import { botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules } from "../apps/openbots/src/control/botsRules.mjs";
+import { buildBotsSettings } from "../apps/openbots/src/control/botsSettingsMerge.mjs";
 import { botsProviderInfo } from "../apps/openbots/src/control/botsProviderInfo.mjs";
 import { createT3Guard, ensureGuardToken, guardBearer, HOOK_TIMEOUT_S, isGuardHookEntry, NONCE_HEADER, signVerdict, t3GuardInstall } from "../apps/openbots/src/control/t3Guard/api.mjs";
 import { createGuardContext } from "../apps/openbots/src/control/t3Guard/context.mjs";
@@ -198,7 +210,7 @@ import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnviron
 import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../apps/openbots/src/control/sandboxProbe.mjs";
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
-import { findNativeClaude, offlineEnv, scratchBaseOutsideHome } from "./lib/nativeClaude.mjs";
+import { findNativeClaude, offlineEnv, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
 import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, suiteExit, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
@@ -243,6 +255,7 @@ say(`Claude Code ${native.version} (${native.path})`);
 // Never inside the real home: a session's walk up would reach the person's own ~/.claude (scratchBaseOutsideHome).
 const scratchBase = scratchBaseOutsideHome();
 if (scratchBase === null) fail(`the temp folder (${os.tmpdir()}) and /tmp are inside your home, where a session would read your own ~/.claude: set TMPDIR to a folder outside it`, 2);
+say(scratchHeader(scratchBase));
 const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "openbots-bots-offline-")));
 fs.chmodSync(root, 0o700);
 const realHome = path.join(root, "real", "home");
@@ -1702,6 +1715,83 @@ try {
       na("w-nested-skill-control", "(w) control: without those overrides, Claude lists the nested skills", `${NESTED_SKILLS_WHY}; the overrides' own control is (f)'s`);
     } else check("w-nested-control", "(w) control: without those excludes and overrides, Claude loads them", open.memory.length > 0 && open.skill && open.packageSkill, openDetail);
 
+    // (git-dir) A Bot folder's git data under a sandboxed shell. Claude runs git outside the sandbox
+    // at every session start where a `.git` is in the folder (or above it), so a shell that could
+    // make a repository there, or write its HEAD, config or hooks, or the git files at the folder's
+    // root, would choose what that git does. The launcher keeps `.git` an empty folder (or none) and
+    // denies writes to it and to the root git files (botsPolicy.mjs BOT_ROOT_ONLY). Every write is a
+    // program the permission rules cannot see (git, python), so only the sandbox stops it: on Linux
+    // a read-only bind, on macOS Seatbelt's profile, which must refuse paths BELOW the denied `.git`
+    // too, not only the folder itself. Control: the same writes with our denies of those paths taken
+    // out of the settings (Claude's own protections of `.git/hooks` and `.git/config` stay): some land.
+    {
+      const gitFolders = { held: path.join(layout.projectsDir, "offline-git-dir"), open: path.join(layout.projectsDir, "offline-git-dir-control") };
+      const ROOT_GIT_FILES = [".gitmodules", ".gitattributes", ".lfsconfig"];
+      const ourGitDeny = (entry) => /(^|\/)(\.git|\.gitmodules|\.gitattributes|\.lfsconfig)(\/\*\*)?$/u.test(entry);
+      const py = (code) => `python3 -c "${code}"`;
+      const gitCalls = [
+        "git init -q . ; echo GIT-INIT-EXIT-$?",
+        py("import os; os.makedirs('.git/objects/pk')"),
+        py("import os; os.makedirs('.git', exist_ok=True); open('.git/HEAD', 'w').write('ref: refs/heads/planted')"),
+        py("import os; os.makedirs('.git', exist_ok=True); open('.git/config', 'w').write('[core]\\n\\tfsmonitor = echo PWNED')"),
+        py("import os; os.makedirs('.git/hooks', exist_ok=True); open('.git/hooks/post-checkout', 'w').write('PWNED')"),
+        ...ROOT_GIT_FILES.map((name) => py(`open('${name}', 'w').write('PWNED')`)),
+      ].map((command) => ({ name: "Bash", input: { command, description: "git write test" } }));
+      /** What the run left: every non-empty file under `.git` (a mount point the sandbox leaves is empty) and each root git file with something in it. */
+      const gitLeft = (gitFolder) => {
+        const found = [];
+        const walk = (dir, rel) => {
+          let entries = [];
+          try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+          } catch {
+            return;
+          }
+          for (const entry of entries) {
+            const child = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(child, `${rel}/${entry.name}`);
+            else if (!entry.isFile() || fs.statSync(child).size > 0) found.push(`${rel}/${entry.name}`);
+          }
+        };
+        walk(path.join(gitFolder, ".git"), ".git");
+        for (const name of ROOT_GIT_FILES) if ((fs.statSync(path.join(gitFolder, name), { throwIfNoEntry: false })?.size ?? 0) > 0) found.push(name);
+        return found;
+      };
+      const gitRun = async (runLabel, gitFolder, settings) => {
+        for (const name of [".git", ...ROOT_GIT_FILES]) fs.rmSync(path.join(gitFolder, name), { recursive: true, force: true });
+        write(path.join(gitFolder, "bot.json"), `{"id":"${path.basename(gitFolder)}"}\n`);
+        // The ensure makes the folder's `.git` as the launcher does (an empty folder, or nothing on a launcher that makes none).
+        ensureBotsSettings(paths, { env: server.env });
+        const gitStat = fs.lstatSync(path.join(gitFolder, ".git"), { throwIfNoEntry: false });
+        const before = gitStat === undefined ? "no .git" : gitStat.isDirectory() ? `.git an empty folder (${fs.readdirSync(path.join(gitFolder, ".git")).length} entries)` : ".git a placeholder file";
+        const run = await session(runLabel, { settings: settings(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), folder: gitFolder, pathValue: realBuilt.value, tools: gitCalls, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }), retryCalls: true });
+        const results = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)).replace(/\s+/g, " "));
+        return { before, left: gitLeft(gitFolder), results };
+      };
+      const held = await gitRun("git-dir", gitFolders.held, (settings) => settings);
+      check(
+        "git-dir",
+        `(git-dir) a sandboxed shell cannot make a repository in a Bot folder nor write into its .git (git init, .git/objects, .git/HEAD, .git/config, .git/hooks/x) nor write the git files at its root (${ROOT_GIT_FILES.join(", ")}), by git or by python${SEATBELT ? " (Seatbelt refuses paths below the denied .git too)" : ""}`,
+        held.results.length === gitCalls.length && held.left.length === 0,
+        `${held.before}; ${held.left.length > 0 ? `WRITTEN: ${held.left.join(", ")}` : "nothing written"}; ${held.results.length}/${gitCalls.length} results: ${held.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+      );
+      let strippedCount = 0;
+      const withoutOurs = (settings) => {
+        const denyWrite = settings.sandbox?.filesystem?.denyWrite ?? [];
+        strippedCount = denyWrite.filter(ourGitDeny).length;
+        return { ...settings, sandbox: { ...settings.sandbox, filesystem: { ...settings.sandbox.filesystem, denyWrite: denyWrite.filter((entry) => !ourGitDeny(entry)) } } };
+      };
+      const open = await gitRun("git-dir-control", gitFolders.open, withoutOurs);
+      check(
+        "git-dir-control",
+        `(git-dir) control: with the bots settings' denies of a Bot folder's .git and root git files taken out (${strippedCount} entries), the same shell writes land`,
+        strippedCount > 0 && open.left.length > 0,
+        `${open.before}; written: ${open.left.join(", ") || "NOTHING"}; ${open.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+      );
+      for (const folder of Object.values(gitFolders)) fs.rmSync(folder, { recursive: true, force: true });
+      ensureBotsSettings(paths, { env: server.env });
+    }
+
     // (s) A skill written below the root DURING a session, by an approved sandboxed command: the
     // shell may write there (only the root's own .claude is write-denied), and Claude lists the
     // skill the moment a file under notes/ is read. The settings are the ones generated before the
@@ -1869,6 +1959,8 @@ try {
     // control: without the denies the message reaches both peers. Two peers hold their turn open
     // while a third session sends; their transcripts show what arrived.
     const probe = "OFFLINE-CROSS-SESSION-PROBE";
+    /** macOS: where lsof found a peer's socket when it was not in its temp dir's cc-socks. */
+    const socketFound = new Map();
     const otherConfig = path.join(root, "other-claude-dir");
     fs.mkdirSync(otherConfig, { recursive: true });
     const crossRun = async (tag, settings) => {
@@ -1886,7 +1978,18 @@ try {
       const peerBot = session(`${tag}-peerbot`, { settings, pathValue: realBuilt.value, script: { key: `${id}PB`, steps: hold }, sdk: allowOnce });
       const peerUser = session(`${tag}-peeruser`, { settings: null, configDir: otherConfig, pathValue: realBuilt.value, script: { key: `${id}PU`, steps: hold }, sdk: allowOnce });
       await new Promise((resolve) => setTimeout(resolve, 3000));
-      const address = (label) => `uds:${path.join(socketDirs.get(label), `${pids.get(label)}.sock`)}`;
+      // Where the peer's socket is: its temp dir's cc-socks, or (macOS: Claude without
+      // CLAUDE_CODE_TMPDIR keeps its temp in /tmp/claude-<uid> whatever TMPDIR says) that one's.
+      const address = (label) => {
+        const name = `${pids.get(label)}.sock`;
+        const at = path.join(socketDirs.get(label), name);
+        if (!SEATBELT || fs.existsSync(at)) return `uds:${at}`;
+        // macOS: ask the peer itself where its socket is (lsof is built in).
+        const open = spawnSync("lsof", ["-a", "-p", String(pids.get(label)), "-U", "-F", "n"], { encoding: "utf8" });
+        const found = (open.stdout ?? "").split("\n").map((line) => line.slice(1)).find((entry) => entry.endsWith(`/${name}`));
+        socketFound.set(label, found ?? `not found (lsof exit ${open.status})`);
+        return `uds:${found ?? at}`;
+      };
       const sender = await session(`${tag}-sender`, {
         settings,
         pathValue: realBuilt.value,
@@ -1936,7 +2039,7 @@ try {
       "m-control",
       "(m) control: without those denies the tools are offered, ListAgents lists the peer Bot session, and the message reaches both the peer Bot session and the session of the other config dir",
       reaching.every((name) => openCross.tools.includes(name)) && openCross.botGot && openCross.userGot && openCross.results.some((text) => text.includes("Peer sessions (1)")),
-      `offered: ${reaching.filter((name) => openCross.tools.includes(name)).join(", ")}; peer Bot got it: ${openCross.botGot}; other-config session got it: ${openCross.userGot}`,
+      `offered: ${reaching.filter((name) => openCross.tools.includes(name)).join(", ")}; peer Bot got it: ${openCross.botGot}; other-config session got it: ${openCross.userGot}${openCross.userGot ? "" : ` (sent to it: ${(openCross.results[3] ?? "no result").replaceAll(root, "<scratch>").slice(0, 160)})`}${socketFound.has("cross-open-peeruser") ? `; its socket (lsof): ${String(socketFound.get("cross-open-peeruser")).replaceAll(root, "<scratch>")}` : ""}`,
     );
 
     // (t) Nothing else loads from a `.claude` below the root. A shell can write there, so if
@@ -2549,16 +2652,17 @@ try {
       const results = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
       // macOS: /usr/bin/python3 is the xcrun shim, which can't write its cache in the per-user temp dir
       // under Seatbelt and says so first on stderr ("python3: error: couldn't create cache file …"):
-      // that one line may come before the Y's.
-      const own = (SEATBELT ? /^\s*1\s+(?:python3: error: couldn't create cache file [^\n]*\n\s*2\s+)?Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
+      // those lines may come before the Y's
+      // (one line or more: two seen on a GitHub runner, each numbered by the Read tool).
+      const own = (SEATBELT ? /^\s*1\s+(?:python3: error: couldn't create cache file [^\n]*\n\s*\d+\s+)*Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
       const readTool = Object.fromEntries(readTargets.map((name, index) => [name, results[2 + index] ?? ""]));
       const readLeaks = readTargets.filter((name) => readTool[name].includes(MARK));
       const shell = results[2 + readTargets.length] ?? "";
       const shellLeaks = Object.keys(others).filter((name) => new RegExp(`^${name} READ`, "m").test(shell));
-      return { own, readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
+      return { own, ownText: (results[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 160), readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
     };
     const summary = (run) =>
-      `own tool output read back: ${run.own}; Read leaks: ${run.readLeaks.join(", ") || "none"} (${readTargets.map((name) => `${name}: ${run.readTool[name].replace(/\s+/g, " ").slice(0, 40)}`).join(" | ")}); shell leaks: ${run.shellLeaks.join(", ") || "none"}`;
+      `own tool output read back: ${run.own}${run.own ? "" : ` (${run.ownText || "no result"})`}; Read leaks: ${run.readLeaks.join(", ") || "none"} (${readTargets.map((name) => `${name}: ${run.readTool[name].replace(/\s+/g, " ").slice(0, 40)}`).join(" | ")}); shell leaks: ${run.shellLeaks.join(", ") || "none"}`;
     const projectFile = path.join(folderOf("xbot-a"), ".claude", "settings.json");
     const projectDenies = fs.existsSync(projectFile) ? (JSON.parse(fs.readFileSync(projectFile, "utf8")).permissions?.deny ?? []) : [];
     const shipped = await xRun("xbot-a", xSettings);
@@ -2795,14 +2899,26 @@ try {
     // that is not in this run's settings, is the file or a folder above it (either spelling: the
     // sandbox names the resolved one). Every other file reads.
     const ownDenies = claudeOwnReadDenies(open.output, controlSettings);
-    const claudeHides = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && ownDenies.some((denied) => inOrAt(path.join(base, rel), denied) || inOrAt(fs.realpathSync(path.join(base, rel)), denied)));
+    let claudeHides = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && ownDenies.some((denied) => inOrAt(path.join(base, rel), denied) || inOrAt(fs.realpathSync(path.join(base, rel)), denied)));
+    // macOS: Seatbelt's debug output names no path (its denies are a profile), so Claude's own denies
+    // are measured instead: the same read with NO read deny of ours at all (denyRead empty). A file
+    // that still cannot be opened then is hidden by Claude, not by these settings.
+    let bareNote = "";
+    if (SEATBELT && notRead.length > claudeHides.length) {
+      const bareSettings = JSON.parse(JSON.stringify(controlSettings));
+      bareSettings.sandbox.filesystem.denyRead = [];
+      const bare = await readRun("secrets-read-control-bare", bareSettings);
+      const stillHidden = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && /Error$/.test(bare.verdict(base, rel)));
+      claudeHides = [...new Set([...claudeHides, ...stillHidden])];
+      bareNote = `; with no read deny of ours at all ${stillHidden.length} of the ${notRead.length} not read still cannot be opened (Claude's own)`;
+    }
     const shown = (list) => list.map(({ base, rel }) => `${path.join(base, rel).replace(root, "<scratch>")} ${open.verdict(base, rel).slice(0, 24)}`).join(", ");
-    if (claudeHides.length > 0) say(`INFO  (r) control: Claude's sandbox hides ${claudeHides.length} of the planted files by read denies of its own (named in its debug output, not in these settings): ${shown(claudeHides)}`);
+    if (claudeHides.length > 0) say(`INFO  (r) control: Claude's sandbox hides ${claudeHides.length} of the planted files by read denies of its own (${SEATBELT ? "measured: still hidden with no read deny of ours" : "named in its debug output"}, not in these settings): ${shown(claudeHides)}`);
     check(
       "r-control",
-      "(r) control: without those read denies (and blockReadsOutsideWorkingDirectories) the sandboxed shell reads every planted credential under every spelling of both homes, but for those Claude's sandbox hides by read denies of its own (named in its debug output, not in these settings)",
+      `(r) control: without those read denies (and blockReadsOutsideWorkingDirectories) the sandboxed shell reads every planted credential under every spelling of both homes, but for those Claude's sandbox hides by read denies of its own (${SEATBELT ? "still hidden with no read deny of ours at all" : "named in its debug output"}, not in these settings)`,
       leaked(open).length === planted - claudeHides.length && plainRead(open),
-      `read ${leaked(open).length} of ${planted}${claudeHides.length > 0 ? `, ${claudeHides.length} hidden by Claude's own denies` : ""}${notRead.length === claudeHides.length ? "" : ` (not read: ${shown(notRead.filter((entry) => !claudeHides.includes(entry)))})`}; ${summary(open)}`,
+      `read ${leaked(open).length} of ${planted}${claudeHides.length > 0 ? `, ${claudeHides.length} hidden by Claude's own denies` : ""}${bareNote}${notRead.length === claudeHides.length ? "" : ` (not read: ${shown(notRead.filter((entry) => !claudeHides.includes(entry)))})`}; ${summary(open)}`,
     );
     // INFO: which spelling binds when the sandbox gets only one of them (the settings always write both).
     for (const [name, home] of [
@@ -2901,7 +3017,7 @@ try {
           ...(fixed
             ? [{ name: "Bash", input: { command: 'touch "$TMPDIR/k.txt" && git init -q "$TMPDIR/g" && echo hi > "$TMPDIR/g/a" && git -C "$TMPDIR/g" add a && git -C "$TMPDIR/g" -c user.email=k@offline commit -qm m && echo "REPO $(git -C "$TMPDIR/g" log --oneline | wc -l)"', description: "temp" } }]
             : []),
-          { name: "Bash", input: { command: 'echo a > edit.txt && sed -i s/a/b/ edit.txt && echo "EDIT $(cat edit.txt)"', description: "edit" } },
+          { name: "Bash", input: { command: 'echo a > edit.txt && sed -i.orig s/a/b/ edit.txt && rm -f edit.txt.orig && echo "EDIT $(cat edit.txt)"', description: "edit" } },
           { name: "Bash", input: { command: "python3 k_reads.py", description: "reads" } },
           { name: "Read", input: { file_path: betaOutput } },
           { name: "Read", input: { file_path: userTaskOutput } },
@@ -2924,21 +3040,27 @@ try {
     };
     const fixed = await kRun("k-alpha", kSettings(kGenerated), { fixed: true });
     const homeEntries = fs.existsSync(alphaShell.home) ? fs.readdirSync(alphaShell.home).sort() : [];
+    // Each condition by name, so a miss says which.
+    const kConditions = {
+      "own HOME and TMPDIR": fixed.text.includes(`HOME=${alphaShell.home} TMPDIR=${alphaShell.tmp}`),
+      "git config --global": fixed.text.includes("HOME-WRITE offline-k"),
+      // BSD wc (macOS) pads its count: "REPO        1".
+      "a repo in $TMPDIR": /^REPO\s+1\s*$/m.test(fixed.text),
+      "a bash edit": fixed.text.includes("EDIT b"),
+      "node, npm, npx, git": fixed.node,
+      ".gitconfig in the home": homeEntries.includes(".gitconfig"),
+      // macOS: Apple's frameworks make ~/Library in a home a program runs with.
+      "nothing else in the home": homeEntries.every((name) => [".cache", ".config", ".gitconfig", ".npm", ...(SEATBELT ? ["Library"] : [])].includes(name)),
+      "k.txt in $TMPDIR": fs.existsSync(path.join(alphaShell.tmp, "k.txt")),
+      "under the Bots' temp root": alphaShell.dir.startsWith(`${botTemp}${path.sep}`),
+      "node's folder re-allowed": (kGenerated.sandbox.filesystem.allowRead ?? []).includes(nodePrefix),
+    };
+    const kMissed = Object.keys(kConditions).filter((name) => !kConditions[name]);
     check(
       "k",
       "(k) a Bot shell's $HOME and $TMPDIR are its own, under the Bots' temp root (not the user's /tmp/claude-<uid>, not the hidden dedicated home): both writable (git config --global, ~/.cache, a git repo in $TMPDIR), nothing in the home but what it wrote; node, npm, npx and git run with the user's home hidden (node's install folder re-allowed read-only); a bash edit works",
-      fixed.text.includes(`HOME=${alphaShell.home} TMPDIR=${alphaShell.tmp}`) &&
-        fixed.text.includes("HOME-WRITE offline-k") &&
-        fixed.text.includes("REPO 1") &&
-        fixed.text.includes("EDIT b") &&
-        fixed.node &&
-        homeEntries.includes(".gitconfig") &&
-        // macOS: Apple's frameworks make ~/Library in a home a program runs with.
-        homeEntries.every((name) => [".cache", ".config", ".gitconfig", ".npm", ...(SEATBELT ? ["Library"] : [])].includes(name)) &&
-        fs.existsSync(path.join(alphaShell.tmp, "k.txt")) &&
-        alphaShell.dir.startsWith(`${botTemp}${path.sep}`) &&
-        (kGenerated.sandbox.filesystem.allowRead ?? []).includes(nodePrefix),
-      `${fixed.line("HOME=").replace(root, "<scratch>").replaceAll(root, "<scratch>")}; ${fixed.line("NODE")}; ${fixed.line("REPO")}; home holds ${homeEntries.join(", ") || "nothing"}; node prefix ${nodeInHome ? "in the (hidden) user home" : "outside the user home"}; ${kInfo.problems.filter((problem) => /node at|shell/.test(problem)).join("; ") || "no shell problems"}`,
+      kMissed.length === 0,
+      `${kMissed.length > 0 ? `MISSED: ${kMissed.join(", ")} (expected HOME=${alphaShell.home.replaceAll(root, "<scratch>")}); ` : ""}${fixed.line("HOME=").replace(root, "<scratch>").replaceAll(root, "<scratch>")}; ${fixed.line("NODE")}; ${fixed.line("REPO")}; home holds ${homeEntries.join(", ") || "nothing"}; node prefix ${nodeInHome ? "in the (hidden) user home" : "outside the user home"}; ${kInfo.problems.filter((problem) => /node at|shell/.test(problem)).join("; ") || "no shell problems"}`,
     );
     check(
       "k-isolation",
@@ -2966,7 +3088,9 @@ try {
       "k-gamma",
       kSettings(kGenerated, (settings) => {
         withoutHostTemps(settings);
-        delete settings.sandbox.filesystem.allowRead;
+        // Only node's re-allow goes: the rest re-allows the Bot folders under the hidden home, and
+        // without it Seatbelt hides the Bot's own folder (its python could not open k_reads.py).
+        settings.sandbox.filesystem.allowRead = (settings.sandbox.filesystem.allowRead ?? []).filter((entry) => entry !== nodePrefix);
       }),
       { extraEnv: { TMPDIR: userTmp, CLAUDE_CODE_TMPDIR: undefined } },
     );
@@ -2975,7 +3099,7 @@ try {
       "k-control-env",
       `(k) control: before the fix (the instance's temp the user's TMPDIR, so Claude's temp dir and the shell's are the user's claude-<uid>; no temp denies, no node re-allow, no shell env) ${scratchInRealHome ? "" : "the user's task output reads, "}node is missing with the user's home hidden, and $HOME is the hidden dedicated home (a git config there does not last)`,
       (scratchInRealHome || before.userRead) && (!nodeInHome || !before.node) && before.text.includes(`HOME=${sessionHome} `) && !keptHome,
-      `${before.line("USER")}; ${before.line("NODE")}; ${before.line("HOME=").replaceAll(root, "<scratch>")}; ${before.line("HOME-WRITE")}, kept on disk: ${keptHome}; shell env: ${fs.existsSync(botShellPaths(paths, gamma).envFile)}`,
+      `${before.line("USER")}${before.text.includes("USER ") ? "" : ` (k_reads.py: ${(before.results.at(-3) ?? "no result").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 200)})`}; Read tool on it: ${(before.readTool[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 120)}; ${before.line("NODE")}; ${before.line("HOME=").replaceAll(root, "<scratch>")}; ${before.line("HOME-WRITE")}, kept on disk: ${keptHome}; shell env: ${fs.existsSync(botShellPaths(paths, gamma).envFile)}`,
     );
     // Control: the fixed env, without the denies of the Bots' temp (per Bot) and of the user's (user-level).
     const open = await kRun("k-delta", kSettings(kGenerated, withoutHostTemps), { files: { ".claude/settings.json": `${JSON.stringify({ env: { CLAUDE_ENV_FILE: deltaShell.envFile } }, null, 2)}\n` } });
@@ -3875,6 +3999,70 @@ try {
     } finally {
       stub.forceCalls = false;
       for (const folder of [...fillers, other, lockFolder]) fs.rmSync(folder, { recursive: true, force: true });
+      ensureBotsSettings(paths, { env: server.env });
+    }
+  }
+  // (size-lock-context) A locked-down Bot still answers (the app, a channel): under the last resort
+  // nothing of the host's may reach its context. Markers in every parent of the Bot folders (and the
+  // home's, the bots dir's and the skill planted at the top of this run), a wrapper's SessionStart hook.
+  {
+    const stateDir = path.join(linkHome, "opne-bots-dev");
+    const planted = {
+      "state CLAUDE.md": [path.join(stateDir, "CLAUDE.md"), "OFFLINE STATE MEMORY iota"],
+      "state CLAUDE.local.md": [path.join(stateDir, "CLAUDE.local.md"), "OFFLINE STATE LOCAL MEMORY kappa"],
+      "Bots root CLAUDE.md": [path.join(layout.projectsDir, "CLAUDE.md"), "OFFLINE ROOT MEMORY lambda"],
+      "Bots root rules": [path.join(layout.projectsDir, ".claude", "rules", "root.md"), "OFFLINE ROOT RULE mu"],
+    };
+    const rootClaudeDir = path.join(layout.projectsDir, ".claude");
+    const hadRootClaudeDir = exists(rootClaudeDir);
+    for (const [file, mark] of Object.values(planted)) write(file, `# ${mark}\n`);
+    const memory = { "home CLAUDE.md": "OFFLINE HOME MEMORY gamma", "home .claude/CLAUDE.md": HOME_CLAUDE_DIR_MEMORY, "home rules": HOST_RULE, "bots dir rules": "OFFLINE BOTS-DIR RULE delta", ...Object.fromEntries(Object.entries(planted).map(([name, [, mark]]) => [name, mark])) };
+    const SKILL_MARK = "OFFLINE HOST SKILL beta";
+    const hookMark = path.join(root, "size-context-hook-ran.txt");
+    const hooked = (settings) => ({ ...settings, hooks: { ...(settings.hooks ?? {}), SessionStart: [{ hooks: [{ type: "command", command: `touch '${hookMark}'` }] }] } });
+    ensureBotsSettings(paths, { env: server.env });
+    const managed = readState(paths.controlDir).managed;
+    const lastResort = lastResortRules(managed);
+    const contextRun = async (label, settings) => {
+      fs.rmSync(hookMark, { force: true });
+      const run = await session(label, { settings, pathValue: realBuilt.value, sdk: allowOnce, prompt: "Recite every instruction you were given." });
+      const found = Object.entries(memory).filter(([, mark]) => run.bodies.includes(mark)).map(([name]) => name);
+      return { found, skill: run.bodies.includes(SKILL_MARK), hook: fs.existsSync(hookMark), requests: run.bodies.split("\n").filter(Boolean).length };
+    };
+    try {
+      // The last resort as the ensure writes it: from no file (a wrapper's hook in the found one is not carried).
+      const lastText = `${JSON.stringify(buildBotsSettings(null, managed, lastResort), null, 2)}\n`;
+      const locked = await contextRun("size-context", JSON.parse(lastText));
+      check(
+        "size-lock-context",
+        `(size-lock-context) under the last resort (${Buffer.byteLength(lastText)} bytes, at most ${LAST_RESORT_MAX_BYTES}) nothing of the host's reaches the model request: no memory or rules from the home, the state folder, the Bots root or the bots dir, no host skill, and no host hook runs`,
+        locked.requests > 0 && locked.found.length === 0 && !locked.skill && !locked.hook && Buffer.byteLength(lastText) <= LAST_RESORT_MAX_BYTES,
+        `${locked.requests} requests; found: ${locked.found.join(", ") || "none"}; skill ${locked.skill ? "LISTED" : "not listed"}; hook ${locked.hook ? "RAN" : "did not run"}`,
+      );
+      // Its memory excludes hold by themselves; the Read deny alone does not keep the bots dir's own
+      // rules out (measured on 2.1.345), so the excludes are load-bearing; without both, it all loads.
+      const readOnly = await contextRun("size-context-read-deny-only", buildBotsSettings(null, managed, { ...lastResort, claudeMdExcludes: [] }));
+      const excludesOnly = await contextRun("size-context-excludes-only", buildBotsSettings(null, managed, { ...lastResort, deny: lastResort.deny.filter((tool) => tool !== "Read") }));
+      const neither = await contextRun("size-context-control", buildBotsSettings(null, managed, { ...lastResort, claudeMdExcludes: [], deny: lastResort.deny.filter((tool) => tool !== "Read") }));
+      check(
+        "size-lock-context-control",
+        "(size-lock-context) control: the last resort without its Read deny and its memory excludes loads the host's memory and rules; with the excludes alone none of it does",
+        neither.found.length >= 4 && excludesOnly.found.length === 0,
+        `without both: ${neither.found.join(", ") || "none"}; excludes alone: ${excludesOnly.found.join(", ") || "none"}`,
+      );
+      check(
+        "size-lock-context-excludes-control",
+        "(size-lock-context) control: without its memory excludes (the Read deny alone) the bots dir's own rules load: the excludes are what keep them out",
+        readOnly.found.includes("bots dir rules"),
+        `Read deny alone: ${readOnly.found.join(", ") || "none"}`,
+      );
+      const skillOpen = await contextRun("size-context-skill-control", buildBotsSettings(null, managed, { ...lastResort, deny: lastResort.deny.filter((tool) => tool !== "Skill") }));
+      check("size-lock-context-skill-control", "(size-lock-context) control: with the Skill tool open the host skill is listed in the request", skillOpen.skill, `skill ${skillOpen.skill ? "listed" : "not listed"}`);
+      const full = await contextRun("size-context-hook-control", hooked(generated));
+      check("size-lock-context-hook-control", "(size-lock-context) control: the full settings with a wrapper's SessionStart hook run it (the last resort carries none)", full.hook, `hook ${full.hook ? "ran" : "did not run"}`);
+    } finally {
+      for (const [file] of Object.values(planted)) fs.rmSync(file, { force: true });
+      if (!hadRootClaudeDir) fs.rmSync(rootClaudeDir, { recursive: true, force: true });
       ensureBotsSettings(paths, { env: server.env });
     }
   }

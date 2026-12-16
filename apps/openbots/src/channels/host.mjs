@@ -1045,7 +1045,7 @@ export function createChannelsHost({
     while (!stopping) {
       controller = new AbortController();
       try {
-        await watchShell({ url: t3Url, token: session.token() }, {
+        await watchShell({ url: t3Url, token: await session.token() }, {
           signal: controller.signal,
           onOpen: (open) => {
             lookups = open;

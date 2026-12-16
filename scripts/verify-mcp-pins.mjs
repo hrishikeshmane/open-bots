@@ -26,7 +26,7 @@ import { claudeComputerRules, computerEntry } from "../apps/openbots/src/compute
 import { controlPaths } from "../apps/openbots/src/control/config.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
-import { findNativeClaude, scratchBaseOutsideHome } from "./lib/nativeClaude.mjs";
+import { findNativeClaude, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
 
 const { values } = parseArgs({ options: { claude: { type: "string", default: process.env.CLAUDE_BIN } } });
 
@@ -38,6 +38,7 @@ log(`Claude Code ${native.version} (${resolved})`);
 // Never inside the real home: a session's walk up would reach the person's own ~/.claude (scratchBaseOutsideHome).
 const scratchBase = scratchBaseOutsideHome();
 if (scratchBase === null) fail(`the temp folder (${os.tmpdir()}) and /tmp are inside your home, where a session would read your own ~/.claude: set TMPDIR to a folder outside it`, 2);
+log(scratchHeader(scratchBase));
 const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "openbots-mcp-pins-")));
 fs.chmodSync(root, 0o700);
 const home = path.join(root, "home");

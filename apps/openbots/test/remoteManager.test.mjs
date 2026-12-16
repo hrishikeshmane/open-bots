@@ -257,7 +257,7 @@ describe("a phone's server session", () => {
     for (const scope of ["filesystem:read", "filesystem:write", "terminal:operate", "providers:manage", "settings:write", "source-control:write", "preview:operate", "environment:maintain"]) assert.ok(!args.includes(scope), scope);
   });
 
-  it("a revoke takes the device's open pairings too; reconcile revokes what no device owns (security review)", () => {
+  it("a revoke takes the device's open pairings too; reconcile revokes what no device owns (security review)", async () => {
     const calls = [];
     const sessions = [
       { sessionId: "s-mine", issuedAt: "2026-10-01T00:00:00Z", client: { label: "openbots-device:dev_0123456789abcdef" } },
@@ -276,21 +276,21 @@ describe("a phone's server session", () => {
       return { status: 0, stdout: "" };
     };
     const device = createDeviceSessions({ command: "t3", t3Home: "/x" }, { runCli });
-    assert.equal(device.revokeSessions("dev_0123456789abcdef"), 1);
+    assert.equal(await device.revokeSessions("dev_0123456789abcdef"), 1);
     const revokedNow = () => calls.filter((args) => args[2] === "revoke").map((args) => `${args[1]}:${args[3]}`);
     assert.deepEqual(revokedNow(), ["session:s-mine", "pairing:p-mine"]);
     calls.length = 0;
-    assert.equal(device.reconcile(["dev_0123456789abcdef"]), 2);
+    assert.equal(await device.reconcile(["dev_0123456789abcdef"]), 2);
     assert.deepEqual(revokedNow(), ["session:s-orphan", "pairing:p-orphan"]);
     // The known devices are read after the lists: one claimed meanwhile isn't an orphan.
     calls.length = 0;
     let asked = 0;
-    assert.equal(device.reconcile(() => (asked += 1, ["dev_0123456789abcdef", "dev_ffffffffffffffff"])), 0);
+    assert.equal(await device.reconcile(() => (asked += 1, ["dev_0123456789abcdef", "dev_ffffffffffffffff"])), 0);
     assert.equal(asked, 1);
     assert.ok(calls.findIndex((args) => args.join(" ") === "auth pairing list --json") >= 0);
   });
 
-  it("a revoke takes the sessions first, so a failing pairing list leaves none alive", () => {
+  it("a revoke takes the sessions first, so a failing pairing list leaves none alive", async () => {
     const calls = [];
     const runCli = (_t3, args) => {
       calls.push(args.join(" "));
@@ -299,11 +299,11 @@ describe("a phone's server session", () => {
       return { status: 0, stdout: "" };
     };
     const device = createDeviceSessions({ command: "t3", t3Home: "/x" }, { runCli });
-    assert.throws(() => device.revokeSessions("dev_0123456789abcdef"), /auth pairing list/);
+    await assert.rejects(device.revokeSessions("dev_0123456789abcdef"), /auth pairing list/);
     assert.ok(calls.includes("auth session revoke s1"));
   });
 
-  it("revokes the device's sessions by label, only those from before a renewal once a newer one exists", () => {
+  it("revokes the device's sessions by label, only those from before a renewal once a newer one exists", async () => {
     const calls = [];
     const sessions = [
       { sessionId: "s1", issuedAt: "2026-10-01T00:00:00Z", client: { label: "openbots-device:dev_0123456789abcdef" } },
@@ -318,11 +318,11 @@ describe("a phone's server session", () => {
       return { status: 0, stdout: "" };
     };
     const device = createDeviceSessions({ command: "t3", t3Home: "/x" }, { runCli });
-    assert.deepEqual(device.mintPairing("dev_0123456789abcdef"), { credential: "PAIR-1" });
-    assert.equal(device.revokeSessions("dev_0123456789abcdef", { before: Date.parse("2026-10-10T00:00:00Z") }), 1);
+    assert.deepEqual(await device.mintPairing("dev_0123456789abcdef"), { credential: "PAIR-1" });
+    assert.equal(await device.revokeSessions("dev_0123456789abcdef", { before: Date.parse("2026-10-10T00:00:00Z") }), 1);
     assert.deepEqual(calls.filter((args) => args[2] === "revoke").map((args) => args[3]), ["s1"]);
     calls.length = 0;
-    assert.equal(device.revokeSessions("dev_0123456789abcdef", { before: Date.parse("2026-10-20T00:00:00Z") }), 0, "no newer session yet: nothing revoked");
-    assert.equal(device.revokeSessions("dev_0123456789abcdef"), 2);
+    assert.equal(await device.revokeSessions("dev_0123456789abcdef", { before: Date.parse("2026-10-20T00:00:00Z") }), 0, "no newer session yet: nothing revoked");
+    assert.equal(await device.revokeSessions("dev_0123456789abcdef"), 2);
   });
 });

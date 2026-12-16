@@ -16,8 +16,12 @@ export const FIRST_ROWS = 40;
 export const ROW_ESTIMATE_PX = 58;
 /** Rows this many screens above and below the view are drawn when the window moves. */
 export const OVERSCAN_SCREENS = 1;
-/** The window moves once the view comes this close (screens) to one of its ends... */
-export const MARGIN_SCREENS = 0.5;
+/**
+ * The window moves once the view comes this close (screens) to one of its ends: a quarter screen
+ * from where it last moved, so each move draws a few rows in its frame (at half a screen, a move's
+ * frame was missed now and then during a wheel)...
+ */
+export const MARGIN_SCREENS = 0.75;
 /** ...or once it reaches further than this (screens) past the view: it shrinks back. */
 export const SLACK_SCREENS = 2.5;
 

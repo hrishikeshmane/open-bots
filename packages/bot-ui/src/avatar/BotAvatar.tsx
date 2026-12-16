@@ -20,7 +20,7 @@ import { cn } from "../lib/utils";
 import { CHARACTER } from "./characters";
 import { advance, holdOf, startMachine } from "./machine";
 import { MOTION, POKES, type AvatarReaction, type AvatarState, type Tier } from "./motion";
-import { AvatarPlayer, avatarTime, watchVisibility } from "./player";
+import { AvatarPlayer, avatarTime, watchVisibility, whenStill } from "./player";
 import { artFit, atDetail, detailOf, EYE_COLOR, stillFor, viewBoxAt, type Still } from "./still";
 
 export { AVATAR_REACTIONS, AVATAR_STATES, type AvatarReaction, type AvatarState } from "./motion";
@@ -148,17 +148,25 @@ function LiveAvatar(props: BotAvatarProps) {
     const [frame, canvas] = [root.current, stage.current];
     if (!plays || frame === null || canvas === null) return;
     let made: AvatarPlayer | null = null;
-    // The player is made when the avatar first comes into view: a long roster pays only for the rows on screen.
+    let cancel: (() => void) | null = null;
+    // The player is made when the avatar first comes into view and the page is still (player.ts
+    // `whenStill`): a long roster pays only for the rows on screen, a list that scrolls for none of
+    // the rows it passes.
     const unwatch = watchVisibility(frame, (visible) => {
       if (made !== null) return made.setVisible(visible);
+      cancel?.();
+      cancel = null;
       if (!visible) return;
-      made = new AvatarPlayer(canvas, name, tier, seed, { grain, glint }, () => setReady(true));
-      made.setState(latest.current, true);
-      if (waiting.current !== null) made.react(waiting.current);
-      waiting.current = null;
-      player.current = made;
+      cancel = whenStill(() => {
+        made = new AvatarPlayer(canvas, name, tier, seed, { grain, glint }, () => setReady(true));
+        made.setState(latest.current, true);
+        if (waiting.current !== null) made.react(waiting.current);
+        waiting.current = null;
+        player.current = made;
+      });
     });
     return () => {
+      cancel?.();
       unwatch();
       made?.destroy();
       player.current = null;

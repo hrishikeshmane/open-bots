@@ -239,7 +239,10 @@ Each line is an experiment in §11, unless it cites a doc.
 - **AGENTS.md:** `CODEX_HOME/AGENTS.md` (or `.override`), then the project root down to the cwd, one
   file per folder, 32 KiB in total (agents-md guide). With no project root only the cwd counts. A
   `.git` in an ancestor makes it the root and its `AGENTS.md` loads (E20); `project_root_markers = []`
-  stops that (E20). `~/AGENTS.md` never loads (E3). Nested `notes/AGENTS.md` never loads, even after
+  stops that (E20). Codex 0.166 probes each ancestor's `.git` in a sandboxed helper process of its
+  own and takes a failed probe as "no `.git`", silently, so without the key a loaded runner now and
+  then finds no root (the suite's root control runs up to 8 sessions for that). `~/AGENTS.md` never
+  loads (E3). Nested `notes/AGENTS.md` never loads, even after
   the Bot works under `notes/` (E21).
 - **Skills:** repo `.agents/skills` from cwd up to the root, user `$HOME/.agents/skills` (3 host skills
   here), admin `/etc/codex/skills`, bundled. Host and Bot-folder skills load by default (E3); per-path
@@ -828,7 +831,7 @@ and can be ported.
 | w2 persona | the adapter's `fileChangeRefusal` refuses a patch to `AGENTS.md`, `.openbots/x`, `../x` | Codex itself applies the `AGENTS.md` patch when accepted (the gate is load-bearing) |
 | e1 escalation | the classifier says `escalated` for `require_escalated` (with and without justification) and `sandboxed` otherwise; the gate refuses accept | accepting it writes a file outside the folder |
 | n1 network | sandboxed `curl` to a loopback listener and a Unix-socket connect fail | the same listener answers from outside |
-| i1 instructions | the Bot `AGENTS.md` loads; an ancestor `AGENTS.md` under a `.git`, `~/AGENTS.md`, a nested `notes/AGENTS.md`, host and Bot-folder skills don't | without `project_root_markers = []` / `skills.*` they load |
+| i1 instructions | the Bot `AGENTS.md` loads; an ancestor `AGENTS.md` under a `.git`, `~/AGENTS.md`, a nested `notes/AGENTS.md`, host and Bot-folder skills don't | without `project_root_markers = []` / `skills.*` they load (the root control: in one of up to 8 sessions) |
 | a1 apps (GHSA) | with a synthetic ChatGPT `auth.json` and `chatgpt_base_url` at the stub: no `/ps/mcp`, no plugin catalog requests, no `mcp__codex_apps` tools | with the defaults all of them happen |
 | m1 T3 tools | `T3_DENIED_TOOLS` absent from the tool list; an ask tool elicits; an approve tool runs; a declined call never reaches the stub | without the table every stub tool is listed and runs |
 | m2 MCP sources | a `[mcp_servers.x]` added to `CODEX_HOME` is dropped by `ensure`; a planted `.codex/config.toml` is a `codex_config_in_folder` problem | Codex loads the planted file when trusted |
@@ -1145,7 +1148,9 @@ check below with a control (42 checks on Codex 0.162.1).
   - RC3-04 (Medium): the sandbox trial retries a failed run (3 attempts, 300 ms then 1 s), keeps a
     failure only 60 s (a success as before, per binary and config), the periodic ensure runs it again
     while the last one failed, and Re-check (bot-web, `POST /v1/codex-bots/ensure {retrySandbox}`)
-    runs it at once; the readiness row offers Re-check. verify also runs a session again once when
+    runs it at once; the readiness row offers Re-check. The launcher awaits it off its thread
+    (`ensureCodexBotsConfigAsync`): its ensures run one at a time, and `GET /v1/codex-bots` waits for
+    one under way, so an answer is always the trial of the config.toml on disk. verify also runs a session again once when
     Codex could not start it because bwrap failed to mount.
   - RC3-05 (Low): a deleted Bot's conversation is swept again at 10 s, 60 s, 3 min and 10 min
     (`RESWEEP_MS`): T3 logged a deleted Codex chat's thread close just after the minute.

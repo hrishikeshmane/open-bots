@@ -29,6 +29,8 @@ node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-ru
 node scripts/qa/perf-vs-t3.ts --runs 3                                  # ~15 min, every row but memory
 node scripts/qa/perf-vs-t3.ts --runs 3 --only memory                    # 3 x 10 min, both apps at once
 node scripts/qa/perf-vs-t3.ts --runs 3 --only load,routes --net 20,40   # over an emulated 20 Mbps / 40 ms link
+node scripts/qa/perf-vs-t3.ts --runs 3 --only typing --typing-trace DIR  # and a style-invalidation trace per app
+                                       # (also --typing-mutations, --cpu-profile DIR, --reduced-motion)
 ```
 
 `--web label=DIR` (repeatable) measures other bot-web builds beside the reference, for example
@@ -54,90 +56,101 @@ What each row times is listed in the header of `scripts/qa/perf-vs-t3.ts`. In sh
 - **memory** is ten minutes of switching chats, opening Settings and typing, then the JS heap and
   DOM nodes after a forced GC.
 
-## The table (2026-12-14, `main` 854996ed)
+## The table (2026-12-16, `main` 3cfb2eb6)
 
-48-core Linux host shared with other work: load average 19 at the start, 18 at the end (not a
-quiet machine; ranges are wide). 30 Bots, 3 interleaved runs, the median with the range in
-brackets. "x" is OpenBots divided by the reference; "(ranges overlap)" means the two apps are not
-measurably different on that row. Raw output of `perf-vs-t3.ts --runs 3`:
+48-core Linux host shared with other work: load average 14 at the start, 9 at the end. 30 Bots, 3
+interleaved runs, the median with the range in brackets. "x" is OpenBots divided by the reference;
+"(ranges overlap)" means the two apps are not measurably different on that row. Raw output of
+`perf-vs-t3.ts --runs 3`:
 
 | metric | reference | main | main / reference |
 | --- | --- | --- | --- |
-| load cold, 200-message chat: first contentful paint (ms) | 48 (36–140) | 36 (28–80) | 0.8x (ranges overlap) |
-| load cold, 200-message chat: sidebar's first row (ms) | 1534 (1270–3295) | 721 (714–1957) | 0.5x (ranges overlap) |
-| load cold, 200-message chat: last message in view (ms) | 1785 (1552–3718) | 1299 (1225–2856) | 0.7x (ranges overlap) |
-| load cold, 200-message chat: interactive (ms) | 1985 (1742–3984) | 1299 (1225–2856) | 0.7x (ranges overlap) |
-| load cold, 200-message chat: long task time (ms) | 1173 (1065–1905) | 360 (304–1224) | 0.3x (ranges overlap) |
+| load cold, 200-message chat: first contentful paint (ms) | 32 (24–36) | 36 (32–36) | 1.1x (ranges overlap) |
+| load cold, 200-message chat: sidebar's first row (ms) | 1277 (1263–1313) | 742 (741–836) | 0.6x |
+| load cold, 200-message chat: last message in view (ms) | 1534 (1500–1574) | 1284 (1244–1361) | 0.8x |
+| load cold, 200-message chat: interactive (ms) | 1679 (1646–1752) | 1284 (1244–1361) | 0.8x |
+| load cold, 200-message chat: long task time (ms) | 986 (947–1065) | 351 (295–406) | 0.4x |
 | load cold, 200-message chat: JS files fetched (count) | 126 (126–126) | 24 (24–24) | 0.2x |
-| load cold, 200-message chat: JS decoded (kB) | 9030 (9030–9030) | 6636 (6636–6636) | 0.7x |
-| load cold, 200-message chat: JS transferred (kB) | 3027 (3027–3027) | 1938 (1938–1938) | 0.6x |
-| load cold, 200-message chat: script (ms) | 1016 (977–1701) | 798 (750–1898) | 0.8x (ranges overlap) |
-| load cold, 200-message chat: main-thread tasks (ms) | 1608 (1481–2609) | 1162 (1100–2696) | 0.7x (ranges overlap) |
-| load warm, 200-message chat: first contentful paint (ms) | 20 (20–52) | 16 (16–60) | 0.8x (ranges overlap) |
-| load warm, 200-message chat: sidebar's first row (ms) | 1284 (1027–2453) | 722 (712–1332) | 0.6x (ranges overlap) |
-| load warm, 200-message chat: last message in view (ms) | 1284 (1027–2453) | 1278 (1166–2088) | 1x (ranges overlap) |
-| load warm, 200-message chat: interactive (ms) | 1670 (1413–3141) | 1278 (1166–2088) | 0.8x (ranges overlap) |
-| load warm, 200-message chat: long task time (ms) | 1352 (1089–2433) | 502 (362–888) | 0.4x |
+| load cold, 200-message chat: JS decoded (kB) | 9030 (9030–9030) | 6652 (6652–6652) | 0.7x |
+| load cold, 200-message chat: JS transferred (kB) | 3027 (3027–3027) | 1945 (1945–1945) | 0.6x |
+| load cold, 200-message chat: script (ms) | 902 (883–979) | 774 (752–840) | 0.9x |
+| load cold, 200-message chat: main-thread tasks (ms) | 1377 (1371–1482) | 1149 (1102–1228) | 0.8x |
+| load warm, 200-message chat: first contentful paint (ms) | 20 (20–24) | 16 (16–20) | 0.8x (ranges overlap) |
+| load warm, 200-message chat: sidebar's first row (ms) | 1092 (1087–1112) | 730 (540–774) | 0.7x |
+| load warm, 200-message chat: last message in view (ms) | 1092 (1087–1112) | 1336 (972–1353) | 1.2x (ranges overlap) |
+| load warm, 200-message chat: interactive (ms) | 1493 (1485–1547) | 1336 (972–1353) | 0.9x |
+| load warm, 200-message chat: long task time (ms) | 1143 (1121–1194) | 392 (383–416) | 0.3x |
 | load warm, 200-message chat: JS files fetched (count) | 126 (126–126) | 24 (24–24) | 0.2x |
-| load warm, 200-message chat: JS decoded (kB) | 9030 (9030–9030) | 6636 (6636–6636) | 0.7x |
+| load warm, 200-message chat: JS decoded (kB) | 9030 (9030–9030) | 6652 (6652–6652) | 0.7x |
 | load warm, 200-message chat: JS transferred (kB) | 0 (0–0) | 0 (0–0) |  |
-| load warm, 200-message chat: script (ms) | 1022 (853–1890) | 732 (674–1160) | 0.7x (ranges overlap) |
-| load warm, 200-message chat: main-thread tasks (ms) | 1676 (1466–3047) | 1235 (1074–1940) | 0.7x (ranges overlap) |
-| route home, cold: content (ms) | 1174 (1049–2685) | 689 (666–992) | 0.6x |
-| route home, cold: interactive (ms) | 1174 (1049–2771) | 689 (666–1339) | 0.6x (ranges overlap) |
+| load warm, 200-message chat: script (ms) | 899 (887–907) | 758 (677–768) | 0.8x |
+| load warm, 200-message chat: main-thread tasks (ms) | 1552 (1487–1565) | 1201 (1124–1257) | 0.8x |
+| route home, cold: content (ms) | 1145 (1109–1195) | 717 (667–725) | 0.6x |
+| route home, cold: interactive (ms) | 1145 (1109–1195) | 717 (667–725) | 0.6x |
 | route home, cold: JS files fetched (count) | 124 (124–124) | 17 (17–17) | 0.1x |
-| route home, cold: JS decoded (kB) | 8584 (8584–8584) | 5636 (5636–5636) | 0.7x |
-| route home, cold: script (ms) | 711 (651–1313) | 618 (603–864) | 0.9x (ranges overlap) |
-| route Settings, cold: content (ms) | 1069 (891–2083) | 604 (564–1189) | 0.6x (ranges overlap) |
-| route Settings, cold: interactive (ms) | 1243 (1059–2549) | 797 (755–1773) | 0.6x (ranges overlap) |
+| route home, cold: JS decoded (kB) | 8584 (8584–8584) | 5652 (5652–5652) | 0.7x |
+| route home, cold: script (ms) | 689 (689–699) | 597 (580–627) | 0.9x |
+| route Settings, cold: content (ms) | 920 (900–950) | 567 (545–603) | 0.6x |
+| route Settings, cold: interactive (ms) | 1088 (1066–1148) | 756 (722–793) | 0.7x |
 | route Settings, cold: JS files fetched (count) | 149 (149–149) | 11 (11–11) | 0.1x |
-| route Settings, cold: JS decoded (kB) | 9040 (9040–9040) | 5111 (5111–5111) | 0.6x |
-| route Settings, cold: script (ms) | 656 (603–1058) | 578 (535–1180) | 0.9x (ranges overlap) |
-| open 6-message chat, first time (ms) | 302 (180–400) | 131 (109–157) | 0.4x |
-| switch to the 200-message chat (ms) | 145 (99.5–157) | 78.8 (76.6–96) | 0.5x |
-| switch to the 6-message chat (ms) | 71.8 (63.6–105) | 49.2 (48.3–61.6) | 0.7x |
-| open 2,000-message chat, first time (ms) | 249 (228–490) | 172 (132–174) | 0.7x |
-| open 2,000-message chat, first time: long task time (ms) | 166 (153–246) | 0 (0–0) | 0x |
-| open Settings, first time (ms) | 120 (119–250) | 91.5 (83.6–119) | 0.8x (ranges overlap) |
-| open Settings, first time: long task time (ms) | 104 (102–188) | 91 (83–119) | 0.9x (ranges overlap) |
-| open Settings, again (ms) | 94.7 (81.4–129) | 79.3 (58.5–87.9) | 0.8x (ranges overlap) |
-| open Settings, again: long task time (ms) | 91 (79–125) | 79 (58–87) | 0.9x (ranges overlap) |
-| sidebar, cold load: all 30 rows in the DOM (ms) | 1369 (1145–2224) | 770 (685–953) | 0.6x |
+| route Settings, cold: JS decoded (kB) | 9040 (9040–9040) | 5121 (5121–5121) | 0.6x |
+| route Settings, cold: script (ms) | 634 (609–641) | 533 (526–568) | 0.8x |
+| open 6-message chat, first time (ms) | 181 (176–181) | 107 (104–122) | 0.6x |
+| switch to the 200-message chat (ms) | 104 (103–107) | 79 (76.9–81.6) | 0.8x |
+| switch to the 6-message chat (ms) | 64.5 (63.5–68.5) | 45.7 (45–54.6) | 0.7x |
+| open 2,000-message chat, first time (ms) | 243 (235–243) | 138 (134–145) | 0.6x |
+| open 2,000-message chat, first time: long task time (ms) | 157 (152–162) | 0 (0–0) | 0x |
+| open Settings, first time (ms) | 120 (118–125) | 99.4 (95.7–103) | 0.8x |
+| open Settings, first time: long task time (ms) | 104 (102–106) | 99 (95–102) | 1x (ranges overlap) |
+| open Settings, again (ms) | 90.4 (82.2–121) | 69.8 (69–100) | 0.8x (ranges overlap) |
+| open Settings, again: long task time (ms) | 88 (80–118) | 69 (69–100) | 0.8x (ranges overlap) |
+| sidebar, cold load: all 30 rows in the DOM (ms) | 1115 (1062–1175) | 687 (677–693) | 0.6x |
 | sidebar: DOM nodes | 1522 (1522–1522) | 1071 (1071–1071) | 0.7x |
-| sidebar: scroll frame p95 (ms) | 17.4 (17.2–26.2) | 17.1 (17.1–17.6) | 1x (ranges overlap) |
-| sidebar: scroll frames over 25 ms (count) | 0 (0–10) | 0 (0–1) |  |
-| typing in the composer: key to frame p50 (ms) | 5.9 (3.9–10) | 6.6 (5.3–7.8) | 1.1x (ranges overlap) |
-| typing in the composer: key to frame p95 (ms) | 17.9 (13.9–22.2) | 16.9 (16.1–17.2) | 0.9x (ranges overlap) |
+| sidebar: scroll frame p95 (ms) | 17.2 (17.2–17.3) | 17.2 (17.1–17.2) | 1x |
+| sidebar: scroll frames over 25 ms (count) | 0 (0–0) | 0 (0–0) |  |
+| typing in the composer: key to frame p50 (ms) | 4.1 (4–4.4) | 6.6 (6.5–6.8) | 1.6x |
+| typing in the composer: key to frame p95 (ms) | 11.6 (7–13.4) | 17.1 (16.1–17.2) | 1.5x |
 | typing in the composer: keys seen (count) | 40 (40–40) | 40 (40–40) | 1x (ranges overlap) |
-| idle, chat open: page main-thread time (ms per s) | 11.5 (8.6–25.4) | 23.3 (22–28) | 2x (ranges overlap) |
-| idle, chat open: page script (ms per s) | 1.4 (1.1–4.7) | 2.1 (1.9–2.2) | 1.5x (ranges overlap) |
-| idle, chat open: page style and layout (ms per s) | 0.1 (0–0.1) | 1.4 (1.4–1.7) | 22.8x |
-| idle, chat open: server CPU (ms per s) | 53.7 (43.3–75.3) | 2.7 (2.3–34) | 0x |
-| idle, chat open: rest of the launcher CPU (ms per s) | 6 (5.7–8) | 18 (17.3–28.7) | 3x |
-| start: `openbots start` returns, server answering (ms) | 5025 (4442–5037) (the stack) | | |
-| start: launcher work before the server process (ms) | 483 (283–658) (the stack) | | |
-| start: server process start to answering (ms) | 4379 (4159–4542) (the stack) | | |
-| idle, no page open: server CPU (ms per s) | 30.7 (28–35.3) (the stack) | | |
-| idle, no page open: rest of the launcher CPU (ms per s) | 10.7 (10.3–11) (the stack) | | |
+| idle, chat open: page main-thread time (ms per s) | 10.1 (9.5–10.2) | 26.6 (25.5–28.7) | 2.6x |
+| idle, chat open: page script (ms per s) | 1.5 (1.1–1.5) | 2.4 (1.9–2.5) | 1.7x |
+| idle, chat open: page style and layout (ms per s) | 0.1 (0–0.1) | 1.5 (1.5–1.5) | 26x |
+| idle, chat open: server CPU (ms per s) | 52.7 (40.3–62.7) | 2.3 (2–13.3) | 0x |
+| idle, chat open: rest of the launcher CPU (ms per s) | 5.3 (4.3–5.3) | 6 (5.3–7) | 1.1x (ranges overlap) |
+| start: `openbots start` returns, server answering (ms) | 4548 (4446–4619) (the stack) | | |
+| start: launcher work before the server process (ms) | 363 (352–389) (the stack) | | |
+| start: server process start to answering (ms) | 4159 (4083–4267) (the stack) | | |
+| idle, no page open: server CPU (ms per s) | 27 (26.7–30.3) (the stack) | | |
+| idle, no page open: rest of the launcher CPU (ms per s) | 5 (5–10.7) (the stack) | | |
 
-Memory (`--only memory`, 3 runs of ten minutes of use, both apps at once, load 13 to 14):
+Memory (`--only memory`, 2 runs of ten minutes of use, both apps at once, load 5 to 7, 2026-12-16):
 
 | metric | reference | main | main / reference |
 | --- | --- | --- | --- |
-| memory after use: JS heap (MB) | 75.6 (75.5–75.9) | 54.8 (54.7–54.9) | 0.7x |
-| memory after use: JS heap growth (MB) | 25.7 (25.2–25.8) | 15.2 (14–15.2) | 0.6x |
-| memory after use: DOM nodes | 4494 (4493–4515) | 1742 (1742–1742) | 0.4x |
-| memory after use: rounds of use (count) | 263 (261–264) | 260 (257–260) | 1x |
+| memory after use: JS heap (MB) | 75.3 (75.2–75.3) | 54.6 (54.6–54.6) | 0.7x |
+| memory after use: JS heap growth (MB) | 25.2 (24.6–25.2) | 15.3 (15–15.3) | 0.6x |
+| memory after use: DOM nodes | 4507 (4500–4507) | 1782 (1782–1782) | 0.4x |
+| memory after use: rounds of use (count) | 265 (264–265) | 276 (275–276) | 1x |
 
 Read with care:
 
-- The **server CPU with a chat open** is the reference's own page talking to the server (53.7
-  ms/s) against OpenBots' page (2.7): the same server binary.
+- The **server CPU with a chat open** is the reference's own page talking to the server (52.7
+  ms/s) against OpenBots' page (2.3): the same server binary.
 - The **start** rows include work the launcher does after the server answers (see "The start",
   below): the server itself listens about 2 s after it is spawned.
 - The **"idle, no page open"** rows are measured 3 s after `openbots start` (the harness runs
   them right after the start scenario), so they show the server's work after a start, not a
   steady idle (see "The server's CPU", below).
+
+### What changed since 2026-12-14 (`main` 854996ed)
+
+The page-load, route, switch, Settings and sidebar rows are where they were, or a little faster (the
+host was quieter: the reference moved the same way). Two rows moved on their own:
+
+- The launcher's CPU with a tab open: 18 (17.3–28.7) to 6 (5.3–7) ms/s, 1.1x the reference's,
+  ranges overlapping (PR #178, below).
+- Typing in the composer, key to frame: p50 6.6 (6.5–6.8) against the reference's 4.1 (4–4.4),
+  p95 17.1 against 11.6 (7–13.4). That is outside the ranges in this run, but not on a re-run (see
+  "Typing", below).
 
 ### What changed since 2026-12-13 (`main` 748919ed)
 
@@ -166,7 +179,24 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
 
 ## Where OpenBots is still behind, and why
 
-- **Idle page main-thread time (2x).** The cause is the avatars. Every roster row asks its avatar
+- **Typing in the composer, key to frame p50 (1.3x to 1.5x).** Typing only, 4 sessions of 3 runs,
+  load 10 to 14. At p95 the two apps overlap in every session: 17.0 to 17.1 ms against 14.6 to 17.6.
+  At p50 it is 5.8 to 7.5 ms against 4.6 to 4.9, and the same with reduced motion on, so it is not
+  the avatars. Per key (`Performance.getMetrics` over the 40 keys), OpenBots' main thread does
+  less than the reference's: 7.7 to 8.6 ms against 10.1 to 11.1. Its style work is 2.5 to 2.7 ms
+  against 0.3 to 0.4.
+  - The cause, from an invalidation trace (`--typing-trace`): the composer's surface is T3's
+    `ComposerSurface`, and its classes use `:has()`. Every keystroke changes something inside it,
+    and Chrome then restyles the whole composer. The changes are: the auto-grow's two style writes
+    on the field, React setting the file input's `type` and `name` again on every update, and React
+    keeping the controlled field's text child in step with its value.
+  - Tried and taken out: `field-sizing: content`, as T3's own textarea does, with no style write
+    and no layout read per key, and the file input kept as one element. Over 2 sessions of 3 runs,
+    style per key went from 2.5 to 2.3 ms and p50 stayed inside its range. That is not worth the
+    risk to how the field sizes.
+  - What is left is the field's own text child under those `:has()` rules. Closing it needs an
+    uncontrolled field (the composer's text state rewritten), or T3's own editor.
+- **Idle page main-thread time (2.6x).** The cause is the avatars. Every roster row asks its avatar
   for the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`, `AVATAR_STATE`), so each row
   on screen has a live player that plays beats (blinks, glances). With 30 rows about 17 are on
   screen.
@@ -311,6 +341,23 @@ cause is inferred, not profiled: every preview that arrives re-renders all 2,000
 asked for 2,000 previews. Still behind: scrolling a long list costs 59 to 92 ms a frame at p95
 against 17 ms with 20 rows. Each new row drawn asks its preview and each answer rebuilds the
 page's lists from every chat (`useTasks`), guessed and not yet profiled.
+
+Scrolling it, profiled and traced (`perf.ts --cpu-profile`, `--trace`, read with
+`scripts/qa/trace-frames.mjs`): at 2,000 rows the main thread was 82 to 88% busy under the wheel,
+and 23% of it was making avatar players (each face that came into view built its animation: a copy
+of its data and an svg, more than the 4 ms a frame its queue allows). While the page scrolls a face
+now keeps its still drawing, the same pose, and gets its player once nothing has scrolled for 150 ms
+(bot-ui `player.ts` `whenStill`); at rest a second after the wheel every face in view is alive, as
+before (16 of 16 on both builds). That alone left one missed frame in twelve, each where the list's
+window moved and drew its new rows, so the window now moves a quarter screen at a time
+(`window.ts` `MARGIN_SCREENS`). Main thread under the wheel: 36 to 42% busy. Wheel frame p95,
+before (`main` 3cfb2eb6) and after, medians of 5 interleaved runs, fast profile: 517 rows 31.6 ms
+(29.2–32.6) to 19.4 ms (17.8–27.1) at load 13 to 17, and 30.3 (24.9–30.6) to 21.7 (17.5–22.8) in 3
+runs at load 4 to 8; 2,000 rows 23.3 (20.1–27.8) to 18.7 (17.4–33.1) at load 5 to 8, and 30.8 to
+24.3 in another 5 at load 5 to 6. React commits during the wheel 185 to 98. Still behind: a run is
+either about 18 ms or about 33 ms at p95, because each window move's frame (the new rows' render,
+the list's layout read and the browser's style and compositing) sometimes misses its refresh; at
+2,000 rows one run in five still reached 33 ms.
 
 ## Guards
 

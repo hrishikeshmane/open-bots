@@ -109,13 +109,25 @@ export function revokeWithT3CliAsync(t3) {
 }
 
 /**
- * A cached bearer: `token()` mints when there is none or it ends within an hour (revoking the one
- * it replaces); `invalidate()` after a 401; `close()` revokes the current one (the launcher stops).
+ * A cached bearer: `token()` is a promise of it, minted when there is none or it ends within an hour
+ * (revoking the one it replaces); `invalidate()` after a 401; `close()` revokes the current one (the
+ * launcher stops).
+ *
+ * `mint` and `revoke` may return promises (mintWithT3CliAsync, revokeWithT3CliAsync): a run of the
+ * server's CLI boots its binary (about 0.9 s), and on the launcher's thread that held every Bot's
+ * permission check, at a first start and about once a day. Callers waiting at once share one mint.
+ * A mint still under way when the session is withdrawn (`invalidate`, `close`) is revoked when it
+ * comes back and given to nobody. `revokeNow` (synchronous) is what `close()` uses, so the launcher
+ * revokes before it exits; without it `close()` starts `revoke` and does not wait.
  */
-export function cachedSession({ mint, revoke = null, file = null, now = () => Date.now(), log = () => {}, room = () => null, random = Math.random }) {
+export function cachedSession({ mint, revoke = null, revokeNow = null, file = null, now = () => Date.now(), log = () => {}, room = () => null, random = Math.random }) {
   let session = null;
   /** After a mint failed on a full disk: `{ error, tries, until, bytes }` (bytes free then, or null). */
   let hold = null;
+  /** The mint under way, shared by every caller waiting for it. */
+  let minting = null;
+  /** Bumped by every withdrawal: a mint started before one is not handed out. */
+  let generation = 0;
   const roomBack = () => {
     const bytes = room();
     return bytes !== null && bytes >= LOW_DISK_BYTES && bytes >= (hold.bytes ?? 0) + ROOM_BACK_BYTES;
@@ -128,11 +140,11 @@ export function cachedSession({ mint, revoke = null, file = null, now = () => Da
     hold = { error, tries, until: now() + wait * (0.5 + random() * 0.5), bytes };
   };
   /** A new session, or the held full-disk error while the disk has no room (no run of the server's CLI per call). */
-  const mintOrHold = () => {
+  const mintOrHold = async () => {
     if (hold !== null && now() < hold.until && !roomBack()) throw hold.error;
     let fresh;
     try {
-      fresh = mint();
+      fresh = await mint();
     } catch (error) {
       if (error?.code !== "disk_full") {
         hold = null;
@@ -156,12 +168,14 @@ export function cachedSession({ mint, revoke = null, file = null, now = () => Da
     }
   }
   const usable = (value) => typeof value?.token === "string" && Number.isFinite(Date.parse(value.expiresAt ?? "")) && Date.parse(value.expiresAt) - now() > RENEW_BEFORE_MS;
+  const couldNotRevoke = (error) => log(`limits: could not revoke the old server session: ${error?.message ?? error}`);
   const drop = (old) => {
     if (revoke === null || typeof old?.sessionId !== "string") return;
     try {
-      revoke(old.sessionId);
+      const pending = revoke(old.sessionId);
+      if (typeof pending?.then === "function") pending.then(undefined, couldNotRevoke);
     } catch (error) {
-      log(`limits: could not revoke the old server session: ${error?.message ?? error}`);
+      couldNotRevoke(error);
     }
   };
   const save = () => {
@@ -174,27 +188,58 @@ export function cachedSession({ mint, revoke = null, file = null, now = () => Da
     fs.writeFileSync(temp, `${JSON.stringify(session)}\n`, { mode: 0o600 });
     fs.renameSync(temp, file);
   };
-  const invalidate = () => {
+  const withdraw = () => {
+    generation += 1;
     const old = session;
     session = null;
     save();
+    return old;
+  };
+  const renew = async () => {
+    const started = generation;
+    const fresh = await mintOrHold();
+    if (generation !== started) {
+      drop(fresh);
+      throw new Error("the launcher's server session was withdrawn while a new one was being made");
+    }
+    const old = session;
+    session = fresh;
+    save();
     drop(old);
+    return fresh;
   };
   return {
-    token() {
-      if (!usable(session)) {
-        const old = session;
-        session = mintOrHold();
-        save();
-        drop(old);
+    async token() {
+      if (usable(session)) return session.token;
+      if (minting === null) {
+        minting = renew().finally(() => {
+          minting = null;
+        });
       }
-      return session.token;
+      return (await minting).token;
     },
-    invalidate,
-    close: invalidate,
+    invalidate() {
+      drop(withdraw());
+    },
+    close() {
+      const old = withdraw();
+      if (revokeNow === null || typeof old?.sessionId !== "string") {
+        drop(old);
+        return;
+      }
+      revokeNow(old.sessionId);
+    },
     /** Whether a session is held (minted or read from the file), so one could have been sent. */
     issued: () => session !== null,
   };
+}
+
+/**
+ * The launcher's own session (the supervisor's): minted and revoked with the server's CLI off the
+ * launcher's thread; revoked on the thread only at `close()`, as the launcher stops.
+ */
+export function launcherSession(t3, options = {}) {
+  return cachedSession({ ...options, mint: mintWithT3CliAsync(t3), revoke: revokeWithT3CliAsync(t3), revokeNow: revokeWithT3Cli(t3) });
 }
 
 const unauthorized = (error) => isUnauthorized(error, /\b401\b|unauthori[sz]ed|not authenticated|credential is invalid|revoked|expired|missing required scope/i);
@@ -204,7 +249,7 @@ export function t3Connector({ url, session }) {
   return async (body) => {
     const { withRoutinesSession } = await loadScriptClient();
     try {
-      return await withRoutinesSession({ url, token: session.token() }, body);
+      return await withRoutinesSession({ url, token: await session.token() }, body);
     } catch (error) {
       if (unauthorized(error)) session.invalidate();
       throw error;

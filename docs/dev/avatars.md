@@ -74,7 +74,10 @@ bot-ui test compares the files on disk with what the generator writes.
   step each (`blink-small`); from 48 px it closes in two.
 - **Loading:** the player script and each character's animation are separate chunks, fetched when
   an avatar first comes into view. Until the player has drawn a frame, and whenever motion is off,
-  the avatar is the still drawing of the same pose, so the first paint never waits.
+  the avatar is the still drawing of the same pose, so the first paint never waits. While the
+  page scrolls, an avatar that comes into view keeps that still drawing and gets its player once
+  nothing has scrolled for 150 ms (`player.ts` `whenStill`): a list moving under a wheel would
+  otherwise make a player (a few ms each) for every row it passes.
 - **Rest costs nothing:** between beats an avatar has one timer and no frame callback. Off screen
   or in a hidden tab it holds its pose. Reduced motion (Settings ›
   Motion, or the computer's own setting) shows the state's still frame.
