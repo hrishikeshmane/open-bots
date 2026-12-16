@@ -68,8 +68,11 @@ sandboxed shell, each with a control. The seat-notes check reads the title the l
 (bot-kit `SEAT_NOTES_SEED`). The `/proc` check (p) finds the other process at run time with a loop
 over `/proc/[0-9]*`, so it tests the sandbox's own PID namespace; `p-literal` sends the same reads
 with the literal `/proc/<pid>` paths, which Claude Code 2.1.335 refused before they ran
-(the INFO line says which happened), and must get nothing of the other process either way. Needs the sandbox tools
-(exit 2 without them).
+(the INFO line says which happened), and must get nothing of the other process either way. The cap
+check (c) fills the projects dir to `MAX_DENIED_BOT_FOLDERS` entries that are not Bot folders (so no
+other cap moves): the seat is not marked and its shell runs and reads none of them, also with no
+parent deny to hide them (each its own sandbox entry), with a control; one entry more marks the seat.
+Needs the sandbox tools (exit 2 without them).
 
 ### Rooms and handoffs
 
