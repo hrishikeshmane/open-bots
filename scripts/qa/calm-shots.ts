@@ -167,7 +167,8 @@ fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho openbots-demo\n
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(state, "tools"), { recursive: true });
 // Never another install's state or port, and no model routing: Bots run on the fake agent only. The
-// caller's download cache is kept (scripts/lib/calmShots.mjs).
+// caller's download cache is kept, and so are this host's protections (secret dirs, live installs,
+// denied MCP servers), from the shell or the caller's host.env (scripts/lib/calmShots.mjs).
 const env: Record<string, string | undefined> = calmShotsEnv(process.env, { bin, state, ports });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${ports.t3}`;
