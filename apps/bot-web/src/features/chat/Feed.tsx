@@ -1,7 +1,7 @@
 /**
  * The scrolling conversation: rows from bot-kit rendered with bot-ui's pieces, anchored to the
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
- * from a top sentinel without moving what you are reading.
+ * from a top sentinel without moving what you are reading. One row's view is FeedRow.tsx.
  */
 import { linkIdOf, reactionKey, UNREAD_KEY, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
