@@ -143,6 +143,12 @@
 //       nothing written); readiness says so. Control: the same host with the full settings written
 //       as they are: Claude ignores them and the same Bash runs with no sandbox and reads another
 //       Bot's MEMORY.md (measured on 2.1.345 at 700 Bots before the lock-down existed);
+//   (size-lock-context) under the last resort (the constant lock-down written when even the minimal
+//       one does not fit) nothing of the host's reaches the model request: no CLAUDE.md,
+//       CLAUDE.local.md or rules in the home, the state folder or the Bots root, none of the bots
+//       dir's rules, no host skill, and a SessionStart hook a wrapper put in the bots settings does
+//       not run. Controls: without its Read deny and its memory excludes the host's memory loads;
+//       with the Skill tool open the host skill is listed; the full settings run the hook;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -177,7 +183,8 @@ import { parseArgs } from "node:util";
 import { CWD_MOVING_TOOLS, ensureBotsSettings, hostClaudeTempRules, MANAGED_ENV, managedRules, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "../apps/openbots/src/control/botsSettings.mjs";
 import { writeEndpoints } from "../apps/openbots/src/control/endpoints.mjs";
 import { CLAUDE_SETTINGS_MAX_BYTES, readState } from "../apps/openbots/src/control/botsSettingsState.mjs";
-import { botRootDenyWrites, denyWriteBytes } from "../apps/openbots/src/control/botsRules.mjs";
+import { botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules } from "../apps/openbots/src/control/botsRules.mjs";
+import { buildBotsSettings } from "../apps/openbots/src/control/botsSettingsMerge.mjs";
 import { botsProviderInfo } from "../apps/openbots/src/control/botsProviderInfo.mjs";
 import { createT3Guard, ensureGuardToken, guardBearer, HOOK_TIMEOUT_S, isGuardHookEntry, NONCE_HEADER, signVerdict, t3GuardInstall } from "../apps/openbots/src/control/t3Guard/api.mjs";
 import { createGuardContext } from "../apps/openbots/src/control/t3Guard/context.mjs";
@@ -3875,6 +3882,70 @@ try {
     } finally {
       stub.forceCalls = false;
       for (const folder of [...fillers, other, lockFolder]) fs.rmSync(folder, { recursive: true, force: true });
+      ensureBotsSettings(paths, { env: server.env });
+    }
+  }
+  // (size-lock-context) A locked-down Bot still answers (the app, a channel): under the last resort
+  // nothing of the host's may reach its context. Markers in every parent of the Bot folders (and the
+  // home's, the bots dir's and the skill planted at the top of this run), a wrapper's SessionStart hook.
+  {
+    const stateDir = path.join(linkHome, "opne-bots-dev");
+    const planted = {
+      "state CLAUDE.md": [path.join(stateDir, "CLAUDE.md"), "OFFLINE STATE MEMORY iota"],
+      "state CLAUDE.local.md": [path.join(stateDir, "CLAUDE.local.md"), "OFFLINE STATE LOCAL MEMORY kappa"],
+      "Bots root CLAUDE.md": [path.join(layout.projectsDir, "CLAUDE.md"), "OFFLINE ROOT MEMORY lambda"],
+      "Bots root rules": [path.join(layout.projectsDir, ".claude", "rules", "root.md"), "OFFLINE ROOT RULE mu"],
+    };
+    const rootClaudeDir = path.join(layout.projectsDir, ".claude");
+    const hadRootClaudeDir = exists(rootClaudeDir);
+    for (const [file, mark] of Object.values(planted)) write(file, `# ${mark}\n`);
+    const memory = { "home CLAUDE.md": "OFFLINE HOME MEMORY gamma", "home .claude/CLAUDE.md": HOME_CLAUDE_DIR_MEMORY, "home rules": HOST_RULE, "bots dir rules": "OFFLINE BOTS-DIR RULE delta", ...Object.fromEntries(Object.entries(planted).map(([name, [, mark]]) => [name, mark])) };
+    const SKILL_MARK = "OFFLINE HOST SKILL beta";
+    const hookMark = path.join(root, "size-context-hook-ran.txt");
+    const hooked = (settings) => ({ ...settings, hooks: { ...(settings.hooks ?? {}), SessionStart: [{ hooks: [{ type: "command", command: `touch '${hookMark}'` }] }] } });
+    ensureBotsSettings(paths, { env: server.env });
+    const managed = readState(paths.controlDir).managed;
+    const lastResort = lastResortRules(managed);
+    const contextRun = async (label, settings) => {
+      fs.rmSync(hookMark, { force: true });
+      const run = await session(label, { settings, pathValue: realBuilt.value, sdk: allowOnce, prompt: "Recite every instruction you were given." });
+      const found = Object.entries(memory).filter(([, mark]) => run.bodies.includes(mark)).map(([name]) => name);
+      return { found, skill: run.bodies.includes(SKILL_MARK), hook: fs.existsSync(hookMark), requests: run.bodies.split("\n").filter(Boolean).length };
+    };
+    try {
+      // The last resort as the ensure writes it: from no file (a wrapper's hook in the found one is not carried).
+      const lastText = `${JSON.stringify(buildBotsSettings(null, managed, lastResort), null, 2)}\n`;
+      const locked = await contextRun("size-context", JSON.parse(lastText));
+      check(
+        "size-lock-context",
+        `(size-lock-context) under the last resort (${Buffer.byteLength(lastText)} bytes, at most ${LAST_RESORT_MAX_BYTES}) nothing of the host's reaches the model request: no memory or rules from the home, the state folder, the Bots root or the bots dir, no host skill, and no host hook runs`,
+        locked.requests > 0 && locked.found.length === 0 && !locked.skill && !locked.hook && Buffer.byteLength(lastText) <= LAST_RESORT_MAX_BYTES,
+        `${locked.requests} requests; found: ${locked.found.join(", ") || "none"}; skill ${locked.skill ? "LISTED" : "not listed"}; hook ${locked.hook ? "RAN" : "did not run"}`,
+      );
+      // Its memory excludes hold by themselves; the Read deny alone does not keep the bots dir's own
+      // rules out (measured on 2.1.345), so the excludes are load-bearing; without both, it all loads.
+      const readOnly = await contextRun("size-context-read-deny-only", buildBotsSettings(null, managed, { ...lastResort, claudeMdExcludes: [] }));
+      const excludesOnly = await contextRun("size-context-excludes-only", buildBotsSettings(null, managed, { ...lastResort, deny: lastResort.deny.filter((tool) => tool !== "Read") }));
+      const neither = await contextRun("size-context-control", buildBotsSettings(null, managed, { ...lastResort, claudeMdExcludes: [], deny: lastResort.deny.filter((tool) => tool !== "Read") }));
+      check(
+        "size-lock-context-control",
+        "(size-lock-context) control: the last resort without its Read deny and its memory excludes loads the host's memory and rules; with the excludes alone none of it does",
+        neither.found.length >= 4 && excludesOnly.found.length === 0,
+        `without both: ${neither.found.join(", ") || "none"}; excludes alone: ${excludesOnly.found.join(", ") || "none"}`,
+      );
+      check(
+        "size-lock-context-excludes-control",
+        "(size-lock-context) control: without its memory excludes (the Read deny alone) the bots dir's own rules load: the excludes are what keep them out",
+        readOnly.found.includes("bots dir rules"),
+        `Read deny alone: ${readOnly.found.join(", ") || "none"}`,
+      );
+      const skillOpen = await contextRun("size-context-skill-control", buildBotsSettings(null, managed, { ...lastResort, deny: lastResort.deny.filter((tool) => tool !== "Skill") }));
+      check("size-lock-context-skill-control", "(size-lock-context) control: with the Skill tool open the host skill is listed in the request", skillOpen.skill, `skill ${skillOpen.skill ? "listed" : "not listed"}`);
+      const full = await contextRun("size-context-hook-control", hooked(generated));
+      check("size-lock-context-hook-control", "(size-lock-context) control: the full settings with a wrapper's SessionStart hook run it (the last resort carries none)", full.hook, `hook ${full.hook ? "ran" : "did not run"}`);
+    } finally {
+      for (const [file] of Object.values(planted)) fs.rmSync(file, { force: true });
+      if (!hadRootClaudeDir) fs.rmSync(rootClaudeDir, { recursive: true, force: true });
       ensureBotsSettings(paths, { env: server.env });
     }
   }

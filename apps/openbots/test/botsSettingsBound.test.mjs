@@ -12,7 +12,8 @@ import { MAX_BOTS, botFolderScan } from "../src/control/bots.mjs";
 import { folderLockdown } from "../src/control/botFolderSettings.mjs";
 import { assertRoomForBot, ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { CWD_MOVING_TOOLS, LOCKDOWN_TOOLS, SELF_DRIVING_TOOLS } from "../src/control/botsPolicy.mjs";
-import { botRootDenyWrites, denyWriteBytes } from "../src/control/botsRules.mjs";
+import { botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, LAST_RESORT_MEMORY_EXCLUDES } from "../src/control/botsRules.mjs";
+import { MEMORY_DIRS, MEMORY_FILES } from "../src/control/hostContext.mjs";
 import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, readState, STATE_FILE } from "../src/control/botsSettingsState.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { MAX_DENIED_TEMP_DIRS } from "../src/control/botFolderSettings.mjs";
@@ -124,6 +125,75 @@ describe("the bots settings never pass what Claude reads", () => {
     assert.deepEqual(settingsOf(host.paths).statusLine, { type: "command", command: "true" });
     ensureBotsSettings(host.paths, { env: ENV });
     assert.deepEqual(settingsOf(host.paths).statusLine, { type: "command", command: "true" });
+  });
+
+  it("writes the minimal lock-down when the lock-down does not fit, and the full file again after", () => {
+    // Without the person's own entries (an earlier test's): a lock-down that drops them can't bring them back.
+    const own = settingsOf(host.paths);
+    delete own.statusLine;
+    fs.writeFileSync(settingsFile(host.paths), `${JSON.stringify(own, null, 2)}\n`, { mode: 0o600 });
+    ensureBotsSettings(host.paths, { env: ENV });
+    const before = settingsOf(host.paths);
+    ensureBotsSettings(host.paths, { env: ENV, maxSettingsBytes: full - 1 });
+    const lockdown = bytesOf(settingsFile(host.paths));
+    ensureBotsSettings(host.paths, { env: ENV, maxSettingsBytes: lockdown - 1 });
+    const minimal = bytesOf(settingsFile(host.paths));
+    assert.ok(minimal <= lockdown - 1, `${minimal} under ${lockdown - 1}`);
+    const locked = settingsOf(host.paths);
+    for (const tool of LOCKDOWN_TOOLS) assert.ok(locked.permissions.deny.includes(tool), tool);
+    assert.equal(locked.sandbox.enabled, true);
+    assert.equal(locked.sandbox.failIfUnavailable, true);
+    // Still the host's denies (the user's home hidden): the minimal one, not the last resort.
+    assert.ok(locked.sandbox.filesystem.denyRead.includes(host.linkHome));
+    assert.equal(readState(host.paths.controlDir).settingsSize.locked, true);
+    ensureBotsSettings(host.paths, { env: ENV });
+    // The same settings again (JSON key order aside: the guard's `hooks` key comes back last).
+    assert.deepEqual(settingsOf(host.paths), before);
+    assert.equal(bytesOf(settingsFile(host.paths)), full);
+  });
+
+  it("writes the last resort, a constant with no host list, when even the minimal lock-down does not fit", () => {
+    ensureBotsSettings(host.paths, { env: ENV });
+    const before = settingsOf(host.paths);
+    ensureBotsSettings(host.paths, { env: ENV, maxSettingsBytes: full - 1 });
+    ensureBotsSettings(host.paths, { env: ENV, maxSettingsBytes: bytesOf(settingsFile(host.paths)) - 1 });
+    const minimal = bytesOf(settingsFile(host.paths));
+    const limit = minimal - 1;
+    assert.ok(limit >= LAST_RESORT_MAX_BYTES, "this host's minimal lock-down is larger than the last resort may be");
+    ensureBotsSettings(host.paths, { env: ENV, maxSettingsBytes: limit });
+    const last = bytesOf(settingsFile(host.paths));
+    assert.ok(last <= LAST_RESORT_MAX_BYTES && last <= limit, `${last} bytes`);
+    const locked = settingsOf(host.paths);
+    for (const tool of LOCKDOWN_TOOLS) assert.ok(locked.permissions.deny.includes(tool), tool);
+    assert.deepEqual(locked.allowedMcpServers, []);
+    assert.equal(locked.permissions.disableBypassPermissionsMode, "disable");
+    assert.equal(locked.sandbox.enabled, true);
+    assert.equal(locked.sandbox.failIfUnavailable, true);
+    assert.equal(locked.sandbox.allowUnsandboxedCommands, false);
+    // No host list: nothing in the file names this host.
+    assert.ok(!JSON.stringify(locked).includes(host.root), "no path of the host");
+    assert.deepEqual(locked.sandbox.filesystem.denyRead, []);
+    // Every memory file excluded by name, anywhere (a locked-down Bot still answers): constants only.
+    assert.deepEqual(locked.claudeMdExcludes, [...LAST_RESORT_MEMORY_EXCLUDES]);
+    for (const file of MEMORY_FILES) assert.ok(locked.claudeMdExcludes.includes(`**/${file}`), file);
+    for (const dir of MEMORY_DIRS) assert.ok(locked.claudeMdExcludes.includes(`**/${dir}/**`), dir);
+    assert.equal(locked.hooks, undefined, "no hook of the host's runs");
+    const state = readState(host.paths.controlDir);
+    assert.equal(state.settingsSize.locked, true);
+    assert.equal(state.managed.lastResort, true, "the state names what the file holds");
+    assert.ok(state.lastEnsure.problems.some((problem) => problem.startsWith("Every Bot is stopped from using tools")));
+    // The next ensure that fits replaces it cleanly.
+    ensureBotsSettings(host.paths, { env: ENV });
+    assert.deepEqual(settingsOf(host.paths), before);
+    assert.equal(bytesOf(settingsFile(host.paths)), full);
+    assert.equal(readState(host.paths.controlDir).settingsSize.locked, false);
+    // A limit under what the last resort may take is refused: a file under the limit always exists.
+    assert.throws(() => ensureBotsSettings(host.paths, { env: ENV, maxSettingsBytes: LAST_RESORT_MAX_BYTES - 1 }), RangeError);
+  });
+
+  it("keeps a Bot folder's lock-down under 8 KiB with the longest path its env file can have", () => {
+    const text = `${JSON.stringify(folderLockdown({ envFile: `/${"p".repeat(4095)}` }), null, 2)}\n`;
+    assert.ok(Buffer.byteLength(text) < 8 * 1024, `${Buffer.byteLength(text)} bytes`);
   });
 
   it("locks every Bot down when there are more Bot folders than the scan lists", () => {

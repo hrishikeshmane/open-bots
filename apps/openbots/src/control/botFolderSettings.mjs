@@ -561,7 +561,9 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
 /**
  * A Bot folder's settings when its own would be larger than Claude reads: every tool denied (the
  * bots settings' sandbox and denies still hold; a project deny cannot be lifted by another source),
- * and its own shell env file when it has one. Nothing else: small whatever the host.
+ * and its own shell env file when it has one. Nothing else: a constant plus one path (at most
+ * PATH_MAX, 4,096 bytes), so it cannot pass the limit (under 8 KiB with the longest path:
+ * test/botsSettingsBound.test.mjs), whatever the host.
  */
 export function folderLockdown(shell) {
   return { permissions: { deny: [...LOCKDOWN_TOOLS] }, ...(shell ? { env: { CLAUDE_ENV_FILE: shell.envFile } } : {}) };

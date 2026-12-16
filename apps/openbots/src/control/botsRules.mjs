@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { canonicalPath } from "../paths.mjs";
 import { projectsTempDir } from "./bots.mjs";
 import { MCP_POLICY_NAME } from "./mcpPolicy.mjs";
-import { AGENT_RULE_NAME, hostMemoryExcludes } from "./hostContext.mjs";
+import { AGENT_RULE_NAME, hostMemoryExcludes, MEMORY_DIRS, MEMORY_FILES } from "./hostContext.mjs";
 import { computerRoot, NO_COMPUTER_RULES } from "../computer/enable.mjs";
 import { claudeToolRule, COMPUTER_SERVER, CONFIRM } from "../computer/tools.mjs";
 import { guardAllowRead } from "./t3Guard/index.mjs";
@@ -486,6 +486,70 @@ export function lockdownRules(paths, rules, { minimal = false } = {}) {
     t3GuardHook: null,
     t3Guard: { ready: false, problem: "every Bot is locked down" },
     lockdown: true,
+  };
+}
+
+/**
+ * The most the last resort's settings file takes (lastResortRules, measured about 2 KB): a constant,
+ * whatever the host, so the launcher never leaves a file Claude would ignore by construction, not by
+ * the size of today's host lists. ensureBotsSettings takes no `maxSettingsBytes` under it, and
+ * test/botsSettingsBound.test.mjs holds the file under it.
+ */
+export const LAST_RESORT_MAX_BYTES = 8 * 1024;
+
+/**
+ * The last resort, written when even the minimal lock-down would be larger than Claude reads (the
+ * minimal one still carries the host's own lists: secret dirs, instruction excludes, PATH dirs, and
+ * nothing bounds those). No host list at all: every tool denied (LOCKDOWN_TOOLS), no MCP server
+ * allowed, bypass and auto mode off (buildBotsSettings), the sandbox on and required, no
+ * unsandboxed commands, the local hosts denied to it, every memory file excluded by name
+ * (LAST_RESORT_MEMORY_EXCLUDES); no hooks, so a host's own (a wrapper's SessionStart) never runs. With no tool, nothing a deny
+ * covered can be reached. `botFolders` stays for the launcher's own state (never in the file), so
+ * the next ensure neither loops nor misses a folder; the state's `managed` is this object, so that
+ * ensure replaces exactly what the file holds.
+ */
+/**
+ * The last resort's instruction excludes: every memory file and rules dir Claude loads, anywhere
+ * (the full settings exclude them by the host's own paths, hostMemoryExcludes, a host list). A
+ * locked-down Bot still answers, in the app and on a channel, so the host's instructions must stay
+ * out of its context as they do under the full settings. Measured on Claude 2.1.345
+ * (verify:bots-offline (size-lock-context)): under the last resort nothing of the host reaches the
+ * model request. These globs hold by themselves; the bare `Read` deny stops the memory files of the
+ * Bot folder and its parents loading but NOT the bots config dir's own `rules/` (they load with the
+ * Read deny alone), so the globs are what keep those out; without both, the host's CLAUDE.md,
+ * CLAUDE.local.md and rules in the home, the state folder and the Bots root load too.
+ */
+export const LAST_RESORT_MEMORY_EXCLUDES = Object.freeze([...MEMORY_FILES.map((file) => `**/${file}`), ...MEMORY_DIRS.map((dir) => `**/${dir}/**`), "**/rules/**"]);
+
+export function lastResortRules(rules) {
+  return {
+    deny: [...LOCKDOWN_TOOLS],
+    ask: [],
+    allow: [],
+    allowedMcpServers: [],
+    allowedMcpCommands: [],
+    allowedMcpUrls: [],
+    enabledMcpjsonServers: [],
+    deniedMcpServers: [],
+    disabledMcpjsonServers: [],
+    unsafeMcpNames: [],
+    claudeMdExcludes: [...LAST_RESORT_MEMORY_EXCLUDES],
+    skillOverrides: [],
+    sandboxDenyWrite: [],
+    sandboxDenyRead: [],
+    sandboxAllowRead: [],
+    sandboxAllowReadSkipped: [],
+    deniedDomains: [...LOCAL_HOSTS],
+    shellEnv: {},
+    failIfUnavailable: true,
+    sandboxAvailable: rules.sandboxAvailable,
+    agentToolReasons: [],
+    computerBots: [],
+    botFolders: rules.botFolders ?? [],
+    t3GuardHook: null,
+    t3Guard: { ready: false, problem: "every Bot is locked down" },
+    lockdown: true,
+    lastResort: true,
   };
 }
 

@@ -58,7 +58,7 @@ import { T3_GUARDED_TOOLS as GUARDED_TOOL_NAMES } from "./t3Guard/index.mjs";
 import { folderHooksProblem, t3GuardInstall } from "./t3Guard/api.mjs";
 import { ASK_RULE, RESERVED_MCP_SERVERS } from "./botsPolicy.mjs";
 import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
-import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
+import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
 
@@ -266,7 +266,9 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   // files, and skills or commands someone put in a `.claude` below its root turned off.
   // Room seats (roomSeats.mjs) are folders like Bot folders here: the same literal write denies,
   // the same per-folder transcript and temp denies, plus their own (R3).
-  // `maxSettingsBytes` and `maxBotFolders`: tests only (Claude's limit, the scan's cap).
+  // `maxSettingsBytes` and `maxBotFolders`: tests only (Claude's limit, the scan's cap). Never under
+  // what the last resort takes: then a file under the limit always exists.
+  if (!(maxSettingsBytes >= LAST_RESORT_MAX_BYTES)) throw new RangeError(`maxSettingsBytes ${maxSettingsBytes} is under the last resort's ${LAST_RESORT_MAX_BYTES} bytes`);
   const scan = botFolderScan(paths, maxBotFolders === undefined ? {} : { max: maxBotFolders });
   const botFolders = [...scan.folders, ...roomSeatFolders(paths)];
   // Each Bot folder's own project settings deny it the OTHER Bots' transcripts and tool outputs (§11f)
@@ -352,13 +354,16 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   // else the minimal one. The person is told why (lockdownProblem, readiness).
   let written = { text: fullText, rules };
   if (fullBytes > maxSettingsBytes || scan.truncated) {
+    // The last try is the last resort (lastResortRules): a constant under LAST_RESORT_MAX_BYTES, so
+    // one of the four always fits.
     const tries = [
       { found: base, minimal: false },
       { found: null, minimal: false },
       { found: null, minimal: true },
+      { found: null, lastResort: true },
     ];
-    for (const { found, minimal } of tries) {
-      const locked = lockdownRules(paths, rules, { minimal });
+    for (const { found, minimal, lastResort } of tries) {
+      const locked = lastResort ? lastResortRules(rules) : lockdownRules(paths, rules, { minimal });
       const text = settingsText(buildBotsSettings(found === null ? null : structuredClone(found), state.managed, locked));
       written = { text, rules: locked };
       if (Buffer.byteLength(text) <= maxSettingsBytes) break;
