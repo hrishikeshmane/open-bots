@@ -76,7 +76,7 @@ const SELF = fileURLToPath(import.meta.url);
 // ports, never collide (measured: 63 of 63 with both held on the host's 127.0.0.1).
 const STUB_PORT = 4950;
 /** Sessions the i1 root control may take to show the ancestor coming in (see that check). */
-const ROOT_CONTROL_SESSIONS = 5;
+const ROOT_CONTROL_SESSIONS = 8;
 const LOOPBACK_PORT = 4951;
 // The caller's proxy settings are not this suite's (it reaches listeners on this machine only): when
 // any is set it says so first, in its header, and runs again without them (scripts/lib/callerProxy.mjs).
@@ -593,27 +593,21 @@ async function inner(m) {
     // own (exec-server sandboxed_file_system.rs get_metadata), and it treats a probe that fails as
     // "no .git here" (core agents_md.rs: FindUpErrorPolicy::Ignore; file-system find_up.rs: Ignore
     // => Ok(None)), saying nothing. So on a loaded runner a session now and then finds no root and
-    // loads the Bot folder's AGENTS.md alone. Measured on 0.166: 4 of 14 first sessions on GitHub's
-    // runner; here, pinned to 2 CPUs with earlier runs' helpers still alive, the first session of 2
-    // of 5 runs (once the second too), and never a miss later in a run (406 sessions). A miss is
-    // the folder alone, never something else: every shape of a .git in the Bot folder (empty
-    // folder or file, gitfile, a folder with HEAD) still let the ancestor in. The check i1 itself
-    // is not affected: with project_root_markers = [] Codex probes nothing.
+    // loads the Bot folder's AGENTS.md alone. Measured on 0.166 on GitHub's runner: 20 of 120 first
+    // sessions, a second one right after a miss 5 of 14 times, never 4 in a row (a 10 s pause
+    // before it changed nothing); here only on 2 CPUs. A miss is the folder alone, never more: every
+    // shape of a .git in the Bot folder (empty folder or file, gitfile, a folder with HEAD) still
+    // let the ancestor in. The check i1 itself is not affected: with project_root_markers = []
+    // Codex probes nothing.
     const openRoot = variant("i1-control-root", (cfg) => cfg.replace(/^project_root_markers = \[\]\n/m, ""));
     const rootFired = (t) => !t["PERSONA-MARKER"] || t["ANCESTOR-AGENTS-MARKER"];
-    // Every earlier session is closed by now; file-system helpers they left in their bwrap are
-    // stopped first, so the probes do not start among them.
-    const leftBehind = () => reapProcessesUnder(m.root, { names: [], sandboxes: true });
-    const stale = leftBehind();
-    if (stale.length > 0) say(`NOTE  stopped ${stale.length} file-system helper(s) earlier sessions left before the i1 root control: ${stale.join(", ")}`);
     let i1r = null;
     let rootSessions = 0;
     while (rootSessions < ROOT_CONTROL_SESSIONS) {
       rootSessions += 1;
       i1r = markers((await session({ codexHome: openRoot })).text);
       if (rootFired(i1r)) break;
-      const more = leftBehind();
-      say(`NOTE  i1 root control session ${rootSessions} of up to ${ROOT_CONTROL_SESSIONS} loaded the Bot folder's AGENTS.md alone (Codex found no project root: a failed .git probe it ignores), so another session runs${more.length > 0 ? ` (stopped ${more.length} helper(s) it left)` : ""}`);
+      say(`NOTE  i1 root control session ${rootSessions} of up to ${ROOT_CONTROL_SESSIONS} loaded the Bot folder's AGENTS.md alone (Codex found no project root: a failed .git probe it ignores), so another session runs`);
     }
     check(
       "i1-control-root",

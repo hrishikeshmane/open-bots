@@ -241,7 +241,7 @@ Each line is an experiment in §11, unless it cites a doc.
   `.git` in an ancestor makes it the root and its `AGENTS.md` loads (E20); `project_root_markers = []`
   stops that (E20). Codex 0.166 probes each ancestor's `.git` in a sandboxed helper process of its
   own and takes a failed probe as "no `.git`", silently, so without the key a loaded runner now and
-  then finds no root (the suite's root control runs up to 5 sessions for that). `~/AGENTS.md` never
+  then finds no root (the suite's root control runs up to 8 sessions for that). `~/AGENTS.md` never
   loads (E3). Nested `notes/AGENTS.md` never loads, even after
   the Bot works under `notes/` (E21).
 - **Skills:** repo `.agents/skills` from cwd up to the root, user `$HOME/.agents/skills` (3 host skills
@@ -831,7 +831,7 @@ and can be ported.
 | w2 persona | the adapter's `fileChangeRefusal` refuses a patch to `AGENTS.md`, `.openbots/x`, `../x` | Codex itself applies the `AGENTS.md` patch when accepted (the gate is load-bearing) |
 | e1 escalation | the classifier says `escalated` for `require_escalated` (with and without justification) and `sandboxed` otherwise; the gate refuses accept | accepting it writes a file outside the folder |
 | n1 network | sandboxed `curl` to a loopback listener and a Unix-socket connect fail | the same listener answers from outside |
-| i1 instructions | the Bot `AGENTS.md` loads; an ancestor `AGENTS.md` under a `.git`, `~/AGENTS.md`, a nested `notes/AGENTS.md`, host and Bot-folder skills don't | without `project_root_markers = []` / `skills.*` they load (the root control: in one of up to 5 sessions) |
+| i1 instructions | the Bot `AGENTS.md` loads; an ancestor `AGENTS.md` under a `.git`, `~/AGENTS.md`, a nested `notes/AGENTS.md`, host and Bot-folder skills don't | without `project_root_markers = []` / `skills.*` they load (the root control: in one of up to 8 sessions) |
 | a1 apps (GHSA) | with a synthetic ChatGPT `auth.json` and `chatgpt_base_url` at the stub: no `/ps/mcp`, no plugin catalog requests, no `mcp__codex_apps` tools | with the defaults all of them happen |
 | m1 T3 tools | `T3_DENIED_TOOLS` absent from the tool list; an ask tool elicits; an approve tool runs; a declined call never reaches the stub | without the table every stub tool is listed and runs |
 | m2 MCP sources | a `[mcp_servers.x]` added to `CODEX_HOME` is dropped by `ensure`; a planted `.codex/config.toml` is a `codex_config_in_folder` problem | Codex loads the planted file when trusted |
