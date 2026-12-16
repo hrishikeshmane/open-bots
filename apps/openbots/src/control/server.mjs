@@ -433,8 +433,8 @@ export async function startControlServer({
   const guardCredential = guardBearer(guardToken);
   const t3Guard = createT3Guard({ paths, shell: () => rulesAnswerer?.shell?.() ?? null, allowed: T3_ALLOWED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", "")), log });
   const pages = createPages({ paths, shell: () => rulesAnswerer?.shell?.() ?? null });
-  /** A device's push subscriptions and server sessions go with it (revoke, or 60 days unseen). */
-  const forgetDevice = (device) => {
+  /** A device's push subscriptions and server sessions go with it (revoke, or 60 days unseen). Never rejects. */
+  const forgetDevice = async (device) => {
     try {
       removeDeviceSubscriptions(paths, device.id);
       notifier?.reload();
@@ -444,18 +444,18 @@ export async function startControlServer({
     if (deviceSessions === null) return { sessionsRevoked: 0, sessionsProblem: "the launcher's server CLI isn't connected" };
     reconcileLater();
     try {
-      return { sessionsRevoked: deviceSessions.revokeSessions(device.id), sessionsProblem: null };
+      return { sessionsRevoked: await deviceSessions.revokeSessions(device.id), sessionsProblem: null };
     } catch (error) {
       onError(error);
       return { sessionsRevoked: 0, sessionsProblem: String(error?.message ?? error) };
     }
   };
   /** Revokes device-labelled sessions and pairings no registered device owns (never fails a request). */
-  const reconcileDevices = () => {
+  const reconcileDevices = async () => {
     if (deviceSessions === null || typeof deviceSessions.reconcile !== "function" || closed) return;
     try {
       // The device list is read after the server's lists (deviceSessions.reconcile asks then).
-      const revoked = deviceSessions.reconcile(() => registry.list().map((device) => device.id));
+      const revoked = await deviceSessions.reconcile(() => registry.list().map((device) => device.id));
       if (revoked > 0) onError(new Error(`revoked ${revoked} server session(s) or pairing(s) of phones that are no longer paired`));
     } catch (error) {
       onError(error);
@@ -465,7 +465,7 @@ export async function startControlServer({
     if (typeof deviceSessions?.reconcile !== "function") return;
     for (const delay of RECONCILE_AFTER_REVOKE_MS) scheduleSweep(reconcileDevices, delay);
   };
-  const registry = devices ?? createDevices({ controlDir: paths.controlDir, onDropped: (dropped) => dropped.forEach(forgetDevice) });
+  const registry = devices ?? createDevices({ controlDir: paths.controlDir, onDropped: (dropped) => dropped.forEach((device) => void forgetDevice(device)) });
   const browserRegistry = browsers ?? createBrowsers({ controlDir: paths.controlDir });
   const limiter = bearerLimiter ?? createBearerLimiter();
   const bucketOf = (presented) => bearerBucket(presented, (kind, id) => (kind === "obb" ? browserRegistry.knows(id) : registry.get(id) !== null));
@@ -747,10 +747,10 @@ export async function startControlServer({
   roomHost?.bindEnsure(() => ensure());
 
   /** The narrowed server pairing a phone exchanges at /oauth/token through the gate (2 minutes). */
-  const mintDevicePairing = (deviceId) => {
+  const mintDevicePairing = async (deviceId) => {
     if (deviceSessions === null) throw new GuardError(503, "this launcher can't pair a phone with its server", "no_server_cli");
     try {
-      return deviceSessions.mintPairing(deviceId);
+      return await deviceSessions.mintPairing(deviceId);
     } catch (error) {
       onError(error);
       throw new GuardError(503, "the server didn't make a pairing for the phone; try again", "pairing_failed");
@@ -822,12 +822,14 @@ export async function startControlServer({
    * An approved browser's link, made only when it collects: its own origin's /pair with a 2-minute
    * server pairing and a 60-second launcher ticket (redeemed as a printed link's is).
    */
-  const browserLink = () => {
+  /** Approved browser requests whose link is being made: request id → its settling. */
+  const collecting = new Map();
+  const browserLink = async () => {
     if (browserPairing === null) throw new GuardError(503, "this launcher can't pair a browser with its server", "no_server_cli");
     const { ticket, browserId } = tickets.mint();
     let pairingCode;
     try {
-      pairingCode = browserPairing.mint(browserId);
+      pairingCode = await browserPairing.mint(browserId);
     } catch (error) {
       onError(error);
       throw new GuardError(503, "OpenBots' server didn't make a pairing for this browser; try again", "pairing_failed");
@@ -951,7 +953,7 @@ export async function startControlServer({
         const claimed = registry.claim({ code: body?.code, label: body?.label, origin, native });
         let pairing;
         try {
-          pairing = mintDevicePairing(claimed.device.id);
+          pairing = await mintDevicePairing(claimed.device.id);
         } catch (error) {
           registry.revoke(claimed.device.id);
           throw error;
@@ -1013,6 +1015,10 @@ export async function startControlServer({
         if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
         if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks to connect a browser", code: "browser_only" }, cors);
         const body = await readJson(request, 4096);
+        // One collect of a request at a time (its link's pairing is made off the thread): a second
+        // one waits for the first, then asks again and finds it collected, as it did in turn before.
+        const key = typeof body?.id === "string" ? body.id : null;
+        while (key !== null && collecting.has(key)) await collecting.get(key);
         const collected = browserRequests.collect({ id: body?.id, secret: body?.secret, origin });
         if (collected.state === "refused") return send(response, COLLECT_STATUS[collected.code], { error: REQUEST_REFUSALS[collected.code], code: collected.code }, cors);
         if (collected.state === "waiting") {
@@ -1020,7 +1026,14 @@ export async function startControlServer({
           if (collected.shown) launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
           return send(response, 202, { state: "waiting", expiresAt: collected.expiresAt }, cors);
         }
-        const link = browserLink();
+        const making = browserLink();
+        if (key !== null) collecting.set(key, making.then(() => undefined, () => undefined));
+        let link;
+        try {
+          link = await making;
+        } finally {
+          if (key !== null) collecting.delete(key);
+        }
         collected.done();
         launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
         return send(response, 200, { state: "approved", link }, cors);

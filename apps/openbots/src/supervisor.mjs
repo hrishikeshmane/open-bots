@@ -44,7 +44,7 @@ import { createRoomHost } from "./control/roomHost.mjs";
 import { readClock } from "./limits/clock.mjs";
 import { startStaticServer } from "./static.mjs";
 import { activeRemote, readRemote, remoteUrls } from "./remote/config.mjs";
-import { createDeviceSessions } from "./remote/deviceSessions.mjs";
+import { createDeviceSessions, guardedBrowserPairing } from "./remote/deviceSessions.mjs";
 import { createRemoteManager } from "./remote/manager.mjs";
 import { runTailscale, tailscaleBin, tailscaleReadiness } from "./remote/tailscale.mjs";
 import { turnOnInProcess } from "./remoteCli.mjs";
@@ -491,11 +491,7 @@ if (config.control) {
       // An approved browser's pairing goes to the server's port only while this install's server holds it.
       browserPairing: {
         serverUrl: config.t3Url,
-        mint: (browserId) => {
-          const guard = serverGuard.check();
-          if (!guard.ok) throw new Error(`no pairing for a browser: ${guard.reason ?? "this install's server doesn't hold its port"}`);
-          return deviceSessions.mintBrowserPairing(browserId).credential;
-        },
+        mint: guardedBrowserPairing(deviceSessions, serverGuard),
       },
       remoteEnable,
       remoteSetup,
