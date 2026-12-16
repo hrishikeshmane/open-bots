@@ -97,6 +97,35 @@ describe("setup's live row", () => {
     assert.deepEqual(screen(written, 40), ["  ✓ Running         http://127.0.0.1:80"]);
   });
 
+  it("is cleared before a step ends the process with its own failure, so the error starts a line of its own", async () => {
+    // A start that finds no web app dies from inside setup (the CLI's die runs its beforeDie hooks, then writes the error).
+    const written = [];
+    const liveRow = liveLine((text) => written.push(text), { columns: () => 80 });
+    const beforeDie = [];
+    const layout = resolveLayout({ dev: false, env: { ...process.env, OPEN_BOTS_HOME: path.join(scratchDir("first-run-die-"), "state"), OPEN_BOTS_DEV: "0" } });
+    let hooksWhileRunning = -1;
+    await runSetup({
+      layout,
+      version: "9.9.9",
+      values: {},
+      interactive: true,
+      liveRow,
+      beforeDie,
+      out: (line = "") => written.push(`${line}\n`),
+      ports: { t3: 4001, web: 4002, control: 4003 },
+      portsProblem: async () => {
+        hooksWhileRunning = beforeDie.length;
+        liveRow.show("  … Running         starting");
+        for (const hook of [...beforeDie].reverse()) hook("the web app isn't built in this checkout yet");
+        written.push("[openbots] error: the web app isn't built in this checkout yet\n");
+        return "Port 4001 is in use by another program.";
+      },
+    });
+    assert.equal(hooksWhileRunning, 1, "setup gives the CLI one hook while it runs");
+    assert.deepEqual(beforeDie, [], "and takes it back when it ends");
+    assert.ok(screen(written, 80).includes("[openbots] error: the web app isn't built in this checkout yet"), JSON.stringify(screen(written, 80)));
+  });
+
   it("cuts to the width with an ellipsis, and leaves a line that fits (or an unknown width) as it is", () => {
     assert.equal(fitWidth("abcdefghij", 8), "abcdef…");
     assert.equal([...fitWidth("  … Bots' commands  getting the tools they run with", 40)].length, 39);

@@ -36,7 +36,7 @@ private-word scan, so only people building OpenBots from source meet them. The w
 | `DISK_FULL` | The disk that holds OpenBots' state folder is full, so the server couldn't save anything. | Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left). |
 | `SETTINGS_SET_ASIDE` | The server's settings file was cut off (a full disk, or the computer stopped, while it was written) or isn't JSON, so OpenBots moved it aside and started on its defaults. | OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Advanced › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it. |
 | `SERVER_MISSING` | OpenBots' own chat server isn't installed in this state folder yet, or doesn't start here. | Run `openbots setup` (on the dev stack: `npm run setup`). |
-| `WEB_APP_MISSING` | The web app's files aren't there (an install that didn't finish, or a checkout not built yet), or the web app doesn't answer for remote access. | Run `openbots setup` again (in a checkout: `npm run build`). |
+| `WEB_APP_MISSING` | The web app's files aren't there (an install that didn't finish, or a checkout not built yet), or the web app doesn't answer for remote access. | Run `openbots setup` again (in a checkout, `npm run build` first). |
 | `PORT_BUSY` | Another program holds a port OpenBots needs, or took it while OpenBots started; the message names the port. | Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`). |
 | `PORT_CONFLICT` | A port flag disagrees with the ports the running install uses, or two of its ports are set to the same number. | Drop the port flags: a running install keeps the ports it started on (`openbots status` shows them). |
 | `NOT_THIS_INSTALL` | Something other than this install answers on its ports (another OpenBots, or another program), so nothing was sent to it. | Another program answers on this install's ports: stop it, or start OpenBots on other ports. |
@@ -108,8 +108,8 @@ OpenBots has no published release so far, so there is nothing to download yet, a
 changed nothing. Until the first release, run OpenBots from a clone
 ([From a checkout](install.md#from-a-checkout)).
 
-**Setup says "Setup stopped. Run the same command again to carry on."**
-Setup was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
+**Setup says "Setup stopped. Run the same command again to carry on."** (or the installer says "Install stopped. …")
+Setup or the one-line installer was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
 download that had finished comes from its cache. Two setups started at the same time both finish:
 the later one finds OpenBots already up and says Running.
 

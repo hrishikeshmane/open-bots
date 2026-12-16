@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { findOnPath } from "../control/sandbox.mjs";
 import { stopManagedExecutor } from "../executorCli.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion } from "../install.mjs";
-import { PACKAGED } from "../kit.mjs";
+import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
 import { busyPorts, busyPortsMessage } from "../ports.mjs";
 import { phoneUrl } from "../remoteCli.mjs";
 import { installServerRuntime } from "../runtime.mjs";
@@ -62,6 +62,9 @@ export async function runInstall(cli, command) {
       }
       const result = await runSetup({
         layout: cli.layout,
+        beforeDie: cli.beforeDie,
+        // A checkout's start serves apps/bot-web/dist: setup says it's missing before it fetches anything.
+        webBuilt: () => cli.values["no-web"] === true || fs.existsSync(path.join(path.resolve(cli.values["web-root"] ?? DEFAULT_WEB_ROOT), "index.html")),
         version: cli.version,
         values: cli.values,
         interactive,
