@@ -31,3 +31,13 @@ test("a packaged app starts the way a service does, with what setup saved; a dev
   assert.deepEqual(startArgs(dev), ["start", "--quiet"]);
   assert.equal(dev.root, path.resolve("/repo/apps/openbots"));
 });
+
+test("a setup that stops says its status word too, so the app can say what to do", async () => {
+  const { runSetup } = await import("../src/launcher.mjs");
+  // A stand-in launcher: setup's header, then the CLI's two failure lines on stderr.
+  const script = 'echo "OpenBots 9.9.9"; echo "[openbots] error: Port 4773 (the server; pid 7, python3) is in use by another program." >&2; echo "[openbots] PORT_BUSY: Stop the program the message names." >&2; exit 1';
+  const failed = await runSetup({ command: "/bin/sh", args: ["-c", script, "sh"], env: {} }, ["setup"]);
+  assert.deepEqual([failed.ok, failed.word, failed.message], [false, "PORT_BUSY", "Port 4773 (the server; pid 7, python3) is in use by another program."]);
+  const fine = await runSetup({ command: "/bin/sh", args: ["-c", "echo ok", "sh"], env: {} }, ["setup"]);
+  assert.deepEqual([fine.ok, fine.word], [true, null]);
+});
