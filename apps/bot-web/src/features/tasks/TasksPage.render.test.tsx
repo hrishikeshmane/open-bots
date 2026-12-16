@@ -115,6 +115,25 @@ describe("Tasks: a task done", () => {
   });
 });
 
+describe("Tasks: a row that leaves", () => {
+  // Its space closes over --duration-exit, sliding the rows below up; under reduced motion (the
+  // computer's setting or Settings › Motion › Reduced, theme.css's motion-reduce variant) only the
+  // fade may run, so the rows below take their places at once.
+  it("closes its space with motion, and only fades under reduced motion", () => {
+    const other = { ...working, key: "work:t2", runId: "run-2", line: "Booking the train" };
+    tasks.value = { ...tasks.value, working: [working, other] };
+    draw();
+    tasks.value = { ...tasks.value, working: [other] };
+    draw();
+    const slot = host.querySelector<HTMLElement>('[data-task-slot="work:t1"]');
+    expect(slot?.dataset.leaving).toBe("collapse");
+    const classes = slot?.className.split(/\s+/) ?? [];
+    expect(classes).toContain("grid-rows-[0fr]");
+    expect(classes).toContain("transition-[grid-template-rows,opacity]");
+    expect(classes).toContain("motion-reduce:transition-opacity");
+  });
+});
+
 describe("Tasks: Stop under a finger (QA d-08)", () => {
   it("keeps its 28px look and grows a 44px-tall hit area only for a coarse pointer", () => {
     tasks.value = { ...tasks.value, working: [working] };
