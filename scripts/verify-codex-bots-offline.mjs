@@ -606,6 +606,7 @@ async function inner(m) {
     const leftBehind = () => reapProcessesUnder(m.root, { names: [], sandboxes: true });
     const stale = leftBehind();
     if (stale.length > 0) say(`NOTE  stopped ${stale.length} file-system helper(s) earlier sessions left before the i1 root control: ${stale.join(", ")}`);
+    await new Promise((resolve) => setTimeout(resolve, 10_000)); // PROOF ONLY: a pause after the earlier checks
     let i1r = null;
     let rootSessions = 0;
     while (rootSessions < ROOT_CONTROL_SESSIONS) {
