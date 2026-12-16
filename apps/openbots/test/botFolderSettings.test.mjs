@@ -507,7 +507,7 @@ describe("a Bot folder's .git is an empty read-only dir the launcher makes (git 
       assert.deepEqual(fs.readdirSync(path.join(folder, ".git")), []);
     }
     // The sandbox's empty mount points left in it go at the next ensure; a file with anything in it stays.
-    for (const name of ["info", "worktrees", "branches"]) fs.mkdirSync(path.join(fresh, ".git", name));
+    for (const name of ["info", "worktrees", "branches", "info/.claude-sandbox-noreplace", "lfs/tmp/.claude-sandbox-noreplace"]) fs.mkdirSync(path.join(fresh, ".git", name), { recursive: true });
     fs.writeFileSync(path.join(fresh, ".git", "config.worktree"), "");
     ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
     assert.deepEqual(fs.readdirSync(path.join(fresh, ".git")), []);

@@ -14,6 +14,7 @@
 //   - A wrapper around `codex` may re-force `shell_environment_policy.inherit = "all"` and
 //     `[otel] log_user_prompt = true` on every start; the env filters and the instance's launch
 //     args (`-c otel.log_user_prompt=false`) win.
+import { holdsOnlyEmpty } from "./botFolderSettings.mjs";
 import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -438,6 +439,16 @@ export function discoverAgentsSkills(paths, { max = 500 } = {}) {
   return unique(found);
 }
 
+/** A plain directory (never a link) holding nothing but empty files and empty folders: the launcher's `.git` stand-in. */
+function isGitStandIn(dir) {
+  try {
+    const stat = fs.lstatSync(dir);
+    return stat.isDirectory() && !stat.isSymbolicLink() && holdsOnlyEmpty(dir);
+  } catch {
+    return false;
+  }
+}
+
 /** Per Bot folder, which of CODEX_FOLDER_PLANTS exist (lstat only, never followed; the launcher's own `.codex/` read). */
 export function scanCodexFolders(folders) {
   const found = [];
@@ -445,6 +456,9 @@ export function scanCodexFolders(folders) {
     const names = CODEX_FOLDER_PLANTS.filter((name) => {
       try {
         if (name === ".codex" && isManagedFolderConfig(folder)) return false;
+        // The launcher's own `.git` stand-in (botFolderSettings.mjs ensureGitStandIn: empty, or only
+        // the sandbox's empty mount points) is no project root: `project_root_markers = []` anyway.
+        if (name === ".git" && isGitStandIn(path.join(folder, name))) return false;
         fs.lstatSync(path.join(folder, name));
         return true;
       } catch {

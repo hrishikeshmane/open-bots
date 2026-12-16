@@ -334,8 +334,9 @@ export function ensureBotShell(paths, shell) {
  * status` "not a git repository", `git config --global` exits 0), and the deny binds it read-only,
  * so `git init`, a HEAD or an objects dir there are refused (verify:bots-offline (k), (w)). Claude
  * then also binds its own denies inside it (`.git/hooks`, `.git/config`, `info/`, `worktrees/`, ...)
- * and leaves some of their empty mount points behind (seven empty folders and an empty file,
- * measured on 2.1.345): each ensure takes those out again (`holdsOnlyEmpty`). An empty 0444 file
+ * and leaves some of their empty mount points behind (seven empty folders, some with empty folders
+ * inside, and an empty file, measured on 2.1.345): each ensure takes those out again
+ * (`holdsOnlyEmpty`). An empty 0444 file
  * Codex's bwrap left at `.git` (fsguard.mjs isPlaceholder) is replaced. Anything else there (a
  * checkout someone made, a file with something in it) is left alone: the deny binds it read-only.
  * Returns a problem, or null.
@@ -359,17 +360,25 @@ export function ensureGitStandIn(folder) {
 }
 
 /**
- * Whether `dir` holds nothing but empty files and empty folders, one level of folders deep (what
- * the sandbox's mount points leave in a Bot folder's `.git` stand-in), never through a link. A
- * checkout always holds a file with something in it (HEAD).
+ * Whether `dir` holds nothing but empty files and folders of empty files and folders (what the
+ * sandbox's mount points leave in a Bot folder's `.git` stand-in: `info/.claude-sandbox-noreplace/`,
+ * `lfs/tmp/...` on 2.1.345), never through a link, at most 256 entries. A checkout always holds a
+ * file with something in it (HEAD).
  */
 export function holdsOnlyEmpty(dir) {
+  let seen = 0;
+  const walk = (at, depth) => {
+    for (const entry of fs.readdirSync(at, { withFileTypes: true })) {
+      if ((seen += 1) > 256 || depth > 8) return false;
+      const child = path.join(at, entry.name);
+      if (entry.isFile()) {
+        if (fs.lstatSync(child).size !== 0) return false;
+      } else if (!entry.isDirectory() || !walk(child, depth + 1)) return false;
+    }
+    return true;
+  };
   try {
-    return fs.readdirSync(dir, { withFileTypes: true }).every((entry) => {
-      const child = path.join(dir, entry.name);
-      if (entry.isFile()) return fs.lstatSync(child).size === 0;
-      return entry.isDirectory() && fs.readdirSync(child).length === 0;
-    });
+    return walk(dir, 0);
   } catch {
     return false;
   }

@@ -932,7 +932,7 @@ describe("bots API", () => {
       const dir = path.join(projects(), "stand-in");
       assert.equal(fs.lstatSync(path.join(dir, ".git")).isDirectory(), true, "made with the folder");
       // What the sandbox's own mount points leave in it (empty folders and an empty file) is no checkout either.
-      for (const name of ["info", "worktrees"]) fs.mkdirSync(path.join(dir, ".git", name));
+      for (const name of ["info/.claude-sandbox-noreplace", "worktrees", "lfs/tmp/.claude-sandbox-noreplace"]) fs.mkdirSync(path.join(dir, ".git", name), { recursive: true });
       fs.writeFileSync(path.join(dir, ".git", "config.worktree"), "");
       assert.equal((await del("/v1/bots/stand-in/folder")).status, 200);
       assert.ok(!fs.existsSync(dir));
