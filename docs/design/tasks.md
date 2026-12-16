@@ -1,6 +1,6 @@
 # Tasks: what your Bots are doing, and what they need from you
 
-Status: built, 2026-12-12 (unit `tasks-page`). Mockup: [tasks.html](tasks.html)
+Status: built, 2026-12-12. Mockup: [tasks.html](tasks.html)
 (`?theme=dark|light&view=desktop|phone&data=full|empty|worst`; `sh docs/design/tasks-shots.sh OUT`
 renders all twelve). It follows [proactive.md](proactive.md) §5 and the shell's rule
 ([shell/README.md](shell/README.md) §0): calm, nothing that is not needed.
