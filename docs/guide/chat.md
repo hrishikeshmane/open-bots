@@ -7,6 +7,9 @@
 - While a Bot is working, Enter **steers** it (your message joins the work in progress) where the
   model allows, or **queues** it for after this reply. The send button says which, and
   **Ctrl+Enter** (⌘Enter on a Mac) does the other.
+- Queued messages wait above the box, each with its words and its files' names. A Stop, a reply
+  that failed or a restart pauses them, and the line says which ("Paused after Stop", "Paused
+  after an error", "Paused when OpenBots restarted"). **Resume queue** sends them.
 - **Stop** (the square button, or **Ctrl+.**) stops the reply. **Stop all running Bots** in the
   command palette stops every Bot.
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
@@ -26,8 +29,9 @@
   place. Tap its face to change its look. **Share** in the panel's top bar has **Copy link to this
   chat**, **Export chat**, **Export {Name}…** and **Duplicate…**.
 - A small time stamp ("Today 3:38 PM") opens each stretch of messages more than an hour apart.
-  Dates, times and numbers are in English, like the rest of the app; a browser set to UK English
-  (or another English) keeps its own style, such as a 24-hour clock.
+  Once midnight passes it says "Yesterday 3:38 PM", with no reload. Dates, times and numbers are
+  in English, like the rest of the app; a browser set to UK English (or another English) keeps its
+  own style, such as a 24-hour clock.
 - Open a chat that got messages since you last looked, and a thin **New** line marks where they
   begin. The chat opens there when they run past the screen; **Jump to latest** takes you to the
   end. The line stays while you're in the chat and is gone the next time you open it.
@@ -62,7 +66,8 @@ palette), is one page for all your Bots and group chats:
   row. Anything else opens the chat at its card.
 - **Working**: what each Bot is doing now, and for how long, with **Stop**.
 - **Done today**: routines that ran (and how they went) and replies that finished since midnight.
-  A dot marks one you haven't seen.
+  A reply that a Stop or a restart ended early says **Stopped**. A dot marks one you haven't seen.
+  A reply that finishes while you're on the page arrives with a check.
 
 The number beside **Tasks** is the rows waiting on you. The tab's title, the app's icon and a push
 count something else, the Bots that need you ("2 Bots need you"), so one Bot with two questions is
@@ -112,6 +117,8 @@ last row, opens a field for your own answer.
   once you type. **Ctrl+Enter** (⌘Enter on a Mac) queues the message behind the cards instead. A question or a password request is never answered for you: with one
   waiting, your message waits until you answer it. This is only you, in the chat: a card nobody
   is there for (a routine's, a Slack or Telegram chat's) is a separate case, declined after a while.
+- **Answered elsewhere.** If another tab, your phone or a saved rule answered a card first, yours
+  closes with a notice, "Answered elsewhere first": the chat shows what was decided.
 - **Drafts.** Emails and posts show as drafts with where they go: **Send**, **Edit** (tell the
   Bot what to change) and **Discard** (under **⋯**). A new, outside or look-alike recipient needs
   a tap first, and **View full request** shows everything the call would send.
@@ -130,6 +137,8 @@ has the same persona, memory, apps and rules, but doesn't see the home chat. Ren
 delete side chats in the same **Chats** list (**All chats…** in a side chat's **⌄** menu); the home
 chat can't be archived or deleted.
 Deleting a chat removes its messages; what the Bot saved to memory or files stays.
+A link to a chat that isn't the Bot's (deleted, or mistyped) says "This chat isn't one of
+_Bot_'s. It may have been deleted." as soon as the app knows, with **Open the home chat**.
 
 A routine can run in a fresh chat each time, so it doesn't fill the home chat
 ([Routines](routines.md)).
@@ -171,7 +180,7 @@ Claude Bots only.
   and in group chats, as you type. **See all results** opens the Search page with every match. A
   group chat match opens the group chat at that message. On a phone, use the search field on the
   home screen.
-- **?** lists every keyboard shortcut.
+- **?** lists every keyboard shortcut. On a phone the command palette shows no keys.
 
 ## Share a Bot
 
