@@ -383,7 +383,7 @@ host at the 1-minute load shown.
 | `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>`, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
 | `npm run verify:codex-bots-offline -- --no-stamp` | native Codex, `unshare -Urn` | 62 | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
 | `npm run verify:computer-offline -- --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin`, `unshare -Urn` | 65 | 55 s (load 20) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
-| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` | 32 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
+| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 32 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
 | `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | after a Claude update; before landing a change to the MCP pins in the bots settings |
 | `npm run verify:bots-permissions` | one real model turn, a signed-in Claude | | | the owner only, after a Claude update; never from an agent or CI |
 
