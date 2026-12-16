@@ -80,24 +80,24 @@ describe("the server guard: no credential to a port this install's server doesn'
     }
   });
 
-  it("the launcher's session: no token while the port is someone else's, the issued one revoked; a new one once the server is back", () => {
+  it("the launcher's session: no token while the port is someone else's, the issued one revoked; a new one once the server is back", async () => {
     let verdict = { ok: false, exposed: false, reason: "nothing listens on 127.0.0.1:4773" };
     const inner = recordingSession();
     const session = guardedSession(inner, { check: () => verdict });
     // Booting: refused, nothing minted, nothing revoked.
-    assert.throws(() => session.token(), ServerNotOurs);
+    await assert.rejects(session.token(), ServerNotOurs);
     assert.deepEqual(inner.calls, []);
     verdict = { ok: true, exposed: false, reason: null };
-    assert.equal(session.token(), "the-launcher-bearer");
+    assert.equal(await session.token(), "the-launcher-bearer");
     // Another program took the port: refused, and the session it may have seen is withdrawn.
     verdict = { ok: false, exposed: true, reason: "a process of another user (uid 4242) listens on 127.0.0.1:4773" };
-    assert.throws(() => session.token(), (error) => error instanceof ServerNotOurs && /nothing sent/.test(error.message) && error.verdict === verdict);
+    await assert.rejects(session.token(), (error) => error instanceof ServerNotOurs && /nothing sent/.test(error.message) && error.verdict === verdict);
     assert.deepEqual(inner.calls, ["token", "invalidate"]);
     // Still there: refused again, nothing more to revoke.
-    assert.throws(() => session.token(), ServerNotOurs);
+    await assert.rejects(session.token(), ServerNotOurs);
     assert.deepEqual(inner.calls, ["token", "invalidate"]);
     verdict = { ok: true, exposed: false, reason: null };
-    session.token();
+    await session.token();
     assert.deepEqual(inner.calls, ["token", "invalidate", "token"]);
   });
 

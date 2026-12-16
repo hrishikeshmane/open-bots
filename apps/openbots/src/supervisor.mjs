@@ -28,7 +28,7 @@ import { createEventsService, devEventsIntervalMs, EVENTS_INTERVAL_MS } from "./
 import { createProactiveService, createReads, devProactiveIntervalMs, PROACTIVE_INTERVAL_MS } from "./proactive/service.mjs";
 import { connectorsOverview } from "./control/grants.mjs";
 import { createSessionRestarter } from "./control/sessionRestarts.mjs";
-import { cachedSession, mintWithT3Cli, revokeWithT3Cli, t3Connector } from "./limits/t3.mjs";
+import { launcherSession, t3Connector } from "./limits/t3.mjs";
 import { createNotifier } from "./notify/notifier.mjs";
 import { createClaims } from "./control/ruleClaims.mjs";
 import * as Executor from "./control/executor.mjs";
@@ -292,7 +292,7 @@ if (config.control) {
   // The cap on automatic work: its worker looks at T3 with the launcher's own session (behind the guard:
   // limits, session restarts, saved rules, chat deletes and the chat sweep all get their bearer from it).
   const t3Cli = { command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home };
-  limitsSession = guardedSession(cachedSession({ mint: mintWithT3Cli(t3Cli), revoke: revokeWithT3Cli(t3Cli), file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home) }), serverGuard, { log: note });
+  limitsSession = guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home) }), serverGuard, { log: note });
   // Handoffs between Bots (handoffWorker.mjs): the ledger's one writer, with the same (guarded) session. Its
   // daily caps count in the install's (the owner's) zone, the routine clock's; else the host's.
   const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";

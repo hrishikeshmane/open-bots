@@ -748,13 +748,13 @@ describe("the worker lock and the launcher's T3 session", () => {
       revoke: (id) => revoked.push(id),
       now: () => nowMs,
     });
-    assert.equal(session.token(), "t1");
-    assert.equal(session.token(), "t1");
+    assert.equal(await session.token(), "t1");
+    assert.equal(await session.token(), "t1");
     nowMs += 23.5 * 3_600_000;
-    assert.equal(session.token(), "t2");
+    assert.equal(await session.token(), "t2");
     assert.deepEqual(revoked, ["s1"], "the one it replaced");
     session.invalidate();
-    assert.equal(session.token(), "t3");
+    assert.equal(await session.token(), "t3");
     assert.deepEqual(revoked, ["s1", "s2"]);
     session.close();
     assert.deepEqual(revoked, ["s1", "s2", "s3"], "the launcher stopped");

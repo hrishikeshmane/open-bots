@@ -53,23 +53,28 @@ export function isUnauthorized(error, pattern = BEARER_REFUSED) {
 }
 
 /**
- * The launcher's cached session (limits/t3.mjs `cachedSession`) behind the guard: `token()` throws
- * ServerNotOurs, sending nothing, unless this install's server holds the port. When another program
- * holds it and a session was issued, that session is revoked (with the server's CLI, locally) and
- * the next `token()` once the server is back mints a new one.
+ * The launcher's cached session (limits/t3.mjs `cachedSession`) behind the guard: `token()` rejects
+ * with ServerNotOurs, sending nothing, unless this install's server holds the port. When another
+ * program holds it and a session was issued, that session is revoked (with the server's CLI,
+ * locally) and the next `token()` once the server is back mints a new one. The port is checked
+ * before the session is asked for and again once it is in hand: a mint takes about a second.
  */
 export function guardedSession(session, guard, { log = () => {} } = {}) {
+  const refuseUnlessOurs = () => {
+    const verdict = guard.check();
+    if (verdict.ok) return;
+    if (verdict.exposed && session.issued?.() === true) {
+      log(`server guard: ${verdict.reason}; the launcher's server session is withdrawn, and a new one is made once this install's server holds the port again`);
+      session.invalidate();
+    }
+    throw new ServerNotOurs(verdict);
+  };
   return {
-    token() {
-      const verdict = guard.check();
-      if (!verdict.ok) {
-        if (verdict.exposed && session.issued?.() === true) {
-          log(`server guard: ${verdict.reason}; the launcher's server session is withdrawn, and a new one is made once this install's server holds the port again`);
-          session.invalidate();
-        }
-        throw new ServerNotOurs(verdict);
-      }
-      return session.token();
+    async token() {
+      refuseUnlessOurs();
+      const token = await session.token();
+      refuseUnlessOurs();
+      return token;
     },
     invalidate: () => session.invalidate(),
     close: () => session.close(),
