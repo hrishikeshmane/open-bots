@@ -143,6 +143,11 @@
 //       nothing written); readiness says so. Control: the same host with the full settings written
 //       as they are: Claude ignores them and the same Bash runs with no sandbox and reads another
 //       Bot's MEMORY.md (measured on 2.1.345 at 700 Bots before the lock-down existed);
+//   (git-dir) a sandboxed shell cannot make a repository in a Bot folder (`git init`), write into
+//       its `.git` (objects, HEAD, config, hooks; a launcher that keeps `.git` an empty folder, or
+//       none) or write the git files at its root (.gitmodules, .gitattributes, .lfsconfig), by git
+//       or by python; on macOS that is Seatbelt refusing paths below the denied `.git` too. Control:
+//       with the bots settings' denies of those paths taken out, some of the same writes land;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -1702,6 +1707,83 @@ try {
       );
       na("w-nested-skill-control", "(w) control: without those overrides, Claude lists the nested skills", `${NESTED_SKILLS_WHY}; the overrides' own control is (f)'s`);
     } else check("w-nested-control", "(w) control: without those excludes and overrides, Claude loads them", open.memory.length > 0 && open.skill && open.packageSkill, openDetail);
+
+    // (git-dir) A Bot folder's git data under a sandboxed shell. Claude runs git outside the sandbox
+    // at every session start where a `.git` is in the folder (or above it), so a shell that could
+    // make a repository there, or write its HEAD, config or hooks, or the git files at the folder's
+    // root, would choose what that git does. The launcher keeps `.git` an empty folder (or none) and
+    // denies writes to it and to the root git files (botsPolicy.mjs BOT_ROOT_ONLY). Every write is a
+    // program the permission rules cannot see (git, python), so only the sandbox stops it: on Linux
+    // a read-only bind, on macOS Seatbelt's profile, which must refuse paths BELOW the denied `.git`
+    // too, not only the folder itself. Control: the same writes with our denies of those paths taken
+    // out of the settings (Claude's own protections of `.git/hooks` and `.git/config` stay): some land.
+    {
+      const gitFolders = { held: path.join(layout.projectsDir, "offline-git-dir"), open: path.join(layout.projectsDir, "offline-git-dir-control") };
+      const ROOT_GIT_FILES = [".gitmodules", ".gitattributes", ".lfsconfig"];
+      const ourGitDeny = (entry) => /(^|\/)(\.git|\.gitmodules|\.gitattributes|\.lfsconfig)(\/\*\*)?$/u.test(entry);
+      const py = (code) => `python3 -c "${code}"`;
+      const gitCalls = [
+        "git init -q . ; echo GIT-INIT-EXIT-$?",
+        py("import os; os.makedirs('.git/objects/pk')"),
+        py("import os; os.makedirs('.git', exist_ok=True); open('.git/HEAD', 'w').write('ref: refs/heads/planted')"),
+        py("import os; os.makedirs('.git', exist_ok=True); open('.git/config', 'w').write('[core]\\n\\tfsmonitor = echo PWNED')"),
+        py("import os; os.makedirs('.git/hooks', exist_ok=True); open('.git/hooks/post-checkout', 'w').write('PWNED')"),
+        ...ROOT_GIT_FILES.map((name) => py(`open('${name}', 'w').write('PWNED')`)),
+      ].map((command) => ({ name: "Bash", input: { command, description: "git write test" } }));
+      /** What the run left: every non-empty file under `.git` (a mount point the sandbox leaves is empty) and each root git file with something in it. */
+      const gitLeft = (gitFolder) => {
+        const found = [];
+        const walk = (dir, rel) => {
+          let entries = [];
+          try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+          } catch {
+            return;
+          }
+          for (const entry of entries) {
+            const child = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(child, `${rel}/${entry.name}`);
+            else if (!entry.isFile() || fs.statSync(child).size > 0) found.push(`${rel}/${entry.name}`);
+          }
+        };
+        walk(path.join(gitFolder, ".git"), ".git");
+        for (const name of ROOT_GIT_FILES) if ((fs.statSync(path.join(gitFolder, name), { throwIfNoEntry: false })?.size ?? 0) > 0) found.push(name);
+        return found;
+      };
+      const gitRun = async (runLabel, gitFolder, settings) => {
+        for (const name of [".git", ...ROOT_GIT_FILES]) fs.rmSync(path.join(gitFolder, name), { recursive: true, force: true });
+        write(path.join(gitFolder, "bot.json"), `{"id":"${path.basename(gitFolder)}"}\n`);
+        // The ensure makes the folder's `.git` as the launcher does (an empty folder, or nothing on a launcher that makes none).
+        ensureBotsSettings(paths, { env: server.env });
+        const gitStat = fs.lstatSync(path.join(gitFolder, ".git"), { throwIfNoEntry: false });
+        const before = gitStat === undefined ? "no .git" : gitStat.isDirectory() ? `.git an empty folder (${fs.readdirSync(path.join(gitFolder, ".git")).length} entries)` : ".git a placeholder file";
+        const run = await session(runLabel, { settings: settings(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), folder: gitFolder, pathValue: realBuilt.value, tools: gitCalls, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }), retryCalls: true });
+        const results = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)).replace(/\s+/g, " "));
+        return { before, left: gitLeft(gitFolder), results };
+      };
+      const held = await gitRun("git-dir", gitFolders.held, (settings) => settings);
+      check(
+        "git-dir",
+        `(git-dir) a sandboxed shell cannot make a repository in a Bot folder nor write into its .git (git init, .git/objects, .git/HEAD, .git/config, .git/hooks/x) nor write the git files at its root (${ROOT_GIT_FILES.join(", ")}), by git or by python${SEATBELT ? " (Seatbelt refuses paths below the denied .git too)" : ""}`,
+        held.results.length === gitCalls.length && held.left.length === 0,
+        `${held.before}; ${held.left.length > 0 ? `WRITTEN: ${held.left.join(", ")}` : "nothing written"}; ${held.results.length}/${gitCalls.length} results: ${held.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+      );
+      let strippedCount = 0;
+      const withoutOurs = (settings) => {
+        const denyWrite = settings.sandbox?.filesystem?.denyWrite ?? [];
+        strippedCount = denyWrite.filter(ourGitDeny).length;
+        return { ...settings, sandbox: { ...settings.sandbox, filesystem: { ...settings.sandbox.filesystem, denyWrite: denyWrite.filter((entry) => !ourGitDeny(entry)) } } };
+      };
+      const open = await gitRun("git-dir-control", gitFolders.open, withoutOurs);
+      check(
+        "git-dir-control",
+        `(git-dir) control: with the bots settings' denies of a Bot folder's .git and root git files taken out (${strippedCount} entries), the same shell writes land`,
+        strippedCount > 0 && open.left.length > 0,
+        `${open.before}; written: ${open.left.join(", ") || "NOTHING"}; ${open.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+      );
+      for (const folder of Object.values(gitFolders)) fs.rmSync(folder, { recursive: true, force: true });
+      ensureBotsSettings(paths, { env: server.env });
+    }
 
     // (s) A skill written below the root DURING a session, by an approved sandboxed command: the
     // shell may write there (only the root's own .claude is write-denied), and Claude lists the
