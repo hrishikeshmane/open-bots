@@ -129,8 +129,8 @@ process.on("exit", () => child?.kill("SIGKILL"));
 process.on("uncaughtException", (error) => note(`uncaught error (ignored): ${error?.stack ?? error}`));
 
 const positive = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
-const rotate = () => {
-  if (rotateLog(config.logFile, { maxBytes: positive(config.rotateAtBytes, ROTATE_AT_BYTES) })) note("rotated its log");
+const rotate = async () => {
+  if (await rotateLog(config.logFile, { maxBytes: positive(config.rotateAtBytes, ROTATE_AT_BYTES) })) note("rotated its log");
 };
 
 writeWhole(config.pidFile, `${process.pid}\n`);
