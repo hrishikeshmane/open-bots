@@ -419,7 +419,12 @@ night beside the Linux ones and with the same `part` = `safety`. It installs onl
 and none of what Linux needs (sandbox tools, the user-namespace switch, a host name; zsh is built
 in). Its `TMPDIR` and state folder are under `/private/tmp`, outside the runner's home: each
 suite's header says where it made its scratch host (`scratch host under …, outside the home …`).
-computer-offline and codex-bots-offline test Linux mechanisms and do not run there.
+computer-offline and codex-bots-offline test Linux mechanisms and do not run there. On that
+runner bots-offline runs 152 checks with 10 N/A, each line with its reason (a `$HOME` that is not a
+symlink, no 127.0.0.2, bubblewrap's argument limit and tools dir, a skill Claude will not load or a
+shell cannot plant there), rooms-offline 32
+with 4 N/A (the `/proc` checks), mcp-pins 12, none skipped (measured on `main` 3cfb2eb6, Claude
+Code 2.1.345, macOS 15.8).
 `scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
 run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
 column: the nightly runs one Claude and one Codex, not yours.
