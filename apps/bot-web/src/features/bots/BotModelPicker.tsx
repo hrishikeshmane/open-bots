@@ -26,6 +26,7 @@ import { providerSignIn } from "../../lib/desktop";
 import { writePrefs } from "../../lib/prefs";
 import { useSignInProbe } from "../onboarding/ClaudeSignIn";
 import { settingsLink } from "../settings/sections";
+import { pillModelName } from "./pillModelName";
 import { applyEveryBot, CONFIRM_FOLLOWERS, pickerGroups, planModelChoice, providerName, signInTarget, useBotProviderChoices, type ModelChoicePlan } from "./providers";
 
 export interface BotModelPickerProps {
@@ -150,7 +151,9 @@ export function BotModelPicker(props: BotModelPickerProps) {
     (
       <button className={cn(PILL, props.className)} data-instance={value?.instanceId} data-model={value?.model} data-testid="bot-model" disabled={props.disabled === true} type="button">
         {choice ? <span className="sr-only">{providerName(choice.driver, choice.label)} · </span> : null}
-        <span className="min-w-0 truncate" title={modelName ?? undefined}>{modelName ?? "Pick a model"}</span>
+        <span className="min-w-0 truncate" data-testid="bot-model-name" title={modelName ?? undefined}>
+          {modelName === null ? "Pick a model" : choice ? pillModelName(modelName, providerName(choice.driver, choice.label)) : modelName}
+        </span>
         {effort && effortValue(value, effort) ? <span className="shrink-0 text-muted-foreground">· {effort.levels.find((level) => level.id === effortValue(value, effort))?.label}</span> : null}
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       </button>
