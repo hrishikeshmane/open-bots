@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A Bot's Memory page in a short pane at a large text size (taste-5, a 20 px text size on a phone
+ * A Bot's Memory page in a short pane at a large text size (a 20 px text size on a phone
  * held sideways): the page header gives the Bot's name way before the page's own name, and the
  * files and the file sit side by side only where the page has room for both, in rem, else the file
  * reads under the list instead of in a sliver that cut its lines.
