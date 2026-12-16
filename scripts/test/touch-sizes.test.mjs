@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ROOTS = ["apps/bot-web/src", "packages/bot-ui/src"];
 
-/** A 44px box (h/min-h/size/min-w/w-11, leading-11), a hit area (::after), an inline link's 44px padding. */
-export const WIDTH_KEYED_TOUCH = /(?<![\w:-])max-md:(?:(?:min-)?(?:h|w|size)-11|min-w-11|leading-11|after:\S+|-?my-3\.5|py-3\.5)(?![\w.-])/;
+/** A 44px box (h/min-h/size/min-w/w-11, leading-11), a hit area (::after), an inline link's 44px padding, a chip's 12px clear border. */
+export const WIDTH_KEYED_TOUCH = /(?<![\w:-])max-md:(?:(?:min-)?(?:h|w|size)-11|min-w-11|leading-11|after:\S+|-?my-3\.5|py-3\.5|border-12)(?![\w.-])/;
 
 /** bot-ui's verbatim T3 copies: never edited. */
 function copies(root) {
@@ -52,8 +52,8 @@ describe("a finger's 44px keys on touch:, not on the width alone", () => {
   });
 
   it("names each width-keyed shape and leaves touch:, finger: and the width's own looks alone", () => {
-    const bad = ["max-md:h-11", "max-md:min-h-11", "max-md:size-11", "max-md:min-w-11", "max-md:leading-11", "max-md:after:-inset-3", "max-md:-my-3.5", "max-md:py-3.5"];
-    const good = ["touch:h-11", "touch:after:-inset-3.5", "finger:min-h-11", "max-md:text-15", "max-md:px-4", "max-md:-my-2", "max-md:h-110", "max-md:py-3", "md:h-11", "touch:max-md:h-11"];
+    const bad = ["max-md:h-11", "max-md:min-h-11", "max-md:size-11", "max-md:min-w-11", "max-md:leading-11", "max-md:after:-inset-3", "max-md:-my-3.5", "max-md:py-3.5", "max-md:border-12"];
+    const good = ["touch:h-11", "touch:after:-inset-3.5", "finger:min-h-11", "max-md:text-15", "max-md:px-4", "max-md:-my-2", "max-md:h-110", "max-md:py-3", "md:h-11", "touch:max-md:h-11", "max-md:border-4", "touch:border-12"];
     for (const text of bad) assert.ok(WIDTH_KEYED_TOUCH.test(` ${text} `), text);
     for (const text of good) assert.ok(!WIDTH_KEYED_TOUCH.test(` ${text} `), text);
   });

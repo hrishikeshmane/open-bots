@@ -527,10 +527,9 @@ without that layer measures it. Every run with a touch size first checks the pro
 scroller's sticky bar, one whose hit area a fixed bar cuts; not named: a 44 px button half scrolled
 out over another; covered: one under an open sheet) and stops if it names the wrong ones; `--self-check`
 runs only that (seconds, no stack, no build). Each finding names where
-a reach stopped (`stops`). No control is left out by name for being out of reach. Two findings are
-excused by name on purpose (`PHONE_TARGET_EXCEPTIONS` in the script, each with its reason): the
-composer's one-line field (a tap anywhere on the composer's surface focuses it) and New Bot's model
-chip (44 px tall, under the category chips' grown hit areas).
+a reach stopped (`stops`). No control is left out by name for being out of reach. One finding is
+excused by name on purpose (`PHONE_TARGET_EXCEPTIONS` in the script, with its reason): the
+composer's one-line field (a tap anywhere on the composer's surface focuses it).
 
 The flags, in short (the script's header has the full list; it has no `--help`): `--out DIR`
 (required, except with `--self-check`); `--t3-port`, `--control-port`, `--web-port` (defaults

@@ -204,6 +204,6 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   default had whole (docs/dev/qa.md). A control scrolled out of its scroller is measured where a
   scroll brings it; one under an open sheet, dialog, menu or a fixed bar at its centre is not a
   target there and is measured in its own shot. No control is left out by name for being out of
-  reach; two findings are excused by name with their reasons (the composer's one-line field, New
-  Bot's model chip: `PHONE_TARGET_EXCEPTIONS`). CI runs the four shapes with the dialogs every night (`calm-audit` in e2e-nightly.yml; about 25 minutes on a runner, too long for
+  reach; one finding is excused by name with its reason (the composer's one-line field:
+  `PHONE_TARGET_EXCEPTIONS`). CI runs the four shapes with the dialogs every night (`calm-audit` in e2e-nightly.yml; about 25 minutes on a runner, too long for
   every push).

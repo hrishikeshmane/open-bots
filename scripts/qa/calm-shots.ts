@@ -132,9 +132,6 @@ const PHONE_TARGET_EXCEPTIONS: ReadonlyArray<{ readonly shot: RegExp; readonly t
   // The composer's field is one 28 px line that grows as it wraps; a tap anywhere on the composer's
   // ≥50 px surface around it focuses it (bot-web Composer.tsx `focusField`), which no probe can see.
   { shot: /./, testid: /^composer-input$/, reason: "the composer's surface around its field focuses the field" },
-  // New Bot's model chip is 44 px tall (a transparent border pads it); the category chips' 44 px hit
-  // areas right above it take its top 4 px. Both stay 44 px boxes; taste-3 named it on purpose.
-  { shot: /^new-bot-/, testid: /^template-model-chip$/, reason: "a 44 px chip under the category chips' grown hit areas" },
 ];
 
 // ---- scratch state, env ------------------------------------------------------------------------
