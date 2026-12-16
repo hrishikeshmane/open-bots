@@ -61,7 +61,7 @@ describe("useTypingHold", () => {
     expect(keys(view.result.current)).toEqual(["user:1", "assistant:a"]);
   });
 
-  it("shows the held rows though the wake comes a moment early (qa-5: a chat frozen until any other render)", () => {
+  it("shows the held rows though the wake comes a moment early (a chat frozen until any other render)", () => {
     // Chrome rounds a timer's delay down to whole milliseconds, so the wake can land a fraction
     // before the release: that render still holds, works out the same release time, and its effect
     // (keyed on that time) never armed again. The chat kept an ended run's pending row and held the

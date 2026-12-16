@@ -142,7 +142,7 @@ describe("the decisions dock", () => {
     expect(host.textContent).not.toContain("fibers");
   });
 
-  it("an answer refused because another tab answered first says so, never \"Try again\" (qa-5)", async () => {
+  it("an answer refused because another tab answered first says so, never \"Try again\"", async () => {
     toastSpy.mockClear();
     host = document.createElement("div");
     document.body.append(host);
@@ -321,7 +321,7 @@ describe("the decisions dock", () => {
   });
 });
 
-describe("the focus a card takes with it (qa-4 a11y)", () => {
+describe("the focus a card takes with it", () => {
   /** The dock over a composer, as the chat lays them out. */
   async function renderOverComposer(rows: ReadonlyArray<ApprovalRow>) {
     host = document.createElement("div");

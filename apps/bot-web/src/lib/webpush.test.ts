@@ -111,7 +111,7 @@ describe("browserPermissionSource", () => {
   });
 });
 
-describe("subscribeRefusal (qa-4 words)", () => {
+describe("subscribeRefusal", () => {
   it("never shows the push service's own words, and says what to try", () => {
     const service = subscribeRefusal(new DOMException("Registration failed - push service error", "AbortError"));
     expect(service).not.toMatch(/Registration|AbortError|push service error/);

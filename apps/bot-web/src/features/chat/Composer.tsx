@@ -461,7 +461,7 @@ export const Composer = memo(forwardRef<
   const [docs, setDocs] = useState<ReadonlyArray<PendingFile>>([]);
   const [uploading, setUploading] = useState<{ readonly done: number; readonly total: number } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
-  // A send the computer didn't answer mid-upload (qa-3 h-02): the line offers Retry, the failed
+  // A send the computer didn't answer mid-upload: the line offers Retry, the failed
   // message's own, which sends it again as the person sent it. Never by itself (D135 q7).
   const [retry, setRetry] = useState<{ readonly alternate: boolean } | null>(null);
   const attachFiles = props.attachFiles;

@@ -262,7 +262,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
   }, [note]);
 
   const editing: RoutineView | null = open && open.routineId !== "new" ? (routines.find((routine) => routine.id === open.routineId) ?? null) : null;
-  // The dialog's hint warns past the Bot's cap: its cap, and its other routines' runs a day (qa-2 d-01).
+  // The dialog's hint warns past the Bot's cap: its cap, and its other routines' runs a day.
   const editingId = editing?.id ?? null;
   const capLimit = useMemo(
     () => ({

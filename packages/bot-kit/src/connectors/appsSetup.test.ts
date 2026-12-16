@@ -68,7 +68,7 @@ describe("one tap: setting up, and apps on another computer", () => {
     expect(appsOffLine(null)).toBeNull();
   });
 
-  it("the Bot's Apps row says a computer can't run apps instead of the not-set-up line (QA alpha.13); that line never repeats the row's title (qa-4 e-09)", () => {
+  it("the Bot's Apps row says a computer can't run apps instead of the not-set-up line (QA alpha.13); that line never repeats the row's title", () => {
     const hostProblem = "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26";
     expect(connectAppsRowLine(off({ hostProblem }))).toBe(appsElsewhere(off({ hostProblem }))!.line);
     expect(connectAppsRowLine(off({ turnOn: { state: "failed", error: "sha256 mismatch", at: null, reason: "install" } }))).toMatch(/download yet/);

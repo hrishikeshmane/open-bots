@@ -1,6 +1,6 @@
 // A download's temp file in the shared download cache (src/downloadTemp.mjs): a launcher stopped
 // mid-download removes its own on the way out, and a sweep removes only a temp of its cache's exact
-// pattern whose writer's pid is gone (mac-2: `openbots stop` cut the Executor download and left
+// pattern whose writer's pid is gone (`openbots stop` cut the Executor download and left
 // `<sha256>.tgz.tmp-<pid>-<ms>` in the cache). Every pid here is a child this test started.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

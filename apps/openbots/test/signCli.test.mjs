@@ -53,7 +53,7 @@ const io = () => {
 };
 
 describe("openbots sign", () => {
-  it("says a file that isn't an exported Bot is the mistake, never the key (qa-2 g-16)", async () => {
+  it("says a file that isn't an exported Bot is the mistake, never the key", async () => {
     const dir = scratch();
     const file = path.join(dir, "notes.txt");
     fs.writeFileSync(file, "not json");

@@ -1,5 +1,5 @@
 /**
- * Whether Bots can run here, atop the roster (H12, e2e-green): with any Bot a computer's "/" opens
+ * Whether Bots can run here, atop the roster: with any Bot a computer's "/" opens
  * its chat, so Home's own row reached no one and a red sandbox showed nowhere at rest. The sidebar
  * says it now, as the phone home does; nothing while all is well.
  */

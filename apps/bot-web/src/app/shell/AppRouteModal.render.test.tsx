@@ -91,7 +91,7 @@ describe("AppRouteModal", () => {
     expect(document.activeElement).toBe(composer);
   });
 
-  it("opened from a menu's item (the account menu's Settings), gives the focus back to the menu's button (qa-4 a11y)", async () => {
+  it("opened from a menu's item (the account menu's Settings), gives the focus back to the menu's button", async () => {
     host = document.createElement("div");
     document.body.append(host);
     // A menu as Base UI draws it: the popup labelled by its trigger; the item is gone once it closes.
@@ -131,7 +131,7 @@ describe("AppRouteModal", () => {
     expect(document.activeElement).toBe(document.querySelector("[data-testid=account]"));
   });
 
-  it("in another route modal's place (New Bot → New group chat), gives the focus back where the first would have (qa-4 a11y)", async () => {
+  it("in another route modal's place (New Bot → New group chat), gives the focus back where the first would have", async () => {
     host = document.createElement("div");
     document.body.append(host);
     function Routes(props: { readonly at: "page" | "new-bot" | "new-room"; readonly go: (at: "page" | "new-bot" | "new-room") => void }) {

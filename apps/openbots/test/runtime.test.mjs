@@ -98,7 +98,7 @@ describe("installRuntime", () => {
     }
   });
 
-  it("a prune leaves another live process's half-made runtime and unpack alone (two setups at once, qa-4 f-20)", async () => {
+  it("a prune leaves another live process's half-made runtime and unpack alone (two setups at once)", async () => {
     const { layout, cleanup } = setup();
     // A process that is alive for the test, and the pid of one that has exited.
     const live = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });

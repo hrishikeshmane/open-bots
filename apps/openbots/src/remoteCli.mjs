@@ -637,7 +637,7 @@ export function createRemoteCli(ctx) {
       return;
     }
     if (values.revoke) {
-      // A phone id nobody paired: the CLI's own words and next step, not the app's "reload" (qa-4 words).
+      // A phone id nobody paired: the CLI's own words and next step, not the app's "reload".
       const result = await call.apiTry("DELETE", `/v1/devices/${encodeURIComponent(values.revoke)}`).catch((error) =>
         error?.word === "NOT_FOUND" ? die(`no paired phone has the id ${JSON.stringify(String(values.revoke))}: \`${cli} devices\` lists them`, "NO_SUCH_SESSION") : die(error?.message ?? String(error), error?.word ?? "INTERNAL"),
       );

@@ -39,7 +39,7 @@ export function writeDraft(key: string, text: string, storage: DraftStorage | nu
 }
 
 /**
- * The words of a new message whose send failed (qa-3 h-04): the failed bubble and its Retry live
+ * The words of a new message whose send failed: the failed bubble and its Retry live
  * in the page, so a reload or a switch of Bots would lose them. They are kept here, by message id,
  * until the message is sent (a Retry, or the server's copy shows up) or the bubble is deleted; a
  * page that no longer shows the bubble gives them back to its composer's field (`givenBackText`),

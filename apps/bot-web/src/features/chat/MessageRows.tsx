@@ -108,7 +108,7 @@ export async function copyText(text: string): Promise<boolean> {
 
 /**
  * ⋯ › Copy on a message: a refused clipboard says so, as the phone sheet and Copy link do; the
- * tray's check says it worked (qa-2 b-09).
+ * tray's check says it worked.
  */
 export async function copyMessageText(text: string): Promise<boolean> {
   const ok = await copyText(text);

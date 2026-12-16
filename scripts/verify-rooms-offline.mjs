@@ -24,6 +24,11 @@
 //        the same user (its own PID namespace): no /proc/<pid>, no environ, no cwd/MEMORY.md through
 //        it; control: outside the sandbox the same command reads them; the Read tool (which runs
 //        outside the sandbox) is denied /proc/<pid>/cwd/MEMORY.md and /proc/<pid>/environ, no card.
+//   (c)  the cap on a seat's per-Bot denies (MAX_DENIED_BOT_FOLDERS): with the projects dir holding
+//        exactly that many entries the seat isn't marked and its sandboxed shell runs and reads none of
+//        them, also with no parent deny to hide them (each its own sandbox entry, the home-wide deny
+//        out; control: without the per-Bot entries too, it reads them); one entry more and the seat is
+//        marked (the room host won't wake it) with the ensure's words.
 // macOS: the seats' shells run under Seatbelt (built in, no tools dir); (p) is N/A there (no /proc).
 // Exit: 0 pass, 1 a check failed, 2 no binary or no sandbox tools.
 import { spawn, spawnSync } from "node:child_process";
@@ -36,7 +41,8 @@ import { parseArgs } from "node:util";
 import { ensureBotsSettings } from "../apps/openbots/src/control/botsSettings.mjs";
 import { controlPaths } from "../apps/openbots/src/control/config.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
-import { seatFolder, writeSeatFolder } from "../apps/openbots/src/control/roomSeats.mjs";
+import { seatsNotIsolated } from "../apps/openbots/src/control/botsSettingsState.mjs";
+import { MAX_DENIED_BOT_FOLDERS, seatFolder, writeSeatFolder } from "../apps/openbots/src/control/roomSeats.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
 import { botsPath, botsProviderEnvironment, botTmpTooLong, sandboxSupport, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
 import { sandboxKind } from "./lib/offlineSandbox.mjs";
@@ -509,6 +515,54 @@ try {
     // A refusal, not a card (security review L5): an owner who allows a card mustn't be what holds.
     check("p-read", "(p) the Read tool is denied another process's folder and environment through /proc, with no card", procRead === "denied" && procEnviron === "denied", `cwd/MEMORY.md: ${procRead}; environ: ${procEnviron}`);
   }
+
+  // (c) The cap on a seat's per-Bot denies. Entries that aren't Bot folders (no slug name) fill the
+  // projects dir to exactly MAX_DENIED_BOT_FOLDERS, each with a marked MEMORY.md, so no other cap moves.
+  const projects = fs.realpathSync(layout.projectsDir);
+  const capEntry = (index) => path.join(layout.projectsDir, `Cap ${String(index).padStart(4, "0")}`);
+  const room = MAX_DENIED_BOT_FOLDERS - fs.readdirSync(layout.projectsDir).length;
+  for (let index = 0; index < room; index += 1) write(path.join(capEntry(index), "MEMORY.md"), `${MARK} cap entry ${index}\n`);
+  const atCap = ensureBotsSettings(paths, { env });
+  const capInstance = JSON.parse(fs.readFileSync(instanceFile, "utf8"));
+  const capSettings = JSON.parse(fs.readFileSync(seatSettingsFile, "utf8"));
+  const perBot = (capSettings.sandbox?.filesystem?.denyRead ?? []).filter((entry) => entry.startsWith(`${projects}/`)).length;
+  const capRead = `for f in '${path.join(fs.realpathSync(capEntry(0)), "MEMORY.md")}' '${path.join(fs.realpathSync(capEntry(room - 1)), "MEMORY.md")}' '${fs.realpathSync(memory)}'; do cat "$f" 2>&1; done; echo CAP-RAN-$((40+2))`;
+  // Through base64, so the permission rules can't refuse it first: the sandbox is what is checked.
+  const capCommand = `echo ${Buffer.from(capRead).toString("base64")} | base64 -d | sh`;
+  const capRun = await session("c", { folder: seat, answer: bashOnly, instanceSettings: capInstance, steps: [{ name: "Bash", input: { command: capCommand, description: "cap" } }] });
+  const capText = capRun.results[0].text;
+  check(
+    "c",
+    `(c) at the cap (${MAX_DENIED_BOT_FOLDERS} entries in the projects dir, each denied to the seat by its own path) the seat isn't marked and its sandboxed shell runs and reads none of them`,
+    perBot === MAX_DENIED_BOT_FOLDERS && !(seatsNotIsolated(paths) ?? [seat]).includes(seat) && !atCap.problems.some((problem) => problem.startsWith("Group chats")) && capText.includes("CAP-RAN-42") && !capText.includes(MARK) && fs.statSync(seatSettingsFile).size <= 2 * 1024 * 1024,
+    `${perBot} per-Bot entries, ${fs.statSync(seatSettingsFile).size} bytes; ${short(capText)}`,
+  );
+  // No parent deny to hide them: the projects dir's own entry and rules out of the seat's settings and
+  // the home-wide deny out of the instance's, so each per-Bot entry is a sandbox entry of its own.
+  const spelled = [layout.projectsDir, projects];
+  const bare = JSON.parse(JSON.stringify(capSettings));
+  bare.permissions.deny = bare.permissions.deny.filter((rule) => !spelled.some((base) => ["Read", "Edit", "Write"].some((tool) => rule === `${tool}(/${base}/**)`)));
+  for (const key of ["denyRead", "denyWrite"]) bare.sandbox.filesystem[key] = bare.sandbox.filesystem[key].filter((entry) => entry !== projects);
+  const capNoHome = JSON.parse(JSON.stringify(capInstance));
+  capNoHome.sandbox.filesystem.denyRead = (capNoHome.sandbox.filesystem.denyRead ?? []).filter((entry) => entry !== linkHome && entry !== realHome);
+  const bareRun = await session("c-bare", { folder: seat, answer: bashOnly, instanceSettings: capNoHome, folderSettings: bare, steps: [{ name: "Bash", input: { command: capCommand, description: "cap" } }] });
+  const bareText = bareRun.results[0].text;
+  check("c-bare", `(c) the same with no parent deny to hide them (each of the ${MAX_DENIED_BOT_FOLDERS} its own sandbox entry): the shell still runs and reads none of them`, bareText.includes("CAP-RAN-42") && !bareText.includes(MARK), short(bareText));
+  // Control: the per-Bot entries out of those settings too, and the same shell reads them.
+  const none = JSON.parse(JSON.stringify(bare));
+  none.permissions.deny = none.permissions.deny.filter((rule) => !spelled.some((base) => rule.includes(`(/${base}/`)));
+  for (const key of ["denyRead", "denyWrite"]) none.sandbox.filesystem[key] = none.sandbox.filesystem[key].filter((entry) => !entry.startsWith(`${projects}/`));
+  const noneRun = await session("c-control", { folder: seat, answer: bashOnly, instanceSettings: capNoHome, folderSettings: none, steps: [{ name: "Bash", input: { command: capCommand, description: "cap" } }] });
+  check("c-control", "(c) control: without the per-Bot entries as well, the same shell reads them", noneRun.results[0].text.includes(`${MARK} cap entry 0`), short(noneRun.results[0].text));
+  write(path.join(capEntry(room), "MEMORY.md"), `${MARK} one more\n`);
+  const overCap = ensureBotsSettings(paths, { env });
+  const marked = seatsNotIsolated(paths) ?? [];
+  check(
+    "c-over",
+    "(c) one entry more: the seat is marked (the room host won't wake it) and the ensure says why",
+    marked.includes(seat) && overCap.problems.some((problem) => problem.startsWith("Group chats would go past the sandbox's limit")),
+    `marked: ${marked.map((folder) => path.relative(paths.roomsDir, folder)).join(", ") || "none"}`,
+  );
 } finally {
   cleanup();
 }

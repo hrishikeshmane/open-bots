@@ -561,7 +561,7 @@ const LIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting
 /**
  * The chat with its newest run read as failed when that run is still live but its last item is a
  * failed error: T3's error item comes a render before the run's own status, and in that beat the
- * failure card offered Try again for a frame (qa-5: in 15 of 20 runs of fallback-e2e's race). For
+ * failure card offered Try again for a frame (in 15 of 20 runs of fallback-e2e's race). For
  * the app's reading only: the launcher's switch waits for the run itself (`fallbackFailedMessage`).
  */
 function endingAsEnded(chat: ChatLike): ChatLike {

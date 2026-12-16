@@ -245,7 +245,7 @@ export function ChatView(props: {
   const messageLinkOwn = useMemo(() => (props.isBot && slugOfBot !== null ? { slug: slugOfBot, threadId: onSideChat ? threadId : null } : null), [props.isBot, slugOfBot, onSideChat, threadId]);
   const messageLink = useMessageLink({ chat, rows, feed: feedHandle, own: messageLinkOwn });
   const connection = useConnectionStatus();
-  // The coarse status or the server's health says the computer can't be reached (qa-2 b-13; the
+  // The coarse status or the server's health says the computer can't be reached (the
   // sidebar and Tasks use the same test): then no clock counts, no Stop.
   const unreachable = useComputerUnreachable();
   // A Stop needs the computer: while it can't be reached the Bot isn't shown at work here.

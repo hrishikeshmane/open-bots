@@ -21,7 +21,7 @@ export function signingKey(option, home = os.homedir()) {
   return DEFAULT_KEYS.map((name) => path.join(home, ".ssh", name)).find((file) => fs.existsSync(file)) ?? null;
 }
 
-/** Why `file` couldn't be read, in words (never an errno code like ENOENT; qa-4 words). */
+/** Why `file` couldn't be read, in words (never an errno code like ENOENT). */
 export function unreadableFile(file, cause) {
   if (cause?.code === "ENOENT") return `there is no file ${file}`;
   if (cause?.code === "EISDIR") return `${file} is a folder: pass the .openbots.json file the app exported`;
@@ -39,7 +39,7 @@ export async function signCommand(file, values, { say, die, sshKeygen = "ssh-key
     die(unreadableFile(file, cause), "NOT_A_BOT_FILE");
   }
   const ready = kit.signableShareFile(text);
-  // The file is the mistake (not JSON, not an exported Bot), never the key (qa-2 g-16).
+  // The file is the mistake (not JSON, not an exported Bot), never the key.
   if (typeof ready === "string") die(`${file} can't be signed: ${ready}`, "NOT_A_BOT_FILE");
   const github = values.github ?? null;
   if (github !== null && kit.githubHandle(`github:${github}`) === null) die(`--github takes a GitHub user name, not ${JSON.stringify(github)}`, "USAGE");

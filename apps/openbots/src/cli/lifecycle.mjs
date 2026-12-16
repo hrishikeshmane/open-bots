@@ -142,7 +142,7 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
   const ownerProviderNames = botsPlan.owner === null ? null : readOwnerProviderNames(paths.controlDir);
   // codex-bots' too (its PATH, the same home pointers and the host's extra environment).
   const codexEnvironment = codexProviderEnvironment(paths, { env: process.env });
-  // Keep-awake only where the server's sleep inhibitor works here: else it warns on every turn (qa-2).
+  // Keep-awake only where the server's sleep inhibitor works here: else it warns on every turn.
   const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment, keepAwake: keepAwake() });
   // Whole, never in place: the server and the next start read it (a cut file stopped the next start).
   writeWhole(cli.settingsFile, `${JSON.stringify(next, null, 2)}\n`);
@@ -481,11 +481,11 @@ export const serviceCli = (cli, { throwing = false } = {}) =>
 
 /**
  * A restart's last line. Open tabs reconnect by themselves (their sessions outlive it), so it mints
- * no fresh pairing link: it says so, and that `openbots pair` gives one for a new browser (qa-3
- * owner question 3, decided by the coordinator). A restart that moved the install to other ports
- * prints the link as before: the open tabs are on the old ports and can't follow. The same checks
- * as before a link (verifyPairTargets: the server answers and is this install's), so a restart
- * whose server isn't back still fails; nothing secret is minted or sent for them.
+ * no fresh pairing link: it says so, and that `openbots pair` gives one for a new browser. A
+ * restart that moved the install to other ports prints the link as before: the open tabs are on
+ * the old ports and can't follow. The same checks as before a link (verifyPairTargets: the server
+ * answers and is this install's), so a restart whose server isn't back still fails; nothing secret
+ * is minted or sent for them.
  */
 async function afterRestart(cli) {
   if (cli.values.quiet) return;
@@ -567,7 +567,7 @@ export async function runLifecycle(cli, command) {
         const wasRunning = supervisorAlive(cli, readPid(cli));
         await stopUnlocked(cli);
         // A restart that fails after the stop leaves the install stopped: its error says so.
-        // Only for this start: once it is up, a later failure (another command's `stop` meanwhile) isn't the restart's (qa-2 g-20).
+        // Only for this start: once it is up, a later failure (another command's `stop` meanwhile) isn't the restart's.
         const stoppedByRestart = (message) => `${String(message).replace(/[\s.:;,]*$/, ".")} This install was stopped by the restart and is not running now: \`openbots start\` starts it again on the ports it had.`;
         if (wasRunning) cli.beforeDie.push(stoppedByRestart);
         await startUnlocked(cli, { justStopped: true });

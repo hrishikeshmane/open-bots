@@ -120,7 +120,7 @@ describe("while the switch is due, the failure card can't race it (coordinator r
     }
   });
 
-  it("offers no Try again in the beat between the error landing and its run ending (qa-5: one frame of it in 15 of 20 runs)", () => {
+  it("offers no Try again in the beat between the error landing and its run ending (one frame of it in 15 of 20 runs)", () => {
     // The error item comes a render before the run's own status: the run still reads as live.
     for (const status of ["running", "starting", "waiting"]) {
       const view = chat([{ ...run("r1", "m1", status, "claude-bots", "claude-sonnet-5-5"), completedAt: null }], [user("r1", "m1", "Summarise my inbox"), failure("r1", "API Error: Connection error.")]);

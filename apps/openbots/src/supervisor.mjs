@@ -246,8 +246,8 @@ process.on("unhandledRejection", uncaught("unhandled rejection"));
 // Logs (supervisor.log is this process's stdout, server.log the server's, service.log the service
 // manager's): rotated at 10 MB, two copies kept, at start and every hour (logRotate.mjs).
 const logDir = path.dirname(config.logFile);
-const rotate = () => {
-  const rotated = rotateLogs([path.join(logDir, "supervisor.log"), config.logFile, path.join(logDir, "service.log"), path.join(logDir, "notifier.log"), path.join(logDir, "channels.log")]);
+const rotate = async () => {
+  const rotated = await rotateLogs([path.join(logDir, "supervisor.log"), config.logFile, path.join(logDir, "service.log"), path.join(logDir, "notifier.log"), path.join(logDir, "channels.log")]);
   if (rotated.length > 0) note(`rotated ${rotated.map((file) => path.basename(file)).join(", ")}`);
 };
 rotate();

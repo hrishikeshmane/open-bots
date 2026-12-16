@@ -71,7 +71,7 @@ const canonicalZone = (zone: string): string | null => {
 
 /**
  * A wall time of the window as the reader reads it: "7:00 AM", or "7:00 AM UTC" when the window's
- * zone isn't the reader's (qa-3 h-06: a browser in Los Angeles read "Each morning at 7:00 AM" for a
+ * zone isn't the reader's (a browser in Los Angeles read "Each morning at 7:00 AM" for a
  * brief at 7:00 UTC, 11 PM there). `readerZone`: tests pass one; else this runtime's.
  */
 export function windowClock(clock: string, zone: string | undefined, readerZone: string = localZone()): string {

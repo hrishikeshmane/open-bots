@@ -1,5 +1,5 @@
 /**
- * The proactive loop's words say what the loop does (qa-2 d-09, d-10, d-11, e-07): the brief comes
+ * The proactive loop's words say what the loop does: the brief comes
  * when the day window ends, whether or not quiet hours hold pushes; check-ins come at most
  * MAX_CHECK_INS_PER_DAY times, at least the chosen hours apart, only in the day window; and the two
  * routines are named by when they run, never as event routines.
@@ -59,7 +59,7 @@ describe("when the two routines run", () => {
   });
 });
 
-describe("the brief's time names its zone when the reader is in another one (qa-3 h-06)", () => {
+describe("the brief's time names its zone when the reader is in another one", () => {
   it("says the zone after the time only when it differs", () => {
     expect(windowClock("07:00", "UTC", "America/Los_Angeles")).toBe("7:00 AM UTC");
     expect(windowClock("07:00", "Asia/Tokyo", "Europe/Paris")).toBe("7:00 AM GMT+9");

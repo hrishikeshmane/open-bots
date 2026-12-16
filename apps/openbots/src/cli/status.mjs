@@ -39,7 +39,7 @@ export async function statusBots(cli) {
 
 /**
  * `status`'s channels line. A checkout before `npm run setup` has no dependencies, so the channels'
- * files can't be read: said as what to run, never as a missing module and its path (qa-4 words).
+ * files can't be read: said as what to run, never as a missing module and its path.
  */
 export function channelsLine(summaries, { packaged = PACKAGED } = {}) {
   const unset = !packaged && summaries.some((summary) => /^Cannot find (package|module) /u.test(summary.error ?? ""));
@@ -90,14 +90,14 @@ export async function status(cli) {
       `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: cli.layout.root, version: cli.version, installed: install?.version ?? null, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort, recorded: cli.recordedPorts }, service, hostSettings: cli.hostSettings, nativeSettings, serverHome: { path: cli.layout.serverHome, dedicated: cli.layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
-    // Ids and pids are for --verbose, the dev stack (whose people stop it by pid) and --json (qa-2 g-19).
+    // Ids and pids are for --verbose, the dev stack (whose people stop it by pid) and --json.
     show(`running: server ${env.serverVersion} at ${cli.t3Url}${cli.values.verbose ? `, environment ${env.environmentId}` : ""}`);
     if (cli.values.verbose || cli.layout.dev) show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
     else if (state?.restarts > 0) show(`the server restarted by itself ${state.restarts === 1 ? "once" : `${state.restarts} times`} since the start (\`openbots logs\` says why)`);
     if (state?.webUrl) show(`OpenBots web app: ${state.webUrl}`);
     show(`ports: ${portsLine}`);
     show(stateLine(cli));
-    // A full disk: every message and sign-in fails to save until there is room (qa-3 h-05).
+    // A full disk: every message and sign-in fails to save until there is room.
     const disk = diskProblem(cli.layout.t3Home, { shown: homeShort(cli.layout.t3Home) });
     if (disk !== null) show(`! ${disk.text}: Bots' messages and new sign-ins can't be saved until you free up some space on it`);
     const remote = readRemote(controlPaths(cli.layout).controlDir);
@@ -106,7 +106,7 @@ export async function status(cli) {
   } else if (foreign) {
     show(`not this install: ${foreignHolder ?? `another server (environment ${env.environmentId}) answers at ${cli.t3Url}`}; ${alive ? `this install's supervisor (pid ${pid}) is up` : "this install is not running"}`);
   } else if (alive) {
-    // The supervisor is up and the server isn't answering: still starting, or exiting over and over (qa-2 g-09).
+    // The supervisor is up and the server isn't answering: still starting, or exiting over and over.
     const down = serverKeepsExiting(cli, state);
     if (down === null) show(`starting: the server isn't answering yet (${cli.t3Url}); run \`openbots status\` again in a moment`);
     else show(`not working: the server ${down.restarts === 1 ? "exited" : "keeps exiting"} (${down.restarts} restart${down.restarts === 1 ? "" : "s"}${down.exit})${down.why}`);
@@ -122,7 +122,7 @@ export async function status(cli) {
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
     // Only when there are some: "host settings: 0" was a line nobody could use (release-check).
-    // Their names only with --verbose: seven variable names were a line nobody could act on (qa-2 g-19).
+    // Their names only with --verbose: seven variable names were a line nobody could act on.
     if (cli.hostSettings.length > 0) show(cli.values.verbose ? `settings from ${short(hostEnvFile(cli.layout))}: ${cli.hostSettings.join(", ")}` : `${cli.hostSettings.length === 1 ? "1 setting" : `${cli.hostSettings.length} settings`} from ${short(hostEnvFile(cli.layout))} (\`openbots status --verbose\` names them)`);
     for (const note of nativeSettings) show(note.found ? `  ${note.text}` : `  ! ${note.text}`);
     // One line for many (mac-pass: 15 on a real home made a wall); `--verbose` lists each and the host.env line.
@@ -163,7 +163,7 @@ export function logs(cli) {
   // --service: what the service manager (or cron) wrote: `openbots run`'s and the watchdog's lines.
   if (cli.values.service) files.unshift(["the service", path.join(cli.layout.logDir, "service.log"), redactLog]);
   const present = files.filter(([, file]) => fs.existsSync(file));
-  // Nothing written yet is said, never a blank (qa-2 g-04).
+  // Nothing written yet is said, never a blank.
   if (present.length === 0) {
     cli.say(neverStarted(cli) ? "no logs yet: OpenBots hasn't started here (`openbots start` starts it)" : `no logs yet in ${homeShort(cli.layout.logDir)}`);
     return;

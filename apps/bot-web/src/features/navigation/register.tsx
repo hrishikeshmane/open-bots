@@ -46,7 +46,7 @@ export default defineFeature({
       group: "Navigation",
       shortcut: "mod+\\",
       keywords: ["panel", "details", "sidebar", "right"],
-      // Only a Bot's routes and a group chat have the panel (simplify-v04 change 1; qa-2 c-12).
+      // Only a Bot's routes and a group chat have the panel (simplify-v04 change 1).
       when: ({ selection }) => hasBotPanel(selection),
       run: ({ shell }) => shell.toggleDetails(),
     },

@@ -122,7 +122,7 @@ describe("homeShort: a path as `status` and `start` both write it", () => {
     assert.equal(homeShort("/srv/openbots", "/"), "/srv/openbots", "a home of / shortens nothing");
   });
 
-  it("is ~/… under either spelling of a home reached through a link (mac-2: /var/… is /private/var/… on a Mac)", () => {
+  it("is ~/… under either spelling of a home reached through a link (/var/… is /private/var/… on a Mac)", () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-home-link-"));
     try {
       fs.mkdirSync(path.join(base, "real"));

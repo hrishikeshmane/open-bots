@@ -347,7 +347,7 @@ export function onStop(router: RouterState, ctx: RouterContext): RouterStep {
   // One line says it all (design review 4): who won't answer, what wasn't sent, how to go on.
   if (rootId !== null) {
     const line = event("stopped", stoppedText(ctx, [...(chain?.current ? [chain.current.slug] : []), ...(chain?.pending ?? []).map((turn) => turn.slug)], router.queue.length), { rootId, round: chain?.current?.round ?? 0 });
-    // The messages it dropped, so the feed draws them as not sent (qa-2 c-06).
+    // The messages it dropped, so the feed draws them as not sent.
     log.push(router.queue.length === 0 ? line : { ...line, event: { ...line.event!, dropped: router.queue.map((queued) => queued.id) } });
   }
   const current = chain?.current ?? null;

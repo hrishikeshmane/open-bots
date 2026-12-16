@@ -168,7 +168,7 @@ describe("Feed rendering", () => {
   });
 });
 
-describe("the pending row while the computer can't be reached (qa-2 b-13)", () => {
+describe("the pending row while the computer can't be reached", () => {
   it("says so with no clock, even counting from your send; reached again, the clock comes back", async () => {
     const { withUnreachablePending } = await import("@open-bots/bot-kit/chat");
     const pending: BotFeedRow = { kind: "pending", key: "pending", runId: "r1", label: "Writing", startedAt: null, waitedMs: 0, expanded: false, stepCount: 0, progress: null };

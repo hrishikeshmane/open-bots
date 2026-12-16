@@ -1,6 +1,6 @@
 /**
  * An upload into a Bot's inbox/ that failed says whether trying again can help (the composer's
- * Retry, qa-3 h-02): only when the computer didn't answer, never on a refusal.
+ * Retry): only when the computer didn't answer, never on a refusal.
  */
 import { describe, expect, it, vi } from "vite-plus/test";
 

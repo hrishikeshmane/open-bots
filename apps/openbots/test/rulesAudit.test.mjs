@@ -1,6 +1,6 @@
 // The rules audit's read (rules.mjs readRuleAudit) chains only the lines a file grew by since the
 // last read whose lines chained, and only while the bytes before them are the same, byte for byte:
-// every other change is read exactly as a first read of the file would read it (perf-4).
+// every other change is read exactly as a first read of the file would read it.
 import assert from "node:assert/strict";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

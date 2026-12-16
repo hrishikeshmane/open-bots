@@ -132,7 +132,7 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     assert.match(command.stderr, /error: unknown command "frobnicate"\n[^\n]*USAGE: Run `openbots --help`/);
   });
 
-  it("gives each command its own few lines of help, however it is asked (qa-2 g-15)", () => {
+  it("gives each command its own few lines of help, however it is asked", () => {
     const env = { OPEN_BOTS_HOME: prod() };
     for (const [args, own] of [
       [["start", "--help"], /^ {2}openbots start \[--print\] {2,}start the server/],
@@ -156,7 +156,7 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     assert.match(unknown.stderr, /unknown command "frobnicate"/);
   });
 
-  it("suggests the nearest command or option for a typo, and says what is wrong in its own words (qa-2 g-16)", () => {
+  it("suggests the nearest command or option for a typo, and says what is wrong in its own words", () => {
     const env = { OPEN_BOTS_HOME: prod() };
     const said = (args) => {
       const result = cli(args, env);
@@ -178,7 +178,7 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     }
   });
 
-  it("finds connect after the launcher's own options (`npm run openbots -- connect` puts --dev first; qa-2 g-13)", () => {
+  it("finds connect after the launcher's own options (`npm run openbots -- connect` puts --dev first)", () => {
     for (const args of [["connect", "--help"], ["--dev", "connect", "--help"], ["--verbose", "connect", "--help"], ["--dev", "--help", "connect"], ["--port", "4799", "connect", "-h"]]) {
       const result = cli(args, { OPEN_BOTS_HOME: prod() });
       assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
@@ -259,7 +259,7 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     assert.equal(done.status, 0, done.stderr);
     assert.equal(fs.existsSync(t3Home), false);
     assert.ok(fs.existsSync(path.join(state, "projects", "chief")), "the Bot folders stay");
-    // It ends with how to start again, spelled for this layout (qa-4 u-06: it ended on "deleted …").
+    // It ends with how to start again, spelled for this layout (it ended on "deleted …").
     assert.match(done.stdout.trimEnd().split("\n").at(-1), /^\[openbots\] deleted .*\/t3\. Start it again with `openbots start`: it signs your browser in again\.$/);
     const dev = path.join(path.dirname(state), "dev-reset");
     fs.mkdirSync(path.join(dev, "t3home", "userdata"), { recursive: true });
@@ -441,7 +441,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("status names no environment id or pid a person can't act on, unless --verbose (qa-2 g-19)", { skip: noListenerCheck }, async () => {
+  it("status names no environment id or pid a person can't act on, unless --verbose", { skip: noListenerCheck }, async () => {
     const machine = await install(["t3", "control"], { control: "prove" });
     try {
       machine.record({ t3: machine.ports.t3, web: await freePort(), control: machine.ports.control });
@@ -458,7 +458,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("status says a server that keeps exiting does, how often, and what holds its port, never 'not healthy yet' forever (qa-2 g-09)", { skip: noListenerCheck }, async () => {
+  it("status says a server that keeps exiting does, how often, and what holds its port, never 'not healthy yet' forever", { skip: noListenerCheck }, async () => {
     const machine = await install(["control"]);
     // Another program on the server's port that answers no HTTP: the supervisor's server can't bind it and exits.
     const net = await import("node:net");
@@ -693,7 +693,7 @@ describe("openbots status and logs can be pasted into a public bug report (beta 
   });
 });
 
-describe("openbots token on an install that was never started (qa-2 g-01)", () => {
+describe("openbots token on an install that was never started", () => {
   it("says to start it first, installs nothing and never shows the server's command line", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");
     const env = { OPEN_BOTS_HOME: state };
@@ -716,7 +716,7 @@ describe("openbots token on an install that was never started (qa-2 g-01)", () =
   });
 });
 
-describe("openbots token checks --ttl and --scope itself (qa-2 g-10)", () => {
+describe("openbots token checks --ttl and --scope itself", () => {
   it("says what --ttl and --scope take on a USAGE line, before asking the server anything", () => {
     const env = { OPEN_BOTS_HOME: path.join(scratchDir("openbots-cli-"), "state") };
     for (const [args, why] of [
@@ -772,7 +772,7 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
         assert.equal(refused.status, 1, args.join(" "));
         assert.match(refused.stderr, /is running on server :4891, web app :5291, launcher API :4892: .*but this install's is/, args.join(" "));
       }
-      // A port variable in the shell is set aside for the recorded ports, and status says so (qa-2 g-02):
+      // A port variable in the shell is set aside for the recorded ports, and status says so:
       // the install is shown on its own ports, never the variable's, and nothing is refused.
       for (const variable of ["OPEN_BOTS_T3_PORT", "OPEN_BOTS_SERVER_PORT"]) {
         const viaEnv = cli(["status"], { ...env, [variable]: "4773" });
@@ -921,7 +921,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
     }
   });
 
-  it("restart keeps the recorded ports when a port variable in the shell names others (qa-2 g-03)", async () => {
+  it("restart keeps the recorded ports when a port variable in the shell names others", async () => {
     for (const running of [true, false]) {
       const base = scratchDir("openbots-cli-");
       const state = path.join(base, "state");
@@ -1179,7 +1179,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
     fs.rmSync(path.dirname(state), { recursive: true, force: true });
   });
 
-  it("says a state folder it can't use is the setting to change, never a bug (qa-2 g-07)", () => {
+  it("says a state folder it can't use is the setting to change, never a bug", () => {
     const scratch = scratchDir("openbots-cli-");
     const file = path.join(scratch, "a-file");
     fs.writeFileSync(file, "");
@@ -1205,7 +1205,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
     fs.rmSync(scratch, { recursive: true, force: true });
   });
 
-  it("refuses a relative state folder and makes nothing where it was run (qa-2 g-08)", () => {
+  it("refuses a relative state folder and makes nothing where it was run", () => {
     const scratch = scratchDir("openbots-cli-");
     for (const [variable, args] of [["OPEN_BOTS_HOME", ["status"]], ["OPEN_BOTS_DEV_DIR", ["--dev", "status"]]]) {
       const result = spawnSync(process.execPath, [BIN, ...args], { cwd: scratch, encoding: "utf8", env: { ...shellEnv(), ...clear, [variable]: "relative-state" } });
@@ -1248,8 +1248,8 @@ describe("openbots start race (e2e)", { skip: process.env.OPEN_BOTS_E2E !== "1" 
   });
 });
 
-describe("what pair, open and the dev stack's hints say when nothing runs (qa-2 g-16, g-20, g-21)", () => {
-  it("logs and status on an install that never started say so, never a blank or a port 'not started yet' (qa-2 g-04, g-19)", () => {
+describe("what pair, open and the dev stack's hints say when nothing runs", () => {
+  it("logs and status on an install that never started say so, never a blank or a port 'not started yet'", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");
     fs.mkdirSync(path.join(state, "config"), { recursive: true, mode: 0o700 });
     fs.chmodSync(state, 0o700);
@@ -1301,7 +1301,7 @@ describe("what pair, open and the dev stack's hints say when nothing runs (qa-2 
   });
 });
 
-describe("openbots uninstall with a service manager running OpenBots (qa-4 u-03)", () => {
+describe("openbots uninstall with a service manager running OpenBots", () => {
   /** An install whose record names a systemd user service, a stand-in supervisor, and a `systemctl` stand-in first on PATH. */
   const uninstallWith = async ({ active }) => {
     const base = scratchDir("openbots-cli-uninstall-");

@@ -35,7 +35,7 @@ export function NewRoomPage() {
   const router = useRouter();
   const [open, setOpen] = useState(true);
   // Closed (Esc, the X, the backdrop): the focus goes back to what opened it, else to the button of
-  // the modal it was opened from (New Bot's "New group chat" is gone by then), never to the page (qa-4 a11y A7).
+  // the modal it was opened from (New Bot's "New group chat" is gone by then), never to the page.
   // Read after the commit, as AppRouteModal reads it: by then New Bot's modal, which this one
   // replaces, has gone and handed on the button that opened it.
   const giveBack = useRef<HTMLElement | null>(null);
@@ -107,13 +107,13 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
       return;
     }
     clearNewRoomDraft();
-    // The new group chat opens ready to type in, as a new chat does (qa-4 a11y A7).
+    // The new group chat opens ready to type in, as a new chat does.
     requestComposerFocus(`room:${result.value.slug}`);
     props.onMade();
     void navigate({ to: "/rooms/$slug", params: { slug: result.value.slug } });
   };
   const leadName = lead === null ? null : (bots.find((bot) => bot.slug === lead)?.name ?? lead);
-  // At the cap there is nothing to fill in: say so first, not under the fold after the form (qa-4 e-07).
+  // At the cap there is nothing to fill in: say so first, not under the fold after the form.
   if (full) {
     return (
       <>
@@ -229,7 +229,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
           <p className="text-13.5 text-muted-foreground">{GROUP_CHAT_USAGE_LINE}</p>
           <button
             aria-expanded={usage}
-            // A finger's 44px on a phone (qa-2 c-14: it was 58x20 at 390).
+            // A finger's 44px on a phone (it was 58x20 at 390).
             className="flex w-fit items-center gap-1 text-13.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 pointer-coarse:min-h-11"
             data-testid="new-room-usage"
             onClick={() => setUsage((value) => !value)}

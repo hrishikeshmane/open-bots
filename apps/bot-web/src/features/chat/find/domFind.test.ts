@@ -38,7 +38,7 @@ describe("find in the chat's DOM", () => {
   });
 });
 
-describe("bringing the active match into view (qa-2 b-14)", () => {
+describe("bringing the active match into view", () => {
   const rectOf = (top: number, bottom: number) => ({ top, bottom, height: bottom - top, left: 0, right: 390, width: 390, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
   // A phone, 390x844: the header floats over the feed's top 80 px, the find bar sits at 96 to 148,
   // and a question card docked on the composer takes the feed's bottom 576 px.
