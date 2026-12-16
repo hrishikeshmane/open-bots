@@ -206,7 +206,7 @@ while doing it.
      on call order inside it, so cutting it would need one wide context object passed
      everywhere.
 
-   Still large: bot-web `Composer.tsx` (1,483) and `ChatView.tsx` (1,078); `Feed.tsx` (1,261) is 805 plus `FeedRow.tsx`. Cost M each; risk
+   Still large: bot-web `Composer.tsx` (1,483) and `ChatView.tsx` (1,078); `Feed.tsx` (1,261) is 804 plus `FeedRow.tsx`. Cost M each; risk
    medium, because other work changes the chat files most. A line count is not a design, so no
    check fails on size. The seams above are the rule.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and
