@@ -24,6 +24,7 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        ledger, handoffWorker.mjs, handoffBots.mjs who a handoff can name, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
                        BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs);
+                       server.mjs the route table and every request's checks (httpIo.mjs a request's body and path, the answer);
                        the T3 guard (t3Guard/: the hook's route and the routines, helpers, pages and secrets groups)
   src/computer/        a Bot's own browser (docs/hld/computer-use.md): the box, its proxy, the computer MCP server;
                        host.mjs the browser host (hostArgs.mjs its refusals and argument checks, runLock.mjs one

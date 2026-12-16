@@ -197,14 +197,14 @@ while doing it.
      `feedChanges.ts`.
    - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
-   - `control/server.mjs`: 1,607, now 1,206, plus `<area>Api.mjs`.
+   - `control/server.mjs`: 1,607, now 1,146, plus `<area>Api.mjs` and `httpIo.mjs` (a request's body and path, the answer).
    - `control/botsSettings.mjs`: 1,786, now 377, plus five parts (`botsPolicy`, `botsRules`,
      `botsSettingsMerge`, `botsSettingsState`, `botsProviderInfo`).
    - `control/sandbox.mjs`: 1,235, now 1,033, plus `sandboxProviderEnv.mjs` and `sandboxProbe.mjs`.
    - `channels/host.mjs` (now 1,294), `control/handoffWorker.mjs` (1,261) and `computer/host.mjs`
      (1,237) lost only their leaves. Each is one closure over shared state, and its rules depend
      on call order inside it, so cutting it would need one wide context object passed
-     everywhere.
+     everywhere. `control/roomHost.mjs` (1,216) is the same: one closure over its rooms' single writer.
 
    Still large: bot-web `Composer.tsx` (1,483), `Feed.tsx` (1,254) and `ChatView.tsx` (1,078). Cost M each; risk
    medium, because other work changes the chat files most. A line count is not a design, so no
