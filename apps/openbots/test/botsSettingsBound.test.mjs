@@ -12,7 +12,8 @@ import { MAX_BOTS, botFolderScan } from "../src/control/bots.mjs";
 import { folderLockdown } from "../src/control/botFolderSettings.mjs";
 import { assertRoomForBot, ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { CWD_MOVING_TOOLS, LOCKDOWN_TOOLS, SELF_DRIVING_TOOLS } from "../src/control/botsPolicy.mjs";
-import { botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES } from "../src/control/botsRules.mjs";
+import { botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, LAST_RESORT_MEMORY_EXCLUDES } from "../src/control/botsRules.mjs";
+import { MEMORY_DIRS, MEMORY_FILES } from "../src/control/hostContext.mjs";
 import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, readState, STATE_FILE } from "../src/control/botsSettingsState.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { MAX_DENIED_TEMP_DIRS } from "../src/control/botFolderSettings.mjs";
@@ -172,7 +173,11 @@ describe("the bots settings never pass what Claude reads", () => {
     // No host list: nothing in the file names this host.
     assert.ok(!JSON.stringify(locked).includes(host.root), "no path of the host");
     assert.deepEqual(locked.sandbox.filesystem.denyRead, []);
-    assert.deepEqual(locked.claudeMdExcludes, []);
+    // Every memory file excluded by name, anywhere (a locked-down Bot still answers): constants only.
+    assert.deepEqual(locked.claudeMdExcludes, [...LAST_RESORT_MEMORY_EXCLUDES]);
+    for (const file of MEMORY_FILES) assert.ok(locked.claudeMdExcludes.includes(`**/${file}`), file);
+    for (const dir of MEMORY_DIRS) assert.ok(locked.claudeMdExcludes.includes(`**/${dir}/**`), dir);
+    assert.equal(locked.hooks, undefined, "no hook of the host's runs");
     const state = readState(host.paths.controlDir);
     assert.equal(state.settingsSize.locked, true);
     assert.equal(state.managed.lastResort, true, "the state names what the file holds");
