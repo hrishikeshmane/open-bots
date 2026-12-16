@@ -194,7 +194,7 @@ jobs:
           CODEX="$P/codex/bin/codex"
           TOOLS="$OPEN_BOTS_DEV_DIR/tools/bin"
           case "$SUITE" in
-            bots-offline) set -- scripts/verify-bots-offline.mjs --claude "$CLAUDE" --tools "$TOOLS" --ports 5400-5499 --keep ;;
+            bots-offline) set -- scripts/verify-bots-offline.mjs --claude "$CLAUDE" --tools "$TOOLS" --ports 5400-5499 ;;
             codex-bots-offline) set -- scripts/verify-codex-bots-offline.mjs --no-stamp --codex "$CODEX" ;;
             computer-offline) set -- scripts/verify-computer-offline.mjs --claude "$CLAUDE" --codex "$CODEX" ;;
             rooms-offline) set -- scripts/verify-rooms-offline.mjs --claude "$CLAUDE" --tools "$TOOLS" ;;
@@ -202,8 +202,3 @@ jobs:
             *) echo "unknown suite $SUITE"; exit 2 ;;
           esac
           node scripts/qa/offline-suites.mjs run --log "$RUNNER_TEMP/$SUITE.log" --summary "$GITHUB_STEP_SUMMARY" -- node "$@"
-      - name: DIAG (temporary) k session output
-        if: failure() && matrix.suite == 'bots-offline'
-        run: |
-          for f in /tmp/openbots-bots-offline-*/out-*k*.txt; do echo "== $f"; grep -E "HOME=|HOME-WRITE|REPO|NODE|EDIT|fatal|error|denied|Permission|gitconfig" "$f" | cut -c1-300 | head -40; done
-          env | grep -i "^GIT" || true
