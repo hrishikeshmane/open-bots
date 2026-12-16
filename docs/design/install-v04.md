@@ -560,9 +560,14 @@ routines will grow. v0.4 changes:
 - The supervisor rotates `supervisor.log`, `server.log` and `service.log` at 10 MB, keeping 2 old
   copies, at start and every hour (copy-truncate for the server's file, which it doesn't own).
   The copy reads the live file until a read comes back empty and truncates it at once, so lines
-  written while it copies are kept; only a line written in the one system call between the last
-  read and the truncate can be lost (measured: 6 to 37 lines in 1,000 rotations under a stress
-  writer, against about 3,500 for a plain copy then truncate). Closing that gap needs every writer
+  written while it copies are kept: the bulk a chunk at a time up to twice the file, then one last
+  pass that keeps the thread (at most one chunk more past wherever the bulk stopped) and the
+  truncate. Only a line written between the last read and the truncate can be lost. Measured under
+  a stress writer (400,000 numbered 100-byte lines, rotation at 200 KB tried every 2 ms, about 95
+  rotations, load about 22 on a busy 48-core host, six runs each, alternating): 83 to 125 lines lost
+  in all, about 1 a rotation; 912 to 2,073 when the last pass shared the bulk's bound (it then
+  copied nothing once a writer had outpaced the bulk), the same as with no last pass at all
+  (949 to 20,527, five runs); a plain copy then truncate lost 7,663 to 8,956. Closing that gap needs every writer
   to reopen its file, and the service manager's and the server's descriptors never do.
 - The existing redaction stays the only way logs are shown (`openbots logs`). The server prints its
   startup secrets into its log (FOUNDATION "Known fragility"), so rotation must keep 0600 on every

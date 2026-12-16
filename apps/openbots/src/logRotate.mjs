@@ -7,11 +7,17 @@
 // "Known fragility"); `openbots logs` is still the only reader and redacts them.
 //
 // The copy reads the live file through one descriptor until a read comes back empty and truncates
-// that descriptor at once, so what a writer appends while the copy runs is copied too (a plain copy
-// then truncate lost about 4 lines a rotation under a stress writer). What is left is the gap
-// between the last empty read and the truncate, one system call: a line written inside it is lost.
-// Closing that needs every writer to reopen its file, which the service manager's and the server's
-// descriptors never do.
+// that descriptor at once, so what a writer appends while the copy runs is copied too. The bulk is
+// copied a chunk at a time, giving the thread back, up to a bound (twice the file: a writer faster
+// than that copy is not chased forever); then one last pass that keeps the thread, at most one more
+// chunk past wherever the bulk stopped, and the truncate. A writer outpacing the bulk is the main
+// loss: before the last pass had a bound of its own, everything past the bulk's bound was dropped.
+// Measured under a stress writer (400,000 numbered 100-byte lines, rotation at 200 KB tried every
+// 2 ms, about 95 rotations, six runs each): 83 to 125 lines lost in all, about 1 a rotation; 912 to
+// 2,073 with the last pass on the bulk's bound, as with no last pass (docs/design/install-v04.md
+// §4.3). What is left is the gap between the last empty read and the truncate: a line written
+// inside it is lost. Closing that needs every
+// writer to reopen its file, which the service manager's and the server's descriptors never do.
 import * as fs from "node:fs";
 import { promisify } from "node:util";
 
@@ -50,7 +56,7 @@ const copyFrom = async (from, to, position, limit, buffer, sync) => {
  * while it copied, and the truncate run in one go, so nothing can land between them but the gap of
  * one system call.
  */
-export async function rotateLog(file, { maxBytes = ROTATE_AT_BYTES, keep = KEEP_ROTATED } = {}) {
+export async function rotateLog(file, { maxBytes = ROTATE_AT_BYTES, keep = KEEP_ROTATED, copyLimitBytes } = {}) {
   if (rotating.has(file)) return false;
   rotating.add(file);
   let live;
@@ -74,9 +80,12 @@ export async function rotateLog(file, { maxBytes = ROTATE_AT_BYTES, keep = KEEP_
     }
     fs.fchmodSync(copy, 0o600);
     const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
-    const limit = 2 * Math.max(opened.size, maxBytes);
+    // `copyLimitBytes`: tests only (the bulk's bound).
+    const limit = copyLimitBytes ?? 2 * Math.max(opened.size, maxBytes);
     const copied = await copyFrom(live, copy, 0, limit, buffer, false);
-    await copyFrom(live, copy, copied, limit, buffer, true);
+    // Its own bound, one chunk past where the bulk stopped: with the bulk's bound it copied nothing
+    // when a writer had outpaced the bulk, and the truncate dropped all of it.
+    await copyFrom(live, copy, copied, copied + buffer.length, buffer, true);
     fs.ftruncateSync(live, 0);
     fs.fchmodSync(live, 0o600);
     return true;
