@@ -219,7 +219,7 @@ describe("`openbots setup`'s apps step (no question)", () => {
     let kicked = 0;
     const step = await appsStep(m.paths, { hostProblem: null, compat: null, kick: async () => (kicked += 1, { state: "starting" }), read: async () => ({ state: "on" }) });
     assert.equal(kicked, 1);
-    // One row, once the rest is done: the settled one, never "getting ready" and then "on" (qa-4 f-07).
+    // One row, once the rest is done: the settled one, never "getting ready" and then "on".
     assert.deepEqual(rows(step), []);
     assert.deepEqual([step.changes, step.nexts], [["apps on"], []]);
     assert.deepEqual(rows(await step.settle()), ["ok on: connect an account on Connect apps"]);

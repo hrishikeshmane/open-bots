@@ -89,7 +89,7 @@ jobs:
   # a touch tablet 1024x768), with the dialogs, held to the taste rules (docs/dev/qa.md "Every screen,
   # before and after a UI change"): one primary in view, filled buttons are pills, what a finger hits
   # is 44 px, no sideways scroll. Its own job, so a red audit is never hidden behind a red shard. Not
-  # on pull requests: on a GitHub runner the run alone takes about 25 minutes (measured, touch-left).
+  # on pull requests: on a GitHub runner the run alone takes about 25 minutes (measured).
   # No secret: the fake agent calls no model. Uploaded artifacts are public: only the failing shots'
   # pictures (the run's own seed data: six template Bots, the owner Alex, the computer openbots-demo)
   # and the rules, manifest and log, masked (scripts/qa/calm-shots-artifacts.mjs).

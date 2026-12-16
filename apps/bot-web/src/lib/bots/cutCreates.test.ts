@@ -71,7 +71,7 @@ describe("beginCreate (QA h-09)", () => {
     expect(storage.items.has(CREATE_NOTES_KEY)).toBe(false);
   });
 
-  it("keeps the note when told the create left something it couldn't undo, and a later settle finishes it (qa-4 upg K-2)", async () => {
+  it("keeps the note when told the create left something it couldn't undo, and a later settle finishes it", async () => {
     const storage = memoryStorage();
     const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", now: () => new Date(NOW - 1_000) }, storage, null);
     end({ leftBehind: true });
@@ -82,7 +82,7 @@ describe("beginCreate (QA h-09)", () => {
     expect(readCreateNotes(storage)).toEqual([]);
   });
 
-  it("a create left behind by a stopped computer AND whose project shows up late: the settle undoes what is there, then watches for the project (qa-4 upg K-2 with #153)", async () => {
+  it("a create left behind by a stopped computer AND whose project shows up late: the settle undoes what is there, then watches for the project (#153)", async () => {
     const storage = memoryStorage();
     const end = beginCreate({ environmentId: env, slug: "travel-planner", name: "Travel Planner", projectId: "p-late", now: () => new Date(NOW - 1_000) }, storage, null);
     // The launcher stopped mid-create: the note is kept as it is (not yet `undone`), even though project.create's answer never came either.
@@ -170,7 +170,7 @@ describe("settleCutCreates (QA h-09)", () => {
     expect(readCreateNotes(storage)).toEqual([]);
   });
 
-  it("judges a note only by a listing read after the create began: an older one neither undoes nor drops it (qa-5 upg K-2)", async () => {
+  it("judges a note only by a listing read after the create began: an older one neither undoes nor drops it", async () => {
     // The launcher stopped mid-create and the page still holds the listing it read before Create.
     for (const creating of [[{ slug: "someone-else", projectIds: ["p2"] }], inProgress]) {
       const storage = memoryStorage([note({ startedAt: ago(2_000) })]);

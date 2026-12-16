@@ -1,4 +1,4 @@
-// A full disk under the state folder, said as one (qa-3 h-05). With no room the server's database
+// A full disk under the state folder, said as one. With no room the server's database
 // refuses every write, so its CLI (`auth session issue`, `auth pairing create`) fails with a JSON
 // stack ending in ENOSPC or SQLITE_FULL, and `start` and `pair` used to end in SERVER_COMMAND_FAILED
 // ("run it again with --verbose"), which a second run repeats. Pure but for `statfs`, which tests pass.

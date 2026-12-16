@@ -1,5 +1,5 @@
 // The clone steps in the README and the install guide get `openbots` onto this terminal's PATH between
-// `npm run install-cli` and `openbots setup` (mac-2: a Mac's PATH has no ~/.local/bin, so the next
+// `npm run install-cli` and `openbots setup` (a Mac's PATH has no ~/.local/bin, so the next
 // command was "command not found").
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

@@ -84,7 +84,7 @@ export function Field(props: {
 
 /**
  * A quiet "20 / 24" by a field's label once its text passes 80% of the limit, as Describe a Bot
- * counts: an input's maxLength cuts silently and a long paste fails only on save (qa-2 a-05, a-11).
+ * counts: an input's maxLength cuts silently and a long paste fails only on save.
  */
 function nearLimit(text: string, max: number, testId: string): ReactNode {
   return text.length > max * 0.8 ? <span data-testid={testId}>{`${text.length.toLocaleString("en-US")} / ${max.toLocaleString("en-US")}`}</span> : undefined;

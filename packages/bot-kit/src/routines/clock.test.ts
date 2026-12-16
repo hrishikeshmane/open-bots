@@ -74,7 +74,7 @@ describe("a routine's time in its zone, on the server's clock", () => {
     expect(isoOf(nextOccurrence({ kind: "daily", time: "02:30", weekdays: null }, "Europe/Berlin", at("2026-10-24T22:00:00Z"))!)).toBe("2026-10-25T00:30:00.000Z");
   });
 
-  it("puts a wall time in a gap just after it west of Greenwich too, never an hour before (qa-4)", () => {
+  it("puts a wall time in a gap just after it west of Greenwich too, never an hour before", () => {
     const daily = (time: string) => ({ kind: "daily" as const, time, weekdays: null });
     // New York, Mar 8 2026: 02:00 EST → 03:00 EDT. 02:30 runs at 03:30 EDT (07:30 UTC), as T3's own
     // fixed-time rule fires it; before, it read 01:30 EST, an hour before the gap.
@@ -319,7 +319,7 @@ describe("across DST, against T3's own next-run rule (review: never twice on the
   });
 });
 
-describe("an occurrence no server time can name (qa-4 t-03): the launcher runs it, exactly once", () => {
+describe("an occurrence no server time can name: the launcher runs it, exactly once", () => {
   const daily = (time: string, days: ReadonlyArray<number> | null = null) => ({ kind: "daily" as const, time, weekdays: days });
   /** T3 as it fires, the worker as it looks (and wakes), from the same harness as the DST cases above. */
   function simulate(when: ReturnType<typeof daily>, zone: string, serverZone: string, fromMs: number, toMs: number, stepMs: number) {
@@ -470,7 +470,7 @@ describe("an occurrence no server time can name (qa-4 t-03): the launcher runs i
 });
 
 describe("a typed time zone", () => {
-  it("is kept by its canonical name, whatever its case (qa-2 d-05)", () => {
+  it("is kept by its canonical name, whatever its case", () => {
     expect(canonicalTimeZone("europe/paris")).toBe("Europe/Paris");
     expect(canonicalTimeZone("america/new_york")).toBe("America/New_York");
     expect(canonicalTimeZone("utc")).toBe("UTC");

@@ -310,7 +310,7 @@ describe("files API", () => {
   });
 
   it("writes and fsyncs an upload off the launcher's thread, and names the file only after its fsync", async () => {
-    // perf-4: a 25 MB upload's write and fsync held the launcher's one thread (an 88 ms fsync seen in a soak).
+    // A 25 MB upload's write and fsync held the launcher's one thread (an 88 ms fsync seen in a soak).
     const original = fsDefault.fsync;
     let release = null;
     const fsyncAsked = new Promise((resolve) => {

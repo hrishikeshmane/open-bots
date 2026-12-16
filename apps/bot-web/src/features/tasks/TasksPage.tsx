@@ -483,7 +483,7 @@ function TaskRow(props: {
           {task.group === "working" && task.runId !== null ? (
             // 28px to the eye, 44px under a finger (QA d-08): an invisible ::after, so the desktop row stays light.
             <button aria-keyshortcuts={keys ? "S" : undefined} className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-13 text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
-              {/* The key is said by aria-keyshortcuts, so the name stays "Stop", not "Stop S" (qa-5). */}
+              {/* The key is said by aria-keyshortcuts, so the name stays "Stop", not "Stop S". */}
               Stop{keys ? <Kbd aria-hidden className="ms-1.5">S</Kbd> : null}
             </button>
           ) : time && task.group !== "working" ? (

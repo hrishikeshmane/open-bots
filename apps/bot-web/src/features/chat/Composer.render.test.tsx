@@ -196,7 +196,7 @@ describe("the composer at rest", () => {
 /** What a person can reach: present and not inside an inert (stepped-aside) part. */
 const offered = (view: HTMLElement, testId: string) => [...view.querySelectorAll(`[data-testid=${testId}]`)].filter((element) => element.closest("[inert]") === null);
 
-describe("words given back (a failed send, qa-3 h-04)", () => {
+describe("words given back (a failed send)", () => {
   it("go before what is typed, which stays, and are saved as the draft at once (a reload right away keeps them)", async () => {
     const ref = createRef<Handle>();
     const view = render({ phone: false, runtimeLocked: true, ref });
@@ -764,7 +764,7 @@ describe("attachments", () => {
     expect(sends).toEqual([{ text: "Summarise these\n\n[file] inbox/Q3 report.pdf · PDF · 600 B\n[file] inbox/upload-CLAUDE.md · Markdown · 20 B", files: undefined }]);
   });
 
-  it("a file the computer didn't take (a restart cut its upload) keeps the words and the file, and Retry sends them on a tap, never by itself (qa-3 h-02)", async () => {
+  it("a file the computer didn't take (a restart cut its upload) keeps the words and the file, and Retry sends them on a tap, never by itself", async () => {
     const uploads: Array<string> = [];
     let answers = false;
     const onUploadFile = async (picked: File) => {

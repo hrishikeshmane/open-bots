@@ -62,7 +62,7 @@ export function launcherRestarting(word: LauncherWord | null, now: number, capMs
   if (word === null) return false;
   const stopping = word.stopping;
   // A live launcher brings a server that exited back within seconds; one still down after the cap
-  // keeps exiting (a crash loop, its port held: qa-3 h-14), and "this page reconnects by itself" isn't true.
+  // keeps exiting (a crash loop, its port held), and "this page reconnects by itself" isn't true.
   if (stopping === null) return word.live && (downSince === null || now - downSince < capMs);
   if (stopping.for !== "restart") return false;
   const at = Date.parse(stopping.at);
@@ -73,7 +73,7 @@ export function launcherRestarting(word: LauncherWord | null, now: number, capMs
 export function useLauncherRestarting(word: LauncherWord | null, down: boolean, capMs = RESTART_CAP_MS, connected = !down): boolean {
   const [now, setNow] = useState(() => Date.now());
   // When this page saw the server go down, kept until it is connected again: a server that keeps
-  // exiting flips between down and reconnecting, and each flip is not a fresh restart (qa-3 h-14).
+  // exiting flips between down and reconnecting, and each flip is not a fresh restart.
   const [downSince, setDownSince] = useState<number | null>(() => (down ? Date.now() : null));
   if (down && downSince === null) setDownSince(Date.now());
   if (connected && downSince !== null) setDownSince(null);
@@ -201,7 +201,7 @@ export function reachCopy(
           };
     case "server-down": {
       // The computer answers, so its launcher runs: a server it can't bring back keeps exiting (a
-      // crash loop: qa-3 h-14), where `start` only says it is running. `status` says why, and what to run.
+      // crash loop), where `start` only says it is running. `status` says why, and what to run.
       const status = `\`${options.cli ?? "openbots"} status\``;
       return waiting
         ? { title: `${waiting} is waiting on your computer`, body: `Your computer answers, but OpenBots' server there doesn't. ${status} on it says why; answer once it's back.` }

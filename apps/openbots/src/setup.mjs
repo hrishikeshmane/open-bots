@@ -76,7 +76,7 @@ export const SETUP_LABEL = "openbots-setup";
 /** The Node the launcher needs (apps/openbots/package.json engines; the one version the docs state). */
 export const MIN_NODE = "24.13.1";
 
-/** Why this Node can't run OpenBots (too old), or null. Asked before anything is installed (qa-4 f-17). */
+/** Why this Node can't run OpenBots (too old), or null. Asked before anything is installed. */
 export const nodeRefusal = (version = process.versions.node) => (newerVersion(MIN_NODE, version) ? `OpenBots needs Node ${MIN_NODE} or newer, and this is Node ${version}.` : null);
 
 /** `/etc/os-release` as a record (`{}` when there is none). */
@@ -274,7 +274,7 @@ export function fitWidth(text, width) {
  * changes: a download's progress comes once per chunk (mac-pass: 19,666 redraws for the server's
  * 143 MB, about 1 MB of output, for 143 different lines). `write(text)` writes to the terminal.
  * It is cut to the terminal's width (`columns()`, ending in "…"): a longer one wraps, and erasing
- * the line clears only its last row, so the rows above stayed on screen (qa-4 f-12, 40 columns).
+ * the line clears only its last row, so the rows above stayed on screen (at 40 columns).
  */
 export function liveLine(write, { columns = () => process.stdout.columns } = {}) {
   let shown = null;
@@ -312,7 +312,7 @@ export function liveLine(write, { columns = () => process.stdout.columns } = {})
  */
 export const cliSpelling = (layout) => (layout.dev ? "npm run openbots --" : "openbots");
 
-/** What setup says when Ctrl-C stops it (qa-4 f-10): every step checks before it changes anything, so the same command carries on. */
+/** What setup says when Ctrl-C stops it: every step checks before it changes anything, so the same command carries on. */
 export const SETUP_STOPPED = "Setup stopped. Run the same command again to carry on.";
 
 export async function runSetup(ctx) {
@@ -408,7 +408,7 @@ async function setupSteps(ctx, { out, liveRow }) {
 
   const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
   if (!PACKAGED) {
-    // A person who already ran `npm run install-cli` is not told to run it again (qa-4).
+    // A person who already ran `npm run install-cli` is not told to run it again.
     ok("Installed", checkoutShimInstalled(binDir) ? `runs from this checkout (${short(REPO_ROOT)}), as \`openbots\` in ${short(binDir)}` : `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
   } else if (check) {
     const installed = currentVersion(layout);
@@ -560,7 +560,7 @@ async function setupSteps(ctx, { out, liveRow }) {
       } catch (error) {
         return stop(`OpenBots didn't start: ${String(error?.message ?? error).split("\n")[0]}`, "SERVER_UNHEALTHY");
       }
-      // false: another setup or start had brought it up meanwhile, so it is running, not started here (qa-4 f-20).
+      // false: another setup or start had brought it up meanwhile, so it is running, not started here.
       started = fresh !== false;
       foundRunning = !started;
       if (started) changes.push("started");
@@ -680,7 +680,7 @@ async function setupSteps(ctx, { out, liveRow }) {
 /**
  * Setup's ending when no browser opened here: the one-time link, and when the person's browser is
  * on another computer (an SSH session, or no desktop session at all: a server's console, `su` into
- * a service user) how to open it from there (qa-4 f-03).
+ * a service user) how to open it from there.
  */
 export function pairingLinkLines(pairing, cli = "openbots") {
   const lines = ["Open this link in a browser on this computer within a minute to sign in (it works once):", `  ${pairing.link}`];
@@ -820,7 +820,7 @@ export async function appsStep(paths, { dev = false, check = false, noApps = fal
   };
   const now = said(state);
   if (now !== null) return { rows: [...rows, ...now.rows], nexts: [...nexts, ...now.nexts], changes, ...done };
-  // Said once, when the rest is done: on, failed, or still getting ready; never "getting ready" and then "on" (qa-4 f-07).
+  // Said once, when the rest is done: on, failed, or still getting ready; never "getting ready" and then "on".
   const pending = { mark: "ok", text: `getting ready in the background${config === null ? " (the first start downloads them)" : where}` };
   return { rows, nexts, changes, settle: async () => said(await read().catch(() => null)) ?? { rows: [pending], nexts: [] } };
 }
@@ -949,7 +949,7 @@ export async function installSelf({ layout, version, binDir, decide, runtime = r
 /**
  * The `openbots` command in `binDir` (install.mjs writeShim, never over another program's). A folder
  * it can't write is said as that, with the way round it, never as a raw EACCES on a temp file
- * (qa-4 f-16: a read-only ~/.local/bin).
+ * (a read-only ~/.local/bin).
  */
 export function writeCommand(binDir, options, write = writeShim) {
   try {

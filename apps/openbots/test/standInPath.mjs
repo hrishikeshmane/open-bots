@@ -99,7 +99,7 @@ if (!process.env.OPEN_BOTS_TEST_STAND_INS) {
  * Removes the scratch home at exit. A process a test started that still carries this HOME gets up
  * to 2 s to end; one still alive after that is a test that neither waited for nor stopped what it
  * started, and the file fails naming it and what it was writing (instead of a stack trace from this
- * hook, D134; ci-steady: a runner's firstStartPorts run threw ENOTEMPTY here). A write racing the
+ * hook, D134; a runner's firstStartPorts run threw ENOTEMPTY here). A write racing the
  * removal itself gets a few tries.
  */
 function removeScratchHome(home) {

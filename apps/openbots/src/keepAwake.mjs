@@ -2,7 +2,7 @@
 // run is active) can work on this computer. On Linux the server runs `systemd-inhibit` for every
 // run; where logind refuses it (no login session or session bus: a server host, a container, an
 // SSH-only box), it fails every time and the server logs `WARN keep-awake … KeepAwakeInhibitorExited:
-// … Failed to inhibit: Access denied` on every turn (qa-2 b, c, e, g). The launcher asks once, as it
+// … Failed to inhibit: Access denied` on every turn. The launcher asks once, as it
 // starts, the same way the server would, and writes the setting to match (t3Settings.mjs).
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";

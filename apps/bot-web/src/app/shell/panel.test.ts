@@ -43,7 +43,7 @@ describe("the Bot panel (simplify-v04 change 1)", () => {
   it("is toggled by ⌘\\ only where it exists", () => {
     const toggle = registry.commands.find((command) => command.id === "navigation.toggle-details")!;
     expect(toggle.when?.({ selection: bot } as never)).toBe(true);
-    // A group chat has its panel too, from its composer as from anywhere (qa-2 c-12).
+    // A group chat has its panel too, from its composer as from anywhere.
     expect(toggle.when?.({ selection: selectionFromPath("/rooms/offsite") } as never)).toBe(true);
     expect(toggle.when?.({ selection: selectionFromPath("/") } as never)).toBe(false);
     const grok = registry.commands.find((command) => command.id === "navigation.toggle-details-grok")!;

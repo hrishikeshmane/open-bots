@@ -42,7 +42,7 @@ export async function verifyPairTargets(cli) {
   // Never started (nothing recorded, no supervisor): what answers on the default ports is another install's.
   if (cli.recordedPorts === null && liveSupervisor(cli) === null && cli.ports.t3.source === "default") cli.die(`this install (${homeShort(cli.layout.root)}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
   const env = await descriptor(cli);
-  // "drop --port" only when a --port was given; stopped meanwhile (a `stop` after a restart): said as that (qa-2 g-16, g-20).
+  // "drop --port" only when a --port was given; stopped meanwhile (a `stop` after a restart): said as that.
   const notRunning = () => {
     const asked = cli.ports.t3.source === "--port" && cli.recordedPorts !== null && cli.recordedPorts.t3 !== cli.t3Port ? `, or drop --port (this install runs on :${cli.recordedPorts.t3})` : "";
     const down = cli.recordedPorts === null ? "this install hasn't started yet" : "this install isn't running (it was stopped)";
@@ -55,7 +55,7 @@ export async function verifyPairTargets(cli) {
   }
   const supervisorPid = liveSupervisor(cli);
   const t3 = t3Listener(cli);
-  // It answered, then nothing listens: stopped just now (a `stop` meanwhile), not another program (qa-2 g-20).
+  // It answered, then nothing listens: stopped just now (a `stop` meanwhile), not another program.
   if (t3.supported && t3.listening === false) notRunning();
   if (t3.supported && !t3.ok) cli.die(`${t3.reason}: not this install's server, and a link would hand it this install's pairing code. ${supervisorPid === null ? "Start this install first (`openbots start`)." : `This install's server runs under supervisor ${supervisorPid}.`}`, "NOT_THIS_INSTALL");
   const controlDir = controlPaths(cli.layout).controlDir;
@@ -113,11 +113,11 @@ export async function mintPairingLink(cli) {
 
 export async function printPairing(cli, { qr = false, first = null } = {}) {
   await verifyPairTargets(cli);
-  // Said only once there is a link to open: a refusal never follows a promise of one (qa-4 words).
+  // Said only once there is a link to open: a refusal never follows a promise of one.
   if (first !== null) cli.say(first);
   const { token, link } = await mintPairingLink(cli);
   const ttl = cli.values.ttl ?? DEFAULT_PAIRING_TTL;
-  // The link carries a one-minute launcher ticket; the code alone lasts longer: each said as its own (qa-2 g-17).
+  // The link carries a one-minute launcher ticket; the code alone lasts longer: each said as its own.
   if (!link.includes("controlTicket=")) {
     cli.say(`pairing code (one-time, valid ${ttl}): ${token}`);
     cli.say(`open: ${link}`);

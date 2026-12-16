@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// A person's messages are answered in the order they sent them, also around a failed reply (H8,
-// e2e-green). A PRIVATE throwaway stack (this checkout's launcher, a scratch state, its own ports;
+// A person's messages are answered in the order they sent them, also around a failed reply.
+// A PRIVATE throwaway stack (this checkout's launcher, a scratch state, its own ports;
 // never 3773/3774 or the shared 4773/4779), the fake agent (no model call), the server pinned.
 //   1. A's reply fails at its end; B is sent while it is still working (the app queues it): the
 //      server holds B after the failure (the tray says "Paused after an error · 1 queued");

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Two tabs answer one question card at the same moment (qa-3 h-16), on a PRIVATE throwaway server
+// Two tabs answer one question card at the same moment, on a PRIVATE throwaway server
 // (this checkout's launcher, a scratch state dir, its own ports; 3773/3774 and the shared stack are
 // never touched) with the fake agent (no model call), in two headless Chromes against the web app
 // the launcher serves from this checkout's build (`node scripts/ws.mjs build @open-bots/bot-web`).

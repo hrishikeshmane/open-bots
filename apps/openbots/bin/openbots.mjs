@@ -37,7 +37,7 @@ import { RELEASE_REPO } from "../src/update.mjs";
 // Everything the launcher and the T3 it starts write is owner-only (fresh-install QA FI-15).
 process.umask(0o077);
 // Before any request: this launcher's calls to its own server, launcher API and Executor (and those
-// of every program it starts) never go through an HTTP(S)_PROXY (qa-4 s-01).
+// of every program it starts) never go through an HTTP(S)_PROXY.
 keepLoopbackOffProxy();
 
 /** The release (apps/openbots/package.json); the web app's About and Diagnostics show it too. */
@@ -324,7 +324,7 @@ function nearest(typed, names) {
   return ranked.sort((a, b) => a.far - b.far)[0]?.name ?? null;
 }
 
-/** parseArgs' refusal as a person reads it: the option, and the one it was likely meant to be (qa-2 g-16). */
+/** parseArgs' refusal as a person reads it: the option, and the one it was likely meant to be. */
 function optionProblem(error) {
   const option = /'([^' ]+)/.exec(error?.message ?? "")?.[1] ?? "";
   if (error?.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
@@ -362,7 +362,7 @@ const unknownCommand = (name) => {
 
 /**
  * `openbots <command> --help`, `openbots help <command>`, `openbots <command> help`: that command's
- * own entries of USAGE (every one that starts with its name), not the whole text (qa-2 g-15).
+ * own entries of USAGE (every one that starts with its name), not the whole text.
  */
 function commandHelp(name) {
   const lines = USAGE.split("\n");
@@ -385,7 +385,7 @@ if (cli.values.help || cli.positionals[0] === "help" || (KNOWN_COMMANDS.has(cli.
   process.exit(0);
 }
 if (cli.positionals[0] !== undefined && !KNOWN_COMMANDS.has(cli.positionals[0])) cli.die(unknownCommand(cli.positionals[0]), "USAGE");
-/** How many words each command takes after its name; more is a mistake said, never ignored (`openbots stop now`; qa-2 g-16). */
+/** How many words each command takes after its name; more is a mistake said, never ignored (`openbots stop now`). */
 const COMMAND_WORDS = { logs: 1, sign: 1, answer: 1, update: 1, executor: 1, tools: 1, remote: 1, url: 1, service: 1, skills: 1, routines: 2 };
 if (cli.positionals[0] !== undefined && cli.positionals.length - 1 > (COMMAND_WORDS[cli.positionals[0]] ?? 0)) {
   const extra = cli.positionals.slice(1 + (COMMAND_WORDS[cli.positionals[0]] ?? 0));
@@ -461,7 +461,7 @@ cli.recordedPorts = readRecordedPorts(cli.layout);
 try {
   cli.ports = resolvePorts({ flags: cli.values, env: process.env, recorded: cli.recordedPorts });
 } catch (error) {
-  // A flag's value is this command's mistake (USAGE); a variable's or a file's is a setting (qa-2 g-16).
+  // A flag's value is this command's mistake (USAGE); a variable's or a file's is a setting.
   cli.die(error.message, error.message.startsWith("--") ? "USAGE" : wordOf(error, "BAD_SETTING"));
 }
 

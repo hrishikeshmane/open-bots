@@ -64,7 +64,7 @@ describe("the pending row's label", () => {
     expect(row().textContent).toBe("Working");
   });
 
-  // design-2 and taste-3: "Starting 2s" under the reply's first words. The run said "Starting" for
+  // Before: "Starting 2s" stayed under the reply's first words. The run said "Starting" for
   // 50 ms, then "Comparing offsite venues" (a fake "/script slow" traced every 150 ms); the row held
   // the label it arrived with until 4.4 s, its words' delay plus a dwell, though nobody had read it.
   it("never shows a label replaced before its words showed", () => {

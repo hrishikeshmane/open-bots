@@ -154,7 +154,7 @@ describe("real-provider shapes", () => {
     expect(only(derive(chat([denied])), "outcome")[0]).toMatchObject({ icon: "denied", text: "Denied" });
   });
 
-  it("a question another tab or device answered first says so here, with the answer that was used (qa-3 h-16)", () => {
+  it("a question another tab or device answered first says so here, with the answer that was used", () => {
     const choice = (id: string, header: string, labels: ReadonlyArray<string>) => ({ id, header, question: `${header}?`, options: labels.map((label) => ({ label, description: "", value: label })), multiSelect: false, allowCustomAnswer: false, required: true, initialAnswer: null });
     const questions = [choice("venue", "Venue", ["Lisbon", "Porto"]), choice("days", "Days", ["Two", "Three"])];
     const answered = item("question", { requestId: "q-race", questions, answers: { venue: "Porto", days: "Two" } });

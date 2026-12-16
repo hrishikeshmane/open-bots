@@ -37,7 +37,7 @@ function MentionChip(props: { readonly text: string; readonly mention: PeerMenti
 
 /**
  * Your own group chat message: plain text (every character as written) with the members it woke
- * named as chips, their faces in the bubble's ink (qa-2 c-09). Only `@handles`: never a name in prose.
+ * named as chips, their faces in the bubble's ink. Only `@handles`: never a name in prose.
  */
 export function MentionedText(props: { readonly text: string; readonly mentions: ReadonlyArray<PeerMention> }) {
   const matcher = useMemo(() => mentionMatcher(props.mentions.map((mention) => ({ ...mention, name: "" }))), [props.mentions]);

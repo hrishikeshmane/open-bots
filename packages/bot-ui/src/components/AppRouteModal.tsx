@@ -69,7 +69,7 @@ function focusToReturn(active: Element | null): HTMLElement | null {
 
 /**
  * For a route's dialog as it opens (this modal, or a page's own Dialog such as New group chat, as
- * its `finalFocus`): where to give the focus back when it closes (qa-4 a11y).
+ * its `finalFocus`): where to give the focus back when it closes.
  */
 export function focusToGiveBack(): HTMLElement | null {
   const own = focusToReturn(document.activeElement);

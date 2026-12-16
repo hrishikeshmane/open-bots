@@ -127,7 +127,7 @@ export function mergeServiceEnv(saved, { set = {}, forget = [] } = {}) {
  * Puts a file's variables into `target`, then keeps loopback off any proxy they set: a file that
  * sets HTTPS_PROXY, its own NO_PROXY or NODE_USE_ENV_PROXY would otherwise undo the guard the
  * launcher ran at its start, and every program it then starts would send its calls to this
- * computer, bearer tokens and all, to the proxy (loopbackProxy.mjs; qa-5 S-1, measured: 20 such
+ * computer, bearer tokens and all, to the proxy (loopbackProxy.mjs; measured: 20 such
  * calls). The one way the launcher writes its environment from a file, so neither runs alone.
  */
 function applyEnvFile(env, target) {

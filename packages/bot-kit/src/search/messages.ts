@@ -351,7 +351,7 @@ const leadingValue = (body: string): string | null => {
  * The pinned server hides a message's code marks in its search snippets ("```py\nf()\n```" reads
  * "py f()", ThreadSearch `sliceWithoutMarks`), so a handoff block reaches us as
  * `openbots-handoff {"to": …}` with no fence, or, cut at its start, as `…email to Ana", "reply":
- * true}`. Put the fences back so the block reads as its card (taste-3: the raw JSON showed in Search).
+ * true}`. Put the fences back so the block reads as its card (the raw JSON showed in Search).
  */
 function withHandoffFences(snippet: string): string {
   if (/`{3,}|~{3,}/.test(snippet)) return snippet;
@@ -430,7 +430,7 @@ export function handoffBlockSnippet(raw: string, nameOf: (to: string) => string)
   for (const block of blocks) {
     const to = jsonValue(block.body, "to");
     // A block cut at its start opens inside a value: its words are where the match is, so keep them
-    // (qa-5: "…Hand off: Lisbon…" had lost the "offsite" it was found by), unless they end the `to`.
+    // ("…Hand off: Lisbon…" had lost the "offsite" it was found by), unless they end the `to`.
     const partial = block.at === 0 && block.cut ? leadingValue(block.body) : null;
     const words = [partial, jsonValue(block.body, "task"), jsonValue(block.body, "context")].filter((value) => value !== null);
     const title = to === null || to.endsWith("…") ? "Hand off" : `Hand off to ${nameOf(to)}`;

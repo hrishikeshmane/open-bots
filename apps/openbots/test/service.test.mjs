@@ -388,7 +388,7 @@ describe("serviceEnv.mjs", () => {
     assert.throws(() => applyHostEnv(layout, {}, { uid: fs.statSync(file).uid + 1 }), /another user/);
   });
 
-  it("keeps loopback off a proxy that host.env or service.env sets, after the files are applied (qa-5 S-1)", () => {
+  it("keeps loopback off a proxy that host.env or service.env sets, after the files are applied", () => {
     // As the command builds it (bin/openbots.mjs): the guard at its start, then service.env, then
     // host.env. Every program the launcher starts inherits this: its calls to this computer, bearer
     // tokens and all, must never go to the proxy.

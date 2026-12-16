@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The routine dialog says what the server will do (qa-2): an interval past the Bot's cap says the
- * cap pauses it (d-01, a warning, not a refusal), "Catch up on start" off says a server back within
- * 10 minutes still runs the slot late (d-18), and a zone typed in lower case is kept by its
- * canonical name (d-05).
+ * The routine dialog says what the server will do: an interval past the Bot's cap says the
+ * cap pauses it (a warning, not a refusal), "Catch up on start" off says a server back within
+ * 10 minutes still runs the slot late, and a zone typed in lower case is kept by its
+ * canonical name.
  */
 import type { RoutineClockInfo } from "@open-bots/bot-kit/control";
 import { NEW_ROUTINE_DRAFT, type RoutineClock, type RoutineDraft } from "@open-bots/bot-kit/routines";
@@ -106,7 +106,7 @@ describe("RoutineDialog", () => {
       setValue.call(input, "europe/paris");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    // Plain words: the zone and that it isn't this browser's; no "UTC time" twice, no server clock (qa-2 d-17).
+    // Plain words: the zone and that it isn't this browser's; no "UTC time" twice, no server clock.
     expect(dialogText()).toContain("Times are in Europe/Paris, not this browser's zone (UTC).");
     expect(dialogText()).not.toMatch(/europe\/paris|server's clock/);
     act(() => {
