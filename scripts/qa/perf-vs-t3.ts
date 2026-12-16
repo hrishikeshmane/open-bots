@@ -24,8 +24,8 @@
 //             sidebar's first row, the chat's last message in view, typeable (the first frame with
 //             the composer on screen, enabled and focusable AND the last message in view: the chat a
 //             person can type in), interactive (no long task for 1 s after that), long task time;
-//             JavaScript fetched (files, decoded and transferred kB) and script time on the main
-//             thread (Performance.getMetrics).
+//             JavaScript fetched (files, decoded and transferred kB: all of it, and what had arrived
+//             by the typeable mark) and script time on the main thread (Performance.getMetrics).
 //   routes    a cold load of home and of Settings: the same JavaScript counters, and time to content.
 //   switch    a tap on the sidebar row of the other of two chats (6 and 200 messages) until its last
 //             message is in view; the first open of the 2,000-message chat.
@@ -208,8 +208,13 @@ const metrics = async (page: Page) => {
   const get = (name: string) => (list.find((metric) => metric.name === name)?.value ?? 0) * 1000;
   return { task: get("TaskDuration"), script: get("ScriptDuration"), compile: get("V8CompileDuration"), layout: get("LayoutDuration"), style: get("RecalcStyleDuration") };
 };
-/** JavaScript this page load fetched from its own origin (Resource Timing): files, decoded and transferred kB. */
-const JS_FETCHED = `JSON.stringify(performance.getEntriesByType("resource").filter((entry) => entry.name.startsWith(location.origin) && /\\.m?js(\\?|$)/.test(new URL(entry.name).pathname)).reduce((sum, entry) => ({ files: sum.files + 1, decoded: sum.decoded + entry.decodedBodySize / 1024, transfer: sum.transfer + entry.transferSize / 1024 }), { files: 0, decoded: 0, transfer: 0 }))`;
+/**
+ * JavaScript this page load fetched from its own origin (Resource Timing): files, decoded and
+ * transferred kB; with `by`, only what had arrived by then (ms from navigation start).
+ */
+const jsFetched = (by = Infinity) =>
+  `JSON.stringify(performance.getEntriesByType("resource").filter((entry) => entry.name.startsWith(location.origin) && /\\.m?js(\\?|$)/.test(new URL(entry.name).pathname) && entry.responseEnd <= ${Number.isFinite(by) ? by : "Infinity"}).reduce((sum, entry) => ({ files: sum.files + 1, decoded: sum.decoded + entry.decodedBodySize / 1024, transfer: sum.transfer + entry.transferSize / 1024 }), { files: 0, decoded: 0, transfer: 0 }))`;
+const JS_FETCHED = jsFetched();
 
 const link = values.net === undefined ? null : (([mbps, rtt]) => ({ mbps: Number(mbps), rtt: Number(rtt ?? 0) }))(values.net.split(","));
 /** A load of `pathname` that waits for `marks`; `cold` clears everything but the pairing first. */
@@ -230,8 +235,10 @@ async function load(page: Page, app: App, pathname: string, marks: Record<string
   // A navigation may move the page to a new renderer, whose counters start at zero.
   const delta = (key: keyof typeof after) => (after[key] >= before[key] ? after[key] - before[key] : after[key]);
   const js = JSON.parse(await page.evaluate(JS_FETCHED)) as { files: number; decoded: number; transfer: number };
+  const typeableAt = seen.marks.typeable;
+  const jsByTypeable = typeableAt === undefined ? null : (JSON.parse(await page.evaluate(jsFetched(typeableAt))) as { files: number; decoded: number; transfer: number });
   const paints = JSON.parse(await page.evaluate("JSON.stringify(window.__perf.paints)")) as Record<string, number>;
-  return { seen, js, compile: delta("compile"), script: delta("script"), task: delta("task"), fcp: paints["first-contentful-paint"] ?? Number.NaN };
+  return { seen, js, jsByTypeable, compile: delta("compile"), script: delta("script"), task: delta("task"), fcp: paints["first-contentful-paint"] ?? Number.NaN };
 }
 
 /** Starts a watch from now and runs `act` in the page; await the result. */
@@ -377,6 +384,10 @@ async function loadScenario(page: Page, app: App): Promise<Flat> {
     out[`${name}: JS files fetched (count)`] = result.js.files;
     out[`${name}: JS decoded (kB)`] = result.js.decoded;
     out[`${name}: JS transferred (kB)`] = result.js.transfer;
+    // What the chat needed before a person could type in it (code fetched later, after the mark, is left out).
+    out[`${name}: JS files fetched by typeable (count)`] = result.jsByTypeable?.files ?? Number.NaN;
+    out[`${name}: JS decoded by typeable (kB)`] = result.jsByTypeable?.decoded ?? Number.NaN;
+    if (kind === "cold") out[`${name}: JS transferred by typeable (kB)`] = result.jsByTypeable?.transfer ?? Number.NaN;
     out[`${name}: script (ms)`] = result.script;
     out[`${name}: main-thread tasks (ms)`] = result.task;
   }
