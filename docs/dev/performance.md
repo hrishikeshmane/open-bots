@@ -49,7 +49,8 @@ What each row times is listed in the header of `scripts/qa/perf-vs-t3.ts`. In sh
 - **settings** is a tap on Settings, until its page shows.
 - **sidebar** checks that every row is in the DOM, then counts its DOM nodes and times its frames
   while it scrolls.
-- **typing** is 40 keys into the composer: the time from each key to the next frame.
+- **typing** is 40 keys into the composer, 35 to 55 ms apart on a fixed clock (the same for every
+  app): the time from each key to the next frame.
 - **idle** is 30 s with the chat open: the page's main-thread time per second, and the CPU of the
   server's processes and of the rest of the launcher, from `/proc`.
 - **start** is `openbots stop`, then `openbots start`.
@@ -108,8 +109,8 @@ interleaved runs, the median with the range in brackets. "x" is OpenBots divided
 | sidebar: DOM nodes | 1522 (1522–1522) | 1071 (1071–1071) | 0.7x |
 | sidebar: scroll frame p95 (ms) | 17.2 (17.2–17.3) | 17.2 (17.1–17.2) | 1x |
 | sidebar: scroll frames over 25 ms (count) | 0 (0–0) | 0 (0–0) |  |
-| typing in the composer: key to frame p50 (ms) | 4.1 (4–4.4) | 6.6 (6.5–6.8) | 1.6x |
-| typing in the composer: key to frame p95 (ms) | 11.6 (7–13.4) | 17.1 (16.1–17.2) | 1.5x |
+| typing in the composer: key to frame p50 (ms) | 5.2 (5.1–6.3) | 4.7 (4.2–5.3) | 0.9x (ranges overlap) |
+| typing in the composer: key to frame p95 (ms) | 17.5 (17.4–18.3) | 17.3 (17.2–17.4) | 1x (ranges overlap) |
 | typing in the composer: keys seen (count) | 40 (40–40) | 40 (40–40) | 1x (ranges overlap) |
 | idle, chat open: page main-thread time (ms per s) | 10.1 (9.5–10.2) | 26.6 (25.5–28.7) | 2.6x |
 | idle, chat open: page script (ms per s) | 1.5 (1.1–1.5) | 2.4 (1.9–2.5) | 1.7x |
@@ -137,9 +138,66 @@ Read with care:
   ms/s) against OpenBots' page (2.3): the same server binary.
 - The **start** rows include work the launcher does after the server answers (see "The start",
   below): the server itself listens about 2 s after it is spawned.
+- The three **typing** rows were taken again on 2026-12-16 with PR #342 and keys on a fixed clock
+  (one of three sessions, load 11 to 10; all three are under "Typing", below). The rest of the
+  table is the run above.
 - The **"idle, no page open"** rows are measured 3 s after `openbots start` (the harness runs
   them right after the start scenario), so they show the server's work after a start, not a
   steady idle (see "The server's CPU", below).
+
+### Typing (PR #342, 2026-12-16)
+
+Typing in the composer was the one row behind the reference: key to frame p50 1.3x to 1.6x, and
+style work per key 2.5 to 2.8 ms against 0.3. It is no longer behind.
+
+- **The cause** (an invalidation trace, `--typing-trace`, 40 keys). The composer's surface is T3's
+  `ComposerSurface`, and its classes use `:has()`. The reference wraps its editor in the same
+  surface, so the rules alone were not the cause. What differed is what each key changed under
+  them. The text field was a React-controlled textarea, and React rewrote its default value (its
+  text child) on every render. A child-list change under a `:has()` anchor makes Chrome restyle
+  the anchor's whole subtree. The reference's editor changes a text node's characters, never the
+  child list.
+
+  | 40 keys | style recalcs | elements restyled | `:has()` subtree invalidations |
+  | --- | --- | --- | --- |
+  | reference | 16 | 239 | 2 |
+  | before #342 | 149 | 5,036 | 39 (one per key) |
+  | after #342 | 136 | 657 | 2 |
+
+- **The fix** (`apps/bot-web/src/features/chat/Composer.tsx`). The field keeps its own text while
+  you type. Text the app writes in (a send, a menu pick, a draft, dictation) is copied in by a
+  layout effect, before the auto-grow and the caret read it.
+- **The key clock.** The harness used to send a key, wait for Chrome to take it, then sleep 30 ms.
+  So each key came a fixed time after the page's previous frame. For a page that handles a key in
+  2 to 3 ms, that is about 1.5 ms before a 60 Hz display tick, so the key's frame waited for the
+  tick after. Our slow keys all came 31.5 to 32.4 ms after the frame before them. The p95 was set
+  by how long the page took over the key before: cutting work per key made it worse. Keys now go
+  down 35 to 55 ms apart on a fixed, seeded clock, the same for every app. On that clock the p95
+  is one display tick for every build, the reference too.
+- **Measured**: three sessions of 3 interleaved runs, load 9.6 to 14.2. The median, with the range
+  in brackets:
+
+  | session | | reference | before #342 | after #342 |
+  | --- | --- | --- | --- | --- |
+  | 1 | p50 (ms) | 5.2 (5–5.9) | 6.2 (5.9–7.9) | 5 (4.1–5.5) |
+  | | p95 (ms) | 18.2 (16.8–18.6) | 16.3 (15.9–16.8) | 16.8 (15.8–17.4) |
+  | 2 | p50 (ms) | 5.2 (5.1–6.3) | 6.1 (5.6–7.1) | 4.7 (4.2–5.3) |
+  | | p95 (ms) | 17.5 (17.4–18.3) | 16.8 (16.7–17.4) | 17.3 (17.2–17.4) |
+  | 3 | p50 (ms) | 6.2 (5.2–6.2) | 6.6 (6.4–7.2) | 4.6 (4–6.4) |
+  | | p95 (ms) | 16.8 (16.3–17.2) | 16.7 (15.9–17.9) | 17.2 (17.1–17.3) |
+  | all | style per key (ms) | 0.3 | 2.7 to 2.8 | 0.7 |
+  | all | main thread per key (ms) | 10.9 to 12.3 | 8.8 to 9.4 | 6.7 to 7 |
+
+  After #342, p50 and p95 are inside the reference's range in 3 of 3 sessions. On the old clock,
+  three sessions at load 2 to 11, p50 was inside it in 3 of 3 too (4.9, 4.7 and 4.1 against 6.1, 5.1
+  and 4.7). p95 was inside it in 1 of 3 (the resonance above).
+- **Tried and left out**: `field-sizing: content` as well, as T3's own textareas size, with no
+  style write or layout read per key. On top of the fix, style per key went down to the
+  reference's 0.3 ms, but p50 was worse in 4 of 5 sessions (7.7, 5.4, 7.5 and 6.1 against 4.7,
+  4.1, 4.7 and 4.6; better once, 3.9 against 5), with wide ranges, and it moved nothing else.
+- What is left per key: the auto-grow's two inline style writes and one layout read, Chrome's own
+  textarea editor, and React setting the hidden file input's `type` and `name` again. Each is a
+  small restyle (a median of 4 elements).
 
 ### What changed since 2026-12-14 (`main` 854996ed)
 
@@ -149,8 +207,7 @@ host was quieter: the reference moved the same way). Two rows moved on their own
 - The launcher's CPU with a tab open: 18 (17.3–28.7) to 6 (5.3–7) ms/s, 1.1x the reference's,
   ranges overlapping (PR #178, below).
 - Typing in the composer, key to frame: p50 6.6 (6.5–6.8) against the reference's 4.1 (4–4.4),
-  p95 17.1 against 11.6 (7–13.4). That is outside the ranges in this run, but not on a re-run (see
-  "Typing", below).
+  p95 17.1 against 11.6 (7–13.4). PR #342 closed it (see "Typing (PR #342)", above).
 
 ### What changed since 2026-12-13 (`main` 748919ed)
 
@@ -179,23 +236,6 @@ On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–
 
 ## Where OpenBots is still behind, and why
 
-- **Typing in the composer, key to frame p50 (1.3x to 1.5x).** Typing only, 4 sessions of 3 runs,
-  load 10 to 14. At p95 the two apps overlap in every session: 17.0 to 17.1 ms against 14.6 to 17.6.
-  At p50 it is 5.8 to 7.5 ms against 4.6 to 4.9, and the same with reduced motion on, so it is not
-  the avatars. Per key (`Performance.getMetrics` over the 40 keys), OpenBots' main thread does
-  less than the reference's: 7.7 to 8.6 ms against 10.1 to 11.1. Its style work is 2.5 to 2.7 ms
-  against 0.3 to 0.4.
-  - The cause, from an invalidation trace (`--typing-trace`): the composer's surface is T3's
-    `ComposerSurface`, and its classes use `:has()`. Every keystroke changes something inside it,
-    and Chrome then restyles the whole composer. The changes are: the auto-grow's two style writes
-    on the field, React setting the file input's `type` and `name` again on every update, and React
-    keeping the controlled field's text child in step with its value.
-  - Tried and taken out: `field-sizing: content`, as T3's own textarea does, with no style write
-    and no layout read per key, and the file input kept as one element. Over 2 sessions of 3 runs,
-    style per key went from 2.5 to 2.3 ms and p50 stayed inside its range. That is not worth the
-    risk to how the field sizes.
-  - What is left is the field's own text child under those `:has()` rules. Closing it needs an
-    uncontrolled field (the composer's text state rewritten), or T3's own editor.
 - **Idle page main-thread time (2.6x).** The cause is the avatars. Every roster row asks its avatar
   for the `idle` state (`apps/bot-web/src/features/roster/parts.tsx`, `AVATAR_STATE`), so each row
   on screen has a live player that plays beats (blinks, glances). With 30 rows about 17 are on

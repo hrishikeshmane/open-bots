@@ -30,8 +30,8 @@
 //   settings  a tap on Settings until its page shows: the first time in a page load, and again.
 //   sidebar   every one of the 30 rows in the DOM after a cold load; DOM nodes in the sidebar;
 //             frames while the wheel scrolls it.
-//   typing    40 keys into the composer of the open 200-message chat: key to next frame; the main
-//             thread's task, layout and style time while typing, per key.
+//   typing    40 keys into the composer of the open 200-message chat, 35 to 55 ms apart on a fixed
+//             clock: key to next frame; the main thread's task, layout and style time, per key.
 //   idle      30 s with the 200-message chat open and nothing happening: the page's main-thread time
 //             per second, and the CPU of the server's processes and of the rest of the launcher's;
 //             once per run, the same 30 s with no page open (the stack alone).
@@ -462,10 +462,19 @@ async function typingScenario(page: Page, app: App): Promise<Flat> {
     await page.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "disabled-by-default-devtools.timeline.invalidationTracking"] }, transferMode: "ReportEvents" });
   }
   const before = await metrics(page);
+  // Keys go down on a person's clock, the same for every app: 35 to 55 ms apart from a fixed seed,
+  // never "when the page has taken the last one". A key sent a fixed sleep after the page's ack
+  // lands at the same point of the display's 16.7 ms tick every time, so whether its frame waits a
+  // whole tick depended on how long the page took over the key before, not on what this key cost.
   const text = "the quick brown fox jumps over the lazy dog";
+  const startedAt = Date.now();
+  let due = 0;
+  let jitter = 0x2545f491;
   for (const key of text.slice(0, 40)) {
+    await sleep(Math.max(0, startedAt + due - Date.now()));
     await press(page, key);
-    await sleep(30);
+    jitter = (Math.imul(jitter ^ (jitter >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
+    due += 35 + (jitter % 21);
   }
   await sleep(200);
   const spent = await metrics(page);
@@ -485,6 +494,8 @@ async function typingScenario(page: Page, app: App): Promise<Flat> {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${app.label}-typing-trace.json`), JSON.stringify(traceEvents));
   }
+  // What else is moving while typing (a running animation asks for frames of its own).
+  if (values["typing-mutations"]) say(`  ${app.label} animations running: ${await page.evaluate(`JSON.stringify(document.getAnimations().filter((a) => a.playState === "running").map((a) => { const el = a.effect?.target; const name = el ? el.tagName.toLowerCase() + (el.dataset?.testid ? "[" + el.dataset.testid + "]" : "") + (el.getAttribute("class") ? "." + el.getAttribute("class").slice(0, 60) : "") : "?"; return (a.animationName ?? a.transitionProperty ?? a.constructor.name) + " " + (a.effect?.getTiming?.().iterations ?? "") + " on " + name; }).slice(0, 20))`)}`);
   if (values["typing-mutations"]) say(`  ${app.label} mutations while typing: ${await page.evaluate(`JSON.stringify([...window.__typingMutations].sort((a, b) => b[1] - a[1]).slice(0, 25))`)}`);
   if (profiling) {
     const { profile } = (await page.send("Profiler.stop")) as { profile: unknown };
