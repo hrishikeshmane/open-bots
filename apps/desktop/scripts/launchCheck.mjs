@@ -12,9 +12,10 @@
 // Linux needs a display (`xvfb-run -a node scripts/launchCheck.mjs …`). An AppImage runs with
 // APPIMAGE_EXTRACT_AND_RUN=1, so the check needs no FUSE. Exit 0 = the app opened and connected.
 //
-// Nothing of whoever runs it is touched: the app runs in a throwaway HOME (CFFIXED_USER_HOME too,
-// on macOS, and a mock keychain), and a last check fails if a file of OpenBots' appeared or changed
-// in the real home meanwhile (launchHome.mjs).
+// Nothing of whoever runs it is touched: the app runs in a throwaway HOME (on macOS with a mock
+// keychain), and a last check fails if a file of OpenBots' appeared or changed in the real home
+// meanwhile (launchHome.mjs). macOS keeps the app's defaults in the account's home whatever HOME
+// says: the check removes that file again when it made it.
 //
 // Always on (D83): the app's first run keeps no "no" for the person, and the service Settings'
 // switch would write for this install runs with the app closed. Never on the runner's own service
@@ -40,7 +41,7 @@ import * as NodeTimers from "node:timers/promises";
 import * as NodeUrl from "node:url";
 import * as NodeUtil from "node:util";
 
-import { homeChanges, launchEnv, realHomes, snapshotHomes } from "./launchHome.mjs";
+import { homeChanges, launchEnv, MAC_DEFAULTS_DOMAIN, MAC_KEYCHAIN_SERVICE, macPreferencesFile, realHomes, snapshotHomes } from "./launchHome.mjs";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -80,6 +81,11 @@ NodeFS.mkdirSync(env.OPEN_BOTS_CACHE_DIR, { mode: 0o700 });
 NodeFS.mkdirSync(env.HOME, { mode: 0o700 });
 const homesWatched = realHomes();
 const homesBefore = snapshotHomes(homesWatched, process.platform);
+// macOS: the app's defaults file (written in the account's home whatever HOME says) and its keychain item, before.
+const accountPrefs = macPreferencesFile(NodeOS.userInfo().homedir);
+const prefsBefore = process.platform === "darwin" && NodeFS.existsSync(accountPrefs);
+const keychainHas = () => NodeChildProcess.spawnSync("/usr/bin/security", ["find-generic-password", "-s", MAC_KEYCHAIN_SERVICE], { stdio: "ignore" }).status === 0;
+const keychainBefore = process.platform === "darwin" && keychainHas();
 
 const say = (message) => console.log(`[launch-check] ${message}`);
 const results = [];
@@ -597,7 +603,16 @@ try {
     const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env: serviceEnv ?? env, encoding: "utf8", timeout: 120_000 });
     say(`stop: ${`${stopped.stdout}${stopped.stderr}`.trim().split("\n").at(-1) ?? ""}`);
   }
-  const written = homeChanges(homesBefore, snapshotHomes(homesWatched, process.platform));
+  if (process.platform === "darwin") {
+    if (!prefsBefore && NodeFS.existsSync(accountPrefs)) {
+      // Through the preferences daemon, which would write its cached copy back over a plain unlink.
+      const removed = NodeChildProcess.spawnSync("/usr/bin/defaults", ["delete", MAC_DEFAULTS_DOMAIN], { encoding: "utf8" });
+      say(`macOS wrote the app's defaults in the account's home (it ignores HOME): defaults delete ${MAC_DEFAULTS_DOMAIN} exit ${removed.status}`);
+      if (NodeFS.existsSync(accountPrefs)) NodeFS.rmSync(accountPrefs, { force: true });
+    } else if (prefsBefore) say(`the account already had ${accountPrefs}: left as it was (macOS may have added to it)`);
+    check("no OpenBots item was added to the keychain of whoever runs the check", keychainBefore || !keychainHas());
+  }
+  const written = homeChanges(homesBefore, snapshotHomes(homesWatched, process.platform)).filter((file) => !(prefsBefore && file === accountPrefs));
   check("nothing was written in the home of whoever runs the check", written.length === 0, written.join(", "));
   NodeFS.mkdirSync(artifacts, { recursive: true });
   NodeFS.writeFileSync(NodePath.join(artifacts, "app-output.log"), output);

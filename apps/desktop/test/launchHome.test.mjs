@@ -2,18 +2,17 @@ import assert from "node:assert/strict";
 import * as NodePath from "node:path";
 import { test } from "node:test";
 
-import { homeChanges, launchEnv, realHomes, snapshotHomes, watchedPaths } from "../scripts/launchHome.mjs";
+import { homeChanges, launchEnv, macPreferencesFile, realHomes, snapshotHomes, watchedPaths } from "../scripts/launchHome.mjs";
 
 const scratch = "/tmp/openbots-launch-abc";
 const base = { HOME: "/Users/someone", PATH: "/usr/bin", XDG_CONFIG_HOME: "/Users/someone/.config", XDG_CACHE_HOME: "/Users/someone/.cache", OPEN_BOTS_DEV_DIR: "/Users/someone/dev", ELECTRON_RUN_AS_NODE: "1" };
 const env = launchEnv({ base, scratch, ports: { server: 4983, web: 5383, control: 4989 } });
 const inside = (value) => typeof value === "string" && value.startsWith(`${scratch}${NodePath.sep}`);
 
-test("the app under a launch check has a home of its own, for CoreFoundation too", () => {
-  for (const name of ["HOME", "CFFIXED_USER_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "OPEN_BOTS_HOME", "OPEN_BOTS_BIN_DIR", "OPEN_BOTS_CACHE_DIR", "OPEN_BOTS_DESKTOP_USER_DATA"]) {
+test("the app under a launch check has a home of its own", () => {
+  for (const name of ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "OPEN_BOTS_HOME", "OPEN_BOTS_BIN_DIR", "OPEN_BOTS_CACHE_DIR", "OPEN_BOTS_DESKTOP_USER_DATA"]) {
     assert.ok(inside(env[name]), `${name} is ${env[name]}, not inside the scratch folder`);
   }
-  assert.equal(env.CFFIXED_USER_HOME, env.HOME, "CFPreferences writes under the same throwaway home");
   assert.equal(env.PATH, "/usr/bin", "the rest of the check's environment is passed on");
   assert.deepEqual([env.OPEN_BOTS_SERVER_PORT, env.OPEN_BOTS_WEB_PORT, env.OPEN_BOTS_CONTROL_PORT], ["4983", "5383", "4989"]);
   assert.ok(!("OPEN_BOTS_DEV_DIR" in env) && !("ELECTRON_RUN_AS_NODE" in env), "a dev stack's variables and plain-Node mode are dropped");
@@ -29,6 +28,7 @@ test("the real homes are the account's and the shell's", () => {
 
 test("the watched paths name the macOS preferences file and the Linux folders the app could write", () => {
   assert.ok(watchedPaths("darwin").includes("Library/Preferences/com.openbots.desktop.plist"));
+  assert.equal(macPreferencesFile("/Users/a"), "/Users/a/Library/Preferences/com.openbots.desktop.plist", "the file the check removes is the one it watches");
   assert.ok(watchedPaths("darwin").includes(".pki") && watchedPaths("linux").includes(".pki"), "Chromium's NSS database lives under $HOME");
   assert.ok(watchedPaths("linux").includes(".config/OpenBots") && watchedPaths("linux").includes(".config/autostart/openbots.desktop"));
 });

@@ -2,10 +2,11 @@
 //
 // A check runs on a release runner and on a developer's computer alike, so the app it opens must
 // write nothing in the home of whoever runs it. Pointing the app's own folders elsewhere is not
-// enough: Chromium keeps its NSS database and caches under $HOME, and on macOS CoreFoundation
-// writes the app's preferences (~/Library/Preferences/<app id>.plist) under the home of the user's
-// account, whatever $HOME says, unless CFFIXED_USER_HOME names another. So the app gets a home of
-// its own, and the check compares the paths below in the real home before and after.
+// enough: Chromium keeps its NSS database and caches under $HOME, so the app gets a home of its
+// own, and the check compares the paths below in the real home before and after. One write no
+// environment moves: on macOS the preferences daemon keeps the app's defaults in
+// ~/Library/Preferences/<app id>.plist of the account's home, whatever $HOME or CFFIXED_USER_HOME
+// say (measured on a macOS 15 runner): the check removes that file again when it made it.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -22,8 +23,6 @@ export function launchEnv({ base, scratch, ports, appImage = false }) {
   const env = {
     ...base,
     HOME: home,
-    // CoreFoundation's own home (CFPreferences, NSUserDefaults): it reads the account's home, not $HOME.
-    CFFIXED_USER_HOME: home,
     OPEN_BOTS_HOME: NodePath.join(scratch, "state"),
     OPEN_BOTS_BIN_DIR: NodePath.join(scratch, "bin"),
     OPEN_BOTS_CACHE_DIR: NodePath.join(scratch, "cache"),
@@ -84,6 +83,12 @@ export function snapshotHomes(homes, platform, { stat = (file) => NodeFS.lstatSy
   }
   return shot;
 }
+
+/** The app's macOS defaults domain, and its file in a home (what `defaults delete` removes). */
+export const MAC_DEFAULTS_DOMAIN = "com.openbots.desktop";
+export const macPreferencesFile = (home) => NodePath.join(home, "Library", "Preferences", `${MAC_DEFAULTS_DOMAIN}.plist`);
+/** Electron's cookie key in a macOS keychain: "<productName> Safe Storage". */
+export const MAC_KEYCHAIN_SERVICE = "OpenBots Safe Storage";
 
 /** The paths that appeared or changed between two snapshots. */
 export const homeChanges = (before, after) => [...after].filter(([file, time]) => time !== null && before.get(file) !== time).map(([file]) => file);
