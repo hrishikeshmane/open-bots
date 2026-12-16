@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const toastSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/toast", () => ({ toast: toastSpy }));
-const { DecisionDock, DOCK_SETTLE_MS, forwardTyping } = await import("./DecisionDock");
+const { ANSWERED_ELSEWHERE_WAIT_MS, DecisionDock, DOCK_SETTLE_MS, forwardTyping } = await import("./DecisionDock");
 const { DOCK_LEFT_EVENT } = await import("./Feed");
 
 class Observer {
@@ -130,12 +130,54 @@ describe("the decisions dock", () => {
     const failing = { ...controller, respond: async () => "All fibers interrupted without error" };
     const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: failing as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows: [approval("a", "Run a command?")], threadId: "t1" };
     await act(async () => root!.render(createElement(DecisionDock, props)));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const allow = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Allow once"))!;
     await act(async () => allow.click());
+    // The card still waits on the server: it may yet close (another tab's answer), so nothing is said yet.
+    expect(toastSpy).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(ANSWERED_ELSEWHERE_WAIT_MS));
     expect(frontKeys(host)).toEqual(["request:a"]);
     expect(toastSpy).toHaveBeenCalledTimes(1);
     expect(toastSpy).toHaveBeenCalledWith({ type: "error", title: "Couldn't send your answer. Try again." });
     expect(host.textContent).not.toContain("fibers");
+  });
+
+  it("an answer refused because another tab answered first says so, never \"Try again\" (qa-5)", async () => {
+    toastSpy.mockClear();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const refused = { ...controller, respond: async () => "Unknown pending approval request" };
+    const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: refused as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows: [approval("a", "Run a command?")], threadId: "t1" };
+    await act(async () => root!.render(createElement(DecisionDock, props)));
+    const deny = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Deny"))!;
+    await act(async () => deny.click());
+    expect(toastSpy).not.toHaveBeenCalled();
+    // The other tab's Allow once reaches this page a moment after the refusal: the card closes.
+    await act(async () => root!.render(createElement(DecisionDock, { ...props, rows: [] })));
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenCalledWith({ title: "Answered elsewhere first", description: "The chat shows what was decided." });
+    await act(async () => vi.advanceTimersByTime(ANSWERED_ELSEWHERE_WAIT_MS));
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refusal that comes after the card already closed says answered elsewhere at once", async () => {
+    toastSpy.mockClear();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    let refuse: (value: string) => void = () => {};
+    const slow = { ...controller, respond: () => new Promise<string>((resolve) => (refuse = resolve)) };
+    const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: slow as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows: [approval("a", "Run a command?")], threadId: "t1" };
+    await act(async () => root!.render(createElement(DecisionDock, props)));
+    const allow = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Allow once"))!;
+    await act(async () => allow.click());
+    const closed = { ...approval("a", "Run a command?") };
+    await act(async () => root!.render(createElement(DecisionDock, { ...props, rows: [{ ...closed, approval: { ...closed.approval, live: false } }] })));
+    await act(async () => refuse("Unknown pending approval request"));
+    expect(toastSpy).toHaveBeenCalledWith({ title: "Answered elsewhere first", description: "The chat shows what was decided." });
+    expect(toastSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
   });
 
   describe("a press the page lost (the tab closed or the phone slept before the answer left)", () => {
