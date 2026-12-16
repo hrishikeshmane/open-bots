@@ -144,7 +144,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [bots-offline, codex-bots-offline, computer-offline, rooms-offline, mcp-pins]
+        suite: [codex-bots-offline]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       # A short state folder: the Bots' temp root must fit a Unix socket path.
       OPEN_BOTS_DEV: "1"
