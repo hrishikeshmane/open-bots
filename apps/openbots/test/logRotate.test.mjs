@@ -48,10 +48,25 @@ describe("log rotation", () => {
     const missing = [];
     for (let n = 0; n < total; n += 1) if (!seen.has(n)) missing.push(n);
     assert.ok(rotations >= 3, `rotated ${rotations} times`);
-    // Only what is written in the one system call between the last read and the truncate can be
-    // lost (measured: 6 to 37 lines in 1,000 rotations, at most one burst when the rotation is
-    // preempted there); the plain copy then truncate lost 459 lines over 11 rotations here.
+    // Only what is written between the last read and the truncate is lost (measured with
+    // the rotation harness: about 1 line a rotation; logRotate.mjs and docs/design/install-v04.md);
+    // the plain copy then truncate lost 459 lines over 11 rotations here.
     assert.ok(missing.length <= 60, `${missing.length} of ${total} lines lost over ${rotations} rotations (first: ${missing.slice(0, 5).join(", ")})`);
+  });
+
+  it("copies what a writer added past the bulk's bound in the last pass, at most one chunk more (it was dropped)", async () => {
+    const dir = freshDir();
+    const log = path.join(dir, "server.log");
+    const lines = (from, count) => Array.from({ length: count }, (_, index) => `${String(from + index).padStart(8, "0")}${"x".repeat(91)}\n`).join("");
+    // As when a writer outpaced the bulk: the bulk stops at its bound (100 KB of a 300 KB file).
+    fs.writeFileSync(log, lines(0, 3000), { mode: 0o600 });
+    assert.equal(await rotateLog(log, { maxBytes: 1000, copyLimitBytes: 100_000 }), true);
+    assert.equal(fs.readFileSync(`${log}.1`, "utf8"), lines(0, 3000), "every line copied");
+    assert.equal(fs.statSync(log).size, 0);
+    // The pass that keeps the thread is bounded: one chunk (1 MiB) past where the bulk stopped.
+    fs.writeFileSync(log, "z".repeat(3 * 1024 * 1024), { mode: 0o600 });
+    assert.equal(await rotateLog(log, { maxBytes: 1000, copyLimitBytes: 100_000 }), true);
+    assert.equal(fs.statSync(`${log}.1`).size, 100_000 + 1024 * 1024);
   });
 
   it("never writes through a link planted where its copy goes", async () => {
