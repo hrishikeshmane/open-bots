@@ -176,7 +176,7 @@ titled "Asks first · No apps", in view; with a saved rule its words show in ful
 rule · No apps", not the shield alone) and a tap opens Rules. "Needs you" becomes the face's badge,
 said in words by the row's line and accessible name, on the sidebar, the phone home and the pill.
 
-## 5. Size: words that grow, targets a finger can hit (type-scale, 2026-12-15)
+## 5. Size: words that grow, targets a finger can hit (2026-12-15)
 
 - **Every text size is a rem token** from bot-ui theme.css's type scale, named by its px at the
   browser's 16px default (`text-13` is 13px there, larger when a person raises the browser's or the
@@ -204,7 +204,6 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   default had whole (docs/dev/qa.md). A control scrolled out of its scroller is measured where a
   scroll brings it; one under an open sheet, dialog, menu or a fixed bar at its centre is not a
   target there and is measured in its own shot. No control is left out by name for being out of
-reach; two findings are excused by name with their reasons (the composer's one-line field, New
-Bot's model chip: `PHONE_TARGET_EXCEPTIONS`). CI runs the four shapes with the
-  dialogs every night (`calm-audit` in e2e-nightly.yml; about 25 minutes on a runner, too long for
+  reach; two findings are excused by name with their reasons (the composer's one-line field, New
+  Bot's model chip: `PHONE_TARGET_EXCEPTIONS`). CI runs the four shapes with the dialogs every night (`calm-audit` in e2e-nightly.yml; about 25 minutes on a runner, too long for
   every push).
