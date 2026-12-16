@@ -19,6 +19,9 @@
 //     (`<label>-2000-message-chat-fully-loaded-<n>.heapsnapshot`), for a diff of what a build holds.
 //   --cpu-profile DIR writes a V8 CPU profile of every measured stream and Tasks wheel (`<label>-<what>-<n>.cpuprofile`;
 //     read it with scripts/qa/perf-profile.mjs). The profiler costs time: numbers from that run are not results.
+//   --trace DIR writes a DevTools trace of every measured stream and Tasks wheel and its summary (main-thread
+//     self time by event: script, style, layout, paint; `<label>-<what>-<n>.trace.json` and `.trace-summary.json`;
+//     read the frames in it with scripts/qa/trace-frames.mjs). Tracing costs time too.
 //
 // Scenarios (--only; `soak` runs only when named):
 //   bundle  what index.html makes a cold load fetch: the entry, its modulepreloads and CSS, raw and
@@ -504,6 +507,17 @@ function traceSummary(events: ReadonlyArray<TraceEvent>) {
   };
 }
 
+/** `--trace DIR`: the trace's summary (`<label>-<what>-<n>.trace-summary.json`) and the trace itself (`.trace.json`, for DevTools' Performance panel). */
+function writeTrace(events: ReadonlyArray<TraceEvent>, what: string) {
+  const dir = path.resolve(values.trace!);
+  fs.mkdirSync(dir, { recursive: true });
+  const base = `${currentLabel}-${what.replace(/[^a-z0-9]+/gi, "-")}`;
+  let n = 1;
+  while (fs.existsSync(path.join(dir, `${base}-${n}.trace-summary.json`))) n += 1;
+  fs.writeFileSync(path.join(dir, `${base}-${n}.trace-summary.json`), JSON.stringify(traceSummary(events), null, 1));
+  fs.writeFileSync(path.join(dir, `${base}-${n}.trace.json`), JSON.stringify({ traceEvents: events }));
+}
+
 const taskMs = async (page: Page) => {
   const { metrics } = (await page.send("Performance.getMetrics")) as { metrics: Array<{ name: string; value: number }> };
   const get = (name: string) => (metrics.find((metric) => metric.name === name)?.value ?? 0) * 1000;
@@ -801,14 +815,7 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
   const seen = await done();
   if (seen.marks.done !== undefined) bot.marker = marker;
   if (profiling) writeProfile(((await page.send("Profiler.stop")) as { profile: unknown }).profile, label);
-  if (tracing !== null) {
-    const dir = path.resolve(values.trace!);
-    fs.mkdirSync(dir, { recursive: true });
-    const base = `${currentLabel}-${label.replace(/[^a-z0-9]+/gi, "-")}`;
-    let n = 1;
-    while (fs.existsSync(path.join(dir, `${base}-${n}.trace-summary.json`))) n += 1;
-    fs.writeFileSync(path.join(dir, `${base}-${n}.trace-summary.json`), JSON.stringify(traceSummary(await tracing()), null, 1));
-  }
+  if (tracing !== null) writeTrace(await tracing(), label);
   const frame = JSON.parse(await page.evaluate("window.__perf.framesStop()")) as Awaited<ReturnType<typeof frames>>;
   const after = await taskMs(page);
   await page.evaluate("window.__perf.walk = false, 0");
@@ -1110,6 +1117,7 @@ async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
   // The wheel over the list for 2 s, up from the end.
   const at = JSON.parse(await page.evaluate(`(() => { const r = document.querySelector('[data-testid=tasks-page]').getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`)) as [number, number];
   const profiling = values["cpu-profile"] !== undefined;
+  const tracing = values.trace !== undefined ? await startTrace(page) : null;
   if (profiling) {
     await page.send("Profiler.enable");
     await page.send("Profiler.setSamplingInterval", { interval: 200 });
@@ -1122,6 +1130,7 @@ async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
     }
   });
   if (profiling) writeProfile(((await page.send("Profiler.stop")) as { profile: unknown }).profile, `${name} wheel`);
+  if (tracing !== null) writeTrace(await tracing(), `${name} wheel`);
   out[`${name}: wheel, frame p95 (ms)`] = scrolled.p95;
   out[`${name}: wheel, React commits (count)`] = scrolled.commits;
   out[`${name}: wheel, longest main-thread task (ms)`] = scrolled.longestTask;
