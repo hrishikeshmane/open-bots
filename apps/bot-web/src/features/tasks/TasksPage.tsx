@@ -477,9 +477,10 @@ function TaskRow(props: {
               title={line}
             >
               {task.group === "waiting" && task.kind === "failed" ? <span className="text-destructive-foreground">{line}</span> : line}
-              {task.group === "done" && task.outcome === "failed" ? <span className="text-destructive-foreground"> · didn't finish</span> : null}
-              {task.group === "done" && task.outcome === "quiet" ? <span> · Nothing new</span> : null}
-              {task.group === "done" && task.outcome === "stopped" ? <span> · Stopped</span> : null}
+              {/* A row with no words of its own already says its outcome (lineOf): once, never "Stopped · Stopped". */}
+              {task.group === "done" && task.line && task.outcome === "failed" ? <span className="text-destructive-foreground"> · didn't finish</span> : null}
+              {task.group === "done" && task.line && task.outcome === "quiet" ? <span> · Nothing new</span> : null}
+              {task.group === "done" && task.line && task.outcome === "stopped" ? <span> · Stopped</span> : null}
               {task.group === "done" && task.unread ? <span aria-label="unread" className="ms-1.5 inline-block size-2 rounded-full bg-strong align-[1px]" /> : null}
             </div>
           </div>
@@ -594,7 +595,7 @@ function workingFor(at: number, now: number): string {
 function lineOf(task: AnyTask): string {
   if (task.line) return task.line;
   if (task.group === "working") return "Working…";
-  if (task.group === "done") return task.outcome === "failed" ? "Didn't finish" : task.outcome === "stopped" ? "Stopped" : "Replied";
+  if (task.group === "done") return task.outcome === "failed" ? "Didn't finish" : task.outcome === "stopped" ? "Stopped" : task.outcome === "quiet" ? "Nothing new" : "Replied";
   return "Waits for you";
 }
 
