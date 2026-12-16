@@ -12,6 +12,8 @@
 //   add `memory` to --only for ten minutes of use per run (every build at once, in its own Chrome).
 //   --net MBPS,RTT_MS: the load and routes rows over an emulated link (a phone on a remote link),
 //     e.g. --net 20,40; loopback otherwise, where bytes cost only parse time.
+//   --reduced-motion: every page as a person with "reduce motion" on sees it (no avatar players).
+//   --cpu-profile DIR: a V8 CPU profile of each app's typing pass (`<label>-typing-<run>.cpuprofile`).
 //
 // The seed is perf.ts's (`<state>/perf-seed.json`: chats of 6, 200 and 2,000 messages, 30 Bots with
 // `--bots 30`); this script reads it and never writes a turn, so both apps see the same chats.
@@ -28,7 +30,8 @@
 //   settings  a tap on Settings until its page shows: the first time in a page load, and again.
 //   sidebar   every one of the 30 rows in the DOM after a cold load; DOM nodes in the sidebar;
 //             frames while the wheel scrolls it.
-//   typing    40 keys into the composer of the open 200-message chat: key to next frame.
+//   typing    40 keys into the composer of the open 200-message chat: key to next frame; the main
+//             thread's task, layout and style time while typing, per key.
 //   idle      30 s with the 200-message chat open and nothing happening: the page's main-thread time
 //             per second, and the CPU of the server's processes and of the rest of the launcher's;
 //             once per run, the same 30 s with no page open (the stack alone).
@@ -64,6 +67,10 @@ const { values } = parseArgs({
     "memory-ms": { type: "string", default: "600000" },
     "idle-ms": { type: "string", default: "30000" },
     net: { type: "string" },
+    "reduced-motion": { type: "boolean", default: false },
+    "cpu-profile": { type: "string" },
+    "typing-mutations": { type: "boolean", default: false },
+    "typing-trace": { type: "string" },
     "no-reference": { type: "boolean", default: false },
     "keep-running": { type: "boolean", default: false },
   },
@@ -431,21 +438,75 @@ async function sidebarScenario(page: Page, app: App): Promise<Flat> {
   return out;
 }
 
+const typingRuns = new Map<string, number>();
 async function typingScenario(page: Page, app: App): Promise<Flat> {
   const bot = seed.bots.mid;
   await openChatPage(page, app, bot);
   await page.evaluate(`(() => { ${app.composer}.focus(); return 0; })()`);
   await page.evaluate("window.__perf.keysTake(), 0");
+  const profiling = values["cpu-profile"] !== undefined;
+  if (profiling) {
+    await page.send("Profiler.enable");
+    await page.send("Profiler.setSamplingInterval", { interval: 100 });
+    await page.send("Profiler.start");
+  }
+  if (values["typing-mutations"]) {
+    await page.evaluate(`(() => { const seen = new Map(); window.__typingMutations = seen; const name = (el) => el && el.nodeType === 1 ? el.tagName.toLowerCase() + (el.dataset?.testid ? "[" + el.dataset.testid + "]" : "") + (el.id ? "#" + el.id : "") : String(el?.nodeName); new MutationObserver((list) => { for (const m of list) { const key = m.type + " " + (m.attributeName ?? "") + " on " + name(m.target) + " < " + name(m.target.parentElement) + " < " + name(m.target.parentElement?.parentElement); seen.set(key, (seen.get(key) ?? 0) + 1); } }).observe(document, { subtree: true, attributes: true, childList: true, characterData: true }); return 0; })()`);
+  }
+  const traceEvents: Array<unknown> = [];
+  let traceOff: (() => void) | null = null;
+  if (values["typing-trace"]) {
+    traceOff = page.on((message: { method: string; params: { value: Array<unknown> } }) => {
+      if (message.method === "Tracing.dataCollected") traceEvents.push(...message.params.value);
+    });
+    await page.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "disabled-by-default-devtools.timeline.invalidationTracking"] }, transferMode: "ReportEvents" });
+  }
+  const before = await metrics(page);
   const text = "the quick brown fox jumps over the lazy dog";
   for (const key of text.slice(0, 40)) {
     await press(page, key);
     await sleep(30);
   }
   await sleep(200);
+  const spent = await metrics(page);
+  if (traceOff !== null) {
+    const complete = new Promise<void>((resolve) => {
+      const stop = page.on((message: { method: string }) => {
+        if (message.method === "Tracing.tracingComplete") {
+          stop();
+          resolve();
+        }
+      });
+    });
+    await page.send("Tracing.end");
+    await complete;
+    traceOff();
+    const dir = path.resolve(values["typing-trace"]!);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${app.label}-typing-trace.json`), JSON.stringify(traceEvents));
+  }
+  if (values["typing-mutations"]) say(`  ${app.label} mutations while typing: ${await page.evaluate(`JSON.stringify([...window.__typingMutations].sort((a, b) => b[1] - a[1]).slice(0, 25))`)}`);
+  if (profiling) {
+    const { profile } = (await page.send("Profiler.stop")) as { profile: unknown };
+    const dir = path.resolve(values["cpu-profile"]!);
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `${app.label}-typing-${(typingRuns.get(app.label) ?? 0) + 1}.cpuprofile`;
+    typingRuns.set(app.label, (typingRuns.get(app.label) ?? 0) + 1);
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(profile));
+  }
   const keys = JSON.parse(await page.evaluate("window.__perf.keysTake()")) as { keys: number; p50: number; p95: number; max: number };
   await clearComposer(page, app);
   if (keys.keys < 30) fail(`${app.label}: only ${keys.keys} of 40 keys reached the composer`);
-  return { "typing in the composer: key to frame p50 (ms)": keys.p50, "typing in the composer: key to frame p95 (ms)": keys.p95, "typing in the composer: keys seen (count)": keys.keys };
+  const perKey = (ms: number) => Math.round((ms / Math.max(1, keys.keys)) * 100) / 100;
+  return {
+    "typing in the composer: key to frame p50 (ms)": keys.p50,
+    "typing in the composer: key to frame p95 (ms)": keys.p95,
+    "typing in the composer: keys seen (count)": keys.keys,
+    // Everything on the main thread while typing (an idle page's own work included), per key.
+    "typing in the composer: main-thread tasks per key (ms)": perKey(spent.task - before.task),
+    "typing in the composer: layout per key (ms)": perKey(spent.layout - before.layout),
+    "typing in the composer: style per key (ms)": perKey(spent.style - before.style),
+  };
 }
 
 async function idleScenario(page: Page, app: App): Promise<Flat> {
@@ -544,6 +605,7 @@ try {
     const page: Page = await chrome.newPage({ width: 1440, height: 900 });
     browsers.push({ app, chrome, page });
     await page.send("Performance.enable");
+    if (values["reduced-motion"]) await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${pageProbe.toString()})()` });
     // A bot-web build's pairing allows its own origin at the launcher's control API.
     const port = app === reference ? values["web-port"]! : new URL(app.origin).port;
