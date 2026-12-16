@@ -163,6 +163,18 @@ describe("one Bot cannot read another Bot's Claude data (FOUNDATION §11f)", () 
       assert.equal(writeBotFolderSettings(solo.paths, [only]).written, 1);
       assert.equal(fs.readFileSync(file, "utf8"), `${JSON.stringify(settingsOf(only), null, 2)}\n`);
       assert.ok(!fs.readFileSync(file, "utf8").includes("-gone"));
+      // So with a stale sandbox entry of ours, and a stale env file, in that layout.
+      const canonical = fs.readFileSync(file, "utf8");
+      const staleTemp = settingsOf(only);
+      staleTemp.sandbox.filesystem.denyRead = [...staleTemp.sandbox.filesystem.denyRead, path.join(botClaudeTempDirs(solo.paths)[0], "-gone")];
+      fs.writeFileSync(file, JSON.stringify(staleTemp));
+      assert.equal(writeBotFolderSettings(solo.paths, [only]).written, 1);
+      assert.equal(fs.readFileSync(file, "utf8"), canonical);
+      const staleEnv = settingsOf(only);
+      staleEnv.env.CLAUDE_ENV_FILE = "/elsewhere.env";
+      fs.writeFileSync(file, JSON.stringify(staleEnv));
+      assert.equal(writeBotFolderSettings(solo.paths, [only]).written, 1);
+      assert.equal(fs.readFileSync(file, "utf8"), canonical);
     } finally {
       solo.cleanup();
     }
