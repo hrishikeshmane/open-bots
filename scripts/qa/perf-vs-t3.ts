@@ -7,7 +7,7 @@
 // reference, build …) so the machine's noise favours neither. Median and range over --runs.
 //
 //   node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-running   (seeds once)
-//   node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start]
+//   node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start,panel]
 //     [--web openbots=apps/bot-web/dist] [--web before=DIR …] [--memory-ms 600000] [--out DIR] [--keep-running]
 //   add `memory` to --only for ten minutes of use per run (every build at once, in its own Chrome).
 //   --net MBPS,RTT_MS: the load and routes rows over an emulated link (a phone on a remote link),
@@ -30,6 +30,9 @@
 //   switch    a tap on the sidebar row of the other of two chats (6 and 200 messages) until its last
 //             message is in view; the first open of the 2,000-message chat.
 //   settings  a tap on Settings until its page shows: the first time in a page load, and again.
+//   panel     (OpenBots builds only: the reference has no Bot panel) a tap on the chat's panel toggle
+//             until the panel shows the Bot's name: right after a cold load of the chat (300 ms after
+//             it could take typing) and 3 s after one; then closed again.
 //   sidebar   every one of the 30 rows in the DOM after a cold load; DOM nodes in the sidebar;
 //             frames while the wheel scrolls it.
 //   typing    40 keys into the composer of the open 200-message chat, 35 to 55 ms apart on a fixed
@@ -448,6 +451,28 @@ async function settingsScenario(page: Page, app: App): Promise<Flat> {
   return out;
 }
 
+const PANEL_SHOWN = `(() => { const name = document.querySelector('[data-testid=bot-panel-name]'); return !!name && name.getBoundingClientRect().height > 0; })()`;
+async function panelScenario(page: Page, app: App): Promise<Flat> {
+  const out: Flat = {};
+  const bot = seed.bots.mid;
+  for (const [when, waitMs] of [["right after a cold load", 300], ["3 s after a cold load", 3000]] as const) {
+    const shown = lastMessageShown(app, bot.marker);
+    // The panel starts closed: a stored "open" from an earlier pass is cleared with the rest of the origin's storage.
+    await page.goto("about:blank");
+    await page.send("Network.clearBrowserCache");
+    await page.send("Storage.clearDataForOrigin", { origin: app.origin, storageTypes: "indexeddb,cache_storage,service_workers" }).catch(() => undefined);
+    await navigate(page, `${app.origin}${app.chatPath(bot)}`);
+    await page.evaluate(`(() => { try { localStorage.removeItem("openbots:details-open"); } catch {} return 0; })()`);
+    const loaded = JSON.parse(await page.evaluate(`window.__perf.watch(${JSON.stringify({ typeable: `(${composerTypeable(app)}) && (${shown})` })}, { quietMs: 0, timeoutMs: 60000, since: 0 })`)) as Watched;
+    if (loaded.timedOut) await evidence(page, app, "the chat before the panel");
+    await sleep(waitMs);
+    const seen = await timed(page, app, { shown: PANEL_SHOWN }, `document.querySelector('[data-testid=chat-pill-toggle]').click()`);
+    out[`open the Bot panel, ${when} (ms)`] = seen.marks.shown ?? Number.NaN;
+    await page.evaluate(`(() => { document.querySelector('[data-testid=chat-pill-toggle]')?.click(); try { localStorage.removeItem("openbots:details-open"); } catch {} return 0; })()`);
+  }
+  return out;
+}
+
 async function sidebarScenario(page: Page, app: App): Promise<Flat> {
   const out: Flat = {};
   const result = await load(page, app, app.chatPath(seed.bots.short), { all: `${app.sidebarRows}.length >= ${BOTS}` }, true);
@@ -666,6 +691,7 @@ try {
       if (only.has("routes")) add(app.label, await routesScenario(page, app));
       if (only.has("switch")) add(app.label, await switchScenario(page, app));
       if (only.has("settings")) add(app.label, await settingsScenario(page, app));
+      if (only.has("panel") && app !== reference) add(app.label, await panelScenario(page, app));
       if (only.has("sidebar")) add(app.label, await sidebarScenario(page, app));
       if (only.has("typing")) add(app.label, await typingScenario(page, app));
       // One app's page at a time: the other rests on about:blank, so the stack serves one client.
