@@ -99,7 +99,7 @@ export async function pairWindow(launcher, { log = () => {}, beforeStart = async
 
 /**
  * Runs `args` (firstRun.mjs setupArgs) and hands each line it prints to `onLine` as it comes.
- * `{ ok, message, lines }`; a first setup downloads the chat server, so it may take minutes.
+ * `{ ok, message, word, lines }` (word: the launcher's status word of a failure, or null); a first setup downloads the chat server, so it may take minutes.
  */
 export function runSetup(launcher, args, { onLine = () => {}, env = {}, timeoutMs = 20 * 60_000 } = {}) {
   return new Promise((resolve) => {
@@ -128,7 +128,7 @@ export function runSetup(launcher, args, { onLine = () => {}, env = {}, timeoutM
       const result = { ok: code === 0, stdout: lines.join("\n"), stderr, error: code === 0 ? null : new Error(`setup exited ${code}`) };
       // A setup that stopped says why on its last `!` line; a launcher error on stderr.
       const warned = [...lines].reverse().find((line) => /^ {2}! /u.test(line));
-      resolve({ ok: result.ok, lines, message: result.ok ? null : (/\[openbots\] error:/u.test(stderr) || warned === undefined ? errorText(result) : (warned?.replace(/^ {2}! /u, "").replace(/\s{2,}/gu, ": ") ?? result.error.message)) });
+      resolve({ ok: result.ok, lines, word: result.ok ? null : failureWord(stderr), message: result.ok ? null : (/\[openbots\] error:/u.test(stderr) || warned === undefined ? errorText(result) : (warned?.replace(/^ {2}! /u, "").replace(/\s{2,}/gu, ": ") ?? result.error.message)) });
     });
   });
 }
