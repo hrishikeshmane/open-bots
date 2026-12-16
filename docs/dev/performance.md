@@ -403,6 +403,10 @@ the list's layout read and the browser's style and compositing) sometimes misses
 
 - `apps/openbots/test/static.test.mjs` "compressed answers": the bundle goes out compressed, and
   `/openbots.json`, images and tiny files do not.
+- `scripts/test/web-entry.test.mjs`: bot-web's entry (`main.tsx` and every file it imports at load
+  time, the feature registry's glob included; `scripts/lib/entryImports.mjs`) does not load the Bot
+  panel's code, which is a chunk of its own (`features/details/lazyPanel.tsx`). The failure names
+  the import chain that brought it back.
 - There is no bundle-size budget test yet. `perf.ts --only bundle` prints the initial JS by chunk.
   A timing gate cannot run on shared CI hosts, so these tables are re-taken by hand with the
   commands above.
