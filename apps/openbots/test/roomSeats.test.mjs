@@ -169,6 +169,22 @@ describe("room seats (rooms phase 1, R2/R3)", () => {
     assert.ok(!plan.sandboxRead.includes(fs.realpathSync(seatFolder(host.paths, "launch", "scout"))));
     assert.deepEqual(seatDenyPlan(host.paths, path.join(host.layout.projectsDir, "chief")).rules, []);
   });
+
+  // macOS: the bots settings re-allow the projects dir by name, and Seatbelt lets that allow win over a
+  // seat's deny of the same path (verify:rooms-offline (s): a seat's shell read the home Bots' MEMORY.md).
+  // A deny below it holds, so each home Bot's folder is denied by its own path too.
+  it("a seat's plan denies each home Bot's folder by its own path, besides the projects dir the bots settings re-allow", () => {
+    const plan = seatDenyPlan(host.paths, seatFolder(host.paths, "launch", "scout"));
+    const projects = fs.realpathSync(host.layout.projectsDir);
+    for (const bot of ["chief", "scout"]) {
+      const folder = path.join(projects, bot);
+      assert.ok(plan.sandboxRead.includes(folder), `${bot} in sandboxRead`);
+      assert.ok(plan.sandboxWrite.includes(folder), `${bot} in sandboxWrite`);
+      assert.ok(plan.rules.includes(`Read(/${folder}/**)`), `${bot}: a Read deny`);
+    }
+    assert.ok(plan.sandboxRead.includes(projects), "the projects dir itself stays denied (a Bot made after this ensure)");
+    assert.equal(new Set(plan.sandboxRead).size, plan.sandboxRead.length);
+  });
 });
 
 describe("room seats at the most a host takes (research 25 §6.5: 8 rooms of 6 Bots)", () => {
