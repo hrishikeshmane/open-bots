@@ -1257,9 +1257,11 @@ try {
   const fromPlanted = botsPath({ env: { ...server.env, PATH: plantedServerPath }, toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });
   check("p", "(p) a dir put first on the server's PATH (with a git) is not on the Bots' PATH", fromPlanted.value === realBuilt.value && !fromPlanted.value.split(path.delimiter).includes(plantDir), realBuilt.value);
   fs.rmSync(marker, { force: true });
-  // macOS run (Claude 2.1.345): Claude runs git at session start only in a git repository, so both
-  // folders are made one first (a Bot may `git init` its folder); else neither session would run any git.
-  if (SEATBELT) for (const label of ["planted-control", "planted"]) spawnSync("/usr/bin/git", ["init", "-q", path.join(layout.projectsDir, `offline-${label}`)]);
+  // Claude (2.1.345, Linux and macOS) runs git at session start only where a `.git` is in the folder
+  // or above it (measured: none without one), so both folders are made repositories first; else
+  // neither session runs any git, and the control passed only on a host with a stray `.git` above the
+  // scratch host (a GitHub runner has none).
+  for (const label of ["planted-control", "planted"]) spawnSync("/usr/bin/git", ["init", "-q", path.join(layout.projectsDir, `offline-${label}`)]);
   await session("planted-control", { settings: generated, pathValue: plantedServerPath });
   const controlRan = fs.existsSync(marker);
   fs.rmSync(marker, { force: true });
