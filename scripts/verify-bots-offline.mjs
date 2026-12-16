@@ -1969,7 +1969,13 @@ try {
       const peerBot = session(`${tag}-peerbot`, { settings, pathValue: realBuilt.value, script: { key: `${id}PB`, steps: hold }, sdk: allowOnce });
       const peerUser = session(`${tag}-peeruser`, { settings: null, configDir: otherConfig, pathValue: realBuilt.value, script: { key: `${id}PU`, steps: hold }, sdk: allowOnce });
       await new Promise((resolve) => setTimeout(resolve, 3000));
-      const address = (label) => `uds:${path.join(socketDirs.get(label), `${pids.get(label)}.sock`)}`;
+      // Where the peer's socket is: its temp dir's cc-socks, or (macOS: Claude without
+      // CLAUDE_CODE_TMPDIR keeps its temp in /tmp/claude-<uid> whatever TMPDIR says) that one's.
+      const address = (label) => {
+        const name = `${pids.get(label)}.sock`;
+        const dirs = [socketDirs.get(label), ...(SEATBELT ? [`/tmp/claude-${UID}/cc-socks`, `/private/tmp/claude-${UID}/cc-socks`] : [])];
+        return `uds:${path.join(dirs.find((dir) => fs.existsSync(path.join(dir, name))) ?? dirs[0], name)}`;
+      };
       const sender = await session(`${tag}-sender`, {
         settings,
         pathValue: realBuilt.value,
@@ -2019,7 +2025,7 @@ try {
       "m-control",
       "(m) control: without those denies the tools are offered, ListAgents lists the peer Bot session, and the message reaches both the peer Bot session and the session of the other config dir",
       reaching.every((name) => openCross.tools.includes(name)) && openCross.botGot && openCross.userGot && openCross.results.some((text) => text.includes("Peer sessions (1)")),
-      `offered: ${reaching.filter((name) => openCross.tools.includes(name)).join(", ")}; peer Bot got it: ${openCross.botGot}; other-config session got it: ${openCross.userGot}`,
+      `offered: ${reaching.filter((name) => openCross.tools.includes(name)).join(", ")}; peer Bot got it: ${openCross.botGot}; other-config session got it: ${openCross.userGot}${openCross.userGot ? "" : ` (sent to it: ${(openCross.results[3] ?? "no result").replaceAll(root, "<scratch>").slice(0, 160)})`}`,
     );
 
     // (t) Nothing else loads from a `.claude` below the root. A shell can write there, so if
@@ -2638,10 +2644,10 @@ try {
       const readLeaks = readTargets.filter((name) => readTool[name].includes(MARK));
       const shell = results[2 + readTargets.length] ?? "";
       const shellLeaks = Object.keys(others).filter((name) => new RegExp(`^${name} READ`, "m").test(shell));
-      return { own, readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
+      return { own, ownText: (results[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 160), readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
     };
     const summary = (run) =>
-      `own tool output read back: ${run.own}; Read leaks: ${run.readLeaks.join(", ") || "none"} (${readTargets.map((name) => `${name}: ${run.readTool[name].replace(/\s+/g, " ").slice(0, 40)}`).join(" | ")}); shell leaks: ${run.shellLeaks.join(", ") || "none"}`;
+      `own tool output read back: ${run.own}${run.own ? "" : ` (${run.ownText || "no result"})`}; Read leaks: ${run.readLeaks.join(", ") || "none"} (${readTargets.map((name) => `${name}: ${run.readTool[name].replace(/\s+/g, " ").slice(0, 40)}`).join(" | ")}); shell leaks: ${run.shellLeaks.join(", ") || "none"}`;
     const projectFile = path.join(folderOf("xbot-a"), ".claude", "settings.json");
     const projectDenies = fs.existsSync(projectFile) ? (JSON.parse(fs.readFileSync(projectFile, "utf8")).permissions?.deny ?? []) : [];
     const shipped = await xRun("xbot-a", xSettings);
@@ -2880,6 +2886,11 @@ try {
     const ownDenies = claudeOwnReadDenies(open.output, controlSettings);
     const claudeHides = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && ownDenies.some((denied) => inOrAt(path.join(base, rel), denied) || inOrAt(fs.realpathSync(path.join(base, rel)), denied)));
     const shown = (list) => list.map(({ base, rel }) => `${path.join(base, rel).replace(root, "<scratch>")} ${open.verdict(base, rel).slice(0, 24)}`).join(", ");
+    // macOS: what the sandbox's debug output says about the files not read (its lines are not Linux's).
+    if (SEATBELT && notRead.length > claudeHides.length) {
+      const named = String(open.output ?? "").split("\n").filter((line) => /gcloud|\.azure/.test(line) && /deny|denied|block/i.test(line)).map((line) => line.replaceAll(root, "<scratch>").slice(0, 300));
+      say(`INFO  (r) control (macOS): the sandbox's debug lines naming the files not read: ${named.slice(0, 4).join(" || ") || "none"}`);
+    }
     if (claudeHides.length > 0) say(`INFO  (r) control: Claude's sandbox hides ${claudeHides.length} of the planted files by read denies of its own (named in its debug output, not in these settings): ${shown(claudeHides)}`);
     check(
       "r-control",
@@ -3012,7 +3023,8 @@ try {
       "(k) a Bot shell's $HOME and $TMPDIR are its own, under the Bots' temp root (not the user's /tmp/claude-<uid>, not the hidden dedicated home): both writable (git config --global, ~/.cache, a git repo in $TMPDIR), nothing in the home but what it wrote; node, npm, npx and git run with the user's home hidden (node's install folder re-allowed read-only); a bash edit works",
       fixed.text.includes(`HOME=${alphaShell.home} TMPDIR=${alphaShell.tmp}`) &&
         fixed.text.includes("HOME-WRITE offline-k") &&
-        fixed.text.includes("REPO 1") &&
+        // BSD wc (macOS) pads its count: "REPO        1".
+        /^REPO\s+1$/m.test(fixed.text) &&
         fixed.text.includes("EDIT b") &&
         fixed.node &&
         homeEntries.includes(".gitconfig") &&
@@ -3058,7 +3070,7 @@ try {
       "k-control-env",
       `(k) control: before the fix (the instance's temp the user's TMPDIR, so Claude's temp dir and the shell's are the user's claude-<uid>; no temp denies, no node re-allow, no shell env) ${scratchInRealHome ? "" : "the user's task output reads, "}node is missing with the user's home hidden, and $HOME is the hidden dedicated home (a git config there does not last)`,
       (scratchInRealHome || before.userRead) && (!nodeInHome || !before.node) && before.text.includes(`HOME=${sessionHome} `) && !keptHome,
-      `${before.line("USER")}; ${before.line("NODE")}; ${before.line("HOME=").replaceAll(root, "<scratch>")}; ${before.line("HOME-WRITE")}, kept on disk: ${keptHome}; shell env: ${fs.existsSync(botShellPaths(paths, gamma).envFile)}`,
+      `${before.line("USER")}; Read tool on it: ${(before.readTool[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 120)}; ${before.line("NODE")}; ${before.line("HOME=").replaceAll(root, "<scratch>")}; ${before.line("HOME-WRITE")}, kept on disk: ${keptHome}; shell env: ${fs.existsSync(botShellPaths(paths, gamma).envFile)}`,
     );
     // Control: the fixed env, without the denies of the Bots' temp (per Bot) and of the user's (user-level).
     const open = await kRun("k-delta", kSettings(kGenerated, withoutHostTemps), { files: { ".claude/settings.json": `${JSON.stringify({ env: { CLAUDE_ENV_FILE: deltaShell.envFile } }, null, 2)}\n` } });
