@@ -81,6 +81,13 @@ entry (`@open-bots/bot-kit/<area>`).
   step of `npm run check`, `sync-ui.mjs check`).
 - It draws what it is given. From the adapter it may import only `types`, `shared/*`,
   `client-runtime/*` and `voice`, never the client that talks to the server (`check-layers.mjs`).
+- `src/styles/theme.css` holds the type scale: every text size is a rem token named by its px at
+  the browser's default (`text-13`), and line heights take the spacing scale. No px text size or
+  line height in bot-web or bot-ui (`scripts/test/type-scale.test.mjs`; the scale itself,
+  `theme.typeScale.test.ts`). It also holds the `touch:` variant (a phone's width or any coarse
+  pointer) and `finger:` (a coarse pointer from 768 px): 44 px sizes and hit areas key on them,
+  never on `max-md:` alone (`scripts/test/touch-sizes.test.mjs`). The design note is
+  [calm-ui.md](../design/calm-ui.md) §5.
 
 **`apps/bot-web`**
 - A feature is `src/features/<id>/` with its `register.ts`. A feature never imports
@@ -89,6 +96,11 @@ entry (`@open-bots/bot-kit/<area>`).
   (`check-layers.mjs`). What two features share moves into `src/lib/` or bot-kit.
 - Web and phone share code only through packages, and the phone never imports bot-ui
   (`check-layers.mjs`).
+- A hold read off the clock in render (`now < at` keeps something back) wakes through
+  `useWakeAt` in `src/lib/wakeAt.ts`, which arms its timer again until the time has passed; a bare
+  `setTimeout` keyed on `at` can fire a moment early and never fire again. The chat's typing hold
+  and self-answer hold use it (`wakeAt.test.tsx`, `typingHold.test.tsx`,
+  `selfAnsweredHold.test.tsx` fail with a single early timer).
 
 **`apps/openbots`** (the launcher): plain `.mjs`, its own files and Node only
 (`check-layers.mjs`). Shared TypeScript arrives through `src/kit.mjs`, the only file that reaches
@@ -116,6 +128,15 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   Every T3 tool is classified (`test/t3Tools.test.mjs`), and what a Bot can reach is proven by
   the offline safety suite (`npm run verify:*`, [verify-suites.md](verify-suites.md)). A change
   here keeps that suite at its full count.
+- **The environment from a file:** `service.env` and `config/host.env` reach the launcher's
+  environment only through `serviceEnv.mjs` (`applyServiceEnv`, `applyHostEnv`, both through its
+  `applyEnvFile`), which reruns the loopback proxy guard after the variables are in, so a proxy
+  set in a file never gets this computer's own calls (`test/service.test.mjs`). Never copy
+  `NAME=value` pairs into `process.env` another way.
+- **The tests' stand-ins:** `test/standInPath.mjs` (loaded with `--import` by every runner of the
+  suite) gives each file a stranger's host and fails a file that leaves a process running at exit;
+  `test/standInServer.mjs` plants a stand-in server install with apps off
+  ([commands.md](commands.md#npm-run-typecheck--npm-test--npm-run-build)).
 
 **`apps/desktop`**: its own files only. It talks to the launcher over HTTP
 (`check-layers.mjs`).

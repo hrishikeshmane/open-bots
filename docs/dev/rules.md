@@ -286,7 +286,7 @@ bot-web relaxes the browser-global ones like T3's apps/web does.
 
 ## Rules from the December 2026 work
 
-Each rule came out of a review or a defect found between 2026-12-11 and 2026-12-15
+Each rule came out of a review or a defect found between 2026-12-11 and 2026-12-16
 ([the decision record](../build/decisions-2026-12.md)). Each is stated once, here, with why and
 where the code holds it today.
 
@@ -379,6 +379,21 @@ where the code holds it today.
   with the GPU off proves nothing about a GPU, Safari or the desktop app.
 - **A control that does nothing is not shown.** Why: clutter is the commonest complaint about the app,
   and a row that says "not active yet" is clutter.
+- **A file's variables reach the launcher's environment only through `applyEnvFile`**
+  (`apps/openbots/src/serviceEnv.mjs`), which ends by keeping loopback off any proxy the file set.
+  Never copy `NAME=value` pairs into `process.env` another way. Why: a `config/host.env` with a proxy
+  in it once undid the guard the launcher ran at its start, and its calls to this computer, keys and
+  all, went to the proxy.
+- **A hold read off the clock in render wakes through `useWakeAt`** (`apps/bot-web/src/lib/wakeAt.ts`),
+  never a bare `setTimeout` keyed on the release time. Why: a timer can fire a moment early; the
+  render still holds, works out the same time, and the timer is never set again, so a finished reply
+  showed as working for 30 s.
+- **Text sizes come from the type scale; 44 px finger sizes use `touch:`.** Use `text-13` and its
+  siblings from bot-ui's `theme.css` (rem, so they follow the person's text size), never
+  `text-[13px]` or `leading-[18px]` (`scripts/test/type-scale.test.mjs`). A 44 px size or hit area
+  uses `touch:` (a phone's width or any coarse pointer), or `finger:` and `finger-hit` past a phone's
+  width, never `max-md:` alone (`scripts/test/touch-sizes.test.mjs`). Why: px words don't grow, and
+  a width-only rule gives a phone held sideways and a touch tablet desktop targets.
 
 ### Testing and review
 
@@ -416,8 +431,9 @@ where the code holds it today.
   written down for it was wrong.
 - **A safety suite's header is read before its number.** The tools it found, how many checks ran and
   how many were skipped come first (`scripts/verify-bots-offline.mjs` prints each skip with its
-  reason and counts ran, passed, failed, N/A and skipped). A run with skips the last passing run did
-  not have is void. Why: the same suite run without its sandbox tools skips whole groups of checks,
+  reason and counts ran, passed, failed, N/A and skipped). A run with skips exits 2 and is not a
+  pass (`scripts/lib/offlineSandbox.mjs` `suiteExit`); a run with skips the last passing run did not
+  have is void. Why: the same suite run without its sandbox tools skips whole groups of checks,
   and its number then means nothing.
 - **A check that reports no data is neither pass nor fail.** Explain it by measurement (copy the
   probe out and run it alone) before the change it judges is called safe. When two runs of a safety
@@ -425,7 +441,24 @@ where the code holds it today.
   check once reported nothing because its own probe threw under a proxy setting, not because the
   sandbox let anything through.
 - **An exit code is read before a number is believed.** A step that exits non-zero makes its run
-  void, never a partial result (`exit 127` is "command not found", not a failing test).
+  void, never a partial result (`exit 127` is "command not found", not a failing test). A gate's exit
+  code is never read through a pipe: `scan … | tail` reports `tail`'s. Run it, keep `$?`, then print.
+- **A message that states a result or an exit code is run in that case before it lands.** Why: a
+  new suite header once said a run "exits 2" where it exits 1.
+- **A pull request's green CI counts only on a head that contains today's `main`.** Merge `main`
+  into the branch (never rebase) before it lands. Why: a repo-wide doc or list rule that lands in
+  between fails only on the merge; two green pull requests once would have turned `main` red on the
+  rule that every `scripts/qa` file has a row in `docs/dev/qa.md`.
+- **When a guard's removal fails nothing in its own file's tests, run the whole suite with it
+  removed,** on the change and on `main`, before saying whose gap it is. A guard nobody holds gets its
+  test from whoever finds it, named by what it lets through, with a control that the same rewrite
+  with nothing changed still passes (`apps/openbots/test/rulesAudit.test.mjs`).
+- **Before a many-run measurement, one probe run prints the lines being counted,** and the script
+  stops if it does not. Why: a measurement once asked for a section name that did not exist and
+  counted nothing for 36 runs.
+- **When the one failing browser script is the script a change alters, "passes alone" does not clear
+  it.** Measure the failing check on three builds (the merged tree, the merged tree without the
+  change's product hunk, and `main`), at least twelve runs each, and give the totals.
 - **A check with more than one step runs from a script file**, never typed into an interactive
   shell, and keeps its logs until its result has been read. Text put into a shell command goes
   through a quoted heredoc or a file. Why: shells split an unquoted list of flags differently (zsh

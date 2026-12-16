@@ -113,7 +113,7 @@ fail](#checks-that-sometimes-fail).
 | `worst-case-e2e.ts` | `node scripts/qa/worst-case-e2e.ts --web-port W --out DIR --cleanup` (stack up; starts its dev Vite) | Worst-case data on every surface: audits and shots (a measurement, no pass/fail) | by hand | 10 min (load 61→36), its own dev Vite, a fresh stack |
 | `t3-dedicated-home-e2e.ts` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P --only t3-dedicated-home --with-real-home` | The server and every claude-bots process use the dedicated home; reads the real home and makes one cloud identity call | the owner only | not run by agents |
 | `hide-t3-screens.ts` | `node scripts/qa/hide-t3-screens.ts --t3-port … --control-port … --web-port … --out DIR` | No screen a person reaches says "T3" | by hand | 76 s (load 45), 27/27 |
-| `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port …` | Before/after shots of every surface for a redesign | by hand | 4 min (load 8), 56/56 shots ok after the repairs |
+| `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port … [--strict --audit --dialogs]`; `--self-check` alone needs no stack | Shots of every surface on a seeded private stack, and the taste rules (`--strict` exits 1 on any broken; with no `--widths` it shoots 1440, 390, 844x390 and 1024x768-touch): one primary, pills, what a finger hits, larger text with `--text-size`/`--baseline`, dialogs ([Every screen](#every-screen-before-and-after-a-ui-change)) | the nightly workflow's `calm-audit` job (e2e-nightly.yml); by hand before and after a UI change | 24.5 min on a GitHub runner for `--strict --audit --dialogs` at the four shapes; `--self-check` seconds |
 | `calm-shots-artifacts.mjs` | `node scripts/qa/calm-shots-artifacts.mjs --from DIR [--log FILE] --to DIR` | Copies a calm-shots run's rules.json, manifest and log, masked as e2e-artifacts.mjs masks them, and the pictures of only the shots that broke a rule or were not ok; refuses to upload a leftover secret | the nightly workflow's `calm-audit` job (e2e-nightly.yml), on failure | seconds |
 | `providers-shots.ts` | `node scripts/qa/providers-shots.ts --out DIR --t3-port … --control-port … --web-port …` | Settings › Models, the account menu, Connect apps: shots and checks | by hand | 6 min (load 3), all checks, after the repairs |
 | `connectors-screens.ts` | `node scripts/qa/connectors-screens.ts --out DIR --t3-port … --control-port … --web-port …` | The connectors screens at three widths | by hand | 2 min (load 19), 42 shots, all checks, after the repair |
@@ -123,7 +123,7 @@ fail](#checks-that-sometimes-fail).
 | `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
 | `proxy-record.mjs` | `node scripts/qa/proxy-record.mjs --port P --log F.jsonl` (stop it with `kill <pid>`), then `--summary F.jsonl` | What a person's proxy sees: each CONNECT host and bytes; nothing to this computer, no plain request ([Behind a proxy](#behind-a-proxy-proxy-recordmjs)) | by hand | setup + start + tools install: 30 s (load 11), 5 hosts |
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
-| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state` | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
+| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
 | `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
 | `bots-scale.ts` | `node scripts/qa/bots-scale.ts --count 40 --out M.json`; `--cleanup M.json` (stack up) | Seeds many real Bots for the perf scripts | by hand | 62 s (load 34), 40 Bots; --cleanup 102 s |
@@ -150,7 +150,7 @@ fail](#checks-that-sometimes-fail).
 | `rooms-isolation-real.ts` | `npm run verify:rooms-isolation` | A group chat seat can't read another Bot's files, real Claude | the owner only | not run by agents |
 | `wave3-real.ts` | `node scripts/qa/wave3-real.ts` | Batch approvals and the usage question on real Claude | the owner only | not run by agents |
 | `wave4-real.ts` | `node scripts/qa/wave4-real.ts` | Edited drafts and event routines on real Claude | the owner only | not run by agents |
-| `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags) | The runner: every `*-e2e` script on private lanes, results.md | CI (every PR) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
+| `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags; `--shard K/N` one of N parts) | The runner: every `*-e2e` script on private lanes, results.md; a check named in e2eQuarantine.mjs reads `quarantined` | CI (every PR), the nightly workflow (e2e-nightly.yml, `--shard K/4` on four runners) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
 | `offline-suites.mjs` | `node scripts/qa/offline-suites.mjs install --into DIR`, `… run --log FILE [--summary FILE] -- <suite command>` | Installs Claude Code by the launcher's installer (signed manifest, sha256) and the pinned server's Codex (pinned sha256 and size); runs one offline safety suite and reads its header and SKIP lines: a pass is exit 0 with no skip | the nightly workflow's `safety` job (e2e-nightly.yml) | install about 30 s; a run as long as its suite |
 | `e2e-artifacts.mjs` | `node scripts/qa/e2e-artifacts.mjs --from DIR --to DIR` | Copies an e2e-all run's results and only the failing (or quarantined) scripts' logs and shots, every pairing link, pairing code, bearer and credential shape masked; refuses to upload a leftover | the nightly workflow (e2e-nightly.yml) | seconds |
 | `e2eQuarantine.mjs` | imported | The named quarantine: a runner-unstable check with its cause and the PR or issue that fixes it (empty list) | used by e2e-all.mjs | runs inside e2e-all.mjs |
@@ -177,9 +177,9 @@ fail](#checks-that-sometimes-fail).
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `systemd-e2e.mjs` | `node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball T` | Always on under a real systemd user manager: install, restart, stop, uninstall ([Always on](#always-on-against-a-real-systemd-ci-runners-only)) | CI (the always-on workflow); in the suite it always skips (exit 2): it runs only with `--on-a-throwaway-runner` on a GitHub runner | about 4½ min on a runner; it makes a user, so never on a computer you use |
-| `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop | used by other scripts | runs inside the scripts that use it |
+| `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop; keeps every answer over 50 ms with its time (`launcherSlow`) for soak-prof's `read` | used by other scripts | runs inside the scripts that use it |
 | `soak-prof.mjs` | `node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130`, `stop …`, `read --out DIR [--samples FILE]` | A CPU profile of a running launcher for hours, and every block over 50 ms with its stack | by hand | ~15 ms of the launcher's thread a 20 s chunk |
-| `soak-lib.mjs` | imported | The soak's readings and summary | used by other scripts | runs inside the scripts that use it |
+| `soak-lib.mjs` | imported | The soak's readings and summary, and `profileBlocks` (soak-prof's reading of a CPU profile's blocks) | used by other scripts | runs inside the scripts that use it |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
 ## Behind a proxy (`proxy-record.mjs`)
@@ -318,7 +318,7 @@ non-zero on an error (a timeout, a page error, a missing or doubled reply after 
 run, interleaved (before, after, before, after …) on the same stack and data, and prints one row
 per metric, marking a change that sits inside either side's own range;
 `--compare before.json --compare after.json` prints the same table from two saved reports.
-`--cpu-profile DIR` also writes a V8 CPU profile of each measured stream (its numbers then carry the
+`--cpu-profile DIR` also writes a V8 CPU profile of each measured stream and Tasks wheel (its numbers then carry the
 profiler's cost: not results); `node scripts/qa/perf-profile.mjs FILE --dist DIR [--inclusive]
 [--callers NAME]` says where that time went, by function, mapped to source through the build's
 source maps. `--trace DIR` writes, for each measured stream, the page's main-thread work by trace
@@ -347,6 +347,11 @@ What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
   reconnect, duplicate subscriptions, a reply sent meanwhile shown exactly once).
 - **soak** (`--only soak --soak-ms 600000`): ten minutes of switching, scrolling and streaming, heap
   and DOM nodes sampled each minute.
+- **tasks** (`--only tasks`, alone, on a `--state` of its own: its Bots would change every other
+  scenario's numbers, so the others refuse a state dir that has them): the Tasks page at each count
+  in `--tasks-rows` (20, 517 and 2,000 by default): from a Bot's chat, a tap on the sidebar's Tasks
+  row until its rows and the waiting count show, then End and the wheel over the list (frame times,
+  long tasks, the wheel's React commits). Each count is seeded once; the seed only grows.
 
 The numbers a reference app publishes for itself map to these rows: "switch chat" is `switch to
 6-message chat`, "open a 200-message chat" is `open 200-message chat, first time`, "sidebar with 50
@@ -361,7 +366,7 @@ reports with `--compare`.
 client, which the pinned server serves; [performance.md](performance.md) has the table and how to
 run it.
 
-The seeded Bots live in `--state` (default `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
+The seeded Bots live in `--state` (default `$OPEN_BOTS_DEV_DIR`, else `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
 takes several minutes, once), so a before and an after run read the same data. For a before side,
 build the base commit and copy its `apps/bot-web/dist` aside, then use `--ab`: a busy machine moves
 every number, and only interleaved runs see the same noise. Loopback has no network cost: bundle
@@ -376,15 +381,21 @@ They prove a Bot's sandbox and permissions against the installed Claude Code and
 stub for the model API (no model call); [verify-suites.md](verify-suites.md) says what each checks.
 CI does not run them; the nightly workflow's `safety` job does (below). Read a run's header before its number: the Claude, Codex,
 browser and sandbox tools it found, and its skipped count. A run with skips is not a pass:
-computer-offline exits 2 then. "Time here" is one run on `main` on a 48-core Linux
+bots-offline and computer-offline exit 2 then, and bots-offline prints `NOT A PASS`. A
+bots-offline run without the sandbox tools exits 1, not 2: the sessions that require the sandbox
+refuse to start. Each suite's exit codes: [verify-suites.md](verify-suites.md#before-you-read-a-number).
+The sandbox tools are `bwrap` and `socat` in a `bin/` folder with `sandbox-tools.json` beside it
+(`<OPEN_BOTS_DEV_DIR>/tools/bin` and `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json` after
+`npm run openbots -- tools install`); a folder without the manifest is refused. Pass the same
+`--claude` and `--codex` binaries to every run you compare. "Time here" is one run on `main` on a 48-core Linux
 host at the 1-minute load shown.
 
 | Suite | Needs | Checks | Time here | Run it |
 | --- | --- | --- | --- | --- |
-| `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>`, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
-| `npm run verify:codex-bots-offline -- --no-stamp` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
-| `npm run verify:computer-offline -- --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin`, `unshare -Urn` | 65 | 55 s (load 20) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
-| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` | 32 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
+| `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
+| `npm run verify:codex-bots-offline -- --no-stamp --codex <path>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
+| `npm run verify:computer-offline -- --codex <path> --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin` with `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json`, `unshare -Urn` | 65 | 55 s (load 20) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
+| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent | 32 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
 | `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | after a Claude update; before landing a change to the MCP pins in the bots settings |
 | `npm run verify:bots-permissions` | one real model turn, a signed-in Claude | | | the owner only, after a Claude update; never from an agent or CI |
 
@@ -404,7 +415,11 @@ column: the nightly runs one Claude and one Codex, not yours.
 
 Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
 code, `import { describe, expect, it } from "vite-plus/test"`. Test logic, not markup.
-`npm test` (all) or `node scripts/ws.mjs test @open-bots/bot-web`.
+`npm test` (all), `node scripts/ws.mjs test @open-bots/bot-web` (one package) or
+`node scripts/ws.mjs test @open-bots/bot-web -- src/lib/wakeAt.test.tsx` (one file, its path under
+the package: the summary says `Test Files  1 passed (1)`). Before #298 that last form ran the whole
+package, so an older note that a file "passes alone" may be a whole-package run. The launcher's
+`node --test` suite: [commands.md](commands.md#npm-run-typecheck--npm-test--npm-run-build).
 
 ## E2E scripts on any host
 
@@ -491,8 +506,8 @@ text reaching past an ancestor that hides its overflow and does not scroll) and 
 ellipsis or a line clamp cutting a label), each only where the baseline's same shot had none. The
 gate for a type change is `--text-size 20 --baseline <the default run> --strict` at 1440 and 390.
 Every shot also holds "dialog actions": an open dialog's footer buttons (else its filled ones) are on
-screen and take a tap there, or sit in a scroller inside the dialog. `--dialogs` adds two dialog
-shots (a routine's dialog, removing an app, unsaved changes); with
+screen and take a tap there, or sit in a scroller inside the dialog. `--dialogs` adds three dialog
+shots, run last (a routine's dialog, removing an app, unsaved changes); with
 `--widths 844x390 --dialogs --audit` they show a dialog on a phone held sideways (390 px of height,
 the notch on either side: phoneAudit's `safe-area`).
 
@@ -515,9 +530,24 @@ without that layer measures it. Every run with a touch size first checks the pro
 scroller's sticky bar, one whose hit area a fixed bar cuts; not named: a 44 px button half scrolled
 out over another; covered: one under an open sheet) and stops if it names the wrong ones; `--self-check`
 runs only that (seconds, no stack, no build). Each finding names where
-a reach stopped (`stops`). Two named exceptions (`PHONE_TARGET_EXCEPTIONS` in the script, each with
-its reason): the composer's one-line field (a tap anywhere on the composer's surface focuses it) and
-New Bot's model chip (44 px tall, under the category chips' grown hit areas).
+a reach stopped (`stops`). No control is left out by name for being out of reach. Two findings are
+excused by name on purpose (`PHONE_TARGET_EXCEPTIONS` in the script, each with its reason): the
+composer's one-line field (a tap anywhere on the composer's surface focuses it) and New Bot's model
+chip (44 px tall, under the category chips' grown hit areas).
+
+The flags, in short (the script's header has the full list; it has no `--help`): `--out DIR`
+(required, except with `--self-check`); `--t3-port`, `--control-port`, `--web-port` (defaults
+4615, 4616, 5015; 3773, 3774, 4773, 4779 and 5174 are refused); `--widths` (plain widths,
+`WIDTHxHEIGHT` for a phone on its side, `WIDTHxHEIGHT-touch` for a touch tablet; default 1440,390,
+or the four shapes with `--strict`); `--surfaces` (some shots only); `--themes` (dark, light, black,
+warm; default dark,light); `--text-size N` (9 to 72); `--baseline DIR`; `--dialogs`; `--audit`;
+`--strict`; `--self-check`; `--keep` (keep the scratch state). It exits 1 when a rule is broken
+under `--strict`, when the run itself fails (no build, a stack that does not start), or when the
+probe's self-check names the wrong controls (a run with any phone width or `WxH` shape checks it
+first); otherwise 0. A shot that could not be taken is not a failure: the last lines and
+`manifest.json` list it as not ok. At its four shapes (`--strict --audit --dialogs`: 1440, 390,
+844x390, 1024x768-touch) it exited 0 in the runs that landed the touch-shape fixes, and the nightly
+job holds it there.
 
 Shots that need a state set up first: `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
 long-press on the row's sheet on a phone's home), `account-menu` (the account sheet from a phone's
@@ -1059,9 +1089,10 @@ failure, a crash or a timeout still fails it. A release runs the whole suite twi
 
 What CI runs: the `ci` workflow, the eight scripts above on every pull request, and the launcher's own
 tests inside `npm run check`; the release, always-on and Windows workflows run `package-e2e`,
-`systemd-e2e` and `wsl-e2e` when their files change (the first two weekly too). No workflow runs the rest of the suite: run the
-scripts that walk what you changed (`grep -l <test id or route> scripts/qa/*`) before you call a
-change to a page done.
+`systemd-e2e` and `wsl-e2e` when their files change (the first two weekly too); `e2e-nightly.yml`
+runs the whole suite and the calm audit every night, on `main`, after a change has landed. So no
+check on a pull request runs the rest: run the scripts that walk what you changed
+(`grep -l <test id or route> scripts/qa/*`) before you call a change to a page done.
 
 `--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
 window `focus` event every 2.5 s. Headless Chrome never fires one, and bot-web re-reads what a page
@@ -1076,8 +1107,8 @@ character (`{"press": "?"}`) is typed with Shift held, as a keyboard does.
 
 ### Checks that sometimes fail
 
-Each of these has failed on `main` now and then and passed when run again alone. None was traced
-to a change that landed. When one fails in your run, run its script alone, one run at a time,
+Each of these has failed on `main` now and then and passed when run again alone. A row marked
+fixed names what was found and changed; the rest are not traced yet. When one fails in your run, run its script alone, one run at a time,
 three times on your branch and three times on `main` before you call it a regression or blame the
 machine ([rules.md](rules.md) has the rules for comparing a failing browser script). "Guess" below
 means read from the code and not yet shown by a run.
@@ -1086,13 +1117,14 @@ means read from the code and not yet shown by a run.
 | --- | --- | --- | --- |
 | `phone-loop-e2e.ts` | "Settings lists the device as This device"; "a reminder: the fixed words with since when…" | 2 of 5 runs alone on `main`; every run that crossed midnight | Fixed in the script: it reads the push list's own rows (`[data-testid=device-list] [data-testid=device-row]`) and waits up to 10 s for "This device", and the reminder pattern allows "yesterday, " (bot-kit `sinceText` says "yesterday, 9:14 PM"). Not seen since. |
 | `phone-loop-e2e.ts` | "the launcher stopped: the saved app opens and says who is waiting…" | once in a whole-suite run on a GitHub runner (`waiting: false`); not in the next two | The banner reads the service worker's note of the notification click once, when the chat mounts (`useWaitingName`, `lib/reach.ts` `readLastOpen`: 10 minutes at most, and the note's path must match). Not traced: the check now records the note (present, path, age) when the banner names nobody. |
-| `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (only the earlier Stop's "Stopped before you answered" is there) | about 4 of 30 runs alone on one machine; none in the last whole-suite runs on runners | Measured, with the fake agent's protocol trace and the server's projection of the chat, in failing and passing runs alike: the agent sends `session/request_permission` before the turn's end, the server records the run `completed` and the request `cancel` about 50 ms later, and the page draws the run's fold line. So the fake-agent theory (the turn's end reaching the server first) is refuted. What differs is that the page draws no outcome line for the request: the cause is in how the app builds the feed (`packages/bot-kit/src/chat/feed.ts`), and unit qa-5 has it. The check records the page's own requests, approvals and runs when the line is missing (dev server only). |
+| `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (only the earlier Stop's "Stopped before you answered" is there) | about 4 of 30 runs alone on one machine; 5 of 5 on `main` under load | Fixed. The data was right; one render was missing. The typing hold (`features/chat/typingHold.ts`) woke itself with one `setTimeout` keyed on its release time, and a timer can fire a moment early: that render still held, worked out the same time and armed nothing, so a finished reply kept its working line until any other render (27 to 30 s). The self-answer hold (`selfAnsweredHold.ts`) had the same flaw. Both now wake through `useWakeAt` (`lib/wakeAt.ts`), which arms again until the time has passed; `typingHold.test.tsx` and `selfAnsweredHold.test.tsx` fail with the old wake. After: 20 of 20 runs passed. |
 | `cold-cache-e2e.ts` | "computer stopped, confirmed a minute ago: the second browser still shows its last chat" (and "computer back…") | 2 of 12 runs on a runner once, then 0 of 24 | Not traced: the second browser's cache database did not exist then (`exists: false`). The check now records what it kept right after the sign-out and when it paints nothing. (The sign-out phase's own failures, 3 of 12, were a product gap, fixed: Sign out other browsers missed a session opened just before the press.) |
 | `computer-e2e.ts` | "panel: Give back in the tab hands it back to the Bot" | about 1 in 6 runs before a fix; since then once in four runs, and 3 of 3 alone both before and after the changes that run had | One cause was found and fixed: a frame reply that left before Give back could put "you" back as the controller (`launcherComputer.test.ts` "a frame from before a Give back never puts control back to you"). The cause of the later failure is not known. |
-| `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` (it saw one Try again) | Not known. Guess: the page can draw the failed reply's Try again for a moment before it learns a switch is due; if so a person can see it too, so treat a failure as a lead, not noise. |
+| `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` | Fixed. Measured per frame: T3's error item lands one render before the run's own status, so for 1 or 2 frames the card offered Try again (15 of 20 rounds on the old code, 0 of 20 after). bot-kit `fallbackAnswering` now reads a live run whose last item is a failed error as ended (docs/design/fallback.md); `fallbackFeed.test.ts` "offers no Try again in the beat between the error landing and its run ending" fails on the old code. |
 | `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |
 | `feed-window-e2e.ts` | "open (first load)" | 2 of 65 checks in one whole-suite run on a very busy machine; 3 of 3 alone at a lower load | Guess: the first load's wait runs out on a very busy machine. Not measured. |
-| launcher `test/computer-host.test.mjs` | "stops an idle browser, and keeps it while the owner holds it" | 1 of 6 whole launcher runs at load 93 to 108; 1 of 20 at load 28 to 34 (a niced bot-kit loop beside it) | Fixed (ci-steady). Two fixed times raced the 40 ms idle timer: `running` read right after the call (the browser had already stopped by itself), and a 150 ms sleep before expecting the stop done, which awaits the cookies, the browser's close and the proxy's before it gives the run lock back. It now checks the call opened the browser and waits for the stop, failing by name at 10 s. |
+| launcher `test/computer-host.test.mjs` | "stops an idle browser, and keeps it while the owner holds it" | 1 of 6 whole launcher runs at load 93 to 108; 1 of 20 at load 28 to 34 (a niced bot-kit loop beside it) | Fixed. Two fixed times raced the 40 ms idle timer: `running` read right after the call (the browser had already stopped by itself), and a 150 ms sleep before expecting the stop done, which awaits the cookies, the browser's close and the proxy's before it gives the run lock back. It now checks the call opened the browser and waits for the stop, failing by name at 10 s. |
+| launcher `test/sidecar.test.mjs` | "the sidecar rotates its log" | once on a GitHub runner (`executor.log` and `.log.2`, no `.1`); 1 in 40 runs at load 36 | Fixed in the test. A rotation renames `.1` to `.2` and then copies the live log to `.1`; the test listed the folder while the sidecar rotated every 100 ms, so a listing could land between the two steps. Nothing that shows logs reads the copies, so the rotation is unchanged: every listing taken while it rotates must hold the live log and at most two copies, and once the sidecar has stopped all three must be there, 0600. After: 40 of 40 at load 41. |
 | launcher suite, at load over 90 | control-api "never loses an entry when pair and forget-origin write at once (lock)" (a 10 s lock timeout, 13 writers at once); host "a phone's read … swaps a folder for a link" and "never reads, stats or lists what the link points at"; "GET /v1/stream … within a second" | 2, 1, 1 and 1 of 6 whole launcher runs at load 86 to 118; 0 in 20 runs at load 10 to 42 | Not changed: none fails below load 40 here. The lock one times out waiting, it never loses an entry. Retry such a failure at a lower load before you chase it. |
 | launcher suite | any file whose test leaves a process running at exit | — | `test/standInPath.mjs` waits up to 2 s for a process that still carries the file's scratch HOME, then fails the file naming its pid and command (it found `runtime.test.mjs`'s leftover `sleep 30`, fixed). A stand-in install's start never turns apps on (`plantStandInServer` writes the apps-off record): before, each start downloaded and ran Executor, whose detached sidecar wrote into the scratch folder after the tests (ENOTEMPTY at exit on a runner). |
 
