@@ -20,7 +20,7 @@ describe("status blockers", () => {
   const ownerDir = path.join(root, "owner-claude");
   fs.mkdirSync(ownerDir, { recursive: true });
   const ownerLogin = path.join(ownerDir, ".credentials.json");
-  const blockers = (options = {}) => statusBlockers(layout, { env: { CLAUDE_CONFIG_DIR: ownerDir }, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, ...options });
+  const blockers = (options = {}) => statusBlockers(layout, { env: { CLAUDE_CONFIG_DIR: ownerDir }, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, devTools: () => ({ state: "ok" }), ...options });
 
   it("names a red sandbox, a Bots dir not set up, then not signed in, and Executor's trouble, in that order", () => {
     const all = blockers({ sandbox: { available: false, missing: ["bwrap fails its trial"] }, executorTrouble: () => "Executor stopped: it crashed 5 times" });
@@ -30,6 +30,17 @@ describe("status blockers", () => {
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
     // Never a bare `claude`: on a new install it isn't there yet, and the app's first screen installs it.
     assert.equal(blockers()[0].text, "the Bots aren't signed in to Claude yet: `openbots open`, and its first screen signs you in (it installs Claude Code first if it's missing)");
+  });
+
+  it("on a Mac without Apple's command line tools, says a Bot's git and python3 can't run and the one command that installs them", () => {
+    fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
+    const asked = [];
+    const missing = (options) => (asked.push(options.platform), { state: "missing", dir: null });
+    const mac = blockers({ platform: "darwin", env: { ANTHROPIC_API_KEY: "x" }, devTools: missing }).filter((blocker) => blocker.id === "mac-tools");
+    assert.deepEqual(mac, [{ id: "mac-tools", text: "Apple's command line tools aren't installed, so a Bot's git and python3 can't run: run `xcode-select --install` once (no restart needed)" }]);
+    assert.deepEqual(asked, ["darwin"]);
+    for (const state of ["ok", "unknown"]) assert.deepEqual(blockers({ platform: "darwin", env: { ANTHROPIC_API_KEY: "x" }, devTools: () => ({ state }) }).filter((blocker) => blocker.id === "mac-tools"), [], state);
+    assert.deepEqual(blockers({ platform: "linux", env: { ANTHROPIC_API_KEY: "x" }, devTools: missing }).filter((blocker) => blocker.id === "mac-tools"), [], "only a Mac's");
   });
 
   it("counts a login file, a cloud, API-key or token sign-in the service keeps, or the bots settings' apiKeyHelper, as signed in", () => {
