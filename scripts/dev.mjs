@@ -5,13 +5,15 @@
 //
 // Stopping this process (Ctrl-C, SIGTERM from npm or a terminal tab, SIGHUP from a closed
 // terminal) stops Vite and every process under it. pnpm runs `vp dev` in a process group of its
-// own, so a signal to our group alone never reached Vite. The server keeps running for the other
-// checkouts: `npm run openbots -- stop` stops it.
+// own, so a signal to our group alone never reached Vite: the pids under Vite come from one `ps`
+// snapshot (scripts/lib/processTree.mjs) taken before anything is signalled. The server keeps
+// running for the other checkouts: `npm run openbots -- stop` stops it.
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 
 import { compatEnv } from "./lib/compat.mjs";
-import { capture, fail, repoRoot, run, sanitizedEnv } from "./lib/common.mjs";
+import { fail, repoRoot, run, sanitizedEnv } from "./lib/common.mjs";
+import { descendants } from "./lib/processTree.mjs";
 
 const node = process.execPath;
 const launcher = path.join(repoRoot, "apps", "openbots", "bin", "openbots.mjs");
@@ -19,25 +21,6 @@ const launcher = path.join(repoRoot, "apps", "openbots", "bin", "openbots.mjs");
 // A running stack is left as it is (its web port may differ: this Vite's); start pairs a browser with this one.
 const started = await run(node, [launcher, "start", "--dev", "--no-web"]);
 if (started !== 0) fail("could not start the dev server (see above)");
-
-/** Every live descendant of `root`, read from one `ps` snapshot (ppid links break once a parent exits). */
-function descendants(root) {
-  const children = new Map();
-  for (const line of capture("ps", ["-A", "-o", "pid=,ppid="], { allowFailure: true }).split("\n")) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-    if (!pid) continue;
-    if (!children.has(ppid)) children.set(ppid, []);
-    children.get(ppid).push(pid);
-  }
-  const found = [];
-  for (let queue = [root]; queue.length > 0; ) {
-    for (const child of children.get(queue.shift()) ?? []) {
-      found.push(child);
-      queue.push(child);
-    }
-  }
-  return found;
-}
 
 const alive = (pid) => {
   try {
