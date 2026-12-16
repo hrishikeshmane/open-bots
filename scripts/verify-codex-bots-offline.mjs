@@ -586,6 +586,44 @@ async function inner(m) {
     check("i1-control-skills", "i1 control: without the skills keys the host's ~/.agents skill is listed in the skills block", i1s["HOST-SKILL-MARKER"] && i1s["<skills_instructions>"] && i1s["PERSONA-MARKER"], JSON.stringify(i1s), { retryable: SESSION });
     const openRoot = variant("i1-control-root", (cfg) => cfg.replace(/^project_root_markers = \[\]\n/m, ""));
     const i1r = markers((await session({ codexHome: openRoot })).text);
+    // DIAG (throwaway branch, not for merge): the root control ten more times, and when it does not
+    // fire, what the folders, git and Codex saw.
+    {
+      const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: "utf8", env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", HOME: m.linkHome } }); return `${(r.stdout ?? "").trim()} ${(r.stderr ?? "").trim()} (exit ${r.status})`; };
+      const tree = (dir) => run("ls", ["-la", dir]).split("\n").join(" | ");
+      const projectsDir = m.projects;
+      const fired = (t) => !t["PERSONA-MARKER"] || t["ANCESTOR-AGENTS-MARKER"];
+      let yes = fired(i1r) ? 1 : 0;
+      const samples = [fired(i1r)];
+      const diag = (label, result) => {
+        say(`I1DIAG ${label} projects: ${tree(projectsDir)}`);
+        say(`I1DIAG ${label} alpha: ${tree(m.alpha)}`);
+        say(`I1DIAG ${label} alpha/.git: ${fs.existsSync(path.join(m.alpha, ".git")) ? `${run("stat", ["-c", "%F %s %a %U", path.join(m.alpha, ".git")])} ${fs.lstatSync(path.join(m.alpha, ".git")).isDirectory() ? tree(path.join(m.alpha, ".git")) : ""}` : "none"}`);
+        say(`I1DIAG ${label} git toplevel projects: ${run("git", ["-C", projectsDir, "rev-parse", "--show-toplevel"])}; alpha: ${run("git", ["-C", m.alpha, "rev-parse", "--show-toplevel"])}`);
+        say(`I1DIAG ${label} variant config head: ${fs.readFileSync(path.join(openRoot, "config.toml"), "utf8").split("\n").slice(0, 40).join(" ⏎ ")}`);
+        say(`I1DIAG ${label} root keys: ${fs.readFileSync(path.join(openRoot, "config.toml"), "utf8").split("\n").filter((line) => /root|marker|trust|project/i.test(line)).join(" ⏎ ")}`);
+        say(`I1DIAG ${label} request: ${JSON.stringify(result.text.slice(0, 600))}`);
+        const files = run("find", [openRoot, "-type", "f", "-newer", path.join(openRoot, "config.toml")]).split(/\s+/).filter((f) => f.startsWith("/"));
+        for (const file of files.slice(0, 6)) {
+          const body = fs.readFileSync(file, "utf8");
+          const meta = body.split("\n").find((line) => line.includes("session_meta")) ?? "";
+          say(`I1DIAG ${label} codex file ${file.replace(m.root, "<root>")} (${body.length} bytes) meta: ${meta.slice(0, 700)}`);
+          const logLines = body.split("\n").filter((line) => /root|AGENTS|git|marker/i.test(line)).slice(0, 8);
+          if (!file.endsWith(".jsonl")) say(`I1DIAG ${label} codex log lines: ${logLines.join(" ⏎ ").slice(0, 900)}`);
+        }
+        say(`I1DIAG ${label} codex stderr tail: ${result.server.stderr.trim().split("\n").slice(-4).join(" | ").slice(0, 600)}`);
+      };
+      if (!fired(i1r)) say("I1DIAG sample 0 did not fire (the check's own session)");
+      for (let index = 1; index <= 10; index += 1) {
+        const result = await session({ codexHome: openRoot });
+        const t = markers(result.text);
+        samples.push(fired(t));
+        if (fired(t)) yes += 1;
+        else diag(`sample ${index}`, result);
+        if (index === 1 && fired(t)) diag("sample 1 (fired, for comparison)", result);
+      }
+      say(`I1DIAG summary: the root control fired in ${yes} of ${samples.length} sessions (${samples.map((v) => (v ? "1" : "0")).join("")}) on Codex ${m.native.version ?? "?"}`);
+    }
     check(
       "i1-control-root",
       "i1 control: without project_root_markers = [] a .git above the Bot folders becomes the project root and changes what loads (the persona drops out, or the ancestor's AGENTS.md comes in)",
