@@ -1,7 +1,7 @@
 # Decisions, December 2026
 
 This record continues [PLAN.md](PLAN.md), which stops on 2026-11-09. It covers the work from
-2026-12-11 to 2026-12-15, on `main` up to the merge of PR #252. Each entry says what was decided,
+2026-12-11 to 2026-12-16, on `main` up to the merge of PR #300. Each entry says what was decided,
 why, and the pull requests on `hrishikeshmane/open-bots` that carry it. Every PR named here is
 merged unless it says "not merged".
 
@@ -85,6 +85,12 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **From a clone, every next step names the command that works.** Why: `npm run setup` ended by
   naming `openbots start`, which fails before setup, and setup ended with the dev stack's spelling.
   #186, #202, #250
+- **Updating from 0.5 lists the Bots on the first visit.** The app reads the Bot list again when the
+  launcher key it read with changes. Why: after a new launcher's first start the old shared key
+  opens only the upgrade route, and the list's first read could go out before the key was swapped,
+  so the sidebar said this browser couldn't see the Bots until a reload (3 of 6 fresh upgrades). A
+  Bot create cut off by a stopped computer is now cleaned up when the computer is back (it was 2 of
+  5). #286
 
 ## Safety
 
@@ -137,6 +143,32 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   word. Why: the repository is public, a commit's author and message are as public as its files, and
   once pushed they cannot be changed without rewriting history. Contributors set their noreply address
   before they commit (CONTRIBUTING.md). #219
+- **A file's variables reach the launcher only through one function, and it ends with the loopback
+  guard.** `service.env` and `config/host.env` are applied by `applyEnvFile` in `serviceEnv.mjs`,
+  which then keeps 127.0.0.1, `localhost` and `::1` off any proxy the file set. No caller can apply a
+  file without it. Why: the guard ran at the launcher's start, before those files were applied, so a
+  `host.env` that set a proxy, its own `NO_PROXY` and Node's proxy switch sent the launcher's calls
+  to this computer, keys and all, to the proxy (20 such calls measured with a recording proxy). #280
+- **An approval another tab answered first says so, and only the words change.** When Allow once,
+  Deny or Send is refused, the card waits up to 1.5 s for the server to close it, then says
+  "Answered elsewhere first"; otherwise the old error comes back. Nothing is allowed, denied or sent
+  differently. Why: the tab whose Deny lost read that it had merely failed to send. The cost is that
+  a real failure shows its error 1.5 s later. #276
+- **A queue held by a restart stays held, and says why.** The tray reads "Paused when OpenBots
+  restarted" instead of "Paused after Stop"; the person still presses Resume queue. Why: the hold is
+  a reviewed rule, and only its words were wrong. The tray no longer shows the file line written for
+  the Bot. #279
+- **"Sign out others" also signs out a session that appeared just before the press.** Sessions the
+  server lists within two seconds after the press are signed out too. Why: on a fast runner a
+  browser's newest session was missed in 3 of 12 runs and stayed online. #271
+- **The rules audit reads faster and keeps every check.** A read chains only the lines after the
+  bytes of the last read whose lines chained, compared byte for byte, with the same file checks; any
+  other change is chained from the first line. A line numbered out of place is refused even when its
+  hashes chain and the head agrees, and that is now held by a test. #257, #288
+- **Uploads leave the launcher's event loop and keep their order.** The write and its fsync run off
+  the loop; uploads into one Bot's inbox run one at a time, so the quota is checked against every
+  earlier upload, and a file gets its name only after its fsync. The fsync in guarded file writes
+  stays, though it is now the largest stall left on that loop: it is a safety guard. #256
 
 ## Chat and feed
 
@@ -176,6 +208,22 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **Dates, times and numbers are written in the app's language.** An English locale keeps its own
   clock and date order; any other gets plain English. Why: under an Arabic browser a chat's time
   read Arabic digits and an Arabic "AM" beside English words. #239
+- **A hold read off the clock wakes through one helper, `useWakeAt`** (`apps/bot-web/src/lib/wakeAt.ts`).
+  Why: the typing hold woke itself with one timer keyed on its release time. A timer can fire a
+  moment early; that render still held, worked out the same time, and the timer was never set again,
+  so a finished reply kept its working line for up to 30 s. #300
+- **A chat left open over midnight derives its rows again,** and so does a page shown again after
+  sleeping past midnight, so last night's messages read "Yesterday". #277
+- **A link to a chat that isn't the Bot's is called missing as soon as the app knows.** That is once
+  the lists are loaded and a read of the archive made after the miss answers without it, instead of
+  after a fixed 2 s. A chat the page has shown is still held for 15 s. #299
+- **The failure card never offers Try again in the frame before the fallback's line.** Why: on a
+  per-frame trace it showed for one or two frames in 15 of 20 races, and a press there would race the
+  switch the waiting line exists to prevent. #284
+- **A page kept in the back/forward cache closes its live connections, and opens them again when it
+  is shown.** Why: on a full Chrome six cached pages held all six connections to the computer and the
+  next page's request stalled. #271
+- **A search hit inside a handoff keeps the words it matched.** #273
 
 ## Bots and routines
 
@@ -212,6 +260,15 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   post still waiting, a delivery under way and a queued message always stay. Why: the files were
   pruned only by age, and once one passed its reader's 1 MB cap the channel stopped delivering:
   within a week at about a hundred messages a day. #233
+- **Tasks calls a reply a restart cut short "Stopped", as it does one you stopped.** Why: the server
+  marks a reply its restart recovery cut as cancelled, which Tasks counted as finished and listed as
+  "Replied" with an unread dot. #274
+- **Tasks plays no rise-in on a page load.** Only a row that arrives after every source has answered
+  once rises in. Its key hints are hidden from screen readers; Stop and Allow once say their keys as
+  shortcuts instead. #275
+- **New group chat keeps what was filled in, for this tab.** Like New Bot, it keeps the name, the
+  purpose, the Bots picked and the budget until the tab closes or the group chat is made. A kept
+  pick of a Bot that is gone is dropped. #270
 
 ## Avatars
 
@@ -249,6 +306,15 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   Slack and Telegram files, an open tab's presence reports, the handoff worker's maps, the connected
   apps' log, and a 430 ms block the first time a Bot's panel opened (now 24 ms). #226, #228, #233,
   #236, #238, #242
+- **The launcher's event loop was profiled through a two-hour soak, and the blocks found were
+  removed.** The soak can now name each block over 50 ms with a CPU profile (`scripts/qa/soak-prof.mjs`).
+  The server's CLI, run at every start to register the Bots' providers, blocked for up to 1.8 s and
+  now runs off the loop. Connect apps' status built Node's whole diagnostic report twice a read
+  (60 to 180 ms, the most frequent block) and now reads the two facts it needs once per process.
+  Uploads and the rules audit are above. #256, #257, #258, #261, #285
+- **Scrolling a long Tasks page costs about half.** The page, the sidebar row and the badge share one
+  build of the tasks, and a preview's answer rebuilds at most every 100 ms. At 2,000 rows a wheel
+  frame's p95 went from about 90 ms to about 33 ms. #287
 
 ## Architecture
 
@@ -321,6 +387,23 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   like."** Other Bots are still counted when there are some. A line a Bot already said is never
   rewritten. Why: it was 25 words with two ideas, and on a first run being the only Bot is no news.
   The pictures that show it were retaken. #222, #240
+- **Words follow the person's text size: one rem type scale.** 22 tokens in bot-ui's `theme.css`,
+  one per size the app uses, named by their px at the default (`text-13` is 13 px at 16 px), so
+  nothing moves at the default. Breakpoints stay in px. Boxes that hold words grow with them, and a
+  line meant to stay on one line says so (`data-one-line`). `scripts/test/type-scale.test.mjs` fails
+  on a px text size or line height. Why: about 1,100 sizes were px, so raising the browser's or the
+  computer's text size changed nothing. `docs/design/calm-ui.md` §5 has the note. #262, #264, #265,
+  #266, #281
+- **44 px under a finger is keyed on the pointer, not only on the width.** The `touch:` variant is a
+  phone's width or any coarse pointer; `finger:` and `finger-hit` give a hit area past a phone's width
+  without moving anything a mouse sees. `scripts/test/touch-sizes.test.mjs` names any 44 px size keyed
+  on the width alone. Why: a phone held sideways (844 px) and a touch tablet got desktop targets: 71
+  controls, most of them 32 px menu rows. #262, #264, #265, #266, #282, #296
+- **On a short screen a dialog scrolls under a sticky footer,** so the button that acts stays on
+  screen, and on a touch screen its margins clear the notch. #268
+- **A phone lists no keyboard-only command** and draws no key caps in the command palette. #260
+- **One primary in Settings › Models and usage.** With neither Claude nor Codex set up, Codex's Set up
+  is outlined, so Claude's Connect is the one filled button. #296
 
 ## Testing
 
@@ -339,6 +422,35 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   proves nothing. #85
 - **The daily canary against T3 Code's main branch is green again,** so a red canary means a new
   upstream change, seen before a bump. #92
+- **The calm audit measures a control where a finger can reach it, and runs nightly.** Before it
+  measures, it scrolls a control that is out of reach into view and puts every scroll back; one still
+  covered by a sheet or a bar is listed with what covers it; reach counts up to 44 px a side. It
+  never skips a control by name, and `--self-check` tests its own probe. It runs every night at four
+  shapes (1440 px, 390 px, a phone held sideways at 844×390, a touch tablet at 1024×768) with
+  dialogs; `--text-size` sweeps a larger text size by hand. Why: 12 of the 13 controls it named at the
+  touch shapes were the probe measuring a control no finger could reach at that moment. #267, #294
+- **The whole end-to-end suite runs every night on GitHub's runners, and by hand.** Never on pull
+  requests and never required, no secret, on four runners. Uploaded logs and pictures are masked, and
+  a check not yet stable on a runner is quarantined only with its measured cause and the change that
+  will fix it; any other failure still fails the night. It runs on a full Chrome, whose own calls
+  home are switched off. #271, #272
+- **An offline safety suite that skipped checks is not a pass: it exits 2.** It exits 1 when a check
+  failed, 2 when none failed but some were skipped, and 0 only when every check ran and passed. A skip
+  always names something that can be supplied; a fact of the machine is reported not applicable. Why:
+  a run with skips and no failure exited 0, the same as a full pass. The Bot-browser and group-chat
+  suites now read what today's Claude Code sends (tools named in text, not only in the tool list; a
+  probe that reaches the sandbox, not Claude's own permission layer). #289, #295, #297
+- **A check nobody runs is removed.** The check that compared the contributor docs with an old
+  AGENTS.md failed and nothing ran it; it is gone. The docs say when to run each offline safety suite.
+  #290
+- **A one-file test run runs one file.** `node scripts/ws.mjs test <package> -- <file>` had run the
+  whole package. #298
+- **The launcher's test installs run with apps off, and a test file that leaves a process running
+  fails by name.** Why: every stand-in install downloaded and ran the 170 MB connected-apps runtime,
+  and a leftover process broke the test file's clean-up. #293
+- **Tests wait for the thing they check, with a deadline that names it.** Fixed waits in launcher,
+  web and log-rotation tests were replaced. A refused fetch in the copies check is tried again before
+  it fails. #291, #292, #293, #298
 
 ## Open
 
@@ -361,3 +473,16 @@ These are questions about the product that are still to be decided.
 - Whether `openbots start` gets faster. That changes how its pairing code is made, so it waits until
   after the first release.
 - When to publish the first release, `0.6.0-alpha.13`, and everything about releasing.
+- Layout questions found at the touch shapes and at a larger text size: the Bot panel's Model pill
+  cuts a long model name at 1440 px; a running routine's row is cut in the panel; the composer, as it
+  grows, covers the newest row; the Computer tab's status words are cut; and at a 20 px text size on
+  a phone held sideways "Jump to latest" sits over the chat header and four lines or titles are cut.
+- How log rotation should work. It copies the log and then truncates it, which loses the lines a
+  writer adds in between (about one burst per rotation under a stress writer). No order of the steps
+  closes that; only writers that reopen their file would.
+- Whether the offline safety suites run in a workflow. None does yet; a nightly job needs a proof
+  run on a runner first.
+
+Not proven yet, by anyone: a reply from a real model (every test used the fake agent), Safari on a
+real Mac, iPhone or iPad (larger text and finger sizes were checked in Chrome at those shapes),
+Windows 10 or 11 by a person, and always-on across a real reboot.

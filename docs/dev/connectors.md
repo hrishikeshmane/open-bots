@@ -16,8 +16,7 @@ Executor or sees its key. Design: `docs/build/CONNECTORS.md` §6.
 `EXECUTOR_KEY_STORAGE=file`, never from its environment; the pinned release (`executor-pin.json`) supervised by
 `src/sidecar.mjs` on loopback, dev port 4399, prod 4312 for a launcher on the default server port 4773,
 else that default moved as far as the launcher's recorded server port moved (`executor.mjs`
-`executorFirstPort`: a dev stack on 6175 starts at 5801, so two stacks never want the same one; qa-2
-e-06), or `OPEN_BOTS_EXECUTOR_PORT` / `--executor-port` exactly (a first setup that finds it taken takes the next free
+`executorFirstPort`: a dev stack on 6175 starts at 5801, so two stacks never want the same one), or `OPEN_BOTS_EXECUTOR_PORT` / `--executor-port` exactly (a first setup that finds it taken takes the next free
 port up, `freeExecutorPort`, skipping browser-blocked, reserved and OpenBots ports; the port is
 recorded in executor.json and never moved by itself: a start whose port another program holds refuses with
 who holds it, `turnOn.reason: "port"`, and the CLI names the fix, `executor setup --executor-port N` then
