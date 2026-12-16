@@ -191,14 +191,9 @@ export function folderFacts(paths, botFolders) {
     real.set(folder, canonicalPath(folder));
     keys.set(folder, transcriptDirNames(folder));
   }
-  const bases = projectsBases(paths);
-  const temps = botClaudeTempDirs(paths);
   return {
-    bases,
-    temps,
-    /** What managedRule matches a rule's start against: `Read(/<base>/`, and each tool on `/<temp>/`. */
-    projectRulePrefixes: bases.map((base) => `Read(/${base}/`),
-    tempRulePrefixes: temps.flatMap((temp) => ["Read", "Edit", "Write"].map((tool) => `${tool}(/${temp}/`)),
+    bases: projectsBases(paths),
+    temps: botClaudeTempDirs(paths),
     real: (folder) => real.get(folder) ?? canonicalPath(folder),
     keys: (folder) => keys.get(folder) ?? transcriptDirNames(folder),
   };
@@ -282,9 +277,9 @@ export function botFolderReadDenies(paths, folder, botFolders, existing) {
 /** A rule this module wrote (any spelling of `<claude-bots>/projects/<dir>/**`, or of a dir in the Bots' temp), so a rewrite replaces exactly those. */
 function managedRule(facts, rule) {
   if (typeof rule !== "string") return false;
-  if (facts.projectRulePrefixes.some((prefix) => rule.startsWith(prefix))) return true;
+  if (facts.bases.some((base) => rule.startsWith(`Read(/${base}/`))) return true;
   if (!rule.endsWith("/**)")) return false;
-  return facts.tempRulePrefixes.some((prefix) => rule.startsWith(prefix));
+  return facts.temps.some((temp) => ["Read", "Edit", "Write"].some((tool) => rule.startsWith(`${tool}(/${temp}/`)));
 }
 
 /** A sandbox denyRead or denyWrite entry this module wrote (a dir in the Bots' temp). */
@@ -309,9 +304,8 @@ function readSettings(file) {
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     if (fs.fstatSync(fd).size > MAX_SETTINGS_BYTES) return { problem: TOO_LARGE, tooLarge: true };
-    const text = fs.readFileSync(fd, "utf8");
-    const value = JSON.parse(text);
-    return isRecord(value) ? { value, text } : { problem: "not a JSON object" };
+    const value = JSON.parse(fs.readFileSync(fd, "utf8"));
+    return isRecord(value) ? { value } : { problem: "not a JSON object" };
   } catch (error) {
     return { problem: error instanceof SyntaxError ? "not valid JSON" : error.message };
   } finally {
@@ -587,8 +581,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
       // A seat so: not woken either (the room host reads seatsTruncated), never left with a stale file.
       if (isSeat && !seatsTruncated.includes(folder)) seatsTruncated.push(folder);
     }
-    // Unchanged: the same bytes on disk (most ensures, read as they are), or the same JSON however spaced.
-    if (existing.value !== null && (existing.text === text || `${JSON.stringify(existing.value, null, 2)}\n` === text)) continue;
+    if (existing.value !== null && `${JSON.stringify(existing.value, null, 2)}\n` === text) continue;
     try {
       const tempFile = path.join(dir, `.${SETTINGS}.openbots-${process.pid}-${Date.now()}`);
       fs.writeFileSync(tempFile, text, { flag: "wx", mode: 0o644 });
