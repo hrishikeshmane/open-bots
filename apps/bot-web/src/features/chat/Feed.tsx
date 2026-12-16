@@ -1032,8 +1032,11 @@ export function Feed(props: {
   // glides up by the rest, only as far as it overflows (a short chat stays in view). Shorter
   // because a card left (DOCK_LEFT_EVENT): its room is held like a card's in the feed, so the reply
   // lands in it and nothing moves down and back up; shorter otherwise (a card folded): the chat
-  // glides down with it. The composer's own lines never move the view (you typing, pasting,
-  // deleting: ComposerHandle.fieldGrowth): it floats over the space under the last row.
+  // glides down with it. The composer's own lines (you typing, pasting, deleting:
+  // ComposerHandle.fieldGrowth) keep you at the newest row too, never with a glide: taller, the
+  // held room takes them first and the chat moves up by the rest in the same frame (the field
+  // grows at once, so the newest row rides on its top edge); shorter, the browser's own clamp
+  // keeps the bottom. Scrolled up, nothing here moves you.
   const shownInset = useRef(props.bottomInset);
   const shownGrowth = useRef(props.fieldGrowth ?? 0);
   const cardLeftAt = useRef(Number.NEGATIVE_INFINITY);
@@ -1052,13 +1055,14 @@ export function Feed(props: {
     const element = scroller.current;
     const root = content.current;
     if (change === 0 || element === null || root === null || !atBottom.current) return;
-    if (Math.abs(change - own) <= 1) return;
+    const typing = Math.abs(change - own) <= 1;
     if (!settled()) {
       element.scrollTo({ top: element.scrollHeight });
       return;
     }
     const before = measured.current?.top ?? element.scrollTop;
-    const carried = takeGlide();
+    // A glide under way (a reply streaming in) carries on from where it is: typing adds no motion.
+    const carried = typing ? 0 : takeGlide();
     const natural = naturalHeight(root);
     const room = hold.current;
     if (change < 0 && performance.now() - cardLeftAt.current < DOCK_LEFT_MS) {
@@ -1079,7 +1083,7 @@ export function Feed(props: {
       }
     }
     element.scrollTo({ top: element.scrollHeight });
-    glideFrom(carried + element.scrollTop - before);
+    if (!typing) glideFrom(carried + element.scrollTop - before);
     remember();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.bottomInset, props.fieldGrowth, takeGlide, glideFrom, remember, release]);
@@ -1224,11 +1228,14 @@ export function Feed(props: {
         // The wrapper rises in, the inner one fades aside, the button presses (one motion
         // primitive per element: a transition-opacity beside enter-rise-lg replaced its rise,
         // MOTION-REVIEW F16). Centred with auto margins, which also holds in RTL.
+        // Above the composer, but never above the feed's own top (a tall card docked on a short
+        // screen, a large text size): --jump-room is the pill's height and a gap, and on a phone
+        // the floating header's room too (the feed's top padding).
         <div
-          className="absolute inset-x-0 z-10 mx-auto w-fit enter-rise-lg"
+          className="absolute inset-x-0 z-10 mx-auto w-fit enter-rise-lg [--jump-room:3.25rem] max-md:[--jump-room:calc(env(safe-area-inset-top)+80px+3.25rem)]"
           data-aside={jumpAside || undefined}
           ref={jumpPill}
-          style={{ bottom: `calc(${props.bottomInset + 12}px + var(--safe-bottom, 0px))` }}
+          style={{ bottom: `min(calc(${props.bottomInset + 12}px + var(--safe-bottom, 0px)), calc(100% - var(--jump-room)))` }}
         >
           <div className={cn("transition-opacity duration-(--duration-color) ease-(--ease-out)", jumpAside && "pointer-events-none opacity-0")}>
           <button
