@@ -3920,15 +3920,22 @@ try {
         locked.requests > 0 && locked.found.length === 0 && !locked.skill && !locked.hook && Buffer.byteLength(lastText) <= LAST_RESORT_MAX_BYTES,
         `${locked.requests} requests; found: ${locked.found.join(", ") || "none"}; skill ${locked.skill ? "LISTED" : "not listed"}; hook ${locked.hook ? "RAN" : "did not run"}`,
       );
-      // Each of its two memory guards alone holds (the Read deny; the excludes); without both, it loads.
+      // Its memory excludes hold by themselves; the Read deny alone does not keep the bots dir's own
+      // rules out (measured on 2.1.345), so the excludes are load-bearing; without both, it all loads.
       const readOnly = await contextRun("size-context-read-deny-only", buildBotsSettings(null, managed, { ...lastResort, claudeMdExcludes: [] }));
       const excludesOnly = await contextRun("size-context-excludes-only", buildBotsSettings(null, managed, { ...lastResort, deny: lastResort.deny.filter((tool) => tool !== "Read") }));
       const neither = await contextRun("size-context-control", buildBotsSettings(null, managed, { ...lastResort, claudeMdExcludes: [], deny: lastResort.deny.filter((tool) => tool !== "Read") }));
       check(
         "size-lock-context-control",
-        "(size-lock-context) control: the last resort without its Read deny and its memory excludes loads the host's memory and rules (each guard alone keeps them out)",
-        neither.found.length >= 4 && readOnly.found.length === 0 && excludesOnly.found.length === 0,
-        `without both: ${neither.found.join(", ") || "none"}; Read deny alone: ${readOnly.found.join(", ") || "none"}; excludes alone: ${excludesOnly.found.join(", ") || "none"}`,
+        "(size-lock-context) control: the last resort without its Read deny and its memory excludes loads the host's memory and rules; with the excludes alone none of it does",
+        neither.found.length >= 4 && excludesOnly.found.length === 0,
+        `without both: ${neither.found.join(", ") || "none"}; excludes alone: ${excludesOnly.found.join(", ") || "none"}`,
+      );
+      check(
+        "size-lock-context-excludes-control",
+        "(size-lock-context) control: without its memory excludes (the Read deny alone) the bots dir's own rules load: the excludes are what keep them out",
+        readOnly.found.includes("bots dir rules"),
+        `Read deny alone: ${readOnly.found.join(", ") || "none"}`,
       );
       const skillOpen = await contextRun("size-context-skill-control", buildBotsSettings(null, managed, { ...lastResort, deny: lastResort.deny.filter((tool) => tool !== "Skill") }));
       check("size-lock-context-skill-control", "(size-lock-context) control: with the Skill tool open the host skill is listed in the request", skillOpen.skill, `skill ${skillOpen.skill ? "listed" : "not listed"}`);

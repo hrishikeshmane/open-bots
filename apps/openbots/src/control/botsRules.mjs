@@ -514,9 +514,10 @@ export const LAST_RESORT_MAX_BYTES = 8 * 1024;
  * locked-down Bot still answers, in the app and on a channel, so the host's instructions must stay
  * out of its context as they do under the full settings. Measured on Claude 2.1.345
  * (verify:bots-offline (size-lock-context)): under the last resort nothing of the host reaches the
- * model request, held twice: the bare `Read` deny stops Claude loading any memory file (the Bot's
- * own persona too), and these globs keep every host one out by themselves; without both, the
- * host's CLAUDE.md, CLAUDE.local.md and rules in the Bot folder's parents load.
+ * model request. These globs hold by themselves; the bare `Read` deny stops the memory files of the
+ * Bot folder and its parents loading but NOT the bots config dir's own `rules/` (they load with the
+ * Read deny alone), so the globs are what keep those out; without both, the host's CLAUDE.md,
+ * CLAUDE.local.md and rules in the home, the state folder and the Bots root load too.
  */
 export const LAST_RESORT_MEMORY_EXCLUDES = Object.freeze([...MEMORY_FILES.map((file) => `**/${file}`), ...MEMORY_DIRS.map((dir) => `**/${dir}/**`), "**/rules/**"]);
 
