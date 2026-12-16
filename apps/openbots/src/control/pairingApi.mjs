@@ -92,9 +92,10 @@ export function pairingRoutes({ paths, readJson, tickets, browserRequests, regis
       if (browserRegistry.revoke(params.id) === null) throw new GuardError(404, "no such browser");
       return { revoked: true };
     }],
-    ["DELETE", ["v1", "devices"], () => {
+    ["DELETE", ["v1", "devices"], async () => {
       const revoked = registry.revokeAll();
-      const results = revoked.map((device) => ({ id: device.id, ...forgetDevice(device) }));
+      const results = [];
+      for (const device of revoked) results.push({ id: device.id, ...(await forgetDevice(device)) });
       return { revoked: results };
     }],
     ["GET", ["v1", "devices", "self"], (_request, _params, context) => {
@@ -103,10 +104,10 @@ export function pairingRoutes({ paths, readJson, tickets, browserRequests, regis
       const since = Date.parse(context.device.renewedAt ?? context.device.createdAt);
       return { device: context.device, scopes: context.device.scopes, local: false, remote: record === null ? null : remoteUrls(record), renewDueAt: new Date(since + DEVICE_RENEW_AFTER_MS).toISOString() };
     }],
-    ["DELETE", ["v1", "devices", "self"], (_request, _params, context) => {
+    ["DELETE", ["v1", "devices", "self"], async (_request, _params, context) => {
       if (context.device === null) throw new GuardError(400, "the computer's own token is not a device", "not_a_device");
       const revoked = registry.revoke(context.device.id);
-      return { revoked: revoked !== null, ...(revoked === null ? {} : forgetDevice(revoked)) };
+      return { revoked: revoked !== null, ...(revoked === null ? {} : await forgetDevice(revoked)) };
     }],
     ["POST", ["v1", "devices", "self", "renew"], async (request, _params, context) => {
       await readJson(request);
@@ -120,7 +121,7 @@ export function pairingRoutes({ paths, readJson, tickets, browserRequests, regis
       const recent = (renewTimes.get(context.device.id) ?? []).filter((at) => Date.now() - at < 86_400_000);
       if (recent.length >= RENEWS_PER_DAY) throw new GuardError(429, "too many renewals today", "rate_limited");
       renewTimes.set(context.device.id, [...recent, Date.now()]);
-      const pairing = mintDevicePairing(context.device.id);
+      const pairing = await mintDevicePairing(context.device.id);
       renewals.set(context.device.id, Date.now());
       const controlToken = registry.rotate(context.device.id);
       return { controlToken, server: { url: remoteUrls(record).server, pairingCode: pairing.credential } };
@@ -131,14 +132,14 @@ export function pairingRoutes({ paths, readJson, tickets, browserRequests, regis
       const since = renewals.get(context.device.id);
       if (since === undefined) throw new GuardError(409, "no renewal is waiting", "no_renewal");
       if (deviceSessions === null) throw new GuardError(503, "the launcher's server CLI isn't connected");
-      const revoked = deviceSessions.revokeSessions(context.device.id, { before: since });
+      const revoked = await deviceSessions.revokeSessions(context.device.id, { before: since });
       renewals.delete(context.device.id);
       return { revoked };
     }],
-    ["DELETE", ["v1", "devices", ":id"], (_request, params) => {
+    ["DELETE", ["v1", "devices", ":id"], async (_request, params) => {
       const revoked = registry.revoke(params.id);
       if (revoked === null) throw new GuardError(404, "no such phone");
-      return { revoked: true, ...forgetDevice(revoked) };
+      return { revoked: true, ...(await forgetDevice(revoked)) };
     }],
   ];
 }
