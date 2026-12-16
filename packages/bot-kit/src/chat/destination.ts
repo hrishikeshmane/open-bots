@@ -18,6 +18,10 @@
  * `toRecipients`, SendGrid's `personalizations`, Slack's `channel`, GitHub's `owner`/`repo`,
  * Google Calendar's `attendees`), matched case- and separator-insensitively. Nothing here
  * decides whether a call asks: that is the launcher's rules; this only shows where it goes.
+ *
+ * The parts, each re-exported here (the launcher's kit loads this file by name): destinationInput.ts
+ * (the shapes, read from the input), rawMessage.ts, safeText.ts, destinationView.ts (assessing it)
+ * and knownDestinations.ts.
  */
 export { type DestinationKind, type DestinationRecipient, type DestinationChannel, type DestinationRepo, type DraftDestination, extractDestination } from "./destinationInput.ts";
 export * from "./rawMessage.ts";
