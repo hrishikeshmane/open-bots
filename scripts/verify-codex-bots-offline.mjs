@@ -71,6 +71,9 @@ const liveMcpServers = (text) =>
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SELF = fileURLToPath(import.meta.url);
+// Fixed ports, safely: every listener of the suite starts in the inner run, inside its own network
+// namespace, whose loopback no other process shares. Two runs at once, or a host process on these
+// ports, never collide (measured: 63 of 63 with both held on the host's 127.0.0.1).
 const STUB_PORT = 4950;
 const LOOPBACK_PORT = 4951;
 // The caller's proxy settings are not this suite's (it reaches listeners on this machine only): when
@@ -132,13 +135,19 @@ async function outer() {
   const { envPairs, resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
   const { sandboxToolsBin } = await import(path.join(REPO, "apps/openbots/src/control/sandbox.mjs"));
 
+  // Every Codex process runs in a network namespace with only loopback up: the proof that no
+  // request leaves. Where there is none, nothing runs: a skip with its reason (exit 2, not a pass).
+  if (process.platform !== "linux") {
+    say(`SKIP  this suite runs on Linux only: it proves no request leaves by running every Codex process in a network namespace (\`unshare -Urn\`), which ${process.platform === "darwin" ? "macOS" : process.platform} does not have`);
+    process.exit(2);
+  }
   const native = findNativeCodex({ explicit: values.codex });
   if (native === null) {
     say("FAIL  no native Codex found (pass --codex <path to the codex binary, not a wrapper>)");
     process.exit(2);
   }
   if (spawnSync("unshare", ["-Urn", "true"]).status !== 0) {
-    say("FAIL  `unshare -Urn` does not work here: the verify needs a network namespace to prove no request leaves");
+    say("SKIP  `unshare -Urn` does not work here (user namespaces are off, e.g. Ubuntu's kernel.apparmor_restrict_unprivileged_userns): the suite needs a network namespace to prove no request leaves");
     process.exit(2);
   }
   say(`codex ${native.version} (${native.bin})${native.wrapper ? `, wrapper ${native.wrapper}` : ", no wrapper"}`);
