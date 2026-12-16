@@ -155,7 +155,7 @@ describe("a worker's failed shell watch is logged only when it matters (QA v0.5)
     assert.equal(watchFailureMatters(new Error("SocketCloseError: 10010"), 1), true);
   });
 
-  // Every stop wrote one per worker (qa-2 g-06), every start the server's "still starting" answer.
+  // Every stop wrote one per worker, every start the server's "still starting" answer.
   it("is quiet for a normal stop (the server going away, 1001) and a server still starting (503 starting)", () => {
     const goingAway = new Error("SocketCloseError: 1001");
     const starting = new Error('POST /api/auth/websocket-ticket failed: 503 {"status":"starting","migration":null}');

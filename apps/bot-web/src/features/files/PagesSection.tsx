@@ -16,7 +16,7 @@ import { browserZone, useMinuteNow } from "../details/ui";
 export type PagesList = { readonly status: "loading" } | { readonly status: "ready"; readonly pages: ReadonlyArray<PageEntry> } | { readonly status: "error"; readonly error: string };
 
 /**
- * Why the Pages can't be listed, in a person's words (no "launcher", qa-4 words): `null` when this
+ * Why the Pages can't be listed, in a person's words (no "launcher"): `null` when this
  * browser holds no key for the computer; a launcher's router "not found" is one older than Pages.
  */
 export function pagesListError(result: { readonly status: number; readonly error: string } | null): string {

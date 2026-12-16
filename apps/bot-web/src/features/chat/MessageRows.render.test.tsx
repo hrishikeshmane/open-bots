@@ -149,7 +149,7 @@ describe("message actions", () => {
     expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
   });
 
-  it("a screen reader hears who wrote each message, the Bot by name, first; the words stay as they are (qa-4 a11y)", async () => {
+  it("a screen reader hears who wrote each message, the Bot by name, first; the words stay as they are", async () => {
     await render([user("1", "First"), reply("2", "Answer one")]);
     const said = (key: string) => within(key).querySelector<HTMLElement>("[data-message-target] [data-testid=message-speaker]");
     expect(said("user:1")?.dataset.speaker).toBe("You:");
@@ -415,7 +415,7 @@ describe("message actions", () => {
     expect(calls.edit).toHaveBeenCalledWith({ text: "Book flights?", quote: "The offsite is in **Lisbon**." });
   });
 
-  it("⋯ › Copy says it couldn't when the browser refuses the clipboard, as the phone sheet and Copy link do (qa-2 b-09)", async () => {
+  it("⋯ › Copy says it couldn't when the browser refuses the clipboard, as the phone sheet and Copy link do", async () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => Promise.reject(new Error("denied")) } });
     const execCommand = document.execCommand;
     document.execCommand = () => false;

@@ -312,7 +312,7 @@ describe("status line and word", () => {
     expect(rowTime(null, now)).toBeNull();
   });
 
-  it("dates a row by the calendar: across a DST change, a year ago, on 29 February (qa-4)", () => {
+  it("dates a row by the calendar: across a DST change, a year ago, on 29 February", () => {
     const zone = "America/New_York";
     // Monday Mar 9, 12:30 AM, after a 23-hour Sunday: Sunday 10 PM is yesterday, Saturday 9 PM is not.
     const monday = Date.parse("2026-03-09T04:30:00.000Z");
@@ -586,7 +586,7 @@ describe("handoffs in the roster (QA v0.2 design note; Fable as-built r1)", () =
     expect(working).toMatchObject({ status: "needs-you", statusLine: "Waits for you · Handoff to Inbox Concierge", stoppable: true });
   });
 
-  it("dates the row by when the handoff it waits on came, not by its quiet home chat (qa-2 c-10)", () => {
+  it("dates the row by when the handoff it waits on came, not by its quiet home chat", () => {
     const quiet = thread({ createdAt: at("09:24") });
     expect(toRosterRow(bot("writer", { thread: quiet, handoffs: { ...waiting, waitingAt: Date.parse(at("09:45")) } })).activityAt).toBe(Date.parse(at("09:45")));
     // An older handoff never moves a newer home chat back; and only while it waits.

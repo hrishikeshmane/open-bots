@@ -200,7 +200,7 @@ describe("buildTasks: the day boundary in the person's zone", () => {
   });
 });
 
-describe("buildTasks: Done today says each routine's own outcome (qa-2 d-06)", () => {
+describe("buildTasks: Done today says each routine's own outcome", () => {
   // One chat, three routines run in turn: Fail test, Quiet test, then a person's message only for the last case.
   const routines = [
     routine({ id: "fail", title: "Fail test", lastRunAt: iso(30), lastRunStatus: "succeeded" }),
@@ -270,7 +270,7 @@ describe("buildTasks: a routine queued behind a card or a reply at work", () => 
   });
 });
 
-describe("buildTasks: a run you stopped (qa-2 d-07)", () => {
+describe("buildTasks: a run you stopped", () => {
   it("is in Done today as stopped, never as a reply that finished", () => {
     const tasks = buildTasks({
       now: NOW,

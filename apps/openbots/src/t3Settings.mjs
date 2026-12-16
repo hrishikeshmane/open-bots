@@ -240,7 +240,7 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   next.continueThreadsAfterServerUpdate = false;
   // Keep the computer awake while Bots work only where the server's sleep inhibitor can work
   // (keepAwake.mjs `keepAwakeWorks`, asked at each start): where logind refuses it, the server
-  // tried and warned on every turn (qa-2). `null` (macOS, WSL, not asked): as the file says. No
+  // tried and warned on every turn. `null` (macOS, WSL, not asked): as the file says. No
   // OpenBots screen shows the setting, so the launcher's answer is the one that counts.
   if (typeof keepAwake === "boolean") next.keepAwakeWhileAgentsWork = keepAwake;
   const projectOverrides = continueOffInProjects(builtInsOffInProjects(next.projectSettingsOverrides));

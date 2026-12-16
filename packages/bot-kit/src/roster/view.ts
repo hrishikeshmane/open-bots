@@ -56,7 +56,7 @@ export interface RosterPlacementInput {
 export interface RosterHandoffs {
   readonly waiting: string | null;
   readonly awaiting: string | null;
-  /** When what `waiting` says came (epoch ms; its record's last change): the row's time while it waits (qa-2 c-10). */
+  /** When what `waiting` says came (epoch ms; its record's last change): the row's time while it waits. */
   readonly waitingAt?: number | null;
 }
 
@@ -260,7 +260,7 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     // now (statusLine's empty line), never "No messages yet" (measured: away-roster-e2e).
     statusLine: waiting ?? sideLine ?? awaiting ?? statusLine(workUnknown && bot.thread?.lastMessage === null ? { ...bot.thread, lastMessage: undefined } : bot.thread, attention, blocked, options.signInNames?.[bot.thread?.model?.instanceId ?? ""] ?? null),
     unread: attention.unread || waiting !== null || side !== null,
-    // The newest of its home chat, a card in another chat and a handoff that waits on you (qa-2 c-10: never the row's creation time while an answer waits).
+    // The newest of its home chat, a card in another chat and a handoff that waits on you (never the row's creation time while an answer waits).
     activityAt: newest([homeAt, sideAt, waiting !== null ? (handoffs?.waitingAt ?? null) : null]),
     threadId: bot.thread?.id ?? null,
     latestRunCompletedAt: Number.isFinite(completed) ? completed : null,

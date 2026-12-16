@@ -1,6 +1,6 @@
 // A full disk under the server's data: the launcher's one server session backs off (doubling, with
-// jitter, capped), says so once, and tries again at once when room comes back (follow-up of qa-3
-// h-05 / PR #119). No disk is filled: the mint, the clock, the random draw and the free-space probe
+// jitter, capped), says so once, and tries again at once when room comes back (PR #119).
+// No disk is filled: the mint, the clock, the random draw and the free-space probe
 // are injected.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

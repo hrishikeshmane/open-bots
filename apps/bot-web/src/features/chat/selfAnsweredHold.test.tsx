@@ -3,7 +3,7 @@
  * A card the Bot's permission level may answer by itself waits out of sight for its grace (bot-kit
  * selfAnswer.ts), then shows. Its wake must come though a timer fires a moment early: the hold armed
  * one timer keyed on the release time, so an early wake left the card out of sight until something
- * else rendered (qa-5, the same flaw as the typing hold's).
+ * else rendered (the same flaw as the typing hold's).
  */
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { act, createElement } from "react";

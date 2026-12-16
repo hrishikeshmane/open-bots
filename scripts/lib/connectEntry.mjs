@@ -6,6 +6,6 @@ import { connectMain } from "../../apps/openbots/src/connect.mjs";
 import { keepLoopbackOffProxy } from "../../apps/openbots/src/loopbackProxy.mjs";
 import { terminalQrRenderer } from "../../apps/openbots/src/remote/qr.mjs";
 
-// Its checks of the forwarded ports are loopback calls: never through an HTTP(S)_PROXY (qa-4 s-01).
+// Its checks of the forwarded ports are loopback calls: never through an HTTP(S)_PROXY.
 keepLoopbackOffProxy();
 process.exit(await connectMain(process.argv.slice(2), { qr: async (text) => terminalQrRenderer(QrCode)(text), cli: "node openbots-connect.mjs" }));

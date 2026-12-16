@@ -75,7 +75,7 @@ export function chipsOnOwnClock<R extends { readonly id: string; readonly schedu
 /**
  * A paused routine whose server row is not what its record wrote into it: an edit that wrote the
  * row (paused, `saveRoutine`'s first step) and was cut before the record took the new time, so the
- * row and the dialog show the older one (qa-4 K-3). Its row says so (`MarkerOptions.editUnfinished`).
+ * row and the dialog show the older one. Its row says so (`MarkerOptions.editUnfinished`).
  * Only where the record says what it wrote (a daily time, an interval) or names an instant (a once
  * reminder); an older record that doesn't is never called unfinished.
  */

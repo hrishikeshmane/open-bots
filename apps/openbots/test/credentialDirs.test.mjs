@@ -51,7 +51,7 @@ describe("credentialLookingDirs (review M1)", () => {
     assert.match(verbose[0], /^! 15 folders in your home look like sign-ins Bots could still read\. To keep Bots out of all of them, put this line in ~\/\.openbots\/config\/host\.env/);
     assert.equal(verbose[1], `    OPEN_BOTS_SECRET_DIRS=.corp-sso:${found.map((_, i) => `.tool-${i}`).join(":")}`, "what is already denied stays in the line");
     assert.equal(verbose[2], '    ~/.tool-0 (it holds "token")');
-    // A folder found by its own name says so, never its name again (qa-2 g-19).
+    // A folder found by its own name says so, never its name again.
     assert.equal(credentialLines([{ dir: `${home}/.oci`, why: ".oci" }, ...found.slice(0, 1)], { short, hostEnv, home, verbose: true }).at(-2), "    ~/.oci (its name)");
     // One folder: the one hint, as before; none: nothing.
     assert.deepEqual(credentialLines(found.slice(0, 1), { short, hostEnv, home }), [`! ${credentialHint(found[0], { short, hostEnv })}`]);

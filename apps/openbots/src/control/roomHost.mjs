@@ -586,8 +586,8 @@ export function createRoomHost({
     let interrupt = null;
     await update(slug, async ({ spec, state, ctx }) => {
       const kit = await loadRoomsKit();
-      // A turn whose reply is already in (its run ended; only its tokens were still looked for, qa-2
-      // c-05): it answered before the Stop, so its reply is posted now and the Stop's line names only
+      // A turn whose reply is already in (its run ended; only its tokens were still looked for):
+      // it answered before the Stop, so its reply is posted now and the Stop's line names only
       // who really won't answer. Its tokens count as read so far (fail closed, as after the wait).
       let router = state.router;
       const before = [];

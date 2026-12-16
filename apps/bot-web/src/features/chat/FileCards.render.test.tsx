@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The files under your own message (FileCards `useUserFiles`): a picture you sent shows as the
- * picture, as the composer's tray showed it, never a generic file row (qa-2 b-10); other files stay
+ * picture, as the composer's tray showed it, never a generic file row; other files stay
  * cards; a phone, which can't read inbox/, keeps the card; a picture that can't be read is its card.
  */
 import { withFileTrailers } from "@open-bots/bot-kit/files";
@@ -60,7 +60,7 @@ async function render(text: string, slug = "pip") {
 }
 
 describe("the files under your own message", () => {
-  it("shows a picture you sent as the picture, a tap opens it; other files stay cards (qa-2 b-10)", async () => {
+  it("shows a picture you sent as the picture, a tap opens it; other files stay cards", async () => {
     const view = await render(sent);
     expect(view.querySelector("[data-testid=text]")?.textContent).toBe("here you go");
     const image = view.querySelector<HTMLButtonElement>("[data-testid=inbox-image]");

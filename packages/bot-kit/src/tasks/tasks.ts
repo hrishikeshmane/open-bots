@@ -283,7 +283,7 @@ export function buildTasks(input: TasksInput): Tasks {
     const chat = threadId === null ? null : (chats.find((candidate) => candidate.id === threadId) ?? null);
     // The chat's latest run (and so its newest reply) is this routine's only when it started at or
     // after the routine fired, no other routine fired there since, and nobody wrote there since: an
-    // earlier routine's own outcome is not in the shell, so its row claims none (qa-2 d-06).
+    // earlier routine's own outcome is not in the shell, so its row claims none.
     const nothingSince = chat !== null && (epochOf(chat.latestUserMessageAt) ?? -Infinity) <= at! + 60_000;
     const latest = nothingSince && (epochOf(chat!.latestRunStartedAt) ?? 0) >= at! - 60_000 && !routines.some((other) => other !== routine && firedIn(other) === threadId && (epochOf(other.lastRunAt) ?? -Infinity) > at!);
     if (chat !== null && latest) explained.add(chat.id);
@@ -306,7 +306,7 @@ export function buildTasks(input: TasksInput): Tasks {
     const failed = chat.status === "failed";
     const marker = message && !message.fromUser && message.role !== "user" ? replyMarker(message.text) : null;
     const line = failed ? statusLine({ ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } }, attention) : message && !message.fromUser && message.role !== "user" && marker === null ? summarizeMessage(message.text, 200) : "";
-    // A Stop (or a restart) ends the run before it finished: it reads as stopped, as the chat's own fold does (qa-2 d-07).
+    // A Stop (or a restart) ends the run before it finished: it reads as stopped, as the chat's own fold does.
     const outcome: DoneOutcome = failed || marker?.kind === "failure" ? "failed" : STOPPED.has(chat.status) ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
     done.push({ key: `done:${chat.id}`, slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at, routineId: null, outcome, unread: attention.unread });
   }

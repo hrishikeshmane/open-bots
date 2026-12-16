@@ -72,7 +72,7 @@ export function uninstallShim({ file, ours, exists, status, remove, cacheDir = p
 
 /**
  * What to do when `dir` is not on PATH, for the person's own shell (`$SHELL`): the file it reads at a
- * new terminal (mac-2: a Mac's zsh was named after ~/.bashrc). Bash on a Mac reads ~/.bash_profile,
+ * new terminal (a Mac's zsh was named after ~/.bashrc). Bash on a Mac reads ~/.bash_profile,
  * since Terminal starts a login shell. Another shell, or none: both usual files.
  */
 export function pathAdvice(dir, { shell = process.env.SHELL ?? "", platform = process.platform } = {}) {

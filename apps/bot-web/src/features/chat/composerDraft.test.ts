@@ -42,7 +42,7 @@ describe("a new chat's composer focus (QA pass 2, shot 52)", () => {
   });
 });
 
-describe("a failed message's words, kept for a reload (qa-3 h-04)", () => {
+describe("a failed message's words, kept for a reload", () => {
   it("are kept by message id, updated in place, and dropped when sent or deleted", () => {
     const storage = memory();
     const key = unsentKey("env-1", "thread-a");

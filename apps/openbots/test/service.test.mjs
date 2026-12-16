@@ -388,7 +388,7 @@ describe("serviceEnv.mjs", () => {
     assert.throws(() => applyHostEnv(layout, {}, { uid: fs.statSync(file).uid + 1 }), /another user/);
   });
 
-  it("keeps loopback off a proxy that host.env or service.env sets, after the files are applied (qa-5 S-1)", () => {
+  it("keeps loopback off a proxy that host.env or service.env sets, after the files are applied", () => {
     // As the command builds it (bin/openbots.mjs): the guard at its start, then service.env, then
     // host.env. Every program the launcher starts inherits this: its calls to this computer, bearer
     // tokens and all, must never go to the proxy.
@@ -461,16 +461,16 @@ describe("the supervisor's error budget and log rotation", () => {
     assert.equal([0, 20, 40, 61, 82].map((second) => spread.note(second * 1000)).some(Boolean), false, "errors spread over minutes are survived");
   });
 
-  it("rotates at the size, keeps two copies 0600, truncates in place and never follows a link", () => {
+  it("rotates at the size, keeps two copies 0600, truncates in place and never follows a link", async () => {
     const dir = path.join(scratch, `logs-${(counter += 1)}`);
     fs.mkdirSync(dir);
     const log = path.join(dir, "server.log");
     fs.writeFileSync(log, "a".repeat(100), { mode: 0o600 });
     const fd = fs.openSync(log, "a");
-    assert.equal(rotateLog(log, { maxBytes: 1000 }), false);
+    assert.equal(await rotateLog(log, { maxBytes: 1000 }), false);
     for (const fill of ["first", "second", "third"]) {
       fs.writeFileSync(log, fill.repeat(300));
-      assert.equal(rotateLog(log, { maxBytes: 1000 }), true);
+      assert.equal(await rotateLog(log, { maxBytes: 1000 }), true);
     }
     assert.equal(fs.statSync(log).size, 0);
     assert.ok(fs.readFileSync(`${log}.1`, "utf8").startsWith("third"));
@@ -483,7 +483,7 @@ describe("the supervisor's error budget and log rotation", () => {
     const target = path.join(dir, "target");
     fs.writeFileSync(target, "x".repeat(2000));
     fs.symlinkSync(target, path.join(dir, "link.log"));
-    assert.equal(rotateLog(path.join(dir, "link.log"), { maxBytes: 1000 }), false);
+    assert.equal(await rotateLog(path.join(dir, "link.log"), { maxBytes: 1000 }), false);
     assert.equal(fs.statSync(target).size, 2000);
   });
 });

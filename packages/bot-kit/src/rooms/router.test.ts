@@ -154,7 +154,7 @@ describe("RoomRouter", () => {
     expect(stop.router.queue).toEqual([]);
     expect(stop.log.map((l) => l.event?.code)).toEqual(["stopped"]);
     expect(stop.log[0]?.text).toMatch(/^Stopped\. Writer Bot and \S+ won't answer\. Your next message wasn't sent\. Write again to go on\.$/);
-    // The message it dropped, named on its line so the feed draws it as not sent (qa-2 c-06).
+    // The message it dropped, named on its line so the feed draws it as not sent.
     expect(stop.log[0]?.event?.dropped).toEqual([id(3)]);
     const late = reply(stop.router, handoff("Editor"), 4);
     expect(late.wake).toBeNull();

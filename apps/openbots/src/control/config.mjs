@@ -196,7 +196,7 @@ export function credentialLookingDirs({ home = os.homedir(), env = process.env, 
 export const credentialHint = ({ dir, why }, { short = (p) => p, hostEnv }) =>
   `${short(dir)} looks like credentials (${credentialReason({ dir, why })}); add it to OPEN_BOTS_SECRET_DIRS in ${short(hostEnv)} so Bots can't read it`;
 
-/** Why a folder looks like sign-ins, as a person reads it: its own name, or the file in it that matched (qa-2 g-19). */
+/** Why a folder looks like sign-ins, as a person reads it: its own name, or the file in it that matched. */
 const credentialReason = ({ dir, why }) => (why === path.basename(dir) ? "its name" : `it holds "${why}"`);
 /**
  * What `openbots status` says about credentialLookingDirs: one hint for one folder; for more, one

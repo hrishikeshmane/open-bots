@@ -1,7 +1,7 @@
 /**
  * What you typed in New Bot's form (Blank or a template's Customize), kept the way the composer
  * keeps a half-written message (chat/composerDraft.ts): in this tab's sessionStorage, so a reload
- * keeps it and closing the tab forgets it (qa-2 a-09). One per form (`blank` or the template's id);
+ * keeps it and closing the tab forgets it. One per form (`blank` or the template's id);
  * forgotten once the Bot is made. A kept draft that isn't a draft's shape is ignored.
  */
 import type { BotDraft } from "@open-bots/bot-kit/bots";

@@ -3,9 +3,9 @@
 //   - set up and started once: `status`;
 //   - nothing installed, or a setup that never got as far as its first start (a Ctrl-C, a full
 //     disk, a folder it couldn't write: the version is copied first, so the install looks there):
-//     `setup` at a terminal, which carries on where the last one stopped (qa-4 f-11);
+//     `setup` at a terminal, which carries on where the last one stopped;
 //   - the same without a terminal (output piped to a file or `tee`, a script): nothing runs, and
-//     one line says how to set it up (qa-4 f-04). Setup there would install and start a server
+//     one line says how to set it up. Setup there would install and start a server
 //     nobody asked for by name, so it waits for the word `setup`.
 // A checkout or the dev stack: `status`.
 

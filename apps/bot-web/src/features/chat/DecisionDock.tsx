@@ -518,7 +518,7 @@ export function DecisionDock(props: {
  * The focus was in the dock (a card's button, from the keyboard or a tap) and the card took it
  * with it: answered, it left, or the card that came to the front can't hold it while it settles
  * (inert). It never drops to the page, where the next Tab starts again at the top of the sidebar
- * and a screen reader is left on nothing (qa-4 a11y): it goes to the dock itself while a card waits
+ * and a screen reader is left on nothing: it goes to the dock itself while a card waits
  * (never one of the card's buttons: a second Enter must not answer a card unseen; the next Tab
  * reaches its buttons), and to the composer when none is left. Focus put anywhere else stays.
  */
