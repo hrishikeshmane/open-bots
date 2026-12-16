@@ -325,7 +325,7 @@ describe("live", () => {
     expect(control.computer.input).toHaveBeenCalledWith("scout", { type: "closeBrowser" });
   });
 
-  // walk-F5: in the 1440 panel the words were cut beside the pills ("You have con…", "Paused · n…",
+  // In the 1440 panel the words were cut beside the pills ("You have con…", "Paused · n…",
   // the close question too). jsdom can't measure: what lets them read whole is that nothing cuts
   // them and no pill shares their line.
   it("the status words and the close question are whole, on a line of their own above the buttons", async () => {

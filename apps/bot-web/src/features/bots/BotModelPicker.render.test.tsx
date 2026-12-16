@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The Model pill (qa-5 F1): in the Bot panel's 193px pill the default model's whole name beside
+ * The Model pill: in the Bot panel's 193px pill the default model's whole name beside
  * its effort was cut ("Claude Sonnet 5.5" needs 116px and got 87). The pill shows the name as T3's
  * own trigger does, without the provider's word ("Sonnet 5.5 · Medium"); the provider stays in its
  * accessible name and the whole name in its title. Names that are only a version keep the word.

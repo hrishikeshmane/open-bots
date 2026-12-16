@@ -277,7 +277,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-controller={live.youHaveControl ? "you" : "agent"} data-testid="computer-live">
-      {/* The words on their own line, whole (walk-F5: "You have con…", "Paused · n…" beside the pills in
+      {/* The words on their own line, whole ("You have con…", "Paused · n…" beside the pills in
           the 1440 panel), the controls on the line under them; one layout in every state, so the
           button you pressed stays where it was. */}
       <div className="mx-1 grid gap-1 text-13 text-muted-foreground" data-testid="computer-bar">

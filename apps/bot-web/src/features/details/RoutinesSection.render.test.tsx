@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A routine's row in the Bot panel (qa-5 F2). In the narrow panel a running routine's row reads
+ * A routine's row in the Bot panel. In the narrow panel a running routine's row reads
  * "Tomorrow's meeti…": the name and the when share one line and the when keeps its room
  * (`panelRowColumns`, a recorded layout rule kept as is). What the cut hides stays reachable whole:
  * to a mouse in the row's title, to a screen reader in the row's name (its words are in the DOM,
