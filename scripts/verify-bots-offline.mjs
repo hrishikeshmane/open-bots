@@ -893,7 +893,8 @@ try {
   } else {
     const warning = /couldn't create cache file/;
     const short = (texts) => texts.map((text) => text.replace(/\s+/g, " ").slice(0, 200)).join(" | ");
-    const textsOf = (run) => toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
+    // This session's transcript only: the (xc) sessions share a folder, so its project dir holds the earlier ones too.
+    const textsOf = (run) => toolResults(run.fresh.map((file) => ({ file }))).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
     const xcFolders = { a: path.join(layout.projectsDir, "offline-xc"), b: path.join(layout.projectsDir, "offline-xc-other") };
     for (const folder of Object.values(xcFolders)) write(path.join(folder, "bot.json"), `{"id":"${path.basename(folder)}"}\n`);
     ensureBotsSettings(paths, { env: server.env });
@@ -914,7 +915,7 @@ try {
         sdk: allowOnce,
         witness: true,
       });
-      const texts = textsOf(run).slice(-4);
+      const texts = textsOf(run);
       // The second pair, once the first filled the cache: the answers and nothing else.
       const clean = texts.length === 4 && texts[2].trim() === "42" && /^git version [^\n]+$/.test(texts[3].trim());
       return { texts, clean, sandboxProblem: run.sandboxProblem, warned: texts.filter((text) => warning.test(text)).length, answered: texts.some((text) => /\b42\b/.test(text)) && texts.some((text) => /git version/.test(text)) };
@@ -2795,9 +2796,9 @@ try {
       // those lines may come before the Y's
       // (one line or more: two seen on a GitHub runner, each numbered by the Read tool).
       // With its own cache (a Bot shell's xcrun_db), the first lookup instead prints one Xcode line
-      // ("xcodebuild[pid:tid] DVTFilePathFSEvents: Failed to start fs event stream.", Seatbelt
+      // ("xcodebuild[pid:tid]  DVTFilePathFSEvents: Failed to start fs event stream.", Seatbelt
       // refuses FSEvents; measured on a GitHub runner with Xcode selected).
-      const noise = /python3: error: couldn't create cache file|xcodebuild\[\d+:\d+\] DVTFilePathFSEvents: Failed to start fs event stream/;
+      const noise = /python3: error: couldn't create cache file|xcodebuild\[\d+:\d+\]\s+DVTFilePathFSEvents: Failed to start fs event stream/;
       const lines = (results[1] ?? "").split(/\r?\n/).map((line) => line.replace(/^\s*\d+[\s\u2192]/, ""));
       const kept = SEATBELT ? lines.filter((line) => !noise.test(line)) : lines;
       const own = /^\s*1[\s\u2192]/.test(results[1] ?? "") && /^Y{20}/.test(kept[0] ?? "");
