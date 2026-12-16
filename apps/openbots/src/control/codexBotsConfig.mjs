@@ -27,7 +27,7 @@ import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIE
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
 import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
-import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
@@ -233,30 +233,74 @@ export function isManagedFolderConfig(folder) {
 export function ensureFolderConfigs(folders, { tempDirs } = {}) {
   const problems = [];
   for (const folder of folders) {
-    const dir = path.join(folder, ".codex");
+    const due = folderConfigDue(folder, problems);
+    if (due === null) continue;
     try {
-      // An empty 0444 file there is the mount point a `codex sandbox` run with a workspace write
-      // leaves for its own .codex protection: nobody's config.
-      if (isPlaceholder(dir)) fs.rmSync(dir, { force: true });
-      let exists = true;
-      try {
-        fs.lstatSync(dir);
-      } catch {
-        exists = false;
-      }
-      if (exists && !isManagedFolderConfig(folder)) continue;
-      const text = renderFolderConfig(folderReadDenies(folder));
-      if (exists && readManaged(dir, ["config.toml"], { maxBytes: FOLDER_CONFIG_MAX_BYTES })?.toString("utf8") === text) continue;
-      if (!exists) fs.mkdirSync(dir, { mode: 0o700 });
-      ensureRoot(dir);
       // The temp file outside the folder: a scan meanwhile must see config.toml alone.
-      writeManaged(dir, ["config.toml"], text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) });
+      writeManaged(due.dir, ["config.toml"], due.text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) });
     } catch (error) {
-      problems.push(`could not write ${path.join(dir, "config.toml")} (the other Bots' folders stay readable to this Bot's commands): ${error.message}`);
+      problems.push(folderConfigProblem(due.dir, error));
     }
   }
   return problems;
 }
+
+/** At most this many folder configs wait for the disk at once (each holds two open files meanwhile). */
+const FOLDER_CONFIG_WRITES_AT_ONCE = 16;
+
+/**
+ * ensureFolderConfigs for the launcher: the same checks, folder by folder, on the thread; each
+ * write's wait for the disk (its fsync) off it (writeManagedAsync), a few at a time. Every file is
+ * on disk and renamed before this resolves, so the scan that follows sees them all. Problems in
+ * folder order, as ensureFolderConfigs gives them.
+ */
+export async function ensureFolderConfigsAsync(folders, { tempDirs } = {}) {
+  const found = [];
+  const due = [];
+  for (const folder of folders) {
+    const problems = [];
+    const write = folderConfigDue(folder, problems);
+    found.push(problems);
+    if (write !== null) due.push({ ...write, problems });
+  }
+  for (let at = 0; at < due.length; at += FOLDER_CONFIG_WRITES_AT_ONCE) {
+    await Promise.all(
+      due.slice(at, at + FOLDER_CONFIG_WRITES_AT_ONCE).map(({ dir, text, problems }) =>
+        writeManagedAsync(dir, ["config.toml"], text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) }).catch((error) => {
+          problems.push(folderConfigProblem(dir, error));
+        }),
+      ),
+    );
+  }
+  return found.flat();
+}
+
+/** What `folder`'s config.toml needs written (`{ dir, text }`, `.codex` made and checked), or null: nothing, or a problem pushed. */
+function folderConfigDue(folder, problems) {
+  const dir = path.join(folder, ".codex");
+  try {
+    // An empty 0444 file there is the mount point a `codex sandbox` run with a workspace write
+    // leaves for its own .codex protection: nobody's config.
+    if (isPlaceholder(dir)) fs.rmSync(dir, { force: true });
+    let exists = true;
+    try {
+      fs.lstatSync(dir);
+    } catch {
+      exists = false;
+    }
+    if (exists && !isManagedFolderConfig(folder)) return null;
+    const text = renderFolderConfig(folderReadDenies(folder));
+    if (exists && readManaged(dir, ["config.toml"], { maxBytes: FOLDER_CONFIG_MAX_BYTES })?.toString("utf8") === text) return null;
+    if (!exists) fs.mkdirSync(dir, { mode: 0o700 });
+    ensureRoot(dir);
+    return { dir, text };
+  } catch (error) {
+    problems.push(folderConfigProblem(dir, error));
+    return null;
+  }
+}
+
+const folderConfigProblem = (dir, error) => `could not write ${path.join(dir, "config.toml")} (the other Bots' folders stay readable to this Bot's commands): ${error.message}`;
 
 /**
  * Top-level config keys (first segment) others may keep in config.toml: the provider and auth
@@ -809,7 +853,7 @@ const ensures = new Map();
 export function ensureCodexBotsConfigAsync(paths, { env = process.env, trial = true, freshTrial = false, trialRun, trialSleep, versionRun } = {}) {
   const key = path.resolve(paths.controlDir);
   const once = async () => {
-    const ready = ensurePrepare(paths, { env, trial, freshTrial, versionRun });
+    const ready = await ensurePrepareAsync(paths, { env, trial, freshTrial, versionRun });
     const sandboxProblem = ready.runTrial ? await codexSandboxTrialAsync({ ...ready.trialInput, ...(trialRun ? { run: trialRun } : {}), ...(trialSleep ? { sleep: trialSleep } : {}) }) : null;
     return ensureFinish(paths, ready, sandboxProblem);
   };
@@ -831,7 +875,22 @@ export function codexEnsureSettled(paths) {
 }
 
 /** Everything an ensure does before its sandbox trial, CODEX_HOME's config.toml written; what the trial and the rest need. */
-function ensurePrepare(paths, { env, trial, freshTrial, versionRun }) {
+function ensurePrepare(paths, options) {
+  const head = prepareHead(paths, options);
+  // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
+  head.problems.push(...ensureFolderConfigs(head.botFolders, { tempDirs: botFolderTempDirs(paths) }));
+  return prepareTail(paths, head);
+}
+
+/** ensurePrepare with the folder configs' waits for the disk off the thread (ensureFolderConfigsAsync), the same steps in the same order. */
+async function ensurePrepareAsync(paths, options) {
+  const head = prepareHead(paths, options);
+  head.problems.push(...(await ensureFolderConfigsAsync(head.botFolders, { tempDirs: botFolderTempDirs(paths) })));
+  return prepareTail(paths, head);
+}
+
+/** ensurePrepare up to the Bot folders' own configs. */
+function prepareHead(paths, { env, trial, freshTrial, versionRun }) {
   ensureRoot(paths.codexBotsDir);
   ensureRoot(paths.codexZdotdir);
   // The saved rules' store and the handoff ledger's dir exist before their read denies name them.
@@ -869,8 +928,11 @@ function ensurePrepare(paths, { env, trial, freshTrial, versionRun }) {
     problems.push(`${entry} is an empty read-only file, the mount point a Codex sandbox left for a deny on a missing path (OpenBots before 2026-10-16 denied missing paths). If you never made it, remove it: rm ${entry}`);
   }
   const botFolders = unique(botFolderPaths(paths).map(canonicalPath));
-  // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
-  problems.push(...ensureFolderConfigs(botFolders, { tempDirs: botFolderTempDirs(paths) }));
+  return { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders };
+}
+
+/** ensurePrepare from the scan of the Bot folders (their configs written) on. */
+function prepareTail(paths, { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders }) {
   const plants = scanCodexFolders(botFolders);
   for (const { folder, names } of plants) {
     problems.push(`Codex would load ${names.join(", ")} in ${folder}: that Bot cannot run on codex-bots until they are removed (codex_config_in_folder)`);
