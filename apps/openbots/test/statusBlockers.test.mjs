@@ -28,7 +28,7 @@ describe("status blockers", () => {
     assert.match(all[0].text, /^the sandbox isn't ready \(bwrap fails its trial\): `openbots tools install`/);
     assert.equal(all[1].text, "the Bots aren't set up yet: `openbots setup`");
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
-    // Never a bare `claude`: on a new install it isn't there yet, and the app's first screen installs it (qa-4).
+    // Never a bare `claude`: on a new install it isn't there yet, and the app's first screen installs it.
     assert.equal(blockers()[0].text, "the Bots aren't signed in to Claude yet: `openbots open`, and its first screen signs you in (it installs Claude Code first if it's missing)");
   });
 

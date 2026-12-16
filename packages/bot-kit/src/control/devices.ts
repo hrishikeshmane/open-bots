@@ -253,7 +253,7 @@ type NoBearerResult<A> = { readonly ok: true; readonly value: A } | { readonly o
 /**
  * Nothing answered a call made before this browser has a token (the launcher stopped, the computer
  * asleep): never the fetch's own words ("TypeError: Failed to fetch"), which say nothing a person can
- * act on, and never "get a new link", which wouldn't help (qa-4 words).
+ * act on, and never "get a new link", which wouldn't help.
  */
 export const NOT_ANSWERED = "OpenBots didn't answer. Check that it's running on your computer, then try again.";
 /** The same from a phone, over the computer's remote address. */

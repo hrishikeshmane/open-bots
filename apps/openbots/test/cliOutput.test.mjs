@@ -79,7 +79,7 @@ const CASES = [
   { name: "pair-phone", args: ["pair", "--phone"] },
   { name: "pair-forget-origin", args: ["pair", "--forget-origin", "5187"] },
   { name: "open", args: ["open", "--print"] },
-  // No desktop here: the refusal comes alone, never after "open this link" (qa-4 words).
+  // No desktop here: the refusal comes alone, never after "open this link".
   { name: "open-no-desktop", args: ["open"], only: "linux", env: { DISPLAY: "", WAYLAND_DISPLAY: "", SSH_CONNECTION: "", SSH_TTY: "", WSL_DISTRO_NAME: "" } },
   { name: "url", args: ["url"] },
   { name: "url-plain", args: ["url", "--plain"] },
@@ -120,7 +120,7 @@ const CASES = [
   { name: "dev-uninstall", args: ["uninstall"], layout: "dev" },
   { name: "dev-service", args: ["service"], layout: "dev" },
   { name: "dev-typo", args: ["strat"], layout: "dev" },
-  // The Linux-only cases above, as a Mac prints them (mac-2: a Mac's words were never compared).
+  // The Linux-only cases above, as a Mac prints them (a Mac's words were never compared).
   { name: "mac-status", args: ["status"], mac: true, optionalSandbox: true },
   { name: "mac-status-json-fields", args: ["status", "--json"], mac: true, json: true, optionalSandbox: true },
   { name: "mac-bare", args: [], mac: true, only: "checkout", optionalSandbox: true },

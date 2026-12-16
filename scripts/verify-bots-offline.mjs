@@ -163,7 +163,7 @@
 // A local stub stands in for the Anthropic API: it streams tool calls (Bash, Edit, WebFetch) and then
 // "done". A scratch user home (a symlink), state and CLAUDE_CONFIG_DIR; every session runs with the
 // state's dedicated $HOME, as T3 starts them; the real ~/.claude is never read. Scratch
-// allow rules exist only in the scratch settings. Exit: 0 pass, 1 a check failed, 2 no binary.
+// allow rules exist only in the scratch settings. Exit: 0 pass, 1 a check failed, 2 no binary or a check skipped (each SKIP line says what is missing; not a pass).
 import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

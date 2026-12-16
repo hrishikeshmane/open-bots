@@ -14,9 +14,9 @@
 //   (`/approve …`); Expense Manager asks a question (`/script question-other`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
-// Shots, each at 1440x900 and 390x844, dark and light (and search, taste-3): home, chat, chat-approval, chat-question, handoff,
-// composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot, the rest of the app
-// (design-2), and four states set up per shot (taste-4): answered-elsewhere, upload-retry, then once nothing waits,
+// Shots, each at 1440x900 and 390x844, dark and light (and search): home, chat, chat-approval, chat-question, handoff,
+// composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot, the rest of the app,
+// and four states set up per shot: answered-elsewhere, upload-retry, then once nothing waits,
 // tasks-offline and new-room-full. A shot whose marker
 // never shows is still taken once the app shell is up ("degraded" in the manifest); one that
 // can't be taken is "failed". Nothing aborts the run.
@@ -133,7 +133,7 @@ const PHONE_TARGET_EXCEPTIONS: ReadonlyArray<{ readonly shot: RegExp; readonly t
   // ≥50 px surface around it focuses it (bot-web Composer.tsx `focusField`), which no probe can see.
   { shot: /./, testid: /^composer-input$/, reason: "the composer's surface around its field focuses the field" },
   // New Bot's model chip is 44 px tall (a transparent border pads it); the category chips' 44 px hit
-  // areas right above it take its top 4 px. Both stay 44 px boxes; taste-3 named it on purpose.
+  // areas right above it take its top 4 px. Both stay 44 px boxes, on purpose.
   { shot: /^new-bot-/, testid: /^template-model-chip$/, reason: "a 44 px chip under the category chips' grown hit areas" },
 ];
 
@@ -318,14 +318,14 @@ function auditPage(minTarget) {
     if (element.closest("[data-sonner-toaster]")) continue;
     if (box.width < minTarget - 0.5 || box.height < minTarget - 0.5) small.push({ control: label(element), w: Math.round(box.width), h: Math.round(box.height) });
   }
-  // On a phone, what a finger hits, not the box (taste-4): from the control's centre, how far
+  // On a phone, what a finger hits, not the box: from the control's centre, how far
   // elementFromPoint still lands on it each way, 1 px at a time. A grown ::after (PHONE_HIT, ui/button's
   // pointer-coarse hit area) counts, since a hit on a pseudo-element is its element's; a neighbour on
   // top does not. A label or a clickable row around it (Connect apps' cards) forwards the tap, and the
   // screen's edge counts as a hit (a finger there still lands on it). A control whose centre is covered
   // is not tappable here at all and is left out.
   //
-  // Not a target at this moment (touch-left), so not measured, and listed in `notTargets` with why:
+  // Not a target at this moment, so not measured, and listed in `notTargets` with why:
   // only a control a finger cannot reach right now, for one of two reasons, never by its name.
   //  - "scrolled out": its own box is not wholly inside the visible box of an ancestor that a person
   //    scrolls (overflow auto or scroll, with something to scroll); a scroll brings it out, whole.
@@ -419,7 +419,7 @@ function auditPage(minTarget) {
     const reach = (dx, dy) => {
       let steps = 0;
       // Up to the whole target size each way: a large control with a small one near its centre (a voice
-      // tile's play button) is measured across, not cut at a fixed 30 px a side (touch-left).
+      // tile's play button) is measured across, not cut at a fixed 30 px a side.
       while (steps < minTarget && hits(cx + dx * (steps + 1), cy + dy * (steps + 1))) steps += 1;
       if (steps < minTarget / 2 - 1) {
         const at = document.elementFromPoint(cx + dx * (steps + 1), cy + dy * (steps + 1));
@@ -480,7 +480,7 @@ function auditPage(minTarget) {
     const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
     if (ratio < (large ? 3 : 4.5)) low.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100, size });
   }
-  // One primary action per screen (taste-3): visible, enabled buttons filled with the primary token.
+  // One primary action per screen: visible, enabled buttons filled with the primary token.
   const probe = document.createElement("span");
   probe.style.background = "var(--primary)";
   document.body.append(probe);
@@ -649,7 +649,7 @@ function auditPage(minTarget) {
 }
 
 /**
- * The phone-target probe's own check (touch-left), on a planted page a phone's size, so a change to
+ * The phone-target probe's own check, on a planted page a phone's size, so a change to
  * the probe can neither hide a real small target nor bring back a control a finger cannot reach yet.
  * Named: a 24 px button in view, one in view inside a scroller, one scrolled away inside it and one
  * scrolled under its scroller's sticky bar (each measured where a scroll brings it), one whose grown
@@ -1111,7 +1111,7 @@ try {
     { name: "hidden-bots", path: "/bots/hidden", ready: () => ["[data-testid=main-pane]"] },
     { name: "new-room", path: "/rooms/new", ready: () => NEW_ROOM_READY },
     { name: "bring-in", path: "/bring-in", ready: () => ["[data-testid=main-pane]"] },
-    // Search with a word the seeded chats and the group chat both hold (taste-3).
+    // Search with a word the seeded chats and the group chat both hold.
     { name: "search", path: "/bots/search?q=offsite", ready: () => ["[data-testid=search-page-messages] [data-testid=search-result]", "[data-testid=search-page-input]", "[data-testid=main-pane]"] },
     ...SETTINGS_PAGES.map((id): Surface => ({ name: `settings-${id}`, path: `/settings#${id}`, ready: () => [`[data-testid=settings][data-section=${id}]`, "[data-testid=settings]", "[data-testid=main-pane]"] })),
     {
@@ -1157,7 +1157,7 @@ try {
       name: "account-menu",
       path: homes[INBOX] ? `/bots/${INBOX}` : "/",
       ready: (width) => (width < 768 ? CHAT_READY : ["[data-testid=account-button]", ...CHAT_READY]),
-      // On a phone the account sheet's button is on home, not in a chat (taste-4: the shot looked for it
+      // On a phone the account sheet's button is on home, not in a chat (the shot looked for it
       // on Inbox Triage's chat at 390 and never found it).
       prepare: async (page, width, notes) => {
         if (width < 768) {
@@ -1180,7 +1180,7 @@ try {
       name: "bot-more-menu",
       path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
       ready: () => CHAT_READY,
-      // A Bot's menu as a person opens it (taste-4: the old selectors named the home chat's ⋯ in the
+      // A Bot's menu as a person opens it (the old selectors named the home chat's ⋯ in the
       // closed Bot panel and a message's hover toolbar, so it never opened): the sidebar row's ⋯ on a
       // desktop; on a phone, home and a long-press on the row (its contextmenu), the row's sheet.
       prepare: async (page, width, notes) => {
@@ -1207,10 +1207,10 @@ try {
         return opened(page, notes, ["[role=menu]"], "the menu");
       },
     },
-    // ---- states calm-shots never reached before (taste-4); last, so what they leave behind (a side
+    // ---- states calm-shots never reached before; last, so what they leave behind (a side
     // chat's answered card, extra group chats while one is shot) never reaches another shot ----
     {
-      // A question this tab answered when another tab's answer was taken first (qa-3 h-16): the line
+      // A question this tab answered when another tab's answer was taken first: the line
       // says "Answered elsewhere first" with the answer used. card-race.ts's race: a second tab of
       // this browser (signed in already) picks Lisbon at the instant this one picks Porto; the server
       // takes one. Until this tab is the one refused, again with a new question (at most four).
@@ -1335,10 +1335,10 @@ try {
         for (const slug of extraRooms.splice(0)) await control.rooms.remove(slug).catch(() => undefined);
       },
     },
-    // Dialogs (--dialogs; type-scale, after taste-4's probe): on a phone held sideways (390px of
-    // height) the button that acts must stay reachable and clear of the notch ("dialog actions").
-    // taste-4's chat-delete and Telegram-sheet probes are left out: the first found no chat menu, and
-    // the second's /settings#channels never answered at 844x390, which stalled every later shot.
+    // Dialogs (--dialogs): on a phone held sideways (390px of height) the button that acts must
+    // stay reachable and clear of the notch ("dialog actions"). Two earlier probes are left out:
+    // chat-delete found no chat menu, and the Telegram sheet's /settings#channels never answered at
+    // 844x390, which stalled every later shot.
     {
       name: "routine-dialog",
       dialog: true,
@@ -1479,7 +1479,7 @@ try {
   }
   writeManifest();
   const failed = shots.filter((shot) => shot.status !== "ok");
-  // The taste rules (taste-3), from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
+  // The taste rules, from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
     const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string> } }).audit;

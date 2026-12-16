@@ -117,7 +117,7 @@ describe("createBot", () => {
     const { deps, log } = fakeDeps();
     const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
     // Two windows pressing Create together: the loser is told what happened and where the Bot is, in
-    // the Bot's name; never its folder name or a name field the dialog doesn't have (qa-3 h-07).
+    // the Bot's name; never its folder name or a name field the dialog doesn't have.
     expect(result).toEqual({ ok: false, error: `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.` });
     expect(calls).toEqual(["createBotFolder travel-planner"]);
     expect(log).toEqual(["refresh"]);
@@ -211,7 +211,7 @@ describe("createBot notes the create in this tab, so a reload in between is undo
     expect(calls).toEqual(["begin travel-planner Travel Planner project=p-new", "createBotFolder travel-planner", "end travel-planner"]);
   });
 
-  it("keeps it as it is when the folder call got no answer: the launcher may have made the folder before it stopped (qa-4 upg K-2)", async () => {
+  it("keeps it as it is when the folder call got no answer: the launcher may have made the folder before it stopped", async () => {
     const { control, log: calls } = fakeControl({ createBotFolder: no(0, "Can't reach your computer right now.", "unreachable") });
     const result = await makeLifecycle(noted(calls)).createBot({ environmentId: env, control, plan });
     expect(result).toEqual({ ok: false, error: CUT_OFF_CREATE(plan.spec.name) });

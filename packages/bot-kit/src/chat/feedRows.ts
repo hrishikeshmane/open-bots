@@ -503,7 +503,7 @@ export interface FeedOptions {
   readonly ruleAllowed?: Readonly<Record<string, { readonly summary: string | null; readonly ruleId?: string }>>;
   /**
    * Question cards this tab sent an answer to (request id -> what it sent). Answered with other
-   * words (two tabs answered at once and the server took the other's, qa-3 h-16), the line reads
+   * words (two tabs answered at once and the server took the other's), the line reads
    * "Answered elsewhere first" with the answer that was used, and stays in view.
    */
   readonly answersSentHere?: ReadonlyMap<string, ChatAnswers>;

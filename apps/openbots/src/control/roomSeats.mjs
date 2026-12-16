@@ -23,6 +23,15 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 export const MAX_ROOMS = 8;
 export const MAX_ROOM_BOTS = 6;
 export const MAX_SEAT_NOTES_BYTES = 512 * 1024;
+/**
+ * At most this many entries of the projects dir are denied to a seat by their own path
+ * (projectEntries). Each one is six permission rules and two sandbox entries in the seat's settings
+ * file (about 1 KB), and Claude ignores a settings file over 2 MiB whole (measured on 2.1.345):
+ * past this the seat's plan is cut and marked `truncated`, so the room host won't wake it
+ * (botFolderSettings.mjs seatsTruncated). A host with more home Bots than MAX_DENIED_TEMP_DIRS has
+ * every seat refused already; this counts the seat's own list as well.
+ */
+export const MAX_DENIED_BOT_FOLDERS = 500;
 const MAX_PERSONA_BYTES = 1024 * 1024;
 const unique = (values) => [...new Set(values)];
 const within = (child, parent) => child === parent || child.startsWith(`${parent}${path.sep}`);
@@ -101,19 +110,22 @@ export function underRoomsRoot(paths, folder) {
 export const seatShellName = (room, bot) => `room-${room}--${bot}`;
 
 /**
- * What only a seat is denied (R3): `{ dirs, rules, sandboxRead, sandboxWrite }`. `dirs` (every
- * spelling): the projects dir and each home Bot's folder in it (projectEntries), each other room's
- * dir, each sibling seat; `rules`: their Read, Edit and Write denies plus an Edit and Write deny
- * of the seat's ROOM.md; `sandboxRead`/`sandboxWrite`: the same, resolved (the sandbox mounts
- * there). `seats`: every seat folder (siblings are the ones in its room).
+ * What only a seat is denied (R3): `{ dirs, rules, sandboxRead, sandboxWrite, truncated }`. `dirs`
+ * (every spelling): the projects dir and each home Bot's folder in it (projectEntries, at most
+ * MAX_DENIED_BOT_FOLDERS), each other room's dir, each sibling seat; `rules`: their Read, Edit and
+ * Write denies plus an Edit and Write deny of the seat's ROOM.md; `sandboxRead`/`sandboxWrite`: the
+ * same, resolved (the sandbox mounts there); `truncated`: how many entries of the projects dir the
+ * cap left out (the seat is then not woken). `seats`: every seat folder (siblings are the ones in its room).
  */
 export function seatDenyPlan(paths, folder, seats = roomSeatFolders(paths)) {
   const seat = seatOf(paths, folder);
-  if (seat === null) return { dirs: [], rules: [], sandboxRead: [], sandboxWrite: [] };
+  if (seat === null) return { dirs: [], rules: [], sandboxRead: [], sandboxWrite: [], truncated: 0 };
   const ofSeats = seats.map((other) => seatOf(paths, other)).filter((other) => other !== null);
   const otherRooms = unique([...roomDirs(paths).map((dir) => path.basename(dir)), ...ofSeats.map((other) => other.room)]).filter((name) => name !== seat.room);
+  const entries = paths.projectsDir ? projectEntries(paths.projectsDir, seat.bot) : [];
+  const kept = entries.slice(0, MAX_DENIED_BOT_FOLDERS);
   const known = unique([
-    ...(paths.projectsDir ? [paths.projectsDir, ...projectEntries(paths.projectsDir)] : []),
+    ...(paths.projectsDir ? [paths.projectsDir, ...kept] : []),
     ...otherRooms.map((name) => path.join(paths.roomsDir, name)),
     ...ofSeats.filter((other) => other.room === seat.room && other.bot !== seat.bot).map((other) => path.join(paths.roomsDir, other.room, other.bot)),
   ]);
@@ -124,7 +136,7 @@ export function seatDenyPlan(paths, folder, seats = roomSeatFolders(paths)) {
     ...roomFiles.flatMap((file) => [`Edit(/${file})`, `Write(/${file})`]),
   ];
   const resolved = unique(known.map((dir) => canonicalPath(dir)));
-  return { dirs, rules, sandboxRead: resolved, sandboxWrite: [...resolved, path.join(canonicalPath(folder), "ROOM.md")] };
+  return { dirs, rules, sandboxRead: resolved, sandboxWrite: [...resolved, path.join(canonicalPath(folder), "ROOM.md")], truncated: entries.length - kept.length };
 }
 
 /**
@@ -134,14 +146,18 @@ export function seatDenyPlan(paths, folder, seats = roomSeatFolders(paths)) {
  * seat's deny of the same path: a seat's shell read every home Bot's MEMORY.md and USER.md
  * (verify:rooms-offline (s), measured on macOS 26 with Claude Code 2.1.340). A deny below the allow
  * holds there, as a seat's deny of another room's dir under the allowed rooms root does. A Bot made
- * after the seat's last ensure is under the projects dir's deny only, until the next ensure.
+ * after the seat's last ensure is under the projects dir's deny only, until the next ensure. Sorted,
+ * the seat's own Bot's folder (`own`, its private memory) first, so a cut keeps that one. On Linux
+ * each costs no bwrap argument (the projects dir's own deny hides it; measured on 2.1.345).
  */
-function projectEntries(dir) {
+function projectEntries(dir, own) {
+  let names = [];
   try {
-    return fs.readdirSync(dir).sort().map((name) => path.join(dir, name));
+    names = fs.readdirSync(dir).sort();
   } catch {
     return [];
   }
+  return [...names.filter((name) => name === own), ...names.filter((name) => name !== own)].map((name) => path.join(dir, name));
 }
 
 /** Whether `rule` is one seatDenyPlan writes (any spelling of the projects dir or the rooms root), so a rewrite replaces exactly those. */

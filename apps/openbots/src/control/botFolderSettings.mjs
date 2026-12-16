@@ -404,8 +404,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     tempTruncated = Math.max(tempTruncated, temp.truncated);
     // A room seat: also the projects dir, the other rooms and its siblings, and its ROOM.md (roomSeats.mjs, R3).
     const isSeat = seatOf(paths, folder) !== null;
-    const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [] };
-    if (isSeat && (plan.truncated > 0 || temp.truncated > 0)) seatsTruncated.push(folder);
+    const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [], truncated: 0 };
+    if (isSeat && (plan.truncated > 0 || temp.truncated > 0 || seat.truncated > 0)) seatsTruncated.push(folder);
     const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : []), ...(computerOff.has(path.basename(folder)) ? [COMPUTER_OFF_DENY] : [])];
     // The last ensure's lock-down of this folder (wasLocked) is ours too: replaced, never kept as the person's own.
     const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule)) || (wasLocked.has(folder) && LOCKDOWN_RULES.has(rule));
@@ -473,6 +473,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     if (Buffer.byteLength(text) > MAX_SETTINGS_BYTES) {
       text = `${JSON.stringify(folderLockdown(shell), null, 2)}\n`;
       lockedFolders.push(folder);
+      // A seat so: not woken either (the room host reads seatsTruncated), never left with a stale file.
       if (isSeat && !seatsTruncated.includes(folder)) seatsTruncated.push(folder);
     }
     if (existing.value !== null && `${JSON.stringify(existing.value, null, 2)}\n` === text) continue;

@@ -131,7 +131,7 @@ describe("the launcher's computer stream", () => {
     stream.stop();
   });
 
-  // H16 (e2e-green, 1 run in 6): a frame poll answered with "you" from before a Give back arrived
+  // Seen in 1 run in 6: a frame poll answered with "you" from before a Give back arrived
   // after the Give back's own answer ("agent"), and with a still page no newer frame came to fix it.
   it("a frame from before a Give back never puts control back to you", async () => {
     let answerOld: (() => void) | null = null;

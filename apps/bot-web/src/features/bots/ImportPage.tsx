@@ -340,7 +340,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
   const blocked = (dangerous && !acknowledged) || unseen > 0 || model === null || busy || !visibleName;
   const github = useGithubCheck(parsed.signature);
   // Picking a file takes Choose file… off the page with the focus on it: the preview takes the
-  // focus then, so Tab goes on from here and its Ctrl+Enter works (qa-5: it fell to the page body).
+  // focus then, so Tab goes on from here and its Ctrl+Enter works (it fell to the page body).
   const view = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const active = document.activeElement;

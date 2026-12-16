@@ -93,7 +93,7 @@ export function ActionButton(props: { readonly item: ReadinessCheck; readonly en
       );
       break;
     // Codex is the second provider: its Set up is outlined, so with neither set up Claude's Connect
-    // stays the one filled button in view (calm-shots "one primary", touch-left).
+    // stays the one filled button in view (calm-shots "one primary").
     case "ensure-codex-bots":
       button = (
         <Button className={PHONE_TAP} data-testid="readiness-setup-codex-bots" disabled={busy || environmentId === null} onClick={() => void setUpCodex()} size="xs" variant="outline">

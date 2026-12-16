@@ -39,7 +39,7 @@ describe("pushPath (the SW's copy of bot-kit isPushPath)", () => {
   it("agrees with bot-kit on every case, and sends anything else home", () => {
     for (const value of cases) expect(pushPath(value) === value, String(value)).toBe(isPushPath(value));
     expect(pushPath("//evil.example")).toBe("/");
-    // A clean chat segment (bot-kit chatPathSegment; review of fix/qa-2-ui) is a push path in both.
+    // A clean chat segment (bot-kit chatPathSegment) is a push path in both.
     expect(pushPath("/bots/a/chats/~project~p1~t1?card=r1")).toBe("/bots/a/chats/~project~p1~t1?card=r1");
     expect(isPushPath("/bots/a/chats/~project~p1~t1?card=r1")).toBe(true);
   });

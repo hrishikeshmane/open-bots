@@ -158,7 +158,7 @@ export function QueueTray(props: {
 
 /**
  * Your own queued message: its words, then the files it carries by name, as the chat shows them on
- * a card, never the `[file] inbox/…` lines the Bot reads (qa-5: "… [file] inbox/notes.txt · Text · 3.9 MB").
+ * a card, never the `[file] inbox/…` lines the Bot reads (it read "… [file] inbox/notes.txt · Text · 3.9 MB").
  */
 function OwnQueued(props: { readonly text: string }) {
   const { text, files } = splitFileTrailers(withoutQuote(stripBudgetLine(props.text)));

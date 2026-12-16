@@ -559,6 +559,11 @@ routines will grow. v0.4 changes:
 
 - The supervisor rotates `supervisor.log`, `server.log` and `service.log` at 10 MB, keeping 2 old
   copies, at start and every hour (copy-truncate for the server's file, which it doesn't own).
+  The copy reads the live file until a read comes back empty and truncates it at once, so lines
+  written while it copies are kept; only a line written in the one system call between the last
+  read and the truncate can be lost (measured: 6 to 37 lines in 1,000 rotations under a stress
+  writer, against about 3,500 for a plain copy then truncate). Closing that gap needs every writer
+  to reopen its file, and the service manager's and the server's descriptors never do.
 - The existing redaction stays the only way logs are shown (`openbots logs`). The server prints its
   startup secrets into its log (FOUNDATION "Known fragility"), so rotation must keep 0600 on every
   copy.

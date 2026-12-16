@@ -27,7 +27,7 @@ describe("sendFailure (a message send only)", () => {
   });
 });
 
-describe("answeredAlready (two tabs answered one card at once, qa-3 h-16)", () => {
+describe("answeredAlready (two tabs answered one card at once)", () => {
   const refusal = (message: string) => failure(new OrchestrationV2DispatchCommandError({ commandId: "c1" as never, commandType: "thread.user-input.respond", message }));
   const closed = refusal("Runtime request runtime-request:provider:acpRegistry:provider-turn:x:native-request:y%3Aelicitation%3A1:89cf1116 is resolved.");
   it("knows the server's refusal of an answer to a card it closed already, and says it plainly (never its internal id)", () => {

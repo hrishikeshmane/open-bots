@@ -99,7 +99,7 @@ describe("PagesSection", () => {
     expect(state.toasts).toEqual(["Sales: this Page isn't there anymore."]);
   });
 
-  it("says why the Pages can't be listed without naming the launcher (qa-4 words)", () => {
+  it("says why the Pages can't be listed without naming the launcher", () => {
     expect(pagesListError(null)).toBe("Connect this browser again to see Pages.");
     expect(pagesListError({ status: 404, error: "not found" })).toBe("OpenBots on your computer can't show Pages yet: update it, then reload this page.");
     expect(pagesListError({ status: 0, error: "Can't reach your computer right now." })).toBe("Can't reach your computer right now.");

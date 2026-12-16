@@ -208,7 +208,7 @@ describe("findThreadCopy (a chat, to a person)", () => {
     }
   });
 
-  it("catches a sentence's \"thread:\" and a one-word label a person reads, never an id or a key (review of fix/qa-2-ui)", () => {
+  it("catches a sentence's \"thread:\" and a one-word label a person reads, never an id or a key", () => {
     assert.equal(namesThread("Reply in the thread: it waits"), true);
     assert.equal(namesThread("see thread:9f1c in the log"), false);
     const root = tree({

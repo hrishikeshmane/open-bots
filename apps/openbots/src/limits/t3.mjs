@@ -51,7 +51,7 @@ const DISK_FULL_WORDS = "its disk is full";
 
 /**
  * The first and the longest wait before the session is tried again after a mint failed on a full
- * disk (follow-up of qa-3 h-05 / #119: every worker retried on its own, about once a second at
+ * disk (#119: every worker retried on its own, about once a second at
  * first, each try a blocking run of the server's CLI and a log line). It doubles, with jitter (each
  * wait between half and the whole); a free-space probe ends a wait at once when room comes back, so
  * the cap is never what a person waits for.
@@ -63,7 +63,7 @@ const ROOM_BACK_BYTES = 16 * 1024 * 1024;
 
 /**
  * What a failed server command said, for the launcher's log: "its disk is full" when it was that
- * (qa-3 h-05: a full disk logged `failed: }`, the last line of a JSON stack, five times a second),
+ * (a full disk logged `failed: }`, the last line of a JSON stack, five times a second),
  * else its last line that holds words and is no stack frame, else its exit status.
  */
 export function failureWords(result) {

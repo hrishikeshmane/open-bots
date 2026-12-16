@@ -73,7 +73,7 @@ const lineStart = (before) => /^(?:\W*|\[[^\]]*\]\s*(?:\w+(?: \(#\d+\))?:\s*)?)$
 /**
  * The server's own binary in a stack frame or a message: the runtime copy's path
  * (`file:///…/runtime/t3-<version>-linux-x64-glibc-compat/t3.bin`, `…/t3`, `…\\t3.exe`), said as
- * "the server" (QA v0.5 bug 11), and a script inside that copy (`…/server-<hash>.mjs`, qa-2 g-05);
+ * "the server" (QA v0.5 bug 11), and a script inside that copy (`…/server-<hash>.mjs`);
  * the line and column after it stay.
  */
 const SERVER_BINARY = /(?:file:\/\/)?[^\s'"`()]*[\\/]runtime[\\/]t3-[^\s'"`()\\/]+(?:[\\/][^\s'"`()\\/:]+)*?[\\/](?:t3(?:\.bin|\.exe)?|[^\s'"`()\\/:]+\.[cm]?js)(?![\w.-])/g;
@@ -121,7 +121,7 @@ export function threadFreeLine(line) {
   return text.replace(THREAD_ID, id).replace(THREAD_WORD, (_match, t, plural) => `${t === "T" ? "C" : "c"}hat${plural}`);
 }
 
-// What a person never needs from the server's start (qa-2 g-05): its database migrations one name
+// What a person never needs from the server's start: its database migrations one name
 // per line (~100 on a fresh install), the desktop app's pairing link (an app no OpenBots user has),
 // its telemetry switch by the server's own variable name, the launcher's `serve --base-dir …`
 // header and the blank rows around the QR code. `logs` says each in one line; `--raw` keeps them.

@@ -244,7 +244,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
   const prefs = usePrefs();
   const providers = useBotProviderChoices(directory.environmentId);
   const usedColors = useMemo(() => directory.records.flatMap((record) => (record.spec ? [record.spec.avatar.color] : [])), [directory.records]);
-  // What you typed here before a reload comes back, as the composer's draft does (qa-2 a-09).
+  // What you typed here before a reload comes back, as the composer's draft does.
   const keptKey = newBotDraftKey(props.template?.id);
   const [kept] = useState(() => readNewBotDraft(keptKey));
   const [draft, setDraft] = useState<BotDraft>(

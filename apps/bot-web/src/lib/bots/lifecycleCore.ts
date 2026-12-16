@@ -70,7 +70,7 @@ import { errorSentence } from "../errorSentence";
 
 export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string };
 
-/** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server" (qa-4 words). */
+/** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server". */
 /** A create whose folder call got no answer: what happened, and what to do. */
 export const CUT_OFF_CREATE = (name: string) => `Your computer stopped answering while “${name}” was being made. Try again once it's back.`;
 
@@ -181,7 +181,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     const folder = await control.createBotFolder(plan.slug);
     if (!folder.ok) {
       // No answer at all (status 0): the launcher may have made the folder before it stopped, so the
-      // note stays for the cut-create cleanup to finish once the computer answers (qa-4 upg K-2).
+      // note stays for the cut-create cleanup to finish once the computer answers.
       outcome.leftBehind = folder.status === 0;
       await deps.refresh(control);
       return failed(
@@ -192,7 +192,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
           ? `Can't make a Bot named “${plan.slug}”: ${folder.error}`
           : folder.status === 409 && folder.code === "bot_exists"
             ? // Another window or tab made a Bot on this name a moment ago (two devices pressing Create
-              // together, qa-3 h-07). The refresh above lists it; a second press would make a twin of the same name.
+              // together). The refresh above lists it; a second press would make a twin of the same name.
               `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.`
             : folder.status === 409
               ? // Something else holds the name (a folder someone made, a deleted Bot's app settings): no
@@ -209,7 +209,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       const folderGone = (await control.removeBotFolder(plan.slug)).ok;
       const recordGone = (await control.removeBotState(plan.slug)).ok;
       // An undo the launcher stopped answering in the middle of: the note stays, and the cleanup
-      // finishes it once the computer is back (qa-4 upg K-2).
+      // finishes it once the computer is back.
       outcome.leftBehind = !(removed && folderGone && recordGone);
       await deps.refresh(control);
     };

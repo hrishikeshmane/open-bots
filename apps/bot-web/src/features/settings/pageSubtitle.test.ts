@@ -4,7 +4,7 @@ import { APP_VERSION } from "../../app/version";
 import { pageSubtitle } from "./pageSubtitle";
 
 describe("a Settings page's one line", () => {
-  it("General says what the page holds, not the theme alone (taste-3)", () => {
+  it("General says what the page holds, not the theme alone", () => {
     expect(pageSubtitle("general", {})).toBe("You, how the app looks, and how new Bots start.");
   });
 

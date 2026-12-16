@@ -240,7 +240,7 @@ export function installRuntime({ layout, pkgDir, version, compat, glibc, patchel
  * Removes leftover .tmp-* / .stale-* runtimes and unpacked archives. Call only while no server runs.
  * A copy or unpack another live OpenBots process is making (its pid in the name: `.tmp-<pid>-…`,
  * `.server-staging-<pid>-…`) is its own and stays: a second `openbots setup` started beside a first
- * one deleted the first's half-made runtime under it, and the first failed (qa-4 f-20).
+ * one deleted the first's half-made runtime under it, and the first failed.
  */
 export function pruneRuntimes(layout) {
   if (!fs.existsSync(layout.runtimeDir)) return [];

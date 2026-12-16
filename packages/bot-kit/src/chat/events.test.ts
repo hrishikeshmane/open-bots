@@ -66,7 +66,7 @@ describe("routine chips for routines made outside the agent", () => {
     ]);
   });
 
-  it("says when the morning brief and check-ins run, never an event routine's words (qa-2 d-11)", () => {
+  it("says when the morning brief and check-ins run, never an event routine's words", () => {
     const webhook = { type: "webhook" } as unknown as RoutineView["schedule"];
     const brief = { ...routine({ id: "brief", title: "Morning brief", schedule: webhook }), when: "Each morning at 7:00 AM" };
     const checkIns = { ...routine({ id: "checks", title: "Check-ins", schedule: webhook, createdAt: at(4) }), when: "Every 2 hours, if needed" };
@@ -98,7 +98,7 @@ describe("routine chips for routines made outside the agent", () => {
     expect(events[0]!.more).toBe("Morning brief: Fridays at 5:00 PM\nWeekly review: Fridays at 4:00 PM");
   });
 
-  it("names at most three routines on a batch's chip, then how many more; its details list every one (qa-4)", () => {
+  it("names at most three routines on a batch's chip, then how many more; its details list every one", () => {
     const many = Array.from({ length: 20 }, (_, index) => routine({ id: `r${index}`, title: `Routine ${index + 1}`, createdAt: `2026-10-14T10:05:00.${String(index * 10).padStart(3, "0")}Z` }));
     const [chip] = routineFeedEvents(many, "t1", "en-US");
     expect([chip!.text, chip!.strong]).toEqual(["Created 20 routines", "Routine 1, Routine 2, Routine 3 and 17 more"]);

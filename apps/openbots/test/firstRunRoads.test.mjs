@@ -1,4 +1,4 @@
-// A first run off the straight road (qa-4 child `first`): what a bare `openbots` does after a setup
+// A first run off the straight road: what a bare `openbots` does after a setup
 // stopped halfway or with its output piped, the sign-in link on a computer with no desktop, setup's
 // live row in a narrow terminal, an old Node, and a command folder it can't write.
 import assert from "node:assert/strict";
@@ -25,11 +25,11 @@ describe("a bare openbots", () => {
 
   it("at a terminal sets up a computer with nothing installed, and carries on a setup stopped before its first start", () => {
     assert.deepEqual(bareCommand({ ...release, installed: false, started: false, terminal: true }), { command: "setup" });
-    // qa-4 f-11: Ctrl-C while the server unpacked; the version was copied already. It read `status`.
+    // Ctrl-C while the server unpacked; the version was copied already. It read `status`.
     assert.deepEqual(bareCommand({ ...release, installed: true, started: false, terminal: true }), { command: "setup" });
   });
 
-  it("without a terminal changes nothing and says how to set it up (qa-4 f-04: output piped to a file)", () => {
+  it("without a terminal changes nothing and says how to set it up (output piped to a file)", () => {
     const fresh = bareCommand({ ...release, installed: false, started: false, terminal: false });
     assert.equal(fresh.command, null);
     assert.match(fresh.line, /^OpenBots isn't set up on this computer yet, and this isn't a terminal, so nothing was changed\. To set it up: run the same command in a terminal, or add `setup` to it\.$/);
@@ -40,7 +40,7 @@ describe("a bare openbots", () => {
 
 describe("setup's sign-in link when no browser opened here", () => {
   const pairing = (reason) => ({ opened: false, link: "http://127.0.0.1:4883/pair#token=EXAMPLE", reason });
-  it("says how to open it from your own computer over SSH, and on a computer with no desktop session (qa-4 f-03)", () => {
+  it("says how to open it from your own computer over SSH, and on a computer with no desktop session", () => {
     // The reasons are browserLauncher's own: no desktop (no DISPLAY, no SSH) and an SSH session.
     assert.equal(browserLauncher({ platform: "linux", env: {}, wsl: null }).reason, NO_DESKTOP);
     assert.equal(browserLauncher({ platform: "linux", env: { SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22" }, wsl: null }).reason, SSH_SESSION);
@@ -87,7 +87,7 @@ function screen(chunks, cols) {
 }
 
 describe("setup's live row", () => {
-  it("never wraps in a 40-column terminal, so the row it replaces leaves nothing behind (qa-4 f-12)", () => {
+  it("never wraps in a 40-column terminal, so the row it replaces leaves nothing behind", () => {
     const written = [];
     const row = liveLine((text) => written.push(text), { columns: () => 40 });
     row.show("  … Bots' commands  getting the tools they run with");
@@ -107,14 +107,14 @@ describe("setup's live row", () => {
 });
 
 describe("setup on an old Node", () => {
-  it("is refused by its version alone, so the CLI can ask before installing anything (qa-4 f-17)", () => {
+  it("is refused by its version alone, so the CLI can ask before installing anything", () => {
     assert.equal(nodeRefusal("18.20.2"), "OpenBots needs Node 24.13.1 or newer, and this is Node 18.20.2.");
     assert.equal(nodeRefusal("24.11.0"), "OpenBots needs Node 24.13.1 or newer, and this is Node 24.11.0.");
     assert.equal(nodeRefusal("24.13.1"), null);
     assert.equal(nodeRefusal("26.12.1"), null);
   });
 
-  it("stops with NODE_TOO_OLD, whose next step says how to get a newer Node (qa-4 f-14)", async () => {
+  it("stops with NODE_TOO_OLD, whose next step says how to get a newer Node", async () => {
     const own = Object.getOwnPropertyDescriptor(process.versions, "node");
     Object.defineProperty(process.versions, "node", { ...own, value: "18.20.2" });
     try {
@@ -131,7 +131,7 @@ describe("setup on an old Node", () => {
 });
 
 describe("setup's command folder", () => {
-  it("says a folder it can't write as that, with --bin-dir, never as a raw EACCES on a temp file (qa-4 f-16)", () => {
+  it("says a folder it can't write as that, with --bin-dir, never as a raw EACCES on a temp file", () => {
     const bin = path.join(scratchDir("first-run-bin-"), "bin");
     fs.mkdirSync(bin, { mode: 0o555 });
     const refused = (code) => () => {
@@ -214,7 +214,7 @@ async function setupOnStandIns(over = () => ({})) {
   return { result, lines };
 }
 
-describe("setup when another setup started OpenBots first (qa-4 f-20)", () => {
+describe("setup when another setup started OpenBots first", () => {
   it("says it is running, not that it started it", async () => {
     const { result, lines } = await setupOnStandIns((bringUp) => ({ startServer: async () => (bringUp(), false) }));
     assert.equal(result.ok, true);
@@ -230,7 +230,7 @@ describe("setup when another setup started OpenBots first (qa-4 f-20)", () => {
   });
 });
 
-describe("Ctrl-C during setup (qa-4 f-10)", () => {
+describe("Ctrl-C during setup", () => {
   it("clears the live row and says how to carry on, in one line, then exits 130", async () => {
     const written = [];
     const exits = [];
@@ -289,7 +289,7 @@ describe("Ctrl-C during setup (qa-4 f-10)", () => {
   });
 });
 
-describe("status in a checkout before `npm run setup` (qa-4 words)", () => {
+describe("status in a checkout before `npm run setup`", () => {
   const missing = (surface) => ({ surface, error: "Cannot find package 'effect' imported from /home/sam/open-bots/packages/bot-kit/src/domain/botSpec.ts" });
   it("says what to run, never a missing module and its path", () => {
     const line = channelsLine([missing("slack"), missing("telegram")], { packaged: false });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The palette as a screen reader and a phone meet it (qa-4 a11y A1, taste-3's phone audit): its
+ * The palette as a screen reader and a phone meet it: its
  * result list has a name, and the popup keeps the phone's safe-area insets off the field and the
  * last row (the calm-shots audit measures where they land on a phone).
  */
@@ -68,7 +68,7 @@ describe("CommandPalette", () => {
   });
 
   it("draws keycaps and the shortcut sheet where there are keys, and neither on the phone layout", async () => {
-    // qa-5 F5: a phone read "Ctrl+1" beside every Bot and was offered "Keyboard shortcuts".
+    // A phone read "Ctrl+1" beside every Bot and was offered "Keyboard shortcuts".
     const shown = () => ({
       keys: [...document.querySelectorAll("[data-slot=command-shortcut]")].map((key) => key.textContent),
       text: document.querySelector("[role=listbox]")?.textContent ?? "",

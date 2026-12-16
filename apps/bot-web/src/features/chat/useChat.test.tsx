@@ -479,7 +479,7 @@ describe("useChat commands", () => {
   });
 });
 
-// qa-3 h-04: a failed new message's words survive a reload, as words in the field, never sent by themselves.
+// A failed new message's words survive a reload, as words in the field, never sent by themselves.
 describe("a failed message's words after a reload", () => {
   let controller: ReturnType<typeof useChat> | null = null;
   let frames: Array<FrameRequestCallback> = [];
@@ -608,7 +608,7 @@ describe("a failed message's words after a reload", () => {
   });
 });
 
-describe("a chat left open over midnight (qa-5)", () => {
+describe("a chat left open over midnight", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
