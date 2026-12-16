@@ -61,29 +61,46 @@ import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
 import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
+import { CALM_SHOTS_OPTIONS, calmShotsEnv } from "../lib/calmShots.mjs";
+// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 // @ts-ignore: plain JS helpers
 import { IPHONE_INSETS, phoneAudit } from "./phoneAudit.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { values } = parseArgs({
-  options: {
-    out: { type: "string" },
-    "t3-port": { type: "string", default: "4615" },
-    "control-port": { type: "string", default: "4616" },
-    "web-port": { type: "string", default: "5015" },
-    keep: { type: "boolean", default: false },
-    widths: { type: "string" },
-    "text-size": { type: "string" },
-    baseline: { type: "string" },
-    surfaces: { type: "string" },
-    themes: { type: "string", default: "dark,light" },
-    audit: { type: "boolean", default: false },
-    strict: { type: "boolean", default: false },
-    dialogs: { type: "boolean", default: false },
-    "self-check": { type: "boolean", default: false },
-  },
-});
+const USAGE = [
+  "Usage: node scripts/qa/calm-shots.ts --out DIR [options]",
+  "  Shots of every surface on a private stack with the fake agent, and the taste rules (the header of this file says more).",
+  "  --out DIR            where the shots, manifest.json, counts.json and rules.json go (required)",
+  "  --t3-port N          the private server's port (4615)",
+  "  --control-port N     its control API's port (4616)",
+  "  --web-port N         the web app's port (5015)",
+  "  --keep               keep the scratch state and say where",
+  "  --widths LIST        comma-separated: 1440 (a width), 844x390 (a phone on its side), 1024x768-touch (a touch tablet);",
+  "                       1440,390 by default, 1440,390,844x390,1024x768-touch with --strict",
+  "  --surfaces LIST      only these shots, by name (home,chat,bot-panel,…)",
+  "  --themes LIST        dark, light, black, warm (dark,light)",
+  "  --text-size PX       the browser's default text size, 9 to 72 (16)",
+  "  --baseline DIR       an earlier run's DIR: only clipped or cut words it did not have break the rules",
+  "  --strict             exit 1 when a shot breaks a taste rule",
+  "  --audit              phone insets on phone widths, and each shot checked against the phone's rules (audit.json)",
+  "  --dialogs            also shoot the dialogs over a screen",
+  "  --self-check         only the phone-target probe's check on a planted page (no stack, no --out)",
+  "  -h, --help           this, exit 0",
+  "  Exit 0 done (with --strict, every rule kept); 1 a rule broken under --strict, a value it can't use or a failed run; 2 a flag it doesn't take, or no --out.",
+].join("\n");
+let parsed;
+try {
+  parsed = parseArgs({ options: CALM_SHOTS_OPTIONS });
+} catch (error) {
+  process.stdout.write(`calm-shots: ${(error as Error).message}\n${USAGE}\n`);
+  process.exit(2);
+}
+const { values } = parsed;
+if (values.help) {
+  process.stdout.write(`${USAGE}\n`);
+  process.exit(0);
+}
 // --self-check: only the phone-target probe's own check on a planted page (no stack, no build), as
 // every run with a touch size does first. Exit 1 when the probe names the wrong controls.
 if (values["self-check"]) {
@@ -107,7 +124,10 @@ if (textSize !== null && !(Number.isInteger(textSize) && textSize >= 9 && textSi
 const baseline = values.baseline ? (JSON.parse(fs.readFileSync(path.join(path.resolve(values.baseline), "counts.json"), "utf8")) as Record<string, { audit?: { clipped?: Array<string>; cut?: Array<string> } }>) : null;
 const widths = sizes.map((size) => size.width);
 const only = values.surfaces ? new Set(values.surfaces.split(",").map((name) => name.trim())) : null;
-if (!values.out) throw new Error("--out <dir> is required");
+if (!values.out) {
+  process.stdout.write(`calm-shots: --out DIR is required\n${USAGE}\n`);
+  process.exit(2);
+}
 const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
 for (const port of Object.values(ports)) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
@@ -146,19 +166,9 @@ fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho openbots-demo\n
 // The dev stack's recorded sandbox tools (read only), so the sandbox is green as on a set-up machine.
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(state, "tools"), { recursive: true });
-const env: Record<string, string | undefined> = { ...process.env };
-// Never another install's state or port, and no model routing: Bots run on the fake agent only.
-for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
-Object.assign(env, {
-  PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-  OPEN_BOTS_DEV: "1",
-  // The room host reads no fake seat turn's tokens, so without it a room pauses after two turns.
-  OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000",
-  OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_SERVER_PORT: ports.t3,
-  OPEN_BOTS_CONTROL_PORT: ports.control,
-  OPEN_BOTS_WEB_PORT: ports.web,
-});
+// Never another install's state or port, and no model routing: Bots run on the fake agent only. The
+// caller's download cache is kept (scripts/lib/calmShots.mjs).
+const env: Record<string, string | undefined> = calmShotsEnv(process.env, { bin, state, ports });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${ports.t3}`;
 const web = `http://127.0.0.1:${ports.web}`;
