@@ -47,10 +47,11 @@
 //            focus line by line past emptied rows; a message sent at the bottom stays at the bottom
 //            with the working row and the reply in view.
 //   reopen   a reply taller than the view that ends in a code block comes while you are away: the
-//            first open has the "New" line and "Jump to latest" offers the rest; that open marks the
-//            chat read on the server; a reload right after (this browser's cache still holds the shell
-//            from before, as it is written at most every 10 s) opens at the end in every frame of its
-//            first 2 s with no "New" line and no "Jump to latest", the code block last.
+//            first open (from the sidebar, the app already live) has the "New" line and "Jump to
+//            latest" offers the rest; that open marks the chat read on the server; a reload right
+//            after (this browser's cache still holds the shell from before, as it is written at most
+//            every 10 s) opens at the end in every frame of its first 2 s with no "New" line and no
+//            "Jump to latest", the code block last.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -1302,8 +1303,15 @@ try {
     const before = await visitMark();
     await turn(seeded.threadId, scriptMessage(`${longText(marker, 10)}\n\nThe check I ran:\n\n${code}`, 0), marker);
     ledger.add(2);
-    // Read in this page while away: the reply is new and taller than the view, so the open is at the line (designed).
-    await loadChat(page);
+    // Back on another page of the app, then into the chat from the sidebar (no reload): the shell is
+    // live and in this browser's cache before this open marks the chat read, and the cache's next
+    // write is up to 10 s away, so a reload right after the open paints a mark from before it.
+    await page.goto(`${web}/bots/hidden`);
+    await page.waitFor(`[data-testid=roster-row][data-slug="${SLUG}"] a`, { timeout: 30_000 });
+    await sleep(2000);
+    await ev(page, `(document.querySelector('[data-testid=roster-row][data-slug="${SLUG}"] a').click(), 0)`);
+    await page.waitFor(() => (window as any).__fwOpen?.done === true, { timeout: 40_000 });
+    // The reply is new and taller than the view, so the open is at the line (designed).
     await sleep(800);
     type Seen = { line: boolean; pill: boolean; gap: number; code: boolean; marker: boolean };
     const seen = `(() => { const feed = __fw.feed(); const rows = feed.querySelectorAll('[data-row-key][data-row="assistant"]'); const last = rows[rows.length - 1]; return { line: !!feed.querySelector('[data-row-key="unread"]'), pill: !!document.querySelector("[data-testid=jump-to-latest]"), gap: Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight), code: !!last && !!last.querySelector("pre"), marker: !!last && last.textContent.includes(${JSON.stringify(marker)}) }; })()`;
