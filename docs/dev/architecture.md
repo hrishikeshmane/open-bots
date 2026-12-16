@@ -220,7 +220,7 @@ while doing it.
    - `scripts/qa/calm-shots.ts`: 1,602, now 431, plus `calm-shots-seed.ts`, `calm-shots-surfaces.ts`
      and `calm-shots-audit.ts`.
 
-   Still large: bot-web `ChatView.tsx` (1,078) and bot-ui `chat/Cards.tsx` (1,203). Cost M each; risk
+   Still large: bot-web `ChatView.tsx` (1,040) and bot-ui `chat/Cards.tsx` (1,203). Cost M each; risk
    medium, because other work changes the chat files most. A line count is not a design, so no
    check fails on size. The seams above are the rule.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and
