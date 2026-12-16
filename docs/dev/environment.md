@@ -137,4 +137,4 @@ Scripts and tests:
 - `OPEN_BOTS_E2E=1`: the launcher's `test/cli.test.mjs` also runs its end-to-end cases (the server-port squatter).
 - `OPEN_BOTS_TEST_TOOLS_BIN`: a real bwrap and socat for `test/sandbox.test.mjs`.
 - `OPEN_BOTS_TEST_HOST_LOG=<file>`: `apps/openbots/test/standInPath.mjs` appends every stand-in call and every fixed port a launcher test listens on or connects to (a survey aid; `scripts/test/hostIsolation.test.mjs` proves it).
-- Internal: `OPEN_BOTS_TEST_STAND_INS` (`test/standInPath.mjs`'s folder of stand-in `claude` and `codex`), `OPEN_BOTS_OFFLINE_E2E_INSIDE` (server-offline-e2e inside its network namespace), `OPEN_BOTS_CODEX_VERIFY_RETRY` (verify:codex-bots-offline's one retry run).
+- Internal: `OPEN_BOTS_TEST_STAND_INS` (`test/standInPath.mjs`'s folder of stand-in `claude` and `codex`), `OPEN_BOTS_TEST_HOME` (its scratch home: `test/cliOutput.test.mjs` plants a person's files there only when it is the process's own home), `OPEN_BOTS_OFFLINE_E2E_INSIDE` (server-offline-e2e inside its network namespace), `OPEN_BOTS_CODEX_VERIFY_RETRY` (verify:codex-bots-offline's one retry run).

@@ -6,9 +6,10 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { cliSignature, createProviderPickup, pickupUpserts } from "../src/control/providerPickup.mjs";
+import { cliSignature, createProviderPickup, PICKUP_EVERY_MS, pickupUpserts } from "../src/control/providerPickup.mjs";
 import { importKit } from "../src/kit.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { recordTools } from "../src/toolsCli.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const executable = (file, body = "#!/bin/sh\nexit 0\n") => {
@@ -103,6 +104,31 @@ describe("provider pickup", () => {
       name: "CLAUDE_SECURESTORAGE_CONFIG_DIR",
       value: process.platform === "darwin" ? "" : path.join(home, ".claude"),
     });
+  });
+
+  it("puts sandbox tools recorded while OpenBots runs first on the Bots' PATH by itself, with no restart", async () => {
+    fs.rmSync(path.join(installed, "codex"), { force: true });
+    executable(path.join(installed, "claude"));
+    writeSettings({});
+    const { pickup } = harness();
+    const before = (await pickup.tick()).upserts.find((upsert) => upsert.instanceId === "claude-bots");
+    writeSettings({ "claude-bots": before.instance });
+    const toolsBin = path.join(paths.toolsDir, "bin");
+    assert.ok(!before.instance.environment.find((entry) => entry.name === "PATH").value.split(":").includes(toolsBin));
+    assert.deepEqual(await pickup.tick(), { upserts: [], refresh: [] }, "nothing changed: nothing written");
+    // `openbots tools install` (or `tools record`) while the launcher runs.
+    const built = path.join(root, "built-tools");
+    executable(path.join(built, "bwrap"));
+    executable(path.join(built, "socat"));
+    recordTools(paths.toolsDir, { bwrap: path.join(built, "bwrap"), socat: path.join(built, "socat") });
+    const { upserts, refresh } = await pickup.tick();
+    const bots = upserts.find((upsert) => upsert.instanceId === "claude-bots");
+    assert.ok(bots, "the next look updates claude-bots");
+    assert.equal(bots.instance.environment.find((entry) => entry.name === "PATH").value.split(":")[0], toolsBin, "the recorded tools come first");
+    assert.ok(refresh.includes("claude-bots"));
+    assert.equal(PICKUP_EVERY_MS, 30_000, "`tools install` says a running OpenBots takes them up within 30 seconds (toolsCli.mjs)");
+    for (const dir of [toolsBin, paths.toolsDir]) fs.chmodSync(dir, 0o755);
+    fs.rmSync(paths.toolsDir, { recursive: true, force: true });
   });
 
   it("tries again after a failed sync, and a dev launcher registers the Bots instances off", async () => {

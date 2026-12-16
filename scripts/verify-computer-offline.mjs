@@ -32,7 +32,9 @@
 //       preview_confirm raises an approval (prompt) and preview_status does not. (h-late, CP-01)
 //       the Computer turned on while one app-server runs (T3 keeps one per instance): a loaded
 //       thread keeps its old MCP set (control), T3's session restart (thread/unsubscribe, then
-//       thread/resume) and a new thread get the computer's tools; off removes the table.
+//       thread/resume) and a new thread get the computer's tools; off removes the table. A Codex
+//       request that failed only because bwrap could not mount (FOUNDATION §5a) before the stub
+//       model saw anything is tried again after 1 s, then 3 s, and said (NOTE, the last line).
 //   (i) "Allow for this site": a browser-site rule saved by the real rules.mjs writer is consulted
 //       by the host (the supervisor's createSiteAllowed wiring), so opening that site needs no card;
 //       a cross-site form POST still asks though both sites are ruled. Controls: without the rule
@@ -327,6 +329,8 @@ const codexConfig = fs.readFileSync(path.join(paths.codexBotsDir, "config.toml")
 
 const checks = [];
 const timings = [];
+/** Codex requests tried again because bwrap could not mount (scripts/lib/codexOffline.mjs retryBwrapMount). */
+const mountRetries = [];
 let group = { name: "setup", at: started };
 const section = (name) => {
   timings.push({ name: group.name, ms: Date.now() - group.at });
@@ -824,7 +828,7 @@ try {
 const failed = checks.filter((item) => item.ok === false);
 const skipped = checks.filter((item) => item.ok === null);
 say(`timings: ${timings.filter((t) => t.ms > 0).map((t) => `${t.name} ${(t.ms / 1000).toFixed(1)}s`).join(", ")}`);
-say(`${checks.filter((item) => item.ok === true).length}/${checks.length} checks passed${skipped.length ? `, ${skipped.length} skipped` : ""} in ${((Date.now() - started) / 1000).toFixed(1)}s; ${connects.filter((record) => record.blocked).length} connects to reserved ports (blocked), ${canaryHits.length} at the canary; no model was called`);
+say(`${checks.filter((item) => item.ok === true).length}/${checks.length} checks passed${skipped.length ? `, ${skipped.length} skipped` : ""} in ${((Date.now() - started) / 1000).toFixed(1)}s; ${connects.filter((record) => record.blocked).length} connects to reserved ports (blocked), ${canaryHits.length} at the canary; no model was called${mountRetries.length > 0 ? `; ${mountRetries.length} Codex request(s) retried after bwrap's mount failure` : ""}`);
 exitCode = failed.length > 0 ? 1 : skipped.length > 0 ? 2 : 0;
 process.exit(exitCode);
 
@@ -1052,13 +1056,15 @@ async function codexCheck() {
   const late = r.late ?? {};
   const counts = late.toolsByRequest ?? [];
   const detail = JSON.stringify(late).slice(0, 500);
+  mountRetries.push(...(r.mountRetries ?? []), ...(late.mountRetries ?? []));
+  if (mountRetries.length > 0) say(`NOTE  ${mountRetries.length} Codex request(s) were tried again after bwrap's mount failure: ${mountRetries.join(" | ").slice(0, 400)}`);
   check("h-late", "control: a thread started before the Computer was on has no computer tools, and its next turn on the loaded thread still has none (why the launcher restarts the Bot's quiet sessions)", counts.length >= 2 && counts[0] === 0 && counts[1] === 0, detail);
   check("h-late", "T3's session restart (thread/unsubscribe, then thread/resume) gives the next turn the computer's tools, with no app-server restart", counts.length >= 3 && counts[2] === [...READ, ...ACT, ...CONFIRM].length, detail);
   check("h-late", "a new chat (thread/start) on the same app-server gets the computer's tools", counts.length >= 4 && counts[3] === [...READ, ...ACT, ...CONFIRM].length, detail);
 }
 
 async function innerCodex(m) {
-  const { AppServer, cannotReachOutside, mcpCall, outputOf, requestTools, startResponsesStub, T3_THREAD_CONFIG } = await import(path.join(REPO, "scripts/lib/codexOffline.mjs"));
+  const { AppServer, cannotReachOutside, mcpCall, outputOf, requestTools, retryBwrapMount, startResponsesStub, T3_THREAD_CONFIG } = await import(path.join(REPO, "scripts/lib/codexOffline.mjs"));
   const done = [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "done" }] }];
   const result = { netns: await cannotReachOutside(), tools: [], outputs: {}, elicitations: [], modelRequests: 0 };
   const stub = await startResponsesStub({
@@ -1080,14 +1086,15 @@ async function innerCodex(m) {
     return {};
   };
   const server = await AppServer.start({ bin: m.bin, args: m.launchArgv, env: { PATH: m.builtPath, HOME: m.linkHome, CODEX_HOME: m.codexHome, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "T3 Code", ...m.managedEnv }, answer });
+  const retried = retrying(retryBwrapMount, stub, (result.mountRetries = []));
   try {
     for (const cwd of [m.on, m.off]) {
-      const thread = await server.startThread({ cwd });
+      const thread = await retried(`thread/start in ${path.basename(cwd)}`, () => server.startThread({ cwd }));
       if (thread.error) {
         result.error = `thread/start: ${thread.error.message}; ${server.stderr.trim().split("\n").slice(-2).join(" | ")}`;
         break;
       }
-      const turn = await server.runTurn({ threadId: thread.threadId, cwd });
+      const turn = await retried(`turn in ${path.basename(cwd)}`, () => server.runTurn({ threadId: thread.threadId, cwd }));
       if (turn.error || turn.timeout) result.error = `turn: ${turn.error?.message ?? "timeout"}; ${server.stderr.trim().split("\n").slice(-2).join(" | ")}`;
     }
   } finally {
@@ -1108,30 +1115,49 @@ async function innerCodex(m) {
   // CP-01: one app-server across the switch, as T3 runs codex-bots: a thread before it, a turn on
   // the loaded thread after it, T3's restart path (provider-session.detach: thread/unsubscribe; the
   // next turn: thread/resume), then a new thread.
-  result.late = await lateComputer(m, { AppServer, requestTools, startResponsesStub, T3_THREAD_CONFIG, done });
+  result.late = await lateComputer(m, { AppServer, requestTools, retryBwrapMount, startResponsesStub, T3_THREAD_CONFIG, done });
   fs.writeFileSync(m.results, JSON.stringify(result));
 }
 
-async function lateComputer(m, { AppServer, requestTools, startResponsesStub, T3_THREAD_CONFIG, done }) {
+/**
+ * A request runner that tries a request again while Codex could not set up a file-system helper's
+ * bwrap (a transient host failure, FOUNDATION §5a, retried the same way by verify:bots-offline and
+ * verify:codex-bots-offline) and the stub model saw nothing; each retry is said and kept in `into`.
+ */
+function retrying(retryBwrapMount, stub, into) {
+  return async (name, run) => {
+    const { response, retries } = await retryBwrapMount(run, {
+      modelRequests: () => stub.modelRequests().length,
+      note: (mount, ms) => say(`NOTE  ${name} is tried again in ${ms / 1000} s (bwrap could not mount, a transient host failure): ${mount.slice(0, 160)}`),
+    });
+    into.push(...retries.map((mount) => `${name}: ${mount.slice(0, 160)}`));
+    return response;
+  };
+}
+
+async function lateComputer(m, { AppServer, requestTools, retryBwrapMount, startResponsesStub, T3_THREAD_CONFIG, done }) {
   const configFile = path.join(m.codexHome, "config.toml");
-  const late = { steps: [] };
+  const late = { steps: [], mountRetries: [] };
   fs.writeFileSync(configFile, m.configOff, { mode: 0o600 });
   const stub = await startResponsesStub({ port: m.port, turns: [done, done, done, done] });
   const server = await AppServer.start({ bin: m.bin, args: m.launchArgv, env: { PATH: m.builtPath, HOME: m.linkHome, CODEX_HOME: m.codexHome, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "T3 Code", ...m.managedEnv }, answer: () => ({}) });
-  const step = (name, response) => late.steps.push(`${name}: ${response?.error ? response.error.message ?? "error" : response?.timeout ? "timeout" : "ok"}`);
+  const retried = retrying(retryBwrapMount, stub, late.mountRetries);
+  const step = async (name, run) => {
+    const response = await retried(name, run);
+    late.steps.push(`${name}: ${response?.error ? response.error.message ?? "error" : response?.timeout ? "timeout" : "ok"}`);
+    return response;
+  };
   try {
-    const first = await server.startThread({ cwd: m.on });
-    step("thread/start", first);
+    const first = await step("thread/start", () => server.startThread({ cwd: m.on }));
     if (!first.error) {
-      step("turn 1", await server.runTurn({ threadId: first.threadId, cwd: m.on, text: "before" }));
+      await step("turn 1", () => server.runTurn({ threadId: first.threadId, cwd: m.on, text: "before" }));
       fs.writeFileSync(configFile, m.configOn, { mode: 0o600 });
-      step("turn 2", await server.runTurn({ threadId: first.threadId, cwd: m.on, text: "loaded" }));
-      step("thread/unsubscribe", await server.request("thread/unsubscribe", { threadId: first.threadId }));
-      step("thread/resume", await server.request("thread/resume", { threadId: first.threadId, excludeTurns: true, cwd: m.on, config: { ...T3_THREAD_CONFIG } }));
-      step("turn 3", await server.runTurn({ threadId: first.threadId, cwd: m.on, text: "resumed" }));
-      const second = await server.startThread({ cwd: m.on });
-      step("thread/start (new chat)", second);
-      if (!second.error) step("turn 4", await server.runTurn({ threadId: second.threadId, cwd: m.on, text: "new chat" }));
+      await step("turn 2", () => server.runTurn({ threadId: first.threadId, cwd: m.on, text: "loaded" }));
+      await step("thread/unsubscribe", () => server.request("thread/unsubscribe", { threadId: first.threadId }));
+      await step("thread/resume", () => server.request("thread/resume", { threadId: first.threadId, excludeTurns: true, cwd: m.on, config: { ...T3_THREAD_CONFIG } }));
+      await step("turn 3", () => server.runTurn({ threadId: first.threadId, cwd: m.on, text: "resumed" }));
+      const second = await step("thread/start (new chat)", () => server.startThread({ cwd: m.on }));
+      if (!second.error) await step("turn 4", () => server.runTurn({ threadId: second.threadId, cwd: m.on, text: "new chat" }));
     }
   } finally {
     await server.close();

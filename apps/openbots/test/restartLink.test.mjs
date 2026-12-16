@@ -33,7 +33,7 @@ describe("openbots restart and the pairing link", { skip: process.platform === "
       assert.doesNotMatch(restarted.stdout + restarted.stderr, LINK, "no fresh link");
       assert.doesNotMatch(restarted.stdout + restarted.stderr, /#token=|stand-in-pairing-code/, "no pairing code minted");
       assert.equal(restarted.stdout.split("\n").filter((line) => line === RECONNECT).length, 1, restarted.stdout);
-      assert.match(restarted.stdout, new RegExp(`is up: http://127\\.0\\.0\\.1:${t3} `));
+      assert.match(restarted.stdout, new RegExp(`is up: http://127\\.0\\.0\\.1:${t3}\n`));
       assert.equal(JSON.parse((await cli(["status", "--json"], env)).stdout).running, true);
 
       // --quiet says neither.

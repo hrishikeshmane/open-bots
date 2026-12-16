@@ -14,6 +14,8 @@ import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { baseEnv, cli, executorTraces, plantStandInServer, processesNaming } from "./standInServer.mjs";
 
+const VERSION = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8")).version;
+
 /** A listener of this test's on 127.0.0.1:`port` (another program on a usual port). */
 async function hold(port) {
   const server = net.createServer((socket) => socket.destroy());
@@ -49,7 +51,8 @@ describe("openbots start on a machine whose usual ports are taken", { skip: proc
       assert.equal(said.length, 1, started.stdout);
       const [, movedT3, movedControl] = said[0].match(/^\[openbots\] the usual ports are taken here, so this install uses server :(\d+), launcher API :(\d+) \(remembered\)$/) ?? [];
       assert.ok(Number(movedT3) > t3 && Number(movedControl) > control, said[0]);
-      assert.match(started.stdout, new RegExp(`is up: http://127\\.0\\.0\\.1:${movedT3} `));
+      assert.match(started.stdout, new RegExp(`\\[openbots\\] OpenBots ${VERSION.replaceAll(".", "\\.")} is up: http://127\\.0\\.0\\.1:${movedT3}\n`), "OpenBots' own version, not the server's");
+      assert.doesNotMatch(started.stdout, /supervisor pid/);
       const recorded = JSON.parse(fs.readFileSync(path.join(state, "run", "ports.json"), "utf8"));
       assert.deepEqual([recorded.t3, recorded.web, recorded.control], [Number(movedT3), web, Number(movedControl)]);
       // A later command uses the recorded ports, with the usual ones still taken, and never moves again.

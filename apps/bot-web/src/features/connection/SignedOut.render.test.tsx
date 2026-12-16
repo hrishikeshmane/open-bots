@@ -55,7 +55,7 @@ vi.mock("../../connection/launcherEvents", async (importOriginal) => ({
   useLauncherTopic: () => ({ status: "ready", value: { requests: [{ id: "opr_0123456789abcdef", origin: "http://127.0.0.1:5174", agent: "Chrome on Linux", createdAt: "", expiresAt: "" }] } }),
 }));
 
-const { SignedOutScreen } = await import("./ConnectionNotice");
+const { ConnectionNotice, SignedOutScreen } = await import("./ConnectionNotice");
 const { BrowserRequests } = await import("./BrowserRequests");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -112,5 +112,20 @@ describe("signed out while open", () => {
     expect(document.querySelector("[data-testid=browser-request-dialog]")).not.toBeNull();
     await act(async () => setHealth("unauthorized"));
     expect(document.querySelector("[data-testid=browser-request-dialog]")).toBeNull();
+  });
+});
+
+describe("the signed-out page's words", () => {
+  it("names the way in as the sidebar does: Connect this browser, and Paste a link instead for /connect, never a server", async () => {
+    state.health = "none";
+    await act(async () => root.render(createElement(ConnectionNotice, { showNone: true, variant: "page" })));
+    const notice = document.querySelector<HTMLElement>("[data-testid=connection-notice]")!;
+    expect(notice.getAttribute("data-state")).toBe("none");
+    expect(notice.textContent).toContain("Connect this browser");
+    expect(document.querySelector("[data-testid=connect-paste-link]")?.textContent).toBe("Paste a link instead");
+    expect(notice.textContent).not.toMatch(/server/i);
+    await act(async () => setHealth("unauthorized"));
+    expect(document.querySelector("[data-testid=connect-paste-link]")?.textContent).toBe("Paste a link instead");
+    expect(document.querySelector<HTMLElement>("[data-testid=connection-notice]")!.textContent).not.toMatch(/server/i);
   });
 });

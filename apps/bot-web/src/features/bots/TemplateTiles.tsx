@@ -406,6 +406,13 @@ export function TemplateTiles(props: {
   );
 }
 
+/** The preview's apps line: "Works best with Gmail. Connect it when you're ready." ("them" for two or more, "Gmail, Drive and Slack"). */
+export function appsLine(apps: ReadonlyArray<string>): string {
+  if (apps.length === 0) return "No apps. You can give it some later.";
+  const named = apps.length === 1 ? apps[0]! : `${apps.slice(0, -1).join(", ")} and ${apps.at(-1)!}`;
+  return `Works best with ${named}. Connect ${apps.length === 1 ? "it" : "them"} when you're ready.`;
+}
+
 /**
  * A template's preview before it is made (v0.7 §0): what Create makes, in plain lines (the Bot and
  * its chat, each starter routine with its time, paused; the apps it works best with, none connected;
@@ -489,7 +496,7 @@ function TemplatePreview(props: {
                 ) : null}
                 <li className="flex gap-2.5">
                   <PlugIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <span>{apps.length === 0 ? "No apps. You can give it some later." : `Works best with ${apps.join(", ")}. Connect them when you're ready.`}</span>
+                  <span data-testid="template-preview-apps">{appsLine(apps)}</span>
                 </li>
                 {props.intro ? (
                   <li className="flex gap-2.5">
