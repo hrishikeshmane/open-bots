@@ -47,6 +47,7 @@ import {
   planEdit,
   specGate,
   withIntro,
+  createRefusalWords,
   withModelState,
   withOfferMark,
   withPlacement,
@@ -184,7 +185,10 @@ export function makeLifecycle(deps: LifecycleDeps) {
       outcome.leftBehind = folder.status === 0;
       await deps.refresh(control);
       return failed(
-        folder.status === 409 && folder.code === "transcripts_kept"
+        folder.status === 409 && createRefusalWords(folder.code) !== null
+          ? // More Bots than OpenBots can keep apart here (the launcher's MAX_BOTS, or the settings' size): what to do.
+            (createRefusalWords(folder.code) ?? "")
+          : folder.status === 409 && folder.code === "transcripts_kept"
           ? `Can't make a Bot named “${plan.slug}”: ${folder.error}`
           : folder.status === 409 && folder.code === "bot_exists"
             ? // Another window or tab made a Bot on this name a moment ago (two devices pressing Create

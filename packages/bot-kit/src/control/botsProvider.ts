@@ -95,6 +95,13 @@ export interface BotsProviderInfo {
    * set by `normalizeBotsProviderInfo` (an older launcher: 0).
    */
   readonly tempIsolation?: { readonly cap: number; readonly notDenied: number };
+  /**
+   * The bots settings' size against what Claude reads, as of the last ensure (null: an older launcher,
+   * or no ensure yet). `locked`: the full settings would be larger than `limit`, so every Bot is
+   * locked down (no tools) until Bots are deleted; `full`: `bytes` passed `createLimit`, so a new Bot
+   * is refused; `lockedFolders`: Bots locked down by their own folder's settings.
+   */
+  readonly settingsLimit?: { readonly bytes: number; readonly limit: number; readonly createLimit: number; readonly locked: boolean; readonly full: boolean; readonly lockedFolders: number } | null;
   /** Bots whose saved approval rules answer nothing right now, and why (a broken store, an altered audit). */
   readonly savedRules?: { readonly broken: ReadonlyArray<{ readonly botId: string; readonly reason: string }> };
   /** MCP servers: always allowed plus opted in; denied (seen or known-seeded); removed by the last ensure. */
@@ -394,6 +401,14 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
         .filter((entry) => typeof entry.botId === "string" && typeof entry.reason === "string")
         .map((entry) => ({ botId: text(entry.botId), reason: text(entry.reason) })),
     },
+    settingsLimit: (() => {
+      if (info.settingsLimit === null || typeof info.settingsLimit !== "object") return null;
+      const size = record(info.settingsLimit);
+      const count = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0);
+      const bytes = count(size.bytes);
+      const createLimit = count(size.createLimit);
+      return { bytes, limit: count(size.limit), createLimit, locked: size.locked === true, full: size.locked === true || (createLimit > 0 && bytes > createLimit), lockedFolders: count(size.lockedFolders) };
+    })(),
     tempIsolation: (() => {
       const temp = record(info.tempIsolation);
       const count = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0);

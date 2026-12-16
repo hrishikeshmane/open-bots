@@ -1,0 +1,25 @@
+/**
+ * How many Bots OpenBots can keep apart on one computer, in a person's words. The launcher refuses
+ * a Bot past it (409 with a `code`, apps/openbots/src/control/botsSettings.mjs assertRoomForBot),
+ * and locks every Bot down (no tools) when the Bots' safety settings would be larger than Claude
+ * reads; the app chooses its words by the code, never by the status alone.
+ */
+
+/** The create's refusal codes: `bots_limit` (the most Bots, MAX_BOTS), `sandbox_limit` (the settings' size). */
+export type CreateRefusalCode = "bots_limit" | "sandbox_limit";
+
+/** The words for a create the launcher refused for room, or null for any other code. */
+export function createRefusalWords(code: string | null | undefined): string | null {
+  switch (code) {
+    case "bots_limit":
+      return "You have as many Bots as OpenBots can keep safely apart on this computer. Delete a Bot you no longer use, then try again.";
+    case "sandbox_limit":
+      return "OpenBots can't keep another Bot safely apart on this computer: their safety settings would grow past what Claude can read. Delete a Bot you no longer use, then try again.";
+    default:
+      return null;
+  }
+}
+
+/** Readiness (the sandbox row) and a Bot's chat, while every Bot is locked down. */
+export const LOCKED_DOWN_SUMMARY = "Bots can't use their tools: there are more Bots than OpenBots can keep safely apart on this computer.";
+export const LOCKED_DOWN_HINT = "Delete Bots or group chats you no longer use. Your Bots work again by themselves once there are few enough.";

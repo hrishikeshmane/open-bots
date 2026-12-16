@@ -120,6 +120,9 @@ export const CLAUDE_SHARED_DATA_FILES = Object.freeze(["history.jsonl", ".claude
 /** Denied together when the host's agents cannot all be denied by name (managedRules `agentToolReasons`). */
 export const AGENT_TOOL_DENY = Object.freeze(["Agent", "Workflow"]);
 
+/** Every tool a Bot session's model could call, denied by the lock-down (lockdownTools.mjs: no imports, so Bot folder code can use it). */
+export { LOCKDOWN_TOOLS } from "./lockdownTools.mjs";
+
 /**
  * T3's preview browser tools, by bare name (every `preview_*` tool but `preview_act`, listed
  * with the host-path tools for its `upload` action, and `t3_preview_*`): denied

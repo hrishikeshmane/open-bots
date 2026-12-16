@@ -1,6 +1,7 @@
 import {
   AVATAR_SHAPES,
   botStateJson,
+  createRefusalWords,
   draftFromBot,
   draftFromTemplate,
   findTemplate,
@@ -120,6 +121,18 @@ describe("createBot", () => {
     expect(result).toEqual({ ok: false, error: `“${plan.spec.name}” was just made in another window or tab: it's in your sidebar.` });
     expect(calls).toEqual(["createBotFolder travel-planner"]);
     expect(log).toEqual(["refresh"]);
+  });
+
+  it("says what to do when there are as many Bots as OpenBots can keep apart, by the launcher's code", async () => {
+    for (const code of ["bots_limit", "sandbox_limit"] as const) {
+      const { control, log: calls } = fakeControl({ createBotFolder: no(409, "the launcher's own sentence", code) });
+      const { deps, log } = fakeDeps();
+      const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
+      expect(result).toEqual({ ok: false, error: createRefusalWords(code) });
+      expect(result.ok === false && result.error).toMatch(/Delete a Bot you no longer use, then try again\.$/);
+      expect(calls).toEqual(["createBotFolder travel-planner"]);
+      expect(log).toEqual(["refresh"]);
+    }
   });
 
   it("never says a Bot was made when something else holds the name: it says what the launcher said", async () => {

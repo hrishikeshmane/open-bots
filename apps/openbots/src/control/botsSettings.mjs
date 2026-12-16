@@ -41,7 +41,7 @@ import * as path from "node:path";
 
 import { recordAuditHeads } from "./auditChain.mjs";
 import { MAX_DENIED_TEMP_DIRS, writeBotFolderSettings } from "./botFolderSettings.mjs";
-import { botFolderPaths, ceilingViolation, importCeiling, readBotMcpJson, storedBotState } from "./bots.mjs";
+import { botFolderScan, ceilingViolation, importCeiling, MAX_BOTS, readBotMcpJson, storedBotState } from "./bots.mjs";
 import { roomSeatFolders } from "./roomSeats.mjs";
 import { quarantineViolation } from "./appQuarantine.mjs";
 import { installedConnectorRules } from "./connectors.mjs";
@@ -57,8 +57,8 @@ import { COMPUTER_SERVER } from "../computer/tools.mjs";
 import { T3_GUARDED_TOOLS as GUARDED_TOOL_NAMES } from "./t3Guard/index.mjs";
 import { folderHooksProblem, t3GuardInstall } from "./t3Guard/api.mjs";
 import { ASK_RULE, RESERVED_MCP_SERVERS } from "./botsPolicy.mjs";
-import { CLAUDE_STATE_FILE, connectorSandboxPolicy, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, STATE_FILE, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
-import { allowedMcpServerNames, managedRules, spellings } from "./botsRules.mjs";
+import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
+import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
 
@@ -154,7 +154,7 @@ function unexpectedEvents(previous, sessions, allowed, at) {
  * that reached a session (transcript audit), and writes its settings.json (0600).
  * `askRules` replaces the managed connector ask rules; `options` patches the super-user options.
  */
-export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe } = {}) {
+export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe, maxSettingsBytes = CLAUDE_SETTINGS_MAX_BYTES, maxBotFolders } = {}) {
   ensureRoot(paths.claudeBotsDir);
   // The saved rules' store and the handoff ledger's dir exist before any deny names them (an absent path binds no mount).
   if (typeof paths.rulesDir === "string") ensureRoot(paths.rulesDir);
@@ -266,7 +266,9 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   // files, and skills or commands someone put in a `.claude` below its root turned off.
   // Room seats (roomSeats.mjs) are folders like Bot folders here: the same literal write denies,
   // the same per-folder transcript and temp denies, plus their own (R3).
-  const botFolders = [...botFolderPaths(paths), ...roomSeatFolders(paths)];
+  // `maxSettingsBytes` and `maxBotFolders`: tests only (Claude's limit, the scan's cap).
+  const scan = botFolderScan(paths, maxBotFolders === undefined ? {} : { max: maxBotFolders });
+  const botFolders = [...scan.folders, ...roomSeatFolders(paths)];
   // Each Bot folder's own project settings deny it the OTHER Bots' transcripts and tool outputs (§11f)
   // and temp dirs, and start its shell in a home and temp dir of its own (§11j).
   // A Bot whose Computer was turned off (BotState computer.enabled false, not merely never on) denies its tools.
@@ -281,7 +283,8 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
         }
       }),
   );
-  const folderSettings = writeBotFolderSettings(paths, botFolders, { computerOff });
+  const wasLocked = new Set(Array.isArray(state.folderLockdown?.folders) ? state.folderLockdown.folders.filter((folder) => typeof folder === "string") : []);
+  const folderSettings = writeBotFolderSettings(paths, botFolders, { computerOff, wasLocked });
   problems.push(...folderSettings.problems);
   const nestedSkills = discoverNestedBotSkills(botFolders);
   for (const { dir, names } of nestedSkills.found) problems.push(`skills or commands below a Bot folder's root (${dir}: ${names.join(", ")}): hidden from Bots`);
@@ -339,9 +342,31 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   const droppedHistory = [...(Array.isArray(state.droppedSettings) ? state.droppedSettings.filter(isRecord) : []), ...droppedSettings].slice(
     -MAX_DROPPED_SETTINGS_HISTORY,
   );
-  const settings = buildBotsSettings(base, state.managed, rules);
+  const settingsText = (value) => `${JSON.stringify(value, null, 2)}\n`;
+  const fullText = settingsText(buildBotsSettings(base, state.managed, rules));
+  const fullBytes = Buffer.byteLength(fullText);
+  // Never a file Claude would ignore (CLAUDE_SETTINGS_MAX_BYTES): it would take the sandbox, every
+  // deny and the guard with it, and a Bot's shell would run unsandboxed. Over the limit, or with
+  // Bot folders past the scan's cap (they would get no literal denies), the lock-down instead
+  // (botsRules.mjs lockdownRules): the found file's own entries kept if it fits, else without them,
+  // else the minimal one. The person is told why (lockdownProblem, readiness).
+  let written = { text: fullText, rules };
+  if (fullBytes > maxSettingsBytes || scan.truncated) {
+    const tries = [
+      { found: base, minimal: false },
+      { found: null, minimal: false },
+      { found: null, minimal: true },
+    ];
+    for (const { found, minimal } of tries) {
+      const locked = lockdownRules(paths, rules, { minimal });
+      const text = settingsText(buildBotsSettings(found === null ? null : structuredClone(found), state.managed, locked));
+      written = { text, rules: locked };
+      if (Buffer.byteLength(text) <= maxSettingsBytes) break;
+    }
+    problems.push(scan.truncated ? `Every Bot is stopped from using tools: there are more than ${scan.folders.length} Bot folders, more than OpenBots can keep apart. Delete Bots you no longer use, and they work again.` : lockdownProblem(fullBytes, maxSettingsBytes));
+  }
   // Written fresh, so 0600 again even if a wrapper rewrote it 0644.
-  writeManaged(paths.claudeBotsDir, [SETTINGS_FILE], `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  writeManaged(paths.claudeBotsDir, [SETTINGS_FILE], written.text, { mode: 0o600 });
   const lastScrub = { removed: scrubbed.removed, at: now };
   writeManaged(
     paths.controlDir,
@@ -349,7 +374,8 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
     `${JSON.stringify(
       {
         askRules: nextAsk,
-        managed: rules,
+        // What this file holds now (the lock-down's rules when that was written), so the next write replaces exactly it.
+        managed: written.rules,
         connectorBots: installed.bots,
         connectorsSuspended: installed.suspended,
         connectorsMismatched: installed.mismatched,
@@ -366,6 +392,10 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
         tempIsolation: { cap: MAX_DENIED_TEMP_DIRS, notDenied: folderSettings.tempNotDenied ?? 0, at: now },
         // Room seats whose deny plans a cap cut (Fable rooms r1 change 5): the room host won't wake them.
         seatIsolation: { truncated: folderSettings.seatsTruncated ?? [], at: now },
+        // Bot folders written as their own lock-down (their settings would be larger than Claude reads).
+        folderLockdown: { folders: folderSettings.lockedFolders ?? [], at: now },
+        // The full settings' size against Claude's limit (the create's refusal and readiness read it: settingsSizeOf).
+        settingsSize: { bytes: fullBytes, written: Buffer.byteLength(written.text), limit: maxSettingsBytes, createLimit: BOTS_SETTINGS_CREATE_LIMIT - (CLAUDE_SETTINGS_MAX_BYTES - maxSettingsBytes), locked: written.rules !== rules, folders: botFolders.length, at: now },
         lastEnsure: { problems, at: now },
       },
       null,
@@ -374,4 +404,36 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
     { mode: 0o600 },
   );
   return botsProviderInfo(paths, { env });
+}
+
+/**
+ * Refuses a new Bot (POST /v1/bots/:botId/folder, before anything is made) that would pass what
+ * OpenBots can keep apart: 409 `bots_limit` at MAX_BOTS Bot folders; 409 `sandbox_limit` when the
+ * bots settings would pass BOTS_SETTINGS_CREATE_LIMIT with it (the last ensure's full size,
+ * settingsSizeOf, plus the literal denies of this Bot's folder and of folders that ensure did not
+ * list yet). bot-web says what to do by the code. A host already past either (Bots made before the
+ * cap, long paths) keeps its Bots: the ensure locks them down past Claude's limit, never this.
+ */
+export function assertRoomForBot(paths, botId) {
+  const scan = botFolderScan(paths);
+  const folder = path.join(path.resolve(paths.projectsDir), botId);
+  const others = scan.folders.filter((entry) => entry !== folder);
+  if (others.length >= MAX_BOTS) {
+    throw new GuardError(409, `you have ${others.length} Bots, the most OpenBots keeps apart on one computer; delete a Bot you no longer use first`, "bots_limit");
+  }
+  const size = settingsSizeOf(readState(paths.controlDir));
+  let recorded = size?.bytes ?? null;
+  if (recorded === null) {
+    try {
+      recorded = fs.statSync(path.join(paths.claudeBotsDir, SETTINGS_FILE)).size;
+    } catch {
+      recorded = 0;
+    }
+  }
+  const pending = unique([folder, ...uncoveredBotFolders(paths)]);
+  const projected = recorded + denyWriteBytes(botRootDenyWrites(paths, pending));
+  const limit = size?.createLimit ?? BOTS_SETTINGS_CREATE_LIMIT;
+  if (projected > limit) {
+    throw new GuardError(409, `OpenBots can't keep another Bot apart on this computer: the Bots' safety settings would be ${projected} bytes, over the ${limit} it keeps them under so Claude reads them; delete a Bot you no longer use first`, "sandbox_limit");
+  }
 }
