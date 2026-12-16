@@ -63,7 +63,8 @@ packages/bot-kit/      pure TS domain logic (no React/DOM), one folder per area 
                        slugs), roster, control (typed client for the launcher control API, one file per route area),
                        bots (lifecycle: templates, persona files, plans, .openbots.json export/import, lint), chat
                        (the feed: feed.ts the deriver, feedRows.ts its row and option types, feedRules.ts the
-                       cards' words and small rules, feedChanges.ts the checks of the streamed-reply patch), channels, connectors, events, fallback, files, handoffs, importer, limits, locale (the language dates and numbers are written in), memory,
+                       cards' words and small rules, feedChanges.ts the checks of the streamed-reply patch, feedParts.ts
+                       the rows built without a cache, feedOutcomes.ts the outcome lines' words), channels, connectors, events, fallback, files, handoffs, importer, limits, locale (the language dates and numbers are written in), memory,
                        notify, permissions, prefs, proactive, readiness, rooms, routines, search, secrets, status,
                        tasks, usage, voice
 packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css: colours, durations, the rem type

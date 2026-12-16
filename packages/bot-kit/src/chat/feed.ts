@@ -19,8 +19,9 @@
  * their identity between updates and only the streaming row re-renders.
  *
  * Around it, each imported from here and never importing back: the row and option shapes
- * (feedRows.ts), the small rules and words (feedRules.ts), and the patch path's comparisons
- * (feedChanges.ts).
+ * (feedRows.ts), the small rules and words (feedRules.ts), the patch path's comparisons
+ * (feedChanges.ts), the rows built without a cache (feedParts.ts) and the outcome lines' words
+ * (feedOutcomes.ts).
  */
 import {
   approvalDetail,

@@ -64,9 +64,10 @@ entry (`@open-bots/bot-kit/<area>`).
 - `chat/feed.ts` is the one stateful part of the chat: `createBotFeedDeriver` is a closure over
   its caches, and its full derive and its streamed-reply patch both read them. The other files
   are pure and imported by it: `feedRows.ts` (the row and option types), `feedRules.ts` (the
-  cards' words and small rules) and `feedChanges.ts` (the checks that pick the patch over a full
-  derive). The patch must equal a full derive (`feed.incremental.test.ts`; run it with
-  `OPEN_BOTS_FEED_SEEDS=all` after a change to any of the four files).
+  cards' words and small rules), `feedChanges.ts` (the checks that pick the patch over a full
+  derive), `feedParts.ts` (rows built without a cache) and `feedOutcomes.ts` (the outcome lines'
+  words). The patch must equal a full derive (`feed.incremental.test.ts`; run it with
+  `OPEN_BOTS_FEED_SEEDS=all` after a change to any of the six files).
 - `control/` is the launcher's client: one `Transport` (`transport.ts`), one file per route
   area, and every answer decoded (`decode.ts`). A wrong shape becomes a refusal at the boundary
   (each area's decode tests).
@@ -193,8 +194,8 @@ while doing it.
    along a seam that holds its own state or none and calls one way. A closure that holds one
    tick's state was left whole.
    Line counts before the split, and on `main` ba8f9f27 (2026-12-15):
-   - bot-kit `chat/feed.ts`: 3,002 lines, now 2,020, plus `feedRows.ts`, `feedRules.ts` and
-     `feedChanges.ts`.
+   - bot-kit `chat/feed.ts`: 3,002 lines, now 1,818, plus `feedRows.ts`, `feedRules.ts`,
+     `feedChanges.ts`, `feedParts.ts` and `feedOutcomes.ts`.
    - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
    - `control/server.mjs`: 1,607, now 1,206, plus `<area>Api.mjs`.
