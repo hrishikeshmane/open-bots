@@ -71,11 +71,14 @@ describe("BotFallbackPicker", () => {
   it("reads None until a model is picked, then the model's name", async () => {
     await mount({ kind: "none" });
     expect(pill()?.textContent).toBe("None");
+    // Read alone (Tab lands on it), it says what it is (qa-5 F3: it was just "None").
+    expect(pill()?.getAttribute("aria-label")).toBe("Fallback model: None");
     await act(async () => root!.unmount());
     root = null;
     await mount({ kind: "list", models: [{ instanceId: "codex-bots", model: "gpt-5.5" }] });
     expect(pill()?.textContent).toBe("GPT-5.5");
     expect(pill()?.dataset.model).toBe("gpt-5.5");
+    expect(pill()?.getAttribute("aria-label")).toBe("Fallback model: GPT-5.5");
   });
 
   it("saves a pick as a one-model list, and No fallback as None", async () => {
