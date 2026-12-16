@@ -601,13 +601,19 @@ async function inner(m) {
     // is not affected: with project_root_markers = [] Codex probes nothing.
     const openRoot = variant("i1-control-root", (cfg) => cfg.replace(/^project_root_markers = \[\]\n/m, ""));
     const rootFired = (t) => !t["PERSONA-MARKER"] || t["ANCESTOR-AGENTS-MARKER"];
+    // Every earlier session is closed by now; file-system helpers they left in their bwrap are
+    // stopped first, so the probes do not start among them.
+    const leftBehind = () => reapProcessesUnder(m.root, { names: [], sandboxes: true });
+    const stale = leftBehind();
+    if (stale.length > 0) say(`NOTE  stopped ${stale.length} file-system helper(s) earlier sessions left before the i1 root control: ${stale.join(", ")}`);
     let i1r = null;
     let rootSessions = 0;
     while (rootSessions < ROOT_CONTROL_SESSIONS) {
       rootSessions += 1;
       i1r = markers((await session({ codexHome: openRoot })).text);
       if (rootFired(i1r)) break;
-      say(`NOTE  i1 root control session ${rootSessions} of up to ${ROOT_CONTROL_SESSIONS} loaded the Bot folder's AGENTS.md alone (Codex found no project root: a failed .git probe it ignores), so another session runs`);
+      const more = leftBehind();
+      say(`NOTE  i1 root control session ${rootSessions} of up to ${ROOT_CONTROL_SESSIONS} loaded the Bot folder's AGENTS.md alone (Codex found no project root: a failed .git probe it ignores), so another session runs${more.length > 0 ? ` (stopped ${more.length} helper(s) it left)` : ""}`);
     }
     check(
       "i1-control-root",
