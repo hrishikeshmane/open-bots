@@ -108,8 +108,8 @@ OpenBots has no published release so far, so there is nothing to download yet, a
 changed nothing. Until the first release, run OpenBots from a clone
 ([From a checkout](install.md#from-a-checkout)).
 
-**Setup says "Setup stopped. Run the same command again to carry on."**
-Setup was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
+**Setup says "Setup stopped. Run the same command again to carry on."** (or the installer says "Install stopped. …")
+Setup or the one-line installer was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
 download that had finished comes from its cache. Two setups started at the same time both finish:
 the later one finds OpenBots already up and says Running.
 
