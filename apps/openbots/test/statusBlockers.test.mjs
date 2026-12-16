@@ -37,7 +37,7 @@ describe("status blockers", () => {
     const asked = [];
     const missing = (options) => (asked.push(options.platform), { state: "missing", dir: null });
     const mac = blockers({ platform: "darwin", env: { ANTHROPIC_API_KEY: "x" }, devTools: missing }).filter((blocker) => blocker.id === "mac-tools");
-    assert.deepEqual(mac, [{ id: "mac-tools", text: "Apple's command line tools aren't installed, so a Bot's git and python3 can't run: run `xcode-select --install` once (no restart needed)" }]);
+    assert.deepEqual(mac, [{ id: "mac-tools", text: "Apple's command line tools aren't installed, so a Bot's git can't run (nor python3, unless you installed one of your own): run `xcode-select --install` once (no restart needed)" }]);
     assert.deepEqual(asked, ["darwin"]);
     for (const state of ["ok", "unknown"]) assert.deepEqual(blockers({ platform: "darwin", env: { ANTHROPIC_API_KEY: "x" }, devTools: () => ({ state }) }).filter((blocker) => blocker.id === "mac-tools"), [], state);
     assert.deepEqual(blockers({ platform: "linux", env: { ANTHROPIC_API_KEY: "x" }, devTools: missing }).filter((blocker) => blocker.id === "mac-tools"), [], "only a Mac's");
