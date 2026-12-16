@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { LOCKDOWN_TOOLS } from "../src/control/lockdownTools.mjs";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -273,7 +274,10 @@ describe("a seat's per-Bot denies are bounded (MAX_DENIED_BOT_FOLDERS)", () => {
       const info = ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
       assert.ok(seatsNotIsolated(host.paths).includes(folder));
       assert.ok(info.problems.some((problem) => PROBLEM.test(problem)), info.problems.join("; "));
-      assert.equal(fs.readFileSync(file, "utf8"), before, "the file Claude can read stays");
+      // Not the stale file (it lacks the new entries' denies): the folder's lock-down, every tool denied (botFolderSettings.mjs folderLockdown).
+      assert.notEqual(fs.readFileSync(file, "utf8"), before);
+      const locked = JSON.parse(fs.readFileSync(file, "utf8"));
+      for (const tool of LOCKDOWN_TOOLS) assert.ok(locked.permissions.deny.includes(tool), tool);
       assert.ok(fs.statSync(file).size <= 2 * 1024 * 1024);
     } finally {
       host.cleanup();

@@ -4,6 +4,7 @@
  */
 import type { RunBlocker } from "./runFailure.ts";
 import type { ReadinessReport } from "./reportTypes.ts";
+import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
 /** The sandbox row's summary when AppArmor blocks it (the launcher sent a SandboxFix). */
 export const SANDBOX_APPARMOR_SUMMARY = "Bots can't start: this computer's AppArmor blocks their sandbox.";
@@ -35,6 +36,10 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   if (!blocked) return null;
   // When readiness first reported it (`trackBlockerSince`): only failures from then on are its (R3-013).
   const from = since[blocked.id] ?? null;
+  if (blocked.id === "sandbox" && blocked.summary === LOCKED_DOWN_SUMMARY) {
+    // Every Bot locked down (too many to keep apart): what to do, not the sandbox's install words.
+    return { checkId: "sandbox", title: "Too many Bots to keep apart", message: `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}`, details: null, action: blocked.action, since: from };
+  }
   if (blocked.id === "sandbox") {
     // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the
     // dev checkout's). Anything else (macOS's sandbox failing its check) points at the check itself.

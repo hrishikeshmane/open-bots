@@ -13,6 +13,7 @@
 //   GET|PUT /v1/bots/:botId/memory/<path>              a memory file (MEMORY.md, USER.md, memory/**/*.md): never
 //                                                      through a symlink, atomic, If-Match on its revision
 import * as Bots from "./bots.mjs";
+import { assertRoomForBot } from "./botsSettings.mjs";
 import { uncoveredBotFolders } from "./botsSettingsState.mjs";
 import * as Memory from "./memory.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
@@ -50,6 +51,8 @@ export function botsRoutes({ paths, readJson, finishBotDelete, removeBotRecord, 
     ["POST", ["v1", "bots", ":bot", "folder"], async (request, params) => {
       Bots.assertBotId(params.bot);
       await readJson(request);
+      // One Bot more than OpenBots can keep apart is refused before anything is made (409 bots_limit, sandbox_limit).
+      assertRoomForBot(paths, params.bot);
       return afterFolderChange(Bots.createBotFolder(paths, params.bot));
     }],
     ["DELETE", ["v1", "bots", ":bot", "folder"], async (_request, params) => {

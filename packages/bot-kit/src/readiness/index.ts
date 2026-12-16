@@ -22,6 +22,7 @@ import { serverLinksCheck } from "./serverLinks.ts";
 import { setAsideCheck } from "./setAside.ts";
 import { mcpServerLabel } from "./mcpOptIns.ts";
 import { SANDBOX_APPARMOR_SUMMARY } from "./runBlocker.ts";
+import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
 // ---------------------------------------------------------------- checklist
 
@@ -310,6 +311,10 @@ const seatbeltFailed = (info: BotsProviderInfo | null): boolean => (info?.sandbo
 
 function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): ReadinessCheck {
   const base = { id: "sandbox", group: "bots" as const, title: "Sandbox", action: "sandbox" as const };
+  // The Bots' safety settings would be larger than Claude reads: the launcher wrote the lock-down (no tools).
+  if (info?.settingsLimit?.locked === true) {
+    return check({ ...base, status: "error", action: null, blocking: true, summary: LOCKED_DOWN_SUMMARY, hint: LOCKED_DOWN_HINT });
+  }
   const missing = info?.sandbox.missing.join(", ") ?? "";
   const warnings = info?.sandbox.warnings ?? [];
   // The launcher says this (sandbox.mjs BWRAP_FLAW_MESSAGE) for a recorded bwrap older than 0.12.0.

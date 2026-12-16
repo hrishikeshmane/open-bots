@@ -740,6 +740,24 @@ describe("bots API", () => {
       await del("/v1/bots/stateful/state");
     });
 
+    it("refuses the Bot past MAX_BOTS before anything is made (409 bots_limit), and makes the next one once a Bot is gone", async () => {
+      const { MAX_BOTS } = await import("../src/control/bots.mjs");
+      const existing = fs.readdirSync(projects()).filter((name) => /^[a-z0-9][a-z0-9-]*$/.test(name) && fs.lstatSync(path.join(projects(), name)).isDirectory()).length;
+      const filler = Array.from({ length: MAX_BOTS - existing }, (_, index) => `filler-${String(index).padStart(3, "0")}`);
+      for (const botId of filler) botFolder(botId);
+      try {
+        const refused = await post("one-too-many");
+        assert.equal(refused.status, 409);
+        assert.equal(refused.json.code, "bots_limit");
+        assert.ok(!fs.existsSync(path.join(projects(), "one-too-many")), "nothing made");
+        fs.rmSync(path.join(projects(), filler[0]), { recursive: true });
+        assert.equal((await post("one-too-many")).status, 200);
+        assert.equal((await del("/v1/bots/one-too-many/folder")).status, 200);
+      } finally {
+        for (const botId of filler) fs.rmSync(path.join(projects(), botId), { recursive: true, force: true });
+      }
+    });
+
     it("refuses a name whose connector settings are still there (a deleted Bot's allowlist)", async () => {
       fs.mkdirSync(path.join(machine.paths.connectorsDir, "ghost"), { recursive: true });
       fs.writeFileSync(path.join(machine.paths.connectorsDir, "ghost", "allowlist.json"), "{}");
