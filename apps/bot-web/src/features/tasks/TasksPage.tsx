@@ -470,6 +470,9 @@ function TaskRow(props: {
             </div>
             <div
               className={cn("mt-px text-13 leading-4.5", question ? "whitespace-normal break-words" : "truncate", task.group === "done" && task.unread ? "text-foreground" : "text-muted-foreground")}
+              // A row's detail is one line by design (calm-ui "Boxes grow with the words"), whatever its
+              // ink (an unread reply's is brighter): the row's title and name hold it whole, a tap opens it.
+              data-one-line={question ? undefined : ""}
               data-testid="task-line"
               title={line}
             >
