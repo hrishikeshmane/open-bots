@@ -119,6 +119,9 @@ export function scratchBaseOutsideHome({ tmpdir = os.tmpdir(), home = os.homedir
   return null;
 }
 
+/** The header line a suite prints for where it made its scratch host (a run's page shows it was outside the home). */
+export const scratchHeader = (base, { home = os.homedir(), real = realOf } = {}) => `scratch host under ${base}, outside the home (${real(home) ?? home})`;
+
 /**
  * A fresh environment for an offline session (nothing inherited): the first-party API at a local
  * stub, Bedrock and Vertex off, so no model request can leave the host.

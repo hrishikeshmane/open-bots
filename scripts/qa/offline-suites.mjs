@@ -2,12 +2,14 @@
 // The offline safety suites on a throwaway runner (docs/dev/qa.md "The offline safety suites"),
 // run by the nightly workflow (.github/workflows/e2e-nightly.yml, job `safety`). Two commands:
 //
-//   node scripts/qa/offline-suites.mjs install --into <dir>
+//   node scripts/qa/offline-suites.mjs install --into <dir> [--only claude|codex]
 //     Claude Code through the launcher's own installer (providerInstall.mjs: the stable release,
 //     its manifest signed by the pinned release key, the binary's size and sha256 from it) into
 //     `<dir>/claude/bin/claude`, and Codex at the version the pinned server installs, from the
 //     archive and sha256 that server pins (vendor/t3code/.../CodexInstallation.ts, its size too)
-//     into `<dir>/codex/bin/codex`. Nothing runs before its check passes. Prints both versions.
+//     into `<dir>/codex/bin/codex`, for this computer's platform (linux-x64, darwin-arm64, ...).
+//     `--only` installs one of the two (the macOS leg needs no Codex: its suites are Linux's).
+//     Nothing runs before its check passes. Prints the versions.
 //
 //   node scripts/qa/offline-suites.mjs run --log <file> [--summary <file>] -- <suite command…>
 //     Runs one suite, its output to the terminal and to `<file>`, then reads its header (the lines
@@ -77,13 +79,28 @@ async function download(url, file, { sha256, bytes }) {
   if (bytes !== null && size !== bytes) throw new Error(`${url}: ${size} bytes, pinned ${bytes}`);
 }
 
-async function install(into) {
+/** Which providers `install --only <name>` installs: both without it, else that one (null: not a provider). */
+export function installSet(only) {
+  if (only === undefined) return ["claude", "codex"];
+  return only === "claude" || only === "codex" ? [only] : null;
+}
+
+async function install(into, only) {
   const root = path.resolve(into);
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const set = installSet(only);
+  if (set === null) throw new Error(`install --only ${only}: claude or codex`);
+  if (set.includes("claude")) await installClaudeInto(root);
+  if (set.includes("codex")) await installCodexInto(root);
+}
+
+async function installClaudeInto(root) {
   const { installClaude } = await import(path.join(REPO, "apps/openbots/src/providerInstall.mjs"));
   const claude = await installClaude({ cliDir: path.join(root, "claude") });
   say(`claude ${claude.version} at ${claude.path} (the stable release, manifest signature, size and sha256 checked)`);
+}
 
+async function installCodexInto(root) {
   const source = fs.readFileSync(path.join(REPO, "vendor/t3code/apps/server/src/provider/CodexInstallation.ts"), "utf8");
   const release = pinnedCodexRelease(source);
   if (release === null) throw new Error(`no pinned Codex release for ${process.platform}-${process.arch} in the server's CodexInstallation.ts`);
@@ -146,12 +163,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const [sub, ...rest] = process.argv.slice(2);
   const dash = rest.indexOf("--");
   const own = dash === -1 ? rest : rest.slice(0, dash);
-  const { values } = parseArgs({ args: own, options: { into: { type: "string" }, log: { type: "string" }, summary: { type: "string" } } });
+  const { values } = parseArgs({ args: own, options: { into: { type: "string" }, only: { type: "string" }, log: { type: "string" }, summary: { type: "string" } } });
   try {
-    if (sub === "install" && values.into) await install(values.into);
+    if (sub === "install" && values.into) await install(values.into, values.only);
     else if (sub === "run" && values.log) process.exitCode = await run(values.log, values.summary ?? null, dash === -1 ? [] : rest.slice(dash + 1));
     else {
-      process.stderr.write("usage: offline-suites.mjs install --into <dir> | run --log <file> [--summary <file>] -- <command…>\n");
+      process.stderr.write("usage: offline-suites.mjs install --into <dir> [--only claude|codex] | run --log <file> [--summary <file>] -- <command…>\n");
       process.exitCode = 2;
     }
   } catch (error) {
