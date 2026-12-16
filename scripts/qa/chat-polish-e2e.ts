@@ -19,7 +19,7 @@
 //     says so quietly;
 //   - a send that fails shows Retry and Delete; Delete takes it out of the chat.
 //   - the composer's own lines (typing four) keep the newest row above it while you are at the
-//     bottom, and move nothing while you have scrolled up (qa-5 F4).
+//     bottom, and move nothing while you have scrolled up.
 // Screenshots at 1440x900 (dark and light) and 390x844 (dark); `--shots DIR` also writes the wave
 // shots of a linked message (1440 and 390, dark and light) and of a failed send (1440 dark).
 //
@@ -288,7 +288,7 @@ try {
     ...theme(true),
     { sleep: 800 },
     json("reaction-after-reload", "return [...document.querySelectorAll('[data-testid=reaction-pill]')].map((pill) => pill.textContent);"),
-    // The composer's own lines (qa-5 F4): at the newest row, four typed lines keep the newest row
+    // The composer's own lines: at the newest row, four typed lines keep the newest row
     // above the composer; scrolled up, typing moves nothing.
     { eval: "(() => { const feed = document.querySelector('[data-testid=chat-feed]'); feed.scrollTop = feed.scrollHeight; return 'noop'; })()" },
     { sleep: 800 },

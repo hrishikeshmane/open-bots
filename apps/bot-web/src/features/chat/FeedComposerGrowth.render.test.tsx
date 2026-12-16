@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The composer growing under your own typing (ComposerHandle.fieldGrowth) keeps you at the newest
- * row when you were there, and leaves you where you were when you had scrolled up (qa-5 F4: a 3 or
+ * row when you were there, and leaves you where you were when you had scrolled up (a 3 or
  * 4 line message grew the feed's padding by 96 to 120 px and the view stayed, so the newest reply's
  * end, or a card's buttons, sat under the composer).
  */
