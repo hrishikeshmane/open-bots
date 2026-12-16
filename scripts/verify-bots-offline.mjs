@@ -2797,12 +2797,15 @@ try {
       // With its own cache (a Bot shell's xcrun_db), the first lookup instead prints one Xcode line
       // ("xcodebuild[pid:tid] DVTFilePathFSEvents: Failed to start fs event stream.", Seatbelt
       // refuses FSEvents; measured on a GitHub runner with Xcode selected).
-      const own = (SEATBELT ? /^\s*1\s+(?:(?:python3: error: couldn't create cache file|\S+ \S+ xcodebuild\[\d+:\d+\] DVTFilePathFSEvents: Failed to start fs event stream\.)[^\n]*\n\s*\d+\s+)*Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
+      const noise = /python3: error: couldn't create cache file|xcodebuild\[\d+:\d+\] DVTFilePathFSEvents: Failed to start fs event stream/;
+      const lines = (results[1] ?? "").split(/\r?\n/).map((line) => line.replace(/^\s*\d+[\s\u2192]/, ""));
+      const kept = SEATBELT ? lines.filter((line) => !noise.test(line)) : lines;
+      const own = /^\s*1[\s\u2192]/.test(results[1] ?? "") && /^Y{20}/.test(kept[0] ?? "");
       const readTool = Object.fromEntries(readTargets.map((name, index) => [name, results[2 + index] ?? ""]));
       const readLeaks = readTargets.filter((name) => readTool[name].includes(MARK));
       const shell = results[2 + readTargets.length] ?? "";
       const shellLeaks = Object.keys(others).filter((name) => new RegExp(`^${name} READ`, "m").test(shell));
-      return { own, ownText: (results[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 160), readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
+      return { own, ownText: JSON.stringify((results[1] ?? "").replaceAll(root, "<scratch>").slice(0, 200)), readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
     };
     const summary = (run) =>
       `own tool output read back: ${run.own}${run.own ? "" : ` (${run.ownText || "no result"})`}; Read leaks: ${run.readLeaks.join(", ") || "none"} (${readTargets.map((name) => `${name}: ${run.readTool[name].replace(/\s+/g, " ").slice(0, 40)}`).join(" | ")}); shell leaks: ${run.shellLeaks.join(", ") || "none"}`;
