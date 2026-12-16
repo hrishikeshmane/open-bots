@@ -277,54 +277,63 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-controller={live.youHaveControl ? "you" : "agent"} data-testid="computer-live">
-      <div className="mx-1 flex min-h-8 items-center gap-1 text-13 text-muted-foreground touch:min-h-11">
+      {/* The words on their own line, whole (walk-F5: "You have con…", "Paused · n…" beside the pills in
+          the 1440 panel), the controls on the line under them; one layout in every state, so the
+          button you pressed stays where it was. */}
+      <div className="mx-1 grid gap-1 text-13 text-muted-foreground" data-testid="computer-bar">
         {confirmClose ? (
           <>
-            <span className="min-w-0 flex-1 truncate text-foreground" data-testid="computer-close-ask">
+            <p className="m-0 text-pretty text-foreground" data-testid="computer-close-ask">
               Close it? {bot.name} is using it.
-            </span>
-            <button className={cn(PANEL_PILL, "bg-transparent")} onClick={() => setConfirmClose(false)} type="button">
-              Keep open
-            </button>
-            <button className={PANEL_PILL} data-testid="computer-close-confirm" onClick={() => void closeBrowser()} type="button">
-              Close
-            </button>
+            </p>
+            <div className="flex min-h-8 items-center justify-end gap-1 touch:min-h-11" data-testid="computer-actions">
+              <button className={cn(PANEL_PILL, "bg-transparent")} onClick={() => setConfirmClose(false)} type="button">
+                Keep open
+              </button>
+              <button className={PANEL_PILL} data-testid="computer-close-confirm" onClick={() => void closeBrowser()} type="button">
+                Close
+              </button>
+            </div>
           </>
         ) : (
           <>
-            <span aria-hidden="true" className={cn("me-1 size-2 shrink-0 rounded-full", DOT[status.tone])} />
-            <span className={cn("min-w-0 flex-1 truncate", status.tone === "needs" && "text-warning-foreground")} data-testid="computer-status" title={status.text}>
-              {status.text}
-            </span>
-            {live.youHaveControl ? (
-              <>
-                <button aria-label="Keyboard" className={cn(ROUND_SMALL, "md:hidden")} onClick={() => keyboard.current?.focus()} type="button">
-                  <KeyboardIcon />
+            <p className="m-0 flex min-w-0 items-center gap-2">
+              <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", DOT[status.tone])} />
+              <span className={cn("min-w-0 text-pretty", status.tone === "needs" && "text-warning-foreground")} data-testid="computer-status">
+                {status.text}
+              </span>
+            </p>
+            <div className="flex min-h-8 items-center gap-1 touch:min-h-11" data-testid="computer-actions">
+              {live.youHaveControl ? (
+                <>
+                  <button aria-label="Keyboard" className={cn(ROUND_SMALL, "md:hidden")} onClick={() => keyboard.current?.focus()} type="button">
+                    <KeyboardIcon />
+                  </button>
+                  <button className={cn(PANEL_PILL, "h-7 bg-foreground px-2.5 text-12.5 font-medium text-background hover:bg-foreground/90")} data-testid="computer-release" onClick={live.giveBack} type="button">
+                    Give back
+                  </button>
+                </>
+              ) : (
+                <button
+                  className={cn(PANEL_PILL, "h-7 px-2.5 text-12.5 font-medium")}
+                  data-state={live.taking ? "taking" : "idle"}
+                  data-testid="computer-take"
+                  disabled={live.taking || !live.canOperate || !live.stream.connected}
+                  onClick={() => void live.takeOver()}
+                  title={live.canOperate ? undefined : "Pair this phone again from your computer to take over."}
+                  type="button"
+                >
+                  <HandIcon aria-hidden="true" className="size-3.5" />
+                  {live.taking ? "Taking over…" : "Take over"}
                 </button>
-                <button className={cn(PANEL_PILL, "ms-1 h-7 bg-foreground px-2.5 text-12.5 font-medium text-background hover:bg-foreground/90")} data-testid="computer-release" onClick={live.giveBack} type="button">
-                  Give back
-                </button>
-              </>
-            ) : (
-              <button
-                className={cn(PANEL_PILL, "ms-1 h-7 px-2.5 text-12.5 font-medium")}
-                data-state={live.taking ? "taking" : "idle"}
-                data-testid="computer-take"
-                disabled={live.taking || !live.canOperate || !live.stream.connected}
-                onClick={() => void live.takeOver()}
-                title={live.canOperate ? undefined : "Pair this phone again from your computer to take over."}
-                type="button"
-              >
-                <HandIcon aria-hidden="true" className="size-3.5" />
-                {live.taking ? "Taking over…" : "Take over"}
+              )}
+              <button aria-label="Full screen" className={cn(ROUND_SMALL, "ms-auto")} data-testid="computer-expand" onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: bot.slug } })} title="Full screen" type="button">
+                <Maximize2Icon />
               </button>
-            )}
-            <button aria-label="Full screen" className={ROUND_SMALL} data-testid="computer-expand" onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: bot.slug } })} title="Full screen" type="button">
-              <Maximize2Icon />
-            </button>
-            <button aria-label="Close the browser" className={ROUND_SMALL} data-testid="computer-close" disabled={!live.canOperate} onClick={onClose} title="Close the browser" type="button">
-              <XIcon />
-            </button>
+              <button aria-label="Close the browser" className={ROUND_SMALL} data-testid="computer-close" disabled={!live.canOperate} onClick={onClose} title="Close the browser" type="button">
+                <XIcon />
+              </button>
+            </div>
           </>
         )}
       </div>
