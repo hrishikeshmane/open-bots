@@ -906,3 +906,107 @@ describe("the / menu, ↑ history and T3 file attachments", () => {
     expect(sends).toEqual([{ text: "Summarise this", files: [{ id: "att-1", name: "Q3.pdf", mimeType: "application/pdf", sizeBytes: 3000 }] }]);
   });
 });
+
+describe("the field's text", () => {
+  const sender = () => {
+    const sent: Array<string> = [];
+    return { sent, onSend: async (text: string) => (sent.push(text), true) };
+  };
+
+  it("is empty again after Return sends it, with the focus kept for the next message", async () => {
+    const { sent, onSend } = sender();
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    input.focus();
+    type(input, "Hello there");
+    expect(press(input, { key: "Enter" }).defaultPrevented).toBe(true);
+    await settle();
+    expect(sent).toEqual(["Hello there"]);
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("takes a new line on Shift+Return and sends nothing", async () => {
+    const { sent, onSend } = sender();
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    type(input, "Line one");
+    expect(press(input, { key: "Enter", shiftKey: true }).defaultPrevented).toBe(false);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(input.value).toBe("Line one");
+  });
+
+  it("never sends on the Return that commits a composition (Japanese, Chinese, Korean input)", async () => {
+    const { sent, onSend } = sender();
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    });
+    type(input, "かんじ");
+    const commit = press(input, { key: "Enter", isComposing: true });
+    act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "漢字" }));
+    });
+    type(input, "漢字");
+    await settle();
+    expect(commit.defaultPrevented).toBe(false);
+    expect(sent).toEqual([]);
+    expect(input.value).toBe("漢字");
+  });
+
+  it("shows what the chat writes into it (a card's answer, words given back), and typing carries on from there", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref });
+    act(() => ref.current!.setText("No, just list them"));
+    expect(field(view).value).toBe("No, just list them");
+    expect(ref.current!.getText()).toBe("No, just list them");
+    await typeIn(view, "No, just list them all");
+    act(() => ref.current!.setText(""));
+    expect(field(view).value).toBe("");
+    act(() => ref.current!.giveBack("Plan the offsite"));
+    expect(field(view).value).toBe("Plan the offsite");
+  });
+
+  it("sizes itself to text the chat writes in, as it does to typed text", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref });
+    // jsdom lays nothing out: a line is 24px of content height, as a browser measures it.
+    Object.defineProperty(field(view), "scrollHeight", { configurable: true, get: () => 24 * field(view).value.split("\n").length });
+    act(() => ref.current!.setText("one\ntwo\nthree\nfour"));
+    expect(ref.current!.fieldGrowth()).toBe(72);
+    act(() => ref.current!.setText("one"));
+    expect(ref.current!.fieldGrowth()).toBe(0);
+  });
+
+  it("keeps each chat's draft: a composer for another chat starts empty, and coming back shows the draft", async () => {
+    const view = render({ phone: false, runtimeLocked: true });
+    const mine = `test:draft:${drafts}`;
+    await typeIn(view, "a thought for this chat");
+    act(() => root!.unmount());
+    root = createRoot(view);
+    const props = { botName: "Chief of Staff", phone: false, running: false, canSteer: false, canAttachImages: true, userTexts: [], onSend: async () => true, onStop: () => undefined, model: { label: "Sonnet", provider: "Bots (Claude)", choices: [], current: "claude-bots/sonnet" }, runtimeMode: "approval-required", runtimeLocked: true, onRuntimeMode: () => undefined };
+    act(() => root!.render(createElement(Composer, { ...props, draftKey: "test:draft:other" } as never)));
+    expect(field(view).value).toBe("");
+    act(() => root!.render(createElement(Composer, { ...props, key: "back", draftKey: mine } as never)));
+    expect(field(view).value).toBe("a thought for this chat");
+  });
+});
+
+describe("typing cost", () => {
+  it("leaves the field's own text child alone while you type (a rewrite restyles the whole composer surface)", async () => {
+    const view = render({ phone: false, runtimeLocked: true });
+    const input = field(view);
+    const rewrites: Array<string> = [];
+    const observer = new MutationObserver((list) => {
+      for (const change of list) if (change.target === input || change.target.parentNode === input) rewrites.push(change.type);
+    });
+    observer.observe(input, { childList: true, characterData: true, subtree: true });
+    for (const value of ["h", "he", "hel", "hell", "hello"]) await typeIn(view, value);
+    await settle();
+    observer.disconnect();
+    expect(input.value).toBe("hello");
+    expect(rewrites).toEqual([]);
+  });
+});
