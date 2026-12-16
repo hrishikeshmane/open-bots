@@ -89,6 +89,10 @@ and how to check each claim yourself.
   delete a Bot first. If the settings would ever pass 2 MiB anyway (Bots made by hand, a very long
   path), OpenBots never writes a file Claude would ignore: it writes a lock-down instead, every Bot
   is stopped from using any tool, and Settings says why until you delete Bots or group chats.
+  Keeping every Bot apart by name has a cost: each time a Bot is made or deleted, or a setting
+  changes, OpenBots works out every Bot's safety settings again, and nothing else on the launcher runs
+  meanwhile, so a Bot's next tool call can wait that long: about 0.7 seconds with 50 Bots, 1.3 with
+  100, 2.4 with 200 and 6 with 400 (measured on a Linux workstation).
 - **Your secrets are out of reach.** `~/.ssh`, `~/.aws`, `~/.claude`, `~/.codex`, `~/.config/gh`,
   `~/.netrc` and more (plus any folder in `OPEN_BOTS_SECRET_DIRS`) are read-denied to the tools and
   to sandboxed Bash. Claude Code itself reads your Claude Code sign-in to run the Bots; their tools
