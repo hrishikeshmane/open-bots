@@ -6,6 +6,7 @@
  * Esc to the composer), and the "New" line marks where the lines since your last look begin. A Bot
  * that has left keeps its name and face on what it said. One quiet line under the composer says who a
  * message goes to and what today comes to with it. A search hit's link opens the room at its message.
+ * Each group chat keeps its own draft when the page goes from one to another.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -266,6 +267,30 @@ describe("a group chat's page", () => {
       expect(sessionStorage.getItem("room:crew")).toBe("Plan the offsite\nand a half-written one");
     } finally {
       frame.mockRestore();
+    }
+  });
+
+  it("keeps each group chat's draft its own when the page goes from one to another", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      sessionStorage.clear();
+      sessionStorage.setItem("room:other", "Other's own draft");
+      await mount();
+      const field = () => q("[data-testid=composer-input]") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "Only for the launch crew");
+        field().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => void vi.advanceTimersByTime(400));
+      // The shell keeps a hosted page mounted across routes: the same element, another slug.
+      page = { status: "ready", room: room({ slug: "other", name: "Other crew" }), lines: [], problem: null };
+      await act(async () => root!.render(createElement(RoomChatPage, { slug: "other" })));
+      await act(async () => void vi.advanceTimersByTime(400));
+      expect(field().value).toBe("Other's own draft");
+      expect(sessionStorage.getItem("room:other")).toBe("Other's own draft");
+      expect(sessionStorage.getItem("room:crew")).toBe("Only for the launch crew");
+    } finally {
+      vi.useRealTimers();
     }
   });
 

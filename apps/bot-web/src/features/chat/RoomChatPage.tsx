@@ -251,7 +251,15 @@ function SendLine(props: { readonly room: RoomView; readonly draft: ReturnType<t
   );
 }
 
+/**
+ * One page per group chat: the shell keeps a hosted page mounted from one room to the next, and
+ * the composer's draft, quote and reply are that room's (as a Bot's ChatView is keyed by its chat).
+ */
 export function RoomChatPage(props: { readonly slug: string }) {
+  return <RoomChat key={props.slug} slug={props.slug} />;
+}
+
+function RoomChat(props: { readonly slug: string }) {
   const { slug } = props;
   const page = useRoom(slug);
   // The header and the composer draw at once from the list's read; the feed's lines follow.
