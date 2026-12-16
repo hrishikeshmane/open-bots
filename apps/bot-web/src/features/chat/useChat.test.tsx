@@ -11,8 +11,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { chatAtom, commands, runCommand, toast } = vi.hoisted(() => {
+const { chatAtom, commands, runCommand, shellRow, toast } = vi.hoisted(() => {
   const commands = {
+    markVisited: { label: "mark-visited" },
     send: { label: "send" },
     interrupt: { label: "interrupt" },
     steerQueued: { label: "steer-queued" },
@@ -22,6 +23,8 @@ const { chatAtom, commands, runCommand, toast } = vi.hoisted(() => {
   };
   return {
     chatAtom: { current: null as unknown },
+    // The thread's shell row and the server's mark (t3 `visitMarkAtom`), when a test gives them: else none, and not known.
+    shellRow: { summary: null as unknown, mark: null as unknown },
     commands,
     runCommand: vi.fn(async (_command: unknown, _input: unknown) => ({ ok: true as const, value: undefined as unknown })),
     toast: vi.fn(),
@@ -31,9 +34,10 @@ const { chatAtom, commands, runCommand, toast } = vi.hoisted(() => {
 vi.mock("../../connection/client", async () => {
   const { Atom: A } = await import("effect/reactivity");
   const none = A.make(null);
+  const unknown = A.make(undefined);
   const routines = A.make({ status: "ready", routines: [], error: null });
   const noneAllowed = {};
-  return { t3: { thread: { ...commands, chatAtom: () => chatAtom.current, summaryAtom: () => none, folderAtom: () => none, editGrants: { subscribe: () => () => undefined, peek: () => null, autoAllowed: () => noneAllowed, revoke: () => false } }, routines: { listAtom: () => routines }, servers: { infoAtom: () => none } } };
+  return { t3: { thread: { ...commands, chatAtom: () => chatAtom.current, summaryAtom: () => shellRow.summary ?? none, visitMarkAtom: () => shellRow.mark ?? unknown, folderAtom: () => none, editGrants: { subscribe: () => () => undefined, peek: () => null, autoAllowed: () => noneAllowed, revoke: () => false } }, routines: { listAtom: () => routines }, servers: { infoAtom: () => none } } };
 });
 vi.mock("../../lib/commands", () => ({ runCommand }));
 vi.mock("../../lib/toast", () => ({ toast }));
@@ -480,6 +484,45 @@ describe("useChat commands", () => {
 });
 
 // A failed new message's words survive a reload, as words in the field, never sent by themselves.
+describe("marking the chat read", () => {
+  let root: ReturnType<typeof createRoot> | null = null;
+  const summary = { id: "thread-1", updatedAt: "2026-10-15T10:00:00.000Z", latestRunCompletedAt: "2026-10-15T10:00:00.000Z" };
+  const mark = Atom.make<string | null | undefined>(undefined);
+  beforeEach(() => {
+    runCommand.mockReset();
+    runCommand.mockResolvedValue({ ok: true, value: undefined });
+    chatAtom.current = Atom.make<ThreadChatView | null>(idle);
+    shellRow.summary = Atom.make(summary);
+    shellRow.mark = mark;
+    appAtomRegistry.set(mark, undefined);
+  });
+  afterEach(async () => {
+    if (root) await act(async () => root!.unmount());
+    root = null;
+    shellRow.summary = null;
+    shellRow.mark = null;
+    vi.useRealTimers();
+  });
+  const marks = () => runCommand.mock.calls.filter(([command]) => command === commands.markVisited);
+
+  it("waits for the server's own mark (a live shell): a mark sent from the cache could come back and take the New line away", async () => {
+    vi.useFakeTimers();
+    function Probe() {
+      useChat("env-1" as never, "thread-1" as never);
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    // The chat is loaded and the shell row is there, but only from this browser's cache.
+    await act(async () => root!.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+    await act(async () => void vi.runOnlyPendingTimers());
+    expect(marks()).toEqual([]);
+    // The live shell says when you last looked: now this visit marks it, with the row's own time.
+    await act(async () => appAtomRegistry.set(mark, "2026-10-15T09:00:00.000Z"));
+    await act(async () => void vi.runOnlyPendingTimers());
+    expect(marks()).toEqual([[commands.markVisited, { environmentId: "env-1", threadId: "thread-1", visitedAt: "2026-10-15T10:00:00.000Z" }]]);
+  });
+});
+
 describe("a failed message's words after a reload", () => {
   let controller: ReturnType<typeof useChat> | null = null;
   let frames: Array<FrameRequestCallback> = [];

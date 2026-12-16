@@ -53,7 +53,7 @@ import { EditGrants, editGrantCandidate, editGrantEnded, editGrantStart, type Ed
 import { CommandId } from "./ids.ts";
 import { toT3RuntimeMode } from "./modes.ts";
 import type { T3Runtime } from "./runtime.ts";
-import type { Shell } from "./shell.ts";
+import { serverVisitMark, type Shell } from "./shell.ts";
 import { isoOrNull } from "./time.ts";
 import { toThreadPreview, toThreadView, type ThreadView } from "./threadView.ts";
 import {
@@ -77,6 +77,7 @@ const NO_THREAD = Atom.make<ThreadSummary | null>(null);
 const NO_VIEW = Atom.make<ThreadView | null>(null);
 const NO_CHAT = Atom.make<ThreadChatView | null>(null);
 const NO_FOLDER = Atom.make<string | null>(null);
+const NO_VISIT_MARK = Atom.make<string | null | undefined>(undefined);
 const NO_URL = Atom.make<ChatAttachmentUrl>({ status: "loading" });
 
 export interface ApprovalResponseInput {
@@ -281,6 +282,11 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
   const summaryFamily = Atom.family((key: string) => {
     const [environmentId, threadId] = JSON.parse(key) as [EnvironmentId, ThreadId];
     return Atom.make((get) => get(shell.atom(environmentId)).threads.find((thread) => thread.id === threadId) ?? null);
+  });
+  // When you last looked, as the server has it (serverVisitMark): a string, so a shell change elsewhere re-renders nothing.
+  const visitMarkFamily = Atom.family((key: string) => {
+    const [environmentId, threadId] = JSON.parse(key) as [EnvironmentId, ThreadId];
+    return Atom.make((get): string | null | undefined => serverVisitMark(get(shell.atom(environmentId)), threadId));
   });
   // The thread's project folder (workspace root): a string, so a shell change elsewhere re-renders nothing.
   const folderFamily = Atom.family((key: string) => {
@@ -591,6 +597,9 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
     /** The thread's summary from the shell stream, or null while unknown. */
     summaryAtom: (environmentId: EnvironmentId | null, threadId: ThreadId | null) =>
       environmentId === null || threadId === null ? NO_THREAD : summaryFamily(keyOf(environmentId, threadId)),
+    /** When you last looked at the thread, as the server has it now (null: never), or undefined while the shell is only this browser's cache or still catching up. */
+    visitMarkAtom: (environmentId: EnvironmentId | null, threadId: ThreadId | null) =>
+      environmentId === null || threadId === null ? NO_VISIT_MARK : visitMarkFamily(keyOf(environmentId, threadId)),
     /** The thread's project folder (its workspace root), or null while unknown (the codex gate's `folder`). */
     folderAtom: (environmentId: EnvironmentId | null, threadId: ThreadId | null) =>
       environmentId === null || threadId === null ? NO_FOLDER : folderFamily(keyOf(environmentId, threadId)),

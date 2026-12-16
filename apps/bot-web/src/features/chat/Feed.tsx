@@ -573,6 +573,8 @@ export function Feed(props: {
   readonly rows?: ReadonlyArray<BotFeedRow> | undefined;
   /** Rows that keep their content however far from the view (the find bar's match). */
   readonly keep?: ReadonlyArray<string> | undefined;
+  /** False while the "New" line is not placed yet (useUnreadLine `settled`): the open waits to look for it. */
+  readonly lineSettled?: boolean;
 }) {
   const { controller } = props;
   // A new reply waits behind the pending row a moment, so nothing pops in (typingHold.ts).
@@ -1109,7 +1111,7 @@ export function Feed(props: {
   }, [scrollToBottom, release, remember, followTail]);
 
   // A chat that opens with new messages above the fold opens at the "New" line (useUnreadLine.ts).
-  useOpenAtLine({ scroller, scope: props.actions.chatScope, ready: live, away: () => void (atBottom.current = false) });
+  useOpenAtLine({ scroller, scope: props.actions.chatScope, ready: live && props.lineSettled !== false, away: () => void (atBottom.current = false) });
   // A chat that is only the scripted hello reads from its top: the hello never leaves the view (firstRunTop.ts).
   useFirstRunTop({ scroller, rows, ready: live, following: () => atBottom.current, away: () => void (atBottom.current = false) });
 

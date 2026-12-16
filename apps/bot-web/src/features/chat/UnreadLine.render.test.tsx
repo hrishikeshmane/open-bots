@@ -266,4 +266,32 @@ describe("the New line", () => {
     expect(near.feed.scrollTop).toBe(61 * ROW_PX - VIEW_PX);
     await near.unmount();
   });
+
+  it("waits for the line to be placed: one that comes after the chat's first live commit is opened at, once", async () => {
+    // The server's mark can be read after the chat is live (the shell still catching up): the rows have no line yet.
+    const rows = Array.from({ length: 60 }, (_, index) => caption(index));
+    const withLine = [...rows.slice(0, 20), UNREAD_ROW, ...rows.slice(20)];
+    scrolled = 0;
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = (shown: ReadonlyArray<BotFeedRow>, lineSettled: boolean) =>
+      act(async () =>
+        root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {}, chatScope: "env|late" }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never, rows: shown, lineSettled })),
+      );
+    await render(rows, false);
+    await settle(element);
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    expect(feed.scrollTop).toBe(rows.length * ROW_PX - VIEW_PX);
+    await render(withLine, true);
+    await settle(element);
+    expect(feed.scrollTop).toBe(20 * ROW_PX);
+    // Once per open: the same rows again leave the view where the reader is.
+    feed.scrollTop = 30 * ROW_PX;
+    await act(async () => feed.dispatchEvent(new Event("scroll")));
+    await render(withLine, true);
+    await settle(element);
+    expect(feed.scrollTop).toBe(30 * ROW_PX);
+    await act(async () => root.unmount());
+  });
 });
