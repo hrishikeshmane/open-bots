@@ -6,8 +6,12 @@ import { useShell } from "../../app/shell/ShellContext";
 import { preloadBotPanel } from "./lazyPanel";
 import { clearPanelOpening, usePanelOpening } from "./panelNav";
 
-/** How long after the app's first draw the panel's code is fetched, when the page has gone quiet. */
-const PRELOAD_AFTER_MS = 2000;
+/**
+ * How long after the shell's first draw the panel's code is fetched, when the page has gone quiet:
+ * after a chat's first load even with 300 Bots on a busy computer (its last message showed at 2.1
+ * to 3 s), so the fetch never competes with it. A pointer on the chat's pill fetches it sooner.
+ */
+const PRELOAD_AFTER_MS = 5000;
 
 /**
  * Opens the panel for a pending request once its Bot's chat is on screen (no modal over it): the
