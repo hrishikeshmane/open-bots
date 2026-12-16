@@ -1,7 +1,7 @@
 /**
  * The phone home's connection state (R3-002). Phones show the roster at "/", not the desktop
  * Home, and the roster has nothing to show without a server, so a fresh phone got a blank page.
- * Unpaired: what this is, one primary "Connect a server", and how to pair with a link (a narrow
+ * Unpaired: what this is, one primary "Paste a link", and how to pair with a link (a narrow
  * window on the computer itself: the code, as the desktop Home has it). Paired
  * but in trouble (revoked, down, offline): the same notice desktop Home shows. Desktop and
  * tablet render nothing here (their Home has it).
@@ -59,13 +59,13 @@ function PhoneFirstRun() {
     <EmptyState
       action={
         <Button className="h-11 rounded-full px-5 text-16 touch-manipulation" data-testid="phone-connect" render={<Link to="/connect" />}>
-          Connect a server
+          Paste a link
         </Button>
       }
       className="pt-14"
       data-testid="phone-first-run"
       line="Your Bots live on a computer you run OpenBots on. Open a link from it on this phone, or paste one here."
-      title="Connect your server"
+      title="Connect this browser"
     />
   );
 }

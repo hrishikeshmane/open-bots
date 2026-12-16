@@ -9,7 +9,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1, featuredConnected: false, path: "/" };
+const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1, featuredConnected: false, path: "/", paired: true };
 const ready = <A,>(value: A) => ({ status: "ready" as const, value, at: 0 });
 const gmail = () => ({ id: "app_g", slug: "gmail", name: "Gmail", state: "connected", status: state.signedOut ? "signed_out" : "connected", requirements: [], accounts: [], tools: [], filtered: [], classes: {} });
 
@@ -27,7 +27,7 @@ vi.mock("./usePlan", () => ({ usePlan: () => ({ meter: { account: { plan: "Max" 
 vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<object>()), useIsPhoneCredential: () => state.phone }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", sidebarForm: state.form, pathname: state.path }) }));
 vi.mock("../connection/health", () => ({
-  useActiveServer: () => ({ environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: "http://127.0.0.1:4773" }, health: { state: "connected", label: "Connected" } }),
+  useActiveServer: () => (state.paired ? { environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: "http://127.0.0.1:4773" }, health: { state: "connected", label: "Connected" } } : { environment: null, health: { state: "none", label: "Not connected" } }),
   shortHostLabel: (label: string) => label,
   hostInitials: () => "ML",
 }));
@@ -52,7 +52,7 @@ afterEach(async () => {
   root = null;
   host = null;
   opened.length = 0;
-  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1, featuredConnected: false, path: "/" });
+  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1, featuredConnected: false, path: "/", paired: true });
   document.body.innerHTML = "";
 });
 async function render(element: ReactElement = createElement(AccountFooterRow)) {
@@ -189,5 +189,21 @@ describe("the phone's account sheet", () => {
     state.signedOut = false;
     state.path = "/bots/openbot";
     expect((await render()).querySelector("[data-testid=connect-apps]")).not.toBeNull();
+  });
+});
+
+describe("the owner row before this browser is connected", () => {
+  it("says what the signed-out page says, Connect this browser, never another name for it", async () => {
+    state.paired = false;
+    const view = await render();
+    const link = view.querySelector("[data-testid=account-connect]")!;
+    expect(link.textContent).toContain("Not connected");
+    expect(link.textContent).toContain("Connect this browser");
+    expect(link.textContent).not.toMatch(/server/i);
+    await act(async () => root?.unmount());
+    host?.remove();
+    state.form = "rail";
+    const rail = await render();
+    expect(rail.querySelector("[data-testid=account-connect]")?.getAttribute("aria-label")).toBe("Not connected: connect this browser");
   });
 });
