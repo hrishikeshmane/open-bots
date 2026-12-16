@@ -1148,7 +1148,9 @@ check below with a control (42 checks on Codex 0.162.1).
   - RC3-04 (Medium): the sandbox trial retries a failed run (3 attempts, 300 ms then 1 s), keeps a
     failure only 60 s (a success as before, per binary and config), the periodic ensure runs it again
     while the last one failed, and Re-check (bot-web, `POST /v1/codex-bots/ensure {retrySandbox}`)
-    runs it at once; the readiness row offers Re-check. verify also runs a session again once when
+    runs it at once; the readiness row offers Re-check. The launcher awaits it off its thread
+    (`ensureCodexBotsConfigAsync`): its ensures run one at a time, and `GET /v1/codex-bots` waits for
+    one under way, so an answer is always the trial of the config.toml on disk. verify also runs a session again once when
     Codex could not start it because bwrap failed to mount.
   - RC3-05 (Low): a deleted Bot's conversation is swept again at 10 s, 60 s, 3 min and 10 min
     (`RESWEEP_MS`): T3 logged a deleted Codex chat's thread close just after the minute.

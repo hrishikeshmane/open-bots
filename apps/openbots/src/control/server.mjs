@@ -106,7 +106,7 @@ import * as http from "node:http";
 
 import * as Bots from "./bots.mjs";
 import { storedThreadIds } from "./transcripts.mjs";
-import { ensureCodexBotsConfig } from "./codexBotsConfig.mjs";
+import { ensureCodexBotsConfigAsync } from "./codexBotsConfig.mjs";
 import { createProviderPickup, PICKUP_EVERY_MS } from "./providerPickup.mjs";
 import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
@@ -571,7 +571,7 @@ export async function startControlServer({
     // codex-bots trusts each Bot folder by name (and scans it for .codex/ and the like).
     if (fs.existsSync(paths.codexBotsDir)) {
       try {
-        ensureCodexBotsConfig(paths);
+        await ensureCodexBotsConfigAsync(paths);
       } catch (error) {
         onError(error);
       }
@@ -585,7 +585,7 @@ export async function startControlServer({
    */
   const ensureComputer = async () => {
     await ensure();
-    if (fs.existsSync(paths.codexBotsDir)) ensureCodexBotsConfig(paths, { trial: false });
+    if (fs.existsSync(paths.codexBotsDir)) await ensureCodexBotsConfigAsync(paths, { trial: false });
   };
   /**
    * Then the Bot's quiet sessions restart, so its next turn starts (or drops) the computer server:
@@ -626,7 +626,7 @@ export async function startControlServer({
   }
   if (ensureOnStart && fs.existsSync(paths.codexBotsDir)) {
     try {
-      ensureCodexBotsConfig(paths);
+      await ensureCodexBotsConfigAsync(paths);
     } catch (error) {
       onError(error);
     }
@@ -639,11 +639,7 @@ export async function startControlServer({
     codexEnsureEveryMs > 0
       ? setInterval(() => {
           if (closed || !fs.existsSync(paths.codexBotsDir)) return;
-          try {
-            ensureCodexBotsConfig(paths, { trial: false });
-          } catch (error) {
-            onError(error);
-          }
+          ensureCodexBotsConfigAsync(paths, { trial: false }).catch(onError);
         }, codexEnsureEveryMs)
       : null;
   codexTimer?.unref();
@@ -651,7 +647,7 @@ export async function startControlServer({
   const pickup =
     providerSync === null
       ? null
-      : createProviderPickup({ paths, ensureBots: () => ensure(), ensureCodex: () => ensureCodexBotsConfig(paths), sync: providerSync, everyMs: pickupEveryMs, log });
+      : createProviderPickup({ paths, ensureBots: () => ensure(), ensureCodex: () => ensureCodexBotsConfigAsync(paths), sync: providerSync, everyMs: pickupEveryMs, log });
   pickup?.start();
   // Connect Claude (providerSetupApi.mjs): the CLI as the Bots' PATH finds it, OpenBots' own folder included.
   const claudePath = () => findOnPath("claude", cliSearchPath(process.env.PATH ?? "", paths.homes?.[0]));
