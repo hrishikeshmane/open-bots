@@ -287,23 +287,29 @@ try {
       await page.goto(`${web}/bots/${scout.slug}/chats/${threadId}`);
       await page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
       await sleep(1500);
+      // What the page draws, read every frame from before the send. The loop below polls the server and
+      // each turn mints a token and opens a session: about one turn per race, so its one look at the page
+      // could come before the line was drawn and the loop end before a second (2 misses in 42 runs).
+      // Once the line is drawn, every frame after it names the backup: the line, or the note that replaces it.
+      await page.evaluate(
+        "(() => { const seen = (window.__raceSeen = { frames: 0, asking: 0, unnamed: 0, retry: 0 }); const tick = () => { seen.frames += 1; const text = document.body.innerText; if (text.includes('Asking ')) seen.asking += 1; else if (seen.asking > 0 && !text.includes('answered this one')) seen.unnamed += 1; if (document.querySelector('[data-testid=error-retry]')) seen.retry += 1; requestAnimationFrame(tick); }; requestAnimationFrame(tick); return 'ok'; })()",
+      );
       const messageId = await send(threadId, "/fail network");
       const retryId = fallbackRetryId(messageId);
       let offered = 0;
-      let asking = false;
       const deadline = Date.now() + SETTLE_MS;
       let view = await chat(threadId);
       while (Date.now() < deadline && !view.runs.some((run) => run.userMessageId === retryId && over(run))) {
         offered += (await page.evaluate("document.querySelectorAll('[data-testid=error-retry]').length")) as number;
-        asking ||= ((await page.evaluate("document.body.innerText")) as string).includes("Asking ");
         await sleep(250);
         view = await chat(threadId);
       }
       await sleep(1500);
       view = await chat(threadId);
       const answers = view.runs.filter((run) => run.userMessageId === retryId);
-      check("race: while the switch was due, the card offered no Try again", offered === 0, { offered });
-      check("race: the chat said which model it was asking", asking);
+      const seen = JSON.parse((await page.evaluate("JSON.stringify(window.__raceSeen)")) as string) as { frames: number; asking: number; unnamed: number; retry: number };
+      check("race: while the switch was due, the card offered no Try again", offered === 0 && seen.retry === 0, { offered, framesWithTryAgain: seen.retry });
+      check("race: the chat said which model it was asking", seen.frames > 0 && seen.asking > 0 && seen.unnamed === 0, seen);
       check("race: the message got exactly one answer, from the fallback", answers.length === 1 && answers[0]?.status === "completed" && answers[0]?.instanceId === BACKUP.instanceId, brief(view));
       // A press that comes late (another tab still showing the card) sends Try again's ids: the
       // switch's own. The server keeps one message, though the text differs (the budget line).
