@@ -12,6 +12,8 @@
 //   composer  five lines typed with Shift+Enter (the field grows), then Enter (it shrinks after send).
 //   tasks     an approval answered with Allow once on the Tasks page: its row fades, and its space
 //             closes once the pointer leaves the list (a phone has no resting pointer: it closes at once).
+//   copy      a reply's code block copied with its Copy button: the icon turns to the check (a click
+//             or tap; the page is given clipboard access and focus so the copy really happens).
 //
 // Each case is one scenario at one shape (1440 = 1440x900 mouse, 390 = 390x844 touch at DPR 3), one
 // CPU throttle (Emulation.setCPUThrottlingRate, applied only while the animation runs) and, with
@@ -30,8 +32,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/motion-trace.ts [--t3-port 5091 --control-port 5092 --web-port 5093] [--out DIR]
-//     [--only sidebar,dialog,card,composer,tasks] [--shapes 1440,390] [--throttle 1,4] [--reduced-motion]
-//     [--state-root DIR] [--keep]
+//     [--only sidebar,dialog,card,composer,tasks,copy] [--shapes 1440,390] [--throttle 1,4] [--reduced-motion]
+//     [--film-slow N] [--state-root DIR] [--keep]
 //   --existing: use the stack this shell's env names (OPEN_BOTS_DEV_DIR and its ports, started with
 //     `npm run openbots -- start`) instead of a scratch one.
 import { execFileSync } from "node:child_process";
@@ -52,10 +54,10 @@ import { analyzeTrace as analyzeMotionTrace, LATE_MS, LONG_TASK_MS, MARK_END, MA
 // @ts-ignore: plain JS helper
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
 
-const USAGE = `node scripts/qa/motion-trace.ts [--out DIR] [--only sidebar,dialog,card,composer,tasks] [--shapes 1440,390]
-  [--throttle 1,4] [--reduced-motion] [--t3-port N --control-port N --web-port N] [--state-root DIR] [--keep] [--existing]
+const USAGE = `node scripts/qa/motion-trace.ts [--out DIR] [--only sidebar,dialog,card,composer,tasks,copy] [--shapes 1440,390]
+  [--throttle 1,4] [--reduced-motion] [--film-slow N] [--t3-port N --control-port N --web-port N] [--state-root DIR] [--keep] [--existing]
 Measures and films the app's most used animations (see the head of this file). Build bot-web first.`;
-const SCENARIOS = ["sidebar", "dialog", "card", "composer", "tasks"] as const;
+const SCENARIOS = ["sidebar", "dialog", "card", "composer", "tasks", "copy"] as const;
 type Scenario = (typeof SCENARIOS)[number];
 const SHAPES: Record<string, { readonly width: number; readonly height: number; readonly mobile: boolean }> = {
   "1440": { width: 1440, height: 900, mobile: false },
@@ -76,6 +78,7 @@ try {
       shapes: { type: "string", default: "1440,390" },
       throttle: { type: "string", default: "1,4" },
       "reduced-motion": { type: "boolean", default: false },
+      "film-slow": { type: "string", default: "1" },
       "state-root": { type: "string", default: os.tmpdir() },
       keep: { type: "boolean", default: false },
       existing: { type: "boolean", default: false },
@@ -90,10 +93,13 @@ if (values.help) {
   say(USAGE);
   process.exit(0);
 }
+/** The filmed pass plays CSS and WAAPI animations this many times slower (Animation.setPlaybackRate): a screencast sends a frame only when the last one is acknowledged, so a 120 ms swap shows in one or two frames at full speed. The measured pass always runs at full speed. */
+const filmSlow = Number(values["film-slow"]);
 const only = String(values.only).split(",").map((name) => name.trim()).filter(Boolean) as Array<Scenario>;
 const shapes = String(values.shapes).split(",").map((name) => name.trim()).filter(Boolean);
 const throttles = String(values.throttle).split(",").map(Number);
 const problems = [
+  ...(Number.isFinite(filmSlow) && filmSlow >= 1 && filmSlow <= 50 ? [] : [`--film-slow: "${values["film-slow"]}" is not a number from 1 to 50`]),
   ...only.filter((name) => !SCENARIOS.includes(name)).map((name) => `--only: no scenario "${name}" (${SCENARIOS.join(", ")})`),
   ...shapes.filter((name) => !(name in SHAPES)).map((name) => `--shapes: no shape "${name}" (${Object.keys(SHAPES).join(", ")})`),
   ...throttles.filter((rate) => !Number.isFinite(rate) || rate < 1).map((rate) => `--throttle: ${rate} is not a rate of 1 or more`),
@@ -417,6 +423,30 @@ try {
           },
           settleMs: 600,
         },
+        copy: {
+          ready: async () => {
+            if (!(await p.evaluate(`location.pathname === "/bots/${SLUG}" && !!document.querySelector("[data-testid=composer-input]")`))) await step("open the chat", () => goto(botUrl, "[data-testid=composer-input]"));
+            await step("answer earlier cards", clearCards);
+            // A copy needs the clipboard and a focused page (headless Chrome grants neither by itself).
+            await step("give the page the clipboard", async () => {
+              await chrome!.send("Browser.grantPermissions", { origin: web, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+              await p.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+            });
+            if (!(await p.evaluate(`!!document.querySelector("[data-testid=code-block]")`))) {
+              await step("ask the fake agent for a reply with code", () => sendToBot(`/script ${JSON.stringify({ steps: [{ say: "Run this:\n\n```sh\nnpm run build\n```" }] })}`));
+              await until("a code block", `!!document.querySelector("[data-testid=code-block]")?.checkVisibility() && !document.querySelector('[data-row-key="pending"]')`, 45_000);
+            }
+            // The check goes back to Copy after a moment: wait for it, and take the pointer off the button.
+            await until("the Copy button at rest", `!![...document.querySelectorAll('[data-testid=code-block] button[aria-label="Copy code"]')].find((el) => el.checkVisibility())`, 15_000);
+            if (!shape.mobile) await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4, button: "none", buttons: 0 });
+            await sleep(600);
+          },
+          act: async () => {
+            await step("press Copy on the code block", () => press('[data-testid=code-block] button[aria-label="Copy code"]'));
+            await until("the check", `!![...document.querySelectorAll('[data-testid=code-block] button[aria-label="Copied"]')].find((el) => el.checkVisibility())`, 10_000);
+          },
+          settleMs: 500,
+        },
       };
 
       for (const scenario of only) {
@@ -456,13 +486,18 @@ try {
             void p.send("Page.screencastFrameAck", { sessionId: event.params.sessionId }).catch(() => undefined);
           });
           await p.send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+          if (filmSlow > 1) {
+            await p.send("Animation.enable");
+            await p.send("Animation.setPlaybackRate", { playbackRate: 1 / filmSlow });
+          }
           await sleep(200);
           if (combo.throttle > 1) await p.send("Emulation.setCPUThrottlingRate", { rate: combo.throttle });
           try {
             await run.act();
-            await sleep(run.settleMs);
+            await sleep(run.settleMs * filmSlow);
           } finally {
             await p.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => undefined);
+            if (filmSlow > 1) await p.send("Animation.setPlaybackRate", { playbackRate: 1 }).catch(() => undefined);
             await p.send("Page.stopScreencast").catch(() => undefined);
             off();
           }
