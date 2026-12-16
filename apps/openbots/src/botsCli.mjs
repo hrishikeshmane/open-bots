@@ -153,7 +153,7 @@ export function receiptsText(audit, { bot }) {
     const outcome = entry.phase === "intent" ? "may have been sent" : (entry.decision ?? entry.result ?? entry.errorCode ?? "");
     return [entry.ts, what, entry.class, outcome].filter(Boolean).join("  ");
   });
-  // The chain's word as a person reads it, the way the app's activity page says it (qa-2 g-19).
+  // The chain's word as a person reads it, the way the app's activity page says it.
   const chain = CHAIN_WORDS[audit?.chain?.status ?? "unchained"] ?? `the record could not be checked (${audit?.chain?.status})`;
   const head = audit?.archived ? `${bot}: earlier receipts (its apps were removed ${audit.archivedAt ?? ""})`.trim() : `${bot}: ${lines.length === 0 ? "no receipts yet" : `${lines.length} of ${audit.total} receipts, newest first`}`;
   return [head, ...lines, chain].join("\n");

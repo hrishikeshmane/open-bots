@@ -664,7 +664,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
             break;
           }
           // The reply this message cut while it was being written (a steer, or a Deny that redirects):
-          // a mark under its words that says your message did it, never a Stop's "Stopped" (qa-2 b-03).
+          // a mark under its words that says your message did it, never a Stop's "Stopped".
           if (steerCuts.has(item.id)) center(item, { kind: "chip", key: `chip:cut:${item.id}`, icon: "redirected", text: STEER_CUT_CHIP, strong: null, detail: null, tone: "default", more: null });
           // A message the ledger names as a handoff's delivery: a peer bubble (or, for an attempt that
           // never started, a quiet chip). Only the ledger decides: text that looks like an envelope stays the owner's.

@@ -1,7 +1,7 @@
 // This checkout's built bot-web on a browser script's --web-port, whoever runs the script: e2e-all
 // serves it first (`serve: "preview"`), a person in their own shell may not have. Without it the
 // script's pairing link opens on nothing and the run reads as "timed out waiting for app-shell"
-// plus every check after it (follow-ups-3: six checks of env-pointers-e2e, measured).
+// plus every check after it (six checks of env-pointers-e2e, measured).
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";

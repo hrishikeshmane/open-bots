@@ -1,6 +1,6 @@
 // Every date, time and number the app shows is written in the app's language (bot-kit `locale`
 // appLocale), never the runtime's default: under an Arabic browser that default put Arabic digits
-// and an Arabic "AM" beside English words (qa-4 a11y). This reads the app's sources and names any
+// and an Arabic "AM" beside English words. This reads the app's sources and names any
 // format call that would take the runtime's default locale.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

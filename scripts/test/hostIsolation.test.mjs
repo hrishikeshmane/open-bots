@@ -81,7 +81,7 @@ it("probe", () => {
     assert.equal(clean.status, 0, "the rest of the scratch home is the test's");
   });
 
-  // A child a test started that is still writing into the scratch folder at exit (ci-steady: a
+  // A child a test started that is still writing into the scratch folder at exit (a
   // runner's firstStartPorts run threw ENOTEMPTY from this exit hook). The writer makes a new file in
   // the temp folder every millisecond, detached, so it outlives the test file's process.
   const writer = (forMs) => `import { spawn } from "node:child_process";

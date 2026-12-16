@@ -877,7 +877,7 @@ describe("rooms: Stop room", () => {
     host.stop();
   });
 
-  it("a reply already in when Stop comes (only its tokens still looked for) is posted as answered; the stop line names only who won't answer, and a queued message is named as not sent (qa-2 c-05, c-06)", async () => {
+  it("a reply already in when Stop comes (only its tokens still looked for) is posted as answered; the stop line names only who won't answer, and a queued message is named as not sent", async () => {
     const m = machine();
     const t3 = fakeT3(m);
     const host = await hostOn(m, t3, { usageWaitMs: 60_000 });

@@ -214,7 +214,7 @@ describe("the Bot directory an earlier page load kept", () => {
   });
 });
 
-describe("the creates in progress a cut-off create is settled by (qa-5 upg K-2)", () => {
+describe("the creates in progress a cut-off create is settled by", () => {
   function mountCreates() {
     const seen: Array<{ creating: string | null; listedAt: number | null }> = [];
     function Probe() {
@@ -259,7 +259,7 @@ describe("the creates in progress a cut-off create is settled by (qa-5 upg K-2)"
   });
 });
 
-describe("a new launcher token for the same computer (qa-5 upg U-3)", () => {
+describe("a new launcher token for the same computer", () => {
   /** The roster, re-rendered on demand (a saved token re-renders it in the app). */
   function mountRoster() {
     const seen: Array<{ status: string; bots: ReadonlyArray<string> }> = [];

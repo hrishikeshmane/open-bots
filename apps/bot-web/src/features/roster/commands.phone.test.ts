@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * What the phone layout's palette leaves out (CommandPalette.tsx `keyboardOnly`): the shortcut
- * sheet, as the phone's account sheet does (qa-5 F5). Its key still works where there are keys.
+ * sheet, as the phone's account sheet does. Its key still works where there are keys.
  */
 import { describe, expect, it } from "vite-plus/test";
 

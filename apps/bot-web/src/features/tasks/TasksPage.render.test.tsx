@@ -126,7 +126,7 @@ describe("Tasks: Stop under a finger (QA d-08)", () => {
   });
 });
 
-describe("Tasks: a focused row's key hints are not in the buttons' names (qa-5)", () => {
+describe("Tasks: a focused row's key hints are not in the buttons' names", () => {
   it("names Stop \"Stop\" with its key as aria-keyshortcuts, not \"Stop S\"", async () => {
     tasks.value = { ...tasks.value, working: [working] };
     draw();
@@ -190,7 +190,7 @@ describe("Tasks while this page can't reach the computer", () => {
   });
 });
 
-describe("Tasks with many rows (qa-4 e-06: 517 rows drew every one)", () => {
+describe("Tasks with many rows (517 rows drew every one)", () => {
   // 200 waiting on you (or `waitingRows`) and the rest done today: 2,000 rows.
   const many = (waitingRows = 200) => {
     const waiting = Array.from({ length: waitingRows }, (_, index) => ({ ...base, key: `wait:${index}`, kind: "sign-in", requestId: `r${index}`, other: null, detail: null, line: `Waiting ${index}` }));
@@ -259,7 +259,7 @@ describe("Tasks with many rows (qa-4 e-06: 517 rows drew every one)", () => {
   });
 });
 
-describe("Tasks while the list scrolls (perf-4: 59-92 ms frames at 517 rows)", () => {
+describe("Tasks while the list scrolls (59-92 ms frames at 517 rows)", () => {
   // 2,000 rows done today, laid out by the window's estimate: jsdom lays nothing out, so every box
   // is drawn at the scroller's offset (the list moves up as the page scrolls) and has no height.
   let scrolled = 0;

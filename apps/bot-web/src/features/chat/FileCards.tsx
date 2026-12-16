@@ -61,7 +61,7 @@ export function useUserFiles(text: string): { readonly text: string; readonly ca
   const split = useMemo(() => splitFileTrailers(text), [text]);
   const phone = useIsPhoneCredential();
   if (files === null || split.files.length === 0) return { text, cards: null };
-  // A picture you sent shows as the picture, as the composer's tray showed it (qa-2 b-10); a phone
+  // A picture you sent shows as the picture, as the composer's tray showed it; a phone
   // can't read inbox/ (the computer's), so there it stays a card.
   const images = phone ? [] : split.files.filter((file) => IMAGE_KINDS.has(file.kind));
   const others = split.files.filter((file) => !images.includes(file));

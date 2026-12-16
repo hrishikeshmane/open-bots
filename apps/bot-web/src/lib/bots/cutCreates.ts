@@ -108,7 +108,7 @@ const webLocks = (): LockManager | null => (typeof navigator === "undefined" ? n
 /**
  * How a create ended: `projectMayAppear` when project.create's answer never came (the server may
  * still make it); `leftBehind` when a step got no answer at all, so what it made may still be on the
- * computer (the folder call, or the undo itself, with the launcher stopped: qa-4 upg K-2). A note
+ * computer (the folder call, or the undo itself, with the launcher stopped). A note
  * left behind stays as it is, so the next settle undoes the folder, record and project the way it
  * undoes a reload's cut-off create, and marks it `undone` itself if its project hasn't shown up yet.
  */
@@ -228,7 +228,7 @@ export async function settleCutCreates(
       continue;
     }
     // A listing read before this create began can't tell about it (a launcher that stopped mid-create
-    // leaves its last answer on screen until it is back: qa-5 upg K-2): kept for a newer one.
+    // leaves its last answer on screen until it is back): kept for a newer one.
     if (!(input.listedAt > startedAt)) continue;
     const cut = input.creating.find((entry) => entry.slug === note.slug);
     // Not a create in progress (it finished, it never made its folder, or the folder isn't the create's).

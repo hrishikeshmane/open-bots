@@ -38,7 +38,7 @@
 }
 
 /* Forced colours (Windows contrast themes): the system paints every fill away, so a bubble with no
-   border showed no edge and who said what was only left or right (qa-4 a11y). An outline the
+   border showed no edge and who said what was only left or right. An outline the
    system paints in its own text colour draws each bubble's edge; it takes no room, so nothing
    moves. Your bubble, a reply's, a reaction's pill, and the "New" line's rule. */
 @media (forced-colors: active) {
@@ -53,7 +53,7 @@
   }
 }
 
-/* Printing a chat (qa-4 a11y): the conversation as a document, whole, in dark ink on the page.
+/* Printing a chat: the conversation as a document, whole, in dark ink on the page.
    Every box that holds the feed stops clipping and scrolling and grows to its rows; everything
    beside it on the way down (the sidebar, the header, the find bar, the composer and its dock, the
    jump pill, toasts) is left out. The feed draws every loaded row while printing (useFeedWindow).

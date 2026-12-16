@@ -1,5 +1,5 @@
 /**
- * Copying a stretch of a chat says who said what (qa-4 a11y): a selection that takes in more than
+ * Copying a stretch of a chat says who said what: a selection that takes in more than
  * one message copies as "You: …" and "<Bot>: …" paragraphs, the names the messages' speaker labels
  * carry for a screen reader (bot-ui FeedRows `SpeakerLabel`, drawn as generated content, which a
  * copy never holds). A selection inside one message copies as before: its Markdown, through the

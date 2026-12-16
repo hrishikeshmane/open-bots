@@ -192,7 +192,7 @@ function ModelChip(props: { readonly model: ModelRef; readonly choices: Readonly
  * the whole row opens its preview, where Create and Customize are. The approval promise is said
  * once, under the rows. `keys`: 1–9 move to a row while the gallery has focus (the tooltip says
  * so). `templates`: the rows to show (New Bot's search and chips), every template by default.
- * The rows are one Tab stop (the one last focused): ↑ ↓ Home End move among them (qa-2 a-14).
+ * The rows are one Tab stop (the one last focused): ↑ ↓ Home End move among them.
  * `entry`: the field the gallery opens on instead of the first row (New Bot's search: type to
  * filter at once); ↓ there moves to the first row, ↑ on the first row back to it.
  * `step`: where the open preview lives; New Bot keeps it in the URL so Back closes it

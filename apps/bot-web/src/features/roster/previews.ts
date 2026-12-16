@@ -10,7 +10,7 @@
  *   - one fetch per revision of a thread (its `latestRunCompletedAt`, plus the pending request's
  *     id while it waits), at most two at a time, a sidebar row on screen first (never behind a long
  *     list's asks: Tasks with hundreds of rows); a fetch at least as new that also read the request serves an ask without it, so two lists asking one chat differently never fetch it
- *     in turn forever (qa-2 d-14: Tasks asked a card's chat with and without the card);
+ *     in turn forever (Tasks asked a card's chat with and without the card);
  *   - the last value stays until a newer one arrives, across route changes and remounts;
  *   - queued fetches are dropped when no roster list is mounted.
  */

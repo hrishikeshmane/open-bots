@@ -80,7 +80,7 @@ describe("New group chat", () => {
     expect(body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.disabled).toBe(false);
   });
 
-  it("at the cap of group chats says so first, with no form to fill in (qa-4 e-07)", async () => {
+  it("at the cap of group chats says so first, with no form to fill in", async () => {
     Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map(), rooms: Array.from({ length: 8 }, (_, index) => ({ slug: `room-${index}` })) });
     const body = await render();
     const why = body.querySelector("[data-testid=new-room-why]");
@@ -91,13 +91,13 @@ describe("New group chat", () => {
     expect(body.querySelector("[data-testid=new-room-full-close]")?.textContent).toBe("Close");
   });
 
-  it("gives the Usage toggle a finger's 44px on a phone (qa-2 c-14)", async () => {
+  it("gives the Usage toggle a finger's 44px on a phone", async () => {
     Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
     const body = await render();
     expect(body.querySelector("[data-testid=new-room-usage]")?.className).toMatch(/(^| )touch:min-h-11( |$)/);
   });
 
-  it("made from the keyboard, the new group chat's composer is asked for the focus (qa-4 a11y A7)", async () => {
+  it("made from the keyboard, the new group chat's composer is asked for the focus", async () => {
     Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map(), created: "crew" });
     const body = await render();
     const name = body.querySelector<HTMLInputElement>("[data-testid=new-room-name]")!;
@@ -110,7 +110,7 @@ describe("New group chat", () => {
     expect(takeComposerFocus("room:crew")).toBe(true);
   });
 
-  it("opened from New Bot (a route modal it replaces) and closed, gives the focus to New Bot's button, not the page (qa-4 a11y A7)", async () => {
+  it("opened from New Bot (a route modal it replaces) and closed, gives the focus to New Bot's button, not the page", async () => {
     Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
     const { AppRouteModal } = await import("@open-bots/bot-ui/components/AppRouteModal");
     host = document.createElement("div");
@@ -148,7 +148,7 @@ describe("New group chat", () => {
     expect(document.activeElement).toBe(document.querySelector("[data-testid=new-bot]"));
   });
 
-  it("keeps what was filled in when it closes without making one, and forgets it once made (qa-5 F6)", async () => {
+  it("keeps what was filled in when it closes without making one, and forgets it once made", async () => {
     Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map(), created: "crew" });
     let body = await render();
     const name = () => body.querySelector<HTMLInputElement>("[data-testid=new-room-name]")!;

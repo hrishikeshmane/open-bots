@@ -236,8 +236,8 @@ export const UserBubble = memo(function UserBubble(props: {
   readonly renderText?: ((text: string) => ReactNode) | undefined;
   readonly attribution?: string | null | undefined;
   /**
-   * Who wrote it, for a screen reader only ("You:"): the bubble's side and colour say it to the eye
-   * (qa-4 a11y). Not in the bubble's text: never copied, quoted or found (SpeakerLabel).
+   * Who wrote it, for a screen reader only ("You:"): the bubble's side and colour say it to the eye.
+   * Not in the bubble's text: never copied, quoted or found (SpeakerLabel).
    */
   readonly speaker?: string | null | undefined;
   readonly local?: "sending" | "failed" | null | undefined;

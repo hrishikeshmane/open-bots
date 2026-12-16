@@ -269,7 +269,7 @@ export function useChat(
   // Sends and writes this tab allowed with the owner's edit in place (request id -> what changed): their line says so.
   const [ownerEdits, setOwnerEdits] = useState<ReadonlyMap<string, Readonly<Record<string, string>>>>(() => new Map());
   // Question cards answered from this tab (request id -> what it sent): when another tab or device
-  // answered first, the server keeps that answer, and this tab's line says so (qa-3 h-16).
+  // answered first, the server keeps that answer, and this tab's line says so.
   const [answersSentHere, setAnswersSentHere] = useState<ReadonlyMap<string, ChatAnswers>>(() => new Map());
   const fetching = useRef(new Set<string>());
 
@@ -304,7 +304,7 @@ export function useChat(
   // A routine the launcher keeps on the owner's clock says that time, here and after a reload.
   const routineClockState = useRoutineClock();
   const clockEntries = "value" in routineClockState ? (routineClockState.value?.routines ?? null) : null;
-  // The morning brief and check-ins are webhook routines the launcher fires: their chips say when they run (qa-2 d-11).
+  // The morning brief and check-ins are webhook routines the launcher fires: their chips say when they run.
   const proactive = useProactive();
   const proactiveView = proactive.status === "ready" ? proactive.view : null;
   const chipSources = useMemo(

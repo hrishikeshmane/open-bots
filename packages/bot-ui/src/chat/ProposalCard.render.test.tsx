@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * An offer's two ways out (qa-3 question 4): "Not now" is the one on the card; "Don't offer
+ * An offer's two ways out: "Not now" is the one on the card; "Don't offer
  * again" waits in the card's ⋯, so the card shows one quiet way out, the firmer one a tap away.
  */
 import { act, createElement } from "react";

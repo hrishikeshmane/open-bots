@@ -223,7 +223,7 @@ try {
       ...theme(false),
       { sleep: 400 },
       { screenshot: path.join(out, "05-offer-390-light.png") },
-      // Don't offer again waits in the card's ⋯ (qa-3 question 4): a 44 px target on a phone, as is its item.
+      // Don't offer again waits in the card's ⋯: a 44 px target on a phone, as is its item.
       { click: `[data-testid=primary-offer] [data-testid=proposal-more]` },
       waitFor(`!!document.querySelector('[data-testid=proposal-dont-offer]')`, 5_000),
       { sleep: 300 },

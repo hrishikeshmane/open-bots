@@ -3,7 +3,7 @@
  * the old shared key for this browser's own; a pairing in another tab saves a new one): what
  * already follows the launcher's stream (the rooms list, handoffs, apps) goes on with the key
  * saved now, without a reload. Before, it kept the first key's hub, which the launcher refused
- * (401) for the rest of the visit: no group chats in the sidebar until a reload (qa-4 upg U-1).
+ * (401) for the rest of the visit: no group chats in the sidebar until a reload.
  */
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

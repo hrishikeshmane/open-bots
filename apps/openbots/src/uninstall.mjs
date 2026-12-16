@@ -135,7 +135,7 @@ export function purgeRefusal(dir, { home = os.homedir(), env = process.env } = {
 export async function runUninstall({ layout, plan: given, say, confirm, stop, removeService, askPurge = null, home = os.homedir() }) {
   let plan = given;
   const short = (dir) => (dir === home || dir.startsWith(`${home}${path.sep}`) ? `~${dir.slice(home.length)}` : dir);
-  // The state dir holds the Bots' own folders (projects/): the files they made go with it (qa-4 u-04).
+  // The state dir holds the Bots' own folders (projects/): the files they made go with it.
   const what = (dir) => (dir === layout.root ? "your Bots and the files they made, chats, the Bots' sign-ins, logs, settings and the chat server" : dir === layout.botTmpDir ? "the Bots' temp files" : "downloads OpenBots can fetch again");
   if (!plan.service && !plan.command && !plan.app && !plan.node && plan.purge.length === 0) {
     say(`nothing to remove: OpenBots isn't installed for ${layout.root} (a checkout is removed by deleting it; \`npm run install-cli -- --uninstall\` removes its command)`);

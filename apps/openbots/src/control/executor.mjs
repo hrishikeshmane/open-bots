@@ -72,7 +72,7 @@ export const EXECUTOR_MIN_GLIBC = Object.freeze([2, 35]);
 /**
  * What this process's diagnostic report says about the C library it runs on, read once:
  * `process.report.getReport()` walks every handle the process holds, 60 to 180 ms on the
- * launcher's thread in a soak (perf-4: 192 blocks over 50 ms in 2 hours, from Connect apps' status,
+ * launcher's thread in a soak (192 blocks over 50 ms in 2 hours, from Connect apps' status,
  * twice a read), and a running process's glibc and loaded libraries do not change.
  */
 let reportFacts = null;
@@ -207,7 +207,7 @@ export function envExecutorPort(env = process.env) {
  * prod) for a launcher on the default server port (4773), else that default moved as far as this
  * launcher's server port (its recorded endpoints) moved from 4773: a stack started on 6175 starts
  * at 5801 (dev). Two stacks on different server ports then never want the same Executor port,
- * even when neither runs it yet (qa-2 e-06: every dev stack wanted 4399). A move that would leave
+ * even when neither runs it yet (every dev stack wanted 4399). A move that would leave
  * the usable ports keeps the default.
  */
 export function executorFirstPort(paths, { dev = false } = {}) {
