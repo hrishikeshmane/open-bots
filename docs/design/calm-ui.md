@@ -192,7 +192,10 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   text inside `[data-one-line]` (a page's title in its one-line header, the chat's header pill).
 - **44px wherever a finger is.** Touch sizes and hit areas key on `touch:` (a phone's width or any
   coarse pointer: a phone held sideways, a touch tablet), never on the width alone; text sizes stay
-  on the width (`max-md:`). A mouse sees no change.
+  on the width (`max-md:`). A mouse sees no change. `finger:` (a coarse pointer from 768px) tunes a
+  hit area on those wider touch screens without moving what a phone's width shows.
+  `scripts/test/touch-sizes.test.mjs` fails on a 44px size, hit area or inline 44px padding keyed
+  on `max-md:` alone (an inline link in Hidden Bots hit 22px tall that way).
 - **A dialog on a short screen** (390px tall, a phone on its side) is at most the screen's height
   and scrolls, its footer stays at the bottom, and on a touch screen it keeps clear of the notch on
   either side.
@@ -200,6 +203,8 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   `--text-size 20 --baseline <a default run>` it holds no clipped words and no label cut that the
   default had whole (docs/dev/qa.md). A control scrolled out of its scroller is measured where a
   scroll brings it; one under an open sheet, dialog, menu or a fixed bar at its centre is not a
-  target there and is measured in its own shot. Never skipped by name. CI runs the four shapes with the
+  target there and is measured in its own shot. No control is left out by name for being out of
+reach; two findings are excused by name with their reasons (the composer's one-line field, New
+Bot's model chip: `PHONE_TARGET_EXCEPTIONS`). CI runs the four shapes with the
   dialogs every night (`calm-audit` in e2e-nightly.yml; about 25 minutes on a runner, too long for
   every push).
