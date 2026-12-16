@@ -278,7 +278,7 @@ describe("openbots tools install runs the trials (a bwrap that sandboxes, a soca
     assert.match(text, /bwrap: .*, sha256 [0-9a-f]{64} \(this release's pin\)/);
     assert.match(text, /sandbox trial with .*\/bwrap: works/);
     assert.match(text, /relay trial with .*\/socat: works/);
-    assert.match(text, /PATH gets this dir first from the next `openbots start`/);
+    assert.match(text, /puts this dir first on the Bots' PATH by itself: within 30 seconds if it is running \(no restart needed\)/);
     const again = await run({ from: dir }, pins);
     assert.match(again.text, /OpenBots' prebuilt tools are installed already .* and pass their trials/);
   });
