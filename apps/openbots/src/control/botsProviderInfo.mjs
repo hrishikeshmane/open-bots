@@ -137,7 +137,7 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
   const audit = isRecord(state.mcpAudit) ? state.mcpAudit : {};
   const list = (value) => (Array.isArray(value) ? value : []);
   const unmanaged = isRecord(settings.value) ? Object.keys(settings.value).filter((key) => !MANAGED_KEYS.has(key)) : [];
-  const providerEnvironment = botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir, xcrunDir: paths.xcrunDir });
+  const providerEnvironment = botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir });
   return {
     instanceId: BOTS_INSTANCE_ID,
     configDir: paths.claudeBotsDir,

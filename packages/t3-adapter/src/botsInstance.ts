@@ -53,8 +53,7 @@ export const BOT_RUNTIME_MODE = RUNTIME_MODES.supervised;
  * `AWS_SHARED_CREDENTIALS_FILE`); and `TMPDIR`/`CLAUDE_CODE_TMPDIR`, the Bots' temp root (never
  * the user's `/tmp/claude-<uid>`); and `CLAUDE_SECURESTORAGE_CONFIG_DIR`, the owner's own Claude
  * login (sandbox.mjs ownerLoginStore: the Bots sign in as T3's Claude does); and on macOS
- * `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which keeps credentials out of Bot shells and hooks, and `xcrun_db`, the
- * read-only lookup cache the launcher fills for Apple's git and python3 (macDevTools.mjs). One of these names the launcher stops sending is removed. Every
+ * `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which keeps credentials out of Bot shells and hooks. One of these names the launcher stops sending is removed. Every
  * other name in the launcher's list (the host's `$OPEN_BOTS_HOME_POINTERS` and
  * `$OPEN_BOTS_PROVIDER_ENV`) is managed too while the launcher sends it (`managedEnvironmentNames`),
  * as the launcher's own start-time write treats it (t3Settings.mjs withManagedEnvironment): Set up
@@ -62,7 +61,7 @@ export const BOT_RUNTIME_MODE = RUNTIME_MODES.supervised;
  * those variables is NOT removed: it stays on the instance as the user's own and is never flagged
  * (the launcher's start keeps it too). Only the fixed names above are always reconciled.
  */
-export const MANAGED_BOTS_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "xcrun_db"];
+export const MANAGED_BOTS_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"];
 
 /**
  * Names no launcher list may set on a Bots instance, refused here again (sandbox.mjs

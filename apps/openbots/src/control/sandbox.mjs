@@ -28,7 +28,6 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { hideHomes } from "../homeRoots.mjs";
-import { XCRUN_CACHE_ENV, xcrunCacheFile } from "../macDevTools.mjs";
 import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot } from "../paths.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
@@ -518,11 +517,8 @@ export function botsProviderEnvironment(options = {}) {
   const botTmp = typeof options.botTmp === "string" && options.botTmp !== "" ? canonicalPath(options.botTmp) : null;
   const tmp = botTmp === null ? [] : [{ name: "TMPDIR", value: botTmp }, { name: "CLAUDE_CODE_TMPDIR", value: botTmp }];
   const login = { name: OWNER_LOGIN_ENV, value: ownerLoginStore({ env: options.env, home: options.home, platform: options.platform }) };
-  const mac = (options.platform ?? process.platform) === "darwin";
-  const scrub = mac ? [{ name: SUBPROCESS_SCRUB_ENV, value: "1" }] : [];
-  // Apple's git and python3 read their lookup cache from the file the launcher fills (macDevTools.mjs).
-  const xcrun = mac && typeof options.xcrunDir === "string" && options.xcrunDir !== "" ? [{ name: XCRUN_CACHE_ENV, value: xcrunCacheFile(canonicalPath(options.xcrunDir)) }] : [];
-  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login, ...scrub, ...xcrun];
+  const scrub = (options.platform ?? process.platform) === "darwin" ? [{ name: SUBPROCESS_SCRUB_ENV, value: "1" }] : [];
+  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login, ...scrub];
 }
 
 /**

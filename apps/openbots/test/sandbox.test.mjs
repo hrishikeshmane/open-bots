@@ -176,11 +176,6 @@ describe("sandbox tools on the bots PATH", () => {
       { name: "CLAUDE_CODE_TMPDIR", value: "/state/bot-tmp" },
     ]);
     for (const entry of withTmp) assert.ok(MANAGED_BOTS_ENVIRONMENT.includes(entry.name), entry.name);
-    // A Mac: Apple's git and python3 read the launcher's read-only lookup cache (macDevTools.mjs); never elsewhere.
-    const onMac = botsProviderEnvironment({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM, botTmp: "/state/bot-tmp", xcrunDir: "/state/claude-bots-xcrun", ...owner, platform: "darwin" });
-    assert.deepEqual(onMac.filter((entry) => entry.name === "xcrun_db"), [{ name: "xcrun_db", value: "/state/claude-bots-xcrun/db" }]);
-    for (const entry of onMac) assert.ok(MANAGED_BOTS_ENVIRONMENT.includes(entry.name), entry.name);
-    assert.deepEqual(withTmp.filter((entry) => entry.name === "xcrun_db"), [], "only a Mac's");
     // Resolved, never through a symlinked spelling (a sandboxed command's cwd file could not be made there: verify:bots-offline (a)).
     const realTmp = scratchDir("openbots-tmp-real-");
     const linkTmp = `${realTmp}-link`;

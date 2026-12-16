@@ -99,12 +99,18 @@ const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
  * The env file of a Bot's shell: its own `$HOME` and `$TMPDIR`, and the XDG base dirs unset so
  * `~/.config`, `~/.cache` and friends follow `$HOME` even when the server's environment sets them.
  */
-export function botShellEnv(shell) {
+export function botShellEnv(shell, { platform = process.platform } = {}) {
   return [
     "# OpenBots: this Bot's shell (FOUNDATION.md §11j). The launcher rewrites this file.",
     `export HOME=${shellQuote(shell.home)}`,
     `export TMPDIR=${shellQuote(shell.tmp)}`,
     "unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME",
+    // macOS: Apple's git and python3 stand-ins keep their lookup cache in the per-user temp dir,
+    // which the sandbox can't write ("couldn't create cache file" twice before every command's
+    // output). `xcrun_db` (Apple's libxcrun reads it; not in `man xcrun`: if Apple drops it the
+    // warning comes back, nothing else) puts it in this Bot's own temp dir, which only its shell
+    // writes; Claude's own git, outside the sandbox, never sources this file.
+    ...(platform === "darwin" ? [`export xcrun_db=${shellQuote(path.join(shell.tmp, "xcrun_db"))}`] : []),
     "",
   ].join("\n");
 }
@@ -352,7 +358,7 @@ export function ensureBotShell(paths, shell) {
   const rootStat = fs.lstatSync(root);
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error(`${root} is not a plain directory`);
   for (const dir of [path.dirname(shell.dir), shell.dir, shell.home, shell.tmp]) plainDir(dir);
-  const text = botShellEnv(shell);
+  const text = botShellEnv(shell, { platform: paths.platform ?? process.platform });
   let current = null;
   try {
     const stat = fs.lstatSync(shell.envFile);
