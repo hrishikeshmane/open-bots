@@ -119,7 +119,6 @@ import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
 import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
-import * as Connectors from "./connectors.mjs";
 import * as Executor from "./executor.mjs";
 import { executorRoutes } from "./executorApi.mjs";
 import { createExecutorLive, EventStream } from "./executorLive.mjs";
@@ -176,7 +175,6 @@ import { eventsRoutes } from "../events/api.mjs";
 import { proactiveRoutes } from "../proactive/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
 import { forgetChannelBot } from "../channels/hostFiles.mjs";
-import { httpWord } from "../statusWords.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
