@@ -1139,7 +1139,9 @@ async function tasksScenario(page: Page, seeded: TasksSeed): Promise<Flat> {
   // animation drawn in the avatar's stage, not its still drawing). A build that holds faces still
   // while the list moves must have them all alive again here.
   await sleep(1000);
-  const faces = JSON.parse(await page.evaluate(`(() => { const rows = [...document.querySelectorAll('[data-testid=tasks-list] [data-testid=task-row]')].filter((row) => { const r = row.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }); return JSON.stringify({ shown: rows.length, alive: rows.filter((row) => row.querySelector('[data-avatar-stage] svg') !== null).length }); })()`)) as { shown: number; alive: number };
+  // In view: the face itself inside the page's scroller (a row clipped under its top edge shows no face).
+  const faces = JSON.parse(await page.evaluate(`(() => { const view = document.querySelector('[data-testid=tasks-page]').getBoundingClientRect(); const rows = [...document.querySelectorAll('[data-testid=tasks-list] [data-testid=task-row]')].filter((row) => { const face = row.querySelector('[data-avatar-shape]'); const r = (face ?? row).getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom; }); return JSON.stringify({ shown: rows.length, alive: rows.filter((row) => row.querySelector('[data-avatar-stage] svg') !== null).length, still: rows.filter((row) => row.querySelector('[data-avatar-stage] svg') === null).map((row) => { const r = row.querySelector('[data-avatar-shape]').getBoundingClientRect(); return [Math.round(r.top - view.top), Math.round(r.bottom - view.top)]; }) }); })()`)) as { shown: number; alive: number; still: Array<[number, number]> };
+  if (faces.still.length > 0) say(`  ${name}: still faces in view at rest (top, bottom in the page): ${JSON.stringify(faces.still)}`);
   out[`${name}: at rest after the wheel, rows in view (count)`] = faces.shown;
   out[`${name}: at rest after the wheel, faces alive in view (count)`] = faces.alive;
   did(`tasks scenario at ${rows} rows`);
