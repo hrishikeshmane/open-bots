@@ -17,7 +17,7 @@ export function RosterReadiness(props: { readonly phone?: boolean }) {
   if (environment === null || health.state !== "connected" || report.ready) return null;
   return (
     // A quiet row, not a card (design review 13). 44px under a finger: a phone on its side and a
-    // touch tablet show the sidebar's row (touch-left).
+    // touch tablet show the sidebar's row.
     <Link
       className={cn(
         "flex min-w-0 items-center text-muted-foreground",

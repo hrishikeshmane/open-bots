@@ -7,7 +7,7 @@ import { serverCopy, serverNote, serverSentence, withoutSenderNote, withoutSende
 // Built at runtime so this file holds no such string itself (the copy guard reads strings).
 const NAME = ["T", "3"].join("");
 
-/** The Bot's own words and commands, as the server quotes them: never rewritten (review of fix/qa-2-ui, P2). */
+/** The Bot's own words and commands, as the server quotes them: never rewritten. */
 const BOTS_WORDS = [
   'Command "grep -rn thread src/" finished',
   'Delegated task "Count threads per inch in the weave" finished',
@@ -41,7 +41,7 @@ const DATABASE_ERRORS = {
   generic: `The ${NAME} Code server could not complete this database request. Retry once; if it still fails, check the server logs for the database error.`,
 };
 
-describe("the server's database errors (a send on a full disk, qa-3 h-03)", () => {
+describe("the server's database errors (a send on a full disk)", () => {
   it("says the disk is full and what to do, in OpenBots' words, with no error code or server logs", () => {
     expect(serverCopy(DATABASE_ERRORS.full)).toBe("Your computer's disk is full, so this wasn't saved. Free up some space on it, then try again.");
   });
@@ -112,7 +112,7 @@ describe("serverCopy (T3's own fixed strings: errors, provider messages, tool la
   });
 });
 
-describe("the chat's rows keep the Bot's words (review of fix/qa-2-ui, P2)", () => {
+describe("the chat's rows keep the Bot's words", () => {
   const row = (item: Record<string, unknown>) => ({ item: { id: "i1", runId: "r1", providerTurnId: null, nativeItemRef: null, parentItemId: null, status: "completed", title: null, startedAt: null, completedAt: null, updatedAt: null, ...item }, position: 1, visibility: "local" }) as never;
 
   it("a notification about the Bot's work stays as it is; the server's own restart row reads ours", () => {

@@ -183,7 +183,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
  * probes, then the session revoked.
  */
 export function createProviderSync({ url, t3, guard }) {
-  // Off the launcher's thread: each run of the server's CLI took about 0.9 s (a soak's profile, perf-4).
+  // Off the launcher's thread: each run of the server's CLI took about 0.9 s (a soak's profile).
   const mint = mintWithT3CliAsync(t3, PICKUP_SESSION);
   const revoke = revokeWithT3CliAsync(t3);
   return async ({ upserts, refresh }) => {

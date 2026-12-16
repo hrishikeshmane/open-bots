@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The page, the sidebar's Tasks row and the tab's badge all read `useTasks` (perf-4): a preview
+ * The page, the sidebar's Tasks row and the tab's badge all read `useTasks`: a preview
  * arriving rebuilds the tasks once for the three of them, and the time zone is read once a minute,
  * not on every render (a 517-row scroll spent a fifth of its time building the same list three times);
  * and while previews arrive one after another, the tasks follow them at most every PREVIEW_BATCH_MS.

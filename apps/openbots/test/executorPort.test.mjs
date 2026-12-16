@@ -128,7 +128,7 @@ describe("a first managed setup picks its port", () => {
   });
 });
 
-describe("a stack on its own ports picks its Executor's port from them (qa-2 e-06)", () => {
+describe("a stack on its own ports picks its Executor's port from them", () => {
   /** A launcher that started on `server` and `control` (control/launcher.mjs records them). */
   const started = (m, server, control = server + 1) => writeEndpoints(m.paths, { t3: `http://127.0.0.1:${server}`, control: `http://127.0.0.1:${control}` });
   const recordedPort = (m, dev) => Number(new URL(readExecutorConfig(m.paths, { dev }).config.url).port);

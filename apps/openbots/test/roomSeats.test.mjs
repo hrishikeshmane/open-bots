@@ -9,16 +9,16 @@ import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { seatsNotIsolated, uncoveredBotFolders } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { importKit } from "../src/kit.mjs";
-import { roomSeatFolders, SEAT_FILES_VERSION, seatLinks, seatSourceDigest, seatDenyPlan, seatFolder, seatOf, strangersIn, underRoomsRoot, writeSeatFolder } from "../src/control/roomSeats.mjs";
+import { MAX_DENIED_BOT_FOLDERS, roomSeatFolders, SEAT_FILES_VERSION, seatLinks, seatSourceDigest, seatDenyPlan, seatFolder, seatOf, strangersIn, underRoomsRoot, writeSeatFolder } from "../src/control/roomSeats.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
-function machine() {
+function machine({ deep = [] } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-seats-")));
   const realHome = path.join(root, "real", "home");
   fs.mkdirSync(realHome, { recursive: true });
   const linkHome = path.join(root, "link-home");
   fs.symlinkSync(realHome, linkHome);
-  const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } });
+  const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, ...deep, "opne-bots-dev") } });
   const paths = controlPaths(layout, { home: linkHome, env: {} });
   const bot = (slug) => {
     const dir = path.join(layout.projectsDir, slug);
@@ -207,6 +207,76 @@ describe("room seats at the most a host takes (research 25 §6.5: 8 rooms of 6 B
       assert.doesNotMatch(fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8"), /You are this group chat's lead/);
     } finally {
       big.cleanup();
+    }
+  });
+});
+
+// Each entry of the projects dir a seat is denied by its own path is about 1 KB of its settings file,
+// and Claude ignores a settings file over 2 MiB whole (measured on 2.1.345): every one of the seat's
+// denies would be gone. Past the cap, or past that size, the seat is in seatsTruncated (the room
+// host says why and doesn't wake it); no deny is dropped without that.
+describe("a seat's per-Bot denies are bounded (MAX_DENIED_BOT_FOLDERS)", () => {
+  const PROBLEM = /^Group chats would go past the sandbox's limit/;
+  // Entries in the projects dir that aren't Bot folders (no slug name): only the seat's own list counts them.
+  const fill = (host, count, name = (index) => `Note ${String(index).padStart(4, "0")}.txt`) => {
+    for (let index = 0; index < count; index += 1) fs.writeFileSync(path.join(host.layout.projectsDir, name(index)), "x\n");
+  };
+  const seated = async (options) => {
+    const host = machine(options);
+    const kit = await importKit("bot-kit/rooms");
+    host.bot("chief");
+    host.bot("scout");
+    for (const bot of ["chief", "scout"]) writeSeatFolder(host.paths, kit, { room: "launch", roomName: "Launch", bot, roster });
+    return host;
+  };
+
+  it("at the cap every entry is denied and the seat wakes; one more and the plan is marked cut, the seat's own Bot kept, and the seat is not woken", async () => {
+    const host = await seated();
+    try {
+      const folder = seatFolder(host.paths, "launch", "scout");
+      const projects = fs.realpathSync(host.layout.projectsDir);
+      const perBot = (plan) => plan.sandboxRead.filter((entry) => entry.startsWith(`${projects}/`));
+      fill(host, MAX_DENIED_BOT_FOLDERS - 2);
+      const atCap = seatDenyPlan(host.paths, folder);
+      assert.equal(atCap.truncated, 0);
+      assert.equal(perBot(atCap).length, MAX_DENIED_BOT_FOLDERS);
+      const fine = ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+      assert.deepEqual(seatsNotIsolated(host.paths), []);
+      assert.ok(!fine.problems.some((problem) => PROBLEM.test(problem)), fine.problems.join("; "));
+
+      fs.writeFileSync(path.join(host.layout.projectsDir, "Note one more.txt"), "x\n");
+      const over = seatDenyPlan(host.paths, folder);
+      assert.equal(over.truncated, 1);
+      assert.equal(perBot(over).length, MAX_DENIED_BOT_FOLDERS);
+      // Its own Bot's folder (its private memory) sorts after every "Note" here, and is kept first.
+      assert.ok(over.sandboxRead.includes(path.join(projects, "scout")), "the seat's own Bot's folder stays denied");
+      assert.ok(over.sandboxRead.includes(projects), "and the projects dir itself");
+      const info = ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+      assert.deepEqual(seatsNotIsolated(host.paths).sort(), [seatFolder(host.paths, "launch", "chief"), folder].sort());
+      assert.ok(info.problems.some((problem) => PROBLEM.test(problem)), info.problems.join("; "));
+    } finally {
+      host.cleanup();
+    }
+  });
+
+  it("a seat whose settings would be over the 2 MiB Claude reads is never written so, and is not woken, under the cap", async () => {
+    // A long state path (each entry's six rules and two sandbox entries carry it) and long names: 300 entries, about 3 MB.
+    const host = await seated({ deep: Array.from({ length: 6 }, (_, index) => `${String(index)}${"d".repeat(200)}`) });
+    try {
+      const folder = seatFolder(host.paths, "launch", "scout");
+      const file = path.join(folder, ".claude", "settings.json");
+      ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+      assert.deepEqual(seatsNotIsolated(host.paths), []);
+      const before = fs.readFileSync(file, "utf8");
+      fill(host, 300, (index) => `Note ${String(index).padStart(4, "0")} ${"n".repeat(240)}`);
+      assert.equal(seatDenyPlan(host.paths, folder).truncated, 0, "under the count cap");
+      const info = ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+      assert.ok(seatsNotIsolated(host.paths).includes(folder));
+      assert.ok(info.problems.some((problem) => PROBLEM.test(problem)), info.problems.join("; "));
+      assert.equal(fs.readFileSync(file, "utf8"), before, "the file Claude can read stays");
+      assert.ok(fs.statSync(file).size <= 2 * 1024 * 1024);
+    } finally {
+      host.cleanup();
     }
   });
 });

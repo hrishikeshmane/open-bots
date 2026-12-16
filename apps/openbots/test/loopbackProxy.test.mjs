@@ -1,4 +1,4 @@
-// Loopback never goes through a proxy (src/loopbackProxy.mjs, qa-4 s-01): with Node's proxy switch on
+// Loopback never goes through a proxy (src/loopbackProxy.mjs): with Node's proxy switch on
 // and HTTP(S)_PROXY set, a launcher call to its own server carried its bearer token to the proxy.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";

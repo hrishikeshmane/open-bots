@@ -1243,7 +1243,7 @@ describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
     expect(errors(derive({ ...chat, activity: { ...chat.activity, working: true } }))[0]?.canRetry).toBe(false);
   });
 
-  it("says under a reply a message sent while it was written cut short that your message redirected it, never a Stop's Stopped (qa-2 b-03)", () => {
+  it("says under a reply a message sent while it was written cut short that your message redirected it, never a Stop's Stopped", () => {
     const chat = recorded("steer-cut");
     const rows = derive(chat);
     expect(chips(rows).filter((row) => row.icon === "stopped" || row.text === "Stopped")).toEqual([]);

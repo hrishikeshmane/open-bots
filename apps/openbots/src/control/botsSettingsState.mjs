@@ -118,7 +118,7 @@ export function sandboxEscapes(settings) {
  * the control API runs an ensure when the Bots listing finds one, so its root files get their
  * literal sandbox write denies before a session starts there.
  */
-/** Room seats the last ensure couldn't isolate in full (a cap cut their deny plan), or null when it can't tell. */
+/** Room seats the last ensure couldn't isolate in full (a cap cut their deny plan, or their settings would be over the size Claude reads), or null when it can't tell. */
 export function seatsNotIsolated(paths) {
   const state = readState(paths.controlDir);
   const truncated = state.seatIsolation?.truncated;

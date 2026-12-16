@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The player in a page, with the Lottie script stubbed: what it costs while nothing happens. A row
- * of idle pixel avatars asks for no display frame between their frames (perf-2: a frame loop ran
+ * of idle pixel avatars asks for no display frame between their frames (a frame loop ran
  * every refresh while any one of them was mid-blink), still draws every frame of its beats, and runs
  * nothing at all off screen.
  */

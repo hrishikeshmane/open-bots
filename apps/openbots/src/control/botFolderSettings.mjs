@@ -42,6 +42,7 @@ const SETTINGS = "settings.json";
 export const COMPUTER_OFF_DENY = "mcp__computer__preview_confirm";
 /** The deny phase 1 wrote (every computer tool): still ours, so the next ensure replaces it. */
 const LEGACY_COMPUTER_OFF_DENY = "mcp__computer";
+/** The most a Bot folder's settings file holds: Claude ignores a larger one whole (2,097,153 bytes is ignored, measured on 2.1.345), and so does this module's own read. */
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
 /** Under the control dir: `<slug>.env` per Bot (read- and write-denied to Bots with the control dir). */
 export const BOT_SHELL_DIR = "bot-shell";
@@ -390,8 +391,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     tempTruncated = Math.max(tempTruncated, temp.truncated);
     // A room seat: also the projects dir, the other rooms and its siblings, and its ROOM.md (roomSeats.mjs, R3).
     const isSeat = seatOf(paths, folder) !== null;
-    const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [] };
-    if (isSeat && (plan.truncated > 0 || temp.truncated > 0)) seatsTruncated.push(folder);
+    const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [], truncated: 0 };
+    if (isSeat && (plan.truncated > 0 || temp.truncated > 0 || seat.truncated > 0)) seatsTruncated.push(folder);
     const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : []), ...(computerOff.has(path.basename(folder)) ? [COMPUTER_OFF_DENY] : [])];
     const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule));
     const ownEntry = (entry) => managedDenyRead(paths, entry) || (isSeat && seatManagedEntry(paths, entry));
@@ -444,6 +445,12 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     if (Object.keys(env).length > 0) next.env = env;
     else delete next.env;
     const text = `${JSON.stringify(next, null, 2)}\n`;
+    // A seat's file over the size Claude reads would lose every one of its denies (and this ensure
+    // couldn't read it back): never written so, and the room host won't wake the seat.
+    if (isSeat && Buffer.byteLength(text) > MAX_SETTINGS_BYTES) {
+      if (!seatsTruncated.includes(folder)) seatsTruncated.push(folder);
+      continue;
+    }
     if (existing.value !== null && `${JSON.stringify(existing.value, null, 2)}\n` === text) continue;
     try {
       const tempFile = path.join(dir, `.${SETTINGS}.openbots-${process.pid}-${Date.now()}`);

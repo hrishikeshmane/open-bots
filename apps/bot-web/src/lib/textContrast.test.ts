@@ -1,5 +1,5 @@
 /**
- * Text is drawn in a colour token at full strength (qa-4 a11y). theme.contrast.test.ts holds every
+ * Text is drawn in a colour token at full strength. theme.contrast.test.ts holds every
  * text tier at WCAG AA (4.5:1) on every surface, but an opacity modifier on a text token
  * (`text-muted-foreground/80`) draws under that floor where nothing tests it: New Bot's template
  * lines measured 3.84:1 in light. The two tiers nearest the floor (muted, faint) are drawn whole; a

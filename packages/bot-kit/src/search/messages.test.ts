@@ -262,7 +262,7 @@ describe("a snippet as plain text (QA RQ-05)", () => {
     expect(plainSnippet("\u2026- Lisbon fits 40 * Porto fits 35. + Remote")).toBe("\u2026Lisbon fits 40 * Porto fits 35. Remote");
     // Not a marker: a word's own #, a number, a dash between words or numbers.
     expect(plainSnippet("C# code, issue #1, 2 - 3 and this - that")).toBe("C# code, issue #1, 2 - 3 and this - that");
-    // A minus sign that isn't a list marker (review of fix/qa-2-ui).
+    // A minus sign that isn't a list marker.
     expect(plainSnippet("(a) - (b)")).toBe("(a) - (b)");
     expect(plainSnippet("Total: - 5")).toBe("Total: - 5");
     expect(plainSnippet("It fell. - 5 points since Monday")).toBe("It fell. - 5 points since Monday");
@@ -354,7 +354,7 @@ describe("a sender's handoff block in its own chat's snippet (v0.4 backlog)", ()
   });
 
   // The pinned server hides code marks in its snippets (ThreadSearch.buildSearchSnippet: "```py\nf()\n```"
-  // reads "py f()"), so a block arrives with no fence: Search showed its raw JSON (taste-3).
+  // reads "py f()"), so a block arrives with no fence: Search showed its raw JSON.
   it("shows a block whose fences the server hid as its card too", () => {
     expect(handoffBlockSnippet('Here is the plan. openbots-handoff {"to": "inbox-concierge", "task": "Draft an email to Ana", "context": "She prefers \\"short\\" notes", "reply": true} I asked Inbox Concierge.', nameOf)).toBe('Here is the plan. Hand off to Inbox Concierge: Draft an email to Ana · She prefers "short" notes I asked Inbox Concierge.');
     expect(handoffBlockSnippet('…email to Ana with the offsite plan below. Don\'t send it.", "context": "Lisbon, Nov 12-14, 8 people.", "reply": true}', nameOf)).toBe("…Hand off: email to Ana with the offsite plan below. Don't send it. · Lisbon, Nov 12-14, 8 people.");
@@ -364,7 +364,7 @@ describe("a sender's handoff block in its own chat's snippet (v0.4 backlog)", ()
     expect(handoffBlockSnippet("…ends the brief at 5 } and more", nameOf)).toBeNull();
   });
 
-  it("keeps the words a block was cut inside, where the match is (qa-5: the snippet had lost \"offsite\")", () => {
+  it("keeps the words a block was cut inside, where the match is (the snippet had lost \"offsite\")", () => {
     const hit = handoffBlockSnippet('…ail to Ana with the offsite plan below. Don\'t send it.", "context": "Lisbon", "reply": true}', nameOf);
     expect(hit).toContain("offsite");
     expect(hit).toBe("…Hand off: ail to Ana with the offsite plan below. Don't send it. · Lisbon");

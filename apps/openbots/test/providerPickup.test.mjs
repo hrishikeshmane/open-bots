@@ -151,7 +151,7 @@ describe("provider sync (the supervisor's)", () => {
   after(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it("runs the server's CLI for its session off the launcher's thread: mint, then revoke, each awaited", async () => {
-    // perf-4: each run of the server's CLI held the launcher's thread about 0.9 s (spawnSync).
+    // Each run of the server's CLI held the launcher's thread about 0.9 s (spawnSync).
     // The stand-in waits for a mark this process writes from a timer: a run that holds the thread
     // never sees it, gives up after 5 s and fails, so the sync rejects.
     const t3Home = path.join(root, "t3home");

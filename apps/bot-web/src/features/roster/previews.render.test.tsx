@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Two lists asking one chat's preview for different reasons never fetch it in turn forever (qa-2
- * d-14: the Tasks page froze the tab). Tasks asks a waiting card's chat with the card's request and,
+ * Two lists asking one chat's preview for different reasons never fetch it in turn forever (the
+ * Tasks page froze the tab). Tasks asks a waiting card's chat with the card's request and,
  * for a routine that finished there today, without it; the cache kept one revision per chat, so each
  * answer made the other ask fetch again. A chat T3 already holds answers at once, so the loop never
  * left the microtask queue and the tab hung.

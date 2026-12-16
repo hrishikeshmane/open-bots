@@ -84,7 +84,7 @@ export const QUIET_WATCH_FAILURES = 5;
  * Whether a worker's failed shell watch is worth a log line (QA v0.5: "shell watch failed" at every
  * start). Nothing listening on the server's port (it is starting or restarting: the supervisor says
  * so), the server answering that it is still starting (`503 {"status":"starting"…}`) and a clean
- * close (1000, or 1001: the server going away, as every stop and restart does; qa-2 g-06) pass by
+ * close (1000, or 1001: the server going away, as every stop and restart does) pass by
  * themselves, so they are quiet for the first `QUIET_WATCH_FAILURES` in a row (about 30 s: backoff
  * 1 + 2 + 4 + 8 + 16 s); every other failure, and a passing one that keeps on, is logged.
  * `failures` counts this one.

@@ -1,4 +1,4 @@
-// A finger's 44px wherever a finger is (type-scale, touch-left): touch sizes and hit areas key on
+// A finger's 44px wherever a finger is: touch sizes and hit areas key on
 // `touch:` (a phone's width or any coarse pointer: a phone on its side, a touch tablet), never on
 // `max-md:` alone, which a touch tablet and a phone held sideways never match. Hidden Bots' inline
 // "command palette" link hit 22px tall at 844x390 and on a touch tablet for exactly this. This reads

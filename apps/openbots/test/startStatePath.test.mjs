@@ -1,5 +1,5 @@
 // `openbots start` and `openbots status` spell the state folder the same way, `~/…`, when the home is
-// reached through a link (mac-2: a Mac's /var/… home is /private/var/…, and `start` printed the whole
+// reached through a link (a Mac's /var/… home is /private/var/…, and `start` printed the whole
 // followed path while `status` printed `~/…`). The state folder is named in its followed spelling and
 // one of its folders is left open to others, so `start` also says it made the state owner-only.
 import assert from "node:assert/strict";

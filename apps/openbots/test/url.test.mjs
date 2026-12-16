@@ -170,7 +170,7 @@ describe("openbots url", () => {
     await assert.rejects(() => createRemoteCli(context({ plain: true }).ctx).url(), /the phone URL is off/);
   });
 
-  it("devices --revoke with an id no phone has says so with the CLI's next step, not the app's (qa-4 words)", async () => {
+  it("devices --revoke with an id no phone has says so with the CLI's next step, not the app's", async () => {
     const { ctx } = context({ revoke: "nope" });
     const died = [];
     ctx.die = (message, word) => {

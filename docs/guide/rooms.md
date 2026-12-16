@@ -94,5 +94,7 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
   group chat.
 - At most 8 group chats. At 8, **New group chat** says so (delete one to make another) instead of
   showing its form.
+- With more than about 500 Bots, a Bot in a group chat can't be kept apart from all the others, so it
+  is skipped there and the group chat says why. Delete Bots you no longer use.
 
 Design and threat model: [docs/hld/handoffs-rooms.md](../hld/handoffs-rooms.md#rooms-phase-1-v05).

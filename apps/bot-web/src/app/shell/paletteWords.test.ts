@@ -25,7 +25,7 @@ beforeEach(() => {
   pwa.registration = null;
 });
 
-describe("the palette's words do what they say (qa-2 e-02, e-05)", () => {
+describe("the palette's words do what they say", () => {
   it("puts Connect apps first for “connect”; pairing another computer is “Add a computer…”, as the sidebar says", () => {
     expect(firstFor("connect")?.id).toBe("connectors.connect-apps");
     expect(command("connection.connect").title).toBe("Add a computer…");

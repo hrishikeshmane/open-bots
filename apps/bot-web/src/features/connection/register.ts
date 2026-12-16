@@ -29,7 +29,7 @@ export default defineFeature({
   // The server's address and version are Settings' (Servers, About), not a right column on every page.
   sidebar: [{ id: "connection.phone-home", order: 100, slot: "main", component: PhoneConnectionHome }],
   commands: [
-    // The sidebar's and Settings' words for /connect. Not "Connect…": "connect" means Connect apps (qa-2 e-02).
+    // The sidebar's and Settings' words for /connect. Not "Connect…": "connect" means Connect apps.
     {
       id: "connection.connect",
       title: "Add a computer…",

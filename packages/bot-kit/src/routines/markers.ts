@@ -49,7 +49,7 @@ export interface MarkerOptions {
   /**
    * The routine is paused and the server's row is not what the launcher's record saved
    * (`editUnfinished` in bot-web's routineChips): an edit wrote the row paused and was cut before
-   * its record (a stop mid-save, qa-4 K-3), so the row shows the record's older time.
+   * its record (a stop mid-save), so the row shows the record's older time.
    */
   readonly editUnfinished?: boolean;
 }

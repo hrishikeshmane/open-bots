@@ -212,7 +212,7 @@ describe("redactShared: what a tester pastes into a public bug report", () => {
   });
 });
 
-describe("openbots logs shows OpenBots' words after a fresh start, not the server's start noise (qa-2 g-05)", () => {
+describe("openbots logs shows OpenBots' words after a fresh start, not the server's start noise", () => {
   // Built at runtime: the copy guard reads strings, and these are the server's own lines.
   const NAME = ["T", "3"].join("");
   const SCHEME = `${NAME.toLowerCase()}code`;

@@ -27,7 +27,7 @@ export async function runInstall(cli, command) {
       // Before the copy installs itself: WSL 1, or a state folder on a Windows drive (wsl.mjs).
       const wslProblem = wslRefusal(wslInfo(), { stateDir: cli.layout.root });
       if (wslProblem !== null) cli.die(wslProblem.message, wslProblem.word);
-      // A Node too old to run it: before the copy installs itself and a command that can't run (qa-4 f-17).
+      // A Node too old to run it: before the copy installs itself and a command that can't run.
       const oldNode = nodeRefusal();
       if (oldNode !== null) cli.die(oldNode, "NODE_TOO_OLD");
       refuseConflictingPorts(cli, { keys: ["t3", "web", "control"] });
@@ -46,7 +46,7 @@ export async function runInstall(cli, command) {
           // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
           cli.die(error.message, wordOf(error, "SETUP_FAILED"));
         }
-        // Ctrl-C reaches the installed copy too, which says how to carry on and exits: this one waits for that line (qa-4 f-10).
+        // Ctrl-C reaches the installed copy too, which says how to carry on and exits: this one waits for that line.
         process.on("SIGINT", () => {});
         const handed = spawnSync(process.execPath, [appPaths(cli.layout).launcher, ...cli.handedArgs], {
           stdio: "inherit",
@@ -89,7 +89,7 @@ export async function runInstall(cli, command) {
           try {
             if (managedService(cli)) return void (await serviceCli(cli).through("start"));
             markStopped(cli.layout.runDir, false);
-            // null: another setup or start had it up already (startUnlocked waited for it): nothing started here (qa-4 f-20).
+            // null: another setup or start had it up already (startUnlocked waited for it): nothing started here.
             return (await locked(cli, () => startUnlocked(cli))) !== null;
           } finally {
             cli.hushed = false;
@@ -233,7 +233,7 @@ export async function runInstall(cli, command) {
           markStopped(cli.layout.runDir, true);
           // The Tailscale Serve mapping this install made goes too (as at a stop): nothing would answer it.
           await remoteCli(cli).releaseForStop();
-          // Through the service manager when one runs it, and said as `openbots stop` says it: it read "not running" right after (qa-4 u-03).
+          // Through the service manager when one runs it, and said as `openbots stop` says it: it read "not running" right after.
           let stopped = false;
           if (managedService(cli)) {
             const before = supervisorAlive(cli, readPid(cli)) ? readPid(cli) : null;

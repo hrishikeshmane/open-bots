@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import { diskFullText, diskProblem, LOW_DISK_BYTES, roomWords } from "../src/diskSpace.mjs";
 
-/** The tail of what the server's `auth session issue` wrote on a full disk (qa-3 h-05, a 12 MB tmpfs). */
+/** The tail of what the server's `auth session issue` wrote on a full disk (a 12 MB tmpfs). */
 const SERVER_OUTPUT = `{
   reason: {
     _tag: 'Unknown',
@@ -17,7 +17,7 @@ const SERVER_OUTPUT = `{
 }`;
 const statfsWith = (free) => () => ({ bavail: free / 4096, bsize: 4096 });
 
-describe("a full disk under the state folder (qa-3 h-05)", () => {
+describe("a full disk under the state folder", () => {
   it("knows the server's full-disk failures and nothing else", () => {
     assert.equal(diskFullText(SERVER_OUTPUT), true);
     assert.equal(diskFullText("SqliteError: SQLITE_FULL: database or disk is full"), true);
@@ -45,7 +45,7 @@ describe("a full disk under the state folder (qa-3 h-05)", () => {
   });
 });
 
-describe("the launcher's log line for a failed server command (qa-3 h-05)", async () => {
+describe("the launcher's log line for a failed server command", async () => {
   const { failureWords } = await import("../src/limits/t3.mjs");
   it("says a full disk, never the JSON stack's last brace", () => {
     assert.equal(failureWords({ status: 1, stderr: SERVER_OUTPUT, stdout: "" }), "its disk is full");

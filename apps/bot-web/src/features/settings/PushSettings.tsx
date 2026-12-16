@@ -376,7 +376,7 @@ function QuietHoursGroup(props: { readonly info: NotificationsInfo; readonly sav
             ? `${quietHoursText(quiet, zone)}: what still needs you arrives as one push after.`
             : "Hold pushes overnight, then send one."
         }
-        // Its group's other rows (Morning brief, Check-ins) carry an icon tile: one title edge (taste-3).
+        // Its group's other rows (Morning brief, Check-ins) carry an icon tile: one title edge.
         icon={MoonIcon}
         id="quiet-hours"
         inline

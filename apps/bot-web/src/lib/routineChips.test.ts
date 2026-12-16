@@ -70,7 +70,7 @@ describe("the Created routine chip on the owner's clock", () => {
   });
 });
 
-describe("an edit cut before its record (qa-4 K-3)", () => {
+describe("an edit cut before its record", () => {
   const daily = (timeOfDay: string, enabled = false) => ({ enabled, schedule: { type: "daily", timeOfDay, weekdays: WEEKDAYS } });
 
   it("a paused routine whose row is not what the record wrote is unfinished", () => {

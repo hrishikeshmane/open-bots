@@ -226,9 +226,9 @@ test("the sidecar rotates its log: at most the live log and two copies, whatever
     sidecar = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), configFile], { detached: true, stdio: ["ignore", out, out] });
     fs.closeSync(out);
     // While it rotates, every listing holds the live log and at most its two copies, never another
-    // name. (A listing can land between rotateLog's rename of `.1` to `.2` and its copy of the live
-    // log to `.1`, so `.1` may be missing for that moment: no reader of the logs reads the copies,
-    // only the live log, which is never missing and is truncated only after its copy is made.)
+    // name. (A listing can land between rotateLog's rename of `.1` to `.2` and its making of the new
+    // `.1`, so `.1` may be missing for that moment: no reader of the logs reads the copies, only the
+    // live log, which is never missing and is truncated only after its copy is made.)
     const allowed = new Set(["executor.log", "executor.log.1", "executor.log.2"]);
     const listings = [];
     const listing = () => {
@@ -243,8 +243,8 @@ test("the sidecar rotates its log: at most the live log and two copies, whatever
     assert.ok(await until(() => listing().includes("executor.log.2") && fs.statSync(`${config.logFile}.2`).mtimeMs !== firstSecond, 10_000, 5), "and again");
     const strays = listings.filter((names) => names.some((name) => !allowed.has(name)));
     assert.deepEqual(strays, [], `two copies kept, never a third, in each of ${listings.length} listings while it rotated`);
-    // At a moment no rotation is under way (the sidecar stopped: a rotation is one synchronous step,
-    // so its SIGTERM is handled between rotations), the live log and both copies are there, 0600.
+    // Once the sidecar stopped, the live log and both copies are there, 0600 (the renames and the
+    // making of `.1` are one synchronous step, so its SIGTERM is never handled between them).
     process.kill(sidecar.pid, "SIGTERM");
     await new Promise((resolve) => sidecar.once("exit", resolve));
     sidecar = null;

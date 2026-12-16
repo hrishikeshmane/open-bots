@@ -170,7 +170,7 @@ describe("New Bot's tiles", () => {
     expect(document.activeElement?.getAttribute("data-testid")).toBe(`template-create-${BOT_TEMPLATES[3]!.id}`);
   });
 
-  it("open in New Bot's search, the rows one Tab stop away with arrows among them, Start blank one more Tab (qa-2 a-14)", async () => {
+  it("open in New Bot's search, the rows one Tab stop away with arrows among them, Start blank one more Tab", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
     const { BOT_TEMPLATES } = await import("@open-bots/bot-kit/bots");
     const { createRef } = await import("react");

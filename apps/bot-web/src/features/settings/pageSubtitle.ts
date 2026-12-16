@@ -1,7 +1,7 @@
 /**
  * Each Settings page's one line under its title (settings-plus #13): its state where there is one
  * to read (the quiet hours, the plan, the voice), else what the page is for (./sections). General
- * says what the page holds, not one of its eight things (it used to say only the theme, taste-3);
+ * says what the page holds, not one of its eight things (it used to say only the theme);
  * Updates says what the page is for: its first row's title is the version, said once there.
  */
 import { SECTION_SUBTITLES, type SettingsSectionId } from "./sections";
