@@ -121,6 +121,55 @@ export const CLAUDE_SHARED_DATA_FILES = Object.freeze(["history.jsonl", ".claude
 export const AGENT_TOOL_DENY = Object.freeze(["Agent", "Workflow"]);
 
 /**
+ * Every tool a Bot session's model could call, denied by the bots settings' lock-down
+ * (botsRules.mjs lockdownRules): written instead of the full settings when those would be larger
+ * than Claude reads (botsSettingsState.mjs CLAUDE_SETTINGS_MAX_BYTES). Claude takes a denied tool
+ * out of what it offers the model; the names Claude 2.1.345 offered a Bot session, those it keeps
+ * behind ToolSearch, and older and newer names. verify:bots-offline (size-lock) checks that a
+ * session under the lock-down is offered no tool at all, so a tool a newer Claude adds fails it.
+ */
+export const LOCKDOWN_TOOLS = Object.freeze([
+  "Bash",
+  "BashOutput",
+  "KillShell",
+  "KillBash",
+  "PowerShell",
+  "Read",
+  "Edit",
+  "MultiEdit",
+  "Write",
+  "NotebookEdit",
+  "NotebookRead",
+  "Glob",
+  "Grep",
+  "LS",
+  "LSP",
+  "WebFetch",
+  "WebSearch",
+  "Agent",
+  "Task",
+  "TaskCreate",
+  "TaskGet",
+  "TaskList",
+  "TaskUpdate",
+  "TaskStop",
+  "TaskOutput",
+  "Workflow",
+  "Skill",
+  "SlashCommand",
+  "ToolSearch",
+  "TodoWrite",
+  "AskUserQuestion",
+  "ReportFindings",
+  "ExitPlanMode",
+  "EnterPlanMode",
+  "Monitor",
+  "DeferredToolPlaceholder",
+  ...SELF_DRIVING_TOOLS,
+  ...CWD_MOVING_TOOLS,
+]);
+
+/**
  * T3's preview browser tools, by bare name (every `preview_*` tool but `preview_act`, listed
  * with the host-path tools for its `upload` action, and `t3_preview_*`): denied
  * (T3_DENIED_TOOLS, §11e).

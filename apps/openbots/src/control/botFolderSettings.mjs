@@ -26,6 +26,7 @@ import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
 import { assertSegment, removeManaged, writeManaged } from "./fsguard.mjs";
+import { LOCKDOWN_TOOLS } from "./botsPolicy.mjs";
 import { roomSeatFolders, seatDenyPlan, seatManagedEntry, seatManagedRule, seatOf, seatShellName } from "./roomSeats.mjs";
 import { botClaudeTempDirs, claudeProjectKey } from "./transcripts.mjs";
 
@@ -42,7 +43,16 @@ const SETTINGS = "settings.json";
 export const COMPUTER_OFF_DENY = "mcp__computer__preview_confirm";
 /** The deny phase 1 wrote (every computer tool): still ours, so the next ensure replaces it. */
 const LEGACY_COMPUTER_OFF_DENY = "mcp__computer";
+/**
+ * The most a Bot folder's settings file holds: Claude ignores a larger one whole, and with it every
+ * one of the folder's denies (2,097,153 bytes ignored, measured on 2.1.345; botsSettingsState.mjs
+ * CLAUDE_SETTINGS_MAX_BYTES, the same number). A file that would be larger gets the folder's
+ * lock-down instead (folderLockdown), and one found larger (Claude ignores it, so nothing in it
+ * holds) is set aside as `settings.json.too-large` and written again.
+ */
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
+const TOO_LARGE = "larger than 2 MiB";
+const LOCKDOWN_RULES = new Set(LOCKDOWN_TOOLS);
 /** Under the control dir: `<slug>.env` per Bot (read- and write-denied to Bots with the control dir). */
 export const BOT_SHELL_DIR = "bot-shell";
 const unique = (values) => [...new Set(values)];
@@ -255,7 +265,7 @@ function readSettings(file) {
   let fd;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    if (fs.fstatSync(fd).size > MAX_SETTINGS_BYTES) return { problem: "larger than 2 MiB" };
+    if (fs.fstatSync(fd).size > MAX_SETTINGS_BYTES) return { problem: TOO_LARGE, tooLarge: true };
     const value = JSON.parse(fs.readFileSync(fd, "utf8"));
     return isRecord(value) ? { value } : { problem: "not a JSON object" };
   } catch (error) {
@@ -356,8 +366,10 @@ export function removeBotShellEnv(paths, slug) {
  * most entries of the Bots' temp dir any one Bot is not denied (over MAX_DENIED_TEMP_DIRS).
  * `computerOff`: the folders (by Bot id, the folder's name) whose Computer was turned off; they
  * also deny every computer tool (COMPUTER_OFF_DENY), removed again when it is turned on.
+ * `wasLocked`: the folders the last ensure wrote as their lock-down (`lockedFolders`), whose
+ * LOCKDOWN_TOOLS denies this ensure replaces. `lockedFolders`: the folders written so this time.
  */
-export function writeBotFolderSettings(paths, botFolders, { computerOff = new Set() } = {}) {
+export function writeBotFolderSettings(paths, botFolders, { computerOff = new Set(), wasLocked = new Set() } = {}) {
   const problems = [];
   let written = 0;
   if (!paths.claudeBotsDir) return { written, problems, tempNotDenied: 0 };
@@ -383,6 +395,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
   const seats = roomSeatFolders(paths);
   /** Room seats whose deny plans were cut by a cap (Fable rooms r1 change 5): the room host won't wake them. */
   const seatsTruncated = [];
+  /** Folders whose settings would be larger than Claude reads: written as the folder's lock-down. */
+  const lockedFolders = [];
   for (const folder of botFolders) {
     const plan = botFolderDenyPlan(paths, folder, botFolders, projectDirs);
     const temp = botFolderTempPlan(paths, folder, botFolders, tempEntries);
@@ -393,7 +407,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [] };
     if (isSeat && (plan.truncated > 0 || temp.truncated > 0)) seatsTruncated.push(folder);
     const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : []), ...(computerOff.has(path.basename(folder)) ? [COMPUTER_OFF_DENY] : [])];
-    const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule));
+    // The last ensure's lock-down of this folder (wasLocked) is ours too: replaced, never kept as the person's own.
+    const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule)) || (wasLocked.has(folder) && LOCKDOWN_RULES.has(rule));
     const ownEntry = (entry) => managedDenyRead(paths, entry) || (isSeat && seatManagedEntry(paths, entry));
     const dir = path.join(folder, ".claude");
     const dirStat = lstatOrNull(dir);
@@ -402,7 +417,17 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
       continue;
     }
     const file = path.join(dir, SETTINGS);
-    const existing = dirStat === null ? { value: null } : readSettings(file);
+    let existing = dirStat === null ? { value: null } : readSettings(file);
+    if (existing.tooLarge) {
+      // Claude ignores it whole, so none of it holds: kept beside it for the person, and written again.
+      try {
+        fs.renameSync(file, path.join(dir, `${SETTINGS}.too-large`));
+        problems.push(`${file} was ${TOO_LARGE}, which Claude ignores whole: set aside as ${SETTINGS}.too-large and written again`);
+        existing = { value: null };
+      } catch (error) {
+        problems.push(`${file}: ${TOO_LARGE} and not set aside (${error.message})`);
+      }
+    }
     if (existing.problem) {
       problems.push(`${file}: ${existing.problem}; other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories), and its shell has no home of its own`);
       continue;
@@ -443,7 +468,13 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     else delete env.CLAUDE_ENV_FILE;
     if (Object.keys(env).length > 0) next.env = env;
     else delete next.env;
-    const text = `${JSON.stringify(next, null, 2)}\n`;
+    let text = `${JSON.stringify(next, null, 2)}\n`;
+    // Never a file Claude would ignore (it would drop every deny above): the folder's lock-down instead.
+    if (Buffer.byteLength(text) > MAX_SETTINGS_BYTES) {
+      text = `${JSON.stringify(folderLockdown(shell), null, 2)}\n`;
+      lockedFolders.push(folder);
+      if (isSeat && !seatsTruncated.includes(folder)) seatsTruncated.push(folder);
+    }
     if (existing.value !== null && `${JSON.stringify(existing.value, null, 2)}\n` === text) continue;
     try {
       const tempFile = path.join(dir, `.${SETTINGS}.openbots-${process.pid}-${Date.now()}`);
@@ -458,7 +489,17 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
   if (truncated > 0) problems.push(`${truncated} Claude project dirs over the cap of ${MAX_DENIED_PROJECT_DIRS} not denied to Bots by name (blockReadsOutsideWorkingDirectories and the sandbox's deny of the whole bots dir still cover them)`);
   if (tempTruncated > 0) problems.push(tempIsolationProblem(tempTruncated));
   if (seatsTruncated.length > 0) problems.push(`Group chats would go past the sandbox's limit: ${seatsTruncated.length === 1 ? "a Bot in a group chat" : `${seatsTruncated.length} Bots in group chats`} can't be kept apart from your other Bots, so ${seatsTruncated.length === 1 ? "it won't answer there" : "they won't answer there"}. Delete Bots or group chats you no longer use.`);
-  return { written, problems, tempNotDenied: tempTruncated, seatsTruncated };
+  if (lockedFolders.length > 0) problems.push(`${lockedFolders.length === 1 ? "A Bot is" : `${lockedFolders.length} Bots are`} stopped from using tools: ${lockedFolders.length === 1 ? "its" : "their"} own safety settings would be larger than Claude reads (${lockedFolders.map((folder) => path.basename(folder)).join(", ")}). Delete Bots or group chats you no longer use.`);
+  return { written, problems, tempNotDenied: tempTruncated, seatsTruncated, lockedFolders };
+}
+
+/**
+ * A Bot folder's settings when its own would be larger than Claude reads: every tool denied (the
+ * bots settings' sandbox and denies still hold; a project deny cannot be lifted by another source),
+ * and its own shell env file when it has one. Nothing else: small whatever the host.
+ */
+export function folderLockdown(shell) {
+  return { permissions: { deny: [...LOCKDOWN_TOOLS] }, ...(shell ? { env: { CLAUDE_ENV_FILE: shell.envFile } } : {}) };
 }
 
 /** The ensure's sentence when some Bots' temp dirs stay readable to other Bots (readiness shows it as a warning of its own). */

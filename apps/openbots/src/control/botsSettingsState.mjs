@@ -21,6 +21,44 @@ export const CLAUDE_STATE_FILE = ".claude.json";
 export const STATE_FILE = "bots-settings.state.json";
 export const OPTIONS_FILE = "bots-options.json";
 const MAX_SETTINGS_BYTES = 4 * 1024 * 1024;
+/**
+ * The largest settings file Claude reads: one byte more and it ignores the whole file, and with it
+ * the sandbox, every deny and the tool guard ("File exceeds maxBytes limit": 2,097,152 bytes read,
+ * 2,097,153 ignored, measured on Claude 2.1.345; verify:bots-offline (size-limit) measures it again
+ * on every run). The launcher never leaves a Bots settings file larger than this on disk: the bots
+ * settings get the lock-down instead (botsSettings.mjs), a Bot folder's its own (botFolderSettings.mjs).
+ */
+export const CLAUDE_SETTINGS_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * A new Bot is refused (409 `sandbox_limit`, botsSettings.mjs assertRoomForBot) when the bots
+ * settings would pass this: 256 KiB under Claude's limit, room for what grows without a new Bot.
+ * The largest of those, every learned MCP server name at its cap (768 names of 64 characters, each
+ * a deny rule and two server entries), takes 200 KB (measured: test/botsSettingsBound.test.mjs);
+ * the rest (host skills, host instructions) are a few KB on a real host.
+ */
+export const BOTS_SETTINGS_CREATE_LIMIT = CLAUDE_SETTINGS_MAX_BYTES - 256 * 1024;
+
+/** The ensure's sentence when the bots settings would be larger than Claude reads (the lock-down is written instead). */
+export function lockdownProblem(bytes, limit) {
+  return `Every Bot is stopped from using tools: their safety settings would be ${bytes} bytes, more than the ${limit} Claude reads, so OpenBots wrote a lock-down instead (no commands, no files, no apps). Delete Bots or group chats you no longer use, and they work again.`;
+}
+
+/**
+ * What the last ensure wrote, against Claude's limit: `{ bytes, written, limit, createLimit, locked }`
+ * (`bytes`: the full settings' size, written or not; `locked`: the lock-down is on disk), or null
+ * before the first ensure that recorded it.
+ */
+export function settingsSizeOf(state) {
+  const size = isRecord(state?.settingsSize) ? state.settingsSize : null;
+  if (size === null || !Number.isInteger(size.bytes)) return null;
+  return {
+    bytes: size.bytes,
+    written: Number.isInteger(size.written) ? size.written : size.bytes,
+    limit: Number.isInteger(size.limit) ? size.limit : CLAUDE_SETTINGS_MAX_BYTES,
+    createLimit: Number.isInteger(size.createLimit) ? size.createLimit : BOTS_SETTINGS_CREATE_LIMIT,
+    locked: size.locked === true,
+  };
+}
 
 /**
  * The models that resolve for Bot sessions on this host, from the bots settings (`settings` parsed,

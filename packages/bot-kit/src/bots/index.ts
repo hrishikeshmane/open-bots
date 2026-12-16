@@ -27,6 +27,7 @@ export * from "./abilities.ts";
 export * from "./apps.ts";
 export * from "./avatar.ts";
 export * from "./bundle.ts";
+export * from "./capacity.ts";
 export * from "./catalog.ts";
 export * from "./chats.ts";
 export * from "./describe.ts";
