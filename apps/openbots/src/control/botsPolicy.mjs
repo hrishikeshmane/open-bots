@@ -361,6 +361,8 @@ export const PROTECTED_DIRS = [".claude", ".claude-plugin", ".mcpb-cache", ".ope
  * At a Bot folder's root only (literal sandbox denies): git's config files and dir. A Bot folder
  * is never a git checkout, and Claude runs `git` outside the sandbox at every session start, so a
  * shell-made `.git/config` (a `core.fsmonitor` command, say) would run with the user's rights.
+ * The launcher makes `.git` an empty read-only dir first (botFolderSettings.mjs ensureGitStandIn):
+ * on a missing path the deny binds /dev/null, which git 2.56 refuses in every command.
  */
 export const BOT_ROOT_ONLY = [".git", ".gitmodules", ".gitattributes", ".lfsconfig"];
 /**
