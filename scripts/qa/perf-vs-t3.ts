@@ -33,7 +33,7 @@
 //   panel     (OpenBots builds only: the reference has no Bot panel) a tap on the chat's panel toggle
 //             until the panel shows the Bot's name: right after a cold load of the chat (300 ms after
 //             it could take typing, a script's click with no pointer before it), the same with a mouse
-//             resting on the pill for 150 ms first, and 3 s after a load; then closed again.
+//             resting on the pill for 150 ms first, and 6 s after a load; then closed again.
 //   sidebar   every one of the 30 rows in the DOM after a cold load; DOM nodes in the sidebar;
 //             frames while the wheel scrolls it.
 //   typing    40 keys into the composer of the open 200-message chat, 35 to 55 ms apart on a fixed
@@ -457,7 +457,7 @@ async function panelScenario(page: Page, app: App): Promise<Flat> {
   const out: Flat = {};
   const bot = seed.bots.mid;
   // A tap with no pointer before it (a script's click: the worst case), and a mouse that rests on the pill for 150 ms first, as a hand does.
-  for (const [when, waitMs, hoverMs] of [["right after a cold load", 300, 0], ["right after a cold load, pointer on the pill 150 ms first", 150, 150], ["3 s after a cold load", 3000, 0]] as const) {
+  for (const [when, waitMs, hoverMs] of [["right after a cold load", 300, 0], ["right after a cold load, pointer on the pill 150 ms first", 150, 150], ["6 s after a cold load", 6000, 0]] as const) {
     const shown = lastMessageShown(app, bot.marker);
     // The panel starts closed: a stored "open" from an earlier pass is cleared with the rest of the origin's storage.
     await page.goto("about:blank");
