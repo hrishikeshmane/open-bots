@@ -992,6 +992,85 @@ describe("the field's text", () => {
     act(() => root!.render(createElement(Composer, { ...props, key: "back", draftKey: mine } as never)));
     expect(field(view).value).toBe("a thought for this chat");
   });
+
+  it("keeps what is typed when the composer changes its layout (a raw chat's two rows become a phone's pill)", async () => {
+    const view = render({ phone: false, runtimeLocked: false });
+    const key = `test:draft:${drafts}`;
+    await typeIn(view, "half a thought");
+    const props = { botName: "Chief of Staff", running: false, canSteer: false, canAttachImages: true, userTexts: [], onSend: async () => true, onStop: () => undefined, model: { label: "Sonnet", provider: "Bots (Claude)", choices: [], current: "claude-bots/sonnet" }, runtimeMode: "approval-required", runtimeLocked: false, onRuntimeMode: () => undefined, onModel: () => undefined, draftKey: key };
+    act(() => root!.render(createElement(Composer, { ...props, phone: true } as never)));
+    expect(field(view).value).toBe("half a thought");
+    act(() => root!.render(createElement(Composer, { ...props, phone: false } as never)));
+    expect(field(view).value).toBe("half a thought");
+  });
+});
+
+describe("the browser's own undo history", () => {
+  // A browser keeps its editing commands (typing, insertText, delete) on the field's undo history and
+  // not a plain `value` write. This stands in for that contract, as jsdom has no editing commands.
+  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  let history: Array<string> = [];
+  const doc = document as unknown as { execCommand?: (command: string, ui?: boolean, value?: string) => boolean };
+  beforeEach(() => {
+    history = [];
+    doc.execCommand = (command, _ui, value) => {
+      const element = document.activeElement;
+      if (!(element instanceof HTMLTextAreaElement)) return false;
+      if (command === "undo") {
+        const previous = history.pop();
+        if (previous === undefined) return false;
+        setValue.call(element, previous);
+      } else if (command === "insertText" || command === "delete") {
+        history.push(element.value);
+        const start = element.selectionStart;
+        const end = element.selectionEnd;
+        const inserted = command === "insertText" ? (value ?? "") : "";
+        setValue.call(element, `${element.value.slice(0, command === "delete" && start === end ? Math.max(0, start - 1) : start)}${inserted}${element.value.slice(end)}`);
+      } else return false;
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    };
+  });
+  afterEach(() => {
+    delete doc.execCommand;
+  });
+  const typeAsAPerson = async (view: HTMLElement, value: string) => {
+    await act(async () => {
+      field(view).focus();
+      field(view).setSelectionRange(field(view).value.length, field(view).value.length);
+      doc.execCommand!("insertText", false, value);
+    });
+  };
+
+  it("steps back over text the app wrote in while you were in the field, as one edit (no older words spliced in)", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref });
+    await typeAsAPerson(view, "old words");
+    await act(async () => {
+      field(view).select();
+      doc.execCommand!("delete");
+    });
+    await typeAsAPerson(view, "ask");
+    // The app writes the field (a queued message opened to edit, a menu pick, a recalled message).
+    act(() => ref.current!.setText("Plan the offsite"));
+    expect(field(view).value).toBe("Plan the offsite");
+    await act(async () => void doc.execCommand!("undo"));
+    expect(field(view).value).toBe("ask");
+    expect(ref.current!.getText()).toBe("ask");
+  });
+
+  it("writes a field you are not in directly, never into the field you are in (the editing command acts on the focused one)", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref });
+    const elsewhere = document.createElement("textarea");
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    act(() => ref.current!.setText("from the app"));
+    expect(field(view).value).toBe("from the app");
+    expect(elsewhere.value).toBe("");
+    expect(history).toEqual([]);
+    elsewhere.remove();
+  });
 });
 
 describe("typing cost", () => {
