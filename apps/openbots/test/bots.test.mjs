@@ -679,9 +679,10 @@ describe("bots API", () => {
       const made = await post("fresh");
       assert.equal(made.status, 200);
       assert.deepEqual(made.json, { created: true, path: path.join(path.resolve(projects()), "fresh") });
-      // Empty but for the creation marker (the record's nonce), 0600, and the ensure's .claude/settings.json
-      // (the other Bots' transcripts denied to this one, §11f).
-      assert.deepEqual(fs.readdirSync(path.join(projects(), "fresh")).filter((name) => name !== ".claude"), [".openbots-creation"]);
+      // Empty but for the creation marker (the record's nonce), 0600, the ensure's .claude/settings.json
+      // (the other Bots' transcripts denied to this one, §11f) and the empty .git stand-in (ensureGitStandIn).
+      assert.deepEqual(fs.readdirSync(path.join(projects(), "fresh")).filter((name) => name !== ".claude" && name !== ".git"), [".openbots-creation"]);
+      assert.deepEqual(fs.readdirSync(path.join(projects(), "fresh", ".git")), []);
       assert.ok(fs.lstatSync(path.join(projects(), "fresh", ".claude")).isDirectory(), "its .claude, always (t3Guard/api.mjs folderHooksProblem)");
       assert.deepEqual(fs.existsSync(path.join(projects(), "fresh", ".claude")) ? fs.readdirSync(path.join(projects(), "fresh", ".claude")) : ["settings.json"], ["settings.json"]);
       const record = JSON.parse(fs.readFileSync(path.join(machine.paths.botsStateDir, "fresh", "folder.json"), "utf8"));
@@ -854,7 +855,7 @@ describe("bots API", () => {
       assert.ok(fs.existsSync(path.join(machine.paths.botsStateDir, "saved", "folder.json")));
       assert.equal((await put("saved", botState("saved"))).status, 200);
       assert.deepEqual(fs.readdirSync(path.join(machine.paths.botsStateDir, "saved")), ["state.json"]);
-      assert.deepEqual(fs.readdirSync(path.join(projects(), "saved")).filter((name) => name !== ".claude"), [], "the creation marker goes with the record");
+      assert.deepEqual(fs.readdirSync(path.join(projects(), "saved")).filter((name) => name !== ".claude" && name !== ".git"), [], "the creation marker goes with the record");
       // Now it needs a bot.json like any other Bot folder.
       assert.equal((await del("/v1/bots/saved/folder")).status, 409);
       fs.writeFileSync(path.join(projects(), "saved", "bot.json"), "{}");
@@ -923,6 +924,28 @@ describe("bots API", () => {
       assert.match(cased.json.error, /git checkout in it: code\/\.GIT/);
       assert.ok(fs.existsSync(path.join(dir, ".git", "HEAD")));
       assert.ok(fs.existsSync(path.join(worktree, ".git")));
+    });
+
+    it("deletes a folder whose only .git is the launcher's empty stand-in at its root, and still refuses one with anything in it or below the root", async () => {
+      const made = await request(port, { method: "POST", url: "/v1/bots/stand-in/folder", ...json({}) });
+      assert.equal(made.status, 200);
+      const dir = path.join(projects(), "stand-in");
+      assert.equal(fs.lstatSync(path.join(dir, ".git")).isDirectory(), true, "made with the folder");
+      // What the sandbox's own mount points leave in it (empty folders and an empty file) is no checkout either.
+      for (const name of ["info", "worktrees"]) fs.mkdirSync(path.join(dir, ".git", name));
+      fs.writeFileSync(path.join(dir, ".git", "config.worktree"), "");
+      assert.equal((await del("/v1/bots/stand-in/folder")).status, 200);
+      assert.ok(!fs.existsSync(dir));
+      // Anything in it is a checkout again.
+      const filled = botFolder("filled-stand-in", { ".git/HEAD": "ref: refs/heads/main\n" });
+      assert.equal((await del("/v1/bots/filled-stand-in/folder")).status, 409);
+      // And an empty .git below the root is someone's, not the launcher's.
+      const below = botFolder("below-stand-in");
+      fs.mkdirSync(path.join(below, "code", ".git"), { recursive: true });
+      const refused = await del("/v1/bots/below-stand-in/folder");
+      assert.equal(refused.status, 409);
+      assert.match(refused.json.error, /git checkout in it: code\/\.git/);
+      for (const folder of [filled, below]) fs.rmSync(folder, { recursive: true, force: true });
     });
 
     it("refuses (409, named) a folder with a subfolder it can't read, instead of a 500", { skip: process.getuid?.() === 0 && "root reads everything" }, async () => {

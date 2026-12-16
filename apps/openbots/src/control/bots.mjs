@@ -31,7 +31,7 @@ import * as path from "node:path";
 import { foldName } from "../paths.mjs";
 import { setAsideCut } from "../pidFile.mjs";
 import { botFolderTempDirs, projectsTempDir } from "./botTempDirs.mjs";
-import { removeBotShellEnv } from "./botFolderSettings.mjs";
+import { ensureGitStandIn, holdsOnlyEmpty, removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
 import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { markOpenBotMade } from "./ownerApi.mjs";
@@ -688,6 +688,8 @@ export function createBotFolder(paths, botId) {
   // Its own Claude settings dir, always: on Linux the sandbox's write deny on it binds only to a
   // path that exists, so an absent one could be made by the Bot with hooks off (t3Guard/api.mjs folderHooksProblem).
   fs.mkdirSync(path.join(folder, ".claude"), { mode: 0o755 });
+  // And its `.git` stand-in, an empty read-only dir (botFolderSettings.mjs ensureGitStandIn): no Bot makes a repository here.
+  ensureGitStandIn(folder);
   const removedAny = leftovers.removed > 0 || codexLeftovers.codexSessions > 0;
   return { created: true, path: folder, ...(removedAny ? { leftovers: { ...leftovers, codexSessions: codexLeftovers.codexSessions, bytes: leftovers.bytes + codexLeftovers.bytes } } : {}) };
 }
@@ -720,8 +722,10 @@ function walk(folder) {
       entries += 1;
       if (entries > MAX_WALK_ENTRIES) return done(true);
       const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
-      // `.GIT` is a checkout too where the filesystem ignores case (git opens `.git`).
-      if (foldName(entry.name) === ".git") checkouts.push(child);
+      // `.GIT` is a checkout too where the filesystem ignores case (git opens `.git`). Not the
+      // launcher's own `.git` stand-in at the root, empty or holding only the sandbox's empty mount
+      // points (botFolderSettings.mjs ensureGitStandIn): no checkout.
+      if (foldName(entry.name) === ".git" && !(relative === "" && entry.isDirectory() && holdsOnlyEmpty(path.join(folder, child)))) checkouts.push(child);
       if (entry.isDirectory()) stack.push(child);
       else if (entry.isFile()) {
         try {

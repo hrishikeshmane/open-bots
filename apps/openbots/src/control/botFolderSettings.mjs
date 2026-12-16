@@ -25,7 +25,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
-import { assertSegment, removeManaged, writeManaged } from "./fsguard.mjs";
+import { assertSegment, isPlaceholder, removeManaged, writeManaged } from "./fsguard.mjs";
 import { roomSeatFolders, seatDenyPlan, seatManagedEntry, seatManagedRule, seatOf, seatShellName } from "./roomSeats.mjs";
 import { botClaudeTempDirs, claudeProjectKey } from "./transcripts.mjs";
 
@@ -323,6 +323,58 @@ export function ensureBotShell(paths, shell) {
   if (current !== text) writeManaged(paths.controlDir, [BOT_SHELL_DIR, `${shell.slug}.env`], text, { mode: 0o600 });
 }
 
+/**
+ * A Bot folder's `.git`: an empty directory the launcher makes when nothing is there. A Bot folder
+ * is never a git checkout, and Claude runs `git` outside the sandbox at every session start, so a
+ * shell must not create a `.git` there (botsPolicy.mjs BOT_ROOT_ONLY: a sandbox write deny). On a
+ * path that does not exist that deny binds /dev/null, and git 2.56 refuses a `.git` that is no
+ * regular file or directory: every git command run from the folder, even `git config --global` or
+ * `git clone`, exited 128 "fatal: not a regular file" (git 2.47 ignored it). An empty directory is
+ * no repository to either (measured with Claude 2.1.345's sandbox on git 2.47.3 and 2.56.1: `git
+ * status` "not a git repository", `git config --global` exits 0), and the deny binds it read-only,
+ * so `git init`, a HEAD or an objects dir there are refused (verify:bots-offline (k), (w)). Claude
+ * then also binds its own denies inside it (`.git/hooks`, `.git/config`, `info/`, `worktrees/`, ...)
+ * and leaves some of their empty mount points behind (seven empty folders and an empty file,
+ * measured on 2.1.345): each ensure takes those out again (`holdsOnlyEmpty`). An empty 0444 file
+ * Codex's bwrap left at `.git` (fsguard.mjs isPlaceholder) is replaced. Anything else there (a
+ * checkout someone made, a file with something in it) is left alone: the deny binds it read-only.
+ * Returns a problem, or null.
+ */
+export function ensureGitStandIn(folder) {
+  const dir = path.join(folder, ".git");
+  try {
+    const stat = lstatOrNull(dir);
+    if (stat !== null && stat.isDirectory() && !stat.isSymbolicLink()) {
+      if (holdsOnlyEmpty(dir)) for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      return null;
+    }
+    if (stat !== null && !isPlaceholder(dir)) return null;
+    if (stat !== null) fs.rmSync(dir, { force: true });
+    fs.mkdirSync(dir, { mode: 0o755 });
+    return null;
+  } catch (error) {
+    if (error?.code === "EEXIST") return null;
+    return `${dir} not made (${error.message}): git commands in this Bot's folder may fail on a current git`;
+  }
+}
+
+/**
+ * Whether `dir` holds nothing but empty files and empty folders, one level of folders deep (what
+ * the sandbox's mount points leave in a Bot folder's `.git` stand-in), never through a link. A
+ * checkout always holds a file with something in it (HEAD).
+ */
+export function holdsOnlyEmpty(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true }).every((entry) => {
+      const child = path.join(dir, entry.name);
+      if (entry.isFile()) return fs.lstatSync(child).size === 0;
+      return entry.isDirectory() && fs.readdirSync(child).length === 0;
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Removes the env files of Bot folders that are gone (`<slug>.env` for no folder in `botFolders`). */
 function removeStaleEnvFiles(paths, botFolders, problems) {
   const dir = path.join(paths.controlDir, BOT_SHELL_DIR);
@@ -384,6 +436,9 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
   /** Room seats whose deny plans were cut by a cap (Fable rooms r1 change 5): the room host won't wake them. */
   const seatsTruncated = [];
   for (const folder of botFolders) {
+    // Its `.git` stand-in before anything a session could run (ensureGitStandIn).
+    const gitProblem = ensureGitStandIn(folder);
+    if (gitProblem !== null) problems.push(gitProblem);
     const plan = botFolderDenyPlan(paths, folder, botFolders, projectDirs);
     const temp = botFolderTempPlan(paths, folder, botFolders, tempEntries);
     truncated = Math.max(truncated, plan.truncated);
