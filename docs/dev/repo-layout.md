@@ -76,7 +76,8 @@ scripts/               the root commands: setup, overlay, dev, ws (one package's
                        runs, scan-private, smoke-fake, pack, install-cli, t3-bump, executor-bump, sync-ui, the verify-*
                        suites, make-icons, template-history
   lib/                 what those share (common.mjs, sourceImports and importCycles for check-layers, privateStack,
-                       processTree.mjs the process tree dev.mjs stops, wsArgs.mjs how ws.mjs passes a test file on…)
+                       processTree.mjs the process tree dev.mjs stops, wsArgs.mjs how ws.mjs passes a test file on…;
+                       botsOffline/: verify-bots-offline's setup, scratch host, harness and checks/<group>)
   qa/                  browser QA (browser.mjs, cdp.mjs), every *-e2e script and e2e-all.mjs, stubs/, fixtures/
   release/             tag.mjs and assets.mjs ([release.md](release.md))
   sandbox-tools/       the container build of the prebuilt bwrap and socat (sources.json pins its inputs)
