@@ -196,8 +196,6 @@ while doing it.
    - bot-kit `chat/feed.ts`: 3,002 lines, now 2,020, plus `feedRows.ts`, `feedRules.ts` and
      `feedChanges.ts`.
    - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
-   - bot-web `features/chat/Composer.tsx`: 1,490, now 1,111, plus `composerTypes.ts`, `composerSlots.tsx`,
-     `composerTiles.tsx` and its hooks `useComposerMenu`, `useComposerUploads`, `useComposerDrop`.
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
    - `control/server.mjs`: 1,607, now 1,206, plus `<area>Api.mjs`.
    - `control/botsSettings.mjs`: 1,786, now 377, plus five parts (`botsPolicy`, `botsRules`,
@@ -208,7 +206,7 @@ while doing it.
      on call order inside it, so cutting it would need one wide context object passed
      everywhere.
 
-   Still large: bot-web `Feed.tsx` (1,254) and `ChatView.tsx` (1,078). Cost M each; risk
+   Still large: bot-web `Composer.tsx` (1,483), `Feed.tsx` (1,254) and `ChatView.tsx` (1,078). Cost M each; risk
    medium, because other work changes the chat files most. A line count is not a design, so no
    check fails on size. The seams above are the rule.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and
