@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { pinnedCodexRelease, readSuiteOutput } from "../qa/offline-suites.mjs";
+import { installSet, pinnedCodexRelease, readSuiteOutput } from "../qa/offline-suites.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const installation = path.join(repo, "vendor/t3code/apps/server/src/provider/CodexInstallation.ts");
@@ -45,6 +45,16 @@ describe("reading a suite's run", () => {
   });
 });
 
+describe("what it installs", () => {
+  it("both providers by default, one with --only, nothing it does not know", () => {
+    assert.deepEqual(installSet(undefined), ["claude", "codex"]);
+    assert.deepEqual(installSet("claude"), ["claude"], "the macOS leg: no Codex");
+    assert.deepEqual(installSet("codex"), ["codex"]);
+    assert.equal(installSet("Claude"), null);
+    assert.equal(installSet(""), null);
+  });
+});
+
 describe("the Codex it installs", () => {
   const sample = `const RELEASES = {
   "linux-x64": {
@@ -68,6 +78,11 @@ describe("the Codex it installs", () => {
   it("refuses a pin without a full sha256 or from anywhere but Codex's own releases", () => {
     assert.equal(pinnedCodexRelease(sample.replace("a".repeat(64), "a".repeat(63)), "linux-x64"), null);
     assert.equal(pinnedCodexRelease(sample.replace("https://github.com/openai/codex/releases/download/", "https://example.com/"), "linux-x64"), null);
+  });
+
+  it("finds the pinned server's own macOS (Apple silicon) pin", { skip: fs.existsSync(installation) ? false : "no vendor/t3code checkout (npm run setup)" }, () => {
+    const release = pinnedCodexRelease(fs.readFileSync(installation, "utf8"), "darwin-arm64");
+    assert.ok(release !== null && /^\d+\.\d+\.\d+$/u.test(release.version) && release.archiveBytes > 0, JSON.stringify(release));
   });
 
   it("finds the pinned server's own Linux pin", { skip: fs.existsSync(installation) ? false : "no vendor/t3code checkout (npm run setup)" }, () => {
