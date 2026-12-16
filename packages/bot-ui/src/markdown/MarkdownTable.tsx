@@ -13,6 +13,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { ScrollArea } from "../components/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/tooltip";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
+import { SwapIcon } from "../components/SwapIcon";
 
 export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -57,7 +58,7 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
                 />
               }
             >
-              {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+              <SwapIcon first={<CopyIcon className="size-3" />} second={<CheckIcon className="size-3" />} shown={copied ? "second" : "first"} />
             </TooltipTrigger>
             <TooltipPopup side="top">{copyLabel}</TooltipPopup>
           </Tooltip>
