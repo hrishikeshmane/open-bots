@@ -23,7 +23,7 @@ import * as path from "node:path";
 import { canonicalPath } from "../paths.mjs";
 import * as Bots from "./bots.mjs";
 import { botsProviderInfo, lastProbeFailed } from "./botsProviderInfo.mjs";
-import { codexBotsInfo, codexBotsVerify, ensureCodexBotsConfig, scanCodexFolders } from "./codexBotsConfig.mjs";
+import { codexBotsInfo, codexBotsVerify, codexEnsureSettled, ensureCodexBotsConfigAsync, scanCodexFolders } from "./codexBotsConfig.mjs";
 import { codexApprovalCheck, codexCallResult, codexCallResults } from "./codexRollout.mjs";
 import { editGrantCheck } from "./editGrant.mjs";
 import { probeT3, readEndpoints } from "./endpoints.mjs";
@@ -57,11 +57,15 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas })
     }],
     ["PUT", ["v1", "bots-provider", "options"], async (request) => ensure({ options: await readJson(request) })],
     // codex-bots (codexBotsConfig.mjs, codexRollout.mjs): its CODEX_HOME, and the escalation gate's facts.
-    ["GET", ["v1", "codex-bots"], () => ({ ...codexBotsInfo(paths), approvalChecks: { ...codexChecks } })],
+    // After any ensure under way: its config.toml is answered for only once its sandbox trial has run.
+    ["GET", ["v1", "codex-bots"], async () => {
+      await codexEnsureSettled(paths);
+      return { ...codexBotsInfo(paths), approvalChecks: { ...codexChecks } };
+    }],
     ["POST", ["v1", "codex-bots", "ensure"], async (request) => {
       // `retrySandbox` (Re-check, RC3-04): run the sandbox trial again even if one just failed.
       const body = await readJson(request);
-      const info = ensureCodexBotsConfig(paths, { freshTrial: body?.retrySandbox === true });
+      const info = await ensureCodexBotsConfigAsync(paths, { freshTrial: body?.retrySandbox === true });
       await refreshPersonas();
       return info;
     }],
@@ -94,6 +98,8 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas })
       }
       // "Allow this session" on a command only while the installed Codex is the one the offline
       // suite last passed on (e2: its session cache keeps the escalation bit). Fable round 2, change 2.
+      // The Codex an ensure under way records is the one judged.
+      if (result.verdict === "sandboxed") await codexEnsureSettled(paths);
       return { ...result, sessionAllowed: result.verdict === "sandboxed" ? codexBotsVerify(paths).state === "verified" : result.verdict === "allowed" };
     }],
     // What a Codex Bot's call did, for the chat's rows T3 leaves short (every file of a patch, a
