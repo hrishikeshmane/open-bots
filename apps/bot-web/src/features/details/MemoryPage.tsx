@@ -613,9 +613,14 @@ function MemoryBody(props: { readonly bot: DetailsBot }) {
     );
   }
   return (
-    <div className={cn("grid gap-6", shell.mode === "phone" ? "grid-cols-1" : "grid-cols-[minmax(0,13rem)_minmax(0,1fr)]")} data-testid="memory-page">
-      {sidebar}
-      {file ? <FileView botName={bot.name} file={file} focusLine={focusLine} key={file.path} ledger={memory.ledger} onDirty={setDirty} target={target} writes={writes} /> : null}
+    // Side by side only where the page has room for both (in rem, so a larger text size asks for
+    // more px): the files' 13rem, the gap and a file's ~14rem. Narrower (a phone, a short pane at a
+    // large text size), the file reads under the list, whole, instead of in a sliver.
+    <div className="@container/memory-page">
+      <div className={cn("grid gap-6", shell.mode !== "phone" && "@min-[28.5rem]/memory-page:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]")} data-testid="memory-page">
+        {sidebar}
+        {file ? <FileView botName={bot.name} file={file} focusLine={focusLine} key={file.path} ledger={memory.ledger} onDirty={setDirty} target={target} writes={writes} /> : null}
+      </div>
     </div>
   );
 }

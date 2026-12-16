@@ -43,8 +43,10 @@ export function BotPageHeader(props: { readonly slug: string; readonly bot: Deta
   }
   return (
     <header className="flex h-15 shrink-0 items-center gap-2 px-3 sm:ps-4 sm:pe-3" data-slot="page-header" data-testid="bot-page-header">
+      {/* When the row is short (a large text size, a narrow pane), the Bot's name gives way first:
+          the page's own name is what this page is, and the Bot is in the face, the link's title and the chat. */}
       <WorkspaceBreadcrumb ariaLabel="Page" className="min-w-0 flex-1">
-        <WorkspaceBreadcrumbItem className="shrink-0">
+        <WorkspaceBreadcrumbItem className="min-w-0 shrink">
           <Link
             className="inline-flex max-w-48 min-w-0 items-center gap-2 rounded-md py-1 ps-1 pe-1.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
             data-testid="bot-page-home"
@@ -52,7 +54,7 @@ export function BotPageHeader(props: { readonly slug: string; readonly bot: Deta
             title={`${name}: home chat`}
             to="/bots/$slug"
           >
-            {face(24)}
+            <span className="shrink-0">{face(24)}</span>
             <span className="truncate font-semibold" dir="auto">
               {name}
             </span>
@@ -61,7 +63,7 @@ export function BotPageHeader(props: { readonly slug: string; readonly bot: Deta
         <WorkspaceBreadcrumbSeparator>
           <ChevronRightIcon className="size-3.5 text-faint" />
         </WorkspaceBreadcrumbSeparator>
-        <WorkspaceBreadcrumbItem className="min-w-0 flex-1" current>
+        <WorkspaceBreadcrumbItem className="min-w-0 shrink-0" current>
           <h1 className="truncate px-1 text-14.5 font-semibold text-strong">{props.title}</h1>
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
