@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as http from "node:http";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -77,5 +78,45 @@ describe("install.sh at a terminal", { skip: !hasScript || !hasCurl ? "needs scr
     assert.ok(!lines.some((line) => /#{10,}|100\.0%/u.test(line)), `a finished progress bar was left: ${JSON.stringify(lines)}`);
     assert.ok(!lines.some((line) => /Finding the newest release/u.test(line)), JSON.stringify(lines));
     assert.match(lines[0], /^Installing OpenBots 9\.9\.9/u, JSON.stringify(lines));
+  });
+
+  it("says how to carry on when Ctrl-C stops it mid-download, and leaves no state folder it made", async () => {
+    const version = "9.9.8";
+    // A release whose package never finishes downloading: the installer is in its progress bar when Ctrl-C comes.
+    let started;
+    const downloading = new Promise((resolve) => (started = resolve));
+    const slow = http.createServer((request, response) => {
+      if (request.url.endsWith("/releases/latest")) return response.end(`{"tag_name": "v${version}"}\n`);
+      if (request.url.endsWith("/SHA256SUMS")) return response.end(`${"a".repeat(64)}  openbots-${version}.tgz\n`);
+      if (request.url.endsWith(".tgz")) {
+        response.writeHead(200, { "content-length": String(10_000_000) });
+        response.write(Buffer.alloc(100_000));
+        return started();
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise((resolve) => slow.listen(0, "127.0.0.1", resolve));
+    const home = path.join(scratch, "home-stopped");
+    fs.mkdirSync(home);
+    const run = spawn("script", ["-qfec", `sh ${JSON.stringify(path.join(repo, "install.sh"))} --no-setup`, "/dev/null"], {
+      env: { HOME: home, PATH: process.env.PATH, TERM: "xterm-256color", OPEN_BOTS_RELEASE_TEST_BASE_URL: `http://127.0.0.1:${slow.address().port}` },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let raw = "";
+    run.stdout.on("data", (chunk) => (raw += chunk));
+    const ended = new Promise((resolve) => run.once("exit", (code) => resolve(code)));
+    try {
+      await Promise.race([downloading, ended]);
+      // The terminal's Ctrl-C (script(1) passes it to the pseudo-terminal, whose line discipline signals the job).
+      run.stdin.write("\x03");
+      const code = await Promise.race([ended, new Promise((resolve) => setTimeout(() => resolve("no exit within 20 s"), 20_000))]);
+      assert.equal(code, 130, raw);
+      assert.match(raw, /Install stopped\. Run the same command again to carry on\./u, raw);
+      assert.ok(!fs.existsSync(path.join(home, ".openbots")), "the state folder this run made is gone");
+    } finally {
+      if (run.exitCode === null) run.kill("SIGTERM");
+      slow.closeAllConnections();
+      slow.close();
+    }
   });
 });

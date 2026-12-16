@@ -4,8 +4,8 @@ exit 0
   openbots status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
                                  which ports, where its state is, what keeps it running
   openbots status --bots [--json]
-                                 each Bot: its last run, what waits on you (cards, held channel messages,
-                                 handoffs, a reply that asks you), its next routine, today's runs, one word
+                                 each Bot: its last reply, what waits on you (cards, held channel messages,
+                                 handoffs, a reply that asks you), its next routine, its own starts today, one word
 
 Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
 `openbots --help` lists every command.

@@ -44,6 +44,7 @@ import { loadScriptClient } from "./limits/kit.mjs";
 import { APP_DIR, REPO_ROOT, canonicalPath } from "./paths.mjs";
 import { installServerRuntime, serverRuntimeStatus } from "./runtime.mjs";
 import { offlineArchive } from "./serverFetch.mjs";
+import { pathAdvice } from "./pathAdvice.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
 import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
@@ -326,12 +327,17 @@ export async function runSetup(ctx) {
     (ctx.exit ?? process.exit)(130);
   };
   process.on("SIGINT", interrupted);
+  // A step that ends the process with its own failure (the CLI's die: a start that finds no web app)
+  // clears the live row first, so the error starts on a line of its own (`ctx.beforeDie`: the CLI's hooks).
+  const clearBeforeDie = () => void liveRow?.clear();
+  ctx.beforeDie?.push(clearBeforeDie);
   try {
     return await setupSteps(ctx, { out, liveRow });
   } finally {
     // A Ctrl-C that also stopped a step's child (tar, a trial) ends here as a stop, not as that step's failure.
     await letSignalsIn();
     process.off("SIGINT", interrupted);
+    if (ctx.beforeDie?.includes(clearBeforeDie)) ctx.beforeDie.splice(ctx.beforeDie.indexOf(clearBeforeDie), 1);
   }
 }
 
@@ -408,6 +414,8 @@ async function setupSteps(ctx, { out, liveRow }) {
 
   const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
   if (!PACKAGED) {
+    // A clone set up before `npm run build` stops here, before the server is fetched and started for nothing.
+    if (!check && ctx.webBuilt && !ctx.webBuilt()) return stop("the web app isn't built in this checkout yet", "WEB_APP_MISSING");
     // A person who already ran `npm run install-cli` is not told to run it again.
     ok("Installed", checkoutShimInstalled(binDir) ? `runs from this checkout (${short(REPO_ROOT)}), as \`openbots\` in ${short(binDir)}` : `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
   } else if (check) {
@@ -424,7 +432,7 @@ async function setupSteps(ctx, { out, liveRow }) {
     if (shim.conflict) note("Command", `${short(shim.file)} is ${shim.conflict === "checkout" ? "a checkout's" : "not OpenBots'"} and stays: \`${process.execPath} ${appPaths(layout).launcher}\` runs this install`);
     if (active !== version) note("Installed", `OpenBots ${active} is newer than this ${version} and stays`);
     else ok("Installed", `the openbots command is in ${short(binDir)}`, news);
-    if (!onPath(binDir)) nexts.push(`Add it to your PATH: export PATH="${binDir}:$PATH" (in ~/.bashrc or ~/.zshrc), then open a new terminal.`);
+    if (!onPath(binDir)) nexts.push(`${pathAdvice(binDir, { home })}.`);
   }
 
   // The server: what start runs, so nothing below (and no later start) downloads it.

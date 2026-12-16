@@ -167,7 +167,8 @@ What it does, in order:
    With `OPEN_BOTS_HOME` set to a folder of your own it stays off unless you add `-- --service`.
 
 It never uses `sudo` and never edits your shell's startup files: when `~/.local/bin` isn't on your
-`PATH` it prints the one line to add. Everything it writes is inside your home folder, with one
+`PATH` it prints the one line to add. Stopped with Ctrl-C, it says "Install stopped. Run the same
+command again to carry on.", and running the same line again carries on. Everything it writes is inside your home folder, with one
 exception: on a Linux with no user service manager, the always-on service is two lines in your own
 crontab.
 
