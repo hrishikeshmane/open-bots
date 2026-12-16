@@ -69,8 +69,8 @@ Commands:
   status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
                         which ports, where its state is, what keeps it running
   status --bots [--json]
-                        each Bot: its last run, what waits on you (cards, held channel messages,
-                        handoffs, a reply that asks you), its next routine, today's runs, one word
+                        each Bot: its last reply, what waits on you (cards, held channel messages,
+                        handoffs, a reply that asks you), its next routine, its own starts today, one word
   run                   OpenBots in the foreground: what a service runs
   service install [--cron] | status [--json] | show | restart | uninstall
                         keep OpenBots running across logouts and restarts (a systemd user service,
