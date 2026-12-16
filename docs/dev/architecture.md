@@ -196,6 +196,7 @@ while doing it.
    - bot-kit `chat/feed.ts`: 3,002 lines, now 2,020, plus `feedRows.ts`, `feedRules.ts` and
      `feedChanges.ts`.
    - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
+   - `scripts/qa/calm-shots.ts`: 1,602, now 431, plus `calm-shots-seed.ts`, `calm-shots-surfaces.ts` and `calm-shots-audit.ts`.
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
    - `control/server.mjs`: 1,607, now 1,206, plus `<area>Api.mjs`.
    - `control/botsSettings.mjs`: 1,786, now 377, plus five parts (`botsPolicy`, `botsRules`,

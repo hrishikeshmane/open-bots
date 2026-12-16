@@ -558,7 +558,7 @@ scroller's sticky bar, one whose hit area a fixed bar cuts; not named: a 44 px b
 out over another; covered: one under an open sheet) and stops if it names the wrong ones; `--self-check`
 runs only that (seconds, no stack, no build). Each finding names where
 a reach stopped (`stops`). No control is left out by name for being out of reach. One finding is
-excused by name on purpose (`PHONE_TARGET_EXCEPTIONS` in the script, with its reason): the
+excused by name on purpose (`PHONE_TARGET_EXCEPTIONS` in `calm-shots-audit.ts`, with its reason): the
 composer's one-line field (a tap anywhere on the composer's surface focuses it).
 
 The flags, in short (the script's header has the full list; it has no `--help`): `--out DIR`
