@@ -18,6 +18,8 @@
 //     marked `data-linked`, and the `#message=` hash is gone; a link to a message that isn't there
 //     says so quietly;
 //   - a send that fails shows Retry and Delete; Delete takes it out of the chat.
+//   - the composer's own lines (typing four) keep the newest row above it while you are at the
+//     bottom, and move nothing while you have scrolled up (qa-5 F4).
 // Screenshots at 1440x900 (dark and light) and 390x844 (dark); `--shots DIR` also writes the wave
 // shots of a linked message (1440 and 390, dark and light) and of a failed send (1440 dark).
 //
@@ -171,6 +173,22 @@ try {
     ...theme(dark),
     { sleep: 250 },
   ];
+  // Sets the composer's field as typing does (the native setter, an input event), lets the layout
+  // settle, and says where the view is and where the newest row ends against the composer's top.
+  const growBy = (text: string) => `
+    const feed = document.querySelector('[data-testid=chat-feed]');
+    const field = document.querySelector('[data-testid=composer-input]');
+    const composer = document.querySelector('[data-testid=composer]');
+    if (!feed || !field || !composer) return null;
+    const before = { top: Math.round(feed.scrollTop), max: Math.round(feed.scrollHeight - feed.clientHeight) };
+    field.focus({ preventScroll: true });
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(text)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    for (let i = 0; i < 3; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const last = [...feed.querySelectorAll('[data-row-key]:not([data-row-empty])')].at(-1)?.getBoundingClientRect();
+    return { before, after: { top: Math.round(feed.scrollTop), max: Math.round(feed.scrollHeight - feed.clientHeight) }, lastBottom: last ? Math.round(last.bottom) : null, composerTop: Math.round(composer.getBoundingClientRect().top) };
+  `;
   const bubbleColor = json("bubble-color", "const bubble = [...document.querySelectorAll('[data-testid=user-message] [data-message-target]')].at(-1); return bubble ? getComputedStyle(bubble).backgroundColor : null;");
 
   const steps: Array<Record<string, unknown>> = [
@@ -270,6 +288,18 @@ try {
     ...theme(true),
     { sleep: 800 },
     json("reaction-after-reload", "return [...document.querySelectorAll('[data-testid=reaction-pill]')].map((pill) => pill.textContent);"),
+    // The composer's own lines (qa-5 F4): at the newest row, four typed lines keep the newest row
+    // above the composer; scrolled up, typing moves nothing.
+    { eval: "(() => { const feed = document.querySelector('[data-testid=chat-feed]'); feed.scrollTop = feed.scrollHeight; return 'noop'; })()" },
+    { sleep: 800 },
+    json("grow-at-bottom", growBy("one\ntwo\nthree\nfour")),
+    json("grow-cleared", growBy("")),
+    { eval: "(() => { const feed = document.querySelector('[data-testid=chat-feed]'); feed.scrollTop = feed.scrollHeight - feed.clientHeight - 300; return 'noop'; })()" },
+    { sleep: 800 },
+    json("grow-scrolled-up", growBy("one\ntwo\nthree\nfour")),
+    json("grow-cleared-up", growBy("")),
+    { eval: "(() => { const feed = document.querySelector('[data-testid=chat-feed]'); feed.scrollTop = feed.scrollHeight; return 'noop'; })()" },
+    { sleep: 400 },
     // Copy link on a reply (the older, folded one: the link has to scroll there).
     { eval: `${rowOf("assistant", "0")}?.scrollIntoView({ block: 'center' }), 'noop'` },
     showToolbar(rowOf("assistant", "0")),
@@ -438,6 +468,13 @@ try {
   check("Edit is on your last message only", editButtons.length >= 3 && editButtons.at(-1) === true && editButtons.slice(0, -1).every((has) => !has), editButtons);
   const edit = seen.get("edit") as { field: string | null; quote: string | null } | undefined;
   check("Edit puts your text in the field and the quote back above it", edit?.field === "Book Lisbon then." && (edit.quote ?? "").startsWith("QuotingOffsite options"), edit);
+  type Grow = { before: { top: number; max: number }; after: { top: number; max: number }; lastBottom: number | null; composerTop: number } | null | undefined;
+  const grown = seen.get("grow-at-bottom") as Grow;
+  check("typing four lines at the newest row keeps it in view: the view follows the composer and the newest row ends above it", grown != null && grown.after.max - grown.before.max >= 40 && Math.abs(grown.after.top - grown.after.max) <= 2 && grown.lastBottom !== null && grown.lastBottom <= grown.composerTop + 1, grown);
+  const cleared = seen.get("grow-cleared") as Grow;
+  check("…and clearing them leaves it at the newest row", cleared != null && cleared.after.max < cleared.before.max && Math.abs(cleared.after.top - cleared.after.max) <= 2, cleared);
+  const up = seen.get("grow-scrolled-up") as Grow;
+  check("scrolled up, typing four lines moves nothing", up != null && up.after.max - up.before.max >= 40 && Math.abs(up.after.top - up.before.top) <= 1, up);
   check("a reaction stays in this browser after a reload", JSON.stringify(seen.get("reaction-after-reload")) === JSON.stringify(["🎉"]), seen.get("reaction-after-reload"));
   // rgb(…) or color(srgb r g b) (what a color-mix computes to), as 0–255.
   const rgb = (value: unknown) => {
