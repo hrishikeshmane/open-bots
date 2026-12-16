@@ -332,6 +332,22 @@ const jsonValue = (body: string, key: string): string | null => {
 };
 
 /**
+ * The words a block cut at its start opens with: what is left of the value it was cut inside, up to
+ * that value's closing quote. Null when the body opens on a key (no value was cut), or when the next
+ * key is "to" or "task": the cut value came before the task (the block's `to`, a slug, not words).
+ */
+const leadingValue = (body: string): string | null => {
+  const found = /^((?:[^"\\{]|\\.)*)"\s*(?:,\s*"(\w+)"\s*:|\})/.exec(body);
+  if (found === null || found[2] === "to" || found[2] === "task") return null;
+  let value = found[1]!;
+  try {
+    value = JSON.parse(`"${value}"`) as string;
+  } catch {}
+  value = value.trim();
+  return value === "" ? null : value;
+};
+
+/**
  * The pinned server hides a message's code marks in its search snippets ("```py\nf()\n```" reads
  * "py f()", ThreadSearch `sliceWithoutMarks`), so a handoff block reaches us as
  * `openbots-handoff {"to": …}` with no fence, or, cut at its start, as `…email to Ana", "reply":
@@ -413,7 +429,10 @@ export function handoffBlockSnippet(raw: string, nameOf: (to: string) => string)
   let from = 0;
   for (const block of blocks) {
     const to = jsonValue(block.body, "to");
-    const words = [jsonValue(block.body, "task"), jsonValue(block.body, "context")].filter((value) => value !== null);
+    // A block cut at its start opens inside a value: its words are where the match is, so keep them
+    // (qa-5: "…Hand off: Lisbon…" had lost the "offsite" it was found by), unless they end the `to`.
+    const partial = block.at === 0 && block.cut ? leadingValue(block.body) : null;
+    const words = [partial, jsonValue(block.body, "task"), jsonValue(block.body, "context")].filter((value) => value !== null);
     const title = to === null || to.endsWith("…") ? "Hand off" : `Hand off to ${nameOf(to)}`;
     const card = `${title}${words.length > 0 ? `: ${words.join(" · ")}` : ""}`;
     // A block cut at the start ends at its own fence: only a block with no closing fence was cut at the end.
