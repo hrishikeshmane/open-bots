@@ -39,19 +39,17 @@
  * field's own lines beyond the first, so the feed can tell your typing from a card docking.
  */
 import { composerKeyAction, composerPlaceholder, dispatchLabel, PHONE_PLACEHOLDER_CHARS, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
-import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, MAX_IMAGE_BYTES, MODEL_IMAGE_ACCEPT, modelImageType, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
+import { attachmentRoute, MAX_FILES_PER_MESSAGE, MAX_IMAGE_BYTES, MODEL_IMAGE_ACCEPT, modelImageType, withFileTrailers, withinFileCap } from "@open-bots/bot-kit/files";
 import { ComposerCommandMenu } from "@open-bots/bot-ui/chat/ComposerCommandMenu";
 import { ComposerImageThumbnail } from "@open-bots/bot-ui/chat/ComposerImageThumbnail";
 import { ExpandedImageDialog } from "@open-bots/bot-ui/media/ExpandedImageDialog";
-import { resolveComposerMenuActiveItemId } from "@open-bots/bot-ui/composer/composerMenuHighlight";
 import { listContinuationForEnter, listIndentForTab, listOutdentForTab, type ComposerListEdit } from "@open-bots/bot-ui/composer/composerListContinuation";
 import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type ComposerPromptHistoryPosition } from "@open-bots/bot-ui/composer/composerPromptHistory";
-import { applyComposerMenuItem, detectComposerTrigger, searchComposerMenuItems, type ComposerMenuItem } from "@open-bots/bot-ui/composer/composerSlashCommandSearch";
+import { applyComposerMenuItem, type ComposerMenuItem } from "@open-bots/bot-ui/composer/composerSlashCommandSearch";
 import { isHeicImageFile, prepareImageForAttachment, readFileAsDataUrl } from "@open-bots/bot-ui/lib/imageCompression";
 import { ComposerControl, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
 import { ComposerSendButton, ComposerStopButton } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
 import { FailureAction } from "@open-bots/bot-ui/chat/FailureAction";
-import { FileName } from "@open-bots/bot-ui/chat/FileName";
 import { ComposerSurface, composerMainSurfaceClassName } from "@open-bots/bot-ui/chat/ComposerSurface";
 import { QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -60,13 +58,11 @@ import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { textDirection } from "@open-bots/bot-ui/lib/textDirection";
-import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
-import { FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
-import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ChatFileAttachmentRef, CommandResult } from "@open-bots/t3-adapter";
 
-import { readCssDuration } from "../../lib/cssTime";
 import type { UploadOutcome } from "../../lib/files";
 import { toast } from "../../lib/toast";
 import { ConsentSheet } from "../voice/ConsentSheet";
@@ -74,152 +70,21 @@ import { DictateError, DictateMic, DictateToolbar, useDictateToolbar } from "../
 import { useDictation } from "../voice/useDictation";
 import { givenBackText, readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
 import type { ComposerExtras } from "./composerExtras";
+import { composerSlots, Slot } from "./composerSlots";
+import { CHIP_ENTER, leaveTile, PendingFileTile, REMOVE_BADGE } from "./composerTiles";
+import { docBusy, RUNTIME_MODE_LABELS, type ComposerHandle, type Image, type ImageDraft, type ModelChoice, type PendingFile } from "./composerTypes";
+import { useComposerDrop } from "./useComposerDrop";
+import { useComposerMenu } from "./useComposerMenu";
+import { useComposerUploads } from "./useComposerUploads";
 
-export interface ComposerHandle {
-  readonly focus: () => void;
-  readonly setText: (text: string) => void;
-  /** What the field holds now (Edit doesn't write over it). */
-  readonly getText: () => string;
-  /**
-   * Words that didn't go (a failed send) come back to the field: before what is typed there, which
-   * stays (`givenBackText`), and saved as the draft at once, so a reload right away keeps them.
-   */
-  readonly giveBack: (text: string) => void;
-  /**
-   * The px of the composer's height that are its field's own lines beyond the first (0 for one
-   * line), current as of the last layout: a change of the composer's height by exactly the change
-   * of this is your own typing, which the feed can leave alone instead of re-anchoring.
-   */
-  readonly fieldGrowth: () => number;
-}
+export { composerSlots, type ComposerSlots } from "./composerSlots";
+export { RUNTIME_MODE_LABELS, type ComposerHandle, type ModelChoice } from "./composerTypes";
 
-export interface ModelChoice {
-  readonly instanceId: string;
-  readonly slug: string;
-  readonly name: string;
-}
-
-export const RUNTIME_MODE_LABELS: Readonly<Record<string, string>> = {
-  "approval-required": "Asks first",
-  "auto-accept-edits": "Auto-accept edits",
-  auto: "Auto",
-  "full-access": "Full access",
-};
-
-interface Image {
-  readonly name: string;
-  readonly mimeType: string;
-  readonly sizeBytes: number;
-  readonly dataUrl: string;
-}
-
-/**
- * An image for the model: shown at once from its source (T3's preparing placeholder) while it is
- * fitted and encoded, then ready with what is sent.
- */
-type ImageDraft =
-  | { readonly id: number; readonly status: "preparing"; readonly source: File }
-  | ({ readonly id: number; readonly status: "ready"; readonly file: File } & Image);
-
-/**
- * A file that is not a model image. `inbox`: the Bot's inbox/, uploaded when the message is sent
- * (`entry` once it is: a retry skips it). `attachment`: T3 keeps it for the message, uploaded as
- * soon as it is attached (`upload` says how far).
- */
-type PendingFile = {
-  readonly id: number;
-  readonly file: File;
-  /** Its face in the composer: an image's thumbnail, a video's poster frame, or a chip. */
-  readonly thumbnail: "image" | "video" | null;
-} & (
-  | { readonly route: "inbox"; readonly entry: FileEntry | null }
-  | {
-      readonly route: "attachment";
-      readonly upload: { readonly status: "uploading"; readonly progress: number } | { readonly status: "ready"; readonly ref: ChatFileAttachmentRef } | { readonly status: "failed"; readonly error: string };
-    }
-);
 let nextFileId = 1;
-const fileName = (doc: PendingFile) => (doc.route === "inbox" ? (doc.entry?.name ?? doc.file.name) : doc.file.name);
-const docBusy = (doc: PendingFile, uploadingInbox: boolean) => (doc.route === "inbox" ? uploadingInbox && doc.entry === null : doc.upload.status === "uploading");
 
 /** The caret's line is the field's first (↑ walks history only from there) or last (↓). */
 const caretOnFirstLine = (element: HTMLTextAreaElement) => element.selectionStart === element.selectionEnd && !element.value.slice(0, element.selectionStart).includes("\n");
 const caretOnLastLine = (element: HTMLTextAreaElement) => element.selectionStart === element.selectionEnd && !element.value.slice(element.selectionEnd).includes("\n");
-
-/**
- * The two fixed slots at the end of the composer's row. `primary` (the far end, where Send always
- * is): Send with a draft, Stop while the Bot works, else the accent dictate circle. `lead` (just
- * before it): the ghost mic, or Stop when a draft takes the primary slot during a run. With no
- * dictation, the lead slot only exists for that Stop.
- */
-export interface ComposerSlots {
-  readonly lead: "mic" | "stop" | null;
-  readonly primary: "send" | "stop" | "dictate" | null;
-}
-export function composerSlots(state: { readonly running: boolean; readonly draft: boolean; readonly canDictate: boolean }): ComposerSlots {
-  const mic = state.canDictate ? "mic" : null;
-  if (state.running) return state.draft ? { lead: "stop", primary: "send" } : { lead: mic, primary: "stop" };
-  return state.draft ? { lead: mic, primary: "send" } : { lead: null, primary: state.canDictate ? "dictate" : null };
-}
-
-/** A slot's candidates share one grid cell; the shown one crossfades in (--duration-swap), the rest are inert. */
-const SWAP_CELL =
-  "col-start-1 row-start-1 grid place-items-center transition-[opacity,scale] duration-(--duration-swap) ease-out motion-reduce:transition-opacity data-hidden:pointer-events-none data-hidden:opacity-0 motion-safe:data-hidden:scale-90";
-function Slot(props: { readonly shown: string | null; readonly className: string; readonly items: ReadonlyArray<readonly [key: string, render: (shown: boolean) => ReactNode]> }) {
-  return (
-    <span className={cn("grid shrink-0", props.className)} data-slot-shown={props.shown ?? undefined}>
-      {props.items.map(([key, render]) => {
-        const shown = key === props.shown;
-        return (
-          <span className={SWAP_CELL} data-hidden={shown ? undefined : ""} inert={!shown || undefined} key={key}>
-            {render(shown)}
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
-/**
- * A thumbnail or chip leaving (Emil: exits quicker and smaller than entrances; choreograph: what
- * leaves stops taking space at once). It is lifted out of the row where it stands and fades and
- * shrinks to 0.9 over --duration-exit, while the tiles after it slide into its place over the same
- * time (a FLIP on `translate`, --ease-out), so the row never jumps. The last tile fades in place
- * first: the row then closes and the chat glides with it. Reduced motion: the fade, no travel.
- */
-function leaveTile(element: Element | null, done: () => void): void {
-  const row = element?.parentElement ?? null;
-  if (!(element instanceof HTMLElement) || row === null || typeof element.animate !== "function") {
-    done();
-    return;
-  }
-  const reduce = prefersReducedMotion();
-  const styles = getComputedStyle(document.documentElement);
-  const timing = { duration: readCssDuration("--duration-exit", 150, styles), easing: styles.getPropertyValue("--ease-out").trim() || "cubic-bezier(0.23, 1, 0.32, 1)" };
-  const others = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child !== element);
-  if (!reduce && others.some((child) => child.matches(TILE))) {
-    const before = others.map((child) => child.getBoundingClientRect());
-    const box = element.getBoundingClientRect();
-    const frame = row.getBoundingClientRect();
-    Object.assign(element.style, { position: "absolute", left: `${box.left - frame.left}px`, top: `${box.top - frame.top}px`, pointerEvents: "none" });
-    others.forEach((child, index) => {
-      const after = child.getBoundingClientRect();
-      const dx = before[index]!.left - after.left;
-      const dy = before[index]!.top - after.top;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) child.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], timing);
-    });
-  }
-  const animation = element.animate(reduce ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "0.9" }], { ...timing, fill: "forwards" });
-  animation.onfinish = done;
-  animation.oncancel = done;
-}
-const TILE = "[data-testid=composer-file], [data-testid=composer-image]";
-/**
- * A tile arriving: it rises 4px and grows from 0.95 as it fades in, once, when it mounts
- * (@starting-style; --duration-enter, --ease-out); never again as the row changes. Reduced motion: the fade.
- */
-const CHIP_ENTER =
-  "transition-[opacity,scale,translate] duration-(--duration-enter) ease-out starting:opacity-0 motion-safe:starting:translate-y-(--motion-rise) motion-safe:starting:scale-95";
 
 function IconButton(props: { readonly label: string; readonly className?: string | undefined; readonly children?: ReactNode } & React.ComponentProps<"button">) {
   const { label, className, children, ...rest } = props;
@@ -237,118 +102,6 @@ function IconButton(props: { readonly label: string; readonly className?: string
     >
       {children}
     </button>
-  );
-}
-
-/** A picked file's object URL while it is shown (revoked when it goes); null where there is none (tests). */
-function useObjectUrl(file: File, wanted: boolean): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!wanted || typeof URL.createObjectURL !== "function") return;
-    const next = URL.createObjectURL(file);
-    setUrl(next);
-    return () => {
-      URL.revokeObjectURL(next);
-      setUrl(null);
-    };
-  }, [file, wanted]);
-  return url;
-}
-
-const REMOVE_BADGE = "press absolute -end-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-strong text-canvas shadow-float disabled:opacity-40";
-
-/**
- * A file for the inbox/ in the composer: an image's thumbnail (tap it to see it large, as a model
- * image's), a video's poster frame (its first frame from the local file, `preload="metadata"`,
- * never played; a chip when the browser can't read it), or a chip with its name and size. Each
- * has its Remove.
- */
-function PendingFileTile(props: {
-  readonly doc: PendingFile;
-  readonly busy: boolean;
-  readonly locked: boolean;
-  readonly onRemove: (element: Element | null) => void;
-  readonly onView: (image: { readonly src: string; readonly name: string; readonly mimeType: string }, origin: DOMRect) => void;
-}) {
-  const { doc } = props;
-  const [unreadable, setUnreadable] = useState(false);
-  const visual = doc.thumbnail !== null && !unreadable;
-  const url = useObjectUrl(doc.file, visual);
-  const name = fileName(doc);
-  const upload = doc.route === "attachment" ? doc.upload : null;
-  // An upload in progress says how far; a failed one says why (Remove, then attach it again).
-  const status = upload?.status === "uploading" ? `${Math.round(upload.progress * 100)}%` : upload?.status === "failed" ? "Didn't upload" : formatFileSize(doc.file.size);
-  const remove = (event: React.MouseEvent<HTMLButtonElement>) => props.onRemove(event.currentTarget.closest("[data-testid=composer-file]"));
-  if (visual) {
-    return (
-      <span className={cn("group/thumb relative", CHIP_ENTER)} data-kind={doc.thumbnail} data-route={doc.route} data-testid="composer-file" title={`${name} · ${upload?.status === "failed" ? upload.error : formatFileSize(doc.file.size)}`}>
-        {url === null ? (
-          // The object URL comes after the first paint: the tile's place, not a chip that jumps.
-          <span aria-label={name} className="block size-12 rounded-lg border border-border-soft bg-control" role="img" />
-        ) : doc.thumbnail === "image" ? (
-          <button
-            aria-label={`View ${name}`}
-            className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={(event) => props.onView({ src: url, name, mimeType: doc.file.type }, event.currentTarget.getBoundingClientRect())}
-            type="button"
-          >
-            <img alt={name} className="size-12 rounded-lg border border-border-soft object-cover" onError={() => setUnreadable(true)} src={url} />
-          </button>
-        ) : (
-          <>
-            <video
-              aria-label={name}
-              className="size-12 rounded-lg border border-border-soft bg-control object-cover"
-              data-testid="composer-video"
-              muted
-              onError={() => setUnreadable(true)}
-              playsInline
-              preload="metadata"
-              src={`${url}#t=0.1`}
-            />
-            <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
-              <span className="grid size-5 place-items-center rounded-full bg-strong/70 text-canvas">
-                <PlayIcon className="size-2.5 fill-current" />
-              </span>
-            </span>
-          </>
-        )}
-        {props.busy ? (
-          <span className="absolute inset-0 grid place-items-center rounded-lg bg-canvas/60">
-            <Spinner className="size-3.5" />
-          </span>
-        ) : null}
-        <button aria-label={`Remove ${doc.file.name}`} className={REMOVE_BADGE} disabled={props.locked} onClick={remove} type="button">
-          <XIcon className="size-3" />
-        </button>
-      </span>
-    );
-  }
-  const Icon = doc.thumbnail === "video" ? FileVideoIcon : FileIcon;
-  return (
-    <span
-      className={cn("inline-flex h-12 max-w-56 items-center gap-2 rounded-lg border border-border-soft bg-surface ps-2.5 pe-1 text-12.5", upload?.status === "failed" && "border-destructive/40", CHIP_ENTER)}
-      data-kind={doc.thumbnail === "video" ? "video" : "file"}
-      data-route={doc.route}
-      data-testid="composer-file"
-      data-upload={upload?.status}
-      title={upload?.status === "failed" ? `${doc.file.name}: ${upload.error}` : doc.file.name}
-    >
-      {props.busy ? <Spinner className="size-3.5 shrink-0" /> : <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
-      <span className="grid min-w-0">
-        <FileName className="text-foreground" name={name} />
-        <span className={cn("text-11 tabular-nums", upload?.status === "failed" ? "text-destructive-foreground" : "text-faint")}>{status}</span>
-      </span>
-      <button
-        aria-label={`Remove ${doc.file.name}`}
-        className="press grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 touch:size-11"
-        disabled={props.locked}
-        onClick={remove}
-        type="button"
-      >
-        <XIcon className="size-3" />
-      </button>
-    </span>
   );
 }
 
@@ -520,44 +273,7 @@ export const Composer = memo(forwardRef<
   // model is its own (Edit moves every chat of it), or there is no other model to pick.
   const modelLocked = !props.onModel ? `${props.botName}'s model is changed in Edit, for all its chats.` : (props.model?.choices.length ?? 0) <= 1 ? "The only model here." : null;
 
-  // T3's command menu: `/` at the start lists `commands`, `@` in a room the members whose mention
-  // name starts with what follows it, before the caret. Esc closes it for that token (T3's
-  // dismissed trigger: its kind and where it starts); once the token is gone, typing it opens it again.
-  const [caret, setCaret] = useState(0);
-  const [menuClosed, setMenuClosed] = useState<string | null>(null);
-  const [highlight, setHighlight] = useState<{ readonly id: string | null; readonly key: string | null }>({ id: null, key: null });
-  const listId = useId();
-  const mentionItems = useMemo<ReadonlyArray<ComposerMenuItem>>(
-    () =>
-      (props.mentions ?? []).map((member) => ({
-        id: `mention:${member.mention}`,
-        type: "mention",
-        mention: member.mention,
-        label: member.name,
-        // The mention only when it reads differently from the name ("ChiefOfStaff").
-        description: member.name.replace(/\s+/gu, "").toLowerCase() === member.mention.toLowerCase() ? "" : `@${member.mention}`,
-        icon: member.face,
-      })),
-    [props.mentions],
-  );
-  const trigger = detectComposerTrigger(text, caret, { mentions: props.mentions !== undefined });
-  const menuKey = trigger === null ? null : `${trigger.kind}:${trigger.start}:${trigger.query}`;
-  const triggerKey = trigger === null ? null : `${trigger.kind}:${trigger.start}`;
-  if (menuClosed !== null && triggerKey !== menuClosed) setMenuClosed(null);
-  const menuSource = trigger === null ? [] : trigger.kind === "mention" ? mentionItems : (props.commands ?? []);
-  const menuItems = useMemo(
-    () => (trigger === null ? [] : trigger.kind === "mention" ? menuSource.filter((item) => item.type === "mention" && item.mention.toLowerCase().startsWith(trigger.query.toLowerCase())).slice(0, 8) : searchComposerMenuItems(menuSource, trigger.query)),
-    [trigger?.kind, trigger?.query, menuSource],
-  );
-  // A room's `@` with no one by that name, or a `/` with nothing on offer here: no menu at all.
-  const menuOpen = trigger !== null && triggerKey !== menuClosed && menuSource.length > 0 && (menuItems.length > 0 || trigger.kind === "slash");
-  const activeItemId = menuOpen ? resolveComposerMenuActiveItemId({ items: menuItems, highlightedItemId: highlight.id, currentSearchKey: menuKey, highlightedSearchKey: highlight.key }) : null;
-  const moveHighlight = (step: 1 | -1) => {
-    if (menuItems.length === 0) return;
-    const index = menuItems.findIndex((item) => item.id === activeItemId);
-    const next = menuItems[(index + step + menuItems.length) % menuItems.length]!;
-    setHighlight({ id: next.id, key: menuKey });
-  };
+  const { setCaret, setMenuClosed, setHighlight, listId, trigger, menuKey, triggerKey, menuItems, menuOpen, activeItemId, moveHighlight } = useComposerMenu(text, props);
   const caretAfterCommit = useRef<{ readonly start: number; readonly end: number } | null>(null);
   /** Writes the field and puts the caret where it belongs once React has (dictation, menu picks, list edits). */
   const commitText = (next: string, at: number) => {
@@ -650,44 +366,7 @@ export const Composer = memo(forwardRef<
   const pill = props.phone || (!(props.model && props.onModel) && props.runtimeLocked);
   const canSend = !props.disabled && !sending && !preparing && !dictation.blocksSubmission && (text.trim().length > 0 || held);
 
-  // T3 file attachments in flight, by tile: Remove aborts one, a send waits for them.
-  const uploads = useRef(new Map<number, { readonly done: Promise<CommandResult<ChatFileAttachmentRef>>; abort: (() => void) | null }>());
-  const startUpload = (doc: PendingFile & { readonly route: "attachment" }) => {
-    if (attachFiles === undefined) return;
-    const update = (upload: (PendingFile & { readonly route: "attachment" })["upload"]) =>
-      setDocs((current) => current.map((item) => (item.id === doc.id && item.route === "attachment" ? { ...item, upload } : item)));
-    const entry: { readonly done: Promise<CommandResult<ChatFileAttachmentRef>>; abort: (() => void) | null } = {
-      abort: null,
-      done: attachFiles
-        .upload(doc.file, { onProgress: (progress) => update({ status: "uploading", progress }), onAbortable: (abort) => (entry.abort = abort) })
-        .then((result) => {
-          if (!uploads.current.has(doc.id)) {
-            // Removed while it went up: T3 drops the pending file.
-            if (result.ok) attachFiles.discard(result.value.id);
-            return result;
-          }
-          uploads.current.delete(doc.id);
-          update(result.ok ? { status: "ready", ref: result.value } : { status: "failed", error: result.error });
-          return result;
-        }),
-    };
-    uploads.current.set(doc.id, entry);
-  };
-  const removeDoc = (doc: PendingFile, element: Element | null) => {
-    const upload = uploads.current.get(doc.id);
-    uploads.current.delete(doc.id);
-    upload?.abort?.();
-    if (doc.route === "attachment" && doc.upload.status === "ready") attachFiles?.discard(doc.upload.ref.id);
-    leaveTile(element, () => setDocs((current) => current.filter((item) => item.id !== doc.id)));
-  };
-  // Leaving the chat drops what is still going up.
-  useEffect(
-    () => () => {
-      for (const upload of uploads.current.values()) upload.abort?.();
-      uploads.current.clear();
-    },
-    [],
-  );
+  const { uploads, startUpload, removeDoc } = useComposerUploads(attachFiles, setDocs);
 
   const send = useCallback(
     async (useAlternate: boolean) => {
@@ -934,60 +613,7 @@ export const Composer = memo(forwardRef<
     for (const doc of nextDocs) if (doc.route === "attachment") startUpload(doc);
   };
 
-  // Files dropped anywhere on the chat, or pasted while nothing editable has the focus, attach
-  // as picked ones (T3's paste-to-focus: a paste after a click into the feed would be lost).
-  const [dragging, setDragging] = useState(false);
-  const attachRef = useRef(attach);
-  attachRef.current = attach;
-  const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // The whole chat takes the drop; outside one (a test, a page of its own), the composer.
-    const chat = rootRef.current?.closest<HTMLElement>("[data-testid=chat-view]") ?? rootRef.current;
-    if (chat === null || !canAttach) return;
-    let depth = 0;
-    const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
-    const onDragEnter = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
-      depth += 1;
-      setDragging(true);
-    };
-    const onDragLeave = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
-    const onDragOver = (event: DragEvent) => {
-      if (hasFiles(event)) event.preventDefault();
-    };
-    const onDrop = (event: DragEvent) => {
-      depth = 0;
-      setDragging(false);
-      if (!event.dataTransfer || event.dataTransfer.files.length === 0) return;
-      event.preventDefault();
-      void attachRef.current(event.dataTransfer.files);
-      field.current?.focus({ preventScroll: true });
-    };
-    const onPaste = (event: ClipboardEvent) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select") !== null)) return;
-      if (!event.clipboardData || event.clipboardData.files.length === 0) return;
-      event.preventDefault();
-      void attachRef.current(event.clipboardData.files);
-      field.current?.focus({ preventScroll: true });
-    };
-    chat.addEventListener("dragenter", onDragEnter);
-    chat.addEventListener("dragleave", onDragLeave);
-    chat.addEventListener("dragover", onDragOver);
-    chat.addEventListener("drop", onDrop);
-    document.addEventListener("paste", onPaste);
-    return () => {
-      chat.removeEventListener("dragenter", onDragEnter);
-      chat.removeEventListener("dragleave", onDragLeave);
-      chat.removeEventListener("dragover", onDragOver);
-      chat.removeEventListener("drop", onDrop);
-      document.removeEventListener("paste", onPaste);
-    };
-  }, [canAttach]);
+  const { dragging, rootRef } = useComposerDrop(canAttach, attach, field);
 
   // Phones: a short name keeps the hint on one line in the pill (QA-040). One trailing ellipsis:
   // a shortened name already ends in one ("Steer Chief of St…", never "St……").
