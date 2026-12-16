@@ -75,6 +75,26 @@ const click = (element: HTMLElement | null) => act(async () => element!.click())
 const send = (scope: ParentNode) => $(scope, "draft-send") as HTMLButtonElement;
 const CHAT_A = "env-1|thread-a";
 
+describe("draft card: its app named once, in its chip", () => {
+  it("a post, a comment and an email: the chip names the app; the title and the line under it don't", async () => {
+    const COMMENT = draftRow("connectors.github_issues_create_comment", { owner: "acme", repo: "web", issue_number: 42, body: "Fixed in the last deploy." });
+    for (const [row, app, title, line] of [
+      [TEAM_OPS, "Slack", "Post in #team-ops?", "Nothing posts until you approve"],
+      [COMMENT, "GitHub", "Send this?", "Nothing leaves until you approve"],
+      [LILET, "Gmail", "New email", "Nothing sends until you approve"],
+    ] as const) {
+      const view = await render(createElement(DraftCard, { onRespond: async () => null, row }));
+      const card = $(view, "draft-card")!;
+      expect(card.textContent).toContain(title);
+      expect(card.textContent).toContain(line);
+      expect(card.textContent!.split(app).length - 1).toBe(1);
+      await act(async () => root?.unmount());
+      host?.remove();
+      root = null;
+    }
+  });
+});
+
 describe("draft card destination", () => {
   it("a risky channel needs a tap on the destination before Send works", async () => {
     const onRespond = vi.fn(async () => null);

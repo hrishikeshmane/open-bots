@@ -9,6 +9,7 @@ import { useMemo, useRef } from "react";
 
 import { modelOf, useBotRecord } from "../../lib/bots";
 import { useBotBySlug } from "../chat/useBot";
+import { CONNECT_THIS_BROWSER } from "../connection/ui";
 
 export interface DetailsBot {
   readonly slug: string;
@@ -117,7 +118,7 @@ export function unshownBotLine(state: DetailsBotState, slug: string, what: strin
     case "ready":
       return "Loading…";
     case "no-server":
-      return `Connect a server to see this Bot's ${what}.`;
+      return `${CONNECT_THIS_BROWSER} to see this Bot's ${what}.`;
     case "unpaired":
       return `Connect this browser again to open this Bot's ${what}.`;
     case "invalid":

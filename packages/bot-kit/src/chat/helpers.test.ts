@@ -66,11 +66,25 @@ describe("drafts", () => {
     expect(presentOutboundDraft("mcp__connectors__slack_chat_post_message", { kind: "object", value: { channel: "#team-ops", text: "Shipped" } })).toMatchObject({
       kind: "message",
       title: "Post in #team-ops?",
+      subtitle: "Nothing posts until you approve",
       sendLabel: "Post",
       body: "Shipped",
     });
     expect(presentOutboundDraft("connectors.gmail_users_messages_list", { kind: "object", value: {} })).toBeNull();
     expect(presentOutboundDraft("Bash", { kind: "object", value: { command: "rm -rf /" } })).toBeNull();
+  });
+
+  it("leaves the app's name to the card's chip: never in the title or the line under it", () => {
+    const cases = [
+      ["connectors.slack_chat_post_message", { channel: "#team-ops", text: "Shipped" }],
+      ["connectors.github_issues_create_comment", { owner: "acme", repo: "web", issue_number: 42, body: "Fixed" }],
+      ["connectors.gmail_users_messages_send", { to: "lilet@northwind.example", subject: "Q4", body: "Hi" }],
+    ] as const;
+    for (const [tool, value] of cases) {
+      const draft = presentOutboundDraft(tool, { kind: "object", value })!;
+      expect(`${draft.title} ${draft.subtitle}`).not.toContain(draft.app.label);
+    }
+    expect(presentOutboundDraft("connectors.github_issues_create_comment", { kind: "object", value: { body: "Fixed" } })).toMatchObject({ kind: "generic", title: "Send this?", subtitle: "Nothing leaves until you approve" });
   });
 
   it("still recognises a draft whose input was cut on the wire", () => {

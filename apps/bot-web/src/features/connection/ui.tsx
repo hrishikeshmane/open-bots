@@ -12,6 +12,13 @@ import { useEffect, useState } from "react";
  */
 export const PASTE_A_LINK = "Paste a link instead";
 
+/**
+ * What a browser that isn't connected yet does to get in: the signed-out page's title and the
+ * sidebar's second line. Every line a signed-out page says starts from it ("Connect this browser to
+ * see plan usage."), never "a server": the person is looking at this browser, not choosing a server.
+ */
+export const CONNECT_THIS_BROWSER = "Connect this browser";
+
 /** Small buttons (`size="xs"`) grow to a 44px tap target on phones. */
 export const PHONE_TAP = "touch:h-11 touch:min-w-11 max-md:px-4 max-md:text-15";
 

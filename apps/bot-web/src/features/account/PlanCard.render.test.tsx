@@ -79,6 +79,7 @@ describe("Settings › Models and usage: the Limits row is on the page", () => {
     expect(limits()[0]!.getAttribute("data-testid")).toBe("plan-card");
     renderPage(null, null);
     expect(limits()).toHaveLength(1);
-    expect(limits()[0]!.textContent).toContain("Connect a server");
+    expect(limits()[0]!.textContent).toContain("Connect this browser to see plan usage.");
+    expect(limits()[0]!.textContent).not.toMatch(/server/i);
   });
 });

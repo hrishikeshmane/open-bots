@@ -19,7 +19,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { HandIcon, KeyboardIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CodeText } from "../connection/ui";
+import { CodeText, CONNECT_THIS_BROWSER } from "../connection/ui";
 import { ComputerAddress } from "./ComputerAddress";
 import { ComputerDownloads } from "./ComputerDownloads";
 import { ComputerSites, SignOutConfirm } from "./ComputerSites";
@@ -266,7 +266,7 @@ export function ComputerPage() {
     return (
       <section className="fixed inset-0 z-60 grid place-items-center bg-computer-bg text-13.5 text-computer-muted" data-testid="computer-view">
         <div className="grid justify-items-center gap-2">
-          <p>{state.status === "no-server" ? "Connect a server first." : state.status === "unpaired" ? "Connect this browser again first." : unshownBotLine(state, slug, "computer")}</p>
+          <p>{state.status === "no-server" ? `${CONNECT_THIS_BROWSER} first.` : state.status === "unpaired" ? "Connect this browser again first." : unshownBotLine(state, slug, "computer")}</p>
           {state.status === "unreadable" ? <RetryBotRead /> : null}
         </div>
       </section>

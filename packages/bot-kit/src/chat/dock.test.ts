@@ -88,6 +88,13 @@ describe("what the dock announces", () => {
     expect(decisionAnnouncement([])).toBeNull();
   });
 
+  it("a draft by its title, and one whose title leaves the app to its chip by the app (no chip beside the line)", () => {
+    const post = row({ kind: "draft", key: "d1", draft: { kind: "message", title: "Post in #team-ops?", app: { label: "Slack" } } });
+    const comment = row({ kind: "draft", key: "d2", draft: { kind: "generic", title: "Send this?", app: { label: "GitHub" } } });
+    expect(decisionLabel(post as never)).toBe("Post in #team-ops?");
+    expect(decisionLabel(comment as never)).toBe("Send via GitHub");
+  });
+
   it("the dock's live region: the front with its own place, then a card that came behind it by name", () => {
     expect(dockAnnouncement(null, null)).toBe("");
     expect(dockAnnouncement({ label: "Change files", position: { index: 0, count: 1 } }, null)).toBe("Waiting on you: Change files");

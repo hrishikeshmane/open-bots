@@ -36,7 +36,7 @@ import { ownerDisplayName, useOwnerName } from "../../lib/owner";
 import { shortHostLabel, useActiveServer } from "../connection/health";
 import { useReadiness } from "../onboarding/useReadiness";
 import { shortcutSheet } from "../roster/ui";
-import { formatPercent, formatReset } from "./format";
+import { formatPercent, formatReset, NO_SERVER_USAGE } from "./format";
 import { PairPhoneDialog } from "./PairPhoneDialog";
 import { HostAvatar } from "./parts";
 import { usePlan } from "./usePlan";
@@ -215,7 +215,7 @@ function UsageItem(props: { readonly environmentId: EnvironmentId | null }) {
   const window = meter?.window ?? null;
   const used = window ? `${formatPercent(window.usedPercent)} used` : null;
   const reset = window?.resetsAt ? formatReset(window.resetsAt, Date.now(), { relative: true }) : null;
-  const line = window ? (reset ?? "No reset time reported") : props.environmentId === null ? "Connect a server to see plan usage." : (meter?.note ?? `${USAGE_NOT_REPORTED}.`);
+  const line = window ? (reset ?? "No reset time reported") : props.environmentId === null ? NO_SERVER_USAGE : (meter?.note ?? `${USAGE_NOT_REPORTED}.`);
   if (surface === "sheet") {
     return <AccountItem detail={line} hash="usage" icon={<GaugeIcon />} testId="account-usage" title={meter?.account.plan ?? "Usage"} to="/settings" trailing={used} />;
   }
