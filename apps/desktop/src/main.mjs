@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
 import { botPath } from "./botPath.mjs";
 import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
-import { REPAIR_WORDS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
+import { REPAIR_WORDS, bundledServerArchive, failureDetail, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
 import { AT_LOGIN_FLAG, createLoginItem } from "./loginItem.mjs";
 import { menuTemplate } from "./menu.mjs";
@@ -254,7 +254,7 @@ async function setUpIfNeeded(repair = false) {
   state.setUp = true;
   await shellEnvironment({ wait: true });
   const result = await runSetupScreen(plan);
-  return { ok: result.ok, message: result.message, ran: true };
+  return { ok: result.ok, message: result.message, word: result.word ?? null, ran: true };
 }
 
 /** Asks the launcher for a link and opens it; the web app's `/pair` signs this window in. */
@@ -267,10 +267,10 @@ async function pairAndOpen() {
   if (!result.ok && REPAIR_WORDS.has(result.word) && !state.setUp) {
     log(`pairing said ${result.word}; running setup again`);
     const setup = await setUpIfNeeded(true);
-    if (!setup.ok) return void failed(setup.message);
+    if (!setup.ok) return void failed(setup.message, setup.word);
     result = await pairWindow(launcher, { log, beforeStart });
   }
-  if (!result.ok) return void failed(result.message);
+  if (!result.ok) return void failed(result.message, result.word);
   state.webUrl = result.pairing.webUrl;
   state.phase = "open";
   saveDesktop({ webUrl: state.webUrl });
@@ -278,10 +278,10 @@ async function pairAndOpen() {
   showPage(result.pairing.link);
 }
 
-function failed(message) {
+function failed(message, word = null) {
   state.phase = "failed";
   log("could not connect:", message);
-  showPage(statusPage("OpenBots couldn't start", message, { retry: true }));
+  showPage(statusPage("OpenBots couldn't start", failureDetail(message, word), { retry: true }));
 }
 
 /**
@@ -295,7 +295,7 @@ async function openApp() {
     const runtime = await prepareRuntime();
     if (!runtime.ok) return void failed(runtime.message);
     const setup = await setUpIfNeeded();
-    if (!setup.ok) return void failed(setup.message);
+    if (!setup.ok) return void failed(setup.message, setup.word);
     if (setup.ran) state.webUrl = null;
   }
   if (state.webUrl === null) return void pairAndOpen();

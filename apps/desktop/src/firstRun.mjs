@@ -15,6 +15,23 @@ export function setupPlan({ packaged, installed, bundled, newer }) {
   return newer(bundled, installed) ? "upgrade" : null;
 }
 
+/**
+ * What a person at the app can do about a failure, by the launcher's status word, said after its
+ * message on the "couldn't start" page (whose one button is Try again). The terminal's next steps
+ * (statusWords.mjs) name flags and commands; a window has none of those. A word not here: the message alone.
+ */
+export const DESKTOP_NEXT = Object.freeze({
+  PORT_BUSY: "Close the program it names, then Try again.",
+  DISK_FULL: "Free some space on this computer, then Try again.",
+});
+/** The failure page's words: the launcher's message, then what to do when the app knows it. */
+export function failureDetail(message, word = null) {
+  const next = word ? (DESKTOP_NEXT[word] ?? null) : null;
+  if (next === null) return message;
+  const text = String(message ?? "").trim();
+  return text === "" ? next : `${/[.!?]$/u.test(text) ? text : `${text}.`} ${next}`;
+}
+
 /** A pairing that failed for one of these words needs setup again (a removed server or web app). */
 export const REPAIR_WORDS = Object.freeze(new Set(["SERVER_MISSING", "WEB_APP_MISSING"]));
 

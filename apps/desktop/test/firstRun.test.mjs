@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { newerVersion } from "../../openbots/src/install.mjs";
-import { REPAIR_WORDS, SETUP_ARGS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "../src/firstRun.mjs";
+import { DESKTOP_NEXT, REPAIR_WORDS, SETUP_ARGS, bundledServerArchive, failureDetail, setupArgs, setupPlan, setupProgress } from "../src/firstRun.mjs";
 import { progressPage, statusPage } from "../src/pages.mjs";
 
 const plan = (installed, bundled = "0.7.0") => setupPlan({ packaged: true, installed, bundled, newer: newerVersion });
@@ -77,4 +77,13 @@ test("the app's own pages show setup's steps and a failure's words", () => {
   const failed = decodeURIComponent(statusPage({ appName: "OpenBots", dark: true, title: "OpenBots couldn't start", detail: "<b>x</b>", retry: true }));
   assert.ok(failed.includes("&lt;b&gt;x&lt;/b&gt;") && failed.includes("Try again"));
   assert.ok(!failed.includes("openbots setup"), "no terminal step");
+});
+
+test("the couldn't-start page says what a person at the app can do, by the launcher's word", () => {
+  // A port another program holds: the terminal's next step names --port flags; the window says to close it and Try again.
+  assert.equal(failureDetail("Port 4773 (the server; pid 7, python3) is in use by another program.", "PORT_BUSY"), "Port 4773 (the server; pid 7, python3) is in use by another program. Close the program it names, then Try again.");
+  assert.equal(failureDetail("No space left on this computer's disk", "DISK_FULL"), `No space left on this computer's disk. ${DESKTOP_NEXT.DISK_FULL}`);
+  assert.equal(failureDetail("the launcher did not answer", "SERVER_COMMAND_FAILED"), "the launcher did not answer", "a word the app has no step for: the message alone");
+  assert.equal(failureDetail("the launcher did not answer", null), "the launcher did not answer");
+  for (const next of Object.values(DESKTOP_NEXT)) assert.doesNotMatch(next, /--|`|openbots /u, "no flag or command in a window's words");
 });
