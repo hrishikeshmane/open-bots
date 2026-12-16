@@ -122,14 +122,14 @@ interleaved runs, the median with the range in brackets. "x" is OpenBots divided
 | idle, no page open: server CPU (ms per s) | 27 (26.7–30.3) (the stack) | | |
 | idle, no page open: rest of the launcher CPU (ms per s) | 5 (5–10.7) (the stack) | | |
 
-Memory (`--only memory`, 3 runs of ten minutes of use, both apps at once, load 13 to 14):
+Memory (`--only memory`, 2 runs of ten minutes of use, both apps at once, load 5 to 7, 2026-12-16):
 
 | metric | reference | main | main / reference |
 | --- | --- | --- | --- |
-| memory after use: JS heap (MB) | 75.6 (75.5–75.9) | 54.8 (54.7–54.9) | 0.7x |
-| memory after use: JS heap growth (MB) | 25.7 (25.2–25.8) | 15.2 (14–15.2) | 0.6x |
-| memory after use: DOM nodes | 4494 (4493–4515) | 1742 (1742–1742) | 0.4x |
-| memory after use: rounds of use (count) | 263 (261–264) | 260 (257–260) | 1x |
+| memory after use: JS heap (MB) | 75.3 (75.2–75.3) | 54.6 (54.6–54.6) | 0.7x |
+| memory after use: JS heap growth (MB) | 25.2 (24.6–25.2) | 15.3 (15–15.3) | 0.6x |
+| memory after use: DOM nodes | 4507 (4500–4507) | 1782 (1782–1782) | 0.4x |
+| memory after use: rounds of use (count) | 265 (264–265) | 276 (275–276) | 1x |
 
 Read with care:
 
