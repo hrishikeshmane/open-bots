@@ -2996,7 +2996,7 @@ try {
           ...(fixed
             ? [{ name: "Bash", input: { command: 'touch "$TMPDIR/k.txt" && git init -q "$TMPDIR/g" && echo hi > "$TMPDIR/g/a" && git -C "$TMPDIR/g" add a && git -C "$TMPDIR/g" -c user.email=k@offline commit -qm m && echo "REPO $(git -C "$TMPDIR/g" log --oneline | wc -l)"', description: "temp" } }]
             : []),
-          { name: "Bash", input: { command: 'echo a > edit.txt && sed -i s/a/b/ edit.txt && echo "EDIT $(cat edit.txt)"', description: "edit" } },
+          { name: "Bash", input: { command: 'echo a > edit.txt && sed -i.orig s/a/b/ edit.txt && rm -f edit.txt.orig && echo "EDIT $(cat edit.txt)"', description: "edit" } },
           { name: "Bash", input: { command: "python3 k_reads.py", description: "reads" } },
           { name: "Read", input: { file_path: betaOutput } },
           { name: "Read", input: { file_path: userTaskOutput } },
@@ -3067,7 +3067,9 @@ try {
       "k-gamma",
       kSettings(kGenerated, (settings) => {
         withoutHostTemps(settings);
-        delete settings.sandbox.filesystem.allowRead;
+        // Only node's re-allow goes: the rest re-allows the Bot folders under the hidden home, and
+        // without it Seatbelt hides the Bot's own folder (its python could not open k_reads.py).
+        settings.sandbox.filesystem.allowRead = (settings.sandbox.filesystem.allowRead ?? []).filter((entry) => entry !== nodePrefix);
       }),
       { extraEnv: { TMPDIR: userTmp, CLAUDE_CODE_TMPDIR: undefined } },
     );
