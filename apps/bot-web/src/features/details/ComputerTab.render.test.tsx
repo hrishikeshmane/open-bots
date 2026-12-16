@@ -325,6 +325,39 @@ describe("live", () => {
     expect(control.computer.input).toHaveBeenCalledWith("scout", { type: "closeBrowser" });
   });
 
+  // In the 1440 panel the words were cut beside the pills ("You have con…", "Paused · n…",
+  // the close question too). jsdom can't measure: what lets them read whole is that nothing cuts
+  // them and no pill shares their line.
+  it("the status words and the close question are whole, on a line of their own above the buttons", async () => {
+    const whole = (testId: string) => {
+      const words = $(testId)!;
+      expect(words.className).not.toMatch(/\b(truncate|line-clamp-\d|whitespace-nowrap|text-ellipsis)\b/);
+      expect(words.closest("[data-testid=computer-actions]")).toBeNull();
+      const line = words.closest("[data-testid=computer-bar] > *")!;
+      expect(line.querySelector("button")).toBeNull();
+      expect(line.nextElementSibling?.getAttribute("data-testid")).toBe("computer-actions");
+    };
+    info = normalizeComputerInfo({ enabled: true, running: true, controller: "agent" });
+    chatOutline = { pending: { approvals: [{ requestId: "r1", createdAt: "2026-12-11T10:00:00Z" }], questions: [] }, activity: { working: true } };
+    await render();
+    expect($("computer-status")!.textContent).toBe("Paused · needs you");
+    whole("computer-status");
+    expect($("computer-take")!.closest("[data-testid=computer-actions]")).not.toBeNull();
+    await act(async () => $("computer-close")!.click());
+    whole("computer-close-ask");
+    expect($("computer-close-confirm")!.closest("[data-testid=computer-actions]")).not.toBeNull();
+  });
+
+  it("you have it: the words stay on their own line beside nothing, Give back under them", async () => {
+    info = normalizeComputerInfo({ enabled: true, running: true, controller: "you" });
+    streamControl = "you";
+    await render();
+    expect($("computer-status")!.textContent).toBe("You have control");
+    expect($("computer-status")!.className).not.toMatch(/\btruncate\b/);
+    expect($("computer-status")!.closest("[data-testid=computer-actions]")).toBeNull();
+    expect($("computer-release")!.closest("[data-testid=computer-actions]")).not.toBeNull();
+  });
+
   it("paused on a card: says so, with Open the card", async () => {
     info = normalizeComputerInfo({ enabled: true, running: true, controller: "agent" });
     chatOutline = { pending: { approvals: [{ requestId: "r1", createdAt: "2026-12-11T10:00:00Z" }], questions: [] }, activity: { working: false } };
