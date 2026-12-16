@@ -21,6 +21,17 @@ describe("when the menu opens", () => {
     expect(detectComposerTrigger("/approve", 8, { mentions: false })?.query).toBe("approve");
   });
 
+  it("stays open across a space while the words are the start of one of the chat's own actions (\"/start fresh\" picks it)", () => {
+    const phrases = ["Start fresh…", "New routine…"];
+    expect(detectComposerTrigger("/start fr", 9, { mentions: false, phrases })).toEqual({ kind: "slash", query: "start fr", start: 0, end: 9 });
+    expect(labels(searchComposerMenuItems(items, "start fr"))[0]).toBe("Start fresh…");
+    expect(detectComposerTrigger("/New routine", 12, { mentions: false, phrases })?.query).toBe("New routine");
+    // Anything else after a space is the message's words, as before.
+    expect(detectComposerTrigger("/approve send it", 16, { mentions: false, phrases })).toBeNull();
+    expect(detectComposerTrigger("/start fresh please", 19, { mentions: false, phrases })).toBeNull();
+    expect(detectComposerTrigger("/start fr", 9, { mentions: false })).toBeNull();
+  });
+
   it("opens for @ only where members can be mentioned, and never inside an email address", () => {
     expect(detectComposerTrigger("Ask @wr", 7, { mentions: true })).toEqual({ kind: "mention", query: "wr", start: 4, end: 7 });
     expect(detectComposerTrigger("Ask @wr", 7, { mentions: false })).toBeNull();

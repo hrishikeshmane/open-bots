@@ -30,10 +30,15 @@ export interface ComposerTrigger {
 /**
  * The trigger before the caret, or null. `/` only opens at the start of the message (T3 runs
  * provider commands only there; a path like `a/b` never opens it); `@` after a space or `(` too.
+ * A space ends a `/` token (what follows a command is its words), except while what is typed is
+ * the start of one of `phrases`, the chat's own actions named in more than one word ("/start
+ * fresh" picks Start fresh, never goes to the Bot as a message).
  */
-export function detectComposerTrigger(text: string, caret: number, options: { readonly mentions: boolean }): ComposerTrigger | null {
+export function detectComposerTrigger(text: string, caret: number, options: { readonly mentions: boolean; readonly phrases?: ReadonlyArray<string> }): ComposerTrigger | null {
   const before = text.slice(0, caret);
-  const slash = /^\s*\/([^\s/]{0,64})$/u.exec(before);
+  const spaced = /^\s*\/(\S[^/]{0,63})$/u.exec(before);
+  const phrase = spaced !== null && (options.phrases ?? []).some((label) => label.toLowerCase().startsWith(spaced[1]!.toLowerCase())) ? spaced : null;
+  const slash = /^\s*\/([^\s/]{0,64})$/u.exec(before) ?? phrase;
   if (slash) return { kind: "slash", query: slash[1] ?? "", start: caret - (slash[1]?.length ?? 0) - 1, end: caret };
   if (!options.mentions) return null;
   const mention = /(?:^|[\s(])@([A-Za-z0-9_-]{0,24})$/u.exec(before);
