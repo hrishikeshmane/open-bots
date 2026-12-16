@@ -10,10 +10,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { SHIM_MARKER } from "../src/install.mjs";
 import { PACKAGED } from "../src/kit.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +25,20 @@ const AS_MAC = path.join(HERE, "asMac.mjs");
 const FIXTURES = path.join(HERE, "fixtures", "cli-output");
 const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, "..", "package.json"), "utf8")).version;
 const UPDATE = process.argv.includes("--update");
+/**
+ * The home every case runs in: this file's own, empty, so nothing the host's home holds (a real
+ * `~/.local/bin/openbots`, folders that look like sign-ins) reaches the output, with or without
+ * `--import ./test/standInPath.mjs`.
+ */
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-output-"));
+after(() => fs.rmSync(HOME, { recursive: true, force: true }));
+const HOME_ENV = Object.freeze({
+  HOME,
+  XDG_CONFIG_HOME: path.join(HOME, ".config"),
+  XDG_CACHE_HOME: path.join(HOME, ".cache"),
+  XDG_DATA_HOME: path.join(HOME, ".local", "share"),
+  XDG_STATE_HOME: path.join(HOME, ".local", "state"),
+});
 
 const COMMANDS = ["start", "stop", "restart", "status", "pair", "open", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign", "answer", "routines", "receipts", "skills"];
 
@@ -147,7 +163,7 @@ const statusShape = (text) => {
 
 /** One case's output as its file holds it: the command, its exit code, then stdout and stderr as written. */
 function runCase(testCase) {
-  const home = process.env.HOME;
+  const home = HOME;
   const state = path.join(home, "openbots-state");
   fs.rmSync(state, { recursive: true, force: true });
   if (testCase.optionalSandbox) {
@@ -155,7 +171,7 @@ function runCase(testCase) {
     fs.writeFileSync(path.join(state, "control", "bots-options.json"), `${JSON.stringify({ version: 1, sandbox: "optional" })}\n`, { mode: 0o600 });
   }
   const dev = testCase.layout === "dev";
-  const env = { ...baseEnv(), ...(dev ? { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_DEV: "1" } : { OPEN_BOTS_HOME: state }), ...testCase.env };
+  const env = { ...baseEnv(), ...HOME_ENV, ...(dev ? { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_DEV: "1" } : { OPEN_BOTS_HOME: state }), ...testCase.env };
   const result = spawnSync(process.execPath, [...(testCase.mac ? ["--import", AS_MAC] : []), BIN, ...testCase.args], { encoding: "utf8", env, input: "", timeout: 60_000 });
   fs.rmSync(state, { recursive: true, force: true });
   if (result.error) return `could not run ${testCase.args.join(" ")}: ${result.error.message}\n`;
@@ -178,6 +194,26 @@ describe("what `openbots` prints, byte for byte (help, typos, refusals before a 
       assert.equal(actual, fs.readFileSync(file, "utf8"), `${testCase.name}: the output changed (test/fixtures/cli-output/${testCase.name}.txt)`);
     });
   }
+
+  // The process's own home is planted with what a person's home has (a real `openbots` command, a
+  // folder that looks like a sign-in), and a case that would print either still matches its file.
+  const scratchHome = process.env.OPEN_BOTS_TEST_HOME && process.env.OPEN_BOTS_TEST_HOME === process.env.HOME;
+  const hostHomeSkip = !scratchHome ? "plants files in the process's home: only in the stand-ins' scratch home (--import ./test/standInPath.mjs)" : PACKAGED ? "a packed launcher answers uninstall another way" : process.platform !== "linux" ? "status names this platform's sandbox: Linux only" : false;
+  it("prints nothing of the process's own home (its `openbots` command, folders like sign-ins)", { skip: hostHomeSkip }, () => {
+    const planted = [path.join(process.env.HOME, ".local", "bin", "openbots"), path.join(process.env.HOME, ".oci", "config")];
+    for (const file of planted) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `#!/bin/sh\n${SHIM_MARKER}\n`, { mode: 0o700 });
+    }
+    try {
+      for (const testCase of CASES.filter((one) => ["uninstall", "status"].includes(one.name))) {
+        assert.equal(runCase(testCase), fs.readFileSync(path.join(FIXTURES, `${testCase.name}.txt`), "utf8"), `${testCase.name} read the process's home`);
+      }
+    } finally {
+      for (const file of planted) fs.rmSync(file, { force: true });
+      fs.rmSync(path.join(process.env.HOME, ".oci"), { recursive: true, force: true });
+    }
+  });
 
   it("runs the `mac` cases as a Mac (or the Mac's words would be this computer's)", () => {
     const result = spawnSync(process.execPath, ["--import", AS_MAC, "-p", "process.platform"], { encoding: "utf8" });

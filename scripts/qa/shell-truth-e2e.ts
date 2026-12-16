@@ -12,7 +12,7 @@
 //   - Q-22 the open Bot's row says the reply, not "Waiting on results", once the run is over;
 //   - Q-09 search for the intro's words finds the Bot's hello, never the hidden intro as "You: …";
 //   - Q-14 the tab title names the page;
-//   - Q-11 an address for a chat that does not exist says so within 3 s and offers the home chat;
+//   - Q-11 an address for a chat that does not exist says so within 3 s of the page loading (until the words are on the page) and offers the home chat;
 //   - Q-23 the sidebar resizer shows a ring when Tab lands on it.
 // Screenshots at 1440x900, light.
 //
@@ -186,10 +186,13 @@ try {
     { goto: `${web}/settings` },
     { sleep: 2_500 },
     title("title-settings"),
+    // The clock starts once the page has loaded (browser.mjs `goto` waits for its load event) and
+    // stops when the words are on the page: an observer notes the moment, so the poll's 150 ms and
+    // the browser's answers to the next steps are not counted.
     { goto: `${web}/bots/beta/chats/thread-that-does-not-exist` },
-    { eval: "window.__missingStart = Date.now(), 'noop'" },
+    { eval: "window.__missingStart = Date.now(), window.__missingAt = document.querySelector('[data-testid=chat-missing]') ? Date.now() : null, window.__missingAt === null && new MutationObserver((_, observer) => { if (document.querySelector('[data-testid=chat-missing]')) { window.__missingAt = Date.now(); observer.disconnect(); } }).observe(document, { subtree: true, childList: true }), 'noop'" },
     waitFor("document.querySelector('[data-testid=chat-missing]')", 20_000),
-    json("missing", "const node = document.querySelector('[data-testid=chat-missing]'); return { ms: Date.now() - window.__missingStart, text: node?.textContent ?? null, home: node?.querySelector('a')?.getAttribute('href') ?? null };"),
+    json("missing", "const node = document.querySelector('[data-testid=chat-missing]'); return { ms: (window.__missingAt ?? Date.now()) - window.__missingStart, polledMs: Date.now() - window.__missingStart, text: node?.textContent ?? null, home: node?.querySelector('a')?.getAttribute('href') ?? null };"),
     { screenshot: path.join(out, "05-missing-chat-1440-light.png") },
     { goto: `${web}/bots/beta` },
     { waitFor: "[data-testid=sidebar-resizer]" },
@@ -263,8 +266,8 @@ try {
   check("Q-14 the tab title names the Bot on a chat (\"Beta · OpenBots\", a count before it at most)", /^(\(\d+\+?\) )?Beta · OpenBots$/.test(chatTitle ?? ""), chatTitle);
   const settingsTitle = seen.get("title-settings") as string | undefined;
   check("Q-14 …and \"Settings · OpenBots\" in Settings", /^(\(\d+\+?\) )?Settings · OpenBots$/.test(settingsTitle ?? ""), settingsTitle);
-  const missing = seen.get("missing") as { ms: number; text: string | null; home: string | null } | undefined;
-  check("Q-11 a chat that does not exist says so within 3 s", missing !== undefined && missing.ms <= 3_000 && /isn't|missing|deleted/i.test(missing.text ?? ""), missing);
+  const missing = seen.get("missing") as { ms: number; polledMs: number; text: string | null; home: string | null } | undefined;
+  check("Q-11 a chat that does not exist says so within 3 s of the page loading", missing !== undefined && missing.ms <= 3_000 && /isn't|missing|deleted/i.test(missing.text ?? ""), missing);
   check("Q-11 …and offers the Bot's home chat", missing?.home === "/bots/beta" && /home chat/i.test(missing?.text ?? ""), missing);
   const ring = seen.get("ring") as { tabIndex: number; focused: boolean; focusVisible: boolean; background: string; width: string; outline: string; shadow: string } | null | undefined;
   const clear = (colour: string | undefined) => colour === undefined || /^transparent$|rgba\([^)]*,\s*0\)$|\/ 0\)$/.test(colour.trim());

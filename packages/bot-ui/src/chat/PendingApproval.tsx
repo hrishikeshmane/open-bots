@@ -96,6 +96,20 @@ export const PendingApproval = memo(function PendingApproval(props: {
       {label(action)}
     </ChatCardButton>
   );
+  // Edit sits beside View full request wherever that is (never a third button): the body line, or on a phone the target's line.
+  const editButton = (size: string) =>
+    editable !== null ? (
+      <button
+        aria-expanded={edit.editing}
+        className={cn("text-muted-foreground hover:text-foreground disabled:opacity-40", size)}
+        data-testid="draft-edit"
+        disabled={disabled}
+        onClick={() => edit.setEditing(!edit.editing)}
+        type="button"
+      >
+        {edit.editing ? "Done editing" : "Edit"}
+      </button>
+    ) : null;
   // "⋯": beside the buttons on a desktop; on a phone beside View full request, so
   // Allow once and Deny each take the full width (§6 row 2, QA v0.4 bug 5).
   const phone = usePhoneWidth();
@@ -171,18 +185,22 @@ export const PendingApproval = memo(function PendingApproval(props: {
                 >
                   {shown!.text}
                 </Detail>
-                {/* Phones: View full request is one 44px line under the target, ⋯ at its end (simplify §0's phone count). */}
+                {/* Phones: View full request (and Edit beside it, as on a desktop) is one 44px line under
+                    the target, ⋯ at its end (simplify §0's phone count): Allow once and Deny then close the card. */}
                 {phone ? (
-                  <button
-                    aria-controls={full ? requestId : undefined}
-                    aria-expanded={full}
-                    className={cn("flex min-h-11 w-full min-w-0 cursor-pointer items-center rounded-sm text-start text-xs text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none", options !== null && "pe-12")}
-                    data-testid="approval-target-toggle"
-                    onClick={() => setFull(!full)}
-                    type="button"
-                  >
-                    <span data-testid="approval-view-request">{full ? "Hide request" : "View full request"}</span>
-                  </button>
+                  <span className={cn("flex w-full min-w-0 items-center gap-x-4", options !== null && "pe-12")} data-testid="approval-target-line">
+                    <button
+                      aria-controls={full ? requestId : undefined}
+                      aria-expanded={full}
+                      className="flex min-h-11 min-w-0 cursor-pointer items-center rounded-sm text-start text-xs text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none"
+                      data-testid="approval-target-toggle"
+                      onClick={() => setFull(!full)}
+                      type="button"
+                    >
+                      <span data-testid="approval-view-request">{full ? "Hide request" : "View full request"}</span>
+                    </button>
+                    {editButton("min-h-11 text-xs")}
+                  </span>
                 ) : null}
                 {phone && options !== null ? (
                   <span className="absolute end-0 bottom-0" data-testid="approval-more-slot">
@@ -266,18 +284,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
               {full ? "Hide request" : "View full request"}
             </button>
           )}
-          {editable !== null ? (
-            <button
-              aria-expanded={edit.editing}
-              className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 touch:min-h-11 max-md:text-13"
-              data-testid="draft-edit"
-              disabled={disabled}
-              onClick={() => edit.setEditing(!edit.editing)}
-              type="button"
-            >
-              {edit.editing ? "Done editing" : "Edit"}
-            </button>
-          ) : null}
+          {phone && row.detail && !editShown ? null : editButton("text-xs touch:min-h-11 max-md:text-13")}
           {props.waiting}
           {phone && options !== null && (!row.detail || editShown) ? <span className="ms-auto">{options}</span> : null}
         </div>
@@ -286,6 +293,14 @@ export const PendingApproval = memo(function PendingApproval(props: {
             <div className="grid gap-2.5 pb-1" data-testid="approval-request" id={requestId}>
               {row.note === FILE_CONTENT_NOTE ? <p data-testid="approval-note">{row.note}</p> : null}
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-12.5">
+                {request.why ? (
+                  <>
+                    <dt className="text-muted-foreground">Why</dt>
+                    <dd className="text-foreground" data-testid="approval-why">
+                      {request.why}
+                    </dd>
+                  </>
+                ) : null}
                 {request.tool ? (
                   <>
                     <dt className="text-muted-foreground">Tool</dt>

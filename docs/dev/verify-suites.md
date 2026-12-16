@@ -47,6 +47,13 @@ What each one exits (read from the scripts):
 | `verify:codex-bots-offline` | every check passed | a check failed, or none ran | no native Codex, or `unshare -Urn` does not work |
 | `verify:mcp-pins` | every check passed | a check failed | no native Claude |
 
+The one failure they try again: bubblewrap now and then cannot mount a sandbox's root ("bwrap:
+Can't bind mount / on /: … Operation not permitted"; FOUNDATION §5a: it comes in bursts while other
+sandboxed work runs on the machine). bots-offline and codex-bots-offline run that session again
+after 1 s, then 3 s. computer-offline does the same for a Codex request (a thread's start or resume,
+a turn) that failed with it before the stub model saw anything, prints `NOTE … tried again`, and
+counts the retries in its last line. Any other error, or the same one a third time, stays a failure.
+
 ## Suites
 
 ### `npm run verify:bots-permissions`

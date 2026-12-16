@@ -14,7 +14,7 @@ import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { StartOpenBots } from "./StartOpenBots";
 import { shortHostLabel, useActiveServer } from "./health";
-import { CodeText, CommandLine, launcherCli, PHONE_TAP } from "./ui";
+import { CodeText, CommandLine, launcherCli, PASTE_A_LINK, PHONE_TAP } from "./ui";
 
 /** One connection problem, said once: its words and its one action. Rendered as a card or a full page. */
 interface Notice {
@@ -68,8 +68,8 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
               action: (
                 <>
                   <ConnectBrowser command={pairCommand} />
-                  <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="ghost">
-                    Use another server
+                  <Button className={cn(PHONE_TAP, pill)} data-testid="connect-paste-link" render={<Link to="/connect" />} size="sm" variant="ghost">
+                    {PASTE_A_LINK}
                   </Button>
                 </>
               ),
@@ -134,8 +134,8 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
             props.variant === "page" ? (
               <>
                 <ConnectBrowser command={pairCommand} />
-                <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="ghost">
-                  Use another server
+                <Button className={cn(PHONE_TAP, pill)} data-testid="connect-paste-link" render={<Link to="/connect" />} size="sm" variant="ghost">
+                  {PASTE_A_LINK}
                 </Button>
               </>
             ) : (

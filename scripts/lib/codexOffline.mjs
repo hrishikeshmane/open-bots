@@ -461,6 +461,26 @@ export function cannotReachOutside({ host = "1.1.1.1", port = 443, timeoutMs = 3
 
 /** bwrap failing to set up a sandbox's mounts: a transient host failure (FOUNDATION §5a), never a check's subject. */
 export const BWRAP_MOUNT = /bwrap: (?:Can't bind mount|Can't mount|Unable to mount)[^\n]*/;
+/**
+ * One app-server request (thread/start, thread/resume, turn/start) tried again, after each of
+ * `waits` ms, while its error is bwrap's mount failure (BWRAP_MOUNT) and the stub model saw no new
+ * request meanwhile: Codex could not set up a file-system helper's sandbox, so the request did
+ * nothing a check reads, and a retry can't hide what it would have seen. Any other error, a timeout,
+ * or a request that reached the model is returned as it came. `modelRequests` counts the stub's
+ * requests; `note` hears each retry. Returns `{ response, retries }` (the mount errors retried).
+ */
+export async function retryBwrapMount(run, { modelRequests = () => 0, waits = [1_000, 3_000], note = () => {}, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  const retries = [];
+  for (let attempt = 0; ; attempt += 1) {
+    const before = modelRequests();
+    const response = await run();
+    const mount = BWRAP_MOUNT.exec(String(response?.error?.message ?? ""))?.[0];
+    if (mount === undefined || modelRequests() !== before || attempt >= waits.length) return { response, retries };
+    retries.push(mount);
+    note(mount, waits[attempt]);
+    await sleep(waits[attempt]);
+  }
+}
 /** The transients a check may be retried once for (its `retryable`). */
 export const RETRYABLE = Object.freeze(["bwrap", "no-model-request"]);
 

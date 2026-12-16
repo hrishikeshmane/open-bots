@@ -562,6 +562,14 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
       {full ? (
         <ChatCardBody className="grid gap-2.5" data-testid="approval-request" id={requestId}>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-12.5">
+            {request.why ? (
+              <>
+                <dt className="text-muted-foreground">Why</dt>
+                <dd className="text-foreground" data-testid="approval-why">
+                  {request.why}
+                </dd>
+              </>
+            ) : null}
             {request.tool ? (
               <>
                 <dt className="text-muted-foreground">Tool</dt>

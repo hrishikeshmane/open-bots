@@ -447,11 +447,12 @@ describe("pair, status and token never hand a secret to a listener that isn't th
       machine.record({ t3: machine.ports.t3, web: await freePort(), control: machine.ports.control });
       fs.writeFileSync(path.join(machine.runDir, "state.json"), JSON.stringify({ restarts: 2, t3Pid: 1 }));
       const plain = await cliAsync(["status"], machine.env);
-      assert.match(plain.stdout, /running: server fake at http:\/\/127\.0\.0\.1:\d+\n/);
+      assert.match(plain.stdout, /running: OpenBots \S+ at http:\/\/127\.0\.0\.1:\d+\n/);
+      assert.doesNotMatch(plain.stdout, /server fake/, "the server's own version only with --verbose");
       assert.match(plain.stdout, /the server restarted by itself 2 times since the start/);
       assert.doesNotMatch(plain.stdout, /env-ours|supervisor pid|server pid/);
       const verbose = await cliAsync(["status", "--verbose"], machine.env);
-      assert.match(verbose.stdout, /running: server fake at http:\/\/127\.0\.0\.1:\d+, environment env-ours\n/);
+      assert.match(verbose.stdout, /running: OpenBots \S+ at http:\/\/127\.0\.0\.1:\d+, server fake, environment env-ours\n/);
       assert.match(verbose.stdout, /supervisor pid \d+, server pid 1, restarts 2/);
     } finally {
       machine.done();

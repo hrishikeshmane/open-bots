@@ -815,6 +815,50 @@ describe("control API", () => {
       assert.equal((await request(port, { url: "/v1/codex-bots", headers: auth() })).json.verified.state, "changed");
     });
 
+    it("judges Allow this session by the Codex an ensure under way records, not the one before it", async () => {
+      const { writeCodexVerifyStamp } = await import("../src/control/codexVerify.mjs");
+      const { ensureCodexBotsConfigAsync } = await import("../src/control/codexBotsConfig.mjs");
+      const day = path.join(machine.paths.codexBotsDir, "sessions", "2026", "10", "16");
+      fs.mkdirSync(day, { recursive: true });
+      const folder = path.join(machine.paths.projectsDir, "codexheld");
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "bot.json"), "{}");
+      const call = { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd: "ls" }), call_id: "call_held" } };
+      fs.writeFileSync(path.join(day, "rollout-2026-10-16T00-00-00-s2.jsonl"), `${[{ type: "session_meta", payload: { id: "s2", cwd: folder } }, call].map((line) => JSON.stringify(line)).join("\n")}\n`);
+      // The Codex the last ensure recorded, which the offline suite passed on.
+      const before = path.join(machine.root, "codex-before");
+      fs.writeFileSync(before, "native codex\n", { mode: 0o755 });
+      const stateFile = path.join(machine.paths.controlDir, "codex-bots-config.state.json");
+      fs.writeFileSync(stateFile, JSON.stringify({ codex: { path: before, realpath: before, wrapper: false } }), { mode: 0o600 });
+      writeCodexVerifyStamp(machine.paths.controlDir, { binary: before, codexVersion: "0.162.1", checks: 45 });
+      const check = async () => (await request(port, { method: "POST", url: "/v1/codex-bots/approval-check", ...json({ callId: "call_held", kind: "command", folder: fs.realpathSync(folder) }) })).json;
+      assert.equal((await check()).sessionAllowed, true, "the recorded Codex is verified");
+      // Another Codex is installed; an ensure resolves it, and its sandbox trial is held open.
+      const pathDir = path.join(machine.root, "codex-after-bin");
+      fs.mkdirSync(pathDir, { recursive: true });
+      fs.writeFileSync(path.join(pathDir, "codex"), "#!/bin/sh\necho 'codex-cli 0.177.4'\n", { mode: 0o755 });
+      let trialStarted;
+      const started = new Promise((resolve) => (trialStarted = resolve));
+      let release;
+      const held = new Promise((resolve) => (release = resolve));
+      const ensure = ensureCodexBotsConfigAsync(machine.paths, {
+        env: { PATH: `${pathDir}:/usr/bin:/bin` },
+        freshTrial: true,
+        versionRun: () => ({ status: 0, stdout: "codex-cli 0.177.4\n", stderr: "" }),
+        trialRun: () => (trialStarted(), held),
+      });
+      await started;
+      const asked = check();
+      const early = await Promise.race([asked.then(() => "answered"), new Promise((resolve) => setTimeout(resolve, 300, "waiting"))]);
+      release({ status: 0, stderr: "" });
+      await ensure;
+      const answer = await asked;
+      assert.equal(JSON.parse(fs.readFileSync(stateFile, "utf8")).codex.realpath, fs.realpathSync(path.join(pathDir, "codex")), "the ensure recorded the new Codex");
+      assert.equal(answer.verdict, "sandboxed");
+      assert.equal(answer.sessionAllowed, false, "the new Codex was never verified: Allow once only");
+      assert.equal(early, "waiting", "the check waits for the ensure under way");
+    });
+
     it("reads the offline suite's stamp again on every GET /v1/codex-bots, never from a cache (fresh-install NEW-2)", async () => {
       const { writeCodexVerifyStamp, CODEX_VERIFY_FILE } = await import("../src/control/codexVerify.mjs");
       const stampFile = path.join(machine.paths.controlDir, CODEX_VERIFY_FILE);

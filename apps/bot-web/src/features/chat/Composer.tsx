@@ -477,6 +477,14 @@ export const Composer = memo(forwardRef<
     return () => window.clearTimeout(timer);
   }, [startingRun]);
   const field = useRef<HTMLTextAreaElement>(null);
+  // The field is not React-controlled: typing already put the text there, and a controlled
+  // textarea has React rewrite its default value (its text child) on every key, which restyles
+  // the whole composer under T3's `:has()` surface rules. Only text written from here (a send
+  // clearing it, a menu pick, a draft, dictation) is copied in, before the sizing and caret below.
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (element !== null && element.value !== text) element.value = text;
+  }, [text]);
   const files = useRef<HTMLInputElement>(null);
   const softKeyboardOpen = useSoftwareKeyboardOpen();
   // T3's composerBlurFrameRef: the keyboard folds a frame after a send that starts a run.
@@ -1132,7 +1140,6 @@ export const Composer = memo(forwardRef<
       placeholder={placeholder}
       ref={field}
       rows={1}
-      value={text}
     />
   );
 
