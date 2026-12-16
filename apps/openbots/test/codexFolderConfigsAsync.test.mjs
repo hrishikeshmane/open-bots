@@ -71,6 +71,37 @@ describe("every Bot folder's Codex config, written off the launcher's thread", (
     assert.deepEqual(configs(b.folders).map(([n, t, m]) => [n, strip(t, b), m]), configs(a.folders).map(([n, t, m]) => [n, strip(t, a), m]));
   });
 
+  it("reads each Bots folder once a pass, and each folder's config names its own folder's other entries", async () => {
+    const m = machine(6);
+    // Folders under a second dir too (as a test can give them): their configs name their own siblings.
+    const other = path.join(m.base, "other");
+    const others = ["x1", "x2"].map((name) => path.join(other, name));
+    for (const folder of others) fs.mkdirSync(folder, { recursive: true });
+    const original = cjsFs.readdirSync;
+    const listed = [];
+    cjsFs.readdirSync = function counted(dir, ...rest) {
+      listed.push(String(dir));
+      return original.call(this, dir, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      for (const write of [ensureFolderConfigs, ensureFolderConfigsAsync]) {
+        for (const folder of [...m.folders, ...others]) fs.rmSync(path.join(folder, ".codex"), { recursive: true, force: true });
+        listed.length = 0;
+        await write([...m.folders, ...others]);
+        // The two Bots folders, once each; the rest are each folder's own .codex (the managed check).
+        assert.equal(listed.filter((dir) => dir === m.layout.projectsDir || dir === other).length, 2, `${write.name}: ${listed.join(", ")}`);
+        assert.match(fs.readFileSync(path.join(others[0], ".codex", "config.toml"), "utf8"), /x2" = "deny"/);
+        assert.doesNotMatch(fs.readFileSync(path.join(others[0], ".codex", "config.toml"), "utf8"), /bot-0/);
+        assert.match(fs.readFileSync(path.join(m.folders[0], ".codex", "config.toml"), "utf8"), /bot-05" = "deny"/);
+        assert.doesNotMatch(fs.readFileSync(path.join(m.folders[0], ".codex", "config.toml"), "utf8"), /x2/);
+      }
+    } finally {
+      cjsFs.readdirSync = original;
+      syncBuiltinESMExports();
+    }
+  });
+
   it("names a folder whose write fails, in its place among the others, as the synchronous one does", async () => {
     const problemsOf = async (write) => {
       const m = machine(4);

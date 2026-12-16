@@ -154,18 +154,32 @@ const FOLDER_DENY_LINE = /^"((?:[^"\\]|\\.)*)" = "deny"$/;
  * no mount point (a Bot deleted since stays named in a loaded session, which can leave one: the
  * next create of that name removes it).
  */
-export function folderReadDenies(folder) {
-  const root = canonicalPath(path.dirname(folder));
+export function folderReadDenies(folder, entries = deniableEntries(path.dirname(folder))) {
   const own = path.basename(folder);
+  const denies = [];
+  for (const { name, entry } of entries) {
+    if (name === own) continue;
+    denies.push(entry);
+    if (denies.length >= FOLDER_DENY_MAX) break;
+  }
+  return denies;
+}
+
+/**
+ * The entries of the Bots folder `dir` a folder's config may deny (resolved, sorted by name):
+ * folderReadDenies' list before its own folder is left out. Read once for a pass over every
+ * folder (they share it) instead of once for each.
+ */
+function deniableEntries(dir) {
+  const root = canonicalPath(dir);
   let names = [];
   try {
     names = fs.readdirSync(root);
   } catch {
     return [];
   }
-  const denies = [];
+  const entries = [];
   for (const name of names.sort()) {
-    if (name === own) continue;
     const entry = path.join(root, name);
     let stat;
     try {
@@ -175,10 +189,18 @@ export function folderReadDenies(folder) {
     }
     // A name TOML can't hold (a control character) stays readable rather than failing the file.
     if (stat.isSymbolicLink() || isPlaceholder(entry) || /[\u0000-\u001f\u007f]/.test(name)) continue;
-    denies.push(entry);
-    if (denies.length >= FOLDER_DENY_MAX) break;
+    entries.push({ name, entry });
   }
-  return denies;
+  return entries;
+}
+
+/** deniableEntries for one pass: each Bots folder read once (by the dir as given). */
+function deniableEntriesOnce() {
+  const read = new Map();
+  return (dir) => {
+    if (!read.has(dir)) read.set(dir, deniableEntries(dir));
+    return read.get(dir);
+  };
 }
 
 /** The text of a Bot folder's `.codex/config.toml`: the header, then a deny per path. Pure. */
@@ -232,8 +254,9 @@ export function isManagedFolderConfig(folder) {
  */
 export function ensureFolderConfigs(folders, { tempDirs } = {}) {
   const problems = [];
+  const entriesOf = deniableEntriesOnce();
   for (const folder of folders) {
-    const due = folderConfigDue(folder, problems);
+    const due = folderConfigDue(folder, problems, entriesOf);
     if (due === null) continue;
     try {
       // The temp file outside the folder: a scan meanwhile must see config.toml alone.
@@ -257,9 +280,10 @@ const FOLDER_CONFIG_WRITES_AT_ONCE = 16;
 export async function ensureFolderConfigsAsync(folders, { tempDirs } = {}) {
   const found = [];
   const due = [];
+  const entriesOf = deniableEntriesOnce();
   for (const folder of folders) {
     const problems = [];
-    const write = folderConfigDue(folder, problems);
+    const write = folderConfigDue(folder, problems, entriesOf);
     found.push(problems);
     if (write !== null) due.push({ ...write, problems });
   }
@@ -276,7 +300,7 @@ export async function ensureFolderConfigsAsync(folders, { tempDirs } = {}) {
 }
 
 /** What `folder`'s config.toml needs written (`{ dir, text }`, `.codex` made and checked), or null: nothing, or a problem pushed. */
-function folderConfigDue(folder, problems) {
+function folderConfigDue(folder, problems, entriesOf) {
   const dir = path.join(folder, ".codex");
   try {
     // An empty 0444 file there is the mount point a `codex sandbox` run with a workspace write
@@ -289,7 +313,7 @@ function folderConfigDue(folder, problems) {
       exists = false;
     }
     if (exists && !isManagedFolderConfig(folder)) return null;
-    const text = renderFolderConfig(folderReadDenies(folder));
+    const text = renderFolderConfig(folderReadDenies(folder, entriesOf(path.dirname(folder))));
     if (exists && readManaged(dir, ["config.toml"], { maxBytes: FOLDER_CONFIG_MAX_BYTES })?.toString("utf8") === text) return null;
     if (!exists) fs.mkdirSync(dir, { mode: 0o700 });
     ensureRoot(dir);
