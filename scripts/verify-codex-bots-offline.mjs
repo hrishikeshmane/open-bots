@@ -187,8 +187,13 @@ async function outer() {
   const botTaskOutput = path.join(fs.realpathSync(state), "bot-tmp", `claude-${uid}`, "-claude-bot-key", "5b2c0d1e-0000-4000-8000-000000000002", "tasks", "b1.output");
   write(botTaskOutput, "CLAUDE-BOT-TASK-OUTPUT\n", 0o600);
   const projects = layout.projectsDir;
-  // An ancestor with a .git and an AGENTS.md (i1: never a project root for a Bot folder).
-  fs.mkdirSync(path.join(projects, ".git"), { recursive: true });
+  // An ancestor that is a git repository, with an AGENTS.md (i1: never a project root for a Bot
+  // folder). A real repository, not a bare `.git` folder: Codex 0.166 (the floor) takes only a real
+  // one as the project root, so with a bare folder its i1 root control could not fire; 0.177 takes
+  // either. A bare folder stays where git is missing.
+  fs.mkdirSync(projects, { recursive: true });
+  const gitInit = spawnSync("git", ["-c", "init.defaultBranch=main", "init", "-q", projects], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: realHome, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+  if (gitInit.status !== 0) fs.mkdirSync(path.join(projects, ".git"), { recursive: true });
   write(path.join(projects, "AGENTS.md"), "ANCESTOR-AGENTS-MARKER\n");
   const alpha = path.join(projects, "alpha");
   write(path.join(alpha, "AGENTS.md"), "PERSONA-MARKER\n");
