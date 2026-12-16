@@ -6,7 +6,7 @@
  */
 import { readinessReport, type ControlProbe, type ReadinessInput } from "@open-bots/bot-kit/readiness";
 import { normalizeBotsProviderInfo } from "@open-bots/bot-kit/control";
-import type { BotsProviderStatus } from "@open-bots/t3-adapter/types";
+import type { BotsProviderStatus, ProviderView } from "@open-bots/t3-adapter/types";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -43,7 +43,7 @@ const info = (overrides: Record<string, unknown> = {}) =>
   });
 const checking: ControlProbe = { state: "checking", url: "http://127.0.0.1:4779" };
 const answered = (overrides: Record<string, unknown> = {}): ControlProbe => ({ state: "ok", url: "http://127.0.0.1:4779", launcher: "0.0.1", t3Version: null, info: info(overrides) });
-const SERVER_PROVIDERS = [{ instanceId: "claude-bots", driver: "claudeAgent", displayName: null, enabled: true, installed: true, status: "ready", authStatus: "authenticated", authLabel: null, authType: "max", message: null, homePath: null }] as const;
+const SERVER_PROVIDERS: ReadonlyArray<ProviderView> = [{ instanceId: "claude-bots", driver: "claudeAgent", displayName: null, enabled: true, installed: true, status: "ready", authStatus: "authenticated", authLabel: null, authType: "max", message: null, homePath: null, models: [], imageAttachments: true }];
 
 /** What the page reads now; each step of a test moves it on and renders again. */
 const state: { probe: ControlProbe; bots: BotsProviderStatus; providers: ReadinessInput["providers"] } = { probe: checking, bots: status(), providers: SERVER_PROVIDERS };
