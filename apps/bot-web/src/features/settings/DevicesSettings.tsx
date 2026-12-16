@@ -371,7 +371,7 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
             <span aria-hidden className={cn("size-1.5 rounded-full", online ? "bg-success" : "bg-faint")} />
             {seen}
           </span>
-          <ChevronDownIcon aria-hidden className={cn("size-4 shrink-0 text-faint transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-180")} strokeWidth={1.75} />
+          <ChevronDownIcon aria-hidden className={cn("size-4 shrink-0 text-faint transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-180")} strokeWidth={1.75} />
         </button>
       </div>
       {open ? (
