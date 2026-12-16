@@ -4,7 +4,7 @@
  * `/bots/<slug>?card=<request id>`, docs/hld/phone-loop.md §8.1), and by a quote card's jump to
  * the message it quotes (`scrollToMessage`), and by a message link (`scrollToLinkedMessage`).
  */
-import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
+import { scrollTravel } from "@open-bots/bot-ui/lib/inputModality";
 
 import { feedRow, whenRow } from "./feedRows";
 
@@ -78,9 +78,9 @@ function whenFilled(row: HTMLElement, then: () => void): void {
  */
 function reveal(row: HTMLElement, target: () => HTMLElement, far = false): void {
   const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
-  // No travel under reduced motion, or from far away (a row emptied far from the view): jump
-  // straight there, and ring it at once.
-  if (prefersReducedMotion() || scroller === null || far || row.hasAttribute("data-row-empty")) {
+  // No travel under reduced motion, from the keyboard (a key's action never animates), or from far
+  // away (a row emptied far from the view): jump straight there, and ring it at once.
+  if (scrollTravel() === "auto" || scroller === null || far || row.hasAttribute("data-row-empty")) {
     row.scrollIntoView({ block: "center", behavior: "auto" });
     whenFilled(row, () => flash(target()));
   } else {

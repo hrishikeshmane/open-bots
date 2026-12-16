@@ -19,6 +19,7 @@ import { addCardApp } from "./appsModel";
 import { pushView } from "./dialogStore";
 import { AppMark, Crossfade, SmallButton } from "./parts";
 import { openSignInPopup, resetConnectFlow, startAppConnect, useConnectFlow, type ConnectFlow } from "./useConnectFlow";
+import { scrollTravel } from "@open-bots/bot-ui/lib/inputModality";
 
 /** What a card's Connect does: add it when needed, then sign in (a popup opened during the click). */
 export async function connectCard(card: Card, status: ExecutorStatus | null, { account }: { readonly account?: string } = {}): Promise<string | null> {
@@ -105,7 +106,7 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (props.focused) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (props.focused) ref.current?.scrollIntoView({ block: "center", behavior: scrollTravel() });
   }, [props.focused]);
   const connect = async (account?: string) => {
     setBusy(true);

@@ -24,6 +24,8 @@ const nonZero = (text) => [...text.matchAll(TIME)].some((match) => Number.parseF
 
 /** Tailwind classes: a numbered duration or delay (`duration-200`, `delay-600`; `duration-0` is "no motion"), or an arbitrary one with a time in it. */
 const NUMBERED = /(?<![\w-])(?:duration|delay)-(\d+)(?![\w.-])/g;
+/** A token's name as a bare class (`duration-exit`): Tailwind 4 has no duration or delay theme, so it makes no rule and the transition runs at the default. */
+const BARE = /(?<![\w(-])(?:[\w-]+:)*(?:duration|delay)-(?![\d(\[])([a-z][\w-]*)/g;
 const ARBITRARY = /(?<![\w-])(?:duration|delay|ease|animate)-\[([^\]]*)\]/g;
 /** An arbitrary property class that animates: `[transition:opacity_.2s]`, `[animation-delay:300ms]`. */
 const ARBITRARY_PROPERTY = /\[(?:transition|animation)[\w-]*:([^\]]*)\]/g;
@@ -69,6 +71,7 @@ export function rawMotion(line, { css, curves }) {
   // A selector that names a T3 copy's class (`[class~="[transition:…]"]`) is not a value.
   const code = line.replace(/\[class[~*^$|]?=("[^"]*"|'[^']*')\]/g, "");
   for (const match of code.matchAll(NUMBERED)) if (match[1] !== "0") found.push(match[0]);
+  if (!css) for (const match of code.matchAll(BARE)) found.push(match[0]);
   for (const match of code.matchAll(ARBITRARY)) if (nonZero(match[1]) || /\b(?:cubic-bezier|linear)\(/.test(match[1])) found.push(match[0]);
   for (const match of code.matchAll(ARBITRARY_PROPERTY)) if (nonZero(match[1].replaceAll("_", " "))) found.push(match[0]);
   if (css) for (const match of code.matchAll(DECLARATION)) if (nonZero(match[1])) found.push(match[0].trim());
@@ -106,6 +109,8 @@ describe("motion comes from theme.css's tokens", () => {
     const curves = new Set(["cubic-bezier(0.23, 1, 0.32, 1)"]);
     const bad = [
       ["duration-200", false],
+      [`cn("grid transition-[grid-template-rows,opacity] duration-exit ease-out")`, false],
+      ["hover:delay-hold", false],
       ["max-md:duration-150 ease-out", false],
       ["delay-600", false],
       ["duration-[350ms]", false],
@@ -120,7 +125,7 @@ describe("motion comes from theme.css's tokens", () => {
     const good = [
       ["duration-(--duration-enter) ease-(--ease-out)", false],
       ["duration-0 data-swiping:duration-0", false],
-      ["ease-out duration-enter transition-opacity", false],
+      ["ease-out transition-opacity data-ending-style:duration-(--duration-exit)", false],
       ["  transition: opacity var(--duration-exit) var(--ease-out);", true],
       ["  transition-duration: 0s !important;", true],
       ["  --duration-enter: 200ms;", true],
@@ -130,6 +135,8 @@ describe("motion comes from theme.css's tokens", () => {
       [`getPropertyValue("--ease-out").trim() || "cubic-bezier(0.23, 1, 0.32, 1)"`, false],
       ["// a comment that says duration-200", false],
       ["size-200 text-13 rounded-2xl", false],
+      [`readCssDuration("--duration-exit", 150)`, false],
+      ["const duration = entering ? 200 : 150;", false],
       [`CSS.supports("transition-timing-function", "linear(0, 1)")`, false],
       ["  @supports not (transition-timing-function: linear(0, 1)) {", true],
     ];

@@ -37,6 +37,7 @@ import { CodeText, CommandLine, launcherCli, PHONE_HIT } from "../connection/ui"
 import { ConfirmDialog, NEEDS_CONTROLS, NEEDS_UPDATE, Row, SECONDARY, Section } from "./rows";
 
 import { appLocale } from "@open-bots/bot-kit/locale";
+import { scrollTravel } from "@open-bots/bot-ui/lib/inputModality";
 const ago = (iso: string | null | undefined, now: number): string | null => {
   const at = Date.parse(iso ?? "");
   if (!Number.isFinite(at)) return null;
@@ -586,7 +587,7 @@ function ComputerDevices() {
   // Add a phone while remote access is off says why, and takes you to the switch.
   const toRemote = () => {
     const row = document.getElementById("remote-access");
-    row?.scrollIntoView({ block: "center", behavior: "smooth" });
+    row?.scrollIntoView({ block: "center", behavior: scrollTravel() });
     row?.focus({ preventScroll: true });
   };
   const remoteView = remoteSwitch(remote, setup);

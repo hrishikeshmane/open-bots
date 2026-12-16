@@ -436,7 +436,7 @@ function TaskRow(props: {
   return (
     <div
       aria-hidden={props.leaving ? true : undefined}
-      className={cn("grid transition-[grid-template-rows,opacity] duration-exit ease-out motion-reduce:transition-opacity", props.leaving ? "pointer-events-none opacity-0" : "opacity-100", props.leaving === "collapse" ? "grid-rows-[0fr]" : "grid-rows-[1fr]")}
+      className={cn("grid transition-[grid-template-rows,opacity] duration-(--duration-exit) ease-out motion-reduce:transition-opacity", props.leaving ? "pointer-events-none opacity-0" : "opacity-100", props.leaving === "collapse" ? "grid-rows-[0fr]" : "grid-rows-[1fr]")}
       data-leaving={props.leaving || undefined}
       data-task-slot={props.task.key}
     >

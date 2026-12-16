@@ -61,6 +61,7 @@ import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
 import { useSidebarQuery } from "../search/sidebarSearchState";
 import { useRooms } from "../../lib/rooms";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 
 export function RosterSection() {
   const { mode, sidebarForm, selection } = useShell();
@@ -93,7 +94,8 @@ export function useRowMotion(orderKey: string) {
   }, []);
   useLayoutEffect(() => {
     void orderKey;
-    motion.current?.update(true);
+    // T3's copy reads only the computer's reduced-motion setting; Settings › Motion › Reduced counts too.
+    motion.current?.update(!prefersReducedMotion());
   }, [orderKey]);
   return attach;
 }

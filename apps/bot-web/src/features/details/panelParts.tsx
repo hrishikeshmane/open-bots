@@ -12,6 +12,7 @@ import { AppsAttention } from "../connectors/AppsDetails";
 import { DetailsAttentionState, needsYouLine } from "./fold";
 import { setPanelPlace } from "./panelNav";
 import { RulesAttention } from "./RulesSection";
+import { scrollTravel } from "@open-bots/bot-ui/lib/inputModality";
 
 export function NeedsYouSection(props: DetailsSectionProps) {
   const slug = props.selection.kind === "bot" ? props.selection.slug : null;
@@ -21,7 +22,7 @@ export function NeedsYouSection(props: DetailsSectionProps) {
   const go = (id: string) => {
     if (id === "connectors.apps") setPanelPlace({ slug, tab: "details", page: "apps", dialog: null });
     else if (id === "details.rules") setPanelPlace({ slug, tab: "advanced", page: "rules", dialog: null });
-    else document.querySelector<HTMLElement>("[data-testid=bot-panel] [data-testid=details-routines]")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    else document.querySelector<HTMLElement>("[data-testid=bot-panel] [data-testid=details-routines]")?.scrollIntoView({ block: "nearest", behavior: scrollTravel() });
   };
   return (
     <>
