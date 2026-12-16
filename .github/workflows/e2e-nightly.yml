@@ -202,3 +202,65 @@ jobs:
             *) echo "unknown suite $SUITE"; exit 2 ;;
           esac
           node scripts/qa/offline-suites.mjs run --log "$RUNNER_TEMP/$SUITE.log" --summary "$GITHUB_STEP_SUMMARY" -- node "$@"
+
+  # The same offline safety suites on macOS (Apple silicon, the runner release.yml builds the Mac app
+  # on), where a Bot's shell runs under Seatbelt instead of bubblewrap: a rule proven under one
+  # sandbox is not proven under the other (a seat's deny that held on Linux leaked on a Mac, because
+  # Seatbelt lets an allow of an equal path win over its deny). Three suites mean something here:
+  # bots-offline and rooms-offline (Seatbelt, built in: their headers say so) and mcp-pins. Not run
+  # here, by design: computer-offline (the Bots' browser box is Linux only: bubblewrap, a network
+  # namespace and socat; it says so as a SKIP on a Mac) and codex-bots-offline (Codex's Linux sandbox:
+  # `unshare -Urn` and bubblewrap; on a Mac it stops before any Codex runs). What Linux needs and a
+  # Mac does not stays out: no sandbox tools, no user-namespace switch, no host name. zsh is built in.
+  # Claude Code comes from the launcher's own installer (its darwin-arm64 build, the signed manifest's
+  # size and sha256); no Codex. The scratch host and the state folder are under /private/tmp, outside
+  # the runner's home: a scratch host inside the home lets a control session load that home's own
+  # Claude rules (scripts/lib/nativeClaude.mjs scratchBaseOutsideHome; each suite's header names
+  # where it made it), and a short path keeps the Bots' temp root inside a Unix socket path. No
+  # secret, no sign-in, no model call (local stubs), nothing uploaded; a SKIP line is a failure.
+  safety-mac:
+    if: (inputs.part || 'all') == 'all' || inputs.part == 'safety'
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [bots-offline, rooms-offline, mcp-pins]
+    env:
+      OPEN_BOTS_DEV: "1"
+      OPEN_BOTS_DEV_DIR: /private/tmp/ob
+      TMPDIR: /private/tmp/obt/
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Temp folders outside the home
+        run: |
+          mkdir -p "$TMPDIR" "$OPEN_BOTS_DEV_DIR"
+          chmod 700 "$TMPDIR" "$OPEN_BOTS_DEV_DIR"
+          echo "home $HOME; temp $TMPDIR; $(sw_vers -productName) $(sw_vers -productVersion) $(uname -m); $(zsh --version); $(git --version)"
+      - name: Setup (submodule, overlay install, launcher)
+        run: npm run setup
+      # On PATH as a person has it: the server's PATH is where the launcher finds it (bots-offline's (p)).
+      - name: Claude Code, checked
+        run: |
+          node scripts/qa/offline-suites.mjs install --only claude --into "$RUNNER_TEMP/providers"
+          echo "$RUNNER_TEMP/providers/claude/bin" >> "$GITHUB_PATH"
+      - name: The ${{ matrix.suite }} suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          CLAUDE="$RUNNER_TEMP/providers/claude/bin/claude"
+          case "$SUITE" in
+            bots-offline) set -- scripts/verify-bots-offline.mjs --claude "$CLAUDE" --ports 5400-5499 ;;
+            rooms-offline) set -- scripts/verify-rooms-offline.mjs --claude "$CLAUDE" ;;
+            mcp-pins) set -- scripts/verify-mcp-pins.mjs --claude "$CLAUDE" ;;
+            *) echo "unknown suite $SUITE"; exit 2 ;;
+          esac
+          node scripts/qa/offline-suites.mjs run --log "$RUNNER_TEMP/$SUITE.log" --summary "$GITHUB_STEP_SUMMARY" -- node "$@"
