@@ -406,7 +406,7 @@ e2e-nightly › Run workflow, `part` = `safety`), never on PRs and never as a re
 runner gets Claude Code from the launcher's own installer (the stable release, its signed
 manifest, size and sha256), Codex at the version the pinned server installs (its pinned sha256 and
 size), and the sandbox tools and the browser from `openbots --dev tools install`, with Ubuntu's
-user-namespace restriction off as the suite job has it; no secret, no sign-in, no model call.
+user-namespace restriction off as the suite job has it, and what a person's computer has that a runner lacks: zsh (the startup-file controls start one), Claude and Codex on PATH, and a host name with a dot (computer-offline's by-name check: the URL check refuses a one-label name before the proxy sees it). No secret, no sign-in, no model call.
 `scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
 run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
 column: the nightly runs one Claude and one Codex, not yours.
