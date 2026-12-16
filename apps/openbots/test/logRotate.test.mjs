@@ -26,19 +26,23 @@ describe("log rotation", () => {
     const dir = freshDir();
     const log = path.join(dir, "server.log");
     const journal = path.join(dir, "journal");
-    // When each rotation's last read came back empty and when its truncate began, on the monotonic
-    // clock every process on the host shares: the gap the code documents.
+    // The gap the code documents, per rotation, on the monotonic clock every process on the host
+    // shares: from the start of the last read (the one that found nothing more) to the end of the
+    // truncate. Each edge is taken outside its system call, so a process paused inside either one
+    // still finds the moment the file ended or was cut inside the window.
     const gaps = [];
     let emptyRead;
     const { readSync, ftruncateSync } = nodeFs;
     nodeFs.readSync = (...args) => {
+      const began = process.hrtime.bigint();
       const read = readSync(...args);
-      if (read === 0) emptyRead = process.hrtime.bigint();
+      if (read === 0) emptyRead = began;
       return read;
     };
     nodeFs.ftruncateSync = (...args) => {
+      const result = ftruncateSync(...args);
       gaps.push({ from: emptyRead, to: process.hrtime.bigint(), lost: 0 });
-      return ftruncateSync(...args);
+      return result;
     };
     syncBuiltinESMExports();
     t.after(() => {
@@ -81,8 +85,8 @@ describe("log rotation", () => {
     assert.equal(await exited, 0, "the writer finished");
     lineNumbers(fs.readFileSync(log, "utf8"), seen);
     const at = new BigInt64Array(new Uint8Array(fs.readFileSync(journal)).buffer);
-    // A lost line belongs to the first truncate that began after its write did, and its write must
-    // have ended after that rotation's last empty read: however long a busy host keeps either
+    // A lost line belongs to the first truncate that ended after its write began, and its write must
+    // have ended after that rotation's last read began: however long a busy host keeps either
     // process waiting, that holds. A line written while the copy still had it to read does not.
     const outside = [];
     for (let n = 0; n < total; n += 1) {
