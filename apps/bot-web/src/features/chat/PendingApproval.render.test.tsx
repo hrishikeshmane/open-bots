@@ -77,7 +77,8 @@ describe("the docked approval on a phone (QA v0.6: a long command keeps the card
       expect(target.parentElement).toBe(row);
       expect(target.closest("button")).toBeNull();
       const toggle = host.querySelector("[data-testid=approval-target-toggle]")!;
-      expect(toggle.className).toContain("pe-12");
+      expect(toggle.parentElement?.getAttribute("data-testid")).toBe("approval-target-line");
+      expect(toggle.parentElement?.className).toContain("pe-12");
       expect(toggle.className).toContain("min-h-11");
       expect(toggle.querySelector("[data-testid=approval-view-request]")).not.toBeNull();
       await act(async () => (toggle as HTMLElement).click());

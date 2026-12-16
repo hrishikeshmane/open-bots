@@ -39,7 +39,7 @@ export function AccountFooterRow() {
   const onSetup = shell.pathname === "/welcome";
   if (environment === null && rail) {
     return (
-      <Link aria-label="Not connected: connect a server" className="grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring" data-testid="account-connect" title="Not connected" to="/connect">
+      <Link aria-label="Not connected: connect this browser" className="grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring" data-testid="account-connect" title="Not connected" to="/connect">
         <HostAvatar size="row" />
         <span aria-hidden="true" className="sr-only" data-state={health.state} data-testid="connection-status">
           {health.label}
@@ -59,7 +59,7 @@ export function AccountFooterRow() {
           <HostAvatar size="row" />
           <span className="min-w-0 flex-1">
             <b className="block truncate text-13 font-medium text-strong">Not connected</b>
-            <span className="block truncate text-12 text-strong underline decoration-border underline-offset-2">Connect a server</span>
+            <span className="block truncate text-12 text-strong underline decoration-border underline-offset-2">Connect this browser</span>
           </span>
           {/* The visible line already says it; this one stays for QA (data-state). */}
           <span aria-hidden="true" className="sr-only" data-state={health.state} data-testid="connection-status">

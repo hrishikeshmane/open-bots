@@ -90,8 +90,8 @@ export async function status(cli) {
       `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: cli.layout.root, version: cli.version, installed: install?.version ?? null, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort, recorded: cli.recordedPorts }, service, hostSettings: cli.hostSettings, nativeSettings, serverHome: { path: cli.layout.serverHome, dedicated: cli.layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
-    // Ids and pids are for --verbose, the dev stack (whose people stop it by pid) and --json.
-    show(`running: server ${env.serverVersion} at ${cli.t3Url}${cli.values.verbose ? `, environment ${env.environmentId}` : ""}`);
+    // Ids, pids and the server's own version are for --verbose, the dev stack (whose people stop it by pid) and --json.
+    show(`running: OpenBots ${cli.version} at ${cli.t3Url}${cli.values.verbose ? `, server ${env.serverVersion}, environment ${env.environmentId}` : ""}`);
     if (cli.values.verbose || cli.layout.dev) show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
     else if (state?.restarts > 0) show(`the server restarted by itself ${state.restarts === 1 ? "once" : `${state.restarts} times`} since the start (\`openbots logs\` says why)`);
     if (state?.webUrl) show(`OpenBots web app: ${state.webUrl}`);

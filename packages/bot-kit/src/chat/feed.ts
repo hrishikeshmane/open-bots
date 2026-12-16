@@ -557,9 +557,10 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
                 : approvalKindLabel(approval.requestKind),
         // A subtitle only when it says something (simplify-v04 change 3): the app or host it is about.
         // "Asked because this Bot runs Supervised" was the default reason, and every chat's header
-        // now says "Asks first".
+        // now says "Asks first". A connector's card names its app once, in its chip; why it asked is
+        // in View full request (`request.why`).
         subtitle: connector
-          ? `${connector.app.label} · asked because ${toolClass === null ? "its actions ask" : CLASS_ASKS[toolClass]} first`
+          ? ""
           : web?.kind === "fetch"
             ? web.host
             : appLabel && tool?.kind !== "command"
@@ -595,7 +596,11 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
         answers: viaQuestion ? { allow: viaQuestion.allow, deny: viaQuestion.deny } : null,
         // The gate's refusal (codex-bots) says why only Deny is offered; it wins over the other notes.
         note: viaQuestion && !viaQuestion.allow ? UNSAFE_FORM_NOTE : (gateRefusal ?? handoffNote ?? readOnlyShell ?? (approval.requestKind === "file-change" || tool?.kind === "file_change" ? FILE_CONTENT_NOTE : null)),
-        request: patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 && link === null ? { ...approvalRequestView(approval, link), inputLabel: "Files", input: patchFiles.paths.join("\n") } : approvalRequestView(approval, link),
+        request: patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 && link === null
+          ? { ...approvalRequestView(approval, link), inputLabel: "Files", input: patchFiles.paths.join("\n") }
+          : connector
+            ? { ...approvalRequestView(approval, link), why: `${capitalize(toolClass === null ? "its actions ask" : CLASS_ASKS[toolClass])} first.` }
+            : approvalRequestView(approval, link),
         toolItemId: tool?.id ?? null,
         needsFullInput: tool?.kind === "tool" && draftNeedsFullInput(tool.input),
         ended,

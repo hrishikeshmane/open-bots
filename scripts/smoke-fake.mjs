@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs packages/fake-agent/src/smoke.ts against the isolated dev T3 server
-// (`npm run t3 -- start`). Exit 0 = every run met its expectations.
+// Runs packages/fake-agent/src/smoke.ts against this checkout's isolated dev server
+// (`npm run openbots -- start`). Exit 0 = every run met its expectations.
 //
 //   npm run smoke:fake [-- --host 127.0.0.1 --port 4773] [smoke.ts options…]
 //   npm run smoke:fake -- --script demo | --all [--record] | --prompt "/approve x"
@@ -26,6 +26,7 @@ import { resolveT3 } from "../apps/openbots/src/runtime.mjs";
 import { cleanEnv } from "../apps/openbots/src/env.mjs";
 import { assertWorktreeInstance, processAlive, staleSessions } from "../packages/fake-agent/src/dev/instance.ts";
 import { compatEnv } from "./lib/compat.mjs";
+import { devServerAnswers, devServerMissing } from "./lib/devServer.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
 import { fail, gentlePrefix, repoRoot, sanitizedEnv } from "./lib/common.mjs";
 
@@ -65,6 +66,9 @@ try {
 } catch (error) {
   fail(error.message);
 }
+// Nothing answering (never started, or only an install made with `openbots setup`): say so
+// before the server's own CLI fails on it in its own words.
+if (!(await devServerAnswers({ host, port }))) fail(devServerMissing({ host, port, script: "npm run smoke:fake" }));
 let t3;
 try {
   t3 = resolveT3(layout);
@@ -100,7 +104,7 @@ const OP_TTL = "10m";
 async function issueSession(label, scopes, ttl) {
   const result = await t3Cli(["auth", "session", "issue", "--json", "--ttl", ttl, "--label", label, ...scopes.flatMap((scope) => ["--scope", scope])]);
   if (result.status !== 0) {
-    throw new Error(`could not issue a ${label} session; is \`npm run t3 -- start\` running?\n${(result.stderr || result.stdout).trim()}`);
+    throw new Error(`could not issue a ${label} session; is the dev server still running (\`npm run openbots -- start\`)?\n${(result.stderr || result.stdout).trim()}`);
   }
   // Pretty-printed JSON; skip anything the CLI logs before it.
   return JSON.parse(result.stdout.slice(result.stdout.indexOf("{")));

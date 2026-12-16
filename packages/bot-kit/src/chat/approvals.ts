@@ -158,6 +158,8 @@ export interface ApprovalRequestView {
   readonly inputLabel: string | null;
   readonly input: string | null;
   readonly inputTruncated: boolean;
+  /** Why an app's call asked ("Changes ask first."): the app's card says it here, not beside its name. */
+  readonly why?: string | null;
 }
 
 export function approvalRequestView(approval: Pick<ChatPendingApproval, "requestKind" | "prompt">, link: ApprovalToolLink | null): ApprovalRequestView {

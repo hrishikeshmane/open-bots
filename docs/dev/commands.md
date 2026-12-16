@@ -94,7 +94,7 @@ It reads commits too: every commit on HEAD that `github/main` doesn't have (`git
 
 ### `npm run smoke:fake`
 
-One fake-agent turn end to end against :4773 (`-- --prompt "/approve send it"`; `-- --script demo` or `-- --all` asserts the scripted runs, `--record` rewrites fixtures)
+One fake-agent turn end to end against this checkout's dev server on :4773 (`-- --prompt "/approve send it"`; `-- --script demo` or `-- --all` asserts the scripted runs, `--record` rewrites fixtures). Start the dev server first (`npm run openbots -- start`); with nothing answering it says so and stops. It never uses an install made with `openbots setup`.
 
 ### `npm run sync-ui`
 

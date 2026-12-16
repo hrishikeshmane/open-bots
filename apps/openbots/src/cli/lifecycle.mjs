@@ -205,7 +205,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     // it instead of spawning a second supervisor on the same home.
     const env = await waitForHealth(cli, existing);
     if (!env) cli.die(`OpenBots is already running here (supervisor pid ${existing}), but its server doesn't answer; its log is ${homeShort(currentServerLog(cli))}`, "SERVER_UNHEALTHY");
-    cli.say(`already running: server ${env.serverVersion} at ${cli.t3Url} (supervisor pid ${existing})`);
+    cli.say(`already running: OpenBots ${cli.version} at ${cli.t3Url}`);
     return null;
   }
   // A server of this install whose supervisor died still holds its port: stop it (stopUnlocked
@@ -297,7 +297,8 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     cli.die(`the server ${why}; everything this start began is stopped. See ${cli.serverLog} and ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
   }
   cli.beforeDie.splice(cli.beforeDie.indexOf(restorePorts), 1);
-  cli.say(`server ${t3.version} is up: ${cli.t3Url} (supervisor pid ${supervisor.pid})`);
+  // OpenBots' own version: the server's (the engine's) is in `status --verbose` and the logs.
+  cli.say(`OpenBots ${cli.version} is up: ${cli.t3Url}`);
   cli.say(`${stateLine(cli)}; logs ${homeShort(cli.layout.logDir)}`);
   if (webRoot) cli.say(`OpenBots web app: ${cli.webUrl}`);
   if (cli.layout.dev) {
