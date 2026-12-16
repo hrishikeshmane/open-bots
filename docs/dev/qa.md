@@ -230,14 +230,17 @@ real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 
 
 Both run on a private stack with a long seeded chat (about 300 turns, kept in `--state` between
 runs) against the production build. `node scripts/qa/feed-window-e2e.ts [--t3-port … --control-port …
---web-port …] [--only open,paging,window,widths,memory,stream,phone,reduced,room]`: open with no flash at the
+--web-port …] [--only open,paging,window,widths,memory,stream,phone,reduced,room,reopen]`: open with no flash at the
 top, an older page landing with no jump by wheel, touch, PageUp, Home, scrollbar drag and a phone's
 pull, the window moving without a jump, a fast flick with no blank frame, the three chat widths
 (the row you read stays put, filled rows sit their margin apart, a shot of each in `--out`), stick
 to the bottom and the pill while a reply streams, five round trips with flat DOM and heap, the
 phone's keyboard, reduced motion, and a group chat of 800 lines (its log written once into the
 private state): open, window steps, a selection, the arrow keys, a Reply's quote jump with its
-ring, and a send at the bottom with the working row. `node scripts/qa/feed-reach-e2e.ts [ports] [--only deep,search,find,keys,select,hover,order,state,joins]`:
+ring, and a send at the bottom with the working row; and a chat you read, reloaded at once while
+this browser's cache still holds the shell from before you read it (the cache is written at most
+every 10 s), whose last rows are a reply with a code block: at the end from the first paint, with
+no "New" line and no "Jump to latest". `node scripts/qa/feed-reach-e2e.ts [ports] [--only deep,search,find,keys,select,hover,order,state,joins]`:
 deep links and quote jumps to emptied rows, search and the find bar across far matches, Ctrl+F and
 Meta+F, the keyboard, a selection across messages, hover toolbars, DOM order, kept row state,
 emptied heights, joined corners.

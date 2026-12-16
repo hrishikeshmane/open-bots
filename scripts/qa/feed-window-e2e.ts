@@ -5,7 +5,7 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/feed-window-e2e.ts [--t3-port 5577 --control-port 5578 --web-port 5579]
-//     [--state DIR] [--turns 300] [--fresh] [--out DIR] [--only open,paging,window,widths,memory,stream,phone,reduced,room]
+//     [--state DIR] [--turns 300] [--fresh] [--out DIR] [--only open,paging,window,widths,memory,stream,phone,reduced,room,reopen]
 //
 // The state dir (default <tmp>/feed-window-e2e-state) keeps the seeded Bot (one chat of --turns
 // turns, about 2 minutes to seed, once), so a re-run starts at once. Checks, each a pass/fail line:
@@ -46,6 +46,11 @@
 //            sits in view and rings; a selection over four lines survives scrolling; ↑ moves the
 //            focus line by line past emptied rows; a message sent at the bottom stays at the bottom
 //            with the working row and the reply in view.
+//   reopen   a reply taller than the view that ends in a code block comes while you are away: the
+//            first open has the "New" line and "Jump to latest" offers the rest; that open marks the
+//            chat read on the server; a reload right after (this browser's cache still holds the shell
+//            from before, as it is written at most every 10 s) opens at the end in every frame of its
+//            first 2 s with no "New" line and no "Jump to latest", the code block last.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -70,7 +75,7 @@ const { values } = parseArgs({
     turns: { type: "string", default: "300" },
     fresh: { type: "boolean", default: false },
     out: { type: "string", default: path.join(os.tmpdir(), "feed-window-e2e") },
-    only: { type: "string", default: "open,paging,window,widths,memory,stream,phone,reduced,room" },
+    only: { type: "string", default: "open,paging,window,widths,memory,stream,phone,reduced,room,reopen" },
   },
 });
 const ports = { web: values["web-port"]!, t3: values["t3-port"]!, control: values["control-port"]! };
@@ -504,7 +509,7 @@ const PROBE = String.raw`(() => {
         const view = fw.view(feed);
         const box = rows[rows.length - 1].getBoundingClientRect();
         if (open.firstRowsAt === null) open.firstRowsAt = now;
-        open.frames.push({ t: Math.round(now), st: feed.scrollTop, sh: feed.scrollHeight, ch: feed.clientHeight, rows: rows.length, lastKey: rows[rows.length - 1].dataset.rowKey, lastTop: Math.round(box.top - view.top), lastBottom: Math.round(box.bottom - view.top), viewH: Math.round(view.bottom - view.top), atTop: feed.scrollTop <= 1 && feed.scrollHeight > feed.clientHeight + 50 });
+        open.frames.push({ t: Math.round(now), st: feed.scrollTop, sh: feed.scrollHeight, ch: feed.clientHeight, rows: rows.length, lastKey: rows[rows.length - 1].dataset.rowKey, lastTop: Math.round(box.top - view.top), lastBottom: Math.round(box.bottom - view.top), viewH: Math.round(view.bottom - view.top), atTop: feed.scrollTop <= 1 && feed.scrollHeight > feed.clientHeight + 50, line: !!feed.querySelector('[data-row-key="unread"]'), pill: !!document.querySelector("[data-testid=jump-to-latest]") });
       }
     }
     if ((open.firstRowsAt === null && now - t0 < 20000) || (open.firstRowsAt !== null && now - open.firstRowsAt < 2000)) requestAnimationFrame(tick);
@@ -589,7 +594,7 @@ async function loadChat(page: Page, reload = false) {
     await sleep(500);
   }
   await page.waitFor(() => (window as any).__fwOpen?.done === true, { timeout: 40_000 });
-  return ev<{ frames: Array<{ t: number; st: number; sh: number; ch: number; rows: number; lastKey: string; lastTop: number; lastBottom: number; viewH: number; atTop: boolean }>; firstRowsAt: number | null }>(page, "__fwOpen");
+  return ev<{ frames: Array<{ t: number; st: number; sh: number; ch: number; rows: number; lastKey: string; lastTop: number; lastBottom: number; viewH: number; atTop: boolean; line: boolean; pill: boolean }>; firstRowsAt: number | null }>(page, "__fwOpen");
 }
 
 /** Check 1: the chat lands at its last message at once and stays there; the window's DOM is sound. */
@@ -1280,6 +1285,49 @@ try {
     check("room send at the bottom: the reply lands and the view stays at the bottom in every frame, the working row in view", landed && follow.off === 0 && follow.pendingOff === 0 && follow.gap <= 2 && follow.lastIsReply, { ...follow, landed, worst: r1(follow.worst), gap: r1(follow.gap) });
     const end = await ev<Stats>(page, "__fw.stats()");
     check("room: mounted rows still bounded", end.mounted <= 80, { mounted: end.mounted, wrappers: end.wrappers });
+    await page.close();
+    chrome.close();
+  });
+
+  await phase("reopen", async () => {
+    const visitMark = async () => JSON.stringify(((await withT3Script(t3(), (client) => client.projection(seeded.threadId))) as { thread?: { lastVisitedAt?: unknown } }).thread?.lastVisitedAt ?? null);
+    const marker = newMarker("r");
+    const code = ["```ts", "const budget = 20_000;", "const quotes = { lisbon: 18_400, porto: 15_200 };", "const fits = Object.entries(quotes).filter(([, price]) => price <= budget);", "```"].join("\n");
+    const chrome = await newChrome();
+    chromes.push(chrome);
+    const page = await newPage(chrome, { width: 1440, height: 900 });
+    watchErrors(page, "1440 reopen");
+    // Away (on a computer the home page shows this chat, and would read the reply as it came).
+    await page.goto("about:blank");
+    const before = await visitMark();
+    await turn(seeded.threadId, scriptMessage(`${longText(marker, 10)}\n\nThe check I ran:\n\n${code}`, 0), marker);
+    ledger.add(2);
+    // Read in this page while away: the reply is new and taller than the view, so the open is at the line (designed).
+    await loadChat(page);
+    await sleep(800);
+    type Seen = { line: boolean; pill: boolean; gap: number; code: boolean; marker: boolean };
+    const seen = `(() => { const feed = __fw.feed(); const rows = feed.querySelectorAll('[data-row-key][data-row="assistant"]'); const last = rows[rows.length - 1]; return { line: !!feed.querySelector('[data-row-key="unread"]'), pill: !!document.querySelector("[data-testid=jump-to-latest]"), gap: Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight), code: !!last && !!last.querySelector("pre"), marker: !!last && last.textContent.includes(${JSON.stringify(marker)}) }; })()`;
+    const first = await ev<Seen>(page, seen);
+    check("reopen setup: the first open has the New line over the new reply and Jump to latest offers the rest", first.line && first.pill && first.gap > 2 && first.code && first.marker, first);
+    let after = before;
+    for (let tries = 0; tries < 40 && after === before; tries += 1) {
+      await sleep(250);
+      after = await visitMark();
+    }
+    check("reopen setup: that open marked the chat read on the server", after !== before, { before, after });
+    // At once, while this browser's cache may still hold the shell from before that mark.
+    const again = await loadChat(page, true);
+    const start = again.firstRowsAt ?? 0;
+    const frames = again.frames.filter((frame) => frame.t <= start + 2000);
+    const off = frames.filter((frame) => frame.line || frame.pill || frame.lastBottom > frame.viewH + 2);
+    await sleep(600);
+    const settled = await ev<Seen>(page, seen);
+    check("reopen (reload) of a chat you read, its last rows a code block: at the end, no New line, no Jump to latest, from the first paint", frames.length > 0 && off.length === 0 && !settled.line && !settled.pill && settled.gap <= 2 && settled.code && settled.marker, {
+      frames: frames.length,
+      framesOff: off.length,
+      firstOff: off[0] ?? null,
+      settled,
+    });
     await page.close();
     chrome.close();
   });
