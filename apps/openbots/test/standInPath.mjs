@@ -17,6 +17,7 @@
 //     to or listening on one fails with OPENBOTS_TEST_RESERVED_PORT. Tests pick free ports.
 // `OPEN_BOTS_TEST_HOST_LOG=<file>` appends every stand-in call and every fixed port a test listens on or
 // connects to (a survey aid). Proven by scripts/test/hostIsolation.test.mjs.
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -142,9 +143,15 @@ function newestEntries(dir) {
   return found.sort((a, b) => b[0] - a[0]).slice(0, 10).map(([, name]) => name);
 }
 
-/** Live processes (Linux) whose environment names `home` as HOME: `pid command`. */
+/**
+ * Live processes a test started that may still use `home`: `pid command`. Linux: those whose
+ * environment names it as HOME (/proc). Without /proc (macOS) no process's environment can be read,
+ * not even our own (macOS 26: KERN_PROCARGS2 and `ps -E` give the arguments only), so there it is
+ * every live descendant of this file's process, from one `ps` snapshot (liveDescendants). One whose
+ * parent already ended was handed to launchd and is out of its reach.
+ */
 function processesWithHome(home) {
-  if (!fs.existsSync("/proc")) return [];
+  if (!fs.existsSync("/proc")) return liveDescendants(process.pid);
   const found = [];
   for (const pid of fs.readdirSync("/proc")) {
     if (!/^\d+$/.test(pid) || Number(pid) === process.pid) continue;
@@ -153,6 +160,39 @@ function processesWithHome(home) {
       found.push(`${pid} ${fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim().slice(0, 200)}`);
     } catch {
       // gone, or not ours to read
+    }
+  }
+  return found;
+}
+
+/**
+ * Every live descendant of `root` in `table` (default: one `ps -A` snapshot, which the `ps` itself
+ * is in): `pid command`, nearest first. A zombie is left out: it has ended, and in this exit hook
+ * no one reaps it. One `-o` per column, as scripts/lib/processTree.mjs reads `ps` on every platform.
+ */
+export function liveDescendants(root, table = null) {
+  let self = null;
+  if (table === null) {
+    const run = spawnSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "stat=", "-o", "command="], { encoding: "utf8", env: { PATH: "/bin:/usr/bin" } });
+    if (run.status !== 0) return [];
+    ({ pid: self, stdout: table } = run);
+  }
+  const children = new Map();
+  const rows = new Map();
+  for (const line of table.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s?(.*)$/.exec(line);
+    if (!match) continue;
+    const [pid, ppid] = [Number(match[1]), Number(match[2])];
+    rows.set(pid, { stat: match[3], command: match[4].trim() });
+    if (!children.has(ppid)) children.set(ppid, []);
+    children.get(ppid).push(pid);
+  }
+  const found = [];
+  for (let queue = [root]; queue.length > 0; ) {
+    for (const child of children.get(queue.shift()) ?? []) {
+      queue.push(child);
+      const row = rows.get(child);
+      if (child !== self && !row.stat.startsWith("Z")) found.push(`${child} ${row.command.slice(0, 200)}`);
     }
   }
   return found;
