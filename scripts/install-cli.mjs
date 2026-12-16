@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { pathAdvice } from "../apps/openbots/src/pathAdvice.mjs";
 import { fail, log, repoRoot } from "./lib/common.mjs";
 
 export const SHIM_MARKER = "# openbots shim, written by `npm run install-cli`";
@@ -70,19 +71,8 @@ export function uninstallShim({ file, ours, exists, status, remove, cacheDir = p
   return { ok: true, lines };
 }
 
-/**
- * What to do when `dir` is not on PATH, for the person's own shell (`$SHELL`): the file it reads at a
- * new terminal (a Mac's zsh was named after ~/.bashrc). Bash on a Mac reads ~/.bash_profile,
- * since Terminal starts a login shell. Another shell, or none: both usual files.
- */
-export function pathAdvice(dir, { shell = process.env.SHELL ?? "", platform = process.platform } = {}) {
-  const line = `export PATH="${dir}:$PATH"`;
-  const name = path.basename(shell);
-  if (name === "zsh") return `${dir} is not on your PATH: add \`${line}\` to ~/.zshrc, then open a new terminal`;
-  if (name === "bash") return `${dir} is not on your PATH: add \`${line}\` to ${platform === "darwin" ? "~/.bash_profile" : "~/.bashrc"}, then open a new terminal`;
-  if (name === "fish") return `${dir} is not on your PATH: add \`fish_add_path ${dir}\` to ~/.config/fish/config.fish, then open a new terminal`;
-  return `${dir} is not on your PATH: add \`${line}\` to your shell's rc file (~/.bashrc, ~/.zshrc), then open a new shell`;
-}
+// What to do when `dir` is not on PATH: the launcher's own words, so `openbots setup` says the same.
+export { pathAdvice };
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {

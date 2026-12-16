@@ -62,6 +62,7 @@ export async function runInstall(cli, command) {
       }
       const result = await runSetup({
         layout: cli.layout,
+        beforeDie: cli.beforeDie,
         version: cli.version,
         values: cli.values,
         interactive,

@@ -598,7 +598,14 @@ main() {
     # shellcheck disable=SC2016 # the line to paste, $PATH unexpanded
     case ":$PATH:" in
       *":$bin_dir:"* | *":$bin_dir/:"*) ;;
-      *) printf '  %s is not on your PATH yet. Add this line to your shell'"'"'s startup file (~/.bashrc or ~/.zshrc), then open a new terminal:\n    export PATH="%s:$PATH"\n' "$(short "$bin_dir")" "$bin_dir" ;;
+      *)
+        # A folder in the home is pasted as $HOME/..., as the README shows: it works in any startup file.
+        case "$bin_dir" in
+          "$HOME"/*) pasted='$HOME/'"${bin_dir#"$HOME"/}" ;;
+          *) pasted=$bin_dir ;;
+        esac
+        printf '  %s is not on your PATH yet. Add this line to your shell'"'"'s startup file (~/.bashrc or ~/.zshrc), then open a new terminal:\n    export PATH="%s:$PATH"\n' "$(short "$bin_dir")" "$pasted"
+        ;;
     esac
   fi
 }
