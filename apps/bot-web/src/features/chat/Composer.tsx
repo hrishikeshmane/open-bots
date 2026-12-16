@@ -451,12 +451,17 @@ export const Composer = memo(forwardRef<
     const id = window.setTimeout(() => writeDraft(key, text), 300);
     return () => window.clearTimeout(id);
   }, [props.draftKey, text]);
-  useEffect(
-    () => () => {
+  // And when the page goes (a reload, a closed or discarded tab) before that moment passed.
+  useEffect(() => {
+    const keep = () => {
       if (latest.current.key) writeDraft(latest.current.key, latest.current.text);
-    },
-    [],
-  );
+    };
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      keep();
+    };
+  }, []);
   const [images, setImages] = useState<ReadonlyArray<ImageDraft>>([]);
   const [docs, setDocs] = useState<ReadonlyArray<PendingFile>>([]);
   const [uploading, setUploading] = useState<{ readonly done: number; readonly total: number } | null>(null);

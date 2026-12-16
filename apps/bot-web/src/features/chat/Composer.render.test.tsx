@@ -993,6 +993,15 @@ describe("the field's text", () => {
     expect(field(view).value).toBe("a thought for this chat");
   });
 
+  it("saves the draft when the page goes before the typing pause passed (a reload right after the last key)", async () => {
+    const view = render({ phone: false, runtimeLocked: true });
+    const key = `test:draft:${drafts}`;
+    await typeIn(view, "typed then reload at once");
+    expect(sessionStorage.getItem(key)).toBeNull();
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(sessionStorage.getItem(key)).toBe("typed then reload at once");
+  });
+
   it("keeps what is typed when the composer changes its layout (a raw chat's two rows become a phone's pill)", async () => {
     const view = render({ phone: false, runtimeLocked: false });
     const key = `test:draft:${drafts}`;
