@@ -143,6 +143,31 @@ describe("one Bot cannot read another Bot's Claude data (FOUNDATION §11f)", () 
     );
   });
 
+  it("leaves a folder's file alone when it holds what would be written, whatever its spacing", () => {
+    const solo = machine();
+    try {
+      const only = solo.bot("only");
+      writeBotFolderSettings(solo.paths, [only]);
+      const file = path.join(only, ".claude", "settings.json");
+      // The same settings as the person's editor lays them out: one line, no final newline.
+      const compact = JSON.stringify(settingsOf(only));
+      fs.writeFileSync(file, compact);
+      const before = fs.statSync(file);
+      assert.equal(writeBotFolderSettings(solo.paths, [only]).written, 0);
+      assert.equal(fs.readFileSync(file, "utf8"), compact);
+      assert.equal(fs.statSync(file).ino, before.ino, "not replaced");
+      // One rule of ours gone stale in that layout: written again.
+      const stale = settingsOf(only);
+      stale.permissions.deny = [...stale.permissions.deny, `Read(/${path.join(solo.paths.claudeBotsDir, "projects", "-gone")}/**)`];
+      fs.writeFileSync(file, JSON.stringify(stale));
+      assert.equal(writeBotFolderSettings(solo.paths, [only]).written, 1);
+      assert.equal(fs.readFileSync(file, "utf8"), `${JSON.stringify(settingsOf(only), null, 2)}\n`);
+      assert.ok(!fs.readFileSync(file, "utf8").includes("-gone"));
+    } finally {
+      solo.cleanup();
+    }
+  });
+
   it("gives each Bot shell its own home and temp dir, and denies it every other entry of the Bots' Claude temp dir (RC2-06, RC2-08)", () => {
     const chief = path.join(host.layout.projectsDir, "chief");
     const scout = path.join(host.layout.projectsDir, "scout");

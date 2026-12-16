@@ -104,3 +104,36 @@ describe("the bots settings ensure at many Bots", () => {
     assert.equal(before.size, 2 + 12 + 2 + 14, "the shared settings, the state, 14 folders' settings and 14 shell env files");
   });
 });
+
+describe("the bots settings ensure resolves each path once a run", () => {
+  const ENV = { PATH: "/usr/bin:/bin" };
+
+  it("adds only a few lookups for each Bot on a run that changes nothing", () => {
+    const counts = [10, 30].map((bots) => {
+      const h = host(bots);
+      ensureBotsSettings(h.paths, { env: ENV });
+      return realpathsIn(() => ensureBotsSettings(h.paths, { env: ENV }));
+    });
+    // Resolved once a run: a Bot adds its folder, its shell and its files' own guarded reads. Every
+    // dir resolved again for every folder (the seats' bases, the homes' spellings) adds dozens.
+    const perBot = (counts[1] - counts[0]) / 20;
+    assert.ok(perBot < 12, `real-path lookups at 10 and 30 Bots: ${counts.join(", ")} (${perBot} more for each Bot)`);
+  });
+
+  it("sees a home moved between two runs (nothing resolved is kept from the run before)", () => {
+    const h = host(8);
+    ensureBotsSettings(h.paths, { env: ENV });
+    const shared = path.join(h.paths.claudeBotsDir, "settings.json");
+    const linkHome = h.paths.homes[0];
+    const realBefore = fs.realpathSync(linkHome);
+    assert.ok(fs.readFileSync(shared, "utf8").includes(realBefore), "the home's resolved spelling is in the file");
+    // The home's link now points at a copy of the same tree somewhere else.
+    const moved = `${realBefore}-moved`;
+    fs.cpSync(realBefore, moved, { recursive: true, verbatimSymlinks: true });
+    fs.unlinkSync(linkHome);
+    fs.symlinkSync(moved, linkHome);
+    ensureBotsSettings(h.paths, { env: ENV });
+    const text = fs.readFileSync(shared, "utf8");
+    assert.ok(text.includes(`"${moved}/`), "the next run denies under the home's new resolved spelling");
+  });
+});
