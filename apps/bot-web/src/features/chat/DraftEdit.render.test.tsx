@@ -6,7 +6,7 @@
  * destination's checks still hold, and a draft with no editable text keeps Edit = reply in chat.
  */
 import { connectorTool, draftEditable, presentOutboundDraft, type BotFeedRow } from "@open-bots/bot-kit/chat";
-import { DraftCard } from "@open-bots/bot-ui/chat/Cards";
+import { ApprovalCard, DraftCard } from "@open-bots/bot-ui/chat/Cards";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { forgetCardMemory } from "@open-bots/bot-ui/lib/cardMemory";
 import { act, createElement } from "react";
@@ -24,6 +24,8 @@ globalThis.ResizeObserver ??= Observer as never;
 globalThis.IntersectionObserver ??= Observer as never;
 Element.prototype.scrollTo ??= function scrollTo() {};
 globalThis.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
+// View full request's scroll area asks its elements for their animations (jsdom has none).
+(HTMLElement.prototype as { getAnimations?: () => Animation[] }).getAnimations ??= () => [];
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type DraftRow = Extract<BotFeedRow, { kind: "draft" }>;
@@ -225,7 +227,7 @@ describe("an app write edited in place (the docked approval)", () => {
     key: "request:w1",
     approval: { requestId: "w1", requestKind: "command", createdAt: "2026-10-14T09:00:00Z", prompt: null, appName: null, options: null, live: true, runId: "run-1" },
     title: "Create note?",
-    subtitle: "Notes · asked because write actions ask first",
+    subtitle: "",
     detail: input.text,
     detailIsCommand: false,
     meta: null,
@@ -241,7 +243,7 @@ describe("an app write edited in place (the docked approval)", () => {
     via: "approval",
     answers: null,
     note: null,
-    request: { tool, kind: "command", prompt: null, inputLabel: "Arguments", input: JSON.stringify(input, null, 2), inputTruncated: false },
+    request: { tool, kind: "command", prompt: null, inputLabel: "Arguments", input: JSON.stringify(input, null, 2), inputTruncated: false, why: "Changes ask first." },
     ended: null,
     toolItemId: "item-1",
     needsFullInput: false,
@@ -277,6 +279,43 @@ describe("an app write edited in place (the docked approval)", () => {
     await click(view.querySelector("button[data-decision=decline]"));
     expect(onRespond).toHaveBeenCalledWith("decline");
     expect(onAllowEdited).not.toHaveBeenCalled();
+  });
+
+  it("names its app once, in its chip; why it asked is one tap away, in View full request", async () => {
+    const view = await render(createElement(PendingApproval, { row, onRespond: async () => null, onAllowEdited: async () => null }));
+    const card = $(view, "approval-card")!;
+    expect(card.textContent!.match(/Notes/g)).toEqual(["Notes"]);
+    expect($(view, "approval-why")).toBeNull();
+    await click($(view, "approval-view-request"));
+    expect($(view, "approval-why")?.textContent).toBe("Changes ask first.");
+    // The same card in the chat (not docked) says it the same way.
+    await act(async () => root?.unmount());
+    host?.remove();
+    const inFeed = await render(createElement(ApprovalCard, { row, onRespond: async () => null }));
+    expect($(inFeed, "approval-card")!.textContent!.match(/Notes/g)).toEqual(["Notes"]);
+    await click($(inFeed, "approval-view-request"));
+    expect($(inFeed, "approval-why")?.textContent).toBe("Changes ask first.");
+  });
+
+  it("on a phone, Edit sits beside View full request on one line above Allow once and Deny, not alone under them", async () => {
+    const before = globalThis.matchMedia;
+    globalThis.matchMedia = ((query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} })) as never;
+    try {
+      const view = await render(createElement(PendingApproval, { row, onRespond: async () => null, onAllowEdited: async () => null }));
+      const line = $(view, "approval-target-line")!;
+      expect([...line.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["View full request", "Edit"]);
+      expect(view.querySelectorAll("[data-testid=draft-edit]").length).toBe(1);
+      // The line comes before the decisions: the card ends on Allow once and Deny.
+      const deny = view.querySelector("button[data-decision=decline]")!;
+      expect(line.compareDocumentPosition(deny) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Editing, the target gives way to the editor and Done editing stays beside View full request.
+      await click($(view, "draft-edit"));
+      expect($(view, "approval-target-line")).toBeNull();
+      expect($(view, "draft-edit")?.textContent).toBe("Done editing");
+      expect($(view, "draft-edit")?.parentElement).toBe($(view, "approval-view-request")?.parentElement);
+    } finally {
+      globalThis.matchMedia = before;
+    }
   });
 
   it("without onAllowEdited nothing is editable", async () => {

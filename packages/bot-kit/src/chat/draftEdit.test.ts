@@ -79,8 +79,11 @@ describe("feed: editable cards", () => {
     const cards = rows(waiting("approval.allow")).filter((row): row is Extract<BotFeedRow, { kind: "approval" }> => row.kind === "approval");
     const note = cards.find((card) => card.connector);
     expect(note?.toolClass).toBe("write");
-    // Why it asked, in plain words: never a tool class's name ("write", "outbound").
-    expect(note?.subtitle).toMatch(/ · asked because changes ask first$/);
+    // The app is named once, by its chip (`app`): no subtitle repeating it. Why it asked, in plain
+    // words (never a tool class's name, "write", "outbound"), is in View full request.
+    expect(note?.app?.label).toBe("Notes");
+    expect(note?.subtitle).toBe("");
+    expect(note?.request.why).toBe("Changes ask first.");
     expect(note?.editable ?? null).not.toBeNull();
     for (const card of cards.filter((card) => !card.connector)) expect(card.editable ?? null).toBeNull();
   });

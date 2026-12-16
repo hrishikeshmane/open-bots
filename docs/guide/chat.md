@@ -94,7 +94,7 @@ in your chats and in routine runs, for Claude Bots. A Codex Bot asks for every c
 change. Handoffs, group chats, and Slack or Telegram chats always ask.
 
 When a Bot needs your yes, a card docks above the composer with exactly what it will
-do (**View full request** shows all of it). It stays there until you answer; with more than one
+do (**View full request** shows all of it, and for an app's call why it asked). It stays there until you answer; with more than one
 waiting it says `1/N`, and the composer still works, so you can tell the Bot to do something else.
 A question card lists its choices as A, B, C…: press a letter or tap a row. **Something else**, the
 last row, opens a field for your own answer.
