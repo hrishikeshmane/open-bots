@@ -31,7 +31,7 @@ export function macDeveloperTools({ platform = process.platform, run = spawnSync
  * Apple's git and python3 stand-ins keep a lookup cache, `xcrun_db`, in the per-user temp dir
  * (`/var/folders/…/T/`, from DARWIN_USER_TEMP_DIR, never $TMPDIR). A Bot's sandbox can't write
  * there, so every call printed "couldn't create cache file … Operation not permitted" twice before
- * its output (measured on macOS 15). The `xcrun_db` variable (not in `man xcrun`; measured) names
+ * its output (measured on macOS 15). The `xcrun_db` variable (Apple's libxcrun reads it, an absolute path; not in `man xcrun`) names
  * the file instead: the launcher fills one for the Bots, outside anything a Bot may write, so the
  * stand-ins read their answer and write nothing. Never a cache a Bot can write: every Bot's git
  * would run what one of them put there.
@@ -41,36 +41,51 @@ export const XCRUN_CACHE_ENV = "xcrun_db";
 /** The Bots' cache file, under their temp root (`botTmp`, real path) and beside their own temp dirs. */
 export const xcrunCacheFile = (botTmp) => path.join(botTmp, "xcrun", "db");
 
-/** What the launcher looks up once for the Bots: the two stand-ins a Bot's commands run most. */
+/**
+ * What the launcher looks up for the Bots: the stand-ins a Bot's commands run most (each lookup is a
+ * tool of its own, about 2 s the first time on a runner, measured; a hit is a few ms).
+ */
 const XCRUN_FILL = Object.freeze([
   ["/usr/bin/git", ["--version"]],
   ["/usr/bin/python3", ["-c", ""]],
+  ["/usr/bin/make", ["--version"]],
+  ["/usr/bin/clang", ["--version"]],
 ]);
+/** Beside the cache: the developer dir it was filled for. */
+const XCRUN_FILLED_FOR = "developer-dir";
 
 /**
- * Fills the Bots' cache afresh (a Mac with the tools only: without them the stand-ins offer to
- * install them), then makes it read-only: `{ filled, problem }`. A failure leaves no cache, and
- * the stand-ins say what they said before.
+ * The Bots' cache, filled (a Mac with the tools only: without them the stand-ins offer to install
+ * them) when it is missing or was filled for another developer dir, then made read-only:
+ * `{ filled, kept, problem }`. A failure leaves no cache, and the stand-ins say what they said before.
  */
 export function fillXcrunCache(botTmp, { platform = process.platform, run = spawnSync, devTools = macDeveloperTools, env = process.env } = {}) {
-  if (platform !== "darwin") return { filled: false, problem: null };
-  if (devTools({ platform }).state !== "ok") return { filled: false, problem: "no developer tools" };
+  if (platform !== "darwin") return { filled: false, kept: false, problem: null };
+  const tools = devTools({ platform });
+  if (tools.state !== "ok") return { filled: false, kept: false, problem: "no developer tools" };
   const file = xcrunCacheFile(botTmp);
   const dir = path.dirname(file);
+  try {
+    if (fs.existsSync(file) && fs.readFileSync(path.join(dir, XCRUN_FILLED_FOR), "utf8") === `${tools.dir}\n`) return { filled: true, kept: true, problem: null };
+  } catch {
+    // No record of what it was filled for: fill it again.
+  }
   try {
     if (fs.existsSync(dir)) fs.chmodSync(dir, 0o700);
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { mode: 0o700 });
     for (const [command, args] of XCRUN_FILL) {
-      const result = run(command, args, { env: { ...env, [XCRUN_CACHE_ENV]: file }, stdio: "ignore", timeout: 15_000 });
+      const result = run(command, args, { env: { ...env, [XCRUN_CACHE_ENV]: file }, stdio: "ignore", timeout: 30_000 });
       if (result.error || result.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${result.error?.message ?? `exit ${result.status}`}`);
     }
     if (!fs.existsSync(file)) throw new Error("no cache was written");
+    fs.writeFileSync(path.join(dir, XCRUN_FILLED_FOR), `${tools.dir}\n`, { mode: 0o400 });
     fs.chmodSync(file, 0o400);
     fs.chmodSync(dir, 0o500);
-    return { filled: true, problem: null };
+    return { filled: true, kept: false, problem: null };
   } catch (error) {
+    if (fs.existsSync(dir)) fs.chmodSync(dir, 0o700);
     fs.rmSync(dir, { recursive: true, force: true });
-    return { filled: false, problem: error.message };
+    return { filled: false, kept: false, problem: error.message };
   }
 }
