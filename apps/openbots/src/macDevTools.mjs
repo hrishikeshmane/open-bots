@@ -7,6 +7,8 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { writeWhole } from "./pidFile.mjs";
+
 /** The one command that installs them. */
 export const MAC_DEV_TOOLS_INSTALL = "xcode-select --install";
 
@@ -85,7 +87,7 @@ export function fillXcrunCache(botTmp, { home, platform = process.platform, run 
       if (result.error || result.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${result.error?.message ?? `exit ${result.status}`}`);
     }
     if (!fs.existsSync(file)) throw new Error("no cache was written");
-    fs.writeFileSync(path.join(dir, XCRUN_FILLED_FOR), record, { mode: 0o400 });
+    writeWhole(path.join(dir, XCRUN_FILLED_FOR), record, { mode: 0o400 });
     fs.chmodSync(file, 0o400);
     fs.chmodSync(dir, 0o500);
     return { filled: true, kept: false, problem: null };
