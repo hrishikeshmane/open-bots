@@ -5,6 +5,13 @@ import { CheckIcon, CircleCheckIcon, CircleHelpIcon, CircleDashedIcon, CircleMin
 import { useEffect, useState } from "react";
 
 
+/**
+ * The way in by hand: /connect, where a link (or code) from `openbots pair` is pasted. Said the same
+ * wherever a signed-out page offers it; the sidebar's own way in reads as the page's title
+ * ("Connect this browser"), one name for one thing.
+ */
+export const PASTE_A_LINK = "Paste a link instead";
+
 /** Small buttons (`size="xs"`) grow to a 44px tap target on phones. */
 export const PHONE_TAP = "touch:h-11 touch:min-w-11 max-md:px-4 max-md:text-15";
 

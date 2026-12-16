@@ -61,29 +61,46 @@ import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
 import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
+import { CALM_SHOTS_OPTIONS, calmShotsEnv } from "../lib/calmShots.mjs";
+// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 // @ts-ignore: plain JS helpers
 import { IPHONE_INSETS, phoneAudit } from "./phoneAudit.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { values } = parseArgs({
-  options: {
-    out: { type: "string" },
-    "t3-port": { type: "string", default: "4615" },
-    "control-port": { type: "string", default: "4616" },
-    "web-port": { type: "string", default: "5015" },
-    keep: { type: "boolean", default: false },
-    widths: { type: "string" },
-    "text-size": { type: "string" },
-    baseline: { type: "string" },
-    surfaces: { type: "string" },
-    themes: { type: "string", default: "dark,light" },
-    audit: { type: "boolean", default: false },
-    strict: { type: "boolean", default: false },
-    dialogs: { type: "boolean", default: false },
-    "self-check": { type: "boolean", default: false },
-  },
-});
+const USAGE = [
+  "Usage: node scripts/qa/calm-shots.ts --out DIR [options]",
+  "  Shots of every surface on a private stack with the fake agent, and the taste rules (the header of this file says more).",
+  "  --out DIR            where the shots, manifest.json, counts.json and rules.json go (required)",
+  "  --t3-port N          the private server's port (4615)",
+  "  --control-port N     its control API's port (4616)",
+  "  --web-port N         the web app's port (5015)",
+  "  --keep               keep the scratch state and say where",
+  "  --widths LIST        comma-separated: 1440 (a width), 844x390 (a phone on its side), 1024x768-touch (a touch tablet);",
+  "                       1440,390 by default, 1440,390,844x390,1024x768-touch with --strict",
+  "  --surfaces LIST      only these shots, by name (home,chat,bot-panel,…)",
+  "  --themes LIST        dark, light, black, warm (dark,light)",
+  "  --text-size PX       the browser's default text size, 9 to 72 (16)",
+  "  --baseline DIR       an earlier run's DIR: only clipped or cut words it did not have break the rules",
+  "  --strict             exit 1 when a shot breaks a taste rule",
+  "  --audit              phone insets on phone widths, and each shot checked against the phone's rules (audit.json)",
+  "  --dialogs            also shoot the dialogs over a screen",
+  "  --self-check         only the phone-target probe's check on a planted page (no stack, no --out)",
+  "  -h, --help           this, exit 0",
+  "  Exit 0 done (with --strict, every rule kept); 1 a rule broken under --strict, a value it can't use or a failed run; 2 a flag it doesn't take, or no --out.",
+].join("\n");
+let parsed;
+try {
+  parsed = parseArgs({ options: CALM_SHOTS_OPTIONS });
+} catch (error) {
+  process.stdout.write(`calm-shots: ${(error as Error).message}\n${USAGE}\n`);
+  process.exit(2);
+}
+const { values } = parsed;
+if (values.help) {
+  process.stdout.write(`${USAGE}\n`);
+  process.exit(0);
+}
 // --self-check: only the phone-target probe's own check on a planted page (no stack, no build), as
 // every run with a touch size does first. Exit 1 when the probe names the wrong controls.
 if (values["self-check"]) {
@@ -107,7 +124,10 @@ if (textSize !== null && !(Number.isInteger(textSize) && textSize >= 9 && textSi
 const baseline = values.baseline ? (JSON.parse(fs.readFileSync(path.join(path.resolve(values.baseline), "counts.json"), "utf8")) as Record<string, { audit?: { clipped?: Array<string>; cut?: Array<string> } }>) : null;
 const widths = sizes.map((size) => size.width);
 const only = values.surfaces ? new Set(values.surfaces.split(",").map((name) => name.trim())) : null;
-if (!values.out) throw new Error("--out <dir> is required");
+if (!values.out) {
+  process.stdout.write(`calm-shots: --out DIR is required\n${USAGE}\n`);
+  process.exit(2);
+}
 const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
 for (const port of Object.values(ports)) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
@@ -146,19 +166,9 @@ fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho openbots-demo\n
 // The dev stack's recorded sandbox tools (read only), so the sandbox is green as on a set-up machine.
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(state, "tools"), { recursive: true });
-const env: Record<string, string | undefined> = { ...process.env };
-// Never another install's state or port, and no model routing: Bots run on the fake agent only.
-for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
-Object.assign(env, {
-  PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-  OPEN_BOTS_DEV: "1",
-  // The room host reads no fake seat turn's tokens, so without it a room pauses after two turns.
-  OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000",
-  OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_SERVER_PORT: ports.t3,
-  OPEN_BOTS_CONTROL_PORT: ports.control,
-  OPEN_BOTS_WEB_PORT: ports.web,
-});
+// Never another install's state or port, and no model routing: Bots run on the fake agent only. The
+// caller's download cache is kept (scripts/lib/calmShots.mjs).
+const env: Record<string, string | undefined> = calmShotsEnv(process.env, { bin, state, ports });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${ports.t3}`;
 const web = `http://127.0.0.1:${ports.web}`;
@@ -220,6 +230,44 @@ const until = async <A>(label: string, read: () => Promise<A>, ok: (value: A) =>
 };
 
 // ---- page functions (plain JS: serialized with toString and run in the page) --------------------
+
+/**
+ * Installed before a page loads (Page.addScriptToEvaluateOnNewDocument): its WebSockets can hold what
+ * the server sends, as a slow connection would, until released, then hand it on in order.
+ * `window.__calmShotsHeld.hold()` / `.release()`. Nothing is held until asked.
+ */
+function holdIncoming() {
+  const Native = window.WebSocket;
+  let holding = false;
+  const held = [];
+  class HeldWebSocket extends Native {
+    constructor(...args) {
+      super(...args);
+      // The first listener, so it runs before the app's own (and its onmessage).
+      super.addEventListener("message", (event) => {
+        if (!holding || event.calmShotsReleased) return;
+        event.stopImmediatePropagation();
+        held.push(() => {
+          const again = new MessageEvent("message", { data: event.data, origin: event.origin, lastEventId: event.lastEventId });
+          again.calmShotsReleased = true;
+          this.dispatchEvent(again);
+        });
+      });
+    }
+  }
+  window.WebSocket = HeldWebSocket;
+  window.__calmShotsHeld = {
+    hold: () => {
+      holding = true;
+    },
+    release: () => {
+      holding = false;
+      const count = held.length;
+      for (const deliver of held.splice(0)) deliver();
+      return count;
+    },
+  };
+}
 
 /**
  * quiet-e2e.ts's counter, unchanged: every visible control once (what is inside it is not counted
@@ -1207,36 +1255,52 @@ try {
     // ---- states calm-shots never reached before; last, so what they leave behind (a side
     // chat's answered card, extra group chats while one is shot) never reaches another shot ----
     {
-      // A question this tab answered when another tab's answer was taken first: the line
-      // says "Answered elsewhere first" with the answer used. card-race.ts's race: a second tab of
-      // this browser (signed in already) picks Lisbon at the instant this one picks Porto; the server
-      // takes one. Until this tab is the one refused, again with a new question (at most four).
+      // A question this tab answered when another tab's answer was taken first: the line says
+      // "Answered elsewhere first" with the answer used. As on a slow connection: this tab's page
+      // hears nothing from the server for a moment (holdIncoming), a second tab of this browser
+      // (signed in already) picks Lisbon, and once the server has taken it this tab picks Porto on
+      // the card it still shows. The server refuses Porto; then the page hears it all, in order.
       name: "answered-elsewhere",
       path: sideChat ? `/bots/${EXPENSE}/chats/${sideChat}` : null,
       ready: () => CHAT_READY,
       prepare: async (page, _width, notes) => {
         const thread = sideChat!;
+        const url = `${web}/bots/${EXPENSE}/chats/${thread}`;
         const OPTION = "[data-testid=decision-dock] [data-testid=question-option]";
-        const pickAt = (pick: string, at: number) => `(setTimeout(() => [...document.querySelectorAll(${JSON.stringify(OPTION)})].find((node) => node.textContent.includes(${JSON.stringify(pick)}))?.click(), Math.max(0, ${at} - Date.now())), 'noop')`;
+        const pick = (choice: string) => `(() => { const node = [...document.querySelectorAll(${JSON.stringify(OPTION)})].find((each) => each.textContent.includes(${JSON.stringify(choice)})); node?.click(); return node !== undefined; })()`;
         const elsewhere = () => page.evaluate(`[...document.querySelectorAll('[data-testid=outcome-line]')].some((node) => node.checkVisibility() && node.textContent.includes(${JSON.stringify(ANSWERED_ELSEWHERE)}))`);
+        const release = () => page.evaluate("(window.__calmShotsHeld?.release() ?? 0)").catch(() => undefined);
+        const { identifier } = (await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${holdIncoming.toString()})()` })) as { identifier: string };
         let other: Page | null = null;
+        let offSent: (() => void) | null = null;
         try {
+          await page.goto(url);
+          if (!(await firstOf(page, CHAT_READY, 25_000))) throw new Error("the side chat never showed again");
           other = await chrome!.newPage({ width: 1440, height: 900, dark: true });
-          await other.goto(`${web}${`/bots/${EXPENSE}/chats/${thread}`}`);
-          for (let round = 1; round <= 4; round += 1) {
-            await until("the side chat idle", () => withT3Script(t3(), (client) => client.thread(thread)), (view) => !view.running, 40_000);
-            await withT3Script(t3(), (client) => client.send(thread, `/script ${JSON.stringify(RACE)}`));
-            if (!(await firstOf(page, [OPTION], 30_000)) || !(await firstOf(other, [OPTION], 30_000))) throw new Error("the question card never showed in both tabs");
-            const at = Date.now() + 1500;
-            await Promise.all([page.evaluate(pickAt("Porto", at)), other.evaluate(pickAt("Lisbon", at))]);
-            await until("the question answered", () => withT3Script(t3(), (client) => client.threadChat(thread)), (chat) => chat.pending.questions.length === 0, 30_000);
-            const lost = await until("the answered line", elsewhere, (seen) => seen === true, 8_000).catch(() => false);
-            if (lost === true) break;
-            notes.push(`round ${round}: this tab's answer was the one taken`);
-          }
+          await other.goto(url);
+          await until("the side chat idle", () => withT3Script(t3(), (client) => client.thread(thread)), (view) => !view.running, 40_000);
+          await withT3Script(t3(), (client) => client.send(thread, `/script ${JSON.stringify(RACE)}`));
+          if (!(await firstOf(page, [OPTION], 30_000)) || !(await firstOf(other, [OPTION], 30_000))) throw new Error("the question card never showed in both tabs");
+          await page.evaluate("(window.__calmShotsHeld.hold(), 'noop')");
+          if (!(await other.evaluate(pick("Lisbon")))) throw new Error("no Lisbon in the other tab");
+          await until("the other tab's answer taken", () => withT3Script(t3(), (client) => client.threadChat(thread)), (chat) => chat.pending.questions.length === 0, 30_000);
+          // This tab's answer leaves before the page hears that the question is closed.
+          let sentAnswer: () => void = () => undefined;
+          const sent = new Promise<void>((resolve) => (sentAnswer = resolve));
+          offSent = page.on((message) => {
+            const payload = (message.params as { response?: { payloadData?: string } } | undefined)?.response?.payloadData ?? "";
+            if (message.method === "Network.webSocketFrameSent" && payload.includes("Porto")) sentAnswer();
+          });
+          if (!(await page.evaluate(pick("Porto")))) throw new Error("this tab's card closed before it answered");
+          if (!(await Promise.race([sent.then(() => true), sleep(10_000).then(() => false)]))) throw new Error("this tab's answer never left");
+          await release();
+          if ((await until("the answered line", elsewhere, (seen) => seen === true, 10_000).catch(() => false)) !== true) notes.push("this tab was told its answer was taken");
         } catch (error) {
           notes.push(`the race: ${errorText(error)}`);
         } finally {
+          offSent?.();
+          await release();
+          await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }).catch(() => undefined);
           await other?.close().catch(() => undefined);
         }
         const shown = (await elsewhere().catch(() => false)) === true;

@@ -258,7 +258,7 @@ function sayRecorded(report, say, again) {
   if (report.own.outdated) say(`recorded, but Bots don't start on a bwrap older than ${FLOOR}: \`openbots tools install\` (OpenBots' prebuilt bubblewrap), or build ${FLOOR} or newer and record it`);
   else if (report.own.dir && (report.trial || report.relay)) {
     say(`recorded, but Bots don't start on a sandbox that fails its trial: ${again}`);
-  } else if (report.own.dir) say("the Bots' PATH gets this dir first from the next `openbots start` (already running? `openbots restart`)");
+  } else if (report.own.dir) say("OpenBots puts this dir first on the Bots' PATH by itself: within 30 seconds if it is running (no restart needed), else at the next `openbots start`");
 }
 
 const NO_SOURCE =

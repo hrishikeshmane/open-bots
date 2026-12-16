@@ -17,7 +17,7 @@ import { useMemo, type ReactNode } from "react";
 
 import { formatChord } from "../../app/shell/shortcuts";
 import { ConnectBrowser } from "../connection/ConnectBrowser";
-import { launcherCli, PHONE_SELECT, PHONE_TAP } from "../connection/ui";
+import { launcherCli, PASTE_A_LINK, PHONE_SELECT, PHONE_TAP } from "../connection/ui";
 import { LAUNCHER_UNREACHABLE, type BotDirectory } from "../../lib/bots";
 import { Field } from "./BotForm";
 import { sameModel, type useBotProviderChoices } from "./providers";
@@ -32,7 +32,7 @@ export function DirectoryGate(props: { readonly directory: BotDirectory; readonl
           <>
             <ConnectBrowser command={launcherCli().pairCommand} />
             <Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm" variant="ghost">
-              Use another server
+              {PASTE_A_LINK}
             </Button>
           </>
         }

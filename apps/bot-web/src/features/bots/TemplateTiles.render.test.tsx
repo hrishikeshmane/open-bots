@@ -293,6 +293,24 @@ describe("New Bot's tiles", () => {
     window.localStorage.clear();
   });
 
+  it("say in the preview to connect it for one app and them for more, the apps named as a sentence names them", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    state.path = "/bots/new";
+    state.records = [];
+    const apps = async (id: string) => {
+      const view = await render();
+      await act(async () => view.querySelector<HTMLButtonElement>(`[data-testid=template-create-${id}]`)!.click());
+      const line = document.querySelector("[data-testid=template-preview-apps]")?.textContent;
+      await act(async () => root?.unmount());
+      host?.remove();
+      document.body.innerHTML = "";
+      return line;
+    };
+    expect(await apps("inbox-triage")).toBe("Works best with Gmail. Connect it when you're ready.");
+    expect(await apps("expense-manager")).toBe("Works best with Gmail and Google Drive. Connect them when you're ready.");
+    expect(await apps("chief-of-staff")).toBe("Works best with Gmail, Google Calendar and Slack. Connect them when you're ready.");
+  });
+
   it("show exactly the rows asked for (the catalog's search)", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
     state.path = "/";

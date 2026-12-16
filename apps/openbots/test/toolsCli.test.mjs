@@ -134,7 +134,7 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.match(text, new RegExp(`sandbox trial with ${bin}/bwrap: FAILS: ${bin}/bwrap exited 0 but nothing ran inside it \\(the trial command printed nothing\\): not a working bubblewrap`));
     assert.match(text, new RegExp(`relay trial with ${bin}/socat: FAILS: ${bin}/socat did not pass the trial's bytes through a unix-socket relay \\(nothing arrived\\): not a working socat`));
     assert.match(text, /recorded, but Bots don't start on a sandbox that fails its trial/);
-    assert.doesNotMatch(text, /PATH gets this dir first/);
+    assert.doesNotMatch(text, /puts this dir first on the Bots' PATH/);
   });
 
   it("refuses a bwrap that only prints the right answers (the host sees it in the launcher's namespaces)", { skip: PROC_NS }, () => {
@@ -154,7 +154,7 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.match(text, /tools dir .*: usable \(sha256 as recorded\)/);
     assert.match(text, /sandbox trial with .*\/bwrap: works \(a command ran in pid, mnt, net and user namespaces of its own, seen from the host; a hidden path stayed hidden; the read-only root refused a write\)/);
     assert.match(text, /relay trial with .*\/socat: works \(bytes passed through a Unix socket relay\)/);
-    assert.match(text, /PATH gets this dir first from the next `openbots start`/);
+    assert.match(text, /puts this dir first on the Bots' PATH by itself: within 30 seconds if it is running \(no restart needed\)/);
     assert.match(command("status", {}).text, /sandbox trial with .*: works/);
   });
 
