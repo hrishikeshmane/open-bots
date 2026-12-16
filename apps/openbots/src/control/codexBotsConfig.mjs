@@ -25,7 +25,7 @@ import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mj
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
-import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, recordedCodexTooOld } from "./codexVerify.mjs";
+import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
@@ -901,7 +901,8 @@ export function codexEnsureSettled(paths) {
 
 /** Everything an ensure does before its sandbox trial, CODEX_HOME's config.toml written; what the trial and the rest need. */
 function ensurePrepare(paths, options) {
-  const head = prepareHead(paths, options);
+  const codex = prepareCodex(paths, options);
+  const head = prepareFolders(paths, codex, installedCodexVersion(codex.codex, { env: options.env, ...(options.versionRun ? { run: options.versionRun } : {}) }));
   // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
   head.problems.push(...ensureFolderConfigs(head.botFolders, { tempDirs: botFolderTempDirs(paths) }));
   return prepareTail(paths, head);
@@ -909,13 +910,15 @@ function ensurePrepare(paths, options) {
 
 /** ensurePrepare with the folder configs' waits for the disk off the thread (ensureFolderConfigsAsync), the same steps in the same order. */
 async function ensurePrepareAsync(paths, options) {
-  const head = prepareHead(paths, options);
+  const codex = prepareCodex(paths, options);
+  const codexVersion = options.versionRun ? installedCodexVersion(codex.codex, { env: options.env, run: options.versionRun }) : await installedCodexVersionAsync(codex.codex, { env: options.env });
+  const head = prepareFolders(paths, codex, codexVersion);
   head.problems.push(...(await ensureFolderConfigsAsync(head.botFolders, { tempDirs: botFolderTempDirs(paths) })));
   return prepareTail(paths, head);
 }
 
-/** ensurePrepare up to the Bot folders' own configs. */
-function prepareHead(paths, { env, trial, freshTrial, versionRun }) {
+/** ensurePrepare up to the Codex it runs (its version is read next, by the caller). */
+function prepareCodex(paths, { env, trial, freshTrial }) {
   ensureRoot(paths.codexBotsDir);
   ensureRoot(paths.codexZdotdir);
   // The saved rules' store and the handoff ledger's dir exist before their read denies name them.
@@ -941,11 +944,16 @@ function prepareHead(paths, { env, trial, freshTrial, versionRun }) {
   problems.push(...built.problems.map((problem) => problem.replace("cannot start Bot sessions", "cannot start Codex Bot sessions")));
   problems.push(...built.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
   const codex = resolveCodex(built.value, { env, ...(typeof paths.serverHome === "string" ? { home: paths.serverHome } : {}) });
-  const codexDir = codex === null ? null : path.dirname(codex.realpath);
-  // Its version, for "too old for Bots" (codexFloor.mjs): read here, where the ensure already runs
-  // Codex, so a status read never runs it (codexBotsInfo checks the binary is still the same one).
-  const codexVersion = installedCodexVersion(codex, { env, ...(versionRun ? { run: versionRun } : {}) });
+  return { env, trial, freshTrial, now, state, problems, built, codex };
+}
 
+/**
+ * ensurePrepare from the Codex's version to the Bot folders' own configs. The version is for "too
+ * old for Bots" (codexFloor.mjs): read by the ensure, which already runs Codex, so a status read
+ * never runs it (codexBotsInfo checks the binary is still the same one).
+ */
+function prepareFolders(paths, { env, trial, freshTrial, now, state, problems, built, codex }, codexVersion) {
+  const codexDir = codex === null ? null : path.dirname(codex.realpath);
   const executorPaths = executorDenyPaths(paths, { dev: paths.dev === true });
   const denies = codexReadDenies(paths, { executorPaths, keep: [codexDir, paths.codexZdotdir].filter(Boolean) });
   for (const { path: entry, reason } of denies.dropped) problems.push(`read deny for ${entry} left out: ${reason}`);

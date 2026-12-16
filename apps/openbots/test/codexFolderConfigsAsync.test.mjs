@@ -147,3 +147,34 @@ describe("every Bot folder's Codex config, written off the launcher's thread", (
     assert.equal(counts[1], counts[0], `fsyncs on the thread at 4 and 24 Bots: ${counts.join(", ")}`);
   });
 });
+
+describe("the Codex's version, read by the launcher's ensure off its thread", () => {
+  it("runs `codex --version` without spawnSync, records what it printed, and reuses it within 30 s", async () => {
+    const m = machine(2);
+    const bin = path.join(m.base, "bin");
+    fs.mkdirSync(bin, { recursive: true });
+    const log = path.join(m.base, "version-runs");
+    // A native-looking Codex whose --version takes a while (a cold disk, a busy host).
+    fs.writeFileSync(path.join(bin, "codex"), `#!/bin/sh\n[ "$1" = "--version" ] && { echo run >> '${log}'; sleep 0.3; echo "codex-cli 0.144.3"; exit 0; }\nexit 0\n`, { mode: 0o755 });
+    const env = { PATH: `${bin}:/usr/bin:/bin` };
+    const childProcess = createRequire(import.meta.url)("node:child_process");
+    const original = childProcess.spawnSync;
+    const syncRuns = [];
+    childProcess.spawnSync = function counted(file, args, ...rest) {
+      syncRuns.push([file, ...(args ?? [])].join(" "));
+      return original.call(this, file, args, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      await ensureCodexBotsConfigAsync(m.paths, { env, trial: false });
+      await ensureCodexBotsConfigAsync(m.paths, { env, trial: false });
+    } finally {
+      childProcess.spawnSync = original;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(syncRuns.filter((run) => run.includes("--version")), [], "no --version on the thread");
+    assert.equal(fs.readFileSync(log, "utf8").trim().split("\n").length, 1, "once: the second ensure within 30 s reuses it");
+    const state = JSON.parse(fs.readFileSync(path.join(m.paths.controlDir, "codex-bots-config.state.json"), "utf8"));
+    assert.equal(state.codexVersion?.version, "0.144.3");
+  });
+});
