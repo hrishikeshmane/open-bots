@@ -30,6 +30,12 @@ export function setupScreen(report: Pick<ReadinessReport, "checks">): SetupScree
   const holding = report.checks.filter((check) => counts(check) && holds(check));
   const reach = holding.find((check) => REACH.has(check.id));
   if (reach !== undefined) return pending(reach) ? { kind: "checking" } : { kind: "fix", check: reach };
+  // A check this browser can't read until the launcher knows it ("unknown") is no failure to fix:
+  // connecting this browser is the one thing to do (paired with the code alone, the sandbox is unread).
+  const control = report.checks.find((check) => check.id === "control");
+  if (control !== undefined && control.status !== "ok" && holding.some((check) => check.status === "unknown")) {
+    return pending(control) ? { kind: "checking" } : { kind: "fix", check: control };
+  }
   // A safety check that failed comes before Claude (a pending one never holds the Claude card back).
   const safety = holding.find((check) => check.id === "sandbox" && !pending(check));
   if (safety !== undefined) return { kind: "fix", check: safety };
@@ -37,7 +43,6 @@ export function setupScreen(report: Pick<ReadinessReport, "checks">): SetupScree
   if (claude.length > 0) {
     if (claude.every(pending)) return { kind: "checking" };
     // Connecting Claude needs this browser connected to OpenBots on the computer.
-    const control = report.checks.find((check) => check.id === "control");
     if (control !== undefined && control.status !== "ok") return control.status === "pending" ? { kind: "checking" } : { kind: "fix", check: control };
     return { kind: "claude" };
   }
