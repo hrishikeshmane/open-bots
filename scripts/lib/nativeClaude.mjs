@@ -99,6 +99,27 @@ export function findNativeClaude(flag) {
 }
 
 /**
+ * Where an offline suite makes its scratch host: the temp folder, unless that is inside the login
+ * user's real home (a TMPDIR set there). Claude reads memory and rules from every folder above its
+ * working folder, so a scratch host inside the home puts the person's own ~/.claude and ~/CLAUDE.md
+ * above every session, and a control run without the exclusions would read them (seen on macOS
+ * with TMPDIR in the home: the person's rules loaded and their skills listed). Then /tmp (its real
+ * path), or null when that is in the home too and the suite must refuse.
+ */
+export function scratchBaseOutsideHome({ tmpdir = os.tmpdir(), home = os.homedir(), real = realOf } = {}) {
+  const homeReal = real(home) ?? path.resolve(home);
+  const inHome = (dir) => {
+    const relative = path.relative(homeReal, dir);
+    return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`);
+  };
+  for (const base of [tmpdir, "/tmp"]) {
+    const dir = real(base);
+    if (dir !== null && !inHome(dir)) return dir;
+  }
+  return null;
+}
+
+/**
  * A fresh environment for an offline session (nothing inherited): the first-party API at a local
  * stub, Bedrock and Vertex off, so no model request can leave the host.
  */

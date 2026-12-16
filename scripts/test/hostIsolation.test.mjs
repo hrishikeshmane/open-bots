@@ -93,6 +93,41 @@ it("probe", () => {
   console.log("PROBE " + JSON.stringify({ pid: child.pid, home: os.homedir() }));
 });`;
 
+  // Where no process's environment can be read (macOS has no /proc, and shows no environment even of
+  // our own processes), a test's leftovers are the file's live descendants: the same on every host.
+  it("finds the file's live descendants from ps (the hook's reach without /proc): children and grandchildren, never a zombie, the ps itself or a stranger", () => {
+    const table = [
+      "  100     1 Ss   node --test a.test.mjs",
+      "  101   100 S    node -e writer",
+      "  102   101 S+   sleep 30",
+      "  103   100 Z    (node)",
+      "  104   100 R    ps -A -o pid= -o ppid= -o stat= -o command=",
+      "  200     1 S    a stranger",
+      "  201   200 S    its child",
+      "",
+    ].join("\n");
+    const run = probe(
+      "descendants",
+      `import { spawn } from "node:child_process";
+import { liveDescendants } from ${JSON.stringify(STAND_IN)};
+it("probe", async () => {
+  const child = spawn("sh", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
+  let live = [];
+  for (let tries = 0; tries < 100 && live.length < 2; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    live = liveDescendants(process.pid);
+  }
+  for (const entry of [...live].reverse()) try { process.kill(Number(entry.split(" ")[0]), "SIGKILL"); } catch {}
+  console.log("PROBE " + JSON.stringify({ planted: liveDescendants(100, ${JSON.stringify(table)}), live, child: child.pid }));
+});`,
+    );
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.deepEqual(run.report.planted, ["101 node -e writer", "104 ps -A -o pid= -o ppid= -o stat= -o command=", "102 sleep 30"]);
+    assert.ok(run.report.live.some((entry) => entry.startsWith(`${run.report.child} sh -c sleep 30`)), JSON.stringify(run.report));
+    assert.ok(run.report.live.some((entry) => / sleep 30$/.test(entry)), `the grandchild too: ${JSON.stringify(run.report)}`);
+    assert.ok(run.report.live.every((entry) => !/ ps -A /.test(entry)), "never the ps that took the snapshot");
+  });
+
   it("waits for a child that ends soon after the tests do, and leaves no scratch home behind", () => {
     const run = probe("writer-brief", writer(400));
     assert.equal(run.status, 0, run.stdout + run.stderr);
