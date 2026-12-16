@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { botClaudeTempDirs, botFolderDenyPlan, botFolderReadDenies, botFolderTempPlan, botShellPaths, MAX_DENIED_TEMP_DIRS, transcriptDirNames, writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
+import { botClaudeTempDirs, botFolderDenyPlan, ensureGitStandIn, botFolderReadDenies, botFolderTempPlan, botShellPaths, MAX_DENIED_TEMP_DIRS, transcriptDirNames, writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { CLAUDE_SHARED_DATA_DIRS, CLAUDE_SHARED_DATA_FILES } from "../src/control/botsPolicy.mjs";
 import { managedRules } from "../src/control/botsRules.mjs";
@@ -480,5 +480,48 @@ describe("the per-Bot cap on temp-dir denies counts Bots, not spellings (FOUNDAT
     } finally {
       host.cleanup();
     }
+  });
+});
+
+describe("a Bot folder's .git is an empty read-only dir the launcher makes (git 2.56 refuses /dev/null there)", () => {
+  let host;
+  before(() => {
+    host = machine();
+  });
+  after(() => host.cleanup());
+
+  it("makes it on every ensure, replaces Codex's empty 0444 placeholder, and leaves anything else alone", () => {
+    const fresh = host.bot("fresh");
+    const placeholder = host.bot("placeholder");
+    fs.writeFileSync(path.join(placeholder, ".git"), "", { mode: 0o444 });
+    fs.chmodSync(path.join(placeholder, ".git"), 0o444);
+    const checkout = host.bot("checkout");
+    fs.mkdirSync(path.join(checkout, ".git"));
+    fs.writeFileSync(path.join(checkout, ".git", "HEAD"), "ref: refs/heads/main\n");
+    const pointer = host.bot("pointer");
+    fs.writeFileSync(path.join(pointer, ".git"), "gitdir: /elsewhere\n");
+    ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+    for (const folder of [fresh, placeholder]) {
+      const stat = fs.lstatSync(path.join(folder, ".git"));
+      assert.ok(stat.isDirectory() && !stat.isSymbolicLink(), folder);
+      assert.deepEqual(fs.readdirSync(path.join(folder, ".git")), []);
+    }
+    // The sandbox's empty mount points left in it go at the next ensure; a file with anything in it stays.
+    for (const name of ["info", "worktrees", "branches", "info/.claude-sandbox-noreplace", "lfs/tmp/.claude-sandbox-noreplace"]) fs.mkdirSync(path.join(fresh, ".git", name), { recursive: true });
+    fs.writeFileSync(path.join(fresh, ".git", "config.worktree"), "");
+    ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+    assert.deepEqual(fs.readdirSync(path.join(fresh, ".git")), []);
+    fs.writeFileSync(path.join(fresh, ".git", "HEAD"), "ref: refs/heads/main\n");
+    fs.mkdirSync(path.join(fresh, ".git", "info"));
+    ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+    assert.deepEqual(fs.readdirSync(path.join(fresh, ".git")).sort(), ["HEAD", "info"]);
+    fs.rmSync(path.join(fresh, ".git"), { recursive: true });
+    ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+    assert.equal(fs.readFileSync(path.join(checkout, ".git", "HEAD"), "utf8"), "ref: refs/heads/main\n");
+    assert.equal(fs.readFileSync(path.join(pointer, ".git"), "utf8"), "gitdir: /elsewhere\n");
+    // Its write deny is still listed (the sandbox binds the dir read-only).
+    const denyWrite = JSON.parse(fs.readFileSync(path.join(host.paths.claudeBotsDir, "settings.json"), "utf8")).sandbox.filesystem.denyWrite;
+    assert.ok(denyWrite.includes(path.join(fresh, ".git")));
+    assert.equal(ensureGitStandIn(fresh), null, "again: nothing to do");
   });
 });

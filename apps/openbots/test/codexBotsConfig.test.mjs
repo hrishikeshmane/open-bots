@@ -315,6 +315,13 @@ describe("other Bots' folders, browser profiles and shell history (P2-6)", () =>
     // The launcher's own .codex/ is no plant: neither Bot is blocked.
     assert.deepEqual(info.codexConfigInFolder, []);
     assert.deepEqual(scanCodexFolders([alpha, beta]), []);
+    // Nor its .git stand-in (botFolderSettings.mjs ensureGitStandIn), empty or with the sandbox's empty mount points; a real one is.
+    fs.mkdirSync(path.join(alpha, ".git", "info"), { recursive: true });
+    fs.writeFileSync(path.join(alpha, ".git", "config.worktree"), "");
+    assert.deepEqual(scanCodexFolders([alpha]), []);
+    fs.writeFileSync(path.join(alpha, ".git", "HEAD"), "ref: refs/heads/main\n");
+    assert.deepEqual(scanCodexFolders([alpha]), [{ folder: alpha, names: [".git"] }]);
+    fs.rmSync(path.join(alpha, ".git"), { recursive: true });
     const alphaDenies = deniesIn(fs.readFileSync(folderConfig(alpha), "utf8"));
     assert.ok(alphaDenies.includes(beta), "another Bot's folder is denied");
     assert.ok(!alphaDenies.some((entry) => entry === alpha || alpha.startsWith(`${entry}/`)), "the Bot's own folder stays readable");
