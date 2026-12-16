@@ -128,6 +128,7 @@ fail](#checks-that-sometimes-fail).
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
 | `trace-frames.mjs` | `node scripts/qa/trace-frames.mjs FILE.trace.json [--slow 34]` | A perf.ts `--trace` frame by frame: main-thread time by phase (script, style, layout, paint, composite, gc) for every frame and the slow ones | by hand | 0.2 s (load 8), on a 2,000-row Tasks wheel trace (13 MB) |
 | `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
+| `motion-trace.ts` | `node scripts/qa/motion-trace.ts --t3-port … --control-port … --web-port … --out DIR --reduced-motion` | Frame cost of the most used animations (sidebar, Settings, a card, the composer, a Tasks row) at 1x and 4x CPU and reduced motion, with a screencast of each ([Motion trace](#motion-trace-motion-tracets)) | by hand | MEASURE |
 | `bots-scale.ts` | `node scripts/qa/bots-scale.ts --count 40 --out M.json`; `--cleanup M.json` (stack up) | Seeds many real Bots for the perf scripts | by hand | 62 s (load 34), 40 Bots; --cleanup 102 s |
 | `bots-perf.mjs` | `node scripts/qa/bots-perf.mjs --slug scale-01 --web-port W` (after bots-scale) | How long pages take with many Bots | by hand | 52 s (load 24), --runs 3 |
 | `avatar-perf.mjs` | `node scripts/qa/avatar-perf.mjs --slug scale-01 --web-port W --out F` (after bots-scale) | What the avatar animation costs | by hand | 4 min (load 70→17), --runs 3 |
@@ -864,6 +865,25 @@ typing hold, the reply growing in) and a slow one (the pending row: its mark, th
 390 wide, light and dark, and reduced motion: frames, `frames.json` and an `index.html` filmstrip per case.
 The pacing budget is `node scripts/qa/frame-budget.mjs --only stream-long` (a 5,000-character reply with
 bold, links and lists; `--profile slow` is 4x CPU). The design: `docs/design/motion/PLANS/012-chat-feel.md`.
+
+## Motion trace (motion-trace.ts)
+
+`node scripts/qa/motion-trace.ts [--t3-port N --control-port N --web-port N] [--out DIR] [--only sidebar,dialog,card,composer,tasks] [--shapes 1440,390] [--throttle 1,4] [--reduced-motion] [--state-root DIR] [--keep]`
+(a private stack and one Bot on the fake agent, against the built bundle; the stack's computer is named
+`openbots-demo`, and a case whose Settings shows this computer's host name keeps no frames; `--existing`
+uses the stack this shell's env names). Five animations: the sidebar (desktop: Ctrl+B or ⌘B to the rail and
+back; phone: a Bot's row on the home screen to its chat and Back), Settings (the account menu, then
+Settings, then Escape or Back), an approval card rising into the decision dock, the composer growing over
+five Shift+Enter lines and shrinking after send, and a Tasks row answered with Allow once leaving. Each case
+runs twice: once under a DevTools trace, once filmed (`Page.startScreencast`, PNG). The CPU throttle is on
+only while the animation runs; `--reduced-motion` adds each shape at the first throttle with
+`prefers-reduced-motion: reduce`. Per case: ticks (animation frames the page ran), frames (the
+compositor's presented frames), dropped (its `STATE_DROPPED` frames that affect smoothness), late (frame
+intervals over 25 ms), the longest interval, and main-thread tasks over 50 ms (`scripts/lib/motionTrace.mjs`).
+Output: `DIR/<scenario>-<shape>-<throttle>x[-reduced]/` (`frames.json` and the PNGs), `DIR/summary.json` and a
+table. Exit 1 when a case could not be driven (the table names the step), 2 on a bad flag or port.
+Headless Chrome draws with the GPU off: a dropped count here is software raster on a shared host, a
+comparison between runs on one host, not what a person's screen shows. Read the load beside each row.
 
 ## Fake provider
 
