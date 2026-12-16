@@ -55,6 +55,9 @@ const TOO_LARGE = "larger than 2 MiB";
 const LOCKDOWN_RULES = new Set(LOCKDOWN_TOOLS);
 /** Under the control dir: `<slug>.env` per Bot (read- and write-denied to Bots with the control dir). */
 export const BOT_SHELL_DIR = "bot-shell";
+
+/** The name of a Bot shell's xcrun lookup cache in its own temp dir (macOS, botShellEnv). */
+export const XCRUN_DB = "xcrun_db";
 const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const spellings = (p) => unique([path.resolve(p), canonicalPath(p)]);
@@ -110,7 +113,7 @@ export function botShellEnv(shell, { platform = process.platform } = {}) {
     // output). `xcrun_db` (Apple's libxcrun reads it; not in `man xcrun`: if Apple drops it the
     // warning comes back, nothing else) puts it in this Bot's own temp dir, which only its shell
     // writes; Claude's own git, outside the sandbox, never sources this file.
-    ...(platform === "darwin" ? [`export xcrun_db=${shellQuote(path.join(shell.tmp, "xcrun_db"))}`] : []),
+    ...(platform === "darwin" ? [`export xcrun_db=${shellQuote(path.join(shell.tmp, XCRUN_DB))}`] : []),
     "",
   ].join("\n");
 }
@@ -263,7 +266,11 @@ export function botFolderTempPlan(paths, folder, botFolders, existing = existing
   const keys = otherTempKeys(folder, botFolders, existing, facts);
   const kept = keys.slice(0, MAX_DENIED_TEMP_DIRS);
   const dirs = unique(temps.flatMap((temp) => kept.map((key) => facts.join(temp, key))));
-  const sandboxDirs = kept.map((key) => facts.join(temps[0], key));
+  // macOS: also each one's xcrun lookup cache by name (botShellEnv), the thing itself and not only
+  // its dir (D150: Seatbelt lets an allow win over a deny of an equal path). Linux: none, so its
+  // bytes and bwrap mounts stay the same.
+  const xcrun = (paths.platform ?? process.platform) === "darwin" ? kept.map((key) => path.join(facts.join(temps[0], key), "tmp", XCRUN_DB)) : [];
+  const sandboxDirs = [...kept.map((key) => facts.join(temps[0], key)), ...xcrun];
   return { dirs, sandboxDirs, rules: dirs.flatMap((dir) => [`Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`]), truncated: keys.length - kept.length };
 }
 

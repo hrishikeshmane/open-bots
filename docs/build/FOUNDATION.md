@@ -1649,7 +1649,8 @@ are disabled in dev (Codex would also run thread-title generation).
   also exports `xcrun_db=<key dir>/tmp/xcrun_db`, so Apple's git and python3 stand-ins keep their
   lookup cache in the Bot's own temp dir instead of failing to write the per-user one ("couldn't
   create cache file" before every command's output; Apple's libxcrun reads the variable, not in
-  `man xcrun`: without it the warning is back, nothing else). Claude's own git, outside the sandbox,
+  `man xcrun`: without it the warning is back, nothing else); every other Bot's sandbox denies that
+  file by name as well as its key dir, so no Bot picks which binary another's `git` runs. Claude's own git, outside the sandbox,
   never reads this file, so its lookups stay in Apple's own cache, which no Bot writes. A Bot shell's
   `~` is its own: writable, persistent, nothing in it but what the Bot writes (`.gitconfig`, `.cache`,
   `.npm`); the env file sits in the control dir (read- and write-denied to Bots); a gone Bot's is

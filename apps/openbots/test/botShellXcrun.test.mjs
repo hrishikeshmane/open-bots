@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { botShellEnv, botShellPaths, ensureBotShell } from "../src/control/botFolderSettings.mjs";
+import { botFolderTempPlan, botShellEnv, botShellPaths, ensureBotShell } from "../src/control/botFolderSettings.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
@@ -35,5 +35,19 @@ describe("a Bot shell's xcrun cache", () => {
     );
     ensureBotShell({ ...paths, platform: "linux" }, shell);
     assert.doesNotMatch(fs.readFileSync(shell.envFile, "utf8"), /xcrun_db/);
+  });
+
+  it("on a Mac: another Bot's sandbox denies this cache by name, not only its dir (D150); on Linux the plan as before", () => {
+    const other = path.join(layout.projectsDir, "scout");
+    fs.mkdirSync(other, { recursive: true });
+    const theirs = botShellPaths(paths, other);
+    const existing = [shell.key, theirs.key];
+    const mac = botFolderTempPlan({ ...paths, platform: "darwin" }, other, [folder, other], existing);
+    assert.ok(mac.sandboxDirs.includes(shell.dir), "the dir, as before");
+    assert.ok(mac.sandboxDirs.includes(path.join(shell.tmp, "xcrun_db")), JSON.stringify(mac.sandboxDirs));
+    assert.ok(!mac.sandboxDirs.some((entry) => entry.startsWith(theirs.dir)), "never its own");
+    const linux = botFolderTempPlan({ ...paths, platform: "linux" }, other, [folder, other], existing);
+    assert.deepEqual(linux.sandboxDirs, [shell.dir]);
+    assert.deepEqual(mac.rules, linux.rules);
   });
 });

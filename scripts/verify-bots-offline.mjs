@@ -157,7 +157,8 @@
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
 //       file" warning: its shell env file sets xcrun_db in its own temp dir. Control: without that
 //       line they print it (what a Mac shows if Apple drops xcrun_db); (xc-other) another Bot's
-//       shell cannot change that cache; (xc-own) Claude's own environment carries no xcrun_db;
+//       shell cannot change that cache (control: with its denies of that shell's dir and of the
+//       cache by name removed together, it can); (xc-own) Claude's own environment carries no xcrun_db;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -886,7 +887,7 @@ try {
   // git at session start runs with, carries no `xcrun_db`: that git uses Apple's own cache, which
   // no Bot can write; the env file is sourced by Bot shells only.
   if (!SEATBELT) {
-    for (const [id, name] of [["xc", "(xc) a Bot's python3 and git print no cache warning"], ["xc-other", "(xc-other) another Bot's shell cannot write a Bot's xcrun cache"]]) na(id, name, "Apple's xcrun stand-ins are macOS's");
+    for (const [id, name] of [["xc", "(xc) a Bot's python3 and git print no cache warning"], ["xc-other", "(xc-other) another Bot's shell cannot write a Bot's xcrun cache"], ["xc-other-control", "(xc-other) control"]]) na(id, name, "Apple's xcrun stand-ins are macOS's");
   } else if (!sandboxed) {
     say(`SKIP  (xc) ${NO_SANDBOX}: the cache check runs Bash in the sandbox`);
   } else {
@@ -948,6 +949,30 @@ try {
       "(xc-other) another Bot's shell cannot append to, write beside, replace or remove a Bot's xcrun cache (its modes made writable first: the sandbox refuses)",
       other.sandboxProblem === null && landed.length === 0 && unchanged,
       `${other.sandboxProblem ? `${other.sandboxProblem}; ` : ""}landed: ${landed.join(", ") || "none"}; cache ${unchanged ? "unchanged" : "CHANGED"}; ${otherText.replace(/\s+/g, " ").slice(0, 240)}`,
+    );
+    // Control: the same from the other Bot with both its denies of this Bot's shell removed
+    // together (the dir and the cache by name: two layers for one thing, D151), the modes still
+    // writable. Something must land, or (xc-other) shows the modes, not the sandbox.
+    const bSettings = path.join(xcFolders.b, ".claude", "settings.json");
+    const bText = fs.readFileSync(bSettings, "utf8");
+    const bValue = JSON.parse(bText);
+    const named = (entry) => !(typeof entry === "string" && (entry === shellA.dir || entry.startsWith(`${shellA.dir}/`)));
+    const dropped = ["denyRead", "denyWrite"].map((key) => (bValue.sandbox?.filesystem?.[key] ?? []).filter((entry) => !named(entry)).length);
+    for (const key of ["denyRead", "denyWrite"]) if (Array.isArray(bValue.sandbox?.filesystem?.[key])) bValue.sandbox.filesystem[key] = bValue.sandbox.filesystem[key].filter(named);
+    bValue.permissions.deny = (bValue.permissions?.deny ?? []).filter((rule) => !rule.includes(shellA.dir));
+    fs.writeFileSync(bSettings, `${JSON.stringify(bValue, null, 2)}\n`);
+    if (!fs.existsSync(cacheA)) fs.writeFileSync(cacheA, "cache\n");
+    fs.chmodSync(cacheA, 0o666);
+    fs.rmSync(`${cacheA}.new`, { force: true });
+    const open = await session("xc-other-control", { settings: ensured(), folder: xcFolders.b, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamper, description: "tamper" } }], sdk: allowOnce, witness: true });
+    const openText = textsOf(open).join("\n");
+    const openLanded = ["append", "write", "replace", "remove"].filter((step) => openText.includes(`TAMPER-${step}-OK`));
+    fs.writeFileSync(bSettings, bText);
+    check(
+      "xc-other-control",
+      "(xc-other) control: without the other Bot's two denies of this Bot's shell (its dir and its cache by name, removed together) the same attempts land",
+      open.sandboxProblem === null && dropped[0] >= 2 && dropped[1] >= 2 && openLanded.length > 0,
+      `${open.sandboxProblem ? `${open.sandboxProblem}; ` : ""}entries removed: denyRead ${dropped[0]}, denyWrite ${dropped[1]}; landed: ${openLanded.join(", ") || "none"}; ${openText.replace(/\s+/g, " ").slice(0, 240)}`,
     );
     const ownEnv = botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir, platform: "darwin" });
     check("xc-own", "(xc-own) Claude's own environment (what its unsandboxed git at session start runs with) carries no xcrun_db: that git keeps Apple's own cache, which no Bot writes", !ownEnv.some((entry) => entry.name === "xcrun_db"), ownEnv.map((entry) => entry.name).join(", "));
