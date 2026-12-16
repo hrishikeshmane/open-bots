@@ -13,8 +13,26 @@ import { createInterface } from "node:readline";
 
 import { CODEX_BOTS_MIN_VERSION, codexOlderThan } from "../../apps/openbots/src/control/codexFloor.mjs";
 import { codexNativeNote, codexNativeResolution } from "../../apps/openbots/src/control/codexVerify.mjs";
-import { isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
+import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
 import { hostSetting } from "./hostSettings.mjs";
+
+/**
+ * Where verify:codex-bots-offline puts its scratch host: `scratch` as named (--scratch), else
+ * `<dev root>/scratch` (OPEN_BOTS_DEV_DIR, or ~/opne-bots-dev). Not under the temporary dir: Codex
+ * refuses to create its helper aliases in a CODEX_HOME there. Never, by default, inside a person's
+ * install (~/.openbots, or OPEN_BOTS_HOME): a check suite writes nothing in a real install unless
+ * --scratch names it. `resolveLayout` is paths.mjs's. Returns `{ base }` or `{ refusal }`.
+ */
+export function codexScratchBase({ scratch = null, env = process.env, resolveLayout }) {
+  if (typeof scratch === "string" && scratch !== "") return { base: path.resolve(scratch) };
+  const install = canonicalPath(resolveLayout({ dev: false, env }).root);
+  const base = path.join(resolveLayout({ dev: true, env }).root, "scratch");
+  const real = canonicalPath(base);
+  if (real === install || real.startsWith(`${install}${path.sep}`)) {
+    return { refusal: `the dev root's scratch (${base}) is inside the OpenBots install at ${install}: a check suite never writes there by itself. Set OPEN_BOTS_DEV_DIR to a folder outside it, or name one with --scratch <dir>` };
+  }
+  return { base };
+}
 
 /**
  * Stops what a run left behind: a wrapper may start a detached OTel collector per CODEX_HOME or
