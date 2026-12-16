@@ -174,9 +174,14 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
 ## Testing and QA
 
 - **Unit tests** are Vitest through T3's toolchain (`vp test`), in `src/**/*.test.ts(x)` next to
-  the code. Test logic, not markup. Run one package with `node scripts/ws.mjs test @open-bots/bot-web`.
+  the code. Test logic, not markup. Run one package with `node scripts/ws.mjs test @open-bots/bot-web`,
+  one file with `node scripts/ws.mjs test @open-bots/bot-web -- src/lib/wakeAt.test.tsx` (a path
+  under the package; the summary says `Test Files  1`).
 - **The launcher's tests** are `node --test`:
-  `cd apps/openbots && node --import ./test/standInPath.mjs --test test/<file>.test.mjs`.
+  `cd apps/openbots && node --import ./test/standInPath.mjs --test test/<file>.test.mjs`. A file
+  fails when a process it started still runs at exit: wait for it or stop it by its PID. Test
+  installs run with apps off (`test/standInServer.mjs`). Run them from a shell with no
+  `OPEN_BOTS_*_PORT` set ([commands.md](docs/dev/commands.md#npm-run-typecheck--npm-test--npm-run-build)).
 - **The repo scripts' tests** are `scripts/test/*.test.mjs` (`npm run check` runs every file in
   that folder: add a file, not a list entry):
   `node --import ./apps/openbots/test/standInPath.mjs --test scripts/test/<file>.test.mjs`.
@@ -190,7 +195,9 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
   throwaway headless Chrome.
 
 Test ids, the fake agent's scripts, phone and remote-access QA, and every e2e script:
-[docs/dev/qa.md](docs/dev/qa.md).
+[docs/dev/qa.md](docs/dev/qa.md). The whole e2e suite and the calm audit run every night on GitHub
+(`.github/workflows/e2e-nightly.yml`), never on a pull request: run the scripts that walk what you
+changed yourself.
 
 ## Worktrees
 

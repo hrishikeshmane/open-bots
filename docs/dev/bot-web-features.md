@@ -491,7 +491,7 @@ A box whose rows are all empty is drawn as ONE spacer (`data-feed-spacer`, feedW
 `spacerLayout`): an empty `div` of the box's measured height, its rows' keys in `data-row-keys` for
 QA scripts. The browser's own work on every frame of a streamed reply (paint, compositing inputs,
 hit testing) grows with the elements in the feed, about 70 ms a second at 2,000 empty wrappers
-(unit feed-4's trace), and a spacer is one element for 64 rows. The box is measured once (its height
+(measured in a trace), and a spacer is one element for 64 rows. The box is measured once (its height
 and each row's top in it, `getBoundingClientRect`, so fractional), the commit after it is drawn with
 every row empty, and becomes a spacer in a render before that frame paints, so nothing moves; the
 layout is used only while the same rows, in order, under the same row above, are all empty, and is
