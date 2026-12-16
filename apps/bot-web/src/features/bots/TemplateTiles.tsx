@@ -137,16 +137,19 @@ function ModelChip(props: { readonly model: ModelRef; readonly choices: Readonly
   const key = (model: ModelRef) => `${model.instanceId}\u0000${model.model}`;
   const grouped = props.choices.length > 1;
   return (
-    <div className="flex items-center gap-1.5 px-3 text-xs text-muted-foreground sm:px-4" data-testid="template-model">
+    // touch:mt-1: under a finger the chip's 44px reaches up into the gap, and on a phone the category
+    // pills' row (its -my-1) took its top 3px; 4px more keeps both whole.
+    <div className="flex items-center gap-1.5 px-3 text-xs text-muted-foreground touch:mt-1 sm:px-4" data-testid="template-model">
       {"Runs on "}
       <Menu>
         <MenuTrigger
           render={
             <button
               aria-label={`Model: ${name}. Change`}
-              // On a phone a clear 12px border makes the tap 44px tall around the same small pill
-              // (the fill stops at the border; the ring sits inside it); the negative margin keeps the line's height.
-              className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:-m-3 max-md:border-12 max-md:border-transparent max-md:bg-clip-padding max-md:focus-visible:ring-inset"
+              // Under a finger (a phone, a phone on its side, a touch tablet) a clear 12px border makes the
+              // tap 44px tall around the same small pill (the fill stops at the border; the ring sits inside
+              // it); the negative margin keeps the line's height.
+              className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 touch:-m-3 touch:border-12 touch:border-transparent touch:bg-clip-padding touch:focus-visible:ring-inset"
               data-instance={props.model.instanceId}
               data-model={props.model.model}
               data-testid="template-model-chip"
