@@ -3640,7 +3640,9 @@ try {
   // (q) The settings scale (security review of fix/real-claude-r2-settings): Claude 2.1.296's Linux
   // sandbox turns every denyRead glob (a Read() deny glob included) into one bwrap mount per match
   // and every literal denyRead inside a write path into a tmpfs (a match already hidden by a denied
-  // region is dropped), and past 9000 bwrap arguments EVERY command fails ("Sandbox profile has N
+  // region is dropped), and past 9000 bwrap arguments EVERY command fails (re-measured on 2.1.345,
+  // which can hand bwrap its mounts in a file: the same 9000, "Sandbox profile has 11239 bwrap
+  // arguments and bwrap accepts at most 9000 (about 3000 mounts)"; "Sandbox profile has N
   // bwrap arguments"). A host after months of use: 5,000 transcripts across 200 Claude project dirs,
   // and the Bots' Claude temp dir holding more entries than a Bot is denied by name
   // (MAX_DENIED_TEMP_DIRS, each a tmpfs in its write path). An ensure, then a sandboxed command in a

@@ -122,7 +122,7 @@ export const MAX_DENIED_PROJECT_DIRS = 1000;
 /**
  * At most this many entries of the Bots' Claude temp dir are denied to a Bot by name: each is a
  * bwrap mount (or two) inside a write path, and past 9000 bwrap arguments every command fails
- * (verify:bots-offline (q) runs a command with this many).
+ * (verify:bots-offline (q) runs a command with this many; still 9000 on 2.1.345, measured).
  */
 export const MAX_DENIED_TEMP_DIRS = 500;
 
