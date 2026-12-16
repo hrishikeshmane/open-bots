@@ -160,18 +160,26 @@ function projectEntries(dir, own) {
   return [...names.filter((name) => name === own), ...names.filter((name) => name !== own)].map((name) => path.join(dir, name));
 }
 
+/**
+ * The spellings seatDenyPlan's rules and sandbox entries start with: `{ rules }` every spelling of
+ * the projects dir and the rooms root, `{ entries }` each resolved. One ensure reads them once
+ * (botFolderSettings.mjs), not once per rule of every seat's settings file.
+ */
+export function seatManagedBases(paths) {
+  const dirs = [paths.projectsDir, paths.roomsDir].filter(Boolean);
+  return { rules: unique(dirs.flatMap((dir) => dirSpellings(paths, dir))), entries: unique(dirs.map((dir) => canonicalPath(dir))) };
+}
+
 /** Whether `rule` is one seatDenyPlan writes (any spelling of the projects dir or the rooms root), so a rewrite replaces exactly those. */
-export function seatManagedRule(paths, rule) {
+export function seatManagedRule(paths, rule, bases = seatManagedBases(paths)) {
   if (typeof rule !== "string") return false;
-  const bases = unique([paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap((dir) => dirSpellings(paths, dir)));
-  return ["Read", "Edit", "Write"].some((tool) => bases.some((base) => rule.startsWith(`${tool}(/${base}/`)));
+  return ["Read", "Edit", "Write"].some((tool) => bases.rules.some((base) => rule.startsWith(`${tool}(/${base}/`)));
 }
 
 /** Whether a sandbox entry is one seatDenyPlan writes. */
-export function seatManagedEntry(paths, entry) {
+export function seatManagedEntry(paths, entry, bases = seatManagedBases(paths)) {
   if (typeof entry !== "string") return false;
-  const bases = unique([paths.projectsDir, paths.roomsDir].filter(Boolean).map((dir) => canonicalPath(dir)));
-  return bases.some((base) => entry === base || entry.startsWith(`${base}/`));
+  return bases.entries.some((base) => entry === base || entry.startsWith(`${base}/`));
 }
 
 const digestOf = (parts) => `sha256-${crypto.createHash("sha256").update(parts.join("\u0000")).digest("base64")}`;
