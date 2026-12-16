@@ -51,8 +51,23 @@ describe("QueueTray", () => {
   });
 
   // H8: T3 holds the queue after a reply fails too, not only after Stop; the tray says which.
-  it("says what paused a held queue: a Stop, or a reply that failed", () => {
-    const held = (heldAfter: "stop" | "error") =>
+  it("shows a queued message's files by name, never the [file] lines the Bot reads (qa-5)", () => {
+    const [one, two, only] = rows(
+      tray([
+        { text: "Here is a file\n\n[file] inbox/notes.txt · Text · 3.9 MB", createdBy: "user", creationSource: "web" },
+        { text: "Both\n\n[file] inbox/a.pdf · PDF · 1 KB\n[file] inbox/b.csv · CSV · 2 KB", createdBy: "user", creationSource: "web" },
+        { text: "[file] inbox/photo.png · Image · 3 KB", createdBy: "user", creationSource: "web" },
+      ]),
+    );
+    for (const row of [one, two, only]) expect(row).not.toContain("[file]");
+    expect(one).toContain("Here is a file");
+    expect(one).toContain("notes.txt");
+    expect(two).toContain("2 files");
+    expect(only).toContain("photo.png");
+  });
+
+  it("says what paused a held queue: a Stop, a reply that failed, or a restart", () => {
+    const held = (heldAfter: "stop" | "error" | "restart") =>
       renderToStaticMarkup(<QueueTray heldAfter={heldAfter} onCancel={() => {}} onResume={() => {}} onSteer={() => {}} queue={{ messages: [{ runId: "r0", messageId: "m0", text: "Then B", createdBy: "user", creationSource: "web" }] as never, held: true, canPromoteToSteer: false }} />);
     expect(held("error")).toContain("Paused after an error · 1 queued");
     expect(held("error")).not.toContain("Stop");
@@ -60,5 +75,9 @@ describe("QueueTray", () => {
     expect(queueHeldAfter([{ status: "completed" }, { status: "failed" }, { status: "queued" }])).toBe("error");
     expect(queueHeldAfter([{ status: "failed" }, { status: "interrupted" }, { status: "queued" }])).toBe("stop");
     expect(queueHeldAfter([])).toBe("stop");
+    // A restart's recovery ends the run `cancelled`: nobody pressed Stop (qa-5).
+    expect(queueHeldAfter([{ status: "completed" }, { status: "cancelled" }, { status: "queued" }])).toBe("restart");
+    expect(held("restart")).toContain("Paused when OpenBots restarted · 1 queued");
+    expect(held("restart")).not.toContain("Stop");
   });
 });

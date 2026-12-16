@@ -11,6 +11,7 @@
  * someone else's words into your run (research 29 arena E).
  */
 import { foldSummary, messageSender, senderAuthor, withoutQuote } from "@open-bots/bot-kit/chat";
+import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { stripBudgetLine } from "@open-bots/bot-kit/limits";
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -22,8 +23,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { queueWindow } from "./queueWindow";
 
 /** What held the queue: the last run that ran failed (T3 holds the queue after a provider failure), else a Stop. */
-export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string }>): "stop" | "error" {
-  return runs.findLast((run) => run.status !== "queued")?.status === "failed" ? "error" : "stop";
+export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string }>): "stop" | "error" | "restart" {
+  const last = runs.findLast((run) => run.status !== "queued")?.status;
+  // A Stop ends a run `interrupted`; the server's recovery after a restart ends it `cancelled`.
+  return last === "failed" ? "error" : last === "cancelled" ? "restart" : "stop";
 }
 
 export function QueueTray(props: {
@@ -41,7 +44,7 @@ export function QueueTray(props: {
    */
   readonly waitingFor?: { readonly name: string; readonly role: "handoff" | "answer" } | null;
   /** Why the queue is held: a Stop, or a reply that failed (T3 holds the queue after a provider failure too). */
-  readonly heldAfter?: "stop" | "error";
+  readonly heldAfter?: "stop" | "error" | "restart";
   /** The dock already says why your messages wait ("Sent. It reads this after you answer."): no "Queued" chip beside them, one explainer at a time. */
   readonly explained?: boolean;
 }) {
@@ -79,7 +82,7 @@ export function QueueTray(props: {
       {held ? (
         <div className="flex items-center gap-2 text-muted-foreground in-data-[chat-ready]:enter-rise">
           <span>
-            {props.heldAfter === "error" ? "Paused after an error" : "Paused after Stop"}
+            {props.heldAfter === "error" ? "Paused after an error" : props.heldAfter === "restart" ? "Paused when OpenBots restarted" : "Paused after Stop"}
             {messages.length > 0 ? ` · ${messages.length} queued` : ""}
           </span>
           <Button className="ms-auto touch:h-11" onClick={props.onResume} size="xs" variant="outline">
@@ -134,9 +137,7 @@ export function QueueTray(props: {
                     <span className="text-muted-foreground"> · {foldSummary(message.text)}</span>
                   </span>
                 ) : (
-                  <span className="min-w-0 flex-1 truncate text-foreground" title={withoutQuote(stripBudgetLine(message.text))}>
-                    {withoutQuote(stripBudgetLine(message.text))}
-                  </span>
+                  <OwnQueued text={message.text} />
                 )}
                 {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId && sender === null ? (
                   <Button className="touch:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
@@ -152,5 +153,21 @@ export function QueueTray(props: {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Your own queued message: its words, then the files it carries by name, as the chat shows them on
+ * a card, never the `[file] inbox/…` lines the Bot reads (qa-5: "… [file] inbox/notes.txt · Text · 3.9 MB").
+ */
+function OwnQueued(props: { readonly text: string }) {
+  const { text, files } = splitFileTrailers(withoutQuote(stripBudgetLine(props.text)));
+  const named = files.length === 0 ? "" : files.length === 1 ? files[0]!.name : `${files.length} files`;
+  const whole = [text, named].filter((part) => part !== "").join(" · ");
+  return (
+    <span className="min-w-0 flex-1 truncate text-foreground" title={whole}>
+      {text}
+      {named !== "" ? <span className="text-muted-foreground">{text !== "" ? " · " : ""}{named}</span> : null}
+    </span>
   );
 }
