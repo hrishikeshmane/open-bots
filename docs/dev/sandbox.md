@@ -77,6 +77,18 @@ a new Bot is refused sooner, at 400 Bots or when the Bots' settings would pass 1
 grows them is each Bot folder's root files, listed by path because the Linux sandbox skips glob
 entries. Details and proof: [bots.md](bots.md) "How many Bots".
 
+## A Bot folder's `.git`
+
+A shell must not make a `.git` in a Bot folder (Claude runs `git` there outside the sandbox at every
+session start), so the bots settings write-deny it. On a path that does not exist that deny binds
+`/dev/null`, and git 2.56 refuses a `.git` that is no file or directory: every git command run from
+the folder failed ("fatal: not a regular file"; git 2.47 ignores it). So the launcher makes `.git`
+an empty directory first, as it makes `.claude` (`botFolderSettings.mjs ensureGitStandIn`): no
+repository to git, bound read-only by the same deny. Claude then binds its own `.git` denies inside
+it and leaves their empty mount points; each ensure takes them out, and a delete treats a root
+`.git` holding only empty entries as no checkout. Proof: `verify:bots-offline` (k) and (w) on git
+2.47 here and 2.56 on a GitHub runner.
+
 ## Tests and the proof
 
 - `apps/openbots/test/sandboxAppArmor.test.mjs`: detection, the root folder's checks, the PATH
