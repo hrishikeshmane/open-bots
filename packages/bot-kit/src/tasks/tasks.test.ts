@@ -294,6 +294,27 @@ describe("buildTasks: a run you stopped (qa-2 d-07)", () => {
     });
     expect(tasks.done.map((task) => [task.key, task.outcome])).toEqual([["routine:brief", "stopped"]]);
   });
+
+  // A restart cuts a run as `cancelled` (the server's recovery): it never reads "Replied".
+  it("says a run a restart cut was stopped, in a chat and in a routine's row", () => {
+    const cut = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ben", "p-ben", { status: "cancelled", latestRunStartedAt: iso(3), latestRunCompletedAt: iso(1), lastVisitedAt: iso(0) })],
+      preview: () => ({ role: "user", text: "/approve publish the notes", at: iso(3), fromUser: true, streaming: false }),
+    });
+    expect(cut.done.map((task) => [task.key, task.outcome])).toEqual([["done:home-ben", "stopped"]]);
+    const routineCut = buildTasks({
+      now: NOW,
+      timeZone: "UTC",
+      bots,
+      chats: [chat("home-ana", "p-ana", { status: "cancelled", latestRunStartedAt: iso(10), latestRunCompletedAt: iso(9), latestUserMessageAt: iso(10) })],
+      routines: [routine({ id: "brief", lastRunAt: iso(10), lastRunStatus: "succeeded" })],
+      preview: () => ({ role: "assistant", text: "Reading your inbox", at: iso(9), fromUser: false, streaming: false }),
+    });
+    expect(routineCut.done.map((task) => [task.key, task.outcome])).toEqual([["routine:brief", "stopped"]]);
+  });
 });
 
 describe("buildTasks: a handoff answer is one thing", () => {

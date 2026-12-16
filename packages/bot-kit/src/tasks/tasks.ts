@@ -159,6 +159,8 @@ export interface Tasks {
 }
 
 const ACTIVE = new Set(["preparing", "starting", "queued", "running"]);
+/** A run that ended before it finished: a Stop (`interrupted`) or a restart (`cancelled`, the server's recovery). */
+const STOPPED = new Set(["interrupted", "cancelled"]);
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** Oldest first; an unknown time last, so an arrival never lands above what you are reading. */
@@ -291,7 +293,7 @@ export function buildTasks(input: TasksInput): Tasks {
     if (chat !== null && busy.has(chat.id) && nothingSince) continue;
     const message = latest && chat ? preview(chat.id) : undefined;
     const marker = message && !message.fromUser ? replyMarker(message.text) : null;
-    const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" ? "failed" : latest && chat?.status === "interrupted" ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
+    const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" ? "failed" : latest && chat !== null && STOPPED.has(chat.status) ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
     const unread = latest && chat !== null && deriveAttention(chat).unread;
     done.push({ key: `routine:${routine.id}`, slug: bot.slug, threadId: chatOf(bot.slug, threadId), room: null, line: routine.title, at, routineId: routine.id, outcome, unread });
   }
@@ -304,8 +306,8 @@ export function buildTasks(input: TasksInput): Tasks {
     const failed = chat.status === "failed";
     const marker = message && !message.fromUser && message.role !== "user" ? replyMarker(message.text) : null;
     const line = failed ? statusLine({ ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } }, attention) : message && !message.fromUser && message.role !== "user" && marker === null ? summarizeMessage(message.text, 200) : "";
-    // A Stop ends the run `interrupted`: it reads as stopped, as the chat's own fold does (qa-2 d-07).
-    const outcome: DoneOutcome = failed || marker?.kind === "failure" ? "failed" : chat.status === "interrupted" ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
+    // A Stop (or a restart) ends the run before it finished: it reads as stopped, as the chat's own fold does (qa-2 d-07).
+    const outcome: DoneOutcome = failed || marker?.kind === "failure" ? "failed" : STOPPED.has(chat.status) ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
     done.push({ key: `done:${chat.id}`, slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at, routineId: null, outcome, unread: attention.unread });
   }
 
