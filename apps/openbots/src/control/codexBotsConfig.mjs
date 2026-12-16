@@ -273,28 +273,29 @@ const FOLDER_CONFIG_WRITES_AT_ONCE = 16;
 
 /**
  * ensureFolderConfigs for the launcher: the same checks, folder by folder, on the thread; each
- * write's wait for the disk (its fsync) off it (writeManagedAsync), a few at a time. Every file is
- * on disk and renamed before this resolves, so the scan that follows sees them all. Problems in
- * folder order, as ensureFolderConfigs gives them.
+ * write's wait for the disk (its fsync) off it (writeManagedAsync), a few folders at a time. Every
+ * file is on disk and renamed before this resolves, so the scan that follows sees them all.
+ * Problems in folder order, as ensureFolderConfigs gives them.
  */
 export async function ensureFolderConfigsAsync(folders, { tempDirs } = {}) {
   const found = [];
-  const due = [];
   const entriesOf = deniableEntriesOnce();
-  for (const folder of folders) {
-    const problems = [];
-    const write = folderConfigDue(folder, problems, entriesOf);
-    found.push(problems);
-    if (write !== null) due.push({ ...write, problems });
-  }
-  for (let at = 0; at < due.length; at += FOLDER_CONFIG_WRITES_AT_ONCE) {
-    await Promise.all(
-      due.slice(at, at + FOLDER_CONFIG_WRITES_AT_ONCE).map(({ dir, text, problems }) =>
-        writeManagedAsync(dir, ["config.toml"], text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) }).catch((error) => {
-          problems.push(folderConfigProblem(dir, error));
+  // A few folders at a time: their checks on the thread, then their writes' waits off it, so
+  // neither the checks of every folder nor every wait is one stretch on the thread.
+  for (let at = 0; at < folders.length; at += FOLDER_CONFIG_WRITES_AT_ONCE) {
+    const writes = [];
+    for (const folder of folders.slice(at, at + FOLDER_CONFIG_WRITES_AT_ONCE)) {
+      const problems = [];
+      found.push(problems);
+      const due = folderConfigDue(folder, problems, entriesOf);
+      if (due === null) continue;
+      writes.push(
+        writeManagedAsync(due.dir, ["config.toml"], due.text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) }).catch((error) => {
+          problems.push(folderConfigProblem(due.dir, error));
         }),
-      ),
-    );
+      );
+    }
+    await Promise.all(writes);
   }
   return found.flat();
 }
