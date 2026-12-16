@@ -489,6 +489,56 @@ export function lockdownRules(paths, rules, { minimal = false } = {}) {
   };
 }
 
+/**
+ * The most the last resort's settings file takes (lastResortRules, measured about 2 KB): a constant,
+ * whatever the host, so the launcher never leaves a file Claude would ignore by construction, not by
+ * the size of today's host lists. ensureBotsSettings takes no `maxSettingsBytes` under it, and
+ * test/botsSettingsBound.test.mjs holds the file under it.
+ */
+export const LAST_RESORT_MAX_BYTES = 8 * 1024;
+
+/**
+ * The last resort, written when even the minimal lock-down would be larger than Claude reads (the
+ * minimal one still carries the host's own lists: secret dirs, instruction excludes, PATH dirs, and
+ * nothing bounds those). No host list at all: every tool denied (LOCKDOWN_TOOLS), no MCP server
+ * allowed, bypass and auto mode off (buildBotsSettings), the sandbox on and required, no
+ * unsandboxed commands, the local hosts denied to it; nothing else. With no tool, nothing a deny
+ * covered can be reached. `botFolders` stays for the launcher's own state (never in the file), so
+ * the next ensure neither loops nor misses a folder; the state's `managed` is this object, so that
+ * ensure replaces exactly what the file holds.
+ */
+export function lastResortRules(rules) {
+  return {
+    deny: [...LOCKDOWN_TOOLS],
+    ask: [],
+    allow: [],
+    allowedMcpServers: [],
+    allowedMcpCommands: [],
+    allowedMcpUrls: [],
+    enabledMcpjsonServers: [],
+    deniedMcpServers: [],
+    disabledMcpjsonServers: [],
+    unsafeMcpNames: [],
+    claudeMdExcludes: [],
+    skillOverrides: [],
+    sandboxDenyWrite: [],
+    sandboxDenyRead: [],
+    sandboxAllowRead: [],
+    sandboxAllowReadSkipped: [],
+    deniedDomains: [...LOCAL_HOSTS],
+    shellEnv: {},
+    failIfUnavailable: true,
+    sandboxAvailable: rules.sandboxAvailable,
+    agentToolReasons: [],
+    computerBots: [],
+    botFolders: rules.botFolders ?? [],
+    t3GuardHook: null,
+    t3Guard: { ready: false, problem: "every Bot is locked down" },
+    lockdown: true,
+    lastResort: true,
+  };
+}
+
 /** managedRules' default: no hook, every guarded tool denied. */
 export const NO_T3_GUARD = Object.freeze({ hook: null, ready: false, problem: "not installed" });
 
