@@ -368,6 +368,8 @@ async function ownListener(handler) {
 
 describe("pair, status and token never hand a secret to a listener that isn't this install's (security review of FI-03)", () => {
   const linux = fs.existsSync("/proc/net/tcp");
+  // listener.mjs tells who holds a port on Linux (/proc/net/tcp) and on macOS (netstat -anv).
+  const noListenerCheck = linux || process.platform === "darwin" ? false : "listener.mjs can't tell who holds a port here (Linux and macOS only)";
   const TOKEN = "control-token-for-the-test-0123456789abcdefghijk";
   const SESSION = "cached-script-bearer-0123456789";
 
@@ -439,7 +441,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("status names no environment id or pid a person can't act on, unless --verbose (qa-2 g-19)", { skip: !linux }, async () => {
+  it("status names no environment id or pid a person can't act on, unless --verbose (qa-2 g-19)", { skip: noListenerCheck }, async () => {
     const machine = await install(["t3", "control"], { control: "prove" });
     try {
       machine.record({ t3: machine.ports.t3, web: await freePort(), control: machine.ports.control });
@@ -456,7 +458,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("status says a server that keeps exiting does, how often, and what holds its port, never 'not healthy yet' forever (qa-2 g-09)", { skip: !linux }, async () => {
+  it("status says a server that keeps exiting does, how often, and what holds its port, never 'not healthy yet' forever (qa-2 g-09)", { skip: noListenerCheck }, async () => {
     const machine = await install(["control"]);
     // Another program on the server's port that answers no HTTP: the supervisor's server can't bind it and exits.
     const net = await import("node:net");
@@ -486,7 +488,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("a T3 port held by another process (it replays this install's environment id): pair refuses before asking anything, status says so, token keeps its bearer",{ skip: !linux && process.platform !== "darwin" }, async () => {
+  it("a T3 port held by another process (it replays this install's environment id): pair refuses before asking anything, status says so, token keeps its bearer", { skip: noListenerCheck }, async () => {
     const machine = await install(["control"]);
     const t3 = await ownListener((request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
@@ -514,7 +516,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("a launcher from before the challenge (401) passes only when this install's supervisor holds its port (Linux, macOS), and gets no token either way", { skip: !linux && process.platform !== "darwin" }, async () => {
+  it("a launcher from before the challenge (401) passes only when this install's supervisor holds its port (Linux, macOS), and gets no token either way", { skip: noListenerCheck }, async () => {
     const machine = await install(["t3", "control"], { control: "legacy" });
     try {
       machine.record({ t3: machine.ports.t3, web: await freePort(), control: machine.ports.control });
@@ -571,7 +573,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     return { pair, vite };
   }
 
-  it("dev: a bot-web Vite of this checkout (its own process group) on the web port passes when its /openbots.json names this T3 (fix/dev-pair-vite)", { skip: !linux }, async () => {
+  it("dev: a bot-web Vite of this checkout (its own process group) on the web port passes when its /openbots.json names this T3 (fix/dev-pair-vite)", { skip: noListenerCheck }, async () => {
     for (const dir of [path.join(REPO, "apps", "bot-web"), path.join(REPO, "vendor", "t3code", "apps", "bot-web")]) {
       if (!fs.existsSync(dir)) continue;
       const { pair } = await devStack({ viteCwd: dir });
@@ -580,7 +582,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("dev: any other process on the web port, or a Vite for another T3, is refused, naming the process that holds it; prod accepts only the supervisor", { skip: !linux }, async () => {
+  it("dev: any other process on the web port, or a Vite for another T3, is refused, naming the process that holds it; prod accepts only the supervisor", { skip: noListenerCheck }, async () => {
     const stranger = await devStack({ viteCwd: os.tmpdir() });
     assert.equal(stranger.pair.status, 1);
     assert.match(stranger.pair.stderr, new RegExp(`another process of yours \\(pid ${stranger.vite.pid}\\) listens on 127\\.0\\.0\\.1:${stranger.vite.port}, not this install's \\(pid \\d+\\) \\(pid ${stranger.vite.pid} is not a bot-web dev server of this checkout\\): not this install's web app`));
@@ -592,7 +594,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     assert.match(prod.pair.stderr, new RegExp(`another process of yours \\(pid ${prod.vite.pid}\\) listens on 127\\.0\\.0\\.1:${prod.vite.port}, not this install's \\(pid \\d+\\): not this install's web app`));
   });
 
-  it("a launcher API that proves the token but isn't this install's supervisor's (Linux: who holds the socket) gets no link", { skip: !linux }, async () => {
+  it("a launcher API that proves the token but isn't this install's supervisor's (Linux, macOS: who holds the socket) gets no link", { skip: noListenerCheck }, async () => {
     const machine = await install(["t3"]);
     const { challengeProof } = await import("../src/control/challenge.mjs");
     const control = await ownListener((request, response) => {

@@ -102,10 +102,10 @@ export const seatShellName = (room, bot) => `room-${room}--${bot}`;
 
 /**
  * What only a seat is denied (R3): `{ dirs, rules, sandboxRead, sandboxWrite }`. `dirs` (every
- * spelling): the projects dir, each other room's dir, each sibling seat; `rules`: their Read, Edit
- * and Write denies plus an Edit and Write deny of the seat's ROOM.md; `sandboxRead`/`sandboxWrite`:
- * the same, resolved (the sandbox mounts there). `seats`: every seat folder (siblings are the ones
- * in its room).
+ * spelling): the projects dir and each home Bot's folder in it (projectEntries), each other room's
+ * dir, each sibling seat; `rules`: their Read, Edit and Write denies plus an Edit and Write deny
+ * of the seat's ROOM.md; `sandboxRead`/`sandboxWrite`: the same, resolved (the sandbox mounts
+ * there). `seats`: every seat folder (siblings are the ones in its room).
  */
 export function seatDenyPlan(paths, folder, seats = roomSeatFolders(paths)) {
   const seat = seatOf(paths, folder);
@@ -113,7 +113,7 @@ export function seatDenyPlan(paths, folder, seats = roomSeatFolders(paths)) {
   const ofSeats = seats.map((other) => seatOf(paths, other)).filter((other) => other !== null);
   const otherRooms = unique([...roomDirs(paths).map((dir) => path.basename(dir)), ...ofSeats.map((other) => other.room)]).filter((name) => name !== seat.room);
   const known = unique([
-    ...(paths.projectsDir ? [paths.projectsDir] : []),
+    ...(paths.projectsDir ? [paths.projectsDir, ...projectEntries(paths.projectsDir)] : []),
     ...otherRooms.map((name) => path.join(paths.roomsDir, name)),
     ...ofSeats.filter((other) => other.room === seat.room && other.bot !== seat.bot).map((other) => path.join(paths.roomsDir, other.room, other.bot)),
   ]);
@@ -125,6 +125,23 @@ export function seatDenyPlan(paths, folder, seats = roomSeatFolders(paths)) {
   ];
   const resolved = unique(known.map((dir) => canonicalPath(dir)));
   return { dirs, rules, sandboxRead: resolved, sandboxWrite: [...resolved, path.join(canonicalPath(folder), "ROOM.md")] };
+}
+
+/**
+ * Each entry of the projects dir (every home Bot's folder), denied besides the dir itself. On macOS
+ * the bots settings re-allow the projects dir by name (sandbox.filesystem.allowRead, so a Bot reads
+ * its own folder under the home-wide deny), and Claude's Seatbelt profile lets that allow win over a
+ * seat's deny of the same path: a seat's shell read every home Bot's MEMORY.md and USER.md
+ * (verify:rooms-offline (s), measured on macOS 26 with Claude Code 2.1.340). A deny below the allow
+ * holds there, as a seat's deny of another room's dir under the allowed rooms root does. A Bot made
+ * after the seat's last ensure is under the projects dir's deny only, until the next ensure.
+ */
+function projectEntries(dir) {
+  try {
+    return fs.readdirSync(dir).sort().map((name) => path.join(dir, name));
+  } catch {
+    return [];
+  }
 }
 
 /** Whether `rule` is one seatDenyPlan writes (any spelling of the projects dir or the rooms root), so a rewrite replaces exactly those. */
