@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { samePreview, toThreadPreview } from "./threadView.ts";
+import { latestRunCompletion, samePreview, toThreadPreview } from "./threadView.ts";
 
 const message = (overrides: Record<string, unknown>) => ({
   id: "m",
@@ -84,5 +84,18 @@ describe("toThreadPreview", () => {
     expect(samePreview(a, b)).toBe(true);
     expect(samePreview(a, null)).toBe(false);
     expect(samePreview(null, null)).toBe(true);
+  });
+});
+
+describe("latestRunCompletion", () => {
+  it("is the newest completion of any run, not the last run's (a queued message cancelled while the reply before it worked)", () => {
+    // /script slow, a message queued, × on it: the queued run is listed last and ended first.
+    const runs = [
+      { id: "r1", status: "completed", completedAt: "2026-12-16T23:20:09.000Z" },
+      { id: "r2", status: "cancelled", completedAt: "2026-12-16T23:20:04.000Z" },
+    ];
+    expect(latestRunCompletion(runs)).toBe(Date.parse("2026-12-16T23:20:09.000Z"));
+    const running = [{ id: "r1", status: "running", completedAt: null }];
+    expect(latestRunCompletion(running)).toBe(-Infinity);
   });
 });
