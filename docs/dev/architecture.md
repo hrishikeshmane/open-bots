@@ -194,8 +194,8 @@ while doing it.
    along a seam that holds its own state or none and calls one way. A closure that holds one
    tick's state was left whole.
    Line counts before the split, and on `main` ba8f9f27 (2026-12-15):
-   - bot-kit `chat/feed.ts`: 3,002 lines, now 1,818, plus `feedRows.ts`, `feedRules.ts`,
-     `feedChanges.ts`, `feedParts.ts` and `feedOutcomes.ts`.
+   - bot-kit `chat/feed.ts`: 3,002 lines, now 2,020, plus `feedRows.ts`, `feedRules.ts` and
+     `feedChanges.ts`.
    - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
    - `control/server.mjs`: 1,607, now 1,206, plus `<area>Api.mjs`.
