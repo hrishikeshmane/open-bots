@@ -11,7 +11,8 @@ import { t3 } from "../../connection/client";
 import { runRoutineNowChecked } from "../../lib/codexBots";
 import { runCommand } from "../../lib/commands";
 import { useHostModels } from "../connection/launcher";
-import { BotPanelSection, PanelOpener } from "./BotPanel";
+import { BotPanelSlot } from "./lazyPanel";
+import { PanelOpener } from "./panelOpener";
 import { requestRoutineDialog } from "./intents";
 import { useDetailsBot } from "./useDetailsBot";
 
@@ -22,6 +23,7 @@ import { useDetailsBot } from "./useDetailsBot";
  * sub-page: ./BotPanel, ./panelPages). The old "{Name} settings" links open the same editors there
  * (features/bots/BotSettingsPage.tsx, ./panelNav). Plus two pages under the Bot: `/bots/:slug/memory`
  * (every memory entry: search, view, edit as text) and `/bots/:slug/computer` (the Bot's browser, live).
+ * The panel's code loads on its own (./lazyPanel), after a chat's first load.
  * Routines are in the palette for the selected Bot.
  */
 const isBot = (selection: ShellSelection) => selection.kind === "bot";
@@ -77,7 +79,7 @@ export default defineFeature({
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/computer", params: BOT_PARAMS, component: lazyRouteComponent(() => import("./ComputerPage"), "ComputerPage") }),
   ],
   // The panel (shell design §4): the Bot's face, name and role, then Details, Computer and Advanced (./BotPanel).
-  details: [{ id: "details.bot", order: 10, title: "Bot", bare: true, when: isBot, component: BotPanelSection }],
+  details: [{ id: "details.bot", order: 10, title: "Bot", bare: true, when: isBot, component: BotPanelSlot }],
   commands: [
     {
       id: "details.new-routine",

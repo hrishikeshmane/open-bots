@@ -21,9 +21,11 @@
 // Rows (times in ms from navigation start or from the tap):
 //   load      cold (no HTTP cache, no Cache Storage, no service worker, no IndexedDB: a first visit
 //             after pairing) and warm (a reload) of the 200-message chat: first contentful paint, the
-//             sidebar's first row, the chat's last message in view, interactive (no long task for 1 s
-//             after that), long task time; JavaScript fetched (files, decoded and transferred kB) and
-//             script time on the main thread (Performance.getMetrics).
+//             sidebar's first row, the chat's last message in view, typeable (the first frame with
+//             the composer on screen, enabled and focusable AND the last message in view: the chat a
+//             person can type in), interactive (no long task for 1 s after that), long task time;
+//             JavaScript fetched (files, decoded and transferred kB) and script time on the main
+//             thread (Performance.getMetrics).
 //   routes    a cold load of home and of Settings: the same JavaScript counters, and time to content.
 //   switch    a tap on the sidebar row of the other of two chats (6 and 200 messages) until its last
 //             message is in view; the first open of the 2,000-message chat.
@@ -159,6 +161,14 @@ const botWeb = (label: string, origin: string): App => ({
   settingsShown: `location.pathname.startsWith("/settings") && !!document.querySelector('[data-testid="settings-nav-item"]')`,
   home: "/",
 });
+
+/**
+ * True in a frame in which the composer can take typing: in the page, on screen, not disabled,
+ * read-only, inert or hidden from assistive tech, and focusable (a textarea or input, or an element
+ * that is editable). Read without focusing it, so the check changes nothing on the page.
+ */
+const composerTypeable = (app: App) =>
+  `(() => { const el = ${app.composer}; if (!el || !el.isConnected) return false; if (el.disabled || el.readOnly || el.getAttribute('aria-disabled') === 'true' || el.closest('[inert], [aria-hidden="true"]')) return false; if (!(el.matches('textarea, input') || el.isContentEditable) || el.getAttribute('tabindex') === '-1') return false; if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false; const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight; })()`;
 
 /** True in the frame in which the chat's newest message holding `marker` is inside the view. */
 const lastMessageShown = (app: App, marker: string) =>
@@ -355,11 +365,13 @@ async function loadScenario(page: Page, app: App): Promise<Flat> {
   const out: Flat = {};
   const bot = seed.bots.mid;
   for (const kind of ["cold", "warm"] as const) {
-    const result = await load(page, app, app.chatPath(bot), { sidebar: `${app.sidebarRows}.length > 0`, chat: lastMessageShown(app, bot.marker) }, kind === "cold");
+    const shown = lastMessageShown(app, bot.marker);
+    const result = await load(page, app, app.chatPath(bot), { sidebar: `${app.sidebarRows}.length > 0`, chat: shown, typeable: `(${composerTypeable(app)}) && (${shown})` }, kind === "cold");
     const name = `load ${kind}, 200-message chat`;
     out[`${name}: first contentful paint (ms)`] = result.fcp;
     out[`${name}: sidebar's first row (ms)`] = result.seen.marks.sidebar ?? Number.NaN;
     out[`${name}: last message in view (ms)`] = result.seen.marks.chat ?? Number.NaN;
+    out[`${name}: typeable, composer ready and last message in view (ms)`] = result.seen.marks.typeable ?? Number.NaN;
     out[`${name}: interactive (ms)`] = result.seen.interactive;
     out[`${name}: long task time (ms)`] = result.seen.longTaskMs;
     out[`${name}: JS files fetched (count)`] = result.js.files;
