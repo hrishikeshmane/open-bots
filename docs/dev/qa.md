@@ -151,7 +151,7 @@ fail](#checks-that-sometimes-fail).
 | `wave3-real.ts` | `node scripts/qa/wave3-real.ts` | Batch approvals and the usage question on real Claude | the owner only | not run by agents |
 | `wave4-real.ts` | `node scripts/qa/wave4-real.ts` | Edited drafts and event routines on real Claude | the owner only | not run by agents |
 | `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags; `--shard K/N` one of N parts) | The runner: every `*-e2e` script on private lanes, results.md; a check named in e2eQuarantine.mjs reads `quarantined` | CI (every PR), the nightly workflow (e2e-nightly.yml, `--shard K/4` on four runners) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
-| `offline-suites.mjs` | `node scripts/qa/offline-suites.mjs install --into DIR`, `… run --log FILE [--summary FILE] -- <suite command>` | Installs Claude Code by the launcher's installer (signed manifest, sha256) and the pinned server's Codex (pinned sha256 and size); runs one offline safety suite and reads its header and SKIP lines: a pass is exit 0 with no skip | the nightly workflow's `safety` job (e2e-nightly.yml) | install about 30 s; a run as long as its suite |
+| `offline-suites.mjs` | `node scripts/qa/offline-suites.mjs install --into DIR [--only claude\|codex]`, `… run --log FILE [--summary FILE] -- <suite command>` | Installs Claude Code by the launcher's installer (signed manifest, sha256) and the pinned server's Codex (pinned sha256 and size), for this computer's platform; runs one offline safety suite and reads its header and SKIP lines: a pass is exit 0 with no skip | the nightly workflow's `safety` (Linux) and `safety-mac` (macOS) jobs (e2e-nightly.yml) | install about 30 s; a run as long as its suite |
 | `e2e-artifacts.mjs` | `node scripts/qa/e2e-artifacts.mjs --from DIR --to DIR` | Copies an e2e-all run's results and only the failing (or quarantined) scripts' logs and shots, every pairing link, pairing code, bearer and credential shape masked; refuses to upload a leftover | the nightly workflow (e2e-nightly.yml) | seconds |
 | `e2eQuarantine.mjs` | imported | The named quarantine: a runner-unstable check with its cause and the PR or issue that fixes it (empty list) | used by e2e-all.mjs | runs inside e2e-all.mjs |
 | `browser.mjs` | `node scripts/qa/browser.mjs --steps FILE` | Headless Chrome steps runner (used by most scripts) | used by other scripts | runs inside the scripts that use it |
@@ -393,14 +393,14 @@ home: with a `TMPDIR` there, bots-offline, rooms-offline and mcp-pins make it in
 exclusions would read your own `~/.claude` above it. "Time here" is one run on `main` on a 48-core Linux
 host at the 1-minute load shown.
 
-| Suite | Needs | Checks | Time here | Run it |
-| --- | --- | --- | --- | --- |
-| `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
-| `npm run verify:codex-bots-offline -- --no-stamp --codex <path>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
-| `npm run verify:computer-offline -- --codex <path> --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin` with `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json`, `unshare -Urn` | 65 | 55 s (load 20) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
-| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 36 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
-| `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | after a Claude update; before landing a change to the MCP pins in the bots settings |
-| `npm run verify:bots-permissions` | one real model turn, a signed-in Claude | | | the owner only, after a Claude update; never from an agent or CI |
+| Suite | Needs | Checks | Time here | Nightly on | Run it |
+| --- | --- | --- | --- | --- | --- |
+| `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | Linux and macOS | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
+| `npm run verify:codex-bots-offline -- --no-stamp --codex <path>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | Linux (it tests Codex's Linux sandbox: on a Mac it stops before any Codex runs) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
+| `npm run verify:computer-offline -- --codex <path> --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin` with `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json`, `unshare -Urn` | 65 | 55 s (load 20) | Linux (the Bots' browser box is Linux only: on a Mac it is one SKIP) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
+| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 36 | 72 s (load 118) | Linux and macOS | after a Claude update; before landing a change to group chat seats or their settings |
+| `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | Linux and macOS | after a Claude update; before landing a change to the MCP pins in the bots settings |
+| `npm run verify:bots-permissions` | one real model turn, a signed-in Claude | | | never | the owner only, after a Claude update; never from an agent or CI |
 
 Why not CI: they test the installed Claude and Codex, which change every week on their own. A
 check on every PR would turn red on an upstream release that no PR caused. So they run nightly
@@ -410,6 +410,21 @@ runner gets Claude Code from the launcher's own installer (the stable release, i
 manifest, size and sha256), Codex at the version the pinned server installs (its pinned sha256 and
 size), and the sandbox tools and the browser from `openbots --dev tools install`, with Ubuntu's
 user-namespace restriction off as the suite job has it, and what a person's computer has that a runner lacks: zsh (the startup-file controls start one), Claude and Codex on PATH, and a host name with a dot (computer-offline's by-name check: the URL check refuses a one-label name before the proxy sees it). No secret, no sign-in, no model call.
+On macOS a Bot's shell runs under Seatbelt, not bubblewrap, and a rule proven under one sandbox is
+not proven under the other (a seat's deny held on Linux and leaked on a Mac, where an allow of an
+equal path wins over its deny). So the job `safety-mac` runs bots-offline, rooms-offline and
+mcp-pins on GitHub's Apple silicon runner (`macos-15`, as release.yml builds the Mac app), every
+night beside the Linux ones and with the same `part` = `safety`. It installs only Claude Code
+(`offline-suites.mjs install --only claude`, the launcher's installer and its darwin-arm64 build)
+and none of what Linux needs (sandbox tools, the user-namespace switch, a host name; zsh is built
+in). Its `TMPDIR` and state folder are under `/private/tmp`, outside the runner's home: each
+suite's header says where it made its scratch host (`scratch host under …, outside the home …`).
+computer-offline and codex-bots-offline test Linux mechanisms and do not run there. On that
+runner bots-offline runs 152 checks with 10 N/A, each line with its reason (a `$HOME` that is not a
+symlink, no 127.0.0.2, bubblewrap's argument limit and tools dir, a skill Claude will not load or a
+shell cannot plant there), rooms-offline 32
+with 4 N/A (the `/proc` checks), mcp-pins 12, none skipped (measured on `main` 3cfb2eb6, Claude
+Code 2.1.345, macOS 15.8).
 `scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
 run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
 column: the nightly runs one Claude and one Codex, not yours.

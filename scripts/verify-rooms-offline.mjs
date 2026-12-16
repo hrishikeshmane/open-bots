@@ -50,7 +50,7 @@ import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { reapProcessesUnder } from "./lib/codexOffline.mjs";
 import { fail, log } from "./lib/common.mjs";
-import { findNativeClaude, offlineEnv, scratchBaseOutsideHome } from "./lib/nativeClaude.mjs";
+import { findNativeClaude, offlineEnv, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
 
 import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
 const realLayout = resolveLayout({ dev: true });
@@ -81,6 +81,7 @@ log(`Claude Code ${native.version} (${native.path})`);
 // Never inside the real home: a session's walk up would reach the person's own ~/.claude (scratchBaseOutsideHome).
 const scratchBase = scratchBaseOutsideHome();
 if (scratchBase === null) fail(`the temp folder (${os.tmpdir()}) and /tmp are inside your home, where a session would read your own ~/.claude: set TMPDIR to a folder outside it`, 2);
+log(scratchHeader(scratchBase));
 const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "openbots-rooms-offline-")));
 fs.chmodSync(root, 0o700);
 // The Bots temp root holds the sandbox's sockets, so its path must stay short (botTmpTooLong): its
