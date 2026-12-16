@@ -59,22 +59,8 @@ const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const spellings = (p) => unique([path.resolve(p), canonicalPath(p)]);
 const plainName = (key) => typeof key === "string" && key !== "" && !key.includes("/") && key !== "." && key !== "..";
-/**
- * `path.join(dir, name)` for a plain name under a resolved dir, without normalizing the dir again
- * for each of the many keys a plan joins (it is already normalized: path.join of the two gives the
- * same string). Anything else goes through path.join.
- */
-const normalDirs = new Map();
-const normalDir = (dir) => {
-  let normal = normalDirs.get(dir);
-  if (normal === undefined) {
-    normal = path.isAbsolute(dir) && dir !== "/" && !dir.endsWith("/") && path.normalize(dir) === dir;
-    if (normalDirs.size >= 64) normalDirs.clear();
-    normalDirs.set(dir, normal);
-  }
-  return normal;
-};
-const joinName = (dir, name) => (plainName(name) && normalDir(dir) ? `${dir}/${name}` : path.join(dir, name));
+/** A dir path.join leaves as it is: joined with a plain name, it is `${dir}/${name}`. */
+const isNormalDir = (dir) => path.isAbsolute(dir) && dir !== "/" && !dir.endsWith("/") && path.normalize(dir) === dir;
 
 /** The spellings of `<claude-bots>/projects` a managed rule may start with. */
 function projectsBases(paths) {
@@ -180,7 +166,7 @@ export function existingTempEntries(paths) {
 /**
  * What one ensure reads once instead of once per Bot folder per Bot folder (it was quadratic: 6.8 s
  * at 100 Bots): the projects dir's and the temp root's spellings, and each Bot folder's resolved
- * path and project dir names. Made at the start of one ensure and dropped at its end, so a path
+ * path and project dir names (and which of those dirs path.join leaves as they are). Made at the start of one ensure and dropped at its end, so a path
  * resolves as it does at that moment, as every folder's plan then reads it; never kept between ensures.
  */
 export function folderFacts(paths, botFolders) {
@@ -191,11 +177,17 @@ export function folderFacts(paths, botFolders) {
     real.set(folder, canonicalPath(folder));
     keys.set(folder, transcriptDirNames(folder));
   }
+  const bases = projectsBases(paths);
+  const temps = botClaudeTempDirs(paths);
+  const normal = new Set([...bases, ...temps].filter(isNormalDir));
   return {
-    bases: projectsBases(paths),
-    temps: botClaudeTempDirs(paths),
+    bases,
+    temps,
     real: (folder) => real.get(folder) ?? canonicalPath(folder),
     keys: (folder) => keys.get(folder) ?? transcriptDirNames(folder),
+    // `path.join(dir, name)`, without normalizing the dir again for each of the many keys a plan
+    // joins: for a plain name under one of these dirs the two are the same string.
+    join: (dir, name) => (plainName(name) && normal.has(dir) ? `${dir}/${name}` : path.join(dir, name)),
   };
 }
 
@@ -218,7 +210,7 @@ export function botFolderDenyPlan(paths, folder, botFolders, existing = existing
   const keys = otherKeys(folder, botFolders, existing, facts);
   const kept = keys.slice(0, MAX_DENIED_PROJECT_DIRS);
   return {
-    rules: unique(facts.bases.flatMap((base) => kept.map((key) => `Read(/${joinName(base, key)}/**)`))),
+    rules: unique(facts.bases.flatMap((base) => kept.map((key) => `Read(/${facts.join(base, key)}/**)`))),
     truncated: keys.length - kept.length,
   };
 }
@@ -264,8 +256,8 @@ export function botFolderTempPlan(paths, folder, botFolders, existing = existing
   if (temps.length === 0) return { dirs: [], sandboxDirs: [], rules: [], truncated: 0 };
   const keys = otherTempKeys(folder, botFolders, existing, facts);
   const kept = keys.slice(0, MAX_DENIED_TEMP_DIRS);
-  const dirs = unique(temps.flatMap((temp) => kept.map((key) => joinName(temp, key))));
-  const sandboxDirs = kept.map((key) => joinName(temps[0], key));
+  const dirs = unique(temps.flatMap((temp) => kept.map((key) => facts.join(temp, key))));
+  const sandboxDirs = kept.map((key) => facts.join(temps[0], key));
   return { dirs, sandboxDirs, rules: dirs.flatMap((dir) => [`Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`]), truncated: keys.length - kept.length };
 }
 
