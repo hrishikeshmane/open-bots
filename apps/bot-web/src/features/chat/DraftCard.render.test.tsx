@@ -88,6 +88,9 @@ describe("draft card: its app named once, in its chip", () => {
       expect(card.textContent).toContain(title);
       expect(card.textContent).toContain(line);
       expect(card.textContent!.split(app).length - 1).toBe(1);
+      // The chip is drawn at every width: on a phone it is the only place the app is named.
+      expect(card.querySelector("[data-slot=chat-card-end]")?.textContent).toContain(app);
+      expect(card.querySelector("[data-slot=chat-card-end]")?.className).not.toMatch(/hidden/);
       await act(async () => root?.unmount());
       host?.remove();
       root = null;
