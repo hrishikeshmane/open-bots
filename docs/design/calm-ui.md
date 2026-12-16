@@ -189,7 +189,11 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   Tailwind's breakpoints stay px so the CSS layout switches where the shell does. A label (a name, a
   title, a control's words) wraps rather than cut; a secondary line in the muted or faint ink (a
   chat's last message, a group's members, a row's detail) stays one line by design, and so does
-  text inside `[data-one-line]` (a page's title in its one-line header, the chat's header pill).
+  text inside `[data-one-line]` (a page's title in its one-line header, the chat's header pill, a
+  Tasks row's line whatever its ink). Where a row is short, what is least needed gives way first: a
+  Bot page's header cuts the Bot's name before the page's own ("Memory", "Files"). Two columns side by
+  side ask for their room in rem (a container query: Memory's list and file need 28.5rem), so a
+  larger text size gets one column instead of a sliver that cuts lines.
 - **44px wherever a finger is.** Touch sizes and hit areas key on `touch:` (a phone's width or any
   coarse pointer: a phone held sideways, a touch tablet), never on the width alone; text sizes stay
   on the width (`max-md:`). A mouse sees no change.

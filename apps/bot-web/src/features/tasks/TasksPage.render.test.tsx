@@ -304,3 +304,19 @@ describe("Tasks while the list scrolls (perf-4: 59-92 ms frames at 517 rows)", (
     }
   });
 });
+
+describe("a row's line (taste-5: cut at a 20 px text size on a touch tablet)", () => {
+  it("is one line by design, unread or not, and its whole words stay a hover, a screen reader and a tap away", () => {
+    const long = "Fake agent here (no model was called). You said \"Thanks, that is everything for this week\".";
+    tasks.value = { ...tasks.value, working: [{ ...working, line: long }], done: [{ ...done("ok"), key: "done:t2", line: long }] };
+    draw();
+    const lines = [...host.querySelectorAll<HTMLElement>("[data-testid=task-line]")];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      // calm-ui: a row's detail is one line, marked so for the eye and for the text-size check.
+      expect(line.hasAttribute("data-one-line")).toBe(true);
+      expect(line.title).toBe(long);
+      expect(line.closest("[data-testid=task-row]")?.getAttribute("aria-label")).toContain(long);
+    }
+  });
+});
