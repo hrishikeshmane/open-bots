@@ -1,19 +1,21 @@
-import { lazy } from "react";
-
 import type { MainHost } from "../../app/registry/types";
+import { chunk } from "./chunk";
 
 /**
  * The chat pages, hosted by the shell (registry `mainHosts`) so a chat stays mounted under the
  * Settings modal; the routes in register.ts keep their paths and params and render nothing. The
- * shell wraps them in Suspense and an error boundary, as the Outlet did.
+ * shell wraps them in Suspense and an error boundary, as the Outlet did. A page whose chunk the
+ * router has loaded draws in the shell's own commit (./chunk).
  */
-export const loadBotChatPage = () => import("./BotChatPage");
-export const loadRoomChatPage = () => import("./RoomChatPage");
+const botChat = chunk(() => import("./BotChatPage"));
+const roomChat = chunk(() => import("./RoomChatPage"));
+export const loadBotChatPage = botChat.load;
+export const loadRoomChatPage = roomChat.load;
 
-const BotChatPage = lazy(() => loadBotChatPage().then((module) => ({ default: module.BotChatPage })));
-const BotSideChatPage = lazy(() => loadBotChatPage().then((module) => ({ default: module.BotSideChatPage })));
-const RoomChatPage = lazy(() => loadRoomChatPage().then((module) => ({ default: module.RoomChatPage })));
-const ThreadChatPage = lazy(() => loadBotChatPage().then((module) => ({ default: module.ThreadChatPage })));
+const BotChatPage = botChat.page((module) => module.BotChatPage);
+const BotSideChatPage = botChat.page((module) => module.BotSideChatPage);
+const RoomChatPage = roomChat.page((module) => module.RoomChatPage);
+const ThreadChatPage = botChat.page((module) => module.ThreadChatPage);
 
 export const CHAT_HOSTS: ReadonlyArray<MainHost> = [
   { path: "/bots/$slug", component: ({ params }) => <BotChatPage slug={params.slug ?? ""} /> },
