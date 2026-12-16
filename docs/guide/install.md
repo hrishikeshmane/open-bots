@@ -660,7 +660,9 @@ the app keeps working on it.
 **From 0.5.x:** 0.5's `openbots update` expects the server inside the package and refuses a newer
 release ("the release pins no exact server version"), changing nothing. Run the one-line
 installer instead: it runs the new release's own update, which does everything above and goes
-back to 0.5 if the new version doesn't come up.
+back to 0.5 if the new version doesn't come up. A browser you used with 0.5 needs no new link: the
+first time it opens after the update it swaps its old key for one of its own and lists your Bots,
+with no reload ([Who holds a key](safety.md#who-holds-a-key-to-the-launcher)).
 
 A checkout updates with `git pull && npm run setup && npm run build && openbots restart`.
 
@@ -888,7 +890,8 @@ again with them, so they act as they would from your shell. That is no less safe
 only you can write the file, and Bots can't read it. `openbots status`
 says how many settings it applied from the file (`openbots status --verbose` names them: `settings from …/host.env: A, B`), never their values,
 and says nothing when there are none. The file is yours: OpenBots
-never writes it, and Bots can't read it.
+never writes it, and Bots can't read it. A proxy set here (`HTTPS_PROXY`, `NO_PROXY`) is used for
+OpenBots' downloads, and its calls to this computer still never go through it.
 
 Bots can never read the usual credential folders (`~/.ssh`, `~/.aws`, `~/.config/gh`, …). A tool
 of your own may keep its login somewhere else. `openbots setup` and `openbots status` list the
