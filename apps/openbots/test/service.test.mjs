@@ -388,6 +388,27 @@ describe("serviceEnv.mjs", () => {
     assert.throws(() => applyHostEnv(layout, {}, { uid: fs.statSync(file).uid + 1 }), /another user/);
   });
 
+  it("keeps loopback off a proxy that host.env or service.env sets, after the files are applied (qa-5 S-1)", () => {
+    // As the command builds it (bin/openbots.mjs): the guard at its start, then service.env, then
+    // host.env. Every program the launcher starts inherits this: its calls to this computer, bearer
+    // tokens and all, must never go to the proxy.
+    const layout = layoutFor();
+    const dir = path.join(layout.root, "config");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, "service.env"), "HTTPS_PROXY=http://proxy.example:3128\nNO_PROXY=internal.example\n", { mode: 0o600 });
+    fs.writeFileSync(path.join(dir, "host.env"), "HTTP_PROXY=http://proxy.example:3128\nNO_PROXY=corp.example\nno_proxy=corp.example\nNODE_USE_ENV_PROXY=1\n", { mode: 0o600 });
+    const loopback = (value) => ["127.0.0.1", "localhost", "::1", "[::1]"].every((name) => (value ?? "").split(",").includes(name));
+    const fromService = { NO_PROXY: "127.0.0.1,localhost,::1,[::1]", no_proxy: "127.0.0.1,localhost,::1,[::1]" };
+    applyServiceEnv(layout, fromService);
+    assert.ok(loopback(fromService.NO_PROXY) && loopback(fromService.no_proxy), `service.env: ${fromService.NO_PROXY} / ${fromService.no_proxy}`);
+    assert.ok(fromService.NO_PROXY.split(",").includes("internal.example"), "the file's own entries stay");
+    const fromHost = { ...fromService };
+    applyHostEnv(layout, fromHost);
+    assert.ok(loopback(fromHost.NO_PROXY) && loopback(fromHost.no_proxy), `host.env: ${fromHost.NO_PROXY} / ${fromHost.no_proxy}`);
+    assert.ok(fromHost.NO_PROXY.split(",").includes("corp.example"), "the file's own entries stay");
+    assert.equal(fromHost.HTTP_PROXY, "http://proxy.example:3128", "the proxy itself is the person's: kept");
+  });
+
   it("reads host.env and service.env only from a private file in a private dir, never through a link, and drops a CRLF's \\r (review L1, L5)", () => {
     const layout = layoutFor();
     const dir = path.join(layout.root, "config");
