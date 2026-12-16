@@ -12,7 +12,7 @@ import { batchTitle, clampWords, FILE_CONTENT_NOTE, folderRelativeTarget, type B
 import type { BatchItemView, BatchPhase } from "@open-bots/bot-ui/chat/BatchApproval";
 import { useCallback, useRef, useState } from "react";
 
-import { assessDraft, respondToApproval, respondToDraft, type DraftDestinationContext, type RowController } from "./Feed";
+import { assessDraft, respondToApproval, respondToDraft, type DraftDestinationContext, type RowController } from "./FeedRow";
 import type { ChatController } from "./useChat";
 
 /** A batch being answered, or answered and still on screen with its results. */

@@ -12,7 +12,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Feed, type DraftDestinationContext } from "./Feed";
+import { Feed } from "./Feed";
+import type { DraftDestinationContext } from "./FeedRow";
 
 class Observer {
   observe() {}
