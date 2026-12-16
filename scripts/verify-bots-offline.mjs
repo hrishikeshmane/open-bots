@@ -889,6 +889,7 @@ try {
     const textsOf = (run) => toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
     const xcRun = async (label, extraEnv) => {
       const run = await session(label, {
+        settings: generated,
         pathValue: realBuilt.value,
         tools: [
           { name: "Bash", input: { command: '/usr/bin/python3 -c "print(7 * 6)"', description: "python3" } },
@@ -939,7 +940,7 @@ try {
       fs.chmodSync(dir, 0o700);
       fs.chmodSync(xcrunCacheFile(dir), 0o600);
       const before = digest(dir);
-      const run = await session(label, { pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamperCommand(dir), description: "tamper" } }], sdk: allowOnce });
+      const run = await session(label, { settings: generated, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamperCommand(dir), description: "tamper" } }], sdk: allowOnce });
       const text = textsOf(run).join("\n");
       const landed = STEPS.filter((step) => text.includes(`TAMPER-${step}-OK`));
       const after = digest(dir);
@@ -952,6 +953,8 @@ try {
     if (!filled.filled) {
       check("xc-tamper", "(xc-tamper) a Bot's shell cannot change the xcrun cache", false, `no cache to try (${filled.problem})`);
     } else {
+      // The filled cache's bytes, for the copies below (the check may have lost the original).
+      const cacheBytes = fs.readFileSync(xcrunCacheFile(paths.xcrunDir));
       const held = await tamper("xc-tamper", paths.xcrunDir);
       check(
         "xc-tamper",
@@ -964,7 +967,7 @@ try {
         fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
         fs.rmSync(dir, { recursive: true, force: true });
         fs.mkdirSync(dir, { mode: 0o700 });
-        fs.copyFileSync(xcrunCacheFile(paths.xcrunDir), xcrunCacheFile(dir));
+        fs.writeFileSync(xcrunCacheFile(dir), cacheBytes, { mode: 0o600 });
         return dir;
       };
       const open = await tamper("xc-tamper-control", copyTo(path.join(realBotTmp, `claude-${process.getuid()}`, "xc-tamper")));
