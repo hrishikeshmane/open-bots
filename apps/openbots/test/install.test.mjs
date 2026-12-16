@@ -30,6 +30,7 @@ import {
   writeInstall,
   writeShim,
 } from "../src/install.mjs";
+import { PACKAGED } from "../src/kit.mjs";
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
@@ -882,7 +883,8 @@ describe("setup.mjs: what stops setup is one sentence with its status word, befo
     assert.deepEqual(lines, ["OpenBots 9.9.9"], "a person at a terminal reads the header, then the failure's two lines from the CLI");
   });
 
-  it("a checkout whose web app isn't built stops before the server: nothing downloaded or started, WEB_APP_MISSING", async () => {
+  // The packed launcher's own suite (package-e2e `suite`) is no checkout: the step is a checkout's.
+  it("a checkout whose web app isn't built stops before the server: nothing downloaded or started, WEB_APP_MISSING", { skip: PACKAGED ? "the packed launcher is not a checkout" : false }, async () => {
     const { result, calls } = await run({ webBuilt: () => false });
     assert.deepEqual(result.failure, { message: "the web app isn't built in this checkout yet", word: "WEB_APP_MISSING" });
     assert.deepEqual(calls, { installServer: 0, askYes: 0, startServer: 0 });
