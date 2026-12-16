@@ -22,8 +22,12 @@ import { hostSetting } from "./hostSettings.mjs";
  * namespace it keeps that namespace alive.
  * Matches only processes of this user whose environment names `root` (CODEX_HOME,
  * CLAUDE_CONFIG_DIR, OPEN_BOTS_DEV_DIR, HOME); reads nothing else from it. Returns the pids.
+ * With `sandboxes`, also a `bwrap` of this user whose arguments name a path under `root`: Codex
+ * 0.166's file-system helpers run under a bwrap with only PATH and TMPDIR in its environment, and
+ * one a closed app-server leaves behind lives on after the run (measured: 1 to 11 a run here). It
+ * ignores SIGTERM, so it gets SIGKILL.
  */
-export function reapProcessesUnder(root, { names = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPEN_BOTS_DEV_DIR", "HOME"], signal = "SIGTERM" } = {}) {
+export function reapProcessesUnder(root, { names = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPEN_BOTS_DEV_DIR", "HOME"], signal = "SIGTERM", sandboxes = false } = {}) {
   const reaped = [];
   const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
   let pids = [];
@@ -46,9 +50,18 @@ export function reapProcessesUnder(root, { names = ["CODEX_HOME", "CLAUDE_CONFIG
       const value = entry.slice(eq + 1);
       return value === root || value.startsWith(prefix);
     });
-    if (!mine) continue;
+    let sandbox = false;
+    if (!mine && sandboxes) {
+      try {
+        const args = fs.readFileSync(`/proc/${pid}/cmdline`, "latin1").split("\0");
+        sandbox = path.basename(args[0] ?? "") === "bwrap" && args.some((arg) => arg === root || arg.startsWith(prefix));
+      } catch {
+        continue;
+      }
+    }
+    if (!mine && !sandbox) continue;
     try {
-      process.kill(Number(pid), signal);
+      process.kill(Number(pid), sandbox ? "SIGKILL" : signal);
       reaped.push(Number(pid));
     } catch {
       // gone already
