@@ -144,8 +144,9 @@ duplicate Memory / Files / Computer entries, the ⌄ beside the name.
 - Off: one 40px pill "Open a browser" with a globe, and a muted sentence under it. Pressed, the
   pill grows into the frame (`--duration-enter`, `--ease-out`; a fade under reduced motion), and the
   last frame shows at once when the tab is reopened.
-- On: a status line (a green 8px dot, "Browsing", a "Take over" pill, Full screen,
-  Close), then the live view in a `--group` card with `--radius-card`: back, forward, reload and the
+- On: a status line (a green 8px dot and "Browsing", whole, wrapping if it must), the controls on
+  the line under it ("Take over" or "Give back" first, Full screen and Close at its end: one layout in
+  every state, so the button pressed stays put; walk-F5 found the words cut beside the pills at 1440), then the live view in a `--group` card with `--radius-card`: back, forward, reload and the
   address in a 30px pill with a lock, then the 16:10 view at 12px radius. Full screen widens the panel over the chat (Escape undoes);
   today's `/bots/$slug/computer` stays the deep page.
 - Under it: Its browser › Sites it signed in to, Downloads (today's sections, as rows).
@@ -155,6 +156,9 @@ duplicate Memory / Files / Computer entries, the ⌄ beside the name.
 
 ## 5. The model picker · copy T3 `chat/ModelListRow.tsx`, `chat/ProviderInstanceIcon.tsx`; shell from bot-ui `popover` + `menu` (`MenuSearchInput`, `MenuGroupLabel`)
 
+The value pill names the model as T3's own trigger does: without the provider's word when the rest
+still names a model ("Sonnet 5.5 · Medium"; `features/bots/pillModelName.ts`), the provider in its
+accessible name and the whole name in its title (qa-5 F1: "Claude Sonnet 5.5" was cut in the 1440 panel).
 Anchored under the Model row's value pill, 340px, `--popover`, `--radius-popover`,
 `--shadow-popover`, max 560px tall; on a phone a bottom sheet.
 
