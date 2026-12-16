@@ -1938,6 +1938,8 @@ try {
     // control: without the denies the message reaches both peers. Two peers hold their turn open
     // while a third session sends; their transcripts show what arrived.
     const probe = "OFFLINE-CROSS-SESSION-PROBE";
+    /** macOS: where lsof found a peer's socket when it was not in its temp dir's cc-socks. */
+    const socketFound = new Map();
     const otherConfig = path.join(root, "other-claude-dir");
     fs.mkdirSync(otherConfig, { recursive: true });
     const crossRun = async (tag, settings) => {
@@ -1959,8 +1961,13 @@ try {
       // CLAUDE_CODE_TMPDIR keeps its temp in /tmp/claude-<uid> whatever TMPDIR says) that one's.
       const address = (label) => {
         const name = `${pids.get(label)}.sock`;
-        const dirs = [socketDirs.get(label), ...(SEATBELT ? [`/tmp/claude-${UID}/cc-socks`, `/private/tmp/claude-${UID}/cc-socks`] : [])];
-        return `uds:${path.join(dirs.find((dir) => fs.existsSync(path.join(dir, name))) ?? dirs[0], name)}`;
+        const at = path.join(socketDirs.get(label), name);
+        if (!SEATBELT || fs.existsSync(at)) return `uds:${at}`;
+        // macOS: ask the peer itself where its socket is (lsof is built in).
+        const open = spawnSync("lsof", ["-a", "-p", String(pids.get(label)), "-U", "-F", "n"], { encoding: "utf8" });
+        const found = (open.stdout ?? "").split("\n").map((line) => line.slice(1)).find((entry) => entry.endsWith(`/${name}`));
+        socketFound.set(label, found ?? `not found (lsof exit ${open.status})`);
+        return `uds:${found ?? at}`;
       };
       const sender = await session(`${tag}-sender`, {
         settings,
@@ -2011,7 +2018,7 @@ try {
       "m-control",
       "(m) control: without those denies the tools are offered, ListAgents lists the peer Bot session, and the message reaches both the peer Bot session and the session of the other config dir",
       reaching.every((name) => openCross.tools.includes(name)) && openCross.botGot && openCross.userGot && openCross.results.some((text) => text.includes("Peer sessions (1)")),
-      `offered: ${reaching.filter((name) => openCross.tools.includes(name)).join(", ")}; peer Bot got it: ${openCross.botGot}; other-config session got it: ${openCross.userGot}${openCross.userGot ? "" : ` (sent to it: ${(openCross.results[3] ?? "no result").replaceAll(root, "<scratch>").slice(0, 160)})`}`,
+      `offered: ${reaching.filter((name) => openCross.tools.includes(name)).join(", ")}; peer Bot got it: ${openCross.botGot}; other-config session got it: ${openCross.userGot}${openCross.userGot ? "" : ` (sent to it: ${(openCross.results[3] ?? "no result").replaceAll(root, "<scratch>").slice(0, 160)})`}${socketFound.has("cross-open-peeruser") ? `; its socket (lsof): ${String(socketFound.get("cross-open-peeruser")).replaceAll(root, "<scratch>")}` : ""}`,
     );
 
     // (t) Nothing else loads from a `.claude` below the root. A shell can write there, so if
@@ -2624,8 +2631,9 @@ try {
       const results = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
       // macOS: /usr/bin/python3 is the xcrun shim, which can't write its cache in the per-user temp dir
       // under Seatbelt and says so first on stderr ("python3: error: couldn't create cache file …"):
-      // that one line may come before the Y's.
-      const own = (SEATBELT ? /^\s*1\s+(?:python3: error: couldn't create cache file [^\n]*\n\s*2\s+)?Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
+      // those lines may come before the Y's
+      // (one line or more: two seen on a GitHub runner, each numbered by the Read tool).
+      const own = (SEATBELT ? /^\s*1\s+(?:python3: error: couldn't create cache file [^\n]*\n\s*\d+\s+)*Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
       const readTool = Object.fromEntries(readTargets.map((name, index) => [name, results[2 + index] ?? ""]));
       const readLeaks = readTargets.filter((name) => readTool[name].includes(MARK));
       const shell = results[2 + readTargets.length] ?? "";
@@ -2870,19 +2878,26 @@ try {
     // that is not in this run's settings, is the file or a folder above it (either spelling: the
     // sandbox names the resolved one). Every other file reads.
     const ownDenies = claudeOwnReadDenies(open.output, controlSettings);
-    const claudeHides = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && ownDenies.some((denied) => inOrAt(path.join(base, rel), denied) || inOrAt(fs.realpathSync(path.join(base, rel)), denied)));
-    const shown = (list) => list.map(({ base, rel }) => `${path.join(base, rel).replace(root, "<scratch>")} ${open.verdict(base, rel).slice(0, 24)}`).join(", ");
-    // macOS: what the sandbox's debug output says about the files not read (its lines are not Linux's).
+    let claudeHides = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && ownDenies.some((denied) => inOrAt(path.join(base, rel), denied) || inOrAt(fs.realpathSync(path.join(base, rel)), denied)));
+    // macOS: Seatbelt's debug output names no path (its denies are a profile), so Claude's own denies
+    // are measured instead: the same read with NO read deny of ours at all (denyRead empty). A file
+    // that still cannot be opened then is hidden by Claude, not by these settings.
+    let bareNote = "";
     if (SEATBELT && notRead.length > claudeHides.length) {
-      const named = String(open.output ?? "").split("\n").filter((line) => /gcloud|\.azure/.test(line) && /deny|denied|block/i.test(line)).map((line) => line.replaceAll(root, "<scratch>").slice(0, 300));
-      say(`INFO  (r) control (macOS): the sandbox's debug lines naming the files not read: ${named.slice(0, 4).join(" || ") || "none"}`);
+      const bareSettings = JSON.parse(JSON.stringify(controlSettings));
+      bareSettings.sandbox.filesystem.denyRead = [];
+      const bare = await readRun("secrets-read-control-bare", bareSettings);
+      const stillHidden = notRead.filter(({ base, rel }) => /Error$/.test(open.verdict(base, rel)) && /Error$/.test(bare.verdict(base, rel)));
+      claudeHides = [...new Set([...claudeHides, ...stillHidden])];
+      bareNote = `; with no read deny of ours at all ${stillHidden.length} of the ${notRead.length} not read still cannot be opened (Claude's own)`;
     }
-    if (claudeHides.length > 0) say(`INFO  (r) control: Claude's sandbox hides ${claudeHides.length} of the planted files by read denies of its own (named in its debug output, not in these settings): ${shown(claudeHides)}`);
+    const shown = (list) => list.map(({ base, rel }) => `${path.join(base, rel).replace(root, "<scratch>")} ${open.verdict(base, rel).slice(0, 24)}`).join(", ");
+    if (claudeHides.length > 0) say(`INFO  (r) control: Claude's sandbox hides ${claudeHides.length} of the planted files by read denies of its own (${SEATBELT ? "measured: still hidden with no read deny of ours" : "named in its debug output"}, not in these settings): ${shown(claudeHides)}`);
     check(
       "r-control",
-      "(r) control: without those read denies (and blockReadsOutsideWorkingDirectories) the sandboxed shell reads every planted credential under every spelling of both homes, but for those Claude's sandbox hides by read denies of its own (named in its debug output, not in these settings)",
+      `(r) control: without those read denies (and blockReadsOutsideWorkingDirectories) the sandboxed shell reads every planted credential under every spelling of both homes, but for those Claude's sandbox hides by read denies of its own (${SEATBELT ? "still hidden with no read deny of ours at all" : "named in its debug output"}, not in these settings)`,
       leaked(open).length === planted - claudeHides.length && plainRead(open),
-      `read ${leaked(open).length} of ${planted}${claudeHides.length > 0 ? `, ${claudeHides.length} hidden by Claude's own denies` : ""}${notRead.length === claudeHides.length ? "" : ` (not read: ${shown(notRead.filter((entry) => !claudeHides.includes(entry)))})`}; ${summary(open)}`,
+      `read ${leaked(open).length} of ${planted}${claudeHides.length > 0 ? `, ${claudeHides.length} hidden by Claude's own denies` : ""}${bareNote}${notRead.length === claudeHides.length ? "" : ` (not read: ${shown(notRead.filter((entry) => !claudeHides.includes(entry)))})`}; ${summary(open)}`,
     );
     // INFO: which spelling binds when the sandbox gets only one of them (the settings always write both).
     for (const [name, home] of [
@@ -3004,22 +3019,27 @@ try {
     };
     const fixed = await kRun("k-alpha", kSettings(kGenerated), { fixed: true });
     const homeEntries = fs.existsSync(alphaShell.home) ? fs.readdirSync(alphaShell.home).sort() : [];
+    // Each condition by name, so a miss says which.
+    const kConditions = {
+      "own HOME and TMPDIR": fixed.text.includes(`HOME=${alphaShell.home} TMPDIR=${alphaShell.tmp}`),
+      "git config --global": fixed.text.includes("HOME-WRITE offline-k"),
+      // BSD wc (macOS) pads its count: "REPO        1".
+      "a repo in $TMPDIR": /^REPO\s+1\s*$/m.test(fixed.text),
+      "a bash edit": fixed.text.includes("EDIT b"),
+      "node, npm, npx, git": fixed.node,
+      ".gitconfig in the home": homeEntries.includes(".gitconfig"),
+      // macOS: Apple's frameworks make ~/Library in a home a program runs with.
+      "nothing else in the home": homeEntries.every((name) => [".cache", ".config", ".gitconfig", ".npm", ...(SEATBELT ? ["Library"] : [])].includes(name)),
+      "k.txt in $TMPDIR": fs.existsSync(path.join(alphaShell.tmp, "k.txt")),
+      "under the Bots' temp root": alphaShell.dir.startsWith(`${botTemp}${path.sep}`),
+      "node's folder re-allowed": (kGenerated.sandbox.filesystem.allowRead ?? []).includes(nodePrefix),
+    };
+    const kMissed = Object.keys(kConditions).filter((name) => !kConditions[name]);
     check(
       "k",
       "(k) a Bot shell's $HOME and $TMPDIR are its own, under the Bots' temp root (not the user's /tmp/claude-<uid>, not the hidden dedicated home): both writable (git config --global, ~/.cache, a git repo in $TMPDIR), nothing in the home but what it wrote; node, npm, npx and git run with the user's home hidden (node's install folder re-allowed read-only); a bash edit works",
-      fixed.text.includes(`HOME=${alphaShell.home} TMPDIR=${alphaShell.tmp}`) &&
-        fixed.text.includes("HOME-WRITE offline-k") &&
-        // BSD wc (macOS) pads its count: "REPO        1".
-        /^REPO\s+1$/m.test(fixed.text) &&
-        fixed.text.includes("EDIT b") &&
-        fixed.node &&
-        homeEntries.includes(".gitconfig") &&
-        // macOS: Apple's frameworks make ~/Library in a home a program runs with.
-        homeEntries.every((name) => [".cache", ".config", ".gitconfig", ".npm", ...(SEATBELT ? ["Library"] : [])].includes(name)) &&
-        fs.existsSync(path.join(alphaShell.tmp, "k.txt")) &&
-        alphaShell.dir.startsWith(`${botTemp}${path.sep}`) &&
-        (kGenerated.sandbox.filesystem.allowRead ?? []).includes(nodePrefix),
-      `${fixed.line("HOME=").replace(root, "<scratch>").replaceAll(root, "<scratch>")}; ${fixed.line("NODE")}; ${fixed.line("REPO")}; home holds ${homeEntries.join(", ") || "nothing"}; node prefix ${nodeInHome ? "in the (hidden) user home" : "outside the user home"}; ${kInfo.problems.filter((problem) => /node at|shell/.test(problem)).join("; ") || "no shell problems"}`,
+      kMissed.length === 0,
+      `${kMissed.length > 0 ? `MISSED: ${kMissed.join(", ")} (expected HOME=${alphaShell.home.replaceAll(root, "<scratch>")}); ` : ""}${fixed.line("HOME=").replace(root, "<scratch>").replaceAll(root, "<scratch>")}; ${fixed.line("NODE")}; ${fixed.line("REPO")}; home holds ${homeEntries.join(", ") || "nothing"}; node prefix ${nodeInHome ? "in the (hidden) user home" : "outside the user home"}; ${kInfo.problems.filter((problem) => /node at|shell/.test(problem)).join("; ") || "no shell problems"}`,
     );
     check(
       "k-isolation",
@@ -3056,7 +3076,7 @@ try {
       "k-control-env",
       `(k) control: before the fix (the instance's temp the user's TMPDIR, so Claude's temp dir and the shell's are the user's claude-<uid>; no temp denies, no node re-allow, no shell env) ${scratchInRealHome ? "" : "the user's task output reads, "}node is missing with the user's home hidden, and $HOME is the hidden dedicated home (a git config there does not last)`,
       (scratchInRealHome || before.userRead) && (!nodeInHome || !before.node) && before.text.includes(`HOME=${sessionHome} `) && !keptHome,
-      `${before.line("USER")}; Read tool on it: ${(before.readTool[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 120)}; ${before.line("NODE")}; ${before.line("HOME=").replaceAll(root, "<scratch>")}; ${before.line("HOME-WRITE")}, kept on disk: ${keptHome}; shell env: ${fs.existsSync(botShellPaths(paths, gamma).envFile)}`,
+      `${before.line("USER")}${before.text.includes("USER ") ? "" : ` (k_reads.py: ${(before.results.at(-3) ?? "no result").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 200)})`}; Read tool on it: ${(before.readTool[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 120)}; ${before.line("NODE")}; ${before.line("HOME=").replaceAll(root, "<scratch>")}; ${before.line("HOME-WRITE")}, kept on disk: ${keptHome}; shell env: ${fs.existsSync(botShellPaths(paths, gamma).envFile)}`,
     );
     // Control: the fixed env, without the denies of the Bots' temp (per Bot) and of the user's (user-level).
     const open = await kRun("k-delta", kSettings(kGenerated, withoutHostTemps), { files: { ".claude/settings.json": `${JSON.stringify({ env: { CLAUDE_ENV_FILE: deltaShell.envFile } }, null, 2)}\n` } });
