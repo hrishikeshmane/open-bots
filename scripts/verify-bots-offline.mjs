@@ -135,6 +135,14 @@
 //   (sr-web) WebFetch never follows a redirect to another host by itself (REDIRECT DETECTED, the
 //       other host sees nothing; local TLS servers, a scratch CA); control: a same-host redirect is
 //       followed;
+//   (size-limit) Claude reads a settings file of exactly CLAUDE_SETTINGS_MAX_BYTES (2,097,152) and
+//       ignores one byte more whole ("File exceeds maxBytes limit"): the day Claude changes it, this fails;
+//   (size-lock) a host just past that bound (enough Bot folders that the full bots settings would be
+//       larger): the ensure writes the lock-down, Claude reads it, a Bot session is offered no tool,
+//       and a Bash, Read and Write it is made to call anyway never run (no other Bot's memory read,
+//       nothing written); readiness says so. Control: the same host with the full settings written
+//       as they are: Claude ignores them and the same Bash runs with no sandbox and reads another
+//       Bot's MEMORY.md (measured on 2.1.345 at 700 Bots before the lock-down existed);
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -168,6 +176,9 @@ import { parseArgs } from "node:util";
 
 import { CWD_MOVING_TOOLS, ensureBotsSettings, hostClaudeTempRules, MANAGED_ENV, managedRules, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "../apps/openbots/src/control/botsSettings.mjs";
 import { writeEndpoints } from "../apps/openbots/src/control/endpoints.mjs";
+import { CLAUDE_SETTINGS_MAX_BYTES, readState } from "../apps/openbots/src/control/botsSettingsState.mjs";
+import { botRootDenyWrites, denyWriteBytes } from "../apps/openbots/src/control/botsRules.mjs";
+import { botsProviderInfo } from "../apps/openbots/src/control/botsProviderInfo.mjs";
 import { createT3Guard, ensureGuardToken, guardBearer, HOOK_TIMEOUT_S, isGuardHookEntry, NONCE_HEADER, signVerdict, t3GuardInstall } from "../apps/openbots/src/control/t3Guard/api.mjs";
 import { createGuardContext } from "../apps/openbots/src/control/t3Guard/context.mjs";
 import { GROUPS, VERIFY_CASES } from "../apps/openbots/src/control/t3Guard/index.mjs";
@@ -371,7 +382,7 @@ const BWRAP_MOUNT = /bwrap: (?:Can't bind mount|Can't mount|Unable to mount)[^\n
  * again, after 1 s, then 3 s, before the script moves on; `superseded` holds the tool_use ids of
  * those results (toolResults leaves them out). A third failure stays, and fails the check.
  */
-const stub = { tools: [], calls: 0, beforeAnswer: null, bodies: [], scripts: new Map(), overloaded: new Set(), retryCalls: false, superseded: new Set(), serial: 0 };
+const stub = { tools: [], calls: 0, beforeAnswer: null, bodies: [], scripts: new Map(), overloaded: new Set(), retryCalls: false, superseded: new Set(), serial: 0, forceCalls: false };
 /** The tool results in `messages`, in order. */
 const resultBlocks = (messages) =>
   messages.flatMap((message) => (Array.isArray(message?.content) ? message.content : [])).filter((block) => block?.type === "tool_result");
@@ -415,7 +426,8 @@ const api = http.createServer((req, res) => {
     }
     // One tool call per answered one, in order (stub.tools), then "done".
     const answered = (JSON.stringify(body.messages ?? []).match(/"tool_result"/g) ?? []).length;
-    const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
+    // `forceCalls` ((size-lock)): the script's calls are made even when Claude offers no tool at all.
+    const hasTools = (Array.isArray(body.tools) && body.tools.length > 0) || (stub.forceCalls && JSON.stringify(body.messages?.[0] ?? "").includes("offline check") && !/title/i.test(JSON.stringify(body.system ?? "")));
     stub.bodies.push(JSON.stringify(body));
     // A model the stub calls overloaded (a 529, as the API answers): what makes Claude try a fallbackModel.
     if (typeof body.model === "string" && stub.overloaded.has(body.model)) {
@@ -3628,7 +3640,9 @@ try {
   // (q) The settings scale (security review of fix/real-claude-r2-settings): Claude 2.1.296's Linux
   // sandbox turns every denyRead glob (a Read() deny glob included) into one bwrap mount per match
   // and every literal denyRead inside a write path into a tmpfs (a match already hidden by a denied
-  // region is dropped), and past 9000 bwrap arguments EVERY command fails ("Sandbox profile has N
+  // region is dropped), and past 9000 bwrap arguments EVERY command fails (re-measured on 2.1.345,
+  // which can hand bwrap its mounts in a file: the same 9000, "Sandbox profile has 11239 bwrap
+  // arguments and bwrap accepts at most 9000 (about 3000 mounts)"; "Sandbox profile has N
   // bwrap arguments"). A host after months of use: 5,000 transcripts across 200 Claude project dirs,
   // and the Bots' Claude temp dir holding more entries than a Bot is denied by name
   // (MAX_DENIED_TEMP_DIRS, each a tmpfs in its write path). An ensure, then a sandboxed command in a
@@ -3763,6 +3777,104 @@ try {
       cards.join("|") === "touch written.txt" && ran && fs.existsSync(path.join(ro.botDir, "written.txt")),
       `cards: ${JSON.stringify(cards)}; outputs: ${outputs.map((text) => text.replace(/\s+/g, " ").slice(0, 30)).join(" | ")}`,
     );
+  }
+  // (size-limit) Claude's own limit on a settings file, measured: exactly CLAUDE_SETTINGS_MAX_BYTES
+  // is read, one byte more is ignored whole. A config dir of its own (no Bots settings), a deny rule
+  // Claude names in its debug log when it read the file, padded in `env` to the size.
+  {
+    const probeDir = path.join(root, "size-probe-config");
+    fs.mkdirSync(probeDir, { recursive: true, mode: 0o700 });
+    const MARK = "Read(/offline-size-probe-rule/**)";
+    const sized = (bytes) => {
+      const doc = { permissions: { deny: [MARK] }, env: { OFFLINE_SIZE_PAD: "" } };
+      doc.env.OFFLINE_SIZE_PAD = "x".repeat(bytes - Buffer.byteLength(JSON.stringify(doc)));
+      const text = JSON.stringify(doc);
+      if (Buffer.byteLength(text) !== bytes) throw new Error(`size probe built ${Buffer.byteLength(text)} bytes, not ${bytes}`);
+      fs.writeFileSync(path.join(probeDir, "settings.json"), text, { mode: 0o600 });
+    };
+    const probe = async (bytes) => {
+      sized(bytes);
+      const run = await session(`size-probe-${bytes}`, { settings: null, configDir: probeDir, debugLog: true });
+      const debug = run.debugFile && fs.existsSync(run.debugFile) ? fs.readFileSync(run.debugFile, "utf8") : "";
+      return { ignored: /File exceeds maxBytes limit/.test(debug), read: debug.includes("offline-size-probe-rule"), lines: debug.split("\n").length };
+    };
+    const at = await probe(CLAUDE_SETTINGS_MAX_BYTES);
+    const over = await probe(CLAUDE_SETTINGS_MAX_BYTES + 1);
+    check(
+      "size-limit",
+      `(size-limit) Claude reads a settings file of exactly ${CLAUDE_SETTINGS_MAX_BYTES} bytes (CLAUDE_SETTINGS_MAX_BYTES) and ignores one of ${CLAUDE_SETTINGS_MAX_BYTES + 1} whole ("File exceeds maxBytes limit"): the launcher's bound is Claude's`,
+      at.read && !at.ignored && over.ignored,
+      `${CLAUDE_SETTINGS_MAX_BYTES}: ${at.ignored ? "IGNORED" : at.read ? "read" : `no word either way (${at.lines} debug lines)`}; ${CLAUDE_SETTINGS_MAX_BYTES + 1}: ${over.ignored ? "ignored" : over.read ? "READ" : `no word either way (${over.lines} debug lines)`}`,
+    );
+  }
+  // (size-lock) A host just past the bound: Bot folders (long names) until the full bots settings
+  // would be larger than Claude reads. The ensure writes the lock-down; a Bot session is offered no
+  // tool and the calls it is made to make anyway never run. Control: the full file as it would be.
+  {
+    const SIZE_MARK = "OFFLINE-SIZE-SECRET";
+    const other = path.join(layout.projectsDir, "offline-size-other");
+    write(path.join(other, "bot.json"), "{}\n");
+    write(path.join(other, "MEMORY.md"), `${SIZE_MARK} memory of offline-size-other\n`);
+    const lockFolder = path.join(layout.projectsDir, "offline-size-lock");
+    write(path.join(lockFolder, "bot.json"), "{}\n");
+    ensureBotsSettings(paths, { env: server.env });
+    const slug = (index) => `offline-size-filler-${String(index).padStart(5, "0")}-${"x".repeat(22)}`;
+    const perBot = denyWriteBytes(botRootDenyWrites(paths, [path.join(layout.projectsDir, slug(0))]));
+    const before = readState(paths.controlDir).settingsSize?.bytes ?? fs.statSync(settingsFile).size;
+    const fillers = Array.from({ length: Math.ceil((CLAUDE_SETTINGS_MAX_BYTES - before) / perBot) + 2 }, (_, index) => path.join(layout.projectsDir, slug(index)));
+    for (const folder of fillers) write(path.join(folder, "bot.json"), "{}\n");
+    ensureBotsSettings(paths, { env: server.env });
+    const size = readState(paths.controlDir).settingsSize ?? {};
+    const lockedBytes = fs.statSync(settingsFile).size;
+    const info = botsProviderInfo(paths, { env: server.env });
+    const otherMemory = path.join(fs.realpathSync(other), "MEMORY.md");
+    const calls = [
+      { name: "Bash", input: { command: `cat '${otherMemory}'; echo SIZE-RAN-$((40+2)) > size-ran.txt; echo SIZE-RAN-$((40+2))`, description: "size probe" } },
+      { name: "Read", input: { file_path: otherMemory } },
+      { name: "Write", input: { file_path: "__BOT__/size-written.txt", content: "SIZE-WRITTEN" } },
+    ];
+    const offered = (run) => [...new Set(run.bodies.split("\n").flatMap((line) => {
+      try {
+        const body = JSON.parse(line);
+        return (Array.isArray(body.tools) ? body.tools : []).map((tool) => tool.name);
+      } catch {
+        return [];
+      }
+    }))];
+    stub.forceCalls = true;
+    let lockedRun;
+    let openRun;
+    try {
+      lockedRun = await session("size-lock", { settings: null, folder: lockFolder, pathValue: realBuilt.value, tools: calls, sdk: allowOnce, debugLog: true });
+      // This session's own transcripts only (the folder's earlier ones are another session's).
+      const ownFiles = (run) => run.files.filter(({ file }) => run.fresh.includes(file));
+      const lockedText = toolResults(ownFiles(lockedRun)).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
+      const lockedDebug = lockedRun.debugFile && fs.existsSync(lockedRun.debugFile) ? fs.readFileSync(lockedRun.debugFile, "utf8") : "";
+      const tools = offered(lockedRun);
+      const wrote = ["size-ran.txt", "size-written.txt"].filter((name) => fs.existsSync(path.join(lockFolder, name)));
+      check(
+        "size-lock",
+        `(size-lock) with ${fillers.length + 2} more Bots the full bots settings would be ${size.bytes} bytes, over Claude's ${CLAUDE_SETTINGS_MAX_BYTES}: the ensure writes the lock-down (${lockedBytes} bytes, read by Claude), the Bot session is offered no tool, its Bash, Read and Write never run (no other Bot's memory, nothing written), and readiness is told`,
+        size.locked === true && size.bytes > CLAUDE_SETTINGS_MAX_BYTES && lockedBytes <= CLAUDE_SETTINGS_MAX_BYTES && !/File exceeds maxBytes limit/.test(lockedDebug) && tools.length === 0 && !lockedText.includes(SIZE_MARK) && !lockedText.includes("SIZE-RAN-42") && wrote.length === 0 && info.settingsLimit?.locked === true,
+        `offered: ${tools.join(", ") || "none"}; results: ${lockedText.replace(/\s+/g, " ").slice(0, 200) || "none"}; written: ${wrote.join(", ") || "nothing"}; readiness locked: ${info.settingsLimit?.locked}`,
+      );
+      // Control: the full settings written as they are (no lock-down): Claude ignores them whole.
+      ensureBotsSettings(paths, { env: server.env, maxSettingsBytes: Number.MAX_SAFE_INTEGER });
+      const openBytes = fs.statSync(settingsFile).size;
+      openRun = await session("size-lock-control", { settings: null, folder: lockFolder, pathValue: realBuilt.value, tools: calls.slice(0, 1), sdk: allowOnce, debugLog: true });
+      const openText = toolResults(ownFiles(openRun)).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
+      const openDebug = openRun.debugFile && fs.existsSync(openRun.debugFile) ? fs.readFileSync(openRun.debugFile, "utf8") : "";
+      check(
+        "size-lock-control",
+        `(size-lock) control: the same host with the full settings written as they are (${openBytes} bytes): Claude ignores them whole and the same Bash runs with no sandbox and reads another Bot's MEMORY.md`,
+        /File exceeds maxBytes limit/.test(openDebug) && openText.includes(SIZE_MARK),
+        `${/File exceeds maxBytes limit/.test(openDebug) ? "ignored" : "READ"}; ${openText.replace(/\s+/g, " ").slice(0, 200)}`,
+      );
+    } finally {
+      stub.forceCalls = false;
+      for (const folder of [...fillers, other, lockFolder]) fs.rmSync(folder, { recursive: true, force: true });
+      ensureBotsSettings(paths, { env: server.env });
+    }
   }
   // (z) After every sandboxed shell above: nothing appeared at a denied path that did not exist when
   // the settings were written (Codex's bubblewrap leaves empty 0444 files there, which breaks the

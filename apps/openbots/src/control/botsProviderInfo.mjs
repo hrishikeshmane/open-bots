@@ -15,7 +15,7 @@ import { VALIDATED_KEYS } from "./settingsShape.mjs";
 import { botsProviderEnvironment, botsSandboxSupport, sandboxToolsBin } from "./sandbox.mjs";
 import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedOffHistory, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { COMPUTER_ALLOW_RULE, SELF_DRIVING_TOOLS, SKILL_TOOL_DENY } from "./botsPolicy.mjs";
-import { botsModelsInfo, connectorSandboxPolicy, readJson, readOptions, readState, SETTINGS_FILE, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
+import { botsModelsInfo, connectorSandboxPolicy, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames } from "./botsRules.mjs";
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -214,6 +214,15 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
      * as of the last ensure: `notDenied` > 0 when there are more than `cap` of them, and a Bot is
      * denied only `cap` (botFolderSettings.mjs MAX_DENIED_TEMP_DIRS, FOUNDATION §11j).
      */
+    /**
+     * The bots settings' size against what Claude reads (settingsSizeOf), as of the last ensure, or
+     * null before one recorded it: `locked`, every Bot is locked down (readiness blocks with words);
+     * `lockedFolders`, Bots locked down by their own folder's settings.
+     */
+    settingsLimit: (() => {
+      const size = settingsSizeOf(state);
+      return size === null ? null : { bytes: size.bytes, limit: size.limit, createLimit: size.createLimit, locked: size.locked, lockedFolders: list(state.folderLockdown?.folders).length };
+    })(),
     tempIsolation: {
       cap: MAX_DENIED_TEMP_DIRS,
       notDenied: isRecord(state.tempIsolation) && Number.isInteger(state.tempIsolation.notDenied) ? state.tempIsolation.notDenied : 0,

@@ -83,6 +83,12 @@ and how to check each claim yourself.
   the other files Claude Code loads from a project folder, and the Bots' settings are write-denied,
   to the file tools and to the sandboxed shell (each Bot folder's files are listed by path, since
   the Linux sandbox ignores patterns). Instructions or skills planted in a subfolder don't load.
+- **At most 400 Bots on one computer.** Each Bot is kept apart from the others by name, and Claude
+  Code reads the Bots' safety settings only up to 2 MiB. So OpenBots refuses the 401st Bot, or one
+  sooner where folder paths are long enough that the settings would pass 1.75 MiB, and says to
+  delete a Bot first. If the settings would ever pass 2 MiB anyway (Bots made by hand, a very long
+  path), OpenBots never writes a file Claude would ignore: it writes a lock-down instead, every Bot
+  is stopped from using any tool, and Settings says why until you delete Bots or group chats.
 - **Your secrets are out of reach.** `~/.ssh`, `~/.aws`, `~/.claude`, `~/.codex`, `~/.config/gh`,
   `~/.netrc` and more (plus any folder in `OPEN_BOTS_SECRET_DIRS`) are read-denied to the tools and
   to sandboxed Bash. Claude Code itself reads your Claude Code sign-in to run the Bots; their tools

@@ -22,6 +22,7 @@ import {
   CONNECTOR_ALLOW_RULE,
   CWD_MOVING_TOOLS,
   LOCAL_HOSTS,
+  LOCKDOWN_TOOLS,
   PERSONA_FILES,
   PROTECTED_DIRS,
   SELF_DRIVING_TOOLS,
@@ -78,6 +79,36 @@ function uniqueCommands(commands) {
 /** The path as typed and as resolved (symlinks), e.g. /home/u/x and /local/home/u/x. */
 export function spellings(p) {
   return unique([path.resolve(p), canonicalPath(p)]);
+}
+
+/**
+ * A dir as typed, resolved, and under every spelling of `paths.homes` (a realpath like
+ * /local/home/u/x is also denied as /home/u/x).
+ */
+export function homeSpellingsOf(paths, dir) {
+  const real = canonicalPath(dir);
+  const viaHomes = (paths.homes ?? []).flatMap((home) => {
+    const realHome = canonicalPath(home);
+    return real.startsWith(`${realHome}${path.sep}`) ? [path.join(home, real.slice(realHome.length + 1))] : [];
+  });
+  return unique([...spellings(dir), ...viaHomes.flatMap(spellings)]);
+}
+
+/**
+ * The literal sandbox write denies of Bot folders' root files (managedRules' `sandboxDenyWrite`):
+ * each persona file, protected dir and git file of every folder, in every spelling. Claude's Linux
+ * sandbox skips glob entries ("Skipping glob pattern on Linux/WSL"), and a Bot folder is the
+ * sandbox's writable cwd, so each is listed (a missing one is blocked from being created). This is
+ * what grows the bots settings with every Bot (about 1.2 KB a Bot per spelling of its folder:
+ * BOTS_SETTINGS_CREATE_LIMIT, the create's refusal). Checked offline: verify:bots-offline (w).
+ */
+export function botRootDenyWrites(paths, botFolders) {
+  return botFolders.filter(Boolean).flatMap((folder) => homeSpellingsOf(paths, folder)).flatMap((folder) => [...PERSONA_FILES, ...PROTECTED_DIRS, ...BOT_ROOT_ONLY].map((name) => path.join(folder, name)));
+}
+
+/** The bytes `entries` take in the bots settings' `sandbox.filesystem.denyWrite` as written (2-space JSON: six spaces, the string, a comma and a newline each). */
+export function denyWriteBytes(entries) {
+  return entries.reduce((total, entry) => total + 6 + Buffer.byteLength(JSON.stringify(entry)) + 2, 0);
 }
 
 /**
@@ -164,16 +195,8 @@ export function managedRules(
   } = {},
 ) {
   const guardReady = t3Guard.ready === true && t3Guard.hook !== null;
-  // A dir as typed, resolved, and under every spelling of $HOME (a realpath like
-  // /local/home/u/x is also denied as /home/u/x).
-  const homeSpellings = (dir) => {
-    const real = canonicalPath(dir);
-    const viaHomes = paths.homes.flatMap((home) => {
-      const realHome = canonicalPath(home);
-      return real.startsWith(`${realHome}${path.sep}`) ? [path.join(home, real.slice(realHome.length + 1))] : [];
-    });
-    return unique([...spellings(dir), ...viaHomes.flatMap(spellings)]);
-  };
+  // A dir as typed, resolved, and under every spelling of $HOME.
+  const homeSpellings = (dir) => homeSpellingsOf(paths, dir);
   // A PATH-derived deny must never cover a home or the Bot folders (e.g. the prefix of ~/bin is ~).
   const within = (child, parent) => child === parent || child.startsWith(`${parent}${path.sep}`);
   const coversBots = (dir) => {
@@ -317,12 +340,9 @@ export function managedRules(
   const sandboxDenyWrite = unique([
     ...writeDenied,
     ...executorFiles,
-    // Literal paths for every Bot folder the launcher knows (bots.mjs botFolderPaths): Claude's
-    // Linux sandbox skips glob entries ("Skipping glob pattern on Linux/WSL"), and a Bot folder is
-    // the sandbox's writable cwd. Each persona file (a missing one is blocked from being created)
-    // and the .claude/.openbots dirs as directories (they cover their children). Checked offline:
-    // verify:bots-offline (w).
-    ...botFolders.filter(Boolean).flatMap(homeSpellings).flatMap((folder) => [...PERSONA_FILES, ...PROTECTED_DIRS, ...BOT_ROOT_ONLY].map((name) => path.join(folder, name))),
+    // Literal paths for every Bot folder the launcher knows (bots.mjs botFolderPaths): each
+    // persona file and the .claude/.openbots dirs as directories (they cover their children).
+    ...botRootDenyWrites(paths, botFolders),
     // The globs still bind on macOS.
     ...bases.flatMap((base) => PERSONA_FILES.map((file) => `${base}/**/${file}`)),
     ...PROTECTED_DIRS.flatMap((dir) => dirBases(dir).map((base) => `${base}/**/${dir}`)),
@@ -429,6 +449,43 @@ export function managedRules(
     t3GuardHook: t3Guard.hook,
     /** Whether the guarded T3 tools are open (`ready`), and why not. */
     t3Guard: { ready: guardReady, problem: guardReady ? null : (t3Guard.problem ?? "not installed") },
+  };
+}
+
+/**
+ * The rules of the bots settings' lock-down, from managedRules' `rules`: what botsSettings.mjs
+ * writes instead of the full file when that would be larger than Claude reads
+ * (botsSettingsState.mjs CLAUDE_SETTINGS_MAX_BYTES). Claude ignores such a file whole, and with it
+ * the sandbox, every deny and the tool guard: measured on 2.1.345 at 700 Bots, a Bot's shell ran
+ * with no sandbox and read other Bots' MEMORY.md. The lock-down denies every tool (LOCKDOWN_TOOLS)
+ * and allows no MCP server, so no session can run a command, read or change a file; and it keeps
+ * the sandbox on and required (whatever the options say) with every other deny, all but the Bot
+ * folders' root-file literals (botRootDenyWrites: what makes the file too large; only a shell
+ * could write those, and Bash is denied). `minimal`: without the lists a host can grow (learned MCP
+ * names, which the empty allowlist covers; host skills, which the Skill deny covers), for a host
+ * where even the lock-down would be too large. A stale older file would not do: it lacks the
+ * newer Bots' denies.
+ */
+export function lockdownRules(paths, rules, { minimal = false } = {}) {
+  const perBot = new Set(botRootDenyWrites(paths, rules.botFolders ?? []));
+  return {
+    ...rules,
+    deny: unique([...LOCKDOWN_TOOLS, ...(minimal ? [] : rules.deny)]),
+    ask: [],
+    allow: [],
+    allowedMcpServers: [],
+    allowedMcpCommands: [],
+    allowedMcpUrls: [],
+    enabledMcpjsonServers: [],
+    deniedMcpServers: minimal ? [] : rules.deniedMcpServers,
+    disabledMcpjsonServers: minimal ? [] : rules.disabledMcpjsonServers,
+    skillOverrides: minimal ? [] : rules.skillOverrides,
+    sandboxDenyWrite: rules.sandboxDenyWrite.filter((entry) => !perBot.has(entry)),
+    failIfUnavailable: true,
+    computerBots: [],
+    t3GuardHook: null,
+    t3Guard: { ready: false, problem: "every Bot is locked down" },
+    lockdown: true,
   };
 }
 

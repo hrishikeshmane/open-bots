@@ -125,6 +125,28 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
     permanent: true,
   }));
   const dropped = new Set(info.droppedSettings.map((drop) => drop.key));
+  // The Bots' safety settings near or past what Claude reads (the lock-down is the sandbox row's blocker).
+  const size = info.settingsLimit ?? null;
+  if (size !== null && size.full && !size.locked) {
+    out.push({
+      id: "bots-full",
+      severity: "warning",
+      title: "No room for another Bot",
+      detail: "You have as many Bots as OpenBots can keep safely apart on this computer, so a new one can't be made. Delete a Bot you no longer use to make room.",
+      items: [],
+      permanent: false,
+    });
+  }
+  if (size !== null && size.lockedFolders > 0) {
+    out.push({
+      id: "bots-folder-locked",
+      severity: "error",
+      title: size.lockedFolders === 1 ? "A Bot can't use its tools" : `${size.lockedFolders} Bots can't use their tools`,
+      detail: "Their own safety settings would be larger than Claude can read, so OpenBots stopped their tools. Delete Bots or group chats you no longer use.",
+      items: [],
+      permanent: false,
+    });
+  }
   // Over the per-Bot cap some Bots' temp dirs stay open to other Bots' shells: said plainly, as an error.
   const temp = info.tempIsolation ?? { cap: 0, notDenied: 0 };
   if (temp.notDenied > 0) {
@@ -154,6 +176,9 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
     if (key !== undefined && dropped.has(key)) continue;
     // So is the temp isolation (its own warning above).
     if (temp.notDenied > 0 && problem.startsWith("Some Bots' temp dirs aren't isolated")) continue;
+    // And the lock-downs (the sandbox row and the warning above say them, with what to do).
+    if (size?.locked === true && problem.startsWith("Every Bot is stopped from using tools")) continue;
+    if ((size?.lockedFolders ?? 0) > 0 && /^(?:A Bot is|\d+ Bots are) stopped from using tools/.test(problem)) continue;
     out.push({ id: `problem:${index}`, severity: "warning", title: "The last ensure reported a problem", detail: problem, items: [], permanent: false });
   }
   const textWarning = info.textGeneration?.warning ?? null;

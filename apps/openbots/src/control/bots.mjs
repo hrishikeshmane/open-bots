@@ -57,7 +57,17 @@ const BOT_MARKER = "bot.json";
 /** We write compact JSON of a validated (≤ 64 KiB) state; the margin covers the newline. */
 const MAX_STORED_BYTES = MAX_BOT_STATE_BYTES + 1024;
 const MAX_TAKEN = 5000;
-const MAX_BOTS = 2000;
+/**
+ * The most Bots a person can make here: the create refuses the next one (409 `bots_limit`,
+ * botsSettings.mjs assertRoomForBot), with words that say to delete one first. Under what a Bot can
+ * be kept apart from the others: each Bot is denied the others' temp dirs by name up to
+ * MAX_DENIED_TEMP_DIRS (500, with room for leftovers of deleted Bots and Claude's own), and its root
+ * files are listed literally in the shared bots settings, which Claude reads only up to 2 MiB
+ * (BOTS_SETTINGS_CREATE_LIMIT refuses a Bot sooner where paths are long).
+ */
+export const MAX_BOTS = 400;
+/** Listings and the bots settings' folder scan stop here; past it every Bot is locked down (botFolderScan `truncated`). */
+const MAX_LISTED_BOTS = 2000;
 /** Folder walks (delete check, info) stop here: a Bot folder that big is not deleted blind. */
 const MAX_WALK_ENTRIES = 100_000;
 export const LEGACY_STATE_PROBLEM =
@@ -107,27 +117,40 @@ function projectsRoot(paths, { create = false } = {}) {
  * slug name directly under the projects dir, with or without a bot.json yet (a create writes the
  * folder first). For the bots settings' literal sandbox write denies (botsSettings.mjs). Never throws.
  */
-export function botFolderPaths(paths, { max = MAX_BOTS } = {}) {
+export function botFolderPaths(paths, { max = MAX_LISTED_BOTS } = {}) {
+  return botFolderScan(paths, { max }).folders;
+}
+
+/**
+ * botFolderPaths with `truncated`: true when there are more folders than `max`, so some get no
+ * literal denies (the bots settings then lock every Bot down instead: botsSettings.mjs). Never throws.
+ */
+export function botFolderScan(paths, { max = MAX_LISTED_BOTS } = {}) {
   let root;
   try {
     root = projectsRoot(paths);
   } catch {
-    return [];
+    return { folders: [], truncated: false };
   }
-  if (root === null) return [];
+  if (root === null) return { folders: [], truncated: false };
   let names = [];
   try {
     names = fs.readdirSync(root).filter((name) => BOT_SLUG.test(name)).sort();
   } catch {
-    return [];
+    return { folders: [], truncated: false };
   }
   const folders = [];
+  let truncated = false;
   for (const name of names) {
-    if (folders.length >= max) break;
     const stat = lstatOrNull(path.join(root, name));
-    if (stat?.isDirectory() && !stat.isSymbolicLink()) folders.push(path.join(root, name));
+    if (!stat?.isDirectory() || stat.isSymbolicLink()) continue;
+    if (folders.length >= max) {
+      truncated = true;
+      break;
+    }
+    folders.push(path.join(root, name));
   }
-  return folders;
+  return { folders, truncated };
 }
 
 /** Every spelling of the projects dir (as configured and resolved), for matching T3's paths. */
@@ -435,7 +458,7 @@ function* listingSteps(paths, now) {
   const saved = new Set();
   for (const botId of candidates) {
     yield;
-    if (bots.length >= MAX_BOTS) break;
+    if (bots.length >= MAX_LISTED_BOTS) break;
     let folder = false;
     let result;
     let deleting = false;
@@ -470,7 +493,7 @@ function createsInProgress(paths, root, entries) {
   if (root === null) return [];
   const creating = [];
   for (const botId of entries) {
-    if (!BOT_SLUG.test(botId) || creating.length >= MAX_BOTS) continue;
+    if (!BOT_SLUG.test(botId) || creating.length >= MAX_LISTED_BOTS) continue;
     try {
       const folder = lstatOrNull(path.join(root, botId));
       if (folder === null || folder.isSymbolicLink() || !folder.isDirectory()) continue;

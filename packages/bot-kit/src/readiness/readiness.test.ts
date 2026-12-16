@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeBotsProviderInfo, type BotsProviderInfo, type ExecutorStatus, type NotificationsInfo } from "../control/index.ts";
 import { DEFAULT_PUSH_CONFIG } from "../notify/config.ts";
+import { createRefusalWords, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 import {
   botRunBlocker,
   connectionHealth,
@@ -643,6 +644,39 @@ describe("text generation warning", () => {
     expect(titled("disabled")).toBe("Chat titles still run on your Bots' Claude, which is off");
     expect(titled("unresolved")).toBe("Chat titles run on a model this computer doesn't have");
     for (const reason of ["falls-back", "unhardened", "project-overrides", null]) expect(titled(reason), String(reason)).toBe("Chat titles may run outside your Bots' Claude");
+  });
+});
+
+describe("more Bots than OpenBots can keep apart", () => {
+  const size = (overrides: Record<string, unknown> = {}) => ({ bytes: 1_000_000, written: 1_000_000, limit: 2_097_152, createLimit: 1_835_008, locked: false, lockedFolders: 0, ...overrides });
+  const lockedProblem = "Every Bot is stopped from using tools: their safety settings would be 2306743 bytes, more than the 2097152 Claude reads, so OpenBots wrote a lock-down instead (no commands, no files, no apps). Delete Bots or group chats you no longer use, and they work again.";
+
+  it("blocks on the sandbox row while every Bot is locked down, and a Bot's chat says what to do", () => {
+    const locked = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true }, settingsLimit: size({ bytes: 2_306_743, locked: true }), problems: [lockedProblem] })) }));
+    expect(locked.ready).toBe(false);
+    expect(byId(locked, "sandbox")).toMatchObject({ status: "error", blocking: true, summary: LOCKED_DOWN_SUMMARY, hint: LOCKED_DOWN_HINT });
+    expect(botRunBlocker(locked)).toMatchObject({ checkId: "sandbox", title: "Too many Bots to keep apart", message: `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` });
+    // The ensure's own sentence is not repeated as a problem.
+    expect(settingsWarnings(devInfo({ settingsLimit: size({ locked: true }), problems: [lockedProblem] })).some((entry) => entry.detail === lockedProblem)).toBe(false);
+    const fine = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true }, settingsLimit: size() })) }));
+    expect(byId(fine, "sandbox")).toMatchObject({ status: "ok" });
+  });
+
+  it("warns that no Bot can be made past the create limit, and names Bots locked down by their own folder", () => {
+    expect(settingsWarnings(devInfo({ settingsLimit: size({ bytes: 1_900_000 }) })).find((entry) => entry.id === "bots-full")).toMatchObject({ severity: "warning", title: "No room for another Bot" });
+    expect(settingsWarnings(devInfo({ settingsLimit: size() })).some((entry) => entry.id === "bots-full")).toBe(false);
+    expect(settingsWarnings(devInfo({ settingsLimit: size({ bytes: 2_306_743, locked: true }) })).some((entry) => entry.id === "bots-full")).toBe(false);
+    const folder = settingsWarnings(devInfo({ settingsLimit: size({ lockedFolders: 2 }), problems: ["2 Bots are stopped from using tools: their own safety settings would be larger than Claude reads (a, b). Delete Bots or group chats you no longer use."] }));
+    expect(folder.find((entry) => entry.id === "bots-folder-locked")).toMatchObject({ severity: "error", title: "2 Bots can't use their tools" });
+    expect(folder.some((entry) => entry.id.startsWith("problem:"))).toBe(false);
+    expect(devInfo().settingsLimit).toBeNull();
+  });
+
+  it("chooses the create's words by the launcher's code", () => {
+    expect(createRefusalWords("bots_limit")).toMatch(/^You have as many Bots as OpenBots can keep safely apart on this computer\. Delete a Bot/);
+    expect(createRefusalWords("sandbox_limit")).toMatch(/Delete a Bot you no longer use, then try again\.$/);
+    expect(createRefusalWords("bot_exists")).toBeNull();
+    expect(createRefusalWords(undefined)).toBeNull();
   });
 });
 

@@ -69,6 +69,14 @@ its trial with a refusal that rule causes. `botsSandboxSupport` returns it as `f
 provider info (`sandbox.fix`, read by bot-kit `sandboxFixOf` into the readiness Sandbox row and
 `botRunBlocker`) all print its one `command`.
 
+## The settings' size
+
+Claude Code ignores a settings file over 2 MiB whole, sandbox included, so the launcher never
+writes one: past the limit every Bot gets the lock-down (no tools, the sandbox still required), and
+a new Bot is refused sooner, at 400 Bots or when the Bots' settings would pass 1.75 MiB. What
+grows them is each Bot folder's root files, listed by path because the Linux sandbox skips glob
+entries. Details and proof: [bots.md](bots.md) "How many Bots".
+
 ## Tests and the proof
 
 - `apps/openbots/test/sandboxAppArmor.test.mjs`: detection, the root folder's checks, the PATH
