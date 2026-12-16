@@ -266,11 +266,12 @@ export function botFolderTempPlan(paths, folder, botFolders, existing = existing
   const keys = otherTempKeys(folder, botFolders, existing, facts);
   const kept = keys.slice(0, MAX_DENIED_TEMP_DIRS);
   const dirs = unique(temps.flatMap((temp) => kept.map((key) => facts.join(temp, key))));
-  // macOS: also each one's xcrun lookup cache by name (botShellEnv), the thing itself and not only
-  // its dir (D150: Seatbelt lets an allow win over a deny of an equal path). Linux: none, so its
-  // bytes and bwrap mounts stay the same.
-  const xcrun = (paths.platform ?? process.platform) === "darwin" ? kept.map((key) => path.join(facts.join(temps[0], key), "tmp", XCRUN_DB)) : [];
-  const sandboxDirs = [...kept.map((key) => facts.join(temps[0], key)), ...xcrun];
+  // Each key dir only, never a file under it by name as well (a Bot shell's xcrun cache, botShellEnv):
+  // no allow names a path at or under another Bot's key dir, so the dir's deny holds for all of it
+  // (verify:bots-offline (xc-other) and its control), and on macOS a second entry per key doubles
+  // the Seatbelt profile past the exec argument limit at MAX_DENIED_TEMP_DIRS (1.3 MB, E2BIG,
+  // verify:bots-offline (q), measured).
+  const sandboxDirs = kept.map((key) => facts.join(temps[0], key));
   return { dirs, sandboxDirs, rules: dirs.flatMap((dir) => [`Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`]), truncated: keys.length - kept.length };
 }
 

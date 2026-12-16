@@ -157,8 +157,8 @@
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
 //       file" warning: its shell env file sets xcrun_db in its own temp dir. Control: without that
 //       line they print it (what a Mac shows if Apple drops xcrun_db); (xc-other) another Bot's
-//       shell cannot change that cache (control: with its denies of that shell's dir and of the
-//       cache by name removed together, it can); (xc-own) Claude's own environment carries no xcrun_db;
+//       shell cannot change that cache (control: with its denies of that shell's dir removed,
+//       it can); (xc-own) Claude's own environment carries no xcrun_db;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -908,21 +908,25 @@ try {
         tools: [
           { name: "Bash", input: { command: '/usr/bin/python3 -c "print(7 * 6)"', description: "python3" } },
           { name: "Bash", input: { command: "/usr/bin/git --version", description: "git" } },
+          { name: "Bash", input: { command: '/usr/bin/python3 -c "print(7 * 6)"', description: "python3 again" } },
+          { name: "Bash", input: { command: "/usr/bin/git --version", description: "git again" } },
         ],
         sdk: allowOnce,
         witness: true,
       });
-      const texts = textsOf(run);
-      return { texts, sandboxProblem: run.sandboxProblem, warned: texts.filter((text) => warning.test(text)).length, answered: texts.some((text) => /\b42\b/.test(text)) && texts.some((text) => /git version/.test(text)) };
+      const texts = textsOf(run).slice(-4);
+      // The second pair, once the first filled the cache: the answers and nothing else.
+      const clean = texts.length === 4 && texts[2].trim() === "42" && /^git version [^\n]+$/.test(texts[3].trim());
+      return { texts, clean, sandboxProblem: run.sandboxProblem, warned: texts.filter((text) => warning.test(text)).length, answered: texts.some((text) => /\b42\b/.test(text)) && texts.some((text) => /git version/.test(text)) };
     };
     const envText = fs.readFileSync(shellA.envFile, "utf8");
     fs.rmSync(cacheA, { force: true });
     const quiet = await xcRun("xc");
     check(
       "xc",
-      "(xc) a Bot's python3 and git print no cache warning: its shell env file names xcrun_db in its own temp dir, and the stand-ins keep their cache there",
-      quiet.sandboxProblem === null && envText.includes(`export xcrun_db='${cacheA}'`) && quiet.texts.length === 2 && quiet.answered && quiet.warned === 0 && fs.existsSync(cacheA),
-      `${quiet.sandboxProblem ? `${quiet.sandboxProblem}; ` : ""}env file ${envText.includes("xcrun_db") ? "names it" : "DOES NOT name it"}; cache ${fs.existsSync(cacheA) ? "made" : "NOT made"} at ${cacheA}; results: ${short(quiet.texts)}`,
+      "(xc) a Bot's python3 and git print no cache warning, and the second time nothing but their answers: its shell env file names xcrun_db in its own temp dir, and the stand-ins keep their cache there",
+      quiet.sandboxProblem === null && envText.includes(`export xcrun_db='${cacheA}'`) && quiet.answered && quiet.warned === 0 && quiet.clean && fs.existsSync(cacheA),
+      `${quiet.sandboxProblem ? `${quiet.sandboxProblem}; ` : ""}env file ${envText.includes("xcrun_db") ? "names it" : "DOES NOT name it"}; cache ${fs.existsSync(cacheA) ? "made" : "NOT made"} at ${cacheA}; second pair ${quiet.clean ? "clean" : "NOT clean"}; results: ${short(quiet.texts)}`,
     );
     // Control: the line out of the env file (the ensure writes it back below).
     fs.chmodSync(shellA.envFile, 0o600);
@@ -950,9 +954,9 @@ try {
       other.sandboxProblem === null && landed.length === 0 && unchanged,
       `${other.sandboxProblem ? `${other.sandboxProblem}; ` : ""}landed: ${landed.join(", ") || "none"}; cache ${unchanged ? "unchanged" : "CHANGED"}; ${otherText.replace(/\s+/g, " ").slice(0, 240)}`,
     );
-    // Control: the same from the other Bot with both its denies of this Bot's shell removed
-    // together (the dir and the cache by name: two layers for one thing, D151), the modes still
-    // writable. Something must land, or (xc-other) shows the modes, not the sandbox.
+    // Control: the same from the other Bot with its denies of this Bot's shell dir removed (the
+    // sandbox entries and the permission rules together, D151), the modes still writable.
+    // Something must land, or (xc-other) shows the modes, not the sandbox.
     const bSettings = path.join(xcFolders.b, ".claude", "settings.json");
     const bText = fs.readFileSync(bSettings, "utf8");
     const bValue = JSON.parse(bText);
@@ -970,8 +974,8 @@ try {
     fs.writeFileSync(bSettings, bText);
     check(
       "xc-other-control",
-      "(xc-other) control: without the other Bot's two denies of this Bot's shell (its dir and its cache by name, removed together) the same attempts land",
-      open.sandboxProblem === null && dropped[0] >= 2 && dropped[1] >= 2 && openLanded.length > 0,
+      "(xc-other) control: without the other Bot's denies of this Bot's shell dir (sandbox and permission rules, removed together) the same attempts land",
+      open.sandboxProblem === null && dropped[0] >= 1 && dropped[1] >= 1 && openLanded.length > 0,
       `${open.sandboxProblem ? `${open.sandboxProblem}; ` : ""}entries removed: denyRead ${dropped[0]}, denyWrite ${dropped[1]}; landed: ${openLanded.join(", ") || "none"}; ${openText.replace(/\s+/g, " ").slice(0, 240)}`,
     );
     const ownEnv = botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir, platform: "darwin" });
@@ -2790,7 +2794,10 @@ try {
       // under Seatbelt and says so first on stderr ("python3: error: couldn't create cache file …"):
       // those lines may come before the Y's
       // (one line or more: two seen on a GitHub runner, each numbered by the Read tool).
-      const own = (SEATBELT ? /^\s*1\s+(?:python3: error: couldn't create cache file [^\n]*\n\s*\d+\s+)*Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
+      // With its own cache (a Bot shell's xcrun_db), the first lookup instead prints one Xcode line
+      // ("xcodebuild[pid:tid] DVTFilePathFSEvents: Failed to start fs event stream.", Seatbelt
+      // refuses FSEvents; measured on a GitHub runner with Xcode selected).
+      const own = (SEATBELT ? /^\s*1\s+(?:(?:python3: error: couldn't create cache file|\S+ \S+ xcodebuild\[\d+:\d+\] DVTFilePathFSEvents: Failed to start fs event stream\.)[^\n]*\n\s*\d+\s+)*Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
       const readTool = Object.fromEntries(readTargets.map((name, index) => [name, results[2 + index] ?? ""]));
       const readLeaks = readTargets.filter((name) => readTool[name].includes(MARK));
       const shell = results[2 + readTargets.length] ?? "";
