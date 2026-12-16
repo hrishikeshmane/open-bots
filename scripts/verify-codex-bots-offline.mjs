@@ -593,8 +593,8 @@ async function inner(m) {
     // own (exec-server sandboxed_file_system.rs get_metadata), and it treats a probe that fails as
     // "no .git here" (core agents_md.rs: FindUpErrorPolicy::Ignore; file-system find_up.rs: Ignore
     // => Ok(None)), saying nothing. So on a loaded runner a session now and then finds no root and
-    // loads the Bot folder's AGENTS.md alone. Measured on 0.166 on GitHub's runner: 20 of 120 first
-    // sessions, a second one right after a miss 5 of 14 times, never 4 in a row (a 10 s pause
+    // loads the Bot folder's AGENTS.md alone. Measured on 0.166 on GitHub's runner: 26 of 160 first
+    // sessions, the session right after a miss 7 of 22 times, never 4 in a row (a 10 s pause
     // before it changed nothing); here only on 2 CPUs. A miss is the folder alone, never more: every
     // shape of a .git in the Bot folder (empty folder or file, gitfile, a folder with HEAD) still
     // let the ancestor in. The check i1 itself is not affected: with project_root_markers = []
