@@ -265,9 +265,10 @@ export function whenStill(run: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const check = () => {
     timer = undefined;
-    const wait = lastScroll + STILL_MS - Date.now();
-    if (wait <= 0) run();
-    else timer = setTimeout(check, wait);
+    const since = Date.now() - lastScroll;
+    // A clock set back since the last scroll (since < 0) counts as still: never a face held for good.
+    if (since < 0 || since >= STILL_MS) run();
+    else timer = setTimeout(check, STILL_MS - since);
   };
   check();
   return () => clearTimeout(timer);
