@@ -65,6 +65,8 @@ describe("openbots start on a machine whose usual ports are taken", { skip: proc
       const stopped = await cli(["stop"], env);
       for (const release of releases) await release();
       assert.equal(stopped.status, 0, stopped.stdout + stopped.stderr);
+      // Said as `start` says it is up: what happened, no process id a person has no use for.
+      assert.deepEqual(stopped.stdout.split("\n").filter((line) => line !== ""), ["[openbots] OpenBots stopped"], stopped.stdout);
     }
     assert.deepEqual(processesNaming(path.join(state, "run", "supervisor.json")), [], "no supervisor left");
     assert.deepEqual(processesNaming(path.join(base, "server-package", "stand-in.cjs")), [], "no server left");
