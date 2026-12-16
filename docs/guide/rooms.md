@@ -19,6 +19,9 @@ A group chat needs at least 2 Bots: **New group chat** shows on the New Bot page
    until the group chat can be made a line says what is missing ("Pick at least 2 Bots.").
 4. Set a daily budget under **Usage** if you like, then make the group chat.
 
+Close the form before you finish (a tap outside it, Esc, a reload) and it keeps what you filled
+in, until you make the group chat or close the tab. A Bot you picked that is gone since drops out.
+
 Group chats take Claude Bots only for now. You make, change and delete group chats on your computer.
 A group chat shows in the sidebar, under your Bots.
 

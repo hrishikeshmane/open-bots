@@ -143,7 +143,7 @@ Read with care:
 
 - The bundle goes out compressed (PR #87): JS over the wire 6512 to 1938 kB.
 - Avatars sleep on one clock: idle page main-thread time 43.8 to 23.3 ms/s.
-- The windowed feed's per-chunk passes read only what changed (feed-5, feed-6).
+- The windowed feed's per-chunk passes read only what changed (#123, #145).
 - REGRESSION, found and fixed in PR #178: the launcher's CPU with a tab open went from 13.7
   (11.7–16) to 18 (17.3–28.7) ms/s. Cause: d9f043a0 made the Bots listing (`listBots`) read every
   saved Bot's state a second time (10.3–11.1 ms against 6.9–7.8 ms for 30 Bots), and the channels
@@ -221,7 +221,7 @@ time per second of streaming:
 | 2,000 messages, first window | 207 (189–209) |
 | 6 messages | 210 (185–250) |
 
-That is 1.23x the 6-message chat, against a 1.25x target, in this one session. feed-6 measured
+That is 1.23x the 6-message chat, against a 1.25x target, in this one session. #145 measured
 1.34x to 1.72x in three sessions at load 1.5 to 6.6, so the ratio moves with the session; a
 single session is not proof.
 
