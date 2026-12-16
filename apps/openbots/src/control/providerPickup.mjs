@@ -124,7 +124,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
     if (found.claude && (changed.claude || !instances["claude-bots"])) await ensureBots();
     if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
-    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs });
+    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, xcrunDir: paths.xcrunDir, installDirs });
     const managed = {
       claude: plan.environment,
       codex: codexProviderEnvironment(paths, { env, installDirs }),

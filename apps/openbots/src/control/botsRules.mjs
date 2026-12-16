@@ -3,6 +3,7 @@
 // writes the rules into the file). Pure: no file is read or written here.
 import * as path from "node:path";
 
+import { xcrunCacheFile } from "../macDevTools.mjs";
 import { canonicalPath } from "../paths.mjs";
 import { projectsTempDir } from "./bots.mjs";
 import { MCP_POLICY_NAME } from "./mcpPolicy.mjs";
@@ -195,6 +196,7 @@ export function managedRules(
   } = {},
 ) {
   const guardReady = t3Guard.ready === true && t3Guard.hook !== null;
+  const mac = (paths.platform ?? process.platform) === "darwin";
   // A dir as typed, resolved, and under every spelling of $HOME.
   const homeSpellings = (dir) => homeSpellingsOf(paths, dir);
   // A PATH-derived deny must never cover a home or the Bot folders (e.g. the prefix of ~/bin is ~).
@@ -243,6 +245,9 @@ export function managedRules(
       paths.cliDir,
       // The T3 guard's hook script (outside the sandbox, every T3 call): its folder, wherever the launcher runs from.
       t3Guard.hook === null ? null : path.dirname(HOOK_SCRIPT),
+      // macOS: the lookup cache Apple's git and python3 read, in a Bot's shell and outside the
+      // sandbox (macDevTools.mjs): which binary `git` runs. The folder and the file by name.
+      ...(mac && typeof paths.xcrunDir === "string" ? [paths.xcrunDir, xcrunCacheFile(paths.xcrunDir)] : []),
       ...(paths.liveT3Dirs ?? []),
       ...executorDirs,
       ...paths.secretDirs,
@@ -377,7 +382,7 @@ export function managedRules(
   // it back. So the Bot folders' roots and the Bots temp root are re-allowed by name; the denies
   // inside them (persona files, .openbots-tmp) still hold there (measured).
   if (userHome.length > 0 && (paths.platform ?? process.platform) === "darwin") {
-    readAllowed.push(...[paths.projectsDir, paths.roomsDir, paths.botTmpDir].filter((dir) => typeof dir === "string").flatMap(homeSpellings));
+    readAllowed.push(...[paths.projectsDir, paths.roomsDir, paths.botTmpDir, paths.xcrunDir].filter((dir) => typeof dir === "string").flatMap(homeSpellings));
   }
   const pins = uniqueCommands(connectorRules.pins ?? []);
   // Pinned while any Bot has connectors installed, even when every pin was dropped (a tampered

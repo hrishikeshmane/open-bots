@@ -521,7 +521,7 @@ export function botsProviderEnvironment(options = {}) {
   const mac = (options.platform ?? process.platform) === "darwin";
   const scrub = mac ? [{ name: SUBPROCESS_SCRUB_ENV, value: "1" }] : [];
   // Apple's git and python3 read their lookup cache from the file the launcher fills (macDevTools.mjs).
-  const xcrun = mac && botTmp !== null ? [{ name: XCRUN_CACHE_ENV, value: xcrunCacheFile(botTmp) }] : [];
+  const xcrun = mac && typeof options.xcrunDir === "string" && options.xcrunDir !== "" ? [{ name: XCRUN_CACHE_ENV, value: xcrunCacheFile(canonicalPath(options.xcrunDir)) }] : [];
   return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login, ...scrub, ...xcrun];
 }
 

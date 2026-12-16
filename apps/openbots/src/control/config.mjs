@@ -379,6 +379,13 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env, a
      * a Bot command starts never sources the `.zshenv` it wrote into its own writable shell home.
      */
     botsZdotdir: path.join(layout.root, "claude-bots-zdotdir"),
+    /**
+     * macOS: the read-only lookup cache Apple's git and python3 stand-ins read in every Bot command
+     * (macDevTools.mjs fillXcrunCache, `xcrun_db`). It decides which binary they run, outside the
+     * sandbox too (Claude's own git at session start has the same environment), so it lives outside
+     * everything a Bot may write and the bots settings deny writes to it by name (botsRules.mjs).
+     */
+    xcrunDir: path.join(layout.root, "claude-bots-xcrun"),
     /** <botId>/allowlist.json, manifest.json, bundle/… */
     connectorsDir: path.join(layout.root, "connectors"),
     /** <botId>/<timestamp>.jsonl: a revoked Bot's connector audit, kept (read- and write-denied to Bots). */

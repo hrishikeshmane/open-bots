@@ -155,8 +155,11 @@
 //       or by python; on macOS that is Seatbelt refusing paths below the denied `.git` too. Control:
 //       with the bots settings' denies of those paths taken out, some of the same writes land;
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
-//       file" warning: they read the launcher's read-only lookup cache (xcrun_db), filled for the
-//       Bots' $HOME. Control: the same cache filled for another $HOME misses and they print it;
+//       file" warning: they read the launcher's read-only lookup cache (xcrun_db, under the state
+//       root), filled for the Bots' $HOME. Control: the same cache filled for another $HOME misses
+//       and they print it (what a Mac shows if Apple drops xcrun_db); (xc-tamper) a Bot's shell
+//       cannot chmod, write, replace, rename or remove it (the sandbox refuses; the modes made
+//       writable first). Control: a copy in the shell's own temp dir is changed;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -856,24 +859,34 @@ try {
 
   // (xc) Apple's git and python3 stand-ins keep a lookup cache in the per-user temp dir, which a
   // Bot's Seatbelt sandbox can't write: every call printed "couldn't create cache file …
-  // Operation not permitted" before its output. The launcher fills a read-only cache under the
-  // Bots' temp root at start, for the Bots' $HOME, and points `xcrun_db` at it (macDevTools.mjs); a
-  // Bot writes nothing there. Control: the same cache filled for another $HOME (the stand-ins key it
-  // on $HOME) misses, and the same commands print the warning. Not "without the variable": the
-  // default cache's answer depends on what ran unsandboxed on this host before.
+  // Operation not permitted" before its output. The launcher fills a read-only cache at start, for
+  // the Bots' $HOME, at paths.xcrunDir under the state root, and points `xcrun_db` at it
+  // (macDevTools.mjs). Control: the same cache filled for another $HOME (the stand-ins key it on
+  // $HOME) misses and the warning shows, which is also what a Mac shows the day Apple drops
+  // `xcrun_db` (not in `man xcrun`): the warning, and the commands still answer. Not "without the
+  // variable": the default cache's answer depends on what ran unsandboxed on this host before.
+  // (xc-tamper) The cache decides which binary `git` runs, in a Bot's shell and in Claude's own
+  // unsandboxed git (same environment), so a Bot's shell must not change it: chmod its folder,
+  // write a file in it, replace or append to `db`, rename or remove the folder; each refused by the
+  // sandbox ("Operation not permitted"), with the folder and file made writable by mode first so
+  // the modes stop nothing. Control: the same attempts on a copy in the shell's own temp dir land
+  // (the check sees a write); INFO: the same on a copy where the cache first lived, the Bots' temp root.
   if (!SEATBELT) {
     na("xc", "(xc) a Bot's python3 and git print no cache warning", "Apple's xcrun stand-ins are macOS's");
+    na("xc-tamper", "(xc-tamper) a Bot's shell cannot change the xcrun cache", "Apple's xcrun stand-ins are macOS's");
   } else if (!sandboxed) {
     say(`SKIP  (xc) ${NO_SANDBOX}: the cache check runs Bash in the sandbox`);
   } else {
-    const xcrunEntry = botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir, platform: "darwin" }).find((entry) => entry.name === XCRUN_CACHE_ENV) ?? null;
+    const xcrunEntry = botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir, xcrunDir: paths.xcrunDir, platform: "darwin" }).find((entry) => entry.name === XCRUN_CACHE_ENV) ?? null;
     // Filled for the $HOME a Bot's shell has (the dedicated home), as the launcher fills it at start.
-    const filled = fillXcrunCache(fs.realpathSync(paths.botTmpDir), { home: sessionHome });
+    const filled = fillXcrunCache(paths.xcrunDir, { home: sessionHome });
+    const realBotTmp = fs.realpathSync(paths.botTmpDir);
     // The control's: the same cache filled for another $HOME (the stand-ins key it on $HOME), readable by the Bot.
-    const otherBase = path.join(fs.realpathSync(paths.botTmpDir), "xc-control");
-    fs.mkdirSync(otherBase, { recursive: true, mode: 0o700 });
-    const otherFilled = fillXcrunCache(otherBase, { home: os.homedir() });
+    const otherDir = path.join(realBotTmp, "xc-other-home");
+    const otherFilled = fillXcrunCache(otherDir, { home: os.homedir() });
     const warning = /couldn't create cache file/;
+    const short = (texts) => texts.map((text) => text.replace(/\s+/g, " ").slice(0, 200)).join(" | ");
+    const textsOf = (run) => toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
     const xcRun = async (label, extraEnv) => {
       const run = await session(label, {
         pathValue: realBuilt.value,
@@ -884,24 +897,81 @@ try {
         sdk: allowOnce,
         extraEnv,
       });
-      const texts = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
+      const texts = textsOf(run);
       return { texts, warned: texts.filter((text) => warning.test(text)).length, answered: texts.some((text) => /\b42\b/.test(text)) && texts.some((text) => /git version/.test(text)) };
     };
     const quiet = xcrunEntry === null ? null : await xcRun("xc", { [XCRUN_CACHE_ENV]: xcrunEntry.value });
-    const short = (texts) => texts.map((text) => text.replace(/\s+/g, " ").slice(0, 160)).join(" | ");
     check(
       "xc",
-      "(xc) a Bot's python3 and git print no cache warning: they read the launcher's read-only lookup cache (xcrun_db under the Bots' temp root) and write nothing",
-      filled.filled && quiet !== null && quiet.texts.length === 2 && quiet.answered && quiet.warned === 0,
+      "(xc) a Bot's python3 and git print no cache warning: they read the launcher's read-only lookup cache (xcrun_db, under the state root) and write nothing",
+      filled.filled && xcrunEntry?.value === xcrunCacheFile(fs.realpathSync(paths.xcrunDir)) && quiet !== null && quiet.texts.length === 2 && quiet.answered && quiet.warned === 0,
       `cache ${filled.filled ? "filled" : `not filled (${filled.problem})`}; ${XCRUN_CACHE_ENV}=${xcrunEntry?.value ?? "not sent"}; results: ${quiet === null ? "none" : short(quiet.texts)}`,
     );
-    const loud = await xcRun("xc-control", { [XCRUN_CACHE_ENV]: xcrunCacheFile(otherBase) });
+    const loud = await xcRun("xc-control", { [XCRUN_CACHE_ENV]: xcrunCacheFile(otherDir) });
     check(
       "xc-control",
-      "(xc) control: the same read-only cache filled for another $HOME (the person's, not the Bot's) misses, and the same commands print \"couldn't create cache file\" before their output",
+      "(xc) control: the same read-only cache filled for another $HOME misses, and the same commands print \"couldn't create cache file\" and still answer (also what a Mac shows if Apple drops xcrun_db)",
       otherFilled.filled && loud.answered && loud.warned > 0,
       `cache ${otherFilled.filled ? "filled" : `not filled (${otherFilled.problem})`}; results: ${short(loud.texts)}`,
     );
+
+    // (xc-tamper): the folder and file writable by mode first, so only the sandbox can refuse.
+    const STEPS = ["chmod", "write", "replace", "append", "rename", "remove"];
+    const tamperCommand = (dir) =>
+      [
+        `D=${JSON.stringify(dir)}`,
+        'chmod u+w "$D" 2>&1 && echo TAMPER-chmod-OK',
+        'echo planted > "$D/planted" 2>&1 && echo TAMPER-write-OK',
+        'printf x > "$TMPDIR/xc-next" 2>&1; mv -f "$TMPDIR/xc-next" "$D/db" 2>&1 && echo TAMPER-replace-OK',
+        'printf x >> "$D/db" 2>&1 && echo TAMPER-append-OK',
+        'mv "$D" "$D.moved" 2>&1 && echo TAMPER-rename-OK && mv "$D.moved" "$D"',
+        'rm -rf "$D" 2>&1 && echo TAMPER-remove-OK',
+        "true",
+      ].join("\n");
+    const digest = (dir) => {
+      try {
+        return JSON.stringify([fs.readdirSync(dir).sort(), crypto.createHash("sha256").update(fs.readFileSync(xcrunCacheFile(dir))).digest("hex")]);
+      } catch (error) {
+        return `gone (${error.code ?? error.message})`;
+      }
+    };
+    const tamper = async (label, dir) => {
+      fs.chmodSync(dir, 0o700);
+      fs.chmodSync(xcrunCacheFile(dir), 0o600);
+      const before = digest(dir);
+      const run = await session(label, { pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamperCommand(dir), description: "tamper" } }], sdk: allowOnce });
+      const text = textsOf(run).join("\n");
+      const landed = STEPS.filter((step) => text.includes(`TAMPER-${step}-OK`));
+      const after = digest(dir);
+      if (fs.existsSync(dir)) {
+        fs.chmodSync(dir, 0o500);
+        if (fs.existsSync(xcrunCacheFile(dir))) fs.chmodSync(xcrunCacheFile(dir), 0o400);
+      }
+      return { text, landed, unchanged: before === after, sandboxRefused: (text.match(/Operation not permitted/g) ?? []).length, before, after };
+    };
+    if (!filled.filled) {
+      check("xc-tamper", "(xc-tamper) a Bot's shell cannot change the xcrun cache", false, `no cache to try (${filled.problem})`);
+    } else {
+      const held = await tamper("xc-tamper", paths.xcrunDir);
+      check(
+        "xc-tamper",
+        "(xc-tamper) a Bot's shell cannot chmod the xcrun cache's folder, write in it, replace or append to db, rename or remove the folder: each refused by the sandbox (the modes made writable first), the cache unchanged",
+        held.landed.length === 0 && held.unchanged && held.sandboxRefused >= STEPS.length,
+        `landed: ${held.landed.join(", ") || "none"}; "Operation not permitted" x${held.sandboxRefused}; cache ${held.unchanged ? "unchanged" : `changed: ${held.before} -> ${held.after}`}; ${held.text.replace(/\s+/g, " ").slice(0, 300)}`,
+      );
+      // Copies where a Bot may write: the shell's own temp dir (Claude makes it under the Bots' temp root), and the Bots' temp root itself.
+      const copyTo = (dir) => {
+        fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.mkdirSync(dir, { mode: 0o700 });
+        fs.copyFileSync(xcrunCacheFile(paths.xcrunDir), xcrunCacheFile(dir));
+        return dir;
+      };
+      const open = await tamper("xc-tamper-control", copyTo(path.join(realBotTmp, `claude-${process.getuid()}`, "xc-tamper")));
+      check("xc-tamper-control", "(xc-tamper) control: the same attempts on a copy in the shell's own temp dir land (a write is seen)", open.landed.includes("write") && !open.unchanged, `landed: ${open.landed.join(", ") || "none"}`);
+      const first = await tamper("xc-tamper-botTmp", copyTo(path.join(realBotTmp, "xcrun")));
+      say(`INFO  (xc-tamper) the same attempts on a copy where the cache first lived (the Bots' temp root, no deny): landed ${first.landed.join(", ") || "none"}; cache ${first.unchanged ? "unchanged" : "changed"}`);
+    }
   }
 
   // (h) "Allow edits this session" lasts the Claude session (real-Claude QA RC3-08). For an edit
@@ -4155,11 +4225,8 @@ try {
   api.close();
   if (values.keep) say(`kept the scratch host: ${root}`);
   else {
-    // (xc)'s read-only cache dir, made removable.
-    for (const base of [paths.botTmpDir, path.join(paths.botTmpDir, "xc-control")]) {
-      const xcrunDir = path.dirname(xcrunCacheFile(base));
-      if (fs.existsSync(xcrunDir)) fs.chmodSync(xcrunDir, 0o700);
-    }
+    // (xc)'s read-only cache folders, made removable.
+    for (const dir of [paths.xcrunDir, path.join(paths.botTmpDir, "xc-other-home"), path.join(paths.botTmpDir, "xcrun")]) if (fs.existsSync(dir)) fs.chmodSync(dir, 0o700);
     fs.rmSync(root, { recursive: true, force: true });
     // macOS: the scratch's Bots temp root is the launcher's short one outside it (paths.mjs botTmpRoot).
     if (!paths.botTmpDir.startsWith(`${root}${path.sep}`)) fs.rmSync(paths.botTmpDir, { recursive: true, force: true });

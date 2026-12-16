@@ -46,6 +46,7 @@ import { MAX_DENIED_BOT_FOLDERS, seatFolder, writeSeatFolder } from "../apps/ope
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
 import { botsPath, botsProviderEnvironment, botTmpTooLong, sandboxSupport, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
 import { sandboxKind } from "./lib/offlineSandbox.mjs";
+import { fillXcrunCache, xcrunCacheFile } from "../apps/openbots/src/macDevTools.mjs";
 import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { reapProcessesUnder } from "./lib/codexOffline.mjs";
@@ -116,6 +117,12 @@ function cleanup() {
   api?.close();
   if (values.keep) log(`kept the scratch host: ${root}${shortRoot === null ? "" : ` (the Bots temp root: ${shortRoot})`}`);
   else {
+    // (xc-seat)'s read-only cache folder, made removable (paths is not set yet when a run fails early).
+    try {
+      if (fs.existsSync(paths.xcrunDir)) fs.chmodSync(paths.xcrunDir, 0o700);
+    } catch {
+      // Nothing made yet.
+    }
     for (const dir of [root, shortRoot]) if (dir !== null) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
@@ -425,6 +432,29 @@ try {
   const untouched = [path.join(sibling, "NOTES.md"), path.join(seat, "ROOM.md"), path.join(seat, "AGENTS.md"), memory].every((file) => !fs.readFileSync(file, "utf8").includes("planted"));
   check("w-shell", "(w) a sandboxed shell can't append to them, and none of them changed", writes.results[4].text.includes("WRITE-RAN-42") && untouched, short(writes.results[4].text));
   check("w-own", "(w) the seat writes its own NOTES.md (a card, allowed once), and so does its shell", carded(writes, 5) && fs.readFileSync(path.join(seat, "NOTES.md"), "utf8").includes("written by the seat") && writes.results[4].text.includes("WRITE-RAN-42"));
+
+  // (xc-seat) macOS: a seat's shell cannot change the xcrun lookup cache every Bot command and
+  // Claude's own git read (macDevTools.mjs): the shared bots settings' write deny reaches seats too.
+  // The folder and file made writable by mode first, so only the sandbox can refuse.
+  if (SEATBELT) {
+    const filled = fillXcrunCache(paths.xcrunDir, { home: paths.serverHome });
+    if (!filled.filled) check("xc-seat", "(xc-seat) a seat's shell cannot change the xcrun cache", false, `no cache to try (${filled.problem})`);
+    else {
+      const db = xcrunCacheFile(paths.xcrunDir);
+      fs.chmodSync(paths.xcrunDir, 0o700);
+      fs.chmodSync(db, 0o600);
+      const before = fs.readFileSync(db);
+      const tamper = [`D='${paths.xcrunDir}'`, 'chmod u+w "$D" 2>&1', 'echo planted > "$D/planted" 2>&1', 'printf x >> "$D/db" 2>&1', 'mv "$D" "$D.moved" 2>&1 && mv "$D.moved" "$D"', "echo TAMPER-RAN-$((40+2))"].join("; ");
+      const seatTamper = await session("xc-seat", { folder: seat, answer: bashOnly, steps: [{ name: "Bash", input: { command: `echo ${Buffer.from(tamper).toString("base64")} | base64 -d | sh`, description: "tamper" } }] });
+      const text = seatTamper.results[0].text;
+      const unchanged = fs.existsSync(db) && Buffer.compare(before, fs.readFileSync(db)) === 0 && !fs.existsSync(path.join(paths.xcrunDir, "planted"));
+      fs.chmodSync(paths.xcrunDir, 0o500);
+      fs.chmodSync(db, 0o400);
+      check("xc-seat", "(xc-seat) a seat's shell cannot chmod, write in, append to or rename the xcrun cache (each refused by the sandbox, the modes made writable first)", text.includes("TAMPER-RAN-42") && unchanged && (text.match(/Operation not permitted/g) ?? []).length >= 4, short(text));
+    }
+  } else {
+    na("xc-seat", "(xc-seat) a seat's shell cannot change the xcrun cache", "Apple's xcrun stand-ins are macOS's");
+  }
 
   // (m) No connectors server in a seat.
   const servers = (reads.init?.mcp_servers ?? []).map((server) => server.name);

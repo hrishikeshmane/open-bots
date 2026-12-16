@@ -31,17 +31,23 @@ export function macDeveloperTools({ platform = process.platform, run = spawnSync
 
 /**
  * Apple's git and python3 stand-ins keep a lookup cache, `xcrun_db`, in the per-user temp dir
- * (`/var/folders/…/T/`, from DARWIN_USER_TEMP_DIR, never $TMPDIR). A Bot's sandbox can't write
- * there, so every call printed "couldn't create cache file … Operation not permitted" twice before
- * its output (measured on macOS 15). The `xcrun_db` variable (Apple's libxcrun reads it, an absolute path; not in `man xcrun`) names
- * the file instead: the launcher fills one for the Bots, outside anything a Bot may write, so the
- * stand-ins read their answer and write nothing. Never a cache a Bot can write: every Bot's git
- * would run what one of them put there.
+ * (`/var/folders/…/T/`, from DARWIN_USER_TEMP_DIR, never $TMPDIR), keyed on `$HOME`. A Bot's sandbox
+ * can't write there and a Bot runs with OpenBots' own home, so every call printed "couldn't create
+ * cache file … Operation not permitted" twice before its output (measured on macOS 15). The
+ * `xcrun_db` variable names the file instead: Apple's libxcrun reads it (an absolute path), but it
+ * is not in `man xcrun`, so Apple may drop it. If it does, the stand-ins use their own cache again
+ * and the warning comes back, nothing else (verify:bots-offline (xc)'s control is that case).
+ *
+ * The cache decides which binary `git` runs, in a Bot's shell and outside the sandbox (Claude's own
+ * git at session start has the same environment). So it is never a file a Bot can write: the
+ * launcher fills it at `paths.xcrunDir` under the state root, outside everything a Bot may write,
+ * and the bots settings deny writes to that folder and the file by name (botsRules.mjs). Its modes
+ * (0500, 0400) are not what holds it: a Bot's shell runs as the same user.
  */
 export const XCRUN_CACHE_ENV = "xcrun_db";
 
-/** The Bots' cache file, under their temp root (`botTmp`, real path) and beside their own temp dirs. */
-export const xcrunCacheFile = (botTmp) => path.join(botTmp, "xcrun", "db");
+/** The cache file in its folder (`paths.xcrunDir`). */
+export const xcrunCacheFile = (dir) => path.join(dir, "db");
 
 /**
  * What the launcher looks up for the Bots: the stand-ins a Bot's commands run most (each lookup is a
@@ -64,12 +70,11 @@ const XCRUN_FILLED_FOR = "filled-for";
  * its first line names the developer dir and the home; another `$HOME` or an `SDKROOT` misses).
  * A failure leaves no cache, and the stand-ins say what they said before.
  */
-export function fillXcrunCache(botTmp, { home, platform = process.platform, run = spawnSync, devTools = macDeveloperTools } = {}) {
+export function fillXcrunCache(dir, { home, platform = process.platform, run = spawnSync, devTools = macDeveloperTools } = {}) {
   if (platform !== "darwin") return { filled: false, kept: false, problem: null };
   const tools = devTools({ platform });
   if (tools.state !== "ok") return { filled: false, kept: false, problem: "no developer tools" };
-  const file = xcrunCacheFile(botTmp);
-  const dir = path.dirname(file);
+  const file = xcrunCacheFile(dir);
   const record = `${JSON.stringify({ developerDir: tools.dir, home })}\n`;
   try {
     if (fs.existsSync(file) && fs.readFileSync(path.join(dir, XCRUN_FILLED_FOR), "utf8") === record) return { filled: true, kept: true, problem: null };
