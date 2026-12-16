@@ -342,6 +342,23 @@ asked for 2,000 previews. Still behind: scrolling a long list costs 59 to 92 ms 
 against 17 ms with 20 rows. Each new row drawn asks its preview and each answer rebuilds the
 page's lists from every chat (`useTasks`), guessed and not yet profiled.
 
+Scrolling it, profiled and traced (`perf.ts --cpu-profile`, `--trace`, read with
+`scripts/qa/trace-frames.mjs`): at 2,000 rows the main thread was 82 to 88% busy under the wheel,
+and 23% of it was making avatar players (each face that came into view built its animation: a copy
+of its data and an svg, more than the 4 ms a frame its queue allows). While the page scrolls a face
+now keeps its still drawing, the same pose, and gets its player once nothing has scrolled for 150 ms
+(bot-ui `player.ts` `whenStill`); at rest a second after the wheel every face in view is alive, as
+before (16 of 16 on both builds). That alone left one missed frame in twelve, each where the list's
+window moved and drew its new rows, so the window now moves a quarter screen at a time
+(`window.ts` `MARGIN_SCREENS`). Main thread under the wheel: 36 to 42% busy. Wheel frame p95,
+before (`main` 3cfb2eb6) and after, medians of 5 interleaved runs, fast profile: 517 rows 31.6 ms
+(29.2–32.6) to 19.4 ms (17.8–27.1) at load 13 to 17, and 30.3 (24.9–30.6) to 21.7 (17.5–22.8) in 3
+runs at load 4 to 8; 2,000 rows 23.3 (20.1–27.8) to 18.7 (17.4–33.1) at load 5 to 8, and 30.8 to
+24.3 in another 5 at load 5 to 6. React commits during the wheel 185 to 98. Still behind: a run is
+either about 18 ms or about 33 ms at p95, because each window move's frame (the new rows' render,
+the list's layout read and the browser's style and compositing) sometimes misses its refresh; at
+2,000 rows one run in five still reached 33 ms.
+
 ## Guards
 
 - `apps/openbots/test/static.test.mjs` "compressed answers": the bundle goes out compressed, and

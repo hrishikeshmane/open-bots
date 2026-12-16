@@ -95,6 +95,7 @@ fail](#checks-that-sometimes-fail).
 | `sidebar-rail-e2e.ts` | `--only sidebar-rail` | The sidebar and rail | the suite | 2 min (load 4-3, suite) |
 | `side-chats-e2e.ts` | `--only side-chats` | Side chats | the suite | 2 min (load 4-4, suite) |
 | `sign-in-state-e2e.ts` | `--only sign-in-state` | A browser knows whether it is signed in | the suite | 5 min (load 4-4, suite) |
+| `stream-faces-e2e.ts` | `--only stream-faces` | Faces get their players within 300 ms while replies stream: a chat opened mid-reply, another Bot starting, a group chat's next speaker, Tasks | the suite | 64 s (load 2), 6 checks |
 | `t3-builtins-e2e.ts` | `--only t3-builtins` | The server never runs its built-in instances on the user's homes | the suite | 34 s (load 4-3, suite) |
 | `tasks-e2e.ts` | `--only tasks` | The Tasks page | the suite | 69 s (load 8), 44 checks |
 | `tiles-signed-out-e2e.ts` | `--only tiles-signed-out` | New Bot's tiles while signed out | CI (every PR) and the suite | 27 s (load 3-4, suite) |
@@ -125,6 +126,7 @@ fail](#checks-that-sometimes-fail).
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
 | `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
+| `trace-frames.mjs` | `node scripts/qa/trace-frames.mjs FILE.trace.json [--slow 34]` | A perf.ts `--trace` frame by frame: main-thread time by phase (script, style, layout, paint, composite, gc) for every frame and the slow ones | by hand | 0.2 s (load 8), on a 2,000-row Tasks wheel trace (13 MB) |
 | `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
 | `bots-scale.ts` | `node scripts/qa/bots-scale.ts --count 40 --out M.json`; `--cleanup M.json` (stack up) | Seeds many real Bots for the perf scripts | by hand | 62 s (load 34), 40 Bots; --cleanup 102 s |
 | `bots-perf.mjs` | `node scripts/qa/bots-perf.mjs --slug scale-01 --web-port W` (after bots-scale) | How long pages take with many Bots | by hand | 52 s (load 24), --runs 3 |
@@ -321,9 +323,10 @@ per metric, marking a change that sits inside either side's own range;
 `--cpu-profile DIR` also writes a V8 CPU profile of each measured stream and Tasks wheel (its numbers then carry the
 profiler's cost: not results); `node scripts/qa/perf-profile.mjs FILE --dist DIR [--inclusive]
 [--callers NAME]` says where that time went, by function, mapped to source through the build's
-source maps. `--trace DIR` writes, for each measured stream, the page's main-thread work by trace
+source maps. `--trace DIR` writes, for each measured stream and Tasks wheel, the trace itself and the page's main-thread work by trace
 event (self time, and the events each kind of work ran inside): the browser's own work (paint,
-compositing, hit tests, resize observers) that a CPU profile shows only as "(program)".
+compositing, hit tests, resize observers) that a CPU profile shows only as "(program)". `node scripts/qa/trace-frames.mjs FILE.trace.json`
+reads that trace frame by frame: what each frame between two animation frames spent, by phase.
 
 What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
 
@@ -1009,6 +1012,22 @@ home (`hostFreeEnv`), and is in the suite (`--only full-disk`, `--only upload-re
 local stub model, no credentials): a first turn that fails before Claude saved anything, then the
 next send just replies with the earlier message handed over, by the pinned server's own recovery
 (T3 #37610). It is the canary for a server bump: the launcher no longer repairs the session itself.
+
+## Faces while a reply streams
+
+`node scripts/qa/stream-faces-e2e.ts [--t3-port 4971 --control-port 4972 --web-port 5371] [--chunk-ms 120] [--keep]`
+runs a private stack (scratch state, the fake agent's `/script` replies a word per `--chunk-ms`, the
+built bot-web) and one headless Chrome. A face's player waits for the page to be still (bot-ui
+`player.ts` `whenStill`: 150 ms with no scroll event anywhere), and a streaming chat scrolls itself
+to keep at its newest line, so this checks that the wait stays short: every face in view has its
+player within 300 ms of the page showing it, in a Bot's chat opened (a reload) mid-reply and again
+after a trip to Settings, for another Bot's sidebar row when it starts working, for each speaker
+of a group chat in turn (the working row's face is one element, handed from Bot to Bot), and on
+Tasks while both work. It prints each wait and the scroll events, and fails if the reply stopped
+growing while it counted. Measured 2026-12-16 (ms until alive, with `whenStill` vs `main` without it,
+`--chunk-ms` 120, 35, 10 and 5): a reload mid-reply 102-204 vs 0, the group chat's next speaker
+164-169 vs 12-40, the rest 0-137 on both. The wait grows with how often the feed scrolls (18
+scroll events in 3 s at 10 ms a word); at 5 ms a word the chat made none.
 
 ## The sidebar and Tasks while the computer can't be reached
 

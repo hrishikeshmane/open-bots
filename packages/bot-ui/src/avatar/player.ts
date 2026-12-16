@@ -238,6 +238,42 @@ export function heldFrom(changes: ReadonlyArray<number>, frame: number): number 
   return changes[low]!;
 }
 
+/**
+ * How long the page goes without a scroll before an avatar that came into view gets its player.
+ * A fling passes rows nobody reads, and making a player costs a few ms each (the animation's svg
+ * and a copy of its data): a list that moves keeps its rows' still drawings, the same pose.
+ */
+export const STILL_MS = 150;
+let lastScroll = -Infinity;
+let scrollWatched = false;
+const noteScroll = () => {
+  lastScroll = Date.now();
+};
+/** From the first avatar that watches the view, the page's scrolls are noted (one passive listener, kept). */
+function watchScrolls() {
+  if (scrollWatched || typeof document === "undefined") return;
+  scrollWatched = true;
+  document.addEventListener("scroll", noteScroll, { capture: true, passive: true });
+}
+
+/**
+ * Runs `run` now if nothing on the page has scrolled for STILL_MS, else once it has; the returned
+ * function cancels it. Any scroll counts (a scroll event reaches a document listener that captures).
+ */
+export function whenStill(run: () => void): () => void {
+  watchScrolls();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const check = () => {
+    timer = undefined;
+    const since = Date.now() - lastScroll;
+    // A clock set back since the last scroll (since < 0) counts as still: never a face held for good.
+    if (since < 0 || since >= STILL_MS) run();
+    else timer = setTimeout(check, STILL_MS - since);
+  };
+  check();
+  return () => clearTimeout(timer);
+}
+
 type Watcher = (visible: boolean) => void;
 const watchers = new Map<Element, { readonly notify: Watcher; intersecting: boolean }>();
 let observer: IntersectionObserver | null = null;
@@ -252,6 +288,7 @@ const notifyAll = () => {
  * is first known, then on every change. Where the browser cannot tell, it is in view.
  */
 export function watchVisibility(element: Element, notify: Watcher): () => void {
+  watchScrolls();
   if (typeof IntersectionObserver === "undefined") {
     notify(true);
     return () => undefined;
