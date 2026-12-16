@@ -878,7 +878,7 @@ export function ChatView(props: {
   const header = (
     <ChatHeader
       bot={{ name: bot.name, color: bot.color ?? null, shape: bot.shape ?? null }}
-      end={props.isBot ? null : <SafetyLineControl className="max-w-[55%] shrink-0 rounded-full" line={safety} />}
+      end={props.isBot ? null : <SafetyLineControl className="shrink-0 rounded-full" line={safety} />}
       sideChat={sideChat}
       slug={settingsSlug}
       status={status}

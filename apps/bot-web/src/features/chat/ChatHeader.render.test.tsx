@@ -97,6 +97,7 @@ async function mount(props: { sideChat?: { title: string } | null; slug?: string
   await settle();
 }
 const q = (selector: string) => document.querySelector<HTMLElement>(selector);
+const classes = (element: Element | null) => (element?.getAttribute("class") ?? "").split(/\s+/u);
 
 describe("titleMenuEntries", () => {
   it("lists the five newest side chats of the owner's and the handoffs apart", () => {
@@ -123,6 +124,39 @@ describe("the chat header", () => {
     expect(q("[data-testid=chat-access]")).toBeNull();
     act(() => pill.click());
     expect(toggleDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it("lays a home chat's pill in the middle of three columns (start empty, the toggle at the end), not in a centred box with 12rem kept on both sides", async () => {
+    // At a large text size the old box cut a long Bot's name with 12rem free on the start side,
+    // where nothing sits. The grid lets the pill take that room first; the end keeps its own.
+    await mount({});
+    const header = q("[data-testid=chat-header]")!;
+    expect(classes(header)).toContain("grid");
+    expect(classes(header)).toContain("grid-cols-[minmax(0,1fr)_auto_1fr]");
+    expect(header.children).toHaveLength(3);
+    expect(header.children[0]!.childElementCount).toBe(0);
+    const pill = q("[data-testid=chat-header-pill]")!;
+    expect([...header.children].indexOf(pill)).toBe(1);
+    expect(classes(pill).some((name) => name.startsWith("max-w-") || name === "absolute")).toBe(false);
+    expect(header.children[2]!.contains(q('[data-testid=chat-header] [aria-label="Toggle details"]'))).toBe(true);
+  });
+
+  it("keeps a raw chat's line in the end column, and a side chat's breadcrumb running from the start", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const end = createElement("span", { "data-testid": "raw-end" });
+    act(() => root!.render(createElement(ChatHeader, { bot: { name: "Raw", color: null, shape: null }, slug: null, threadId: "t-raw", status: null, sideChat: null, end })));
+    const header = q("[data-testid=chat-header]")!;
+    expect(header.children).toHaveLength(3);
+    expect(header.children[2]!.contains(q("[data-testid=raw-end]"))).toBe(true);
+    act(() => root!.unmount());
+    host.remove();
+    await mount({ sideChat: { title: "Draft for Acme" } });
+    const side = q("[data-testid=chat-header]")!;
+    expect(classes(side)).toContain("flex");
+    expect(classes(side)).not.toContain("grid");
+    expect(side.firstElementChild?.contains(q("[data-testid=side-chat-home]"))).toBe(true);
   });
 
   it("reads `Bot › chat` in a side chat: the name back to the home chat, the title opens the menu", async () => {

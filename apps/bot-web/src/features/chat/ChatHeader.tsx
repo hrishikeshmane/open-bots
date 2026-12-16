@@ -104,6 +104,7 @@ export function ChatHeader(props: {
 
 function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
   const { bot, slug, sideChat } = props;
+  const breadcrumb = sideChat !== null && slug !== null;
   const face = <PillFace color={bot.color} shape={bot.shape} size={24} status={props.status} />;
   const trigger = (children: ReactNode, className?: string) =>
     slug === null ? (
@@ -138,13 +139,19 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
     // the header (`-mb-6`) and fades out there. The fade is the header's own background, which stays
     // still while the feed scrolls under it, so nothing repaints per frame (a mask on the scroller
     // would). Clicks in the fade fall through to the feed; only the controls take them.
+    // A home chat's header is RoomHeader's three columns: the pill centred while it fits, and when the
+    // row is short (a large text size, a narrow pane) it takes the empty start column's room before
+    // its name is cut; the end keeps its own. A side chat's breadcrumb runs from the start instead.
     <header
-      className="pointer-events-none relative z-10 -mb-6 flex h-15 shrink-0 items-center gap-2 px-3 sm:ps-4 sm:pe-3"
+      className={cn(
+        "pointer-events-none relative z-10 -mb-6 h-15 shrink-0 items-center gap-2 px-3 sm:ps-4 sm:pe-3",
+        breadcrumb ? "flex" : "grid grid-cols-[minmax(0,1fr)_auto_1fr]",
+      )}
       data-app-region="chat-header"
       data-testid="chat-header"
       style={{ backgroundImage: HEADER_FADE }}
     >
-      {sideChat !== null && slug !== null ? (
+      {breadcrumb ? (
         <WorkspaceBreadcrumb ariaLabel="Chat" className="pointer-events-auto min-w-0 flex-1">
           <WorkspaceBreadcrumbItem className="shrink-0">
             <Link
@@ -177,16 +184,16 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
         <>
           {/* The Bot's face and name float in a pill (Grok) centred over the chat; a press opens its
               panel, whose header holds the chats menu (features/details/BotPanel). */}
-          <div className="pointer-events-auto absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0" data-one-line="" data-testid="chat-header-pill">
+          <span aria-hidden="true" />
+          <div className="pointer-events-auto flex min-w-0" data-one-line="" data-testid="chat-header-pill">
             <h1 className="flex min-w-0">
               <PanelPill bot={bot} panel={slug !== null} status={props.status} />
             </h1>
           </div>
-          <span aria-hidden="true" className="flex-1" />
         </>
       )}
-      {/* `contents`: no box of their own, so the controls lay out as before; they take clicks. */}
-      <span className="pointer-events-auto contents">
+      {/* One box at the end (the grid's last column): the controls take clicks, the fade does not. */}
+      <span className="pointer-events-auto flex items-center justify-end gap-2">
         {props.end}
         {slug === null ? null : <DetailsToggle className={PANEL_CIRCLE} />}
       </span>
