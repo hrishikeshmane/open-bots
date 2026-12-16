@@ -2,7 +2,7 @@
 // its own switch is on (`NODE_USE_ENV_PROXY=1`, or `--use-env-proxy`), and then it sends requests
 // to 127.0.0.1 there too unless NO_PROXY names it: every launcher call to its own server, launcher
 // API and Executor, with their bearer tokens, would reach the proxy (usually another machine) in
-// clear text, and the start would fail (qa-4 s-01, measured on Node 26). So before any request the
+// clear text, and the start would fail (measured on Node 26). So before any request the
 // launcher adds the loopback names to NO_PROXY and no_proxy, for itself and for every program it
 // starts (they inherit its environment), and has Node read the proxy settings again. Nothing else
 // about a proxy changes: with the switch off, Node uses none, as before.

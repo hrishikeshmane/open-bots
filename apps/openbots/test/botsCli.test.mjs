@@ -212,7 +212,7 @@ describe("openbots answer", () => {
   });
 });
 
-describe("a card and a Bot as `status --bots` shows them (qa-2 g-11, g-12)", () => {
+describe("a card and a Bot as `status --bots` shows them", () => {
   const LONG = `runtime-request:provider:acpRegistry:${"provider-turn%3A".repeat(12)}native-request:fake-1-tool-1:9d5ebbe8-5f0664aba0dc`;
   const cards = [{ chat: "Ana", chatId: "t-ana", requestId: LONG, kind: "approval", label: "Wants to run a command", since: null, target: null }];
 
@@ -262,7 +262,7 @@ describe("openbots routines and receipts", () => {
     await run.cli.routines();
     assert.deepEqual(run.calls.ran, ["r1"]);
     const unknown = harness({}, ["routines", "run", "r9"]);
-    // Its own word and next step (`openbots routines`), never NOT_FOUND's "reload the app" (qa-2 g-16).
+    // Its own word and next step (`openbots routines`), never NOT_FOUND's "reload the app".
     await assert.rejects(unknown.cli.routines(), (error) => error.word === "NO_SUCH_ROUTINE" && /no routine has the id "r9"/.test(error.message));
     assert.deepEqual(unknown.calls.ran, []);
     const none = harness({}, ["routines", "run"]);

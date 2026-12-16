@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * New Bot's form keeps what you typed across a reload, the way the composer keeps a half-written
- * message (qa-2 a-09): in this tab's sessionStorage, one per form, forgotten once the Bot is made.
+ * message: in this tab's sessionStorage, one per form, forgotten once the Bot is made.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -80,7 +80,7 @@ function type(testId: string, value: string) {
   });
 }
 
-describe("New Bot › Blank keeps what you typed (qa-2 a-09)", () => {
+describe("New Bot › Blank keeps what you typed", () => {
   it("brings back the name and what it does after a reload, and forgets them once the Bot is made", async () => {
     await open();
     expect(field("bot-name").value).toBe("");

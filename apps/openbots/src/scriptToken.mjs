@@ -134,7 +134,7 @@ export function pairedSessions(listJson) {
 function deviceOf(session, text) {
   const type = text(session.client?.deviceType);
   const seen = [type === "unknown" || type === "bot" ? null : type, text(session.client?.os), text(session.client?.browser)].filter(Boolean).join(", ") || null;
-  // A browser paired with a link holds an access token too: its device, OS and browser tell it apart (qa-2 g-18).
+  // A browser paired with a link holds an access token too: its device, OS and browser tell it apart.
   const browser = /^bot-web(?::|$)/.test(text(session.client?.label) ?? "");
   if (session.method === "bearer-access-token" || session.method === "dpop-access-token") return browser ? seen : (seen ?? "access token");
   return seen;
@@ -165,7 +165,7 @@ export function sessionTime(iso, { now = Date.now(), timeZone, locale, dateOnly 
 export function formatPairedSessions(sessions, { cli = "openbots", now = Date.now(), timeZone, locale } = {}) {
   if (sessions.length === 0) return "No paired browsers.";
   const when = (iso, options = {}) => sessionTime(iso, { now, timeZone, locale, ...options });
-  // "bot-web" is the app's package name: a browser is said as one, with its device, OS and browser (qa-2 g-18).
+  // "bot-web" is the app's package name: a browser is said as one, with its device, OS and browser.
   const what = (session) => (session.browser || session.label === "bot-web" ? "browser" : (session.label ?? "unlabeled"));
   const lines = sessions.map((session) =>
     [

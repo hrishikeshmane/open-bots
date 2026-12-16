@@ -51,7 +51,7 @@ describe("QueueTray", () => {
   });
 
   // H8: T3 holds the queue after a reply fails too, not only after Stop; the tray says which.
-  it("shows a queued message's files by name, never the [file] lines the Bot reads (qa-5)", () => {
+  it("shows a queued message's files by name, never the [file] lines the Bot reads", () => {
     const [one, two, only] = rows(
       tray([
         { text: "Here is a file\n\n[file] inbox/notes.txt · Text · 3.9 MB", createdBy: "user", creationSource: "web" },
@@ -75,7 +75,7 @@ describe("QueueTray", () => {
     expect(queueHeldAfter([{ status: "completed" }, { status: "failed" }, { status: "queued" }])).toBe("error");
     expect(queueHeldAfter([{ status: "failed" }, { status: "interrupted" }, { status: "queued" }])).toBe("stop");
     expect(queueHeldAfter([])).toBe("stop");
-    // A restart's recovery ends the run `cancelled`: nobody pressed Stop (qa-5).
+    // A restart's recovery ends the run `cancelled`: nobody pressed Stop.
     expect(queueHeldAfter([{ status: "completed" }, { status: "cancelled" }, { status: "queued" }])).toBe("restart");
     expect(held("restart")).toContain("Paused when OpenBots restarted · 1 queued");
     expect(held("restart")).not.toContain("Stop");

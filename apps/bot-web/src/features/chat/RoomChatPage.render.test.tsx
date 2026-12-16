@@ -231,7 +231,7 @@ describe("a group chat's page", () => {
     }
   });
 
-  it("draws a message a Stop dropped as not sent, with a way to send it again (qa-2 c-06)", async () => {
+  it("draws a message a Stop dropped as not sent, with a way to send it again", async () => {
     const { postToRoom } = await import("../../lib/rooms");
     const stopped: RoomLine = { ...line("rm_4", "event", "Stopped. Your next message wasn't sent. Write again to go on.", { kind: "system" }), event: { code: "stopped", slug: null, dropped: ["rm_3"] } };
     await mount({ state: "paused", pausedReason: "stopped" }, [...LINES, stopped]);
@@ -243,7 +243,7 @@ describe("a group chat's page", () => {
     expect(postToRoom).toHaveBeenLastCalledWith("crew", "rm_new", "Shorter, please.", null);
   });
 
-  it("a post that failed gives its words back before what you typed meanwhile, saved for a reload (qa-3 h-04)", async () => {
+  it("a post that failed gives its words back before what you typed meanwhile, saved for a reload", async () => {
     const { postToRoom } = await import("../../lib/rooms");
     let answer: (value: unknown) => void = () => undefined;
     vi.mocked(postToRoom).mockImplementationOnce(() => new Promise((done) => (answer = done)) as never);
@@ -269,7 +269,7 @@ describe("a group chat's page", () => {
     }
   });
 
-  it("draws the members your message woke as chips, the words as written (qa-2 c-09)", async () => {
+  it("draws the members your message woke as chips, the words as written", async () => {
     const mentioned: RoomLine = { ...line("rm_5", "owner", "@Editor and @Writer, check this", { kind: "owner" }), mentions: ["editor"] };
     await mount({}, [mentioned]);
     const bubble = q('[data-row-key="rm_5"] [data-testid=user-message]');

@@ -117,7 +117,7 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
   const variable = dev ? "OPEN_BOTS_DEV_DIR" : "OPEN_BOTS_HOME";
   // An empty variable is unset (path.resolve("") would be the working directory).
   const chosen = env[variable] || null;
-  // A relative one would be a different install in every folder it's run from, made by `status` too (qa-2 g-08).
+  // A relative one would be a different install in every folder it's run from, made by `status` too.
   if (chosen !== null && !path.isAbsolute(chosen)) {
     throw new StatusError("BAD_SETTING", `${variable} is ${JSON.stringify(chosen)}, a relative path: set it to a full path (one that starts with ${path.sep}).`);
   }
@@ -179,7 +179,7 @@ export function stateRootProblem(root) {
 
 /**
  * Throws BAD_SETTING, in a sentence that says what to do, when the layout's root can't be its
- * state folder (stateRootProblem; qa-2 g-07: it was a raw `EACCES … mkdir` said as a bug).
+ * state folder (stateRootProblem; it was a raw `EACCES … mkdir` said as a bug).
  */
 export function assertUsableRoot(layout) {
   const problem = stateRootProblem(layout.root);
@@ -188,7 +188,7 @@ export function assertUsableRoot(layout) {
 
 /**
  * `p` as a person reads it: `~/…` inside `home` under either of its spellings, as given or with its
- * links followed (as `openbots status` writes it: mac-2, a Mac's /var/… home is /private/var/…), else
+ * links followed (as `openbots status` writes it: a Mac's /var/… home is /private/var/…), else
  * as given. Only the home's own spellings: no other path is rewritten.
  */
 export function homeShort(p, home = os.homedir()) {

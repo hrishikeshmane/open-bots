@@ -1,6 +1,6 @@
 // Whether the server's keep-awake can work here (keepAwake.mjs): asked once per start the way the
 // server would ask, so a host where logind refuses the sleep inhibitor gets the setting off instead
-// of a warning on every turn (qa-2). Every answer comes from a stand-in `run`: nothing here depends
+// of a warning on every turn. Every answer comes from a stand-in `run`: nothing here depends
 // on this host's systemd-inhibit or session bus.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

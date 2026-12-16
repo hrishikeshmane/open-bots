@@ -39,7 +39,7 @@ describe("reachCopy", () => {
     expect(reachCopy("computer-unreachable", { local: false, waiting: null }).command).toBeUndefined();
     expect(reachCopy("computer-unreachable", { local: true, waiting: null, saved: true }).body).toMatch(/copy of the app saved here/);
     expect(reachCopy("computer-unreachable", { local: false, waiting: null, saved: false }).body).not.toMatch(/saved/);
-    // The computer answers, so OpenBots runs there: `start` would only say so; `status` says why its server doesn't (qa-3 h-14).
+    // The computer answers, so OpenBots runs there: `start` would only say so; `status` says why its server doesn't.
     expect(reachCopy("server-down", { local: true, waiting: null, cli: "npm run t3 --" }).body).toContain("`npm run t3 -- status` on it says why");
     for (const state of ["phone-offline", "computer-unreachable", "server-down"] as const) {
       for (const local of [true, false]) {
@@ -92,7 +92,7 @@ describe("a restart reads as one (qa-fresh Q-05)", () => {
     expect(launcherRestarting({ live: false, stopping: { for: "restart", at } }, Date.parse(at) + RESTART_CAP_MS)).toBe(false);
   });
 
-  it("a server a live launcher can't bring back is not called a restart past the cap (a crash loop, qa-3 h-14)", () => {
+  it("a server a live launcher can't bring back is not called a restart past the cap (a crash loop)", () => {
     const down = Date.parse("2026-12-14T01:00:00.000Z");
     expect(launcherRestarting({ live: true, stopping: null }, down + 5_000, RESTART_CAP_MS, down)).toBe(true);
     expect(launcherRestarting({ live: true, stopping: null }, down + RESTART_CAP_MS - 1, RESTART_CAP_MS, down)).toBe(true);

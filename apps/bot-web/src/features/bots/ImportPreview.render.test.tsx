@@ -2,7 +2,7 @@
 /**
  * The import preview (ImportPage.tsx `ImportPreview`) as the keyboard meets it: picking a file takes
  * "Choose file…" off the page with the focus on it, so the preview takes the focus, and Tab and
- * its Ctrl+Enter work from there (qa-5: the focus fell to the page body). It never takes the focus
+ * its Ctrl+Enter work from there (the focus fell to the page body). It never takes the focus
  * from something that holds it.
  */
 import { parseImport } from "@open-bots/bot-kit/bots";

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The Bot form's limits are shown before they bite (qa-2 a-05, a-11): a quiet count by the label
+ * The Bot form's limits are shown before they bite: a quiet count by the label
  * once a field nears its limit, a line when an input stops taking characters, and a too-long
  * Rules paste said in words with the limit and its length, never the validator's.
  */
@@ -46,7 +46,7 @@ async function show(value: BotDraft, part: "profile" | "instructions") {
 }
 const text = (testId: string) => host!.querySelector(`[data-testid="${testId}"]`)?.textContent ?? null;
 
-describe("the Bot form's limits (qa-2 a-05, a-11)", () => {
+describe("the Bot form's limits", () => {
   it("counts a role as it nears 24 characters, and says where it stops", async () => {
     await show(draft({ role: "Inbox" }), "profile");
     expect(text("bot-role-count")).toBeNull();

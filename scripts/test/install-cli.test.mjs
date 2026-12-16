@@ -36,7 +36,7 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
     assert.match(help.stdout, /^openbots: runs OpenBots/);
   });
 
-  it("names the startup file of the person's own shell first (mac-2: a Mac's zsh was told ~/.bashrc first)", () => {
+  it("names the startup file of the person's own shell first (a Mac's zsh was told ~/.bashrc first)", () => {
     const line = '`export PATH="/h/.local/bin:$PATH"`';
     assert.equal(pathAdvice("/h/.local/bin", { shell: "/bin/zsh", platform: "darwin" }), `/h/.local/bin is not on your PATH: add ${line} to ~/.zshrc, then open a new terminal`);
     assert.equal(pathAdvice("/h/.local/bin", { shell: "/usr/bin/zsh", platform: "linux" }), `/h/.local/bin is not on your PATH: add ${line} to ~/.zshrc, then open a new terminal`);
@@ -101,7 +101,7 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
   });
 });
 
-describe("setup knows the shim install-cli wrote (qa-4: it told a person who had run it to run it again)", async () => {
+describe("setup knows the shim install-cli wrote (it told a person who had run it to run it again)", async () => {
   const { checkoutShimInstalled, INSTALL_CLI_SHIM_MARKER } = await import("../../apps/openbots/src/setup.mjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-shim-seen-"));
   after(() => fs.rmSync(dir, { recursive: true, force: true }));

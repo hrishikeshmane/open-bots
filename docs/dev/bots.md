@@ -378,7 +378,11 @@ handoffs e2e uses it). Real check: `npm run verify:handoff-real [-- --home-turn 
 in `<state>/control/rooms/<slug>/` (the room host, `control/roomHost.mjs`, is their only writer);
 each member has a seat, `<state>/rooms/<room>/<bot>/`, its own T3 project with persona copies,
 ROOM.md and NOTES.md and NO `.mcp.json`, denied the projects dir, its siblings and other rooms in
-its own `.claude/settings.json` and sandbox. Every wake after a seat's first goes into a NEW chat of
+its own `.claude/settings.json` and sandbox, and each entry of the projects dir by its own path (a
+Seatbelt allow of the projects dir wins over a deny of the same path; at most
+`MAX_DENIED_BOT_FOLDERS`, 500, the seat's own Bot first). A seat cut by that cap or by the Bot
+folders' caps, or whose settings would be over the 2 MiB Claude reads (it ignores a larger file
+whole, measured on 2.1.345), is in `seatIsolation.truncated` and the room host skips it with words. Every wake after a seat's first goes into a NEW chat of
 the seat (T3 resumes a chat's native conversation after a detach). A seat's CLAUDE.md imports
 nothing the seat can write: the room host reads NOTES.md into each wake's envelope, and a link in a
 seat's folder refuses the wake. Two turns in a row whose tokens can't be read pause the room; T3

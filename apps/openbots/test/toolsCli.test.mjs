@@ -158,7 +158,7 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.match(command("status", {}).text, /sandbox trial with .*: works/);
   });
 
-  it("status exits 1 when the sandbox fails its trial, and names `tools install` alone (qa-2 g-14)", () => {
+  it("status exits 1 when the sandbox fails its trial, and names `tools install` alone", () => {
     const fresh = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "never-recorded") } });
     const lines = [];
     const before = process.exitCode;

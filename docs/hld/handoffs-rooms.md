@@ -1169,9 +1169,14 @@ rooms root is outside a home Bot's working directories, so a home-chat read fall
 refused outright, not asked (`verify:rooms-offline` (r-home)).
 
 **Cap accounting** (Fable r1 change 5): seats count in the same caps as Bot folders
-(`MAX_DENIED_PROJECT_DIRS`, `MAX_DENIED_TEMP_DIRS`, the bwrap-argument budget); readiness names it
-("Room seats would exceed the sandbox's deny limit") when a seat's plan was truncated, and the room
-host refuses to wake a seat whose plan was truncated.
+(`MAX_DENIED_PROJECT_DIRS`, `MAX_DENIED_TEMP_DIRS`, the bwrap-argument budget), and a seat's own
+per-entry denies of the projects dir (each home Bot's folder by its own path, for Seatbelt) in
+`MAX_DENIED_BOT_FOLDERS` (500, the seat's own Bot first). A seat whose settings file would be over
+2 MiB is not written: Claude ignores a larger settings file whole (measured on 2.1.345, 2,097,153
+bytes), which would drop every one of its denies. The ensure names it ("Group chats would go past
+the sandbox's limit") when a seat's plan was truncated or too large, and the room host refuses to
+wake that seat. On Linux the per-entry denies cost no bwrap argument (the projects dir's own deny
+hides them, measured); the bound is the file's size.
 
 Already true and unchanged: `blockReadsOutsideWorkingDirectories`, the dedicated `$HOME` hiding
 the user's home from sandboxed shells, the control dir and every secret dir denied, `T3_DENIED_TOOLS`

@@ -158,7 +158,7 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
             </ChatCardButton>
           ) : (
             <>
-              {/* An offer, not a decision: both buttons are the chat cards' quiet pills, so a card that waits on the owner stays the one filled button on screen (taste-3). */}
+              {/* An offer, not a decision: both buttons are the chat cards' quiet pills, so a card that waits on the owner stays the one filled button on screen. */}
               <ChatCardButton data-testid="starter-offer-not-now" disabled={busy || leaving} onClick={() => setLeaving(true)} tone="ghost">
                 {STARTER_OFFER_COPY.notNow}
               </ChatCardButton>

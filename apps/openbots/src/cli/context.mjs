@@ -36,7 +36,7 @@ export function createCliContext(argv, env, { version }) {
     hushed: false,
     /**
      * The dev stack is run as `npm run openbots -- <command>` (no `openbots` on PATH in a checkout): every
-     * command a line names is spelled that way there, the status words' next steps too (qa-2 g-21).
+     * command a line names is spelled that way there, the status words' next steps too.
      * Known from the arguments until the layout is resolved.
      */
     devCli: env.OPEN_BOTS_DEV === "1" || argv.slice(2).includes("--dev"),
@@ -151,7 +151,7 @@ export async function chooseFirstStartPorts(cli) {
  * An OPEN_BOTS_*_PORT variable is the shell's, not this command's: where one disagrees with the
  * ports this install recorded, `keys` use the recorded ones (a flag is the command's own: refused,
  * below). `whileRunning`: only while the install is up (every command); `restart` always keeps
- * them, so a variable never moves an install silently (qa-2 g-02, g-03).
+ * them, so a variable never moves an install silently.
  */
 export function setAsideVariables(cli, { keys, whileRunning = true }) {
   if (cli.recordedPorts === null || (whileRunning && !supervisorAlive(cli, readPid(cli)))) return;
@@ -289,7 +289,7 @@ export function t3Cli(cli, args, { throws = false } = {}) {
   });
   if (result.status !== 0) {
     const output = result.stderr || result.stdout || result.error?.message;
-    // A full disk is said as one, not as the server's stack (qa-3 h-05): running it again can't help.
+    // A full disk is said as one, not as the server's stack: running it again can't help.
     const full = diskFullText(output) ? diskProblem(cli.layout.t3Home, { shown: homeShort(cli.layout.t3Home), failed: true }) : null;
     if (full !== null) {
       const text = `${full.text}, so the server couldn't save anything: free up some space on it, then run this again`;

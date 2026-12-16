@@ -447,7 +447,7 @@ const PLACEHOLDERS: ReadonlySet<string> = new Set([...Object.values(START_UP), W
  * A pending label that names no step: a start-up phase ("Queued", "Getting ready", "Starting") or
  * "Working" (nothing says more yet). The row lets the next label replace it at once instead of
  * holding it to be read: held, "Starting 2s" stayed under the reply's first words, and "Working"
- * while the step under way was "Comparing offsite venues" (design-2, taste-3).
+ * while the step under way was "Comparing offsite venues".
  */
 export function isPlaceholderLabel(label: string): boolean {
   return PLACEHOLDERS.has(label);

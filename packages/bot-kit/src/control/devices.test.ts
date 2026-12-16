@@ -91,7 +91,7 @@ describe("phone pairing helpers", () => {
     expect(down.ok === false && down.status).toBe(0);
   });
 
-  it("says nothing answered in plain words, never the fetch's own (qa-4 words)", async () => {
+  it("says nothing answered in plain words, never the fetch's own", async () => {
     const offline = async (): Promise<Response> => {
       throw new TypeError("Failed to fetch");
     };

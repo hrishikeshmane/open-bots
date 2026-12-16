@@ -8,6 +8,7 @@
 # Uploaded artifacts are public: `scripts/qa/e2e-artifacts.mjs` copies results.md and only the
 # failing scripts' logs and screenshots, masks every pairing link and token, and refuses to upload
 # if one is left. The runner has no private-word list and nothing of a developer's machine.
+# The `safety` job runs the offline safety suites against real Claude Code and Codex (below).
 name: e2e-nightly
 
 on:
@@ -21,6 +22,9 @@ on:
       lanes:
         description: "lanes per runner (six ports each)"
         default: "2"
+      part:
+        description: "what to run: all, e2e, calm or safety"
+        default: "all"
 
 # Least privilege: the jobs only read the repo (sec-beta P3).
 permissions:
@@ -28,6 +32,7 @@ permissions:
 
 jobs:
   suite:
+    if: (inputs.part || 'all') == 'all' || inputs.part == 'e2e'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -84,11 +89,12 @@ jobs:
   # a touch tablet 1024x768), with the dialogs, held to the taste rules (docs/dev/qa.md "Every screen,
   # before and after a UI change"): one primary in view, filled buttons are pills, what a finger hits
   # is 44 px, no sideways scroll. Its own job, so a red audit is never hidden behind a red shard. Not
-  # on pull requests: on a GitHub runner the run alone takes about 25 minutes (measured, touch-left).
+  # on pull requests: on a GitHub runner the run alone takes about 25 minutes (measured).
   # No secret: the fake agent calls no model. Uploaded artifacts are public: only the failing shots'
   # pictures (the run's own seed data: six template Bots, the owner Alex, the computer openbots-demo)
   # and the rules, manifest and log, masked (scripts/qa/calm-shots-artifacts.mjs).
   calm-audit:
+    if: (inputs.part || 'all') == 'all' || inputs.part == 'calm'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -120,3 +126,79 @@ jobs:
           path: ${{ runner.temp }}/calm-upload
           if-no-files-found: ignore
           retention-days: 7
+
+  # The offline safety suites (docs/dev/qa.md "The offline safety suites"): a Bot's sandbox and
+  # permissions proved against real Claude Code and Codex with local stubs for every model API, so
+  # no sign-in and no model call. They break on Claude and Codex releases no PR caused, so they run
+  # here, never on pull requests. What each needs is installed as a person's computer gets it:
+  # Claude Code by the launcher's own installer (the stable release, its manifest signed by the
+  # pinned release key, size and sha256 from it), Codex at the version the pinned server installs
+  # (its archive's pinned sha256 and size), OpenBots' sandbox tools and the Bots' browser by
+  # `openbots --dev tools install`. Each suite's header (what it found) and summary go on the run's
+  # page; a run with a SKIP line is not a pass (scripts/qa/offline-suites.mjs). No secret, nothing
+  # uploaded: the page holds masked text only, and the suites' own logs stay on the runner.
+  safety:
+    if: (inputs.part || 'all') == 'all' || inputs.part == 'safety'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [bots-offline, codex-bots-offline, computer-offline, rooms-offline, mcp-pins]
+    env:
+      # A short state folder: the Bots' temp root must fit a Unix socket path.
+      OPEN_BOTS_DEV: "1"
+      OPEN_BOTS_DEV_DIR: /home/runner/ob
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, launcher)
+        run: npm run setup
+      # As in the suite job: OpenBots' own sandbox tools and the browser, and on this throwaway
+      # runner Ubuntu's restriction on user namespaces off (bwrap and `unshare -Urn` need them).
+      - name: Sandbox tools and the browser
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          node apps/openbots/bin/openbots.mjs --dev tools install
+          node apps/openbots/bin/openbots.mjs --dev tools status
+      # On PATH as a person has them: the server's PATH is where the launcher finds them (bots-offline's (p)).
+      - name: Claude Code and Codex, checked
+        run: |
+          node scripts/qa/offline-suites.mjs install --into "$RUNNER_TEMP/providers"
+          echo "$RUNNER_TEMP/providers/claude/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/providers/codex/bin" >> "$GITHUB_PATH"
+      # What a person's computer has that this runner lacks: zsh (the startup-file checks and their
+      # controls start a zsh: without it a control has nothing to show), and a host name with a dot
+      # (computer-offline's by-name check: the URL check refuses a one-label name before the proxy
+      # sees it, so with the runner's own name the proxy's refusal has nothing to judge).
+      - name: zsh and a dotted host name
+        run: |
+          sudo apt-get install -y -qq zsh > /dev/null
+          zsh --version
+          sudo hostname offline-runner.example.test
+          echo "127.0.1.1 offline-runner.example.test" | sudo tee -a /etc/hosts > /dev/null
+          hostname
+      - name: The ${{ matrix.suite }} suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          P="$RUNNER_TEMP/providers"
+          CLAUDE="$P/claude/bin/claude"
+          CODEX="$P/codex/bin/codex"
+          TOOLS="$OPEN_BOTS_DEV_DIR/tools/bin"
+          case "$SUITE" in
+            bots-offline) set -- scripts/verify-bots-offline.mjs --claude "$CLAUDE" --tools "$TOOLS" --ports 5400-5499 ;;
+            codex-bots-offline) set -- scripts/verify-codex-bots-offline.mjs --no-stamp --codex "$CODEX" ;;
+            computer-offline) set -- scripts/verify-computer-offline.mjs --claude "$CLAUDE" --codex "$CODEX" ;;
+            rooms-offline) set -- scripts/verify-rooms-offline.mjs --claude "$CLAUDE" --tools "$TOOLS" ;;
+            mcp-pins) set -- scripts/verify-mcp-pins.mjs --claude "$CLAUDE" ;;
+            *) echo "unknown suite $SUITE"; exit 2 ;;
+          esac
+          node scripts/qa/offline-suites.mjs run --log "$RUNNER_TEMP/$SUITE.log" --summary "$GITHUB_STEP_SUMMARY" -- node "$@"

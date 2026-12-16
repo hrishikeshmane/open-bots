@@ -47,7 +47,7 @@ describe("parsePairingInput", () => {
     expect(calls).toHaveLength(3);
   });
 
-  it("says OpenBots didn't answer when nothing does, without the browser's own words or a new link (qa-4 words)", async () => {
+  it("says OpenBots didn't answer when nothing does, without the browser's own words or a new link", async () => {
     const down: typeof redeemPairingTicket = (url, ticket) =>
       redeemPairingTicket(url, ticket, async () => {
         throw new TypeError("Failed to fetch");

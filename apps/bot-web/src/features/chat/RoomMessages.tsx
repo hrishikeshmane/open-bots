@@ -112,7 +112,7 @@ export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phon
         badge={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
         focusable={actions !== null && !props.phone && !props.sending}
         holdProps={hold}
-        // A Stop dropped it before any Bot read it (its stop line names it): it says so, with a way to send it again (qa-2 c-06).
+        // A Stop dropped it before any Bot read it (its stop line names it): it says so, with a way to send it again.
         error={props.notSent ? "Not sent: you stopped the group chat" : null}
         local={props.sending ? "sending" : props.notSent ? "failed" : null}
         onRetry={props.notSent?.onSendAgain}

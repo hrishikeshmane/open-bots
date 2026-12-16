@@ -1,6 +1,6 @@
 // The managed Executor's host checks (control/executor.mjs hostGlibc, hostMusl, executorHostProblem)
 // read the process's diagnostic report once: getReport() walks every handle the process holds
-// (60-180 ms on the launcher's thread in a soak, perf-4), and the answer cannot change.
+// (60-180 ms on the launcher's thread in a soak), and the answer cannot change.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 

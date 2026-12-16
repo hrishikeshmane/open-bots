@@ -140,7 +140,7 @@ describe("control API", () => {
       }
     });
 
-    it("answers a failure nobody planned for in words the web app can read: CORS for the allowed origin only (qa-4 words)", async () => {
+    it("answers a failure nobody planned for in words the web app can read: CORS for the allowed origin only", async () => {
       const broken = await startControlServer({ port: 0, paths: machine.paths, launcherVersion: "0.0.1", t3Version: "test", dev: false, ensureOnStart: false, t3StartedAt: () => {
         throw new Error("boom at readStartedAt (supervisor.mjs:1:1)");
       } });

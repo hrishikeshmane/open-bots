@@ -208,7 +208,7 @@ describe("markers (mockup: ✓ Today, New)", () => {
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "done" })).toMatchObject({ kind: "done", label: "Done", title: "Ran once, today at 7:30 AM" });
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "missed" })).toMatchObject({ kind: "missed", label: "Missed" });
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "pending" })).toMatchObject({ kind: "paused" });
-    // An edit cut before its record (qa-4 K-3): the row says the edit didn't keep, not a plain "Paused".
+    // An edit cut before its record: the row says the edit didn't keep, not a plain "Paused".
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, editUnfinished: true })).toMatchObject({ kind: "paused", label: "Unsaved", tone: "warn", title: expect.stringContaining("save it again to resume it") });
     expect(routineMarker(ran, { ...LA, editUnfinished: true }), "only while paused").toMatchObject({ kind: "today" });
     expect(routineMarker({ ...ran, enabled: false }, { ...LA, once: "done", editUnfinished: true })).toMatchObject({ kind: "done" });
@@ -225,7 +225,7 @@ describe("markers (mockup: ✓ Today, New)", () => {
     expect(relativeAt("2026-10-30T16:00:00.000Z", LA)).toBe("Oct 30 at 9:00 AM");
   });
 
-  it("names yesterday and tomorrow by the calendar across a DST change, never 24 hours away (qa-4)", () => {
+  it("names yesterday and tomorrow by the calendar across a DST change, never 24 hours away", () => {
     // Saturday Mar 7, 11:30 PM in New York; Sunday is 23 hours long (2 AM → 3 AM).
     const sat = { nowMs: Date.parse("2026-03-08T04:30:00.000Z"), timeZone: "America/New_York", locale: "en-US" } as const;
     expect(relativeAt("2026-03-08T11:30:00.000Z", sat)).toBe("tomorrow at 7:30 AM");
@@ -335,7 +335,7 @@ describe("the routine form", () => {
     expect(intervalHint(ok)).toBeNull();
   });
 
-  it("warns, in the proposal cards' words, when a routine's runs go past the Bot's cap (qa-2 d-01)", () => {
+  it("warns, in the proposal cards' words, when a routine's runs go past the Bot's cap", () => {
     const every = (count: number, everyUnit: "minutes" | "hours") => ({ ...NEW_ROUTINE_DRAFT, cadence: "interval" as const, every: count, everyUnit });
     expect(intervalHint(every(15, "minutes"), { cap: 48, others: 0 })).toBe("96 runs a day, each one a turn on the Bot's model. That's past this Bot's cap: the cap pauses its routines at 48.");
     expect(intervalHint(every(1, "hours"), { cap: 48, others: 30 })).toBe("24 runs a day, each one a turn on the Bot's model. With its other routines that's 54 runs a day: the cap pauses them at 48.");

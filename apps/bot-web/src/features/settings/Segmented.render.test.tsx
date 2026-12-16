@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A segmented control is one Tab stop, and Tab lands on the chosen segment (qa-2 e-10: Chat width's
+ * A segmented control is one Tab stop, and Tab lands on the chosen segment (Chat width's
  * Tab stop was "Narrow" while "Medium" was chosen); arrows still move between segments.
  */
 import { act, createElement } from "react";
@@ -32,7 +32,7 @@ afterEach(() => {
 const OPTIONS = [["narrow", "Narrow"], ["medium", "Medium"], ["wide", "Wide"]] as const;
 const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
 
-describe("Segmented: Tab lands on the chosen segment (qa-2 e-10)", () => {
+describe("Segmented: Tab lands on the chosen segment", () => {
   it("focus coming into the group from outside goes to the pressed segment", () => {
     act(() => root.render(createElement(Segmented<"narrow" | "medium" | "wide">, { label: "Chat width", value: "medium", options: OPTIONS, onChange: () => {}, testId: "chat-width" })));
     outside.focus();

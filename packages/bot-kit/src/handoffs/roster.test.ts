@@ -74,7 +74,7 @@ describe("rosterHandoffs", () => {
     expect(rosterHandoffs([record("working", { reply: false })], A, nameOf)).toBeNull();
   });
 
-  it("says when what waits on you came: the newest waiting record's last change, never another record's (qa-2 c-10)", () => {
+  it("says when what waits on you came: the newest waiting record's last change, never another record's", () => {
     const old = record("done", { from: B, to: C, updatedAt: "2026-10-17T11:00:00.000Z" });
     const answer = record("answer-awaiting-owner", { updatedAt: "2026-10-17T09:45:00.000Z" });
     expect(rosterHandoffs([old, answer], B, nameOf)?.waitingAt).toBe(Date.parse("2026-10-17T09:45:00.000Z"));

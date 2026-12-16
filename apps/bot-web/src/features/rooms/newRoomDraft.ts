@@ -1,7 +1,7 @@
 /**
  * What you filled in on New group chat (its name, what it's for, the Bots picked, the budget), kept
  * as New Bot keeps its form (bots/newBotDraft.ts): in this tab's sessionStorage, so a tap outside the
- * dialog, Esc or a reload keeps it and closing the tab forgets it (qa-5 F6). Forgotten once the
+ * dialog, Esc or a reload keeps it and closing the tab forgets it. Forgotten once the
  * group chat is made. A kept draft that isn't a draft's shape is ignored.
  */
 import type { DraftStorage } from "../chat/composerDraft";

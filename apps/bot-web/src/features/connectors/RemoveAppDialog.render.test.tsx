@@ -64,7 +64,7 @@ describe("Remove an app", () => {
     expect($("remove-app-error")?.textContent).toBe("Team Wiki wasn't removed. Try again. Scout lost it already. Chief of Staff has no apps until you give them again.");
   });
 
-  it("says the computer can't be reached, or what to do, never a bare \"Something went wrong.\" (qa-4 words)", async () => {
+  it("says the computer can't be reached, or what to do, never a bare \"Something went wrong.\"", async () => {
     answer.current = { ok: false, status: 0, error: "Can't reach your computer right now." };
     await render([]);
     await act(async () => $("confirm-remove-app")!.click());

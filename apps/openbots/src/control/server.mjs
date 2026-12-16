@@ -1133,7 +1133,7 @@ export async function startControlServer({
       }
       onError(error);
       // With CORS headers too (the same allowed origin only): without them the web app can't read
-      // the answer, and a launcher bug reads to a person as "Can't reach your computer" (qa-4 words).
+      // the answer, and a launcher bug reads to a person as "Can't reach your computer".
       return send(response, 500, { error: UNEXPECTED_FAILURE(dev), word: "INTERNAL" }, cors);
     }
   });

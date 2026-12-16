@@ -90,7 +90,7 @@ export function ChatCardFooter({ className, stack = false, note, children, ...pr
       className={cn(
         "flex flex-wrap items-center justify-end gap-2 px-3.5 py-3",
         // A phone stacks the primary on top; a line of words in the row (a handoff's "keeps its own
-        // permissions") reads above it, never between the primary and the rest (taste-3).
+        // permissions") reads above it, never between the primary and the rest.
         stack && "max-md:[&>[data-tone=primary]]:order-first max-md:[&>[data-tone=primary]]:basis-full max-md:[&>p]:order-first",
         docked && "sticky bottom-0 z-10 [background:linear-gradient(var(--chat-composer-attached-tint,transparent),var(--chat-composer-attached-tint,transparent)),var(--surface)]",
         className,

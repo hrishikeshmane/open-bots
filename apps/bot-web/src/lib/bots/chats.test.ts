@@ -167,7 +167,7 @@ describe("presence names the chat", () => {
 });
 
 describe("side chat failures, in words", () => {
-  it("words a throw and an unreadable saved state as plain sentences, never their own text (qa-4 words)", async () => {
+  it("words a throw and an unreadable saved state as plain sentences, never their own text", async () => {
     const launcher = fakeLauncher(record());
     const { deps } = fakeDeps();
     const throwing: ChatDeps = {

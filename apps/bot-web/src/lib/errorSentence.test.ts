@@ -23,7 +23,7 @@ describe("errorSentence", () => {
 });
 
 describe("failedSentence", () => {
-  it("says what failed, then a plain reason or Try again (qa-4 words: no raw exception after a colon)", () => {
+  it("says what failed, then a plain reason or Try again (no raw exception after a colon)", () => {
     expect(failedSentence("Couldn't change Chief of Staff", new TypeError("Cannot read properties of undefined (reading 'slug')"))).toBe("Couldn't change Chief of Staff. Try again.");
     expect(failedSentence("Couldn't mark Scout read", new Error("the folder is read-only"))).toBe("Couldn't mark Scout read. The folder is read-only.");
     expect(failedSentence("Couldn't delete it", new TypeError("Failed to fetch"))).toBe("Couldn't delete it. Couldn't reach your computer. Check that OpenBots is running, then try again.");

@@ -79,7 +79,7 @@ describe("prefs decoding", () => {
 
 describe("Appearance: accent and spellcheck", () => {
   // What v0.5.0 stored after "Colored bubbles: off" and "Intro chat: off" in Settings, read back
-  // byte for byte from a browser profile that v0.5.0 itself wrote (qa-4's upgrade stack).
+  // byte for byte from a browser profile that v0.5.0 itself wrote.
   const V05_BUBBLES_OFF = '{"version":1,"defaultModel":null,"newBotIntro":false,"welcome":{"seenAt":null},"roster":{"showRawT3Projects":false,"sectionOrder":[],"pinOrder":[]},"chat":{"tintedBubbles":false}}';
 
   it("a browser upgraded from v0.5 with Colored bubbles off keeps it: the neutral accent, once and for good", () => {

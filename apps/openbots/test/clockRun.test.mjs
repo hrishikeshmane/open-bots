@@ -1,4 +1,4 @@
-// An occurrence no time on this computer's clock can name (qa-4 t-03): a routine kept on Berlin
+// An occurrence no time on this computer's clock can name: a routine kept on Berlin
 // time on a New York computer, whose 07:30 on Nov 1 2026 is 01:30 EST, the SECOND 01:30. T3 fires
 // a wall time's first reading only, so the server is given the day after and the limits worker
 // runs that one itself with T3's Run now, once, at its instant, counted as automatic work.

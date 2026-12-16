@@ -413,7 +413,7 @@ interface DirectoryCore {
    * Once the directory is confirmed: the launcher's creates in progress, each with the server's
    * projects on its folder (JSON of `createsInProgress`), for this tab to settle its cut-off create
    * (`cutCreates.ts`). Null before, and null while a re-read is in flight or the launcher is out of
-   * reach (the listing kept then was read before anything since: qa-5 upg K-2).
+   * reach (the listing kept then was read before anything since).
    */
   readonly creating: string | null;
   /** When the listing `creating` comes from was read (ms, this page's clock); null with `creating`. */
@@ -615,7 +615,7 @@ const readWith = new Map<string, string>();
  * The token changed (v0.5's shared one swapped for this browser's own as the page loads, or a
  * re-pair): a listing read with the old one may have been refused (401, "connect this browser
  * again") or still be on its way to that. Once it is in, a listing that didn't come is read again
- * with this token (qa-5 upg U-3: the first visit after an update showed no Bots until a reload).
+ * with this token (the first visit after an update showed no Bots until a reload).
  */
 function rereadAfterTokenChange(client: ControlClient, environmentId: string): void {
   void (inflight.get(environmentId) ?? Promise.resolve()).then(() => {
