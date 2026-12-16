@@ -93,7 +93,7 @@ export function TasksPage() {
             )}
           </div>
         ) : (
-          <TaskList askPreview={tasks.askPreview} next={tasks.next} now={now} records={records} rows={rows} scroller={scroller} unreachable={tasks.unreachable} waitingCount={tasks.waitingCount} />
+          <TaskList askPreview={tasks.askPreview} next={tasks.next} now={now} records={records} rows={rows} scroller={scroller} settled={tasks.settled} unreachable={tasks.unreachable} waitingCount={tasks.waitingCount} />
         )}
       </div>
     </div>
@@ -115,6 +115,8 @@ function TaskList(props: {
   readonly rows: ReadonlyArray<AnyTask>;
   readonly records: ReadonlyMap<string, BotRecord>;
   readonly now: number;
+  /** Every source has answered once: rows that show up after this arrived while the page was open. */
+  readonly settled: boolean;
   readonly unreachable: boolean;
   readonly waitingCount: number;
   readonly next: NextTask | null;
@@ -126,7 +128,7 @@ function TaskList(props: {
   const [focused, setFocused] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLDivElement | null>(null);
-  const leaving = useLeaving(rows, list);
+  const leaving = useLeaving(rows, list, props.settled);
   // In the order drawn: each group's rows (and the ghosts of rows that left it), group after group.
   const shown = useMemo(() => GROUPS.flatMap((group) => leaving.filter((entry) => entry.task.group === group.id)), [leaving]);
   const live = shown.filter((entry) => !entry.leaving).map((entry) => entry.task);
@@ -480,8 +482,9 @@ function TaskRow(props: {
           </div>
           {task.group === "working" && task.runId !== null ? (
             // 28px to the eye, 44px under a finger (QA d-08): an invisible ::after, so the desktop row stays light.
-            <button className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-13 text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
-              Stop{keys ? <Kbd className="ms-1.5">S</Kbd> : null}
+            <button aria-keyshortcuts={keys ? "S" : undefined} className={cn("press -mt-1 h-7 rounded-full bg-pill px-3 text-13 text-muted-foreground hover:bg-pill-hover hover:text-strong", COARSE_TAP)} data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
+              {/* The key is said by aria-keyshortcuts, so the name stays "Stop", not "Stop S" (qa-5). */}
+              Stop{keys ? <Kbd aria-hidden className="ms-1.5">S</Kbd> : null}
             </button>
           ) : time && task.group !== "working" ? (
             <span className="flex items-center gap-1 ps-2 text-xs leading-4.5 whitespace-nowrap text-faint tabular-nums">
@@ -517,7 +520,7 @@ function TaskRow(props: {
             <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
               {question?.options.map((option, index) => (
                 <Chip data-testid="task-option" key={option.value + index} onPress={(event) => press(event, { kind: "answer", index })} wraps>
-                  <span className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-11 font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
+                  <span aria-hidden className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-11 font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
                   {/* Read whole before it is picked: the label and its description wrap, nothing is cut. */}
                   <span className="min-w-0 break-words whitespace-normal">
                     {option.label}
@@ -532,8 +535,8 @@ function TaskRow(props: {
               ) : null}
               {allow ? (
                 <>
-                  <button className="press h-7 rounded-full bg-primary px-3 text-13 font-medium text-primary-foreground touch:h-11 max-md:px-4 max-md:text-15" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
-                    Allow once{keys ? <Kbd className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
+                  <button aria-keyshortcuts={keys ? "Y" : undefined} className="press h-7 rounded-full bg-primary px-3 text-13 font-medium text-primary-foreground touch:h-11 max-md:px-4 max-md:text-15" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
+                    Allow once{keys ? <Kbd aria-hidden className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
                   </button>
                   <Chip muted onPress={(event) => press(event, { kind: "open" })}>
                     Open
@@ -612,12 +615,14 @@ interface Shown {
 /**
  * Rows that left stay where they were, faded, while the pointer is over the list, so the next row
  * never slides under a click; once the pointer leaves (or at once, with none over it) their space
- * closes over `--duration-exit`. Rows that arrive after the first paint rise in (`enter-rise`).
+ * closes over `--duration-exit`. Rows that arrive once the page has loaded (`settled`) rise in (`enter-rise`).
  */
-function useLeaving(rows: ReadonlyArray<AnyTask>, list: React.RefObject<HTMLDivElement | null>): ReadonlyArray<Shown> {
+function useLeaving(rows: ReadonlyArray<AnyTask>, list: React.RefObject<HTMLDivElement | null>, settled: boolean): ReadonlyArray<Shown> {
   const [ghosts, setGhosts] = useState<ReadonlyArray<{ readonly task: AnyTask; readonly index: number; readonly phase: "fade" | "collapse" }>>([]);
   const previous = useRef<ReadonlyArray<AnyTask>>(rows);
-  const seen = useRef<Set<string> | null>(null);
+  const seen = useRef(new Set<string>());
+  // Rows drawn before the page's sources had all answered, and in the draw where they had, were there all along.
+  const armed = useRef(false);
   const hovered = useRef(false);
   useLayoutEffect(() => {
     const keys = new Set(rows.map((task) => task.key));
@@ -650,14 +655,14 @@ function useLeaving(rows: ReadonlyArray<AnyTask>, list: React.RefObject<HTMLDivE
     };
   }, [list]);
   return useMemo(() => {
-    const first = seen.current === null;
-    seen.current ??= new Set();
+    const counting = armed.current;
+    if (settled) armed.current = true;
     const out: Array<Shown> = rows.map((task) => {
-      const entering = !first && !seen.current!.has(task.key);
-      seen.current!.add(task.key);
+      const entering = counting && !seen.current.has(task.key);
+      seen.current.add(task.key);
       return { task, leaving: false, entering };
     });
     for (const ghost of ghosts.toSorted((a, b) => a.index - b.index)) out.splice(Math.min(ghost.index, out.length), 0, { task: ghost.task, leaving: ghost.phase, entering: false });
     return out;
-  }, [rows, ghosts]);
+  }, [rows, ghosts, settled]);
 }

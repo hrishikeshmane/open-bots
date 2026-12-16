@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const asked = vi.hoisted(() => [] as Array<string>);
-const tasks = vi.hoisted(() => ({ value: { ready: true, unreachable: false, waiting: [] as Array<unknown>, working: [] as Array<unknown>, done: [] as Array<unknown>, waitingCount: 0, botsWaiting: 0, next: null, askPreview: (task: { readonly key: string }) => void asked.push(task.key) } }));
+const tasks = vi.hoisted(() => ({ value: { ready: true, settled: true, unreachable: false, waiting: [] as Array<unknown>, working: [] as Array<unknown>, done: [] as Array<unknown>, waitingCount: 0, botsWaiting: 0, next: null, askPreview: (task: { readonly key: string }) => void asked.push(task.key) } }));
 vi.mock("./useTasks", () => ({ useTasks: () => tasks.value, useMinute: () => Math.floor(Date.parse("2026-12-13T10:30:00Z") / 60_000), chatIdOf: () => null }));
 vi.mock("./actions", () => ({ setTasksEnvironment: () => undefined, allowOnce: vi.fn(), answerOption: vi.fn(), stopWork: vi.fn(), taskPath: () => "/" }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  tasks.value = { ...tasks.value, waiting: [], working: [], done: [], waitingCount: 0, unreachable: false };
+  tasks.value = { ...tasks.value, waiting: [], working: [], done: [], waitingCount: 0, unreachable: false, settled: true };
   asked.length = 0;
 });
 const draw = () => act(() => root.render(createElement(TasksPage)));
@@ -89,6 +89,23 @@ describe("Tasks: a task done", () => {
     expect(check()).toBeNull();
   });
 
+  // A load draws in steps (the chats, then routines and the handoff ledger): a row of a later step was there all along.
+  it("shows no check for a row that arrives while the page is still loading", () => {
+    const routineDone = { ...done("ok"), key: "routine:brief", routineId: "brief", line: "Morning brief" };
+    tasks.value = { ...tasks.value, done: [done("ok")], settled: false };
+    draw();
+    tasks.value = { ...tasks.value, done: [done("ok"), routineDone], settled: true };
+    draw();
+    expect(host.querySelectorAll("[data-testid=task-row]").length).toBe(2);
+    expect(check()).toBeNull();
+    expect(host.querySelector(".enter-rise")).toBeNull();
+    tasks.value = { ...tasks.value, working: [working] };
+    draw();
+    tasks.value = { ...tasks.value, working: [], done: [{ ...done("ok"), key: "done:t2" }, done("ok"), routineDone] };
+    draw();
+    expect(check()?.closest("[data-task-key]")?.getAttribute("data-task-key")).toBe("done:t2");
+  });
+
   it("shows no check for a run that didn't finish", () => {
     tasks.value = { ...tasks.value, working: [working] };
     draw();
@@ -106,6 +123,36 @@ describe("Tasks: Stop under a finger (QA d-08)", () => {
     expect(stop.className).toMatch(/\bh-7\b/);
     expect(stop.className).toMatch(/pointer-coarse:after:min-h-11/);
     expect(stop.className).toMatch(/\brelative\b/);
+  });
+});
+
+describe("Tasks: a focused row's key hints are not in the buttons' names (qa-5)", () => {
+  it("names Stop \"Stop\" with its key as aria-keyshortcuts, not \"Stop S\"", async () => {
+    tasks.value = { ...tasks.value, working: [working] };
+    draw();
+    const row = host.querySelector<HTMLElement>("[data-testid=task-row]")!;
+    await act(async () => row.focus());
+    const stop = host.querySelector<HTMLElement>("[data-testid=task-stop]")!;
+    const kbd = stop.querySelector("kbd");
+    expect(kbd?.textContent).toBe("S");
+    expect(kbd?.getAttribute("aria-hidden")).toBe("true");
+    expect(stop.getAttribute("aria-keyshortcuts")).toBe("S");
+  });
+
+  it("names Allow once \"Allow once\" and an answer by its words, not \"Allow once Y\" or \"AKyoto\"", async () => {
+    const waitingRow = { ...base, key: "wait:a", requestId: "a", other: null, line: "Wants to run a command" };
+    const command = { requestId: "a", requestKind: "command", appName: null, tool: { kind: "command", id: "t", command: "npm test", program: null, exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false } };
+    const question = { requestId: "q", requestKind: "user_input", appName: null, tool: null, questions: [{ id: "venue", header: "Venue", question: "Which venue?", options: [{ label: "Kyoto", description: "", value: "Kyoto" }], multiSelect: false, allowCustomAnswer: true, required: true, initialAnswer: null }] };
+    tasks.value = { ...tasks.value, waiting: [{ ...waitingRow, kind: "approval", detail: command }, { ...waitingRow, key: "wait:q", requestId: "q", kind: "question", detail: question }], waitingCount: 2 } as never;
+    draw();
+    const [first] = host.querySelectorAll<HTMLElement>("[data-testid=task-row]");
+    await act(async () => first!.focus());
+    const allow = host.querySelector<HTMLElement>("[data-testid=task-allow]")!;
+    expect(allow.querySelector("kbd")?.getAttribute("aria-hidden")).toBe("true");
+    expect(allow.getAttribute("aria-keyshortcuts")).toBe("Y");
+    const letter = host.querySelector<HTMLElement>("[data-testid=task-option] > span");
+    expect(letter?.textContent).toBe("A");
+    expect(letter?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 
