@@ -61,6 +61,23 @@ describe("useTypingHold", () => {
     expect(keys(view.result.current)).toEqual(["user:1", "assistant:a"]);
   });
 
+  it("shows the held rows though the wake comes a moment early (qa-5: a chat frozen until any other render)", () => {
+    // Chrome rounds a timer's delay down to whole milliseconds, so the wake can land a fraction
+    // before the release: that render still holds, works out the same release time, and its effect
+    // (keyed on that time) never armed again. The chat kept an ended run's pending row and held the
+    // rows after it until something else re-rendered (chat-claude-fixes "Not answered", 28 s).
+    const fake = window.setTimeout;
+    vi.spyOn(window, "setTimeout").mockImplementation(((callback: () => void, ms?: number) => fake(callback, Math.max(0, Math.floor(ms ?? 0) - 1))) as never);
+    const view = mount([]);
+    view.rerender({ rows: [user, pending], live: true });
+    view.rerender({ rows: [user, first], live: true });
+    expect(keys(view.result.current)).toEqual(["user:1", "pending"]);
+    act(() => vi.advanceTimersByTime(499.5));
+    expect(keys(view.result.current)).toEqual(["user:1", "pending"]);
+    act(() => vi.advanceTimersByTime(100));
+    expect(keys(view.result.current)).toEqual(["user:1", "assistant:a"]);
+  });
+
   it("each next bubble waits its own turn behind the pending row", () => {
     const view = mount([]);
     view.rerender({ rows: [user, pending], live: true });
