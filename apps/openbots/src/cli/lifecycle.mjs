@@ -211,7 +211,8 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   clearRunFiles(cli);
   const webRoot = cli.values["no-web"] ? null : path.resolve(cli.values["web-root"] ?? DEFAULT_WEB_ROOT);
   if (webRoot !== null && !fs.existsSync(path.join(webRoot, "index.html"))) {
-    cli.die(PACKAGED ? `no web app at ${webRoot}: this install is incomplete; run \`openbots setup\` again` : `no bot-web bundle at ${webRoot}; run \`npm run build\` first, or pass --no-web (dev uses Vite)`, "WEB_APP_MISSING");
+    // The what only: the word's line says what to do (statusWords.mjs), once.
+    cli.die(PACKAGED ? `no web app at ${webRoot}: this install is incomplete` : cli.layout.dev ? `the web app isn't built in this checkout (${webRoot}): \`npm run build\`, or pass --no-web (the dev stack uses Vite)` : `the web app isn't built in this checkout yet (${webRoot})`, "WEB_APP_MISSING");
   }
   await chooseFirstStartPorts(cli);
   // Fail fast on a port another program holds (fix/cli-polish): before anything is copied, recorded or started.

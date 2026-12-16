@@ -261,12 +261,24 @@ valid_version() {
 
 # Runs "$@" with the terminal as its input when one exists and --yes wasn't passed (under
 # `curl | sh` stdin is the pipe), else with no input (its questions take their defaults).
+# While it runs, a Ctrl-C is the launcher's to explain (setup says how to carry on).
 run_handed() {
+  handed=true
   if ! "$yes" && { : </dev/tty; } 2>/dev/null; then
     "$@" </dev/tty
   else
     "$@" </dev/null
   fi
+}
+
+# Ctrl-C before the launcher has it: one line instead of a cut-off progress bar and nothing.
+# Every step checks before it changes anything, so the same command carries on.
+interrupted() {
+  if ! "${handed:-false}"; then
+    if "${tty_err:-false}"; then printf '\r\033[2K' >&2; else printf '\n' >&2; fi
+    printf 'Install stopped. Run the same command again to carry on.\n' >&2
+  fi
+  exit 130
 }
 
 # ---- Windows through WSL (docs/guide/windows.md) -------------------------------------------------
@@ -511,7 +523,7 @@ main() {
   mkdir -p "$state"
   staging="$(mktemp -d "$state/.install-XXXXXX")"
   trap cleanup EXIT
-  trap 'exit 130' INT
+  trap interrupted INT
   trap 'exit 143' TERM
 
   if [ "$installed" = "$version" ]; then
@@ -598,7 +610,14 @@ main() {
     # shellcheck disable=SC2016 # the line to paste, $PATH unexpanded
     case ":$PATH:" in
       *":$bin_dir:"* | *":$bin_dir/:"*) ;;
-      *) printf '  %s is not on your PATH yet. Add this line to your shell'"'"'s startup file (~/.bashrc or ~/.zshrc), then open a new terminal:\n    export PATH="%s:$PATH"\n' "$(short "$bin_dir")" "$bin_dir" ;;
+      *)
+        # A folder in the home is pasted as $HOME/..., as the README shows: it works in any startup file.
+        case "$bin_dir" in
+          "$HOME"/*) pasted='$HOME/'"${bin_dir#"$HOME"/}" ;;
+          *) pasted=$bin_dir ;;
+        esac
+        printf '  %s is not on your PATH yet. Add this line to your shell'"'"'s startup file (~/.bashrc or ~/.zshrc), then open a new terminal:\n    export PATH="%s:$PATH"\n' "$(short "$bin_dir")" "$pasted"
+        ;;
     esac
   fi
 }
@@ -630,7 +649,7 @@ install_app() {
   staging="$(mktemp -d "$target_dir/.openbots-install-XXXXXX")"
   made_state=false
   trap cleanup EXIT
-  trap 'exit 130' INT
+  trap interrupted INT
   trap 'exit 143' TERM
   printf '%sInstalling the OpenBots %s app%s into %s\n' "$bold" "$version" "$reset" "$(short "$target")"
   fetch_status=0
