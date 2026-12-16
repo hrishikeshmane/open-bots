@@ -168,8 +168,23 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
           node apps/openbots/bin/openbots.mjs --dev tools install
           node apps/openbots/bin/openbots.mjs --dev tools status
+      # On PATH as a person has them: the server's PATH is where the launcher finds them (bots-offline's (p)).
       - name: Claude Code and Codex, checked
-        run: node scripts/qa/offline-suites.mjs install --into "$RUNNER_TEMP/providers"
+        run: |
+          node scripts/qa/offline-suites.mjs install --into "$RUNNER_TEMP/providers"
+          echo "$RUNNER_TEMP/providers/claude/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/providers/codex/bin" >> "$GITHUB_PATH"
+      # What a person's computer has that this runner lacks: zsh (the startup-file checks and their
+      # controls start a zsh: without it a control has nothing to show), and a host name with a dot
+      # (computer-offline's by-name check: the URL check refuses a one-label name before the proxy
+      # sees it, so with the runner's own name the proxy's refusal has nothing to judge).
+      - name: zsh and a dotted host name
+        run: |
+          sudo apt-get install -y -qq zsh > /dev/null
+          zsh --version
+          sudo hostname offline-runner.example.test
+          echo "127.0.1.1 offline-runner.example.test" | sudo tee -a /etc/hosts > /dev/null
+          hostname
       - name: The ${{ matrix.suite }} suite
         env:
           SUITE: ${{ matrix.suite }}

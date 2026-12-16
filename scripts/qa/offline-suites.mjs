@@ -47,7 +47,11 @@ export function pinnedCodexRelease(source, key = `${process.platform}-${process.
  * (the last line), and its FAIL and SKIP lines. `passed` only when it exited 0 and skipped nothing.
  */
 export function readSuiteOutput(text, exitCode) {
-  const lines = text.split("\n").map((line) => line.replace(/\s+$/u, "")).filter((line) => line !== "");
+  // Some suites print every line after an `[openbots] ` prefix ("[openbots] SKIP  …"): read past it.
+  const lines = text
+    .split("\n")
+    .map((line) => line.replace(/\s+$/u, "").replace(/^\[openbots\] /u, ""))
+    .filter((line) => line !== "");
   const first = lines.findIndex((line) => CHECK_LINE.test(line));
   const header = first === -1 ? lines : lines.slice(0, first);
   const skips = lines.filter((line) => line.startsWith("SKIP"));

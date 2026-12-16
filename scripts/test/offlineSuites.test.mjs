@@ -25,6 +25,13 @@ describe("reading a suite's run", () => {
     assert.deepEqual(skipped.skips, ["SKIP  no sandbox tools"]);
   });
 
+  it("reads past the `[openbots] ` prefix some suites print on every line", () => {
+    const prefixed = readSuiteOutput(run("[openbots] Claude Code 2.1.345 (/x/claude)", "[openbots] sandbox: bubblewrap from /x/tools/bin", "[openbots] SKIP  (e) no tools", "[openbots] PASS  (a) …", "[openbots] 1/1 checks passed"), 0);
+    assert.equal(prefixed.passed, false, "its SKIP line is seen");
+    assert.deepEqual(prefixed.header, ["Claude Code 2.1.345 (/x/claude)", "sandbox: bubblewrap from /x/tools/bin"]);
+    assert.equal(prefixed.summary, "1/1 checks passed");
+  });
+
   it("a failing exit is never a pass, and its FAIL lines are kept", () => {
     const failed = readSuiteOutput(run("header", "FAIL  i1 control: …", "RETRY FAIL  r1: …", "57/58 checks passed"), 1);
     assert.equal(failed.passed, false);
