@@ -247,6 +247,56 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
   whose forced Bash, Read and Write never run; control, the full file written: Claude ignores it and
   the shell reads another Bot's memory.
 
+## What each ensure costs, and a layout that would not grow with the square of the Bots
+
+Every Bot folder's own `.claude/settings.json` names every other Bot's dirs, so what one ensure writes
+grows with the square of the Bots: about 1.1 MB a folder and 440 MB in all at 400 Bots. What it reads
+and resolves grows only with the Bots. `folderFacts` (`botFolderSettings.mjs`) and `seatManagedBases`
+(`roomSeats.mjs`) resolve each folder and base once per ensure and drop the result at its end; nothing
+is kept between ensures. `test/botsSettingsScale.test.mjs` counts the real-path lookups and fails
+with any of those taken out. `scripts/qa/bots-settings-bytes.mjs` shows two checkouts write the same
+bytes. Times, measured 2026-12-16 on a Linux workstation at load 9 to 13: the first ensure of a host
+(every file written, as after a Bot is made or deleted) and one that changes nothing. 50 Bots: 0.7 s
+and 0.23 s. 100: 1.3 s and 0.53 s. 200: 2.4 s and 1.5 s. 400: 5.7 s and 5.1 s. The code before took
+1.1 s and 2.1 s at 50, 26 s and 111 s at 400. The writing is what is left.
+
+The lists that grow with the Bots in each folder's file:
+
+1. `botFolderDenyPlan`: a Read deny of every other Bot's Claude project dir (2 to 4 key spellings each)
+   in every spelling of `<bots config>/projects`.
+2. `botFolderTempPlan`: Read, Edit and Write denies of every other Bot's temp key dir in each spelling
+   of the temp root, and its sandbox denyRead and denyWrite. Each is one bwrap mount on Linux, so it is
+   capped at `MAX_DENIED_TEMP_DIRS` (verify:bots-offline (q)).
+3. `seatDenyPlan`, per seat: each home Bot's folder, each other room and each sibling seat.
+
+The shared bots file grows only linearly (`botRootDenyWrites`). Three routes would make the lists one
+rule each. None is built; each changes what a deny is said by, so each needs its proof on Linux and
+macOS first:
+
+- **A temp root and a Claude config dir per Bot, for the shell.** With `CLAUDE_CODE_TMPDIR=<temp>/<slug>`
+  and `CLAUDE_CONFIG_DIR=<bots config>/<slug>`, the shared file says one sandbox denyRead and denyWrite
+  of `<temp>/` and one denyRead of `<bots config>/`, and each folder adds one allow of its own two
+  dirs. On macOS Seatbelt lets the allow win (measured for the projects dir, verify:rooms-offline (s)),
+  which is the way round wanted here. On Linux, paths are literal (the sandbox skips globs), so
+  nothing is lost there, but whether the sandbox binds an allowed path back inside a denied one
+  (a tmpfs) is unmeasured. Proof: verify:bots-offline (k) (another Bot's task output unreadable by
+  shell and Read, its own `$HOME` and `$TMPDIR` writable), (x) for the shell, (q) with a flat bwrap
+  argument count, (z).
+- **Read, Edit, Write, Grep and Glob.** A deny wins over every allow and has no "every Bot but this
+  one" form, and a deny of the whole projects dir also stopped a session reading its own large tool
+  output back (measured on 2.1.296). So the tools need either the per-Bot list as now, or one
+  PreToolUse hook in the shared file that refuses a path under another Bot's key (worked out from the
+  session's folder). That hook must fail closed, as the T3 guard's does. Proof: verify:bots-offline (x)
+  (another Bot's transcript, subagent transcript, large tool output and memory unreadable, its own large
+  tool output read back, with blockReadsOutsideWorkingDirectories off too), and a control that stops
+  the hook, where the call must be refused, not let through.
+- **Seats.** Only macOS needs the per-entry list: the bots settings re-allow the projects dir, and
+  Seatbelt lets that allow win over a seat's deny of the same path (verify:rooms-offline (s), macOS 26,
+  2.1.340). On Linux the projects dir's own deny already hides every entry (no bwrap argument;
+  measured on 2.1.345), so the parent deny alone would do. On macOS the seat's sandbox would first
+  have to stop inheriting that allow. Proof: verify:rooms-offline (s) with the home-wide deny removed,
+  (r) for the tools and (c) for the cap.
+
 ## Routes (feature `bots`)
 
 `/bots/new`, `/bots/new/<template|blank>`, `/bots/import`,
