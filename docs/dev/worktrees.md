@@ -20,6 +20,8 @@ never breaks it. The fake provider points at the main checkout.
 
 `npm run dev` works in a worktree too. When the shared server already runs on another web port, it
 skips `start` (which would refuse the port) and prints the `pair --web-port` command for its own Vite.
+Stopping it (Ctrl-C, or `kill` on its pid from a script) stops its Vite and frees the port; the
+shared server keeps running for the other checkouts.
 
 Each worktree runs its own Vite on its own port and pairs with a link for that port:
 

@@ -154,7 +154,7 @@ held messages) is waiting, `health` working and the newest `lastRun` is active, 
 their outcomes are done, `nextRoutine` and the week are saved. The smallest honest view is not a new
 page: Home's Bot list already shows each Bot's state, and `openbots status --bots` prints the digest.
 A Tasks page would be one list grouped Waiting on you / Working / Done today, built from
-`GET /v1/status/bots` with nothing new in the launcher. Built by unit `tasks-page`: [tasks.md](tasks.md)
+`GET /v1/status/bots` with nothing new in the launcher. Built: [tasks.md](tasks.md)
 (it reads the browser's own live data instead of that route).
 
 ## 6. Settings and the first run
@@ -173,7 +173,7 @@ maps `primary.slug` to its name (`botName(record)`). The quiet hours stay the no
 
 First run: `BriefOffer` in `apps/bot-web/src/features/proactive/BriefOffer.tsx`, shown once under the
 first Bot's first reply in the primary offer's slot (`chat/primaryOfferPlan.ts`, in place of Look ahead
-for the Bot the first run made; unit onboarding-2 moved it from under the card of jobs),
+for the Bot the first run made; it moved there from under the card of jobs),
 `<BriefOffer onTurnedOn={() => …} onDismiss={() => …} />`. "Want a short brief each morning?", one
 line saying when and what, "Yes, brief me" / "Not now". Nothing runs before the tap; renders nothing
 on a phone; `onTurnedOn` once after the routines exist. Test ids `brief-offer` (`data-step`),

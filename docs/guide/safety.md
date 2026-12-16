@@ -129,7 +129,7 @@ and a level that runs a kind of request without a card runs a bad one too.
 
 | Claim | Where to look |
 | --- | --- |
-| Claude Code asks before Bots act, and the launcher answers only what a level runs | The Bots' `settings.json` in `~/.openbots/claude-bots/` (bypass and auto mode disabled). In a checkout, `npm run verify:bots-offline` proves the rules bind with no model call, and `npm run verify:bots-permissions` proves it with one real Haiku message on the dev server. |
+| Claude Code asks before Bots act, and the launcher answers only what a level runs | The Bots' `settings.json` in `~/.openbots/claude-bots/` (bypass and auto mode disabled). In a checkout, `npm run verify:bots-offline` proves the rules bind with no model call (a run that skipped checks says NOT A PASS and exits 2), and `npm run verify:bots-permissions` proves it with one real Haiku message on the dev server. |
 | Your plan, the official way | The unmodified `claude` binary, on your own Claude Code login, with a config dir only Bots use. No token reuse, no proxy, no shared accounts. [The compliance contract](../launch/compliance-contract.md) has Anthropic's own wording. |
 | Per-Bot apps | The "Can access" line on every Bot, and the per-Bot activity log. |
 | Bots are files you own | `ls ~/.openbots/projects/<bot>/`: `bot.json`, persona files, `USER.md`, `MEMORY.md`. |
@@ -218,8 +218,8 @@ back.
 
 Before this, every browser on the computer shared one key. The first start of a version with
 per-browser keys replaces it: each browser that held the old one swaps it for its own the next time
-it opens, for two weeks. **Sign out others** ends that swap at once, so a browser you didn't open
-since then has to connect again.
+it opens, for two weeks, and shows your Bots on that visit with no reload. **Sign out others** ends
+that swap at once, so a browser you didn't open since then has to connect again.
 
 Wrong keys are slowed down: after 10 wrong tries in a minute at one browser's or phone's key, the
 launcher refuses that key for the rest of the minute, even the right one. Wrong tries at anything
