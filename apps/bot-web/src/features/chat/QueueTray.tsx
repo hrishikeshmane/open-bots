@@ -22,11 +22,16 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } 
 
 import { queueWindow } from "./queueWindow";
 
-/** What held the queue: the last run that ran failed (T3 holds the queue after a provider failure), else a Stop. */
-export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string }>): "stop" | "error" | "restart" {
+/** What held the queue: the last run that ran failed (T3 holds the queue after a provider failure), a restart, else a Stop. */
+export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string; readonly requestedAt?: string | null }>, serverStartedAt: string | null = null): "stop" | "error" | "restart" {
   const last = runs.findLast((run) => run.status !== "queued")?.status;
   // A Stop ends a run `interrupted`; the server's recovery after a restart ends it `cancelled`.
-  return last === "failed" ? "error" : last === "cancelled" ? "restart" : "stop";
+  if (last === "failed") return "error";
+  if (last === "cancelled") return "restart";
+  if (last === "interrupted") return "stop";
+  // No run was cut (a message sent as OpenBots stopped): held by the restart when it was sent before the server started.
+  const started = serverStartedAt === null ? Number.NaN : Date.parse(serverStartedAt);
+  return runs.some((run) => run.status === "queued" && typeof run.requestedAt === "string" && Date.parse(run.requestedAt) < started) ? "restart" : "stop";
 }
 
 export function QueueTray(props: {
