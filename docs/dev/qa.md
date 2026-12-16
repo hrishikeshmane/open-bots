@@ -114,7 +114,7 @@ fail](#checks-that-sometimes-fail).
 | `worst-case-e2e.ts` | `node scripts/qa/worst-case-e2e.ts --web-port W --out DIR --cleanup` (stack up; starts its dev Vite) | Worst-case data on every surface: audits and shots (a measurement, no pass/fail) | by hand | 10 min (load 61→36), its own dev Vite, a fresh stack |
 | `t3-dedicated-home-e2e.ts` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P --only t3-dedicated-home --with-real-home` | The server and every claude-bots process use the dedicated home; reads the real home and makes one cloud identity call | the owner only | not run by agents |
 | `hide-t3-screens.ts` | `node scripts/qa/hide-t3-screens.ts --t3-port … --control-port … --web-port … --out DIR` | No screen a person reaches says "T3" | by hand | 76 s (load 45), 27/27 |
-| `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port … [--strict --audit --dialogs]`; `--self-check` alone needs no stack | Shots of every surface on a seeded private stack, and the taste rules (`--strict` exits 1 on any broken; with no `--widths` it shoots 1440, 390, 844x390 and 1024x768-touch): one primary, pills, what a finger hits, larger text with `--text-size`/`--baseline`, dialogs ([Every screen](#every-screen-before-and-after-a-ui-change)) | the nightly workflow's `calm-audit` job (e2e-nightly.yml); by hand before and after a UI change | 24.5 min on a GitHub runner for `--strict --audit --dialogs` at the four shapes; `--self-check` seconds |
+| `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port … [--strict --audit --dialogs]`; `--self-check` alone needs no stack; `--help` lists every flag | Shots of every surface on a seeded private stack, and the taste rules (`--strict` exits 1 on any broken; with no `--widths` it shoots 1440, 390, 844x390 and 1024x768-touch): one primary, pills, what a finger hits, larger text with `--text-size`/`--baseline`, dialogs ([Every screen](#every-screen-before-and-after-a-ui-change)) | the nightly workflow's `calm-audit` job (e2e-nightly.yml); by hand before and after a UI change | 24.5 min on a GitHub runner for `--strict --audit --dialogs` at the four shapes; `--self-check` seconds |
 | `calm-shots-artifacts.mjs` | `node scripts/qa/calm-shots-artifacts.mjs --from DIR [--log FILE] --to DIR` | Copies a calm-shots run's rules.json, manifest and log, masked as e2e-artifacts.mjs masks them, and the pictures of only the shots that broke a rule or were not ok; refuses to upload a leftover secret | the nightly workflow's `calm-audit` job (e2e-nightly.yml), on failure | seconds |
 | `providers-shots.ts` | `node scripts/qa/providers-shots.ts --out DIR --t3-port … --control-port … --web-port …` | Settings › Models, the account menu, Connect apps: shots and checks | by hand | 6 min (load 3), all checks, after the repairs |
 | `connectors-screens.ts` | `node scripts/qa/connectors-screens.ts --out DIR --t3-port … --control-port … --web-port …` | The connectors screens at three widths | by hand | 2 min (load 19), 42 shots, all checks, after the repair |
@@ -502,7 +502,9 @@ private stack on the fake agent (six Bots from the templates, cards of every kin
 failed chat, a group chat, memory, apps on the fake Executor; computer `openbots-demo`, owner Alex)
 and shoots about fifty screens at 1440 and 390, dark and light: chats in every state, the Bot
 panel and its pages, Tasks, every Settings page, the palette, the menus and the sheets. Build the
-web app first; run it on the old build and the new one and the file names line up. `counts.json`
+web app first; run it on the old build and the new one and the file names line up. Its private launcher takes none of
+the caller's `OPEN_BOTS_*` settings but `OPEN_BOTS_CACHE_DIR`, so it reuses the download cache the
+caller names. `counts.json`
 holds, per shot, the visible elements and an audit: control boxes under 44 px on a phone (24 px on a
 desktop, `smallTargets`), what a finger really hits on a phone (`hitTargets`, below) and text under
 WCAG AA contrast against the background behind it. `rules.json` lists the shots that break a taste
@@ -571,9 +573,11 @@ job holds it there.
 
 Shots that need a state set up first: `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
 long-press on the row's sheet on a phone's home), `account-menu` (the account sheet from a phone's
-home), `answered-elsewhere` (a question in Expense Manager's side chat "Venues" whose answer from
-this page is held on its socket until the script's own answer was taken: "Answered elsewhere
-first"), `upload-retry` (a file whose upload into the inbox is cut like a dropped connection:
+home), `answered-elsewhere` (a question in Expense Manager's side chat "Venues": the page hears
+nothing from the server for a moment, as on a slow connection, while a second tab answers; once
+the server has taken that answer the page answers the card it still shows, its answer leaves, and
+then it hears everything in order: "Answered elsewhere first" with the answer used. No race, so the
+shot is the same every run), `upload-retry` (a file whose upload into the inbox is cut like a dropped connection:
 "didn't answer" with Retry). Last, once nothing waits on the owner (the script answers every card,
 declines the handoff and lets the failed chat reply), `tasks-offline` (the browser offline:
 "Offline · showing what was saved") and `new-room-full` (group chats up to the cap of 8 for the
