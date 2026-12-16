@@ -213,6 +213,40 @@ connection back before the launcher, and the old listing dropped the note). Test
 `directorySnapshot.test.tsx` ("the creates in progress…"), and the launcher's `bots.test.mjs`
 ("lists a folder as a create in progress…").
 
+## How many Bots: the bound, the refusal and the lock-down
+
+Claude Code reads a settings file of at most 2 MiB (2,097,152 bytes read, 2,097,153 ignored whole,
+"File exceeds maxBytes limit": measured on 2.1.345; `verify:bots-offline` (size-limit) measures it
+again every run). An ignored bots settings file takes the sandbox, every deny and the tool guard
+with it: before the bound, at 700 Bots a Bot's shell ran with no sandbox and read other Bots'
+MEMORY.md. What grows that file with every Bot is the literal sandbox write denies of each Bot
+folder's root files (botsRules.mjs `botRootDenyWrites`: 19 names a folder, in every spelling of
+its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with two spellings of a
+70-character path). So:
+
+- `MAX_BOTS` (`control/bots.mjs`) is 400: `POST /v1/bots/:slug/folder` refuses the next Bot before
+  anything is made, 409 `bots_limit`. 400 is under what each Bot is denied of the others' temp dirs
+  by name (`MAX_DENIED_TEMP_DIRS`, 500, with room for leftovers) and, with two spellings of a
+  90-character path, under the size limit below.
+- The same route refuses a Bot whose literal denies would take the bots settings past
+  `BOTS_SETTINGS_CREATE_LIMIT` (2 MiB less 256 KiB: room for what grows without a Bot, every learned
+  MCP server name at its cap is 200 KB): 409 `sandbox_limit` (`botsSettings.mjs assertRoomForBot`,
+  from the last ensure's full size and the folders it did not list yet). bot-web chooses the words
+  by the code (bot-kit `bots/capacity.ts` `createRefusalWords`): delete a Bot first.
+- The ensure knows the bytes before it writes. Past Claude's limit, or with more Bot folders than its
+  scan lists (2,000), it writes the lock-down (`botsRules.mjs lockdownRules`): every tool denied
+  (`LOCKDOWN_TOOLS`), no MCP server allowed, the sandbox on and required whatever the options say,
+  every deny but the per-Bot literals (only a shell could write those). The state's `settingsSize`
+  records it; readiness's Sandbox row blocks with what to do, and a Bot's chat says the same. The
+  next ensure that fits writes the full file again. A Bot folder's own `.claude/settings.json` gets
+  the same treatment (`botFolderSettings.mjs folderLockdown`), and one found over 2 MiB (Claude
+  ignores it, so nothing in it held) is set aside as `settings.json.too-large` and written again.
+- Proof: `test/botsSettingsBound.test.mjs` (each guard removed in turn fails one), `bots.test.mjs`
+  (the route's 409), bot-kit `readiness.test.ts`, bot-web `lifecycle.test.ts`, and
+  `verify:bots-offline` (size-lock): a host just past the bound, a real session offered no tool
+  whose forced Bash, Read and Write never run; control, the full file written: Claude ignores it and
+  the shell reads another Bot's memory.
+
 ## Routes (feature `bots`)
 
 `/bots/new`, `/bots/new/<template|blank>`, `/bots/import`,

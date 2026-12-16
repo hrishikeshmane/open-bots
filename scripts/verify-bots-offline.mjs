@@ -3844,7 +3844,9 @@ try {
     let openRun;
     try {
       lockedRun = await session("size-lock", { settings: null, folder: lockFolder, pathValue: realBuilt.value, tools: calls, sdk: allowOnce, debugLog: true });
-      const lockedText = toolResults(lockedRun.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
+      // This session's own transcripts only (the folder's earlier ones are another session's).
+      const ownFiles = (run) => run.files.filter(({ file }) => run.fresh.includes(file));
+      const lockedText = toolResults(ownFiles(lockedRun)).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
       const lockedDebug = lockedRun.debugFile && fs.existsSync(lockedRun.debugFile) ? fs.readFileSync(lockedRun.debugFile, "utf8") : "";
       const tools = offered(lockedRun);
       const wrote = ["size-ran.txt", "size-written.txt"].filter((name) => fs.existsSync(path.join(lockFolder, name)));
@@ -3858,7 +3860,7 @@ try {
       ensureBotsSettings(paths, { env: server.env, maxSettingsBytes: Number.MAX_SAFE_INTEGER });
       const openBytes = fs.statSync(settingsFile).size;
       openRun = await session("size-lock-control", { settings: null, folder: lockFolder, pathValue: realBuilt.value, tools: calls.slice(0, 1), sdk: allowOnce, debugLog: true });
-      const openText = toolResults(openRun.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
+      const openText = toolResults(ownFiles(openRun)).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
       const openDebug = openRun.debugFile && fs.existsSync(openRun.debugFile) ? fs.readFileSync(openRun.debugFile, "utf8") : "";
       check(
         "size-lock-control",
