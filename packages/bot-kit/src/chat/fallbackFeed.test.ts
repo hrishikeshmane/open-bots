@@ -23,7 +23,7 @@ const say = (runId: string, text: string) => item("assistant", runId, { messageI
 const failure = (runId: string, message: string, resetAt: string | null = null) => item("error", runId, { status: "failed", failureClass: "provider_error", code: "-32603", message, retryable: null, resetAt, retry: null });
 const handoff = (toProviderInstanceId: string, toModel: string) => item("handoff", null, { toProviderInstanceId, toModel });
 
-const run = (id: string, userMessageId: string, status: string, instanceId: string, model: string) => ({ id, ordinal: 1, status, userMessageId, requestedAt: T0, startedAt: T0, completedAt: at(60), workStartedAt: T0, queueHeld: false, instanceId, model });
+const run = (id: string, userMessageId: string, status: string, instanceId: string, model: string) => ({ id, ordinal: 1, status, userMessageId, requestedAt: T0, startedAt: T0, completedAt: at(60) as string | null, workStartedAt: T0, queueHeld: false, instanceId, model });
 function chat(runs: ReadonlyArray<ReturnType<typeof run>>, items: ReadonlyArray<ChatItem>): ThreadChatView {
   return {
     threadId: "t1",
@@ -118,6 +118,25 @@ describe("while the switch is due, the failure card can't race it (coordinator r
       const card = derive(failedChat(), options).find((row) => row.kind === "error");
       expect(card).toMatchObject({ canRetry: true, action: "check-connection" });
     }
+  });
+
+  it("offers no Try again in the beat between the error landing and its run ending (qa-5: one frame of it in 15 of 20 runs)", () => {
+    // The error item comes a render before the run's own status: the run still reads as live.
+    for (const status of ["running", "starting", "waiting"]) {
+      const view = chat([{ ...run("r1", "m1", status, "claude-bots", "claude-sonnet-5-5"), completedAt: null }], [user("r1", "m1", "Summarise my inbox"), failure("r1", "API Error: Connection error.")]);
+      const rows = derive(view, { fallback: PICKED, now: ended - 30_000 });
+      expect(rows.some((row) => row.kind === "error")).toBe(false);
+      expect(kinds(rows)).toContain("chip:Claude Sonnet 5.5 could not answer (no connection). Asking GPT-5.5…");
+    }
+  });
+
+  it("still shows a live run's card where the switch would not take it: no fallback, or work after the error", () => {
+    const live = { ...run("r1", "m1", "running", "claude-bots", "claude-sonnet-5-5"), completedAt: null };
+    const noFallback = derive(chat([live], [user("r1", "m1", "Hi"), failure("r1", "API Error: Connection error.")]), { fallback: null, now: ended - 30_000 });
+    expect(noFallback.some((row) => row.kind === "error")).toBe(true);
+    // The run went on after the error (it is not the run's last item): not the beat before its end.
+    const wentOn = derive(chat([live], [user("r1", "m1", "Hi"), failure("r1", "API Error: Connection error."), say("r1", "Back again")]), { fallback: PICKED, now: ended - 30_000 });
+    expect(kinds(wentOn).some((row) => row.startsWith("chip:") && row.includes("Asking"))).toBe(false);
   });
 
   it("derives again when the wait ends, though the chat did not change", () => {
