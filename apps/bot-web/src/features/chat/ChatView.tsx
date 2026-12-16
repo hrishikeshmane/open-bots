@@ -822,7 +822,7 @@ export function ChatView(props: {
         </div>,
       );
     if (queue && (queue.held || queue.messages.length > 0))
-      add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} heldAfter={queueHeldAfter(chat?.runs ?? [])} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />, { ownEntrance: true });
+      add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} heldAfter={queueHeldAfter(chat?.runs ?? [])} steerBlocked={blocking > 0} onCancel={cancelQueued} onFocusLost={focusComposer} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />, { ownEntrance: true });
     if (helpers.chip !== null) add("helpers", <HelpersChip botName={bot.name} environmentId={environmentId} rows={helpers.rows} text={helpers.chip} threadId={threadId} />);
     if (introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null))
       add("intro", <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />);
@@ -866,7 +866,7 @@ export function ChatView(props: {
         </p>,
       );
     return <StatusSlot entries={entries} />;
-  }, [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting, helpers, threadId]);
+  }, [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, focusComposer, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting, helpers, threadId]);
 
   // "Asks first" (simplify-v04 change 3): a Bot's chat says it at the panel's foot and in Bot
   // settings › Rules (shell design §5); a raw chat, which has no panel, states its mode in the header.
