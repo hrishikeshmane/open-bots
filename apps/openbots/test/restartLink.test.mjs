@@ -1,4 +1,4 @@
-// `openbots restart` and the pairing link (qa-3 owner question 3, decided by the coordinator): open
+// `openbots restart` and the pairing link: open
 // tabs reconnect by themselves after a restart, so it prints no fresh link, only one line saying so
 // and that `openbots pair` gives a link for a new browser. A first start still prints its link, and
 // a restart that moves the install to other ports does too (tabs on the old ports can't follow).

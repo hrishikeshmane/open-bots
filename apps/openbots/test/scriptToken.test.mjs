@@ -110,13 +110,13 @@ describe("pairedSessions (openbots sessions)", () => {
     const [browser] = pairedSessions([{ sessionId: "s-b", method: "browser-session-cookie", client: { label: "bot-web:brw_0123456789abcdef", deviceType: "desktop", os: "Linux", browser: "Chrome" }, issuedAt: "2026-12-13T09:00:00.000Z", connected: true }]);
     assert.equal(browser.browser, "brw_0123456789abcdef");
     assert.match(formatPairedSessions([browser]), /s-b \(connected now\)\n {2}browser · desktop, Linux, Chrome/);
-    // A link's browser holds an access token: still said by its device, never "access token" (qa-2 g-18).
+    // A link's browser holds an access token: still said by its device, never "access token".
     const [linked] = pairedSessions([{ sessionId: "s-t", method: "bearer-access-token", client: { label: "bot-web:brw_0123456789abcdef", deviceType: "mobile", os: "iOS", browser: "Safari" }, issuedAt: "2026-12-13T09:00:00.000Z" }]);
     assert.equal(linked.device, "mobile, iOS, Safari");
   });
 
   it("prints them with how to revoke one, in the CLI's own name", () => {
-    // In this computer's zone, as a person reads it, never raw UTC (qa-2 g-18).
+    // In this computer's zone, as a person reads it, never raw UTC.
     const text = formatPairedSessions(pairedSessions(listed), { cli: "openbots", now: Date.parse("2026-10-16T09:42:00.000Z"), timeZone: "UTC" });
     assert.match(text, /^s-new\n {2}unlabeled\n {2}paired 2 min ago · last seen never · expires Nov 15\n/);
     assert.match(text, /s-laptop \(connected now\)\n {2}browser · desktop, Linux, Chrome\n {2}paired Oct 16, 5:00\sAM · last seen 12 min ago · expires Nov 15\n/u);
@@ -136,7 +136,7 @@ describe("openbots token --scope read|operate (the skill pack's words)", () => {
     assert.deepEqual(expandScopes(["read", "operate", "providers:manage"]), ["orchestration:read", "orchestration:operate", "providers:manage"]);
   });
 
-  it("takes durations the server reads and the scopes the docs name, and nothing wider (qa-2 g-10)", () => {
+  it("takes durations the server reads and the scopes the docs name, and nothing wider", () => {
     for (const ttl of ["15m", "1h", "30d", "90s", "2w", "15 minutes", "1 hour", " 1h "]) assert.equal(tokenOptionsProblem({ ttl }), null, ttl);
     for (const ttl of ["abc", "0", "0m", "", "1.5h", "-1h", "15"]) assert.notEqual(tokenOptionsProblem({ ttl }), null, ttl);
     for (const scope of TOKEN_SCOPES) assert.equal(tokenOptionsProblem({ scope: [scope] }), null, scope);

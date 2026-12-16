@@ -59,7 +59,7 @@ describe("ProactiveRows", () => {
     expect(count(PROACTIVE_COPY.noPrimary)).toBe(1);
   });
 
-  it("says when the brief comes with quiet hours off, and the check-ins' numbers agree (qa-2 d-09, d-10, e-07)", () => {
+  it("says when the brief comes with quiet hours off, and the check-ins' numbers agree", () => {
     Object.assign(state, { primary: { slug: "openbot" }, brief: true, checkIns: true });
     act(() => root.render(createElement(ProactiveRows)));
     expect(text()).not.toContain("When quiet hours end");

@@ -592,7 +592,7 @@ describe("uninstall.mjs", () => {
     assert.doesNotMatch(text, /npx/, "uninstall just removed the Node npx would need");
     const stays = said.find((line) => line.startsWith("Still on this computer"));
     assert.match(stays, /^Still on this computer, \d+ MB in all: /);
-    // The Bots' own folders (projects/) are in the state dir: the files they made are named (qa-4 u-04).
+    // The Bots' own folders (projects/) are in the state dir: the files they made are named.
     assert.match(stays, /your Bots and the files they made, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ MB\)/);
     assert.ok(said.includes(`Your Bots and the files they made, chats, the Bots' sign-ins and settings under ${layout.root} are kept. \`openbots uninstall --purge\` removes them too.`), text);
     assert.match(stays, /~\/\.cache\/openbots \(downloads OpenBots can fetch again, 1 MB\)/);

@@ -1,5 +1,5 @@
 /**
- * The sidebar's previews never wait behind a long list's (qa-4 e-10: with 517 rows on Tasks the
+ * The sidebar's previews never wait behind a long list's (with 517 rows on Tasks the
  * sidebar's rows stayed blank, two fetches at a time shared by every list). A row on screen in the
  * sidebar asks first; anything else keeps its turn.
  */

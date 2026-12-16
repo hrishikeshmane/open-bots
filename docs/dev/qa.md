@@ -151,6 +151,7 @@ fail](#checks-that-sometimes-fail).
 | `wave3-real.ts` | `node scripts/qa/wave3-real.ts` | Batch approvals and the usage question on real Claude | the owner only | not run by agents |
 | `wave4-real.ts` | `node scripts/qa/wave4-real.ts` | Edited drafts and event routines on real Claude | the owner only | not run by agents |
 | `e2e-all.mjs` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base P` (`--list` for each script's flags; `--shard K/N` one of N parts) | The runner: every `*-e2e` script on private lanes, results.md; a check named in e2eQuarantine.mjs reads `quarantined` | CI (every PR), the nightly workflow (e2e-nightly.yml, `--shard K/4` on four runners) and the suite | 6 min (load 4→8), 8 scripts on 3 lanes; the whole suite on 4 lanes is about 55 min |
+| `offline-suites.mjs` | `node scripts/qa/offline-suites.mjs install --into DIR`, `… run --log FILE [--summary FILE] -- <suite command>` | Installs Claude Code by the launcher's installer (signed manifest, sha256) and the pinned server's Codex (pinned sha256 and size); runs one offline safety suite and reads its header and SKIP lines: a pass is exit 0 with no skip | the nightly workflow's `safety` job (e2e-nightly.yml) | install about 30 s; a run as long as its suite |
 | `e2e-artifacts.mjs` | `node scripts/qa/e2e-artifacts.mjs --from DIR --to DIR` | Copies an e2e-all run's results and only the failing (or quarantined) scripts' logs and shots, every pairing link, pairing code, bearer and credential shape masked; refuses to upload a leftover | the nightly workflow (e2e-nightly.yml) | seconds |
 | `e2eQuarantine.mjs` | imported | The named quarantine: a runner-unstable check with its cause and the PR or issue that fixes it (empty list) | used by e2e-all.mjs | runs inside e2e-all.mjs |
 | `browser.mjs` | `node scripts/qa/browser.mjs --steps FILE` | Headless Chrome steps runner (used by most scripts) | used by other scripts | runs inside the scripts that use it |
@@ -378,7 +379,7 @@ and counted under "work done" instead of timed.
 
 They prove a Bot's sandbox and permissions against the installed Claude Code and Codex, with a local
 stub for the model API (no model call); [verify-suites.md](verify-suites.md) says what each checks.
-Neither CI nor a nightly job runs them. Read a run's header before its number: the Claude, Codex,
+CI does not run them; the nightly workflow's `safety` job does (below). Read a run's header before its number: the Claude, Codex,
 browser and sandbox tools it found, and its skipped count. A run with skips is not a pass:
 bots-offline and computer-offline exit 2 then, and bots-offline prints `NOT A PASS`. A
 bots-offline run without the sandbox tools exits 1, not 2: the sessions that require the sandbox
@@ -395,18 +396,23 @@ host at the 1-minute load shown.
 | Suite | Needs | Checks | Time here | Run it |
 | --- | --- | --- | --- | --- |
 | `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
-| `npm run verify:codex-bots-offline -- --no-stamp --codex <path>` | native Codex, `unshare -Urn` | 62 | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
+| `npm run verify:codex-bots-offline -- --no-stamp --codex <path>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
 | `npm run verify:computer-offline -- --codex <path> --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin` with `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json`, `unshare -Urn` | 65 | 55 s (load 20) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
-| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 32 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
+| `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 36 | 72 s (load 118) | after a Claude update; before landing a change to group chat seats or their settings |
 | `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | after a Claude update; before landing a change to the MCP pins in the bots settings |
 | `npm run verify:bots-permissions` | one real model turn, a signed-in Claude | | | the owner only, after a Claude update; never from an agent or CI |
 
 Why not CI: they test the installed Claude and Codex, which change every week on their own. A
-check on every PR would turn red on an upstream release that no PR caused. The right place is a
-nightly job (not built yet: `e2e-nightly.yml` runs the browser suite and the calm audit, not these;
-a runner needs native Claude from the launcher's signed installer, Codex, and
-`openbots --dev tools install` for the sandbox tools and the browser, proven on a runner first).
-Until then, a person runs the matching suite at the times in the last column.
+check on every PR would turn red on an upstream release that no PR caused. So they run nightly
+(`.github/workflows/e2e-nightly.yml`, job `safety`, one runner per suite; by hand: Actions ›
+e2e-nightly › Run workflow, `part` = `safety`), never on PRs and never as a required check. The
+runner gets Claude Code from the launcher's own installer (the stable release, its signed
+manifest, size and sha256), Codex at the version the pinned server installs (its pinned sha256 and
+size), and the sandbox tools and the browser from `openbots --dev tools install`, with Ubuntu's
+user-namespace restriction off as the suite job has it, and what a person's computer has that a runner lacks: zsh (the startup-file controls start one), Claude and Codex on PATH, and a host name with a dot (computer-offline's by-name check: the URL check refuses a one-label name before the proxy sees it). No secret, no sign-in, no model call.
+`scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
+run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
+column: the nightly runs one Claude and one Codex, not yours.
 
 ## Unit tests
 
@@ -653,7 +659,10 @@ instance started with `--answers-failures` (it answers `/fail …` as plain text
 the next message goes back to the Bot's own model, a fourth failure in an hour stays failed, a Bot with no fallback
 never switches, and a switch recorded before a launcher stop is finished once after it starts (a second restart
 sends nothing). With `--out` (needs a built bot-web) it also checks the chat's one note and the Bot panel's
-Fallback row in headless Chrome and shoots both at 1440 and 390, light and dark. About 8 min.
+Fallback row in headless Chrome and shoots both at 1440 and 390, light and dark, and runs the race: a failure in an
+open chat, read every animation frame from before the send, must never draw Try again while the switch is due, must
+draw the "… Asking …" line, and from then on every frame names the backup (the line, or the note that replaces it).
+About 8 min.
 
 `node scripts/qa/fallback-mechanics-probe.ts [--state-root DIR] [--t3-port 5185 --control-port 5186 --web-port 5187] [--keep]`
 measures what a switch relies on, on a private stack with two fake-agent instances: a failed chat moved to the other
@@ -1117,7 +1126,8 @@ means read from the code and not yet shown by a run.
 | `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (only the earlier Stop's "Stopped before you answered" is there) | about 4 of 30 runs alone on one machine; 5 of 5 on `main` under load | Fixed. The data was right; one render was missing. The typing hold (`features/chat/typingHold.ts`) woke itself with one `setTimeout` keyed on its release time, and a timer can fire a moment early: that render still held, worked out the same time and armed nothing, so a finished reply kept its working line until any other render (27 to 30 s). The self-answer hold (`selfAnsweredHold.ts`) had the same flaw. Both now wake through `useWakeAt` (`lib/wakeAt.ts`), which arms again until the time has passed; `typingHold.test.tsx` and `selfAnsweredHold.test.tsx` fail with the old wake. After: 20 of 20 runs passed. |
 | `cold-cache-e2e.ts` | "computer stopped, confirmed a minute ago: the second browser still shows its last chat" (and "computer back…") | 2 of 12 runs on a runner once, then 0 of 24 | Not traced: the second browser's cache database did not exist then (`exists: false`). The check now records what it kept right after the sign-out and when it paints nothing. (The sign-out phase's own failures, 3 of 12, were a product gap, fixed: Sign out other browsers missed a session opened just before the press.) |
 | `computer-e2e.ts` | "panel: Give back in the tab hands it back to the Bot" | about 1 in 6 runs before a fix; since then once in four runs, and 3 of 3 alone both before and after the changes that run had | One cause was found and fixed: a frame reply that left before Give back could put "you" back as the controller (`launcherComputer.test.ts` "a frame from before a Give back never puts control back to you"). The cause of the later failure is not known. |
-| `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` | Fixed. Measured per frame: T3's error item lands one render before the run's own status, so for 1 or 2 frames the card offered Try again (15 of 20 rounds on the old code, 0 of 20 after). bot-kit `fallbackAnswering` now reads a live run whose last item is a failed error as ended (docs/design/fallback.md); `fallbackFeed.test.ts` "offers no Try again in the beat between the error landing and its run ending" fails on the old code. |
+| `fallback-e2e.ts` | "race: while the switch was due, the card offered no Try again" | 1 of 3 runs alone on `main` | Fixed. Measured per frame: T3's error item lands one render before the run's own status, so for 1 or 2 frames the card offered Try again (15 of 20 rounds on the old code, 0 of 20 after). bot-kit `fallbackAnswering` now reads a live run whose last item is a failed error as ended (docs/design/fallback.md); `fallbackFeed.test.ts` "offers no Try again in the beat between the error landing and its run ending" fails on the old code. The check now also reads every frame: 0 frames with Try again in 120 races on `main`, and with that line taken out it fails 3 of 3 runs where the old once-a-turn look saw nothing. |
+| `fallback-e2e.ts` | "race: the chat said which model it was asking" | 2 of 42 runs (0 of 29 before the Try again fix) | Fixed in the script. The line was always there (2.1 to 5.3 s in 80 races; 117 ms at the shortest when the send comes just before the launcher's 5 s look, then the note naming the same backup in the same frame). The loop looked at the page once a turn, and a turn mints a token and opens a session: one look per race, about 140 ms after the line came, and under load one came 26 ms before it. It now reads every frame from before the send. |
 | `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |
 | `feed-window-e2e.ts` | "open (first load)" | 2 of 65 checks in one whole-suite run on a very busy machine; 3 of 3 alone at a lower load | Guess: the first load's wait runs out on a very busy machine. Not measured. |
 | launcher `test/computer-host.test.mjs` | "stops an idle browser, and keeps it while the owner holds it" | 1 of 6 whole launcher runs at load 93 to 108; 1 of 20 at load 28 to 34 (a niced bot-kit loop beside it) | Fixed. Two fixed times raced the 40 ms idle timer: `running` read right after the call (the browser had already stopped by itself), and a 150 ms sleep before expecting the stop done, which awaits the cookies, the browser's close and the proxy's before it gives the run lock back. It now checks the call opened the browser and waits for the stop, failing by name at 10 s. |

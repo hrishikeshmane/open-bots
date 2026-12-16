@@ -195,7 +195,7 @@ const isSection = Schema.is(Line(SECTION_MAX));
 
 /** A count as people write it: 20,000. */
 const count = (value: number): string => value.toLocaleString("en-US");
-/** The limit and how long it is now, in words: the spec validator's own message names neither (qa-2 a-05). */
+/** The limit and how long it is now, in words: the spec validator's own message names neither. */
 function tooLong(field: string, text: string, max: number): string | undefined {
   return text.length > max ? `${field} can be ${count(max)} characters at most; this is ${count(text.length)}.` : undefined;
 }

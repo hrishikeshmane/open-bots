@@ -71,7 +71,7 @@ describe("BotFallbackPicker", () => {
   it("reads None until a model is picked, then the model's name", async () => {
     await mount({ kind: "none" });
     expect(pill()?.textContent).toBe("None");
-    // Read alone (Tab lands on it), it says what it is (qa-5 F3: it was just "None").
+    // Read alone (Tab lands on it), it says what it is (it was just "None").
     expect(pill()?.getAttribute("aria-label")).toBe("Fallback model: None");
     await act(async () => root!.unmount());
     root = null;

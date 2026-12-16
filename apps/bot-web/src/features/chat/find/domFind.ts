@@ -124,7 +124,7 @@ const FIND_BAR = "[data-testid=chat-find]";
  * The part of the feed a person sees (viewport px): below the floating header (the scroller's top
  * padding) and the find bar over it, above the composer and whatever is docked on it (the
  * scroller's bottom padding: ChatView's `bottomInset`). On a phone with a card docked that is a
- * strip a fraction of the scroller's height (qa-2 b-14: 148 to 268 of 844).
+ * strip a fraction of the scroller's height (148 to 268 px of 844).
  */
 export function visibleBand(scroller: HTMLElement): { readonly top: number; readonly bottom: number } {
   const box = scroller.getBoundingClientRect();

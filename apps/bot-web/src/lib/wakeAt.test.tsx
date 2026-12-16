@@ -36,7 +36,7 @@ describe("useWakeAt", () => {
     expect(shown.current).toBe("shown");
   });
 
-  it("arms again when its timer fires a moment early, so nothing stays held (qa-5)", () => {
+  it("arms again when its timer fires a moment early, so nothing stays held", () => {
     // Chrome rounds a timer's delay down to whole milliseconds: this one fires 1 ms early.
     const fake = window.setTimeout;
     vi.spyOn(window, "setTimeout").mockImplementation(((callback: () => void, ms?: number) => fake(callback, Math.max(0, Math.floor(ms ?? 0) - 1))) as never);

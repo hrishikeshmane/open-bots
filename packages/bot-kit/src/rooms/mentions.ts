@@ -70,7 +70,7 @@ export function scanMentions(text: string, members: ReadonlyArray<RoomMemberName
  * every member; with no mention, a Reply wakes the Bot it quotes (`replyTo`, a member's slug), else
  * the lead (`mentions` empty: the router picks the lead). When every name written matched nobody,
  * each `unknown` reason also says who answers instead, so a mention never silently goes to someone
- * else (qa-2 c-04).
+ * else.
  */
 export function roomWakes(text: string, members: ReadonlyArray<RoomMemberName>, options: { readonly replyTo?: string | null | undefined } = {}): MentionScan & { readonly replyTo: string | null } {
   const scan = scanMentions(splitQuote(text).text, members);

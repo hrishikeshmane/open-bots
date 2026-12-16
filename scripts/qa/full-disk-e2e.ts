@@ -168,7 +168,7 @@ try {
   say(`log in the ${watchMs / 1000} s after the disk filled: ${lines.length} lines, ${fullLines.length} "disk is full", ${failureLines.length} other failure lines`);
   fs.writeFileSync(path.join(scratch, "full-window.log"), window);
   check("the launcher's log says the disk is full exactly once, in #158's words", fullLines.length === 1 && fullLines[0]!.includes("Free some space on that disk."), fullLines);
-  // Each worker may say once what it could not do; none says it again (before #158: 31 lines in a minute, qa-3).
+  // Each worker may say once what it could not do; none says it again (before #158: 31 lines in a minute).
   const byWorker = new Map<string, number>();
   for (const line of failureLines) {
     const worker = /supervisor: ([a-z ]+?):/.exec(line)?.[1] ?? line;

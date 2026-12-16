@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A chat read other ways than on screen (qa-4 a11y): printed, in forced colours, copied. On a
+// A chat read other ways than on screen: printed, in forced colours, copied. On a
 // PRIVATE throwaway stack (this checkout's launcher, a scratch state dir, its own ports; the shared
 // :4773 is never touched) with the fake provider, the launcher serving THIS checkout's build of
 // bot-web, in headless Chrome at 1440x900, dark (the theme whose ink would vanish on paper):

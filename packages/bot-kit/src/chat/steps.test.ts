@@ -9,7 +9,7 @@ describe("the pending row's placeholder labels", () => {
     ({ items: [], pending: { approvals: [], questions: [] }, activity: { working: true, workStartedAt: null, runStatus, activeRunId: "run-1", interruptibleRunId: null, lastError: null } }) as unknown as ThreadChatView;
 
   // The row lets a placeholder go at once (bot-ui FeedRows `useDwellLabel`): held, "Starting 2s"
-  // stayed under the reply's first words (design-2, taste-3).
+  // stayed under the reply's first words.
   it("names each start-up phase and Working, and no step", () => {
     for (const status of ["queued", "preparing", "starting", "running"]) expect(isPlaceholderLabel(derivePendingLabel(chat(status))!), status).toBe(true);
     expect(isPlaceholderLabel(WORKING)).toBe(true);

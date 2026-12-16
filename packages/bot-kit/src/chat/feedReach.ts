@@ -1,5 +1,5 @@
 /**
- * The pending row while this page can't reach the computer (qa-2 b-13): the chat's record is the
+ * The pending row while this page can't reach the computer: the chat's record is the
  * last one the page heard, so a reply that was being written still reads as under way, but nothing
  * can say what it does now. The row says the computer can't be reached instead of a phrase from
  * the past, with no timer (a clock counting up would claim work this page can't see). The rest of
@@ -12,7 +12,7 @@ import type { BotFeedRow } from "./feedRows.ts";
  * Whether this page can't reach the computer: the connection's coarse status is offline or error,
  * or the server's health says it is down or this device is offline. T3 keeps retrying a server
  * that went away, which the coarse status reads as "connecting"; the health says it is down, as
- * the reach banner does (qa-2 b-13). Between two retries each attempt reads as "connecting" too,
+ * the reach banner does. Between two retries each attempt reads as "connecting" too,
  * so once it was unreachable (`before`) an attempt is not the computer back: only an answer is
  * (measured: without this the sidebar said Working… again on every attempt). The one test the
  * chat, the sidebar and Tasks all use.

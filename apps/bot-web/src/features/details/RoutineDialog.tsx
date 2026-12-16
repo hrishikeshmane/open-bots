@@ -204,7 +204,7 @@ export function RoutineDialog(props: {
     if (eventDraft.appId === "" && first !== undefined) setEventDraft((current) => ({ ...current, appId: first.appId, app: first.app }));
   }, [sources, eventDraft.appId]);
   const [zoneText, setZoneText] = useState(defaultZone);
-  // Saved and shown by its canonical name, whatever case it was typed in (qa-2 d-05).
+  // Saved and shown by its canonical name, whatever case it was typed in.
   const typedZone = canonicalTimeZone(zoneText);
   const zoneValid = typedZone !== null;
   const routineZone = typedZone ?? defaultZone;
