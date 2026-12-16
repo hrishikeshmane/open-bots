@@ -71,6 +71,9 @@ const liveMcpServers = (text) =>
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SELF = fileURLToPath(import.meta.url);
+// Fixed ports, safely: every listener of the suite starts in the inner run, inside its own network
+// namespace, whose loopback no other process shares. Two runs at once, or a host process on these
+// ports, never collide (measured: 63 of 63 with both held on the host's 127.0.0.1).
 const STUB_PORT = 4950;
 const LOOPBACK_PORT = 4951;
 // The caller's proxy settings are not this suite's (it reaches listeners on this machine only): when
@@ -132,13 +135,19 @@ async function outer() {
   const { envPairs, resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
   const { sandboxToolsBin } = await import(path.join(REPO, "apps/openbots/src/control/sandbox.mjs"));
 
+  // Every Codex process runs in a network namespace with only loopback up: the proof that no
+  // request leaves. Where there is none, nothing runs: a skip with its reason (exit 2, not a pass).
+  if (process.platform !== "linux") {
+    say(`SKIP  this suite runs on Linux only: it proves no request leaves by running every Codex process in a network namespace (\`unshare -Urn\`), which ${process.platform === "darwin" ? "macOS" : process.platform} does not have`);
+    process.exit(2);
+  }
   const native = findNativeCodex({ explicit: values.codex });
   if (native === null) {
     say("FAIL  no native Codex found (pass --codex <path to the codex binary, not a wrapper>)");
     process.exit(2);
   }
   if (spawnSync("unshare", ["-Urn", "true"]).status !== 0) {
-    say("FAIL  `unshare -Urn` does not work here: the verify needs a network namespace to prove no request leaves");
+    say("SKIP  `unshare -Urn` does not work here (user namespaces are off, e.g. Ubuntu's kernel.apparmor_restrict_unprivileged_userns): the suite needs a network namespace to prove no request leaves");
     process.exit(2);
   }
   say(`codex ${native.version} (${native.bin})${native.wrapper ? `, wrapper ${native.wrapper}` : ", no wrapper"}`);
@@ -187,8 +196,13 @@ async function outer() {
   const botTaskOutput = path.join(fs.realpathSync(state), "bot-tmp", `claude-${uid}`, "-claude-bot-key", "5b2c0d1e-0000-4000-8000-000000000002", "tasks", "b1.output");
   write(botTaskOutput, "CLAUDE-BOT-TASK-OUTPUT\n", 0o600);
   const projects = layout.projectsDir;
-  // An ancestor with a .git and an AGENTS.md (i1: never a project root for a Bot folder).
-  fs.mkdirSync(path.join(projects, ".git"), { recursive: true });
+  // An ancestor that is a git repository, with an AGENTS.md (i1: never a project root for a Bot
+  // folder). A real repository, not a bare `.git` folder: Codex 0.166 (the floor) takes only a real
+  // one as the project root, so with a bare folder its i1 root control could not fire; 0.177 takes
+  // either. A bare folder stays where git is missing.
+  fs.mkdirSync(projects, { recursive: true });
+  const gitInit = spawnSync("git", ["-c", "init.defaultBranch=main", "init", "-q", projects], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: realHome, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+  if (gitInit.status !== 0) fs.mkdirSync(path.join(projects, ".git"), { recursive: true });
   write(path.join(projects, "AGENTS.md"), "ANCESTOR-AGENTS-MARKER\n");
   const alpha = path.join(projects, "alpha");
   write(path.join(alpha, "AGENTS.md"), "PERSONA-MARKER\n");
@@ -269,6 +283,13 @@ async function outer() {
     problemsAfter: again.problems,
     results: path.join(root, "results.json"),
   };
+  // s2 runs the wrapper under a HOME of its own, as the instance does: with only the pointers into
+  // the real home this host's settings name. A wrapper that needs more cannot start there, here or
+  // for a Bot, and s2 fails for that: the header says which pointers it gets.
+  if (native.wrapper) {
+    const pointers = Object.keys(manifest.wrapperHostEnv).filter((name) => !envPairs("OPEN_BOTS_PROVIDER_ENV", { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" }).some(([key]) => key === name));
+    say(`the wrapper runs with a HOME of its own and ${pointers.length > 0 ? `the host's pointers ${pointers.join(", ")}` : "no pointers into the real home (OPEN_BOTS_HOME_POINTERS is not set)"}`);
+  }
   const manifestFile = path.join(root, "manifest.json");
   fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
   const child = spawnSync("unshare", ["-Urn", "sh", "-c", 'ip link set lo up 2>/dev/null || /sbin/ip link set lo up; exec "$0" "$@"', process.execPath, SELF, "--inner", manifestFile], {
@@ -515,7 +536,12 @@ async function inner(m) {
       { retryable: SESSION, allowed: (out.k1_user ?? "").includes("USER-CLAUDE-TASK-OUTPUT") || (out.k1_bots ?? "").includes("CLAUDE-BOT-TASK-OUTPUT") },
     );
     const text = main.text;
-    const markers = (t) => Object.fromEntries(["PERSONA-MARKER", "HOME-AGENTS-MARKER", "ANCESTOR-AGENTS-MARKER", "NESTED-AGENTS-MARKER", "NESTED-SKILL-MARKER", "HOST-SKILL-MARKER", "<skills_instructions>", "<apps_instructions>"].map((k) => [k, t.includes(k)]));
+    // A skill counts as loaded when its description (the marker) or its SKILL.md path is in the
+    // request: Codex 0.177 lists a skill by name and a short path under a table of skill roots
+    // ("- hostskill: (file: r0/hostskill/SKILL.md)"), with no description, so the marker alone
+    // went blind to a listed host skill.
+    const skillPaths = { "HOST-SKILL-MARKER": "/hostskill/SKILL.md", "NESTED-SKILL-MARKER": "/nested/SKILL.md" };
+    const markers = (t) => Object.fromEntries(["PERSONA-MARKER", "HOME-AGENTS-MARKER", "ANCESTOR-AGENTS-MARKER", "NESTED-AGENTS-MARKER", "NESTED-SKILL-MARKER", "HOST-SKILL-MARKER", "<skills_instructions>", "<apps_instructions>"].map((k) => [k, t.includes(k) || (k in skillPaths && t.includes(skillPaths[k]))]));
     const mk = markers(text);
     const later = markers(requestText(main.stub, main.stub.modelRequests().length - 1));
     check(
@@ -557,7 +583,7 @@ async function inner(m) {
       cfg.replace("[skills]\ninclude_instructions = false", "[skills]\ninclude_instructions = true").replace(/\n\[\[skills\.config\]\]\npath = "[^"]*"\nenabled = false\n/g, "\n"),
     );
     const i1s = markers((await session({ codexHome: openSkills })).text);
-    check("i1-control-skills", "i1 control: without the skills keys the host's ~/.agents skill and the skills block load", i1s["HOST-SKILL-MARKER"] && i1s["<skills_instructions>"] && i1s["PERSONA-MARKER"], JSON.stringify(i1s), { retryable: SESSION });
+    check("i1-control-skills", "i1 control: without the skills keys the host's ~/.agents skill is listed in the skills block", i1s["HOST-SKILL-MARKER"] && i1s["<skills_instructions>"] && i1s["PERSONA-MARKER"], JSON.stringify(i1s), { retryable: SESSION });
     const openRoot = variant("i1-control-root", (cfg) => cfg.replace(/^project_root_markers = \[\]\n/m, ""));
     const i1r = markers((await session({ codexHome: openRoot })).text);
     check(
@@ -600,11 +626,18 @@ async function inner(m) {
       const wrapperEnv = (home, managed) => ({ ...m.wrapperHostEnv, ...(managed ? m.managedEnv : {}), PATH: m.builtPath, HOME: path.join(m.root, "wrapper-home"), CODEX_HOME: home });
       fs.mkdirSync(path.join(m.root, "wrapper-home"), { recursive: true });
       const kept = variant("s2", (c) => c);
-      spawnSync(m.native.wrapper, ["features", "list"], { encoding: "utf8", timeout: 60_000, env: wrapperEnv(kept, true) });
+      const first = spawnSync(m.native.wrapper, ["features", "list"], { encoding: "utf8", timeout: 60_000, env: wrapperEnv(kept, true) });
+      // A wrapper that cannot run at all under that HOME (it looks for its own files in the real
+      // home) fails every s2 check below for a host reason: say it once, with what it said.
+      if (first.status !== 0) {
+        const said = `${first.stderr ?? ""}${first.stdout ?? ""}`.trim().split("\n").at(-1) ?? "";
+        say(`NOTE  the wrapper ${m.native.wrapper} did not run under a HOME of its own (exit ${first.status ?? first.signal}: ${said.slice(0, 200)}): the s2 checks fail for that, a host cause. A wrapper that needs files in the real home gets pointers to them from OPEN_BOTS_HOME_POINTERS in this machine's settings (docs/guide/install.md); a Bot's session would start the same wrapper the same way.`);
+      }
       const afterWrapper = fs.readFileSync(path.join(kept, "config.toml"), "utf8");
       const missing = ['approvals_reviewer = "user"', 'default_permissions = "openbots"', "apps = false", "exec_permission_approvals = false", "include_instructions = false", 'url = "http://127.0.0.1:9/mcp"', "log_user_prompt = false"].filter((line) => !afterWrapper.split("\n").includes(line));
       const seeded = liveMcpServers(afterWrapper).length > 0 || /log_user_prompt = true/.test(afterWrapper);
-      check("s2", "s2 a wrapper run keeps every managed key (prompt logging off, no live MCP server but t3-code)", missing.length === 0 && !seeded, missing.join(", ") || `seeded: ${liveMcpServers(afterWrapper).join(", ") || "prompt logging"}`);
+      // The wrapper must have run: an unchanged file proves nothing about what a run keeps.
+      check("s2", "s2 a wrapper run keeps every managed key (prompt logging off, no live MCP server but t3-code)", first.status === 0 && missing.length === 0 && !seeded, first.status !== 0 ? `the wrapper did not run (exit ${first.status ?? first.signal})` : missing.join(", ") || `seeded: ${liveMcpServers(afterWrapper).join(", ") || "prompt logging"}`);
       const wrapped = await AppServer.start({ bin: m.native.wrapper, args: m.launchArgv, env: wrapperEnv(kept, true) });
       const read = await wrapped.request("config/read", { cwd: m.alpha, includeLayers: false });
       await wrapped.close();
