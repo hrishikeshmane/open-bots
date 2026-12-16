@@ -31,19 +31,21 @@ export function RoomHeader(props: RoomHeaderProps) {
 
 function DesktopRoomHeader(props: RoomHeaderProps) {
   return (
+    // Three columns: the pill centred while it fits, and when the row is short (a large text size, a
+    // narrow pane) it takes the empty start column's room before its name is cut; Share keeps its own.
     <header
-      className="pointer-events-none relative z-10 -mb-6 flex h-15 shrink-0 items-center gap-2 px-3 sm:ps-4 sm:pe-3"
+      className="pointer-events-none relative z-10 -mb-6 grid h-15 shrink-0 grid-cols-[minmax(0,1fr)_auto_1fr] items-center gap-2 px-3 sm:ps-4 sm:pe-3"
       data-app-region="chat-header"
       data-testid="room-header"
       style={{ backgroundImage: HEADER_FADE }}
     >
-      <div className="pointer-events-auto absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0" data-testid="room-header-pill">
+      <span aria-hidden="true" />
+      <div className="pointer-events-auto flex min-w-0" data-testid="room-header-pill">
         <h1 className="flex min-w-0">
           <PanelPill {...props} />
         </h1>
       </div>
-      <span aria-hidden="true" className="flex-1" />
-      <span className="pointer-events-auto contents">
+      <span className="pointer-events-auto flex justify-end">
         <ShareButton name={props.name} />
       </span>
     </header>
