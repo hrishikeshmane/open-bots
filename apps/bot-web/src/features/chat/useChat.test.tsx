@@ -607,3 +607,30 @@ describe("a failed message's words after a reload", () => {
     expect(givenBack).toEqual([]);
   });
 });
+
+describe("a chat left open over midnight (qa-5)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("its \"Today 11:00 PM\" stamp says \"Yesterday\" once the day changes, without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(2026, 11, 14, 23, 59, 30));
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    const at = new Date(2026, 11, 14, 23, 0).toISOString();
+    chatAtom.current = Atom.make<ThreadChatView | null>({ ...idle, items: [{ kind: "user", id: "item-1", messageId: "m1", text: "Plan the offsite", attachments: [], runId: null, status: "completed", createdAt: at, updatedAt: at } as never] });
+    let controller: ReturnType<typeof useChat> | null = null;
+    function Probe() {
+      controller = useChat("env-1" as never, "thread-1" as never);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+    const caption = () => (controller!.rows.find((row) => row.kind === "caption") as { text: string } | undefined)?.text;
+    expect(caption()).toMatch(/^Today /);
+    await act(async () => void vi.advanceTimersByTime(60_000));
+    expect(caption()).toMatch(/^Yesterday /);
+    await act(async () => root.unmount());
+  });
+});

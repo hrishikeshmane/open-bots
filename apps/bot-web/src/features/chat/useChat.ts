@@ -73,6 +73,7 @@ import { useEditGrant } from "./useEditGrant";
 import { handoffFeedOption } from "./handoffChat";
 import { originView, ownerAttended, runOrigin, type OriginChat, type RunOrigin } from "@open-bots/bot-kit/handoffs";
 import type { BotHandoffs } from "../../lib/handoffs";
+import { useDayTick } from "../../lib/dayTick";
 import { useFrameAtomValue } from "./useFrameValue";
 import { armFresh, disarmFresh, readFreshArm, useFreshArmed } from "./freshArms";
 import { dropUnsent, holdUnsent, readUnsent, unsentKey } from "./composerDraft";
@@ -338,6 +339,8 @@ export function useChat(
     const timer = setTimeout(bumpFallbackTick, Math.max(0, fallbackDueUntil - Date.now()) + 50);
     return () => clearTimeout(timer);
   }, [fallbackDueUntil]);
+  // "Today 11:06 PM" over a run of messages says "Yesterday" once midnight passes, without a reload.
+  const dayTick = useDayTick();
   const rows: ReadonlyArray<BotFeedRow> = useMemo(
     () =>
       chat === null
@@ -377,8 +380,8 @@ export function useChat(
             modelNames,
             fallback,
           }),
-    // fallbackTick: only there to derive again when the fallback's wait ends.
-    [fallback, fallbackTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, answersSentHere, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    // fallbackTick: only there to derive again when the fallback's wait ends; dayTick, when the day does.
+    [fallback, fallbackTick, dayTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, answersSentHere, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
