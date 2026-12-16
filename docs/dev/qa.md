@@ -375,7 +375,9 @@ They prove a Bot's sandbox and permissions against the installed Claude Code and
 stub for the model API (no model call); [verify-suites.md](verify-suites.md) says what each checks.
 Neither CI nor a nightly job runs them. Read a run's header before its number: the Claude, Codex,
 browser and sandbox tools it found, and its skipped count. A run with skips is not a pass:
-computer-offline exits 2 then. "Time here" is one run on `main` on a 48-core Linux
+computer-offline exits 2 then. Their scratch host is never inside your home: with a `TMPDIR` there, bots-offline, rooms-offline
+and mcp-pins make it in `/tmp` (`scratchBaseOutsideHome`, scripts/lib/nativeClaude.mjs), since a control session
+without the exclusions would read your own `~/.claude` above it. "Time here" is one run on `main` on a 48-core Linux
 host at the 1-minute load shown.
 
 | Suite | Needs | Checks | Time here | Run it |
