@@ -32,9 +32,14 @@ test("a bearer header is masked, and one left unmasked is found", () => {
   assert.deepEqual(leftovers(scrub(raw)), []);
 });
 
-test("collects results and only the failing scripts' logs and shots, masked", () => {
+test("collects results and only the failing scripts' logs and shots, masked", (t) => {
   const from = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-art-from-"));
   const to = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e2e-art-to-")), "up");
+  // Both scratch folders go (every run used to leave two in the temp dir).
+  t.after(() => {
+    fs.rmSync(from, { recursive: true, force: true });
+    fs.rmSync(path.dirname(to), { recursive: true, force: true });
+  });
   fs.writeFileSync(path.join(from, "results.json"), JSON.stringify([{ script: "a-e2e.ts", status: "fail" }, { script: "b-e2e.ts", status: "pass" }, { script: "c-e2e.mjs", status: "timeout" }]));
   fs.writeFileSync(path.join(from, "results.md"), "| a-e2e.ts | fail |\n");
   fs.writeFileSync(path.join(from, "a-e2e.log"), `opened ${LINK}\n`);
