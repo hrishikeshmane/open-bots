@@ -424,7 +424,7 @@ same `ChatView` at `/threads/:environmentId/:threadId`. Three layers, keep them 
   (batches.ts) makes consecutive file changes, or sends through one app, of one run and chat one
   `BatchApproval` card (bot-ui; ≤ `BATCH_MAX` 20 each, a lone item stays its own card; never
   commands, deletes, app writes, a Deny-only or still-loading item, or a draft whose destination
-  needs View full request). DockBatch.tsx answers its items one by one through Feed.tsx
+  needs View full request). DockBatch.tsx answers its items one by one through FeedRow.tsx
   `respondToApproval` / `respondToDraft` (the single cards' path), unticked rows denied; a draft a
   single card would make you confirm starts unticked with its warning; the answered card stays
   with each row's result until Done. Fake agent: `/script batch` (`together` steps ask at once).

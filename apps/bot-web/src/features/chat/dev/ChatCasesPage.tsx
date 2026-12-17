@@ -7,7 +7,8 @@ import { createBotFeedDeriver } from "@open-bots/bot-kit/chat";
 import { useMemo } from "react";
 
 import { PageBody, PageHeader } from "../../../app/shell/PageHeader";
-import { Feed, type FeedActions } from "../Feed";
+import { Feed } from "../Feed";
+import type { FeedActions } from "../FeedRow";
 import { chatCases } from "./chatCases";
 
 const noop = async () => null;

@@ -17,7 +17,7 @@ import { t3 } from "../../connection/client";
 import { useShellState } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { DecisionDock } from "./DecisionDock";
-import type { DraftDestinationContext, FeedActions } from "./Feed";
+import type { DraftDestinationContext, FeedActions } from "./FeedRow";
 import { useChat } from "./useChat";
 
 /** The open chat's helpers (their own chats' shell rows say which wait on you) and the chip's words, or null for none. */

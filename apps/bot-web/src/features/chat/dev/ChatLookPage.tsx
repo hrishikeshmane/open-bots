@@ -11,7 +11,8 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { usePrefs } from "~/lib/prefs";
 
-import { Feed, type FeedActions } from "../Feed";
+import { Feed } from "../Feed";
+import type { FeedActions } from "../FeedRow";
 import type { MessageActions } from "../MessageRows";
 
 const T0 = "2026-10-14T16:40:00.000Z";

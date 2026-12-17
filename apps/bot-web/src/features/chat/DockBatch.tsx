@@ -1,7 +1,7 @@
 /**
  * Batch approvals in the decisions dock (research 25 §5 #8; bot-kit `groupDecisions`, bot-ui
  * `BatchApproval`). The card answers its items one by one, in order, through the very functions a
- * single card runs (Feed.tsx `respondToApproval`, `respondToDraft`: controller.respond, so the
+ * single card runs (FeedRow.tsx `respondToApproval`, `respondToDraft`: controller.respond, so the
  * user's claim across tabs and at the launcher, the saved-rule check after an answer, the adapter's
  * own checks per item), never a shortcut. An item answered elsewhere meanwhile (a saved rule, the
  * edit grant, another tab) is not answered again: its row says so. Once Allow all or Deny all runs,
@@ -12,7 +12,7 @@ import { batchTitle, clampWords, FILE_CONTENT_NOTE, folderRelativeTarget, type B
 import type { BatchItemView, BatchPhase } from "@open-bots/bot-ui/chat/BatchApproval";
 import { useCallback, useRef, useState } from "react";
 
-import { assessDraft, respondToApproval, respondToDraft, type DraftDestinationContext, type RowController } from "./Feed";
+import { assessDraft, respondToApproval, respondToDraft, type DraftDestinationContext, type RowController } from "./FeedRow";
 import type { ChatController } from "./useChat";
 
 /** A batch being answered, or answered and still on screen with its results. */
