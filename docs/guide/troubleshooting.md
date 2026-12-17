@@ -150,8 +150,9 @@ room left, so the message was not saved. Free up some space on that disk, then s
 it says the data looks damaged, don't delete anything in the state folder: read `openbots logs` first.
 While the disk is full, OpenBots says so once in `openbots logs` and waits longer between tries
 (up to five minutes); once there is room again it picks up by itself, with no restart.
-Making a Bot, or any other change in the app, says "The disk on the computer OpenBots runs on is
-full", and `openbots` commands (`start`, `stop`, `pair` too) say "the disk holding … is full" with
+The app says "Your computer's disk is full" (or "almost full", under 64 MB left) in a note at the
+top that stays until there is room. Making a Bot, or any other change in the app, says "The disk on
+the computer OpenBots runs on is full", and `openbots` commands (`start`, `stop`, `pair` too) say "the disk holding … is full" with
 `DISK_FULL`: nothing is broken, so free up some space and do it again. A reply that was under way
 when the disk filled can show Working until there is room: press Stop, and it stops once there is
 room again; the next message goes through. The Bots' settings are only ever replaced whole,

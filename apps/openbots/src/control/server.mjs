@@ -2,7 +2,7 @@
 // supervisor, for the writes bot-web cannot do through T3 because they live
 // outside project roots. Typed client: packages/bot-kit/src/control.
 //
-//   GET    /v1/health                                  { ok, api, launcher, t3Version, dev, t3StartedAt, stopping }
+//   GET    /v1/health                                  { ok, api, launcher, t3Version, dev, t3StartedAt, stopping, disk }
 //   GET    /v1/health/challenge?nonce=N                { proof, api }: HMAC of N under the token, bound to this
 //                                                     port; no bearer, no browsers (challenge.mjs: the CLI checks
 //                                                     a port is this install's without sending the token)
@@ -125,6 +125,7 @@ import { createExecutorLive, EventStream } from "./executorLive.mjs";
 import { onChanged } from "./changed.mjs";
 import { createEventHub, DEADLINES, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
 import { appsStartPlan, turnOnExecutor } from "../executorCli.mjs";
+import { diskProblem } from "../diskSpace.mjs";
 import * as Grants from "./grants.mjs";
 import { connectorsRoutes } from "./connectorsApi.mjs";
 import { notifyRoutes } from "./notifyApi.mjs";
@@ -234,6 +235,20 @@ export const RESWEEP_MS = Object.freeze([3_000, 10_000, 60_000, 180_000, 600_000
 export const UNEXPECTED_FAILURE = (dev) => `Something went wrong in OpenBots on your computer. Try again; if it keeps happening, \`${dev ? "npm run openbots --" : "openbots"} logs\` says why.`;
 
 /**
+ * The disk holding the server's data, for /v1/health: "full" (no room: messages and changes can't be
+ * saved), "almost-full" (under diskSpace.mjs LOW_DISK_BYTES), else null; null when it can't be read.
+ */
+function diskWord(diskSpace) {
+  try {
+    const problem = diskSpace();
+    if (problem === null || problem === undefined) return null;
+    return problem.bytes !== null && problem.bytes > 0 ? "almost-full" : "full";
+  } catch {
+    return null;
+  }
+}
+
+/**
  * What a person reads when a launcher write found the disk full (ENOSPC, or a quota: EDQUOT): the
  * same thing with nothing to fix in OpenBots, so it says the disk and what frees it, with DISK_FULL.
  */
@@ -253,6 +268,8 @@ export async function startControlServer({
   defaultClickOrigin = null,
   notifyLookup,
   t3StartedAt = () => null,
+  /** The disk holding the server's data, nearly or quite full (diskSpace.mjs diskProblem: `{ bytes, text }`), else null. In /v1/health. */
+  diskSpace = () => diskProblem(paths.t3Home),
   /**
    * Whether the launcher is stopping, and why: `{ for: "restart" | "stop", at }` (ISO), else null.
    * In /v1/health, so a browser keeps it after the launcher is gone and says "Restarting…" only
@@ -702,7 +719,7 @@ export async function startControlServer({
     ["POST", ["v1", "t3-guard"], async (request) => signVerdict(guardToken, request.headers[NONCE_HEADER], await t3Guard.handle(await readJson(request, MAX_HOOK_INPUT_BYTES)))],
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
-    ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null, stopping: stopping() ?? null })],
+    ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null, stopping: stopping() ?? null, disk: diskWord(diskSpace) })],
     ...botsProviderRoutes({ paths, readJson, ensure, refreshPersonas }),
     ...executorRoutes({ paths, readJson, query, executorConfig, executorLive, allowedOrigin, devHostProblem, startTurnOn, turnOnState: () => turnOn }),
     ...connectorsRoutes({ paths, readJson, query }),

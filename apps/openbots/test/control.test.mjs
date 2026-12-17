@@ -164,6 +164,26 @@ describe("control API", () => {
       }
     });
 
+    it("says in /v1/health when the disk holding the server's data is full or almost full", async () => {
+      const cases = [
+        [() => ({ bytes: 0, text: "the disk holding ~/x is full (no room left)" }), "full"],
+        [() => ({ bytes: null, text: "the disk holding ~/x is full" }), "full"],
+        [() => ({ bytes: 12 * 1024 * 1024, text: "the disk holding ~/x is almost full (12 MB left)" }), "almost-full"],
+        [() => null, null],
+        [() => {
+          throw new Error("statfs failed");
+        }, null],
+      ];
+      for (const [diskSpace, word] of cases) {
+        const other = await startControlServer({ port: 0, paths: machine.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, diskSpace });
+        try {
+          assert.equal((await request(other.address().port, { headers: auth() })).json.disk, word);
+        } finally {
+          other.close();
+        }
+      }
+    });
+
     it("answers a full disk as one, with DISK_FULL and what frees it, never the error's own text", async () => {
       for (const code of ["ENOSPC", "EDQUOT"]) {
         const full = await startControlServer({ port: 0, paths: machine.paths, launcherVersion: "0.0.1", t3Version: "test", dev: false, ensureOnStart: false, t3StartedAt: () => {
