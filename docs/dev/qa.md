@@ -33,7 +33,7 @@ fail](#checks-that-sometimes-fail).
 | `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll; typed lines keep the newest row above the composer, and move nothing while you have scrolled up | the suite | 2 min (load 5-7, suite) |
 | `claude-locked-down-e2e.ts` | `--only claude-locked-down` | A locked-down Claude Bot asked to run a command: before, the card and the sandbox; locked, no card, no tool offered, the witness never runs (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 3-20), 12 checks |
 | `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, what `openbots status`, the setup row and Settings' Claude row say while it is refused and after signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 4 min (load 4-67), 23 checks |
-| `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 13 checks |
+| `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 16 checks |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
 | `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex, or (as the two below) when the Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
 | `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
@@ -1096,7 +1096,7 @@ kept in `unknown`; every request is in `log`.
 | Script | What it walks |
 | --- | --- |
 | `claude-refused-e2e.ts` | The sign-in ends mid-chat: the card, its Sign in, status and Settings while refused and after signing in again, Try again once |
-| `claude-routine-signed-out-e2e.ts` | A routine due while signed out: fails once, nothing reruns by itself, Try again runs the routine (not the person's last message) |
+| `claude-routine-signed-out-e2e.ts` | A routine due while signed out: fails once, Tasks lists it under Needs you in the card's words with the card's Sign in, nothing reruns by itself, Try again runs the routine (not the person's last message), then the old card drops its buttons and Tasks lets it go |
 | `claude-locked-down-e2e.ts` | The card and the sandbox before (the call that ran reads "Ran touch"); past Claude's settings limit the lock-down: no card, no tool offered, the witness command never runs and its step reads "Couldn't run touch". The filler folders are counted from the launcher's own record (a folder's share of the settings file follows this host's path lengths), at most 4 restarts and 4,000 folders; short of the lock-down it fails that one check |
 
 ## A Claude chat after a failed first run

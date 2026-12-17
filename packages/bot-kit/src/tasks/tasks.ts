@@ -12,6 +12,8 @@
 import type { AttentionInput, ChatQuestion, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 
 import { dayKey, epochOf } from "../chat/format.ts";
+import { failureAction, providerErrorReply } from "../chat/providerErrors.ts";
+import { CODEX_BOTS_INSTANCE_ID } from "../control/index.ts";
 import type { HandoffRecord } from "../handoffs/record.ts";
 import { replyMarker } from "../routines/outcome.ts";
 import { deriveAttention } from "../roster/attention.ts";
@@ -30,6 +32,8 @@ export interface TaskChat extends AttentionInput {
   /** The newest user-role message (the person, a routine or a wake; ISO), when the shell says. */
   readonly latestUserMessageAt?: string | null;
   readonly helperOf?: string | null;
+  /** The provider instance it runs on (a sign-in failure names who to sign in to). */
+  readonly model?: { readonly instanceId: string } | null;
 }
 
 /** A chat's newest message (the adapter's `ThreadPreview`), when the browser has read it. */
@@ -91,9 +95,15 @@ export interface TasksInput {
    * is not listed as done either. Waiting and Done stand.
    */
   readonly unreachable?: boolean;
+  /** Who each provider instance signs in with ("Claude", "Codex"; chat `signInName`), by instance id. */
+  readonly signInNames?: Readonly<Record<string, string>>;
 }
 
-export type WaitingKind = "question" | "approval" | "sign-in" | "handoff" | "answer" | "held" | "hand-back" | "failed";
+/**
+ * "signed-out": a run that failed because the provider refused the sign-in (its chat's card asks
+ * to sign in again): it needs the person, whether or not they saw it, until a later run answers.
+ */
+export type WaitingKind = "question" | "approval" | "sign-in" | "signed-out" | "handoff" | "answer" | "held" | "hand-back" | "failed";
 
 interface TaskBase {
   /** Stable across rebuilds: the row's React key and the list's focus memory. */
@@ -117,6 +127,8 @@ export interface WaitingTask extends TaskBase {
   readonly other: string | null;
   /** What the pending request is about, when read: a question's options, an approval's call. */
   readonly detail: ThreadPendingPreview | null;
+  /** A "signed-out" row's Settings row, where its Sign in lands (the chat card's link). */
+  readonly signInRow?: "claude" | "codex";
 }
 
 export interface WorkingTask extends TaskBase {
@@ -159,6 +171,8 @@ export interface Tasks {
 }
 
 const ACTIVE = new Set(["preparing", "starting", "queued", "running"]);
+/** A chat whose latest run finished with a reply (not a failure, not cut short, not at work). */
+const ANSWERED = new Set(["completed", "idle"]);
 /** A run that ended before it finished: a Stop (`interrupted`) or a restart (`cancelled`, the server's recovery). */
 const STOPPED = new Set(["interrupted", "cancelled"]);
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -187,6 +201,12 @@ function works(chat: TaskChat): boolean {
   return state === "working" || state === "thinking";
 }
 
+/** The chat's failure is the provider refusing the sign-in, as its card says (chat `failureAction`, read as the sidebar reads it). */
+function signedOut(thread: RosterThread): boolean {
+  const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;
+  return failureAction({ failureClass: "unknown", code: null, message: thread.lastError ?? null, retryable: null, words: errorReply }) === "sign-in";
+}
+
 export function buildTasks(input: TasksInput): Tasks {
   const { now } = input;
   const today = dayKey(now, input.timeZone);
@@ -200,6 +220,11 @@ export function buildTasks(input: TasksInput): Tasks {
   const homeOf = new Map(input.bots.map((bot) => [bot.slug, bot.homeThreadId] as const));
   const chatOf = (slug: string, threadId: string | null) => (threadId === null || threadId === homeOf.get(slug) ? null : threadId);
   const chats = input.chats.filter((chat) => !chat.helperOf && byProject.has(chat.projectId));
+  // A later run of the same Bot, in any of its chats, that finished and answered: the sign-in works again.
+  const answeredSince = (failed: TaskChat, bot: TaskBot) => {
+    const at = epochOf(failed.latestRunCompletedAt) ?? -Infinity;
+    return chats.some((other) => other !== failed && byProject.get(other.projectId) === bot && ANSWERED.has(other.status) && (epochOf(other.latestRunCompletedAt) ?? -Infinity) > at);
+  };
   const routines = input.routines ?? [];
 
   const waiting: Array<WaitingTask> = [];
@@ -216,11 +241,20 @@ export function buildTasks(input: TasksInput): Tasks {
   for (const chat of chats) {
     if (busy.has(chat.id)) continue;
     const bot = byProject.get(chat.projectId)!;
-    // A failure nobody has looked at yet (the sidebar's red mark): it needs a Try again.
     const attention = deriveAttention(chat);
+    const message = preview(chat.id);
+    const thread: RosterThread = { ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } };
+    // A run that failed on the sign-in needs the person until a later run of that Bot answers, seen
+    // or not: its line is the chat card's own words, and it lands where the card's Sign in does.
+    if (chat.status === "failed" && signedOut(thread) && !answeredSince(chat, bot)) {
+      const instanceId = chat.model?.instanceId ?? "";
+      const line = statusLine(thread, attention, null, input.signInNames?.[instanceId] ?? null);
+      waiting.push({ key: `signed-out:${chat.id}`, kind: "signed-out", slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at: epochOf(chat.latestRunCompletedAt), requestId: null, other: null, detail: null, signInRow: instanceId === CODEX_BOTS_INSTANCE_ID ? "codex" : "claude" });
+      busy.add(chat.id);
+      continue;
+    }
+    // A failure nobody has looked at yet (the sidebar's red mark): it needs a Try again.
     if (attention.state === "failed" && rosterStatus(attention) === "error") {
-      const message = preview(chat.id);
-      const thread: RosterThread = { ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } };
       waiting.push({ key: `failed:${chat.id}`, kind: "failed", slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line: statusLine(thread, attention), at: epochOf(chat.latestRunCompletedAt), requestId: null, other: null, detail: null });
       busy.add(chat.id);
     }

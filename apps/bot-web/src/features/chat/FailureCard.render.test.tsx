@@ -32,11 +32,11 @@ const row = (action: ErrorRow["action"], canRetry: boolean): ErrorRow => ({
   continues: true,
 });
 
-async function mount(next: ErrorRow, onRetry = () => {}, signInRow?: "claude" | "codex") {
+async function mount(next: ErrorRow, onRetry = () => {}, signInRow?: "claude" | "codex", settled?: boolean) {
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
-  await act(async () => root.render(createElement(FailureCard, { modelSwitch: null, onRetry, row: next, signInRow })));
+  await act(async () => root.render(createElement(FailureCard, { modelSwitch: null, onRetry, row: next, signInRow, settled })));
   const buttons = [...element.querySelectorAll<HTMLElement>("button, a")];
   return { element, buttons, labels: buttons.map((button) => button.textContent?.trim()), unmount: () => act(async () => root.unmount()) };
 }
@@ -60,6 +60,16 @@ describe("the failure card's one action", () => {
     const codex = await mount(row("sign-in", true), () => {}, "codex");
     expect(codex.element.querySelector("[data-testid=error-sign-in]")?.getAttribute("href")).toBe("/settings?row=codex#usage");
     await codex.unmount();
+  });
+
+  it("a settled card is history: its words stay, Try again and Sign in go", async () => {
+    const card = await mount(row("sign-in", true), () => {}, "claude", true);
+    expect(card.labels).toEqual([]);
+    expect(card.element.textContent).toContain("One sentence.");
+    await card.unmount();
+    const retry = await mount(row("retry", true), () => {}, undefined, true);
+    expect(retry.labels).toEqual([]);
+    await retry.unmount();
   });
 
   it("see usage: the plan's usage, never a retry", async () => {
