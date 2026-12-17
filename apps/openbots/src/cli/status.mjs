@@ -67,9 +67,14 @@ export async function status(cli) {
   // The recorded ports are this install's; a flag or variable asking for others is said apart from them.
   const asked = portConflicts(cli.ports, cli.recordedPorts);
   const aside = cli.setAside.length > 0 ? `; not using ${cli.setAside.map((entry) => `${entry.source}=${entry.port}`).join(", ")} while it runs on these (unset ${cli.setAside.length === 1 ? "it" : "them"}, or \`${cli.layout.dev ? "npm run openbots --" : "openbots"} restart --port N\` to move it)` : "";
+  const askedWords = asked.length > 0 ? `; asked for ${asked.map((entry) => `${entry.label} :${entry.port} (${entry.source})`).join(", ")}` : "";
   const portsLine = cli.recordedPorts
-    ? `server :${cli.recordedPorts.t3}, web app :${cli.recordedPorts.web}, launcher API :${cli.recordedPorts.control} (as recorded by its last start)${asked.length > 0 ? `; asked for ${asked.map((entry) => `${entry.label} :${entry.port} (${entry.source})`).join(", ")}` : ""}${aside}`
+    ? `server :${cli.recordedPorts.t3}, web app :${cli.recordedPorts.web}, launcher API :${cli.recordedPorts.control} (as recorded by its last start)${askedWords}${aside}`
     : `server :${cli.t3Port}, web app :${cli.webPort}, launcher API :${cli.ctlPort}`;
+  // A person opens the web app; the server's and the launcher API's ports are for --verbose (and a port asked for apart from them, which they can act on).
+  const page = `http://127.0.0.1:${cli.recordedPorts?.web ?? cli.webPort}`;
+  const portsShown = cli.values.verbose === true || askedWords !== "" || aside !== "";
+  const notRunningWhere = cli.values.verbose === true ? portsLine : `\`openbots start\` opens it at ${page}${askedWords}${aside}`;
   // Always on (install-v04 §3.6): what keeps it running, from the service manager, not only the pidfile.
   const service = cli.layout.dev ? null : serviceCli(cli).status();
   const install = cli.layout.dev ? null : readInstall(cli.layout);
@@ -83,7 +88,8 @@ export async function status(cli) {
   const nativeSettings = nativeSettingNotes(process.env, { serverHome: cli.layout.serverHome ?? os.homedir() });
   if (!cli.values.json && blockers.length > 0) {
     show("needs you:");
-    for (const blocker of blockers) show(`  ! ${blocker.id}: ${blocker.text}`);
+    // The sentence only: a blocker's id is for --json.
+    for (const blocker of blockers) show(`  ! ${blocker.text}`);
   }
   if (cli.values.json) {
     process.stdout.write(
@@ -91,11 +97,11 @@ export async function status(cli) {
     );
   } else if (running) {
     // Ids, pids and the server's own version are for --verbose, the dev stack (whose people stop it by pid) and --json.
-    show(`running: OpenBots ${cli.version} at ${cli.t3Url}${cli.values.verbose ? `, server ${env.serverVersion}, environment ${env.environmentId}` : ""}`);
+    // The page a person opens (what `start` says is up); the server's own address with --verbose.
+    show(`running: OpenBots ${cli.version} at ${state?.webUrl ?? cli.t3Url}${cli.values.verbose ? `, server ${env.serverVersion} at ${cli.t3Url}, environment ${env.environmentId}` : ""}`);
     if (cli.values.verbose || cli.layout.dev) show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
     else if (state?.restarts > 0) show(`the server restarted by itself ${state.restarts === 1 ? "once" : `${state.restarts} times`} since the start (\`openbots logs\` says why)`);
-    if (state?.webUrl) show(`OpenBots web app: ${state.webUrl}`);
-    show(`ports: ${portsLine}`);
+    if (portsShown) show(`ports: ${portsLine}`);
     show(stateLine(cli));
     // A full disk: every message and sign-in fails to save until there is room.
     const disk = diskProblem(cli.layout.t3Home, { shown: homeShort(cli.layout.t3Home) });
@@ -110,9 +116,9 @@ export async function status(cli) {
     const down = serverKeepsExiting(cli, state);
     if (down === null) show(`starting: the server isn't answering yet (${cli.t3Url}); run \`openbots status\` again in a moment`);
     else show(`not working: the server ${down.restarts === 1 ? "exited" : "keeps exiting"} (${down.restarts} restart${down.restarts === 1 ? "" : "s"}${down.exit})${down.why}`);
-    show(`ports: ${portsLine}`);
+    if (portsShown) show(`ports: ${portsLine}`);
   } else {
-    show(cli.recordedPorts === null ? `not running: this install hasn't started yet (it will use ${portsLine}; state ${cli.layout.root})` : `not running (${portsLine}; state ${cli.layout.root})`);
+    show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; state ${cli.layout.root})`);
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): said plainly.
   const appsLine = managedAppsLine(cli.layout);
