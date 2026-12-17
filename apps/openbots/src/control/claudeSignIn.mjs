@@ -11,7 +11,10 @@
 // trusts in the end). The link, the code and the CLI's output are never logged or stored.
 //
 // States: idle → starting → waiting (the link is known) → checking → connected | failed | cancelled.
-// A failed, cancelled or timed-out sign-in can be started again.
+// A failed, cancelled or timed-out sign-in can be started again. "connected" is said for
+// CONNECTED_HOLD_MS, while T3's probe catches up, then the sign-in reads as idle again: past that,
+// T3's probe alone says whether the Bots are signed in, and a sign-in that ended or was refused
+// since gets the app's Connect Claude button back, not a "Checking your sign-in…" that never ends.
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -22,6 +25,8 @@ import { APP_SIGN_IN_MARKER, SYSTEM_PATH_DIRS } from "./sandbox.mjs";
 export const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
 const OUTPUT_LIMIT = 32 * 1024;
 const STATUS_TIMEOUT_MS = 30_000;
+/** How long a confirmed sign-in reads as "connected" (the app waits that long for T3's probe to say signed in). */
+export const CONNECTED_HOLD_MS = 60_000;
 /** Hosts a sign-in link may point at: Claude's own. Anything else the CLI prints is never handed on. */
 const LINK_HOSTS = /^(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)$/u;
 /** What a pasted code may be: Claude's are letters, digits and `-_#.~`. */
@@ -71,8 +76,9 @@ export function signInEnvironment({ claude, configDir, home, platform = process.
  * One sign-in at a time. `claudePath()`: the CLI to run (null: not installed); `onConnected()`:
  * after a sign-in is confirmed (the launcher points the Bots at it and asks T3 to look again).
  */
-export function createClaudeSignIn({ configDir, home, claudePath, onConnected = () => {}, log = () => {}, timeoutMs = SIGN_IN_TIMEOUT_MS, spawnImpl = spawn, platform = process.platform }) {
+export function createClaudeSignIn({ configDir, home, claudePath, onConnected = () => {}, log = () => {}, timeoutMs = SIGN_IN_TIMEOUT_MS, spawnImpl = spawn, platform = process.platform, now = Date.now }) {
   let state = { phase: "idle", url: null, needsCode: false, failure: null, startedAt: null };
+  let connectedAt = null;
   let child = null;
   let output = "";
   let submitted = false;
@@ -133,7 +139,7 @@ export function createClaudeSignIn({ configDir, home, claudePath, onConnected = 
     });
 
   return {
-    state: () => state,
+    state: () => (state.phase === "connected" && connectedAt !== null && now() - connectedAt >= CONNECTED_HOLD_MS ? { ...state, phase: "idle" } : state),
     /** Starts a sign-in, or returns the one under way. */
     start() {
       if (["starting", "waiting", "checking"].includes(state.phase)) return state;
@@ -200,6 +206,7 @@ export function createClaudeSignIn({ configDir, home, claudePath, onConnected = 
             // Linux reads the credentials file itself; on macOS the next sign-in writes it again.
           }
           set({ phase: "connected", failure: null });
+          connectedAt = now();
           log("claude sign-in: connected");
           try {
             onConnected();
