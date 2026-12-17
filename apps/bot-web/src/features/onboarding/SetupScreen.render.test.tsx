@@ -65,9 +65,9 @@ vi.mock("../details/panelNav", () => ({ requestPanelPlace: (place: unknown) => v
 vi.mock("@tanstack/react-router", async () => {
   const { createElement } = await import("react");
   return {
-    useNavigate: () => () => undefined,
-    Link: (props: { readonly to: string; readonly children?: unknown; readonly "data-testid"?: string; readonly onClick?: () => void }) =>
-      createElement("a", { href: props.to, "data-testid": props["data-testid"], onClick: (event: Event) => (event.preventDefault(), props.onClick?.()) }, props.children as never),
+    useNavigate: () => async (to: unknown) => void panelRequests.push({ navigate: to }),
+    Link: (props: { readonly to: string; readonly children?: unknown; readonly "data-testid"?: string; readonly onClick?: (event: unknown) => void }) =>
+      createElement("a", { href: props.to, "data-testid": props["data-testid"], onClick: props.onClick }, props.children as never),
   };
 });
 
@@ -213,7 +213,7 @@ describe("the one setup screen", () => {
     // Its chat, with the panel's Delete open over it (what `/bots/<slug>/delete` asks for, which from here would close back to this page).
     panelRequests.length = 0;
     await act(async () => link?.click());
-    expect(panelRequests).toEqual([{ slug: "old-helper", tab: "advanced", page: null, dialog: "delete" }]);
+    expect(panelRequests).toEqual([{ navigate: { to: "/bots/old-helper" } }, { slug: "old-helper", tab: "advanced", page: null, dialog: "delete" }]);
   });
 
   it("AppArmor blocks the sandbox (stock Ubuntu 23.10+): the one sudo step, why in plain words, and how to undo it one tap away", async () => {

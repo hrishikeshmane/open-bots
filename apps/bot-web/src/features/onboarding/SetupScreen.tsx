@@ -202,6 +202,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
   // the chat's blocker says the same (bot-kit runBlocker.ts).
   const lockedDown = check.id === "sandbox" && check.summary === LOCKED_DOWN_SUMMARY;
   const words = lockedDown ? { title: "Too many Bots to keep apart", line: () => `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` } : FIX_WORDS[check.id];
+  const navigate = useNavigate();
   // The way to what it asks: the Delete dialog of the Bot used least recently (it names the Bot and
   // asks first), in its panel over its chat. Only a Bot the server knows has a chat to open.
   const directory = useBotDirectory();
@@ -230,7 +231,13 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
           What this changes, and how to undo it
         </a>
       ) : toDelete !== null ? (
-        <Link className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center" data-testid="setup-fix-delete" onClick={() => requestPanelPlace({ slug: toDelete, tab: "advanced", page: null, dialog: "delete" })} to={botPath(toDelete)}>
+        <Link className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center" data-testid="setup-fix-delete" onClick={(event) => {
+            // The panel opens for a Bot whose chat is on screen: the chat first, then the ask.
+            event.preventDefault();
+            void navigate({ to: botPath(toDelete) }).then(() => requestPanelPlace({ slug: toDelete, tab: "advanced", page: null, dialog: "delete" }));
+          }}
+          to={botPath(toDelete)}
+        >
           Delete a Bot you don't use
         </Link>
       ) : check.id === "sandbox" && !lockedDown ? (
