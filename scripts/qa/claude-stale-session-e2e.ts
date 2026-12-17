@@ -15,7 +15,7 @@
 //   3. the session after that resumes normally: a third turn replies on the saved transcript.
 //
 //   node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882] [--claude <native binary>] [--keep]
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
@@ -125,6 +125,26 @@ const STUB_ENV: Record<string, string> = {
 // ---- a private launcher and T3, without the sandbox tools at first ----------------------------
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-stale-session-e2e-")));
 fs.chmodSync(scratch, 0o700);
+/**
+ * The launcher's PATH for the Bots, as it is: its provider pickup (control/providerPickup.mjs) looks
+ * every 30 s and rewrites an instance whose environment is not the launcher's, and T3 ends every
+ * turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so a PATH of
+ * our own was put back a few seconds in and could cut a turn off. Refused unless the `claude` it
+ * finds is the native binary (never a wrapper that may reach a real provider).
+ */
+function launcherClaudePath(value: string): string {
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: value } }).stdout.trim();
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return null;
+    }
+  };
+  if (found === "" || real(found) !== real(native.path!)) throw new Error(`\`claude\` on the launcher's PATH for the Bots is ${found || "missing"}, not the native ${native.path}: refusing`);
+  return value;
+}
+
 const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), process.env.PATH ?? "");
 const env: Record<string, string | undefined> = {
   ...process.env,
@@ -132,6 +152,9 @@ const env: Record<string, string | undefined> = {
   PATH: `${claudeBin}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
+  // Never the owner's own Claude Code settings (their provider variables would join the Bots'
+  // instance at the pickup's next look, and that rewrite ends a turn under way): a file that isn't there.
+  OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "no-owner-claude-settings.json"),
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
 };
@@ -250,7 +273,8 @@ try {
     throw new Error(cannotRun);
   }
   check("2: the sandbox tools are installed", withTools.ok && withTools.value.sandbox.available === true, withTools.ok ? withTools.value.sandbox : withTools.error);
-  if (withTools.ok) await register([...withTools.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))]);
+  // The launcher's own PATH now (its pickup rewrites any other, and that rewrite ends a turn under way).
+  if (withTools.ok) await register([...withTools.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))]);
   // The thread's session restarts (bot-web's restart after a settings change), so the next turn runs with the tools on PATH.
   const restarted = await withT3Script(t3("orchestration:operate", "orchestration:read"), (client) => client.restartIdleSession(threadId));
   check("2: the chat's quiet session restarts onto the new PATH", restarted === "restarted" || restarted === "none", restarted);

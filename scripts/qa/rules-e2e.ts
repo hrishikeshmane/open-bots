@@ -24,7 +24,7 @@
 //         web?" (without the tool, "Use the web?"; never "Fetch a web page?").
 //
 //   node scripts/qa/rules-e2e.ts [--t3-port 4851 --control-port 4852] [--claude <native binary>] [--keep]
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
@@ -68,6 +68,26 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
   const text = detail === undefined ? "" : typeof detail === "string" ? detail : JSON.stringify(detail);
   say(`${ok ? "PASS" : "FAIL"}  ${name}${text ? `  (${text.slice(0, 700)})` : ""}`);
 };
+
+/**
+ * The launcher's PATH for the Bots, as it is: its provider pickup (control/providerPickup.mjs) looks
+ * every 30 s and rewrites an instance whose environment is not the launcher's, and T3 ends every
+ * turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so a PATH of
+ * our own was put back a few seconds in and could cut a turn off. Refused unless the `claude` it
+ * finds is the native binary (never a wrapper that may reach a real provider).
+ */
+function launcherClaudePath(value: string): string {
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: value } }).stdout.trim();
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return null;
+    }
+  };
+  if (found === "" || real(found) !== real(native.path!)) throw new Error(`\`claude\` on the launcher's PATH for the Bots is ${found || "missing"}, not the native ${native.path}: refusing`);
+  return value;
+}
 
 // ---- the stub model (Anthropic Messages, streamed) -------------------------------------------
 let folder = "";
@@ -171,6 +191,9 @@ const env: Record<string, string | undefined> = {
   PATH: `${claudeBin}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
+  // Never the owner's own Claude Code settings (their provider variables would join the Bots'
+  // instance at the pickup's next look, and that rewrite ends a turn under way): a file that isn't there.
+  OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "no-owner-claude-settings.json"),
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
 };
@@ -199,7 +222,13 @@ try {
   const kept = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as { env?: Record<string, string> };
   check("setup: the bots settings point Claude at the stub (and nothing else)", kept.env?.ANTHROPIC_BASE_URL === stubUrl && kept.env?.CLAUDE_CODE_USE_BEDROCK === "0", kept.env);
   // claude-bots in the private T3, the way bot-web's Set up registers it, plus the stub env and this native binary first on PATH.
-  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // The launcher's own environment, PATH included (its pickup rewrites any other, and that rewrite
+  // ends the turn under way: launcherClaudePath), plus the stub's.
+  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // From our registration on, the launcher's pickup has nothing to rewrite (checked at the end).
+  const supervisorLog = path.join(scratch, "logs", "supervisor.log");
+  const pickupFrom = fs.existsSync(supervisorLog) ? fs.statSync(supervisorLog).size : 0;
+  const pickupRewrites = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(pickupFrom).split("\n").filter((line) => /providers: updated claude-bots/.test(line)) : []);
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
 
@@ -251,6 +280,34 @@ try {
     }
     return false;
   };
+  /**
+   * When no card came: what the turn did (its run record, the error the server recorded, the
+   * stub's requests since the send and Claude's transcript of the session), so a failure names its cause.
+   */
+  const whyNoCard = async (label: string, askedBefore: number) => {
+    const chat = await chatNow();
+    const run = chat.runs.at(-1);
+    say(`      ${label} no card: the turn's run ${JSON.stringify(run ?? null)}; stub requests since the send ${requests - askedBefore}`);
+    say(`      ${label} its items: ${JSON.stringify(chat.items.filter((item) => item.runId === run?.id).map((item) => (item.kind === "error" ? { kind: "error", code: item.code, failureClass: item.failureClass, message: item.message } : { kind: item.kind, text: "text" in item ? String(item.text).slice(0, 200) : undefined, status: "status" in item ? item.status : undefined })))}`);
+    const projects = path.join(scratch, "claude-bots", "projects");
+    const transcripts = fs.existsSync(projects) ? fs.readdirSync(projects, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(projects, name)) : [];
+    const newest = transcripts.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+    if (newest !== undefined) for (const line of fs.readFileSync(newest, "utf8").trim().split("\n").slice(-8)) say(`      ${label} transcript entry: …${line.slice(-400)}`);
+    // Why a turn could not start is only in the server's log (T3 keeps the cause out of the chat):
+    // its warnings and errors, and the launcher's, never a pairing or token line.
+    for (const [name, file] of [["server", "server.log"], ["launcher", "supervisor.log"]] as const) {
+      const log = path.join(scratch, "logs", file);
+      const all = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : [];
+      // Each warning or error with the lines after it (T3 prints its fields below the message).
+      const picked = new Set<number>();
+      all.forEach((line, index) => {
+        const header = name === "server" ? /^\[[\d:.]+\] (WARN|ERROR|FATAL)\b/.test(line) : /error|fail|couldn't|can't/i.test(line);
+        if (header && !/keep-awake|OTEL/.test(line)) for (let at = index; at < Math.min(all.length, index + (name === "server" ? 12 : 1)); at += 1) picked.add(at);
+      });
+      const lines = [...picked].sort((a, b) => a - b).map((index) => all[index]!).filter((line) => !/token|pair/i.test(line));
+      for (const line of lines.slice(-120)) say(`      ${label} ${name} log: ${line.slice(0, 500)}`);
+    }
+  };
   const seen = new Set<string>();
   /** Sends `prompt` once the last turn has ended, as a person does after its reply (a send into a turn still ending is queued behind it). */
   const sendWhenIdle = async (prompt: string) => {
@@ -259,10 +316,14 @@ try {
     await withT3Script(t3(), (client) => client.send(threadId, prompt));
   };
   const ruleFlow = async (label: string, prompt: string, expectKind: string) => {
+    const asked = requests;
     await sendWhenIdle(prompt);
     const first = await nextCard(seen);
     check(`${label}: the first card arrives (${expectKind})`, first?.card.requestKind === expectKind, first?.card ?? "no card");
-    if (!first) return null;
+    if (!first) {
+      await whyNoCard(label, asked);
+      return null;
+    }
     // The launcher's answerer may still be connecting to the private T3 (it backs off while T3 starts).
     let offer = await control.rules.check(slug, { threadId, requestId: first.card.requestId });
     for (let tries = 0; tries < 30 && offer.ok && !offer.value.offered && /not connected/.test(offer.value.reason ?? ""); tries += 1) {
@@ -411,9 +472,18 @@ try {
   // A WebSearch whose query reads like a URL (QA-2 item 4): T3 shows it exactly like a WebFetch
   // (prompt and pattern are the query, no tool name), so only Claude's own record tells them apart.
   await sendWhenIdle("SCRIPT-search");
-  const searched = await nextCard(seen, 45_000);
+  let searched = await nextCard(seen, 45_000);
   check("search: the WebSearch card arrives (command)", searched?.card.requestKind === "command", searched?.card ?? "no card");
   if (searched) {
+    // The card can show before T3 has filled in its prompt (a runner saw it empty twice in 24): read it again until it has one.
+    const shownAt = Date.now();
+    while (searched.card.prompt == null && Date.now() - shownAt < 10_000) {
+      await sleep(200);
+      const chat = await chatNow();
+      const again = chat.pending.approvals.find((approval) => approval.requestId === searched!.card.requestId);
+      if (again) searched = { chat, card: again };
+    }
+    say(`      search: the card's prompt was there ${Date.now() - shownAt} ms after the card`);
     const item = searched.chat.items.find((entry) => entry.kind === "web_search" && entry.nativeId === searched.card.nativeId) ?? null;
     check("search: T3 shows it like a fetch (its prompt and pattern are the URL-shaped query)", item?.kind === "web_search" && item.patterns[0] === searched.card.prompt && /^https:/.test(searched.card.prompt ?? ""), { prompt: searched.card.prompt, item });
     const offer = await offerFor(searched.card.requestId);
@@ -429,6 +499,16 @@ try {
   const finalRules = await rulesNow();
   check("the Rules section lists five rules (the two from closed cards included)", finalRules.length === 5, finalRules.map((rule) => [rule.kind, rule.match, rule.uses]));
   say(`stub model requests: ${requests} (no other model was reachable)`);
+  // What the pickup changed: each entry whose value differs from what this script registered.
+  const t3Instance = (() => {
+    try {
+      return (JSON.parse(fs.readFileSync(path.join(scratch, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value?: string }> }> }).providerInstances?.["claude-bots"]?.environment ?? [];
+    } catch {
+      return [];
+    }
+  })();
+  const changed = [...new Set([...environment.map((entry) => entry.name), ...t3Instance.map((entry) => entry.name)])].filter((name) => environment.find((entry) => entry.name === name)?.value !== t3Instance.find((entry) => entry.name === name)?.value);
+  check("setup: the launcher's provider pickup never rewrote the instance under the turns (a rewrite ends every turn under way)", pickupRewrites().length === 0, { rewrites: pickupRewrites(), changed });
 } catch (error) {
   failures += 1;
   say(`FAIL  ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
