@@ -197,22 +197,36 @@ while doing it.
 4. **Files over 600 lines doing several jobs: mostly split.** Each was split by a pure move,
    along a seam that holds its own state or none and calls one way. A closure that holds one
    tick's state was left whole.
-   Line counts before the split, and on `main` ba8f9f27 (2026-12-15):
-   - bot-kit `chat/feed.ts`: 3,002 lines, now 2,020, plus `feedRows.ts`, `feedRules.ts` and
-     `feedChanges.ts`.
+   Line counts before the split, and after the second round of splits (2026-12-16):
+   - bot-kit `chat/feed.ts`: 3,002 lines, now 1,818, plus `feedRows.ts`, `feedRules.ts`,
+     `feedChanges.ts`, `feedParts.ts` (rows built without a cache) and `feedOutcomes.ts`.
+   - bot-kit `chat/destination.ts`: 1,227, now 30: it re-exports `destinationInput.ts`,
+     `destinationView.ts`, `rawMessage.ts`, `safeText.ts` and `knownDestinations.ts` (the launcher's
+     kit loads it by name).
    - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
    - `scripts/qa/calm-shots.ts`: 1,602, now 431, plus `calm-shots-seed.ts`, `calm-shots-surfaces.ts` and `calm-shots-audit.ts`.
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
-   - `control/server.mjs`: 1,607, now 1,206, plus `<area>Api.mjs`.
+   - `control/server.mjs`: 1,607, now 1,146, plus `<area>Api.mjs` and `httpIo.mjs` (a request's
+     body and path, the answer).
    - `control/botsSettings.mjs`: 1,786, now 377, plus five parts (`botsPolicy`, `botsRules`,
      `botsSettingsMerge`, `botsSettingsState`, `botsProviderInfo`).
    - `control/sandbox.mjs`: 1,235, now 1,033, plus `sandboxProviderEnv.mjs` and `sandboxProbe.mjs`.
    - `channels/host.mjs` (now 1,294), `control/handoffWorker.mjs` (1,261) and `computer/host.mjs`
      (1,237) lost only their leaves. Each is one closure over shared state, and its rules depend
      on call order inside it, so cutting it would need one wide context object passed
-     everywhere.
+     everywhere. `control/roomHost.mjs` (1,216) is the same: one closure over its rooms' one writer.
+   - bot-web `features/chat/Composer.tsx`: 1,490, now 1,111, plus `composerTypes.ts`,
+     `composerSlots.tsx`, `composerTiles.tsx` and the hooks `useComposerMenu`, `useComposerUploads`
+     and `useComposerDrop` (each called where its lines stood: the same hooks in the same order).
+   - bot-web `features/chat/Feed.tsx`: 1,261, now 804, plus `FeedRow.tsx` (one row's view; the
+     scroller's anchoring, window, paging and pill share one component's refs and stay).
+   - `scripts/verify-bots-offline.mjs`: 4,255, now 224 (its header, the order, the summary),
+     plus `scripts/lib/botsOffline/` (setup, the scratch host, the harness, and one file per check
+     group under `checks/`, imported in order: [verify-suites.md](verify-suites.md)).
+   - `scripts/qa/calm-shots.ts`: 1,602, now 431, plus `calm-shots-seed.ts`, `calm-shots-surfaces.ts`
+     and `calm-shots-audit.ts`.
 
-   Still large: bot-web `Composer.tsx` (1,483), `Feed.tsx` (1,254) and `ChatView.tsx` (1,078). Cost M each; risk
+   Still large: bot-web `ChatView.tsx` (1,040) and bot-ui `chat/Cards.tsx` (1,203). Cost M each; risk
    medium, because other work changes the chat files most. A line count is not a design, so no
    check fails on size. The seams above are the rule.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and
