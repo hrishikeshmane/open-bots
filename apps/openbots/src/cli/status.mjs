@@ -18,7 +18,7 @@ import { portConflicts, portHolder } from "../ports.mjs";
 import { readRemote, remoteState, remoteUrls } from "../remote/config.mjs";
 import { serviceProblemText, serviceWords } from "../service.mjs";
 import { hostEnvFile } from "../serviceEnv.mjs";
-import { SIGN_IN_BLOCKER, statusBlockers } from "../statusBlockers.mjs";
+import { SIGN_IN_BLOCKER, SIGN_IN_ENDED_BLOCKER, statusBlockers } from "../statusBlockers.mjs";
 import { currentServerLog, descriptor, fileSize, neverStarted, NOT_SET_UP, notSetUp, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
 import { serviceCli } from "./lifecycle.mjs";
 
@@ -52,8 +52,8 @@ export function channelsLine(summaries, { packaged = PACKAGED } = {}) {
  * first screen, signed in).
  */
 export function blockerWords(blocker, { running }) {
-  if (running || blocker.text !== SIGN_IN_BLOCKER) return blocker.text;
-  return SIGN_IN_BLOCKER.replace("`openbots open`", "`openbots start`");
+  if (running || (blocker.text !== SIGN_IN_BLOCKER && blocker.text !== SIGN_IN_ENDED_BLOCKER)) return blocker.text;
+  return blocker.text.replace("`openbots open`", "`openbots start`");
 }
 
 export async function status(cli) {
