@@ -12,7 +12,7 @@
  * held room are the bottom's; leaving it is what a scroll up does too).
  */
 import { feedUnreadSpan, UNREAD_KEY, withUnreadLine, type BotFeedRow, type UnreadSpan } from "@open-bots/bot-kit/chat";
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 
 interface Frozen {
   readonly scope: string;
@@ -25,6 +25,9 @@ interface Frozen {
 /**
  * A Bot's chat: `rows` with the line in place (the same array when there is none). `rows` are what
  * the feed shows; `all` the chat's rows with the dock's cards, whose newest time ends the span.
+ * `settled`: the span is fixed (the server's mark was read and the chat is live), so the open may
+ * look for the line (useOpenAtLine `ready`): when the mark comes after the chat's first live commit,
+ * the line comes with it.
  */
 export function useUnreadLine(options: {
   readonly scope: string;
@@ -32,19 +35,20 @@ export function useUnreadLine(options: {
   readonly all: ReadonlyArray<BotFeedRow>;
   /** The chat is in sync (its first live commit fixes the span). */
   readonly live: boolean;
-  /** The thread's summary has been read (`lastVisitedAt` below is the server's, not a guess). */
+  /** The server's mark has been read (`lastVisitedAt` below is the live shell's, never this browser's cache: t3 `visitMarkAtom`). */
   readonly known: boolean;
   readonly lastVisitedAt: string | null | undefined;
   /** Older history is still to load above the first row. */
   readonly earlier: boolean;
-}): ReadonlyArray<BotFeedRow> {
+}): { readonly rows: ReadonlyArray<BotFeedRow>; readonly settled: boolean } {
   const frozen = useRef<Frozen | null>(null);
   // Read during render, so the first live render already has the line (idempotent: the same inputs give the same state).
   if (frozen.current === null || frozen.current.scope !== options.scope) frozen.current = { scope: options.scope, since: undefined, span: undefined };
   const state = frozen.current;
   if (state.since === undefined && options.known) state.since = options.lastVisitedAt ?? null;
   if (state.span === undefined && options.live && state.since !== undefined) state.span = feedUnreadSpan(options.all, state.since);
-  return withUnreadLine(options.rows, state.span ?? null, { earlier: options.earlier });
+  const rows = withUnreadLine(options.rows, state.span ?? null, { earlier: options.earlier });
+  return useMemo(() => ({ rows, settled: state.span !== undefined }), [rows, state.span]);
 }
 
 /**
