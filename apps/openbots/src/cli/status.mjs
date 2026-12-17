@@ -18,7 +18,7 @@ import { portConflicts, portHolder } from "../ports.mjs";
 import { readRemote, remoteState, remoteUrls } from "../remote/config.mjs";
 import { serviceProblemText, serviceWords } from "../service.mjs";
 import { hostEnvFile } from "../serviceEnv.mjs";
-import { statusBlockers } from "../statusBlockers.mjs";
+import { SIGN_IN_BLOCKER, statusBlockers } from "../statusBlockers.mjs";
 import { currentServerLog, descriptor, fileSize, neverStarted, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
 import { serviceCli } from "./lifecycle.mjs";
 
@@ -44,6 +44,16 @@ export async function statusBots(cli) {
 export function channelsLine(summaries, { packaged = PACKAGED } = {}) {
   const unset = !packaged && summaries.some((summary) => /^Cannot find (package|module) /u.test(summary.error ?? ""));
   return unset ? "channels: can't be read until this checkout is set up: run `npm run setup`" : channelsStatusText(summaries);
+}
+
+/**
+ * A blocker's sentence as `status` prints it. The sign-in one sends a person to `openbots open`,
+ * which refuses a stopped install: while it isn't running, `openbots start` (it opens the same
+ * first screen, signed in).
+ */
+export function blockerWords(blocker, { running }) {
+  if (running || blocker.text !== SIGN_IN_BLOCKER) return blocker.text;
+  return SIGN_IN_BLOCKER.replace("`openbots open`", "`openbots start`");
 }
 
 export async function status(cli) {
@@ -89,7 +99,7 @@ export async function status(cli) {
   if (!cli.values.json && blockers.length > 0) {
     show("needs you:");
     // The sentence only: a blocker's id is for --json.
-    for (const blocker of blockers) show(`  ! ${blocker.text}`);
+    for (const blocker of blockers) show(`  ! ${blockerWords(blocker, { running })}`);
   }
   if (cli.values.json) {
     process.stdout.write(
