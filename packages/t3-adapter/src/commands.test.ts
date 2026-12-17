@@ -1,7 +1,7 @@
 import { OrchestrationV2DispatchCommandError, PersistChatAttachmentsError } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { answeredAlready, describeError, failure, NOT_CONNECTED_ERROR, notSentFailure, sendFailure } from "./commands.ts";
+import { answeredAlready, describeError, failure, failureCodes, NOT_CONNECTED_ERROR, notSentFailure, PROVIDER_OFF_WORDS, sendFailure } from "./commands.ts";
 import { imagesRefusal } from "./thread.ts";
 
 describe("sendFailure (a message send only)", () => {
@@ -108,5 +108,33 @@ describe("describeError never names the machine T3 connects to", () => {
     expect(describeError({ _tag: "EnvironmentRpcUnavailableError", message: "Environment env-1 is offline.", i18nMessage: ["Environment env-1 is offline."] })).toBe("Environment env-1 is offline.");
     expect(describeError(new Error("dot.png is too large to send"))).toBe("dot.png is too large to send");
     expect(describeError({ _tag: "ConnectionBlockedError", detail: "The environment credential is invalid." })).toBe("The environment credential is invalid.");
+  });
+});
+
+describe("a message refused because the Bots are turned off on the server", () => {
+  // As the send's refusal arrives (measured with the pinned effect's Schema.Defect round trip): T3's
+  // dispatch error, its sentence as the message and detail, the cause a plain Error named by its tag.
+  const sentence = 'Provider instance "claude-bots" is disabled for project 7f3c2a10-0000-4000-8000-000000000000.';
+  const refused = () => {
+    const cause = new Error(sentence);
+    cause.name = "ThreadManagementProviderInstanceDisabledError";
+    return { _tag: "OrchestrationV2DispatchCommandError", commandId: "c1", commandType: "thread.turn.start", message: sentence, detail: sentence, cause };
+  };
+
+  it("says it in the app's words, with the one thing that turns them on, never the server's sentence", () => {
+    expect(describeError(refused())).toBe(PROVIDER_OFF_WORDS);
+    const result = failure(refused());
+    expect(result.ok ? null : result.error).toBe(PROVIDER_OFF_WORDS);
+    expect(PROVIDER_OFF_WORDS).toContain("Run openbots setup there");
+    expect(PROVIDER_OFF_WORDS).not.toMatch(/instance|project|claude-bots/i);
+    // A cause that is the tagged error itself (not over the wire) is the same.
+    expect(describeError({ _tag: "ThreadManagementProviderInstanceDisabledError", message: sentence })).toBe(PROVIDER_OFF_WORDS);
+    // It is still a refusal (nothing was sent), as before.
+    expect(sendFailure(failure(refused()))).toBe("refused");
+  });
+
+  it("goes by the code alone: the same sentence under another code is left as it is", () => {
+    expect(describeError({ _tag: "OrchestrationV2DispatchCommandError", message: sentence, detail: sentence })).toBe(sentence);
+    expect(failureCodes(refused())).toEqual(["OrchestrationV2DispatchCommandError", "ThreadManagementProviderInstanceDisabledError"]);
   });
 });
