@@ -74,7 +74,8 @@ describe("install.sh --no-setup names the startup file setup names", { skip: has
 
   // Run by sh, and by dash where there is one (Debian's and Ubuntu's sh; a Mac's sh is bash), with
   // no terminal: dash once exited 2 at install.sh's /dev/tty probe.
-  const runners = ["sh", ...(fs.existsSync("/bin/dash") ? ["/bin/dash"] : [])];
+  // ksh too where there is one: another POSIX shell that isn't bash.
+  const runners = ["sh", ...["/bin/dash", "/usr/bin/ksh"].filter((runner) => fs.existsSync(runner))];
   for (const [runner, shell] of runners.flatMap((runner) => ["/bin/zsh", "/bin/bash", "/usr/bin/fish", "/bin/sh"].map((shell) => [runner, shell]))) {
     it(`run by ${runner}, with SHELL=${shell}`, () => {
       const home = path.join(scratch, `home-${path.basename(runner)}-${path.basename(shell)}`);
@@ -89,6 +90,10 @@ describe("install.sh --no-setup names the startup file setup names", { skip: has
       const said = pathAdvice(path.join(home, ".local", "bin"), { shell, platform: process.platform, home });
       assert.ok(run.stdout.split("\n").includes(`  ${said}.`), `expected "  ${said}." in:\n${run.stdout}`);
       assert.doesNotMatch(run.stdout, /~\/\.bashrc or ~\/\.zshrc/);
+      // The next command comes last, after the line that puts it on PATH: run before it, it isn't found.
+      const lines = run.stdout.trimEnd().split("\n");
+      assert.equal(lines.at(-1), "Then run `openbots setup` to set it up.", run.stdout);
+      assert.ok(lines.indexOf(`  ${said}.`) < lines.length - 1, run.stdout);
     });
   }
 });
