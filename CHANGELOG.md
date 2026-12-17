@@ -41,6 +41,27 @@ version with rough edges.
   your Bots made are in the folder it would delete. `openbots reset` says how to start again.
   `openbots restart` no longer prints a new pairing link: open tabs reconnect by themselves. A
   download that fails to unpack always says why.
+- **The terminal gives you the address you open.** `openbots start` says `OpenBots <version> is
+  up:` and the page to open in your browser; `openbots status` says `running: OpenBots <version>
+  at` that page, and names each thing that needs you in a sentence. `openbots stop` says
+  `OpenBots stopped`. No process numbers; the ports and the engine's version are in
+  `openbots status --verbose`.
+- **The download size for your system.** The guide says what setup fetches: about 172 MB on
+  Linux x64, 164 MB on Linux arm64 and 143 MB on a Mac.
+- **Your shell's own startup file.** When `~/.local/bin` isn't on your PATH, setup and
+  `install.sh --no-setup` both give the line to add and the file for your shell (a Mac's bash
+  reads `~/.bash_profile`; fish gets a line fish can run). Ctrl-C in the one-line installer says
+  "Install stopped. Run the same command again to carry on."
+- **`openbots tools install` needs no restart.** A running OpenBots gives the Bots the new tools
+  within 30 seconds.
+- **A Mac without Apple's command line tools.** `openbots setup`, `openbots status` and the app say
+  that a Bot's `git` and `python3` can't run, and to run `xcode-select --install` once. No
+  `openbots` command opens Apple's install dialog any more.
+- **The desktop app says what to do** when it can't start because a port is taken ("Close the
+  program it names, then Try again.") or the disk is full ("Free some space on this computer,
+  then Try again.").
+- **After pairing with the code**, the first screen asks you to connect this browser, instead of
+  saying a tool is missing.
 - **A settings file cut by a full disk or a crash no longer stops the next start.** OpenBots keeps
   the cut file beside it and starts on its defaults. `openbots status` and Settings › Advanced › Diagnostics
   name that file until you delete it.
@@ -74,7 +95,27 @@ version with rough edges.
 - **Long chats stay fast.** Only the messages near the view are drawn, so scrolling, typing and
   opening a chat of thousands of messages stay quick. **Ctrl+F** (⌘F) in a chat finds text in
   every message. A link to a message opens the chat at that reply from the first moment.
-- **A "New" line** marks where the messages since you last looked begin.
+- **A "New" line** marks where the messages since you last looked begin. A chat you just read
+  opens at its end after a reload, not at an old "New" line over a reply you have seen.
+- **Typing stays out of the way.** At the bottom of a chat, a message of three or four lines no
+  longer hides the end of the newest reply under the message box. Typing costs the page about a
+  third of the work it did.
+- **Undo in the message box goes back step by step**, also over a name or command you picked
+  from a menu, and never mixes older words into the message. Ctrl+Z right after a send brings the
+  sent words back into the box; nothing is sent again. A draft stays when the window gets narrow
+  or wide.
+- **A typed-out action runs.** `/new routine` or `/start fresh` typed in full and sent with Return
+  opens New routine or starts fresh, instead of going to the Bot as a message.
+- **Back by itself.** A page left open across `openbots stop` and `openbots start` reconnects a few
+  seconds after the start, instead of saying the server isn't answering for a minute or more.
+- **A chat's address opens with its page**, drawn with the rest of the app, and the Bot panel's
+  code comes after the chat, so a chat is ready to type in sooner.
+- **Copy buttons** confirm with a quick swap to a check mark instead of a one-frame flicker.
+- **A long Bot name** at the top of a chat uses the room beside it before it is cut.
+- **A Bot's last line in the sidebar** comes back after you cancel a queued message.
+- **Fewer words on cards.** An app's approval card and a draft card name the app once, in the
+  chip; why it asked is one tap away in View full request. Every signed-out line says **Connect
+  this browser**.
 - **Print a chat** and you get the whole conversation loaded so far, as a document: dark ink, no
   sidebar or message box. Copy several messages and the copy says who said what ("You: …").
 - **A fallback model.** Pick one in a Bot's panel. When the Bot's own model can't answer a message
@@ -104,16 +145,17 @@ version with rough edges.
   never dropped to the top of the page when a card or a dialog closes, and dim hint lines are
   readable. The Fallback pill says "Fallback model: …", Tasks' buttons no longer read their key
   hint as part of their name ("Stop S"), and after you pick a file to import, Ctrl+Enter installs it
-  and Tab carries on from the preview.
+  and Tab carries on from the preview. Sending or cancelling a queued message from the keyboard
+  puts you back in the message box, and closing a routine's dialog puts you back on its row.
 
 ### Tasks
 
 - **Tasks.** One page for everything waiting on you, what each Bot is doing now, and what finished
   today, across every Bot. Answer a short question or allow a short command right on its row.
-- **Tasks stays quick with thousands of rows**, and scrolling a long Tasks page costs about half
-  what it did.
+- **Tasks stays quick with thousands of rows**, and a long Tasks page scrolls smoothly: the faces
+  that come into view during a scroll come alive once it stops.
 - **A reply a restart cut short reads "Stopped"** in Done today, as one you stopped does, never
-  "Replied".
+  "Replied", and says it once ("Stopped", not "Stopped · Stopped").
 - **Opening Tasks shows no "Just finished"** for something that finished minutes ago. A row that
   arrives while you look still rises in.
 - **Offline, Tasks says so.** While your computer can't be reached, an empty Tasks page says
@@ -140,6 +182,12 @@ version with rough edges.
 - **At the most group chats (8)**, New group chat says so first, instead of a form you can't send.
   A new group chat opens ready to type. New group chat keeps its name, what it's for, the Bots you
   picked and the budget if you close it before you make it, until you close the tab.
+- **Each group chat keeps its own draft.** Going from one group chat to another no longer carries
+  the words you typed over, where Return would have sent them to the wrong group. Today turns
+  Yesterday at midnight there too.
+- **The @ menu** shows a member's whole name at a large text size.
+- **A Bot OpenBots can't keep apart in a group chat is left out, with words**, rather than joining
+  with less protection: the group chat says it was skipped and why.
 
 ### Bots
 
@@ -154,6 +202,19 @@ version with rough edges.
 - **A Bot folder you named like a page** (`new`, `settings`) is listed as a Bot, and the desktop
   app's tray and `openbots://` links open it.
 - An existing Bot no longer opens as "There's no Bot called …" after a page load.
+- **Up to 400 Bots.** A new Bot past that is refused before anything is made: "You have as many
+  Bots as OpenBots can keep safely apart on this computer. Delete a Bot you no longer use, then
+  try again." Near the limit, the app warns "No room for another Bot". Bots you already have are
+  never removed.
+- **Importing a Bot you already have** starts its name at the next free one ("Travel Planner 2"),
+  which you can still change.
+- **Git works in a Bot's own folder on a current git** (2.56 and later refused every command
+  there). What a Bot can do with git, on Linux and on a Mac, is in
+  [Safety](docs/guide/safety.md).
+- **On a Mac, a Bot's `git` and `python3`** no longer print "couldn't create cache file" twice
+  before their output.
+- **The Bot panel's model** reads whole ("Sonnet 5.5 · Medium"), and so do the Computer tab's
+  status words. A template that works with one app says "Connect it", not "Connect them".
 
 ### Phone
 
@@ -164,6 +225,9 @@ version with rough edges.
   sidebar's buttons, headers, inline links and the setup row are 44 px under a finger. With a mouse
   nothing changes.
 - **A dialog's button stays on screen on a phone held sideways**: the words scroll under it.
+- **At a large text size on a touch screen** nothing is cut: a Bot page's own name in Memory and
+  Files stays whole (the Bot's name gives way first), and Memory puts the open file under its list
+  when there isn't room beside it. New Bot's model chip is 44 px under a finger.
 - **The phone's command palette** shows no Ctrl keys and no Keyboard shortcuts: a phone has no Ctrl
   key.
 
@@ -173,6 +237,9 @@ version with rough edges.
   readable, oldest finished entries first. Nothing unfinished is trimmed: a post still waiting, a
   reply under way and a message in line all stay. The oldest "via Slack" or "via Telegram" bubbles
   may lose your original words.
+- **Slack messages reach your Bot in the order you sent them**, also when one carries a file that
+  takes a while to download, and a pairing code you send first is never used up by wrong codes
+  other people send after it.
 
 ### Settings and look
 
@@ -188,6 +255,13 @@ version with rough edges.
   share a name, and details one tap away.
 - **Plainer words** on Settings' pages, for a Bot that isn't saved yet, and when pairing, a phone
   code or a Bot change fails.
+- **Reduced motion is honoured in more places.** With Settings › Motion › Reduced (or your
+  computer's own setting), the sidebar's Bots no longer slide when the list re-sorts and an
+  answered Tasks row no longer slides the rows below. A jump the app makes for you (to a quoted message, an app
+  card, a setting) goes straight there after a key press or with reduced motion, and glides only
+  after a click or a tap.
+- **Settings › Models and usage draws the same picture every load**: "Checking…" while it finds
+  out, then what is true, never a flash of "Not set up" first.
 - The app no longer stops on its first screen when the browser blocks site data.
 
 ### Safety and privacy
@@ -202,6 +276,14 @@ version with rough edges.
   sent.
 - **A fault inside OpenBots no longer reads as "Can't reach your computer"**: it says something
   went wrong and that `openbots logs` says why.
+- **Bots never run without their sandbox.** Claude Code ignores a settings file over 2 MiB, and
+  with it every rule that keeps a Bot in its box; with hundreds of Bots, OpenBots' own file could
+  pass that size. OpenBots now never writes a file Claude would ignore. Past the limit it locks
+  every Bot down instead: a Bot can still answer you, but can't use its tools, and the app and
+  setup say "Too many Bots to keep apart". Delete Bots or group chats you no longer use and your
+  Bots work again by themselves.
+- **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
+  their `MEMORY.md` and `USER.md` there; on Linux it never could.
 
 ### Left running for days
 
@@ -214,7 +296,12 @@ version with rough edges.
   gathers memory, and several tabs in one browser no longer hang on "Connecting to OpenBots…".
 - With a chat open, OpenBots uses about a third of the processor time it did.
 - The connected-apps log rotates at 10 MB like the others, and a stopped download no longer leaves
-  a temporary file behind.
+  a temporary file behind. A log rotated while something writes to it keeps nearly every line
+  written during the rotation.
+- Adding or removing a Bot holds OpenBots far less when you have many Bots: with 400 Bots,
+  bringing their safety settings up to date takes about 5 s where it took 26 s, and writes the
+  same files; saving the Bots' Codex settings holds it for about 0.1 s, not 2. Pairing a phone or a
+  browser, and trying Codex's sandbox, no longer hold it either.
 
 ### Good to know
 
@@ -225,6 +312,8 @@ version with rough edges.
   sandbox tool, and the Mac's box isn't built yet. On a Mac everything else works.
 - **On a Mac, a Bot's shell can reach a host once you allow it on a card**; on Linux it has no
   network at all. Either way it can't reach OpenBots itself ([Safety](docs/guide/safety.md)).
+- **A Bot and git.** A Bot's own folder is never a repository. On Linux it can make one in a
+  folder inside it; on a Mac only in its temporary folder ([Safety](docs/guide/safety.md)).
 - **On stock Ubuntu 24.04** Bots' commands need one AppArmor step, which setup names. OpenBots
   never runs sudo.
 - **Not tried by a person yet:** always-on across a real reboot on Linux, the Linux desktop app on
