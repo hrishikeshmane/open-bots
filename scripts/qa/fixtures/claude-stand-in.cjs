@@ -5,6 +5,8 @@
 //   --version                     "<version> (Claude Code)"
 //   auth status --json            { loggedIn } from <store>/.credentials.json
 //   auth login                    a sign-in link, then a code on stdin: one starting "qa-good-" signs in
+//                                 (a login file in Claude Code's own claude.ai shape, with a new made-up
+//                                 token each time, so the real Claude Code reads it too: claude-stub-cli.mjs)
 //   the Agent SDK's stream-json   initialize (account signed in or not), any other control request, and a
 //                                 turn answered with one line of text
 // <store>: CLAUDE_SECURESTORAGE_CONFIG_DIR, else CLAUDE_CONFIG_DIR.
@@ -34,7 +36,9 @@ if (args[0] === "auth" && args[1] === "login") {
   lines.once("line", (line) => {
     if (line.trim().startsWith("qa-good-") && credentials !== "") {
       fs.mkdirSync(store, { recursive: true });
-      fs.writeFileSync(credentials, JSON.stringify({ standIn: true }), { mode: 0o600 });
+      const made = () => require("node:crypto").randomBytes(16).toString("hex");
+      const login = { standIn: true, claudeAiOauth: { accessToken: `sk-ant-oat01-qa-stand-in-${made()}`, refreshToken: `sk-ant-ort01-qa-stand-in-${made()}`, expiresAt: Date.UTC(2100, 0, 1), scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } };
+      fs.writeFileSync(credentials, JSON.stringify(login), { mode: 0o600 });
       process.stdout.write("\nLogin successful.\n");
       process.exit(0);
     }
