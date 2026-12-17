@@ -130,7 +130,9 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
     settings = {};
   }
   const paths = controlPaths(cli.layout);
-  const dev = cli.layout.dev ? { withClaude: cli.values["with-claude"] === true, withCodex: cli.values["with-codex"] === true, fakeAgent: { commandPath: process.execPath, commandArgs: [fakeAgentPath()] } } : null;
+  // The fake agent keeps each session's history in this stack's own state (a test that names another folder keeps it), never the shared temp dir.
+  const fakeStateDir = process.env.OPEN_BOTS_FAKE_STATE_DIR ? null : path.join(cli.layout.root, "fake-agent");
+  const dev = cli.layout.dev ? { withClaude: cli.values["with-claude"] === true, withCodex: cli.values["with-codex"] === true, fakeAgent: { commandPath: process.execPath, commandArgs: [fakeAgentPath()], stateDir: fakeStateDir } } : null;
   // Titles on a model that resolves here (the bots settings' modelOverrides): any other would run Opus.
   const models = botsModelsInfo(readT3Settings(path.join(paths.claudeBotsDir, "settings.json")));
   const builtInHomes = builtInInstanceHomes(paths.builtInHomesDir);

@@ -181,7 +181,7 @@ export function readT3Settings(file) {
  * own empty home (`builtInHomes`, from `builtInInstanceHomes`; without it, off with no config), and
  * off in every project override that turned one on; `textGenerationModelSelection` = the bots
  * instance on `botsTextGenerationModel(models)` (`models`: what resolves on this host). Dev
- * (`dev.fakeAgent`: the fake agent's `{ commandPath, commandArgs }`): the fake instance on, an
+ * (`dev.fakeAgent`: the fake agent's `{ commandPath, commandArgs, stateDir }`, stateDir its sessions' folder or null): the fake instance on, an
  * existing `claude-bots` on only with `withClaude`, an existing `codex-bots` only with `withCodex`,
  * and new threads on the fake agent. `keepAwake` (keepAwake.mjs `keepAwakeWorks`: a boolean)
  * sets `keepAwakeWhileAgentsWork`; `null` leaves it. Other
@@ -217,7 +217,7 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
       driver: "acpRegistry",
       displayName: "Fake agent (no model)",
       enabled: true,
-      environment: [{ name: "OPEN_BOTS_FAKE_CHUNK_DELAY_MS", value: "35", sensitive: false }],
+      environment: [{ name: "OPEN_BOTS_FAKE_CHUNK_DELAY_MS", value: "35", sensitive: false }, ...(typeof dev.fakeAgent.stateDir === "string" ? [{ name: "OPEN_BOTS_FAKE_STATE_DIR", value: dev.fakeAgent.stateDir, sensitive: false }] : [])],
       config: { source: "local", commandPath: dev.fakeAgent.commandPath, commandArgs: [...dev.fakeAgent.commandArgs] },
     };
     // The bots instance is real Claude: a QA run on the fake agent must not reach it unless asked
