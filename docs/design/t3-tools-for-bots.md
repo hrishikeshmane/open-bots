@@ -122,7 +122,8 @@ it an `artifact` row, and `apps/bot-web/src/features/chat/Attachments.tsx:149-17
   fallback, "What shipped" below). Opening it needs a per-Bot delivery dir first.
 - **Card UI exists in our tree:**
   - adapter: `chatView.ts:249-250` (`kind:"secret"`), `thread.ts:394-415` and `script.ts:510-516`;
-  - bot-web: `Feed.tsx:456-462`, rendered by `SecretCard` in `packages/bot-ui/src/chat/Cards.tsx`.
+  - bot-web: the secret row in `features/chat/FeedRow.tsx` (in `Feed.tsx` before the row's view moved
+    out), rendered by `SecretCard` in `packages/bot-ui/src/chat/Cards.tsx`.
 - **1Password:** T3 accepts `{type:"reference", reference}` answers, read once through a configured
   secret provider, when the server advertises `secretRequestReferences` (contracts `secretRequest.ts:11-14`).
 
