@@ -264,6 +264,20 @@ try {
     const transcripts = fs.existsSync(projects) ? fs.readdirSync(projects, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(projects, name)) : [];
     const newest = transcripts.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
     if (newest !== undefined) for (const line of fs.readFileSync(newest, "utf8").trim().split("\n").slice(-8)) say(`      ${label} transcript entry: …${line.slice(-400)}`);
+    // Why a turn could not start is only in the server's log (T3 keeps the cause out of the chat):
+    // its warnings and errors, and the launcher's, never a pairing or token line.
+    for (const [name, file] of [["server", "server.log"], ["launcher", "supervisor.log"]] as const) {
+      const log = path.join(scratch, "logs", file);
+      const all = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : [];
+      // Each warning or error with the lines after it (T3 prints its fields below the message).
+      const picked = new Set<number>();
+      all.forEach((line, index) => {
+        const header = name === "server" ? /^\[[\d:.]+\] (WARN|ERROR|FATAL)\b/.test(line) : /error|fail|couldn't|can't/i.test(line);
+        if (header && !/keep-awake|OTEL/.test(line)) for (let at = index; at < Math.min(all.length, index + (name === "server" ? 12 : 1)); at += 1) picked.add(at);
+      });
+      const lines = [...picked].sort((a, b) => a - b).map((index) => all[index]!).filter((line) => !/token|pair/i.test(line));
+      for (const line of lines.slice(-120)) say(`      ${label} ${name} log: ${line.slice(0, 500)}`);
+    }
   };
   const seen = new Set<string>();
   /** Sends `prompt` once the last turn has ended, as a person does after its reply (a send into a turn still ending is queued behind it). */

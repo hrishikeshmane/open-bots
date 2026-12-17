@@ -301,7 +301,7 @@ try {
     until("c.pressable", `!!document.querySelector('[data-testid=confirm-delete]:not([disabled])')`),
     { click: "[data-testid=confirm-delete]" },
     // The press lands on Home, and Home on a computer opens the next Bot at once (home/landing.ts):
-    // "/" lasts a few ms (26 ms measured), shorter than a poll, so the trail is read, not the address.
+    // "/" lasts a few ms (11 to 28 ms measured), shorter than a poll, so the trail is read, not the address.
     until("c.home", `window.__deleteTrail.paths.some((seen) => seen.path === '/')`),
     // The dialog closes at once and the delete runs behind it: its toast says when it ended.
     until("c.toast", `window.__deleteTrail.toasts.map((seen) => seen.text).find((text) => /Deleted|Couldn't delete/.test(text))`, 30_000),
