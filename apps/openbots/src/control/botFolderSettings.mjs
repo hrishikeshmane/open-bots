@@ -192,6 +192,11 @@ export function folderFacts(paths, botFolders) {
   return {
     bases,
     temps,
+    // The prefixes managedRule and managedDenyRead test every rule of every folder's file against
+    // (built once here, not as new strings for each rule).
+    basePrefixes: bases.map((base) => `Read(/${base}/`),
+    tempPrefixes: temps.flatMap((temp) => ["Read", "Edit", "Write"].map((tool) => `${tool}(/${temp}/`)),
+    tempDirPrefixes: temps.map((temp) => `${temp}/`),
     real: (folder) => real.get(folder) ?? canonicalPath(folder),
     keys: (folder) => keys.get(folder) ?? transcriptDirNames(folder),
     // `path.join(dir, name)`, without normalizing the dir again for each of the many keys a plan
@@ -283,14 +288,14 @@ export function botFolderReadDenies(paths, folder, botFolders, existing) {
 /** A rule this module wrote (any spelling of `<claude-bots>/projects/<dir>/**`, or of a dir in the Bots' temp), so a rewrite replaces exactly those. */
 function managedRule(facts, rule) {
   if (typeof rule !== "string") return false;
-  if (facts.bases.some((base) => rule.startsWith(`Read(/${base}/`))) return true;
+  if (facts.basePrefixes.some((prefix) => rule.startsWith(prefix))) return true;
   if (!rule.endsWith("/**)")) return false;
-  return facts.temps.some((temp) => ["Read", "Edit", "Write"].some((tool) => rule.startsWith(`${tool}(/${temp}/`)));
+  return facts.tempPrefixes.some((prefix) => rule.startsWith(prefix));
 }
 
 /** A sandbox denyRead or denyWrite entry this module wrote (a dir in the Bots' temp). */
 function managedDenyRead(facts, entry) {
-  return typeof entry === "string" && facts.temps.some((temp) => entry.startsWith(`${temp}/`));
+  return typeof entry === "string" && facts.tempDirPrefixes.some((prefix) => entry.startsWith(prefix));
 }
 
 function lstatOrNull(file) {
@@ -310,8 +315,9 @@ function readSettings(file) {
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     if (fs.fstatSync(fd).size > MAX_SETTINGS_BYTES) return { problem: TOO_LARGE, tooLarge: true };
-    const value = JSON.parse(fs.readFileSync(fd, "utf8"));
-    return isRecord(value) ? { value } : { problem: "not a JSON object" };
+    const text = fs.readFileSync(fd, "utf8");
+    const value = JSON.parse(text);
+    return isRecord(value) ? { value, text } : { problem: "not a JSON object" };
   } catch (error) {
     return { problem: error instanceof SyntaxError ? "not valid JSON" : error.message };
   } finally {
@@ -557,15 +563,16 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
       }
     }
     if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && seat.sandboxRead.length === 0 && shell === null) continue;
-    const next = existing.value === null ? {} : structuredClone(existing.value);
+    // Copies of the levels changed below (the file's own value is left as read, for the unchanged check).
+    const next = existing.value === null ? {} : { ...existing.value };
     // A project's disableAllHooks turns the bots settings' T3 guard hook off (measured on 2.1.319): never here.
     delete next.disableAllHooks;
-    const permissions = isRecord(next.permissions) ? next.permissions : {};
+    const permissions = isRecord(next.permissions) ? { ...next.permissions } : {};
     const kept = (Array.isArray(permissions.deny) ? permissions.deny : []).filter((rule) => !ownRule(rule));
     permissions.deny = [...kept, ...denies];
     next.permissions = permissions;
-    const sandbox = isRecord(next.sandbox) ? next.sandbox : {};
-    const filesystem = isRecord(sandbox.filesystem) ? sandbox.filesystem : {};
+    const sandbox = isRecord(next.sandbox) ? { ...next.sandbox } : {};
+    const filesystem = isRecord(sandbox.filesystem) ? { ...sandbox.filesystem } : {};
     // Read and write: a tmpfs over each, and no write into another Bot's shell home or task outputs.
     for (const key of ["denyRead", "denyWrite"]) {
       const keptEntries = (Array.isArray(filesystem[key]) ? filesystem[key] : []).filter((entry) => !ownEntry(entry));
@@ -574,7 +581,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     }
     if (Object.keys(filesystem).length > 0) sandbox.filesystem = filesystem;
     if (Object.keys(sandbox).length > 0) next.sandbox = sandbox;
-    const env = isRecord(next.env) ? next.env : {};
+    const env = isRecord(next.env) ? { ...next.env } : {};
     if (shell !== null) env.CLAUDE_ENV_FILE = shell.envFile;
     else delete env.CLAUDE_ENV_FILE;
     if (Object.keys(env).length > 0) next.env = env;
@@ -587,7 +594,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
       // A seat so: not woken either (the room host reads seatsTruncated), never left with a stale file.
       if (isSeat && !seatsTruncated.includes(folder)) seatsTruncated.push(folder);
     }
-    if (existing.value !== null && `${JSON.stringify(existing.value, null, 2)}\n` === text) continue;
+    // Unchanged: the text read is the text to write (as written by the last ensure), or the value read writes it.
+    if (existing.value !== null && (existing.text === text || `${JSON.stringify(existing.value, null, 2)}\n` === text)) continue;
     try {
       const tempFile = path.join(dir, `.${SETTINGS}.openbots-${process.pid}-${Date.now()}`);
       fs.writeFileSync(tempFile, text, { flag: "wx", mode: 0o644 });

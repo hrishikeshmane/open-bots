@@ -260,6 +260,17 @@ bytes. Times, measured 2026-12-16 on a Linux workstation at load 9 to 13: the fi
 and 0.23 s. 100: 1.3 s and 0.53 s. 200: 2.4 s and 1.5 s. 400: 5.7 s and 5.1 s. The code before took
 1.1 s and 2.1 s at 50, 26 s and 111 s at 400. The writing is what is left.
 
+Within one ensure, `withCanonicalPaths` (`paths.mjs`) has `canonicalPath` answer each path from its
+first lookup (the same dirs were resolved again for every folder's plan) and drops the answers when
+the ensure returns; `folderFacts` builds the prefixes `managedRule` tests every rule against once; and
+a folder file that already holds the text to write is not serialized a second time to compare it.
+Unchanged ensures, measured interleaved against the code before on a busy host (load 40 to 105, so
+slower than above): 50 Bots 0.30 to 0.42 s against 0.52 to 1.0 s; 100: 0.50 to 1.0 s against 0.96 to
+1.8 s; 200: 1.6 to 2.4 s against 2.4 to 4.2 s; 400: 5.1 to 6.7 s against 7.5 to 12.8 s. The bytes are
+the same file by file (`bots-settings-bytes.mjs --files`, 12, 100 and 400 Bots, every shape). The MCP
+discovery and the hooks check still read every folder's file again: sharing one read would be a cache
+of what decides the tool guard, keyed on a file's identity, and no test can tell each part of that key.
+
 The lists that grow with the Bots in each folder's file:
 
 1. `botFolderDenyPlan`: a Read deny of every other Bot's Claude project dir (2 to 4 key spellings each)
