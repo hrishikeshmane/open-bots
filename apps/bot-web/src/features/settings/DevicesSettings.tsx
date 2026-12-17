@@ -37,6 +37,7 @@ import { CodeText, CommandLine, launcherCli, PHONE_HIT } from "../connection/ui"
 import { ConfirmDialog, NEEDS_CONTROLS, NEEDS_UPDATE, Row, SECONDARY, Section } from "./rows";
 
 import { appLocale } from "@open-bots/bot-kit/locale";
+import { scrollTravel } from "@open-bots/bot-ui/lib/inputModality";
 const ago = (iso: string | null | undefined, now: number): string | null => {
   const at = Date.parse(iso ?? "");
   if (!Number.isFinite(at)) return null;
@@ -371,7 +372,7 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
             <span aria-hidden className={cn("size-1.5 rounded-full", online ? "bg-success" : "bg-faint")} />
             {seen}
           </span>
-          <ChevronDownIcon aria-hidden className={cn("size-4 shrink-0 text-faint transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-180")} strokeWidth={1.75} />
+          <ChevronDownIcon aria-hidden className={cn("size-4 shrink-0 text-faint transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-180")} strokeWidth={1.75} />
         </button>
       </div>
       {open ? (
@@ -586,7 +587,7 @@ function ComputerDevices() {
   // Add a phone while remote access is off says why, and takes you to the switch.
   const toRemote = () => {
     const row = document.getElementById("remote-access");
-    row?.scrollIntoView({ block: "center", behavior: "smooth" });
+    row?.scrollIntoView({ block: "center", behavior: scrollTravel() });
     row?.focus({ preventScroll: true });
   };
   const remoteView = remoteSwitch(remote, setup);

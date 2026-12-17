@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from "./reducedMotion";
+
 /**
  * How the latest input arrived, on `<html data-modality="pointer" | "keyboard">`: a pointer press
  * (mouse, touch, pen) or a key. theme.css lets the overlays (dialogs, menus, selects, popovers)
@@ -16,4 +18,13 @@ export function trackInputModality(): void {
 
 export function lastInputWasPointer(): boolean {
   return document.documentElement.dataset.modality === "pointer";
+}
+
+/**
+ * How a scroll the app makes for a person travels (`scrollIntoView`, `scrollTo`): smooth after a
+ * pointer press, at once after a key (a keyboard action never animates) or under reduced motion
+ * (the computer's setting or Settings › Motion › Reduced: the place changes, nothing travels).
+ */
+export function scrollTravel(): ScrollBehavior {
+  return lastInputWasPointer() && !prefersReducedMotion() ? "smooth" : "auto";
 }
