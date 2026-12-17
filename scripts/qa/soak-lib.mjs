@@ -272,6 +272,11 @@ export function summarize(samples) {
  * more than `floor`) over `hours`. Counters that only ever go up (layout count, CPU ticks) are the
  * caller's to leave out.
  */
+/** For each minute, the first sample taken at or after it (`elapsedS`), or null when the run ended before it. */
+export function atMinutes(samples, minutes) {
+  return minutes.map((minute) => ({ minute, sample: samples.find((sample) => sample.elapsedS >= minute * 60) ?? null }));
+}
+
 export function grows(metric, { hours = 24, share = 0.1, floor = 0 } = {}) {
   if (metric.lateSlopePerHour === null || metric.latePoints < 4) return false;
   const added = metric.lateSlopePerHour * hours;
