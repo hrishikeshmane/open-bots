@@ -16,11 +16,20 @@ describe("tryAgainOf", () => {
   it("reads the routine from the run's message when the run record doesn't name it", () => {
     expect(tryAgainOf({ runs: [ownerRun, { id: "run-2", userMessageId: "m-2" }], items }, "run-2")).toEqual({ kind: "routine", routineId: "scheduled-task:inbox" });
   });
+  it("runs the routine the run names even when no message names it", () => {
+    const run = { id: "run-3", userMessageId: "m-3", scheduledTaskId: "scheduled-task:digest" };
+    const plain = [...items, { kind: "user", runId: "run-3", messageId: "m-3", scheduledTaskId: null }];
+    expect(tryAgainOf({ runs: [ownerRun, run], items: plain }, "run-3")).toEqual({ kind: "routine", routineId: "scheduled-task:digest" });
+  });
   it("sends the person's message again for their own run", () => {
     expect(tryAgainOf({ runs: [ownerRun, routineRun], items }, "run-1")).toEqual({ kind: "message" });
   });
   it("sends the message again for a card with no run, or a run it can't find", () => {
     expect(tryAgainOf({ runs: [], items: [] }, null)).toEqual({ kind: "message" });
     expect(tryAgainOf({ runs: [ownerRun], items }, "run-9")).toEqual({ kind: "message" });
+  });
+  it("never runs a routine for a card with no run, even beside a routine's message that has no run either", () => {
+    const loose = [...items, { kind: "user", runId: null, messageId: "m-4", scheduledTaskId: "scheduled-task:inbox" }];
+    expect(tryAgainOf({ runs: [ownerRun, routineRun], items: loose }, null)).toEqual({ kind: "message" });
   });
 });
