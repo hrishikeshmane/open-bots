@@ -113,6 +113,7 @@ import { botsProviderRoutes } from "./botsProviderApi.mjs";
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
 import { ensureBotsSettings } from "./botsSettings.mjs";
+import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
@@ -241,6 +242,8 @@ export async function startControlServer({
   t3Version,
   dev,
   ensureOnStart = true,
+  /** How often a lock-down looks for Bot folders removed by hand (lockdownRecount.mjs); 0: never. */
+  lockdownRecountEveryMs = RECOUNT_EVERY_MS,
   extraOrigins = [],
   onError = () => {},
   notifier = null,
@@ -580,6 +583,20 @@ export async function startControlServer({
       ? null
       : createProviderPickup({ paths, ensureBots: () => ensure(), ensureCodex: () => ensureCodexBotsConfigAsync(paths), sync: providerSync, everyMs: pickupEveryMs, log });
   pickup?.start();
+  // Every Bot locked down and Bot folders removed by hand: the same ensure an in-app delete runs, once
+  // the folders it counts changed (lockdownRecount.mjs: it looks while locked down only, writes nothing else).
+  const recount =
+    ensureOnStart && lockdownRecountEveryMs > 0
+      ? createLockdownRecount({
+          paths,
+          everyMs: lockdownRecountEveryMs,
+          ensure: async () => {
+            if (!closed && fs.existsSync(paths.claudeBotsDir)) await ensure();
+          },
+          onError,
+        })
+      : null;
+  recount?.start();
   // Connect Claude (providerSetupApi.mjs): the CLI as the Bots' PATH finds it, OpenBots' own folder included.
   const claudePath = () => findOnPath("claude", cliSearchPath(process.env.PATH ?? "", paths.homes?.[0]));
   let claudeReleases = null;
@@ -1108,6 +1125,7 @@ export async function startControlServer({
     launcherStream.close();
     if (codexTimer !== null) clearInterval(codexTimer);
     pickup?.stop();
+    recount?.stop();
     signIn.close?.();
     clearInterval(pruneTimer);
   });
