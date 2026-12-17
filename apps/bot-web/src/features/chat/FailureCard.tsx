@@ -1,6 +1,6 @@
 /**
  * A failed reply's card with the one thing to tap (bot-kit providerErrors `failureAction`, chat-feel
- * item 3): Sign in (Settings › Usage & providers, where each provider's sign-in is), the model
+ * item 3): Sign in (the chat's provider's row in Settings › Models and usage, where its sign-in is), the model
  * switch (`ModelUnavailableCard`), See usage (the plan's usage, which says when it resets), or Try
  * again (also after a connection that dropped). After signing in, Try again stays one quiet tap
  * away: the sentence says "then try again". Nothing to press when no action helps. Only the newest
@@ -12,6 +12,7 @@ import { ChatCardButton } from "@open-bots/bot-ui/chat/ChatCard";
 import { Link } from "@tanstack/react-router";
 import { RotateCcwIcon } from "lucide-react";
 
+import { settingsLink } from "../settings/sections";
 import { ModelUnavailableCard, type ModelSwitchAction } from "./ModelSwitch";
 
 type ErrorRow = Extract<BotFeedRow, { kind: "error" }>;
@@ -22,6 +23,8 @@ export function FailureCard(props: {
   readonly onRetry: () => void;
   /** Tried again or moved on since (a later failure or message): no Try again, it would resend the newest message. */
   readonly settled?: boolean | undefined;
+  /** The Settings row of the provider this chat runs on, where Sign in lands (its row opens, Sign in again focused); else the providers. */
+  readonly signInRow?: "claude" | "codex" | undefined;
 }) {
   const row = props.settled && props.row.canRetry ? { ...props.row, canRetry: false } : props.row;
   if (row.action === "switch-model") return <ModelUnavailableCard action={props.modelSwitch} onRetry={props.onRetry} row={row} />;
@@ -38,7 +41,7 @@ export function FailureCard(props: {
         return (
           <>
             {retry("ghost")}
-            <ChatCardButton data-testid="error-sign-in" render={<Link hash="providers" to="/settings" />} tone="primary">
+            <ChatCardButton data-testid="error-sign-in" render={<Link {...settingsLink(props.signInRow ?? "providers")} />} tone="primary">
               Sign in
             </ChatCardButton>
           </>

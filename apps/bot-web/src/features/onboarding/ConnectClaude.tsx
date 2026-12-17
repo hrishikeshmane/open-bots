@@ -4,7 +4,9 @@
  * OpenBots' own folder (the download's real progress), then signs in with Claude's own page (opened
  * for you, with the code field it may ask for, Copy link and "Try another way" after a while), and
  * says Connected. T3's 12 s readiness probe stays the judge of "connected" (`need`); the launcher's
- * `/v1/providers/claude` only says how the install and the sign-in are going.
+ * `/v1/providers/claude` only says how the install and the sign-in are going. Settings' Claude row
+ * also uses it to sign in again while the server still says signed in (`again`): the same sign-in,
+ * done once the launcher confirms the new one.
  */
 import { connectClaudeStep, downloadLine, type BotsClaudeNeed, type ConnectClaudeStep } from "@open-bots/bot-kit/readiness";
 import type { ClaudeSetupState } from "@open-bots/bot-kit/control";
@@ -53,7 +55,11 @@ function useClaudeSetup(environmentId: EnvironmentId | null, chain: boolean) {
   return { state, setState, unsupported, control };
 }
 
-const running = (state: ClaudeSetupState | null) => state !== null && (["downloading", "checking"].includes(state.install.phase) || ["starting", "waiting", "checking"].includes(state.signIn.phase));
+/** A tab opened by the click itself, so no blocker stops it; the sign-in page loads into it once the launcher has its link. */
+export const openSignInTab = (): Window | null => window.open("", "_blank");
+
+const RUNNING_SIGN_IN = ["starting", "waiting", "checking"];
+const running = (state: ClaudeSetupState | null) => state !== null && (["downloading", "checking"].includes(state.install.phase) || RUNNING_SIGN_IN.includes(state.signIn.phase));
 
 export function ConnectClaude(props: {
   readonly environmentId: EnvironmentId | null;
@@ -62,15 +68,27 @@ export function ConnectClaude(props: {
   readonly loginCommand: string;
   /** A line under Connected while the next screen gets ready. */
   readonly connectedLine?: string;
+  /** "Try another way" from the first step, and at once on the sign-in page (Settings; setup shows it later). */
+  readonly otherWayAtOnce?: boolean;
+  /**
+   * Sign in again while the server still says signed in (Settings' Claude row): the sign-in starts
+   * at once, its page loading into `tab` (opened by the click); `onDone(true)` once the launcher
+   * confirms the new sign-in, `onDone(false)` when it is cancelled.
+   */
+  readonly again?: { readonly tab: Window | null; readonly onDone: (signedIn: boolean) => void };
 }) {
   const { environmentId, need } = props;
+  const again = props.again ?? null;
   // After a click the card carries on by itself: set up → install → sign in.
   const [chain, setChain] = useState(false);
-  const live = useClaudeSetup(environmentId, chain && need !== "ready");
+  const live = useClaudeSetup(environmentId, (chain && need !== "ready") || again !== null);
   const state = live.state;
-  const step = connectClaudeStep({ need, setup: state });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Signing in again: the server says signed in all along, so the sign-in is the step until the launcher says it is done.
+  const [againStarted, setAgainStarted] = useState(false);
+  const shown = connectClaudeStep({ need: again !== null && need === "ready" ? "sign-in" : need, setup: state });
+  const step: ConnectClaudeStep = again !== null && !againStarted ? (error === null ? { kind: "opening" } : { kind: "start", then: "sign-in" }) : shown;
   const popup = useRef<Window | null>(null);
   const [opened, setOpened] = useState(false);
   const chainedSignIn = useRef(false);
@@ -92,14 +110,31 @@ export function ConnectClaude(props: {
       popup.current = prepared;
       setOpened(false);
       const result = await control.claudeSetup.signIn();
-      if (result.ok) live.setState(result.value);
-      else {
+      if (result.ok) {
+        live.setState(result.value);
+        setAgainStarted(true);
+      } else {
         prepared?.close();
         setError(result.error);
       }
     },
     [live],
   );
+
+  // Sign in again: started once, as the card appears (its tab was opened by the click that asked).
+  const kicked = useRef(false);
+  useEffect(() => {
+    if (again === null || kicked.current) return;
+    kicked.current = true;
+    void startSignIn(again.tab);
+  }, [again, startSignIn]);
+  // …and done once the launcher confirms a sign-in it ran after that, never on a "connected" left from an earlier one.
+  const sawRunning = useRef(false);
+  useEffect(() => {
+    if (again === null || !againStarted) return;
+    if (RUNNING_SIGN_IN.includes(signInPhase)) sawRunning.current = true;
+    else if (signInPhase === "connected" && sawRunning.current) again.onDone(true);
+  }, [again, againStarted, signInPhase]);
 
   // Installed by the click: once T3 finds it (or after a while anyway), the sign-in follows.
   useEffect(() => {
@@ -136,8 +171,7 @@ export function ConnectClaude(props: {
 
   const begin = async (then: "set-up" | "install" | "sign-in") => {
     setError(null);
-    // A tab opened by the click itself, so no blocker stops it; the sign-in page loads into it.
-    const prepared = then === "sign-in" ? window.open("", "_blank") : null;
+    const prepared = then === "sign-in" ? openSignInTab() : null;
     setBusy(true);
     chainedSignIn.current = then === "sign-in";
     setChain(true);
@@ -171,6 +205,7 @@ export function ConnectClaude(props: {
     chainedSignIn.current = true;
     const result = await client()?.claudeSetup.cancel();
     if (result?.ok) live.setState(result.value);
+    again?.onDone(false);
   };
 
   return (
@@ -178,15 +213,15 @@ export function ConnectClaude(props: {
       <ClaudeMark connected={step.kind === "connected"} />
       <div className="grid gap-1.5">
         <h1 className="text-20 font-semibold tracking-[-0.01em] text-strong max-md:text-22" id="connect-claude-title" tabIndex={-1}>
-          {step.kind === "connected" ? "Connected" : "Connect Claude"}
+          {step.kind === "connected" ? "Connected" : again !== null ? "Sign in to Claude again" : "Connect Claude"}
         </h1>
         <p className="max-w-[34ch] text-14 text-balance text-muted-foreground max-md:text-15">
-          {step.kind === "connected" ? (props.connectedLine ?? "Your Bots can think now.") : "Your Bots think with Claude. Connect it once and they're ready."}
+          {step.kind === "connected" ? (props.connectedLine ?? "Your Bots can think now.") : again !== null ? "Your Bots use this sign-in. Sign in once more and they carry on." : "Your Bots think with Claude. Connect it once and they're ready."}
         </p>
       </div>
       {/* Each step swaps in with a short fade: the card changes, it doesn't jump. */}
       <div aria-live="polite" className="grid w-full max-w-[22rem] justify-items-center gap-3 enter-fade" key={step.kind}>
-        <StepBody busy={busy} cancel={cancel} error={error} live={live} loginCommand={props.loginCommand} begin={begin} environmentId={environmentId} opened={opened} step={step} unsupported={live.unsupported} />
+        <StepBody again={again !== null} busy={busy} cancel={cancel} error={error} live={live} loginCommand={props.loginCommand} begin={begin} environmentId={environmentId} opened={opened} otherWayAtOnce={props.otherWayAtOnce === true} step={step} unsupported={live.unsupported} />
       </div>
     </section>
   );
@@ -198,6 +233,8 @@ function StepBody(props: {
   readonly error: string | null;
   readonly opened: boolean;
   readonly unsupported: boolean;
+  readonly otherWayAtOnce: boolean;
+  readonly again: boolean;
   readonly loginCommand: string;
   readonly environmentId: EnvironmentId | null;
   readonly live: ReturnType<typeof useClaudeSetup>;
@@ -216,11 +253,12 @@ function StepBody(props: {
         <>
           <Button className={cn("min-w-44", PHONE_TAP)} busy={props.busy} data-testid="connect-claude-start" onClick={() => void props.begin(step.then)} size="lg">
             {props.busy ? <Spinner className="size-4" /> : null}
-            Connect Claude
+            {props.again ? "Sign in again" : "Connect Claude"}
           </Button>
           <p className="text-13 text-balance text-muted-foreground max-md:text-14">{step.then === "sign-in" ? "You'll sign in to your Claude account in your browser." : "OpenBots gets Claude Code for your Bots, then you sign in."}</p>
           {errorLine}
-          {props.unsupported || props.error ? <OtherWay environmentId={props.environmentId} loginCommand={props.loginCommand} url={null} /> : null}
+          {/* The card asks the server again only once a sign-in runs: here the other way does it itself while open. */}
+          {props.unsupported || props.error || (props.otherWayAtOnce && step.then === "sign-in") ? <OtherWay environmentId={props.environmentId} loginCommand={props.loginCommand} probes url={null} /> : null}
         </>
       );
     case "downloading": {
@@ -257,7 +295,7 @@ function StepBody(props: {
         </>
       );
     case "browser":
-      return <BrowserStep cancel={props.cancel} environmentId={props.environmentId} live={props.live} loginCommand={props.loginCommand} needsCode={step.needsCode} opened={props.opened} url={step.url} />;
+      return <BrowserStep cancel={props.cancel} environmentId={props.environmentId} live={props.live} loginCommand={props.loginCommand} needsCode={step.needsCode} opened={props.opened} otherWayAtOnce={props.otherWayAtOnce} url={step.url} />;
     case "confirming":
       return <Waiting text="Checking your sign-in…" />;
     case "failed":
@@ -288,15 +326,16 @@ function Waiting(props: { readonly text: string }) {
 }
 
 /** Waiting for you on Claude's page: the code field it may ask for, or the page itself, as the one primary action. */
-function BrowserStep(props: { readonly url: string; readonly needsCode: boolean; readonly opened: boolean; readonly loginCommand: string; readonly environmentId: EnvironmentId | null; readonly live: ReturnType<typeof useClaudeSetup>; readonly cancel: () => Promise<void> }) {
+function BrowserStep(props: { readonly url: string; readonly needsCode: boolean; readonly opened: boolean; readonly otherWayAtOnce: boolean; readonly loginCommand: string; readonly environmentId: EnvironmentId | null; readonly live: ReturnType<typeof useClaudeSetup>; readonly cancel: () => Promise<void> }) {
   const [code, setCode] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [otherWay, setOtherWay] = useState(false);
+  const [otherWay, setOtherWay] = useState(props.otherWayAtOnce);
   useEffect(() => {
+    if (otherWay) return;
     const timer = window.setTimeout(() => setOtherWay(true), OTHER_WAY_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [otherWay]);
   const send = async () => {
     const client = launcherControlClient(props.live.control);
     if (client === null || code.trim() === "") return;
@@ -370,9 +409,14 @@ function CopyLink(props: { readonly url: string }) {
   );
 }
 
-/** "Try another way": Claude Code's own sign-in in a terminal (the desktop app opens one). */
-function OtherWay(props: { readonly url: string | null; readonly loginCommand: string; readonly environmentId: EnvironmentId | null }) {
+/**
+ * "Try another way": Claude Code's own sign-in in a terminal (the desktop app opens one). `probes`:
+ * while it is open, ask the server again every 12 s (where the card itself doesn't), so the page
+ * does move on by itself.
+ */
+function OtherWay(props: { readonly url: string | null; readonly loginCommand: string; readonly environmentId: EnvironmentId | null; readonly probes?: boolean }) {
   const [open, setOpen] = useState(false);
+  useSignInProbe(props.environmentId, open && props.probes === true);
   if (!open) {
     return (
       <button className="min-h-9 rounded-md px-2 text-13 text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 max-md:text-14" data-testid="connect-claude-other-way" onClick={() => setOpen(true)} type="button">
@@ -384,7 +428,7 @@ function OtherWay(props: { readonly url: string | null; readonly loginCommand: s
   return (
     <div className="grid w-full gap-2 rounded-xl bg-control/50 p-3 text-start enter-drop" data-testid="connect-claude-other">
       <p className="text-13 text-muted-foreground max-md:text-14">On the computer OpenBots runs on, open a terminal, run this, then type /login. This page moves on by itself.</p>
-      <ClaudeSignInAction environmentId={props.environmentId} fallback={<CommandLine command={command} />} probes provider="claude" />
+      <ClaudeSignInAction environmentId={props.environmentId} fallback={<CommandLine command={command} />} probes={props.probes !== true} provider="claude" />
     </div>
   );
 }

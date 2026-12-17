@@ -14,7 +14,9 @@
 //   install   Try again, from the keyboard: the download's real progress, then the sign-in by itself;
 //   reopen    a tab opened mid-download shows the same progress;
 //   cancel    a cancelled sign-in goes back to Try again, and starting again works;
+//   settings  not signed in, Settings › Models and usage shows the card alone (its Try another way has the terminal);
 //   connect   the code typed in: Connected, then the first Bot's chat;
+//   again     signed in, the Claude row (a refused turn's Sign in link) has Sign in again focused, and it runs the sign-in again;
 //   home      nothing under the throwaway HOME's .claude, .codex or .mcp.json was created.
 // The state dir's cli/, claude-bots/, t3home/, control/, bots-state/, projects/ and home/ are wiped
 // first (a fresh install); its runtime/ and compat/ are kept. Without --state (as e2e-all.mjs runs
@@ -223,6 +225,27 @@ try {
   await shootAll("05-sign-in-cancelled", "failed", 30_000);
   const cancelled = (await driver.evaluate("document.querySelector('[data-testid=connect-claude-failed]')?.innerText ?? ''")) as string;
   check("cancel: back to Try again", cancelled.includes("Signing in stopped.") && (await driver.evaluate("!!document.querySelector('[data-testid=connect-claude-retry]')")) === true, cancelled);
+
+  // Settings › Models and usage, not signed in: the card is the one way in, the terminal way is behind its Try another way.
+  const settingsPages = [pages[0]!, pages[3]!];
+  // Settings names the Bots' folder (under --state, often in a home): its pictures say "~" for the home.
+  const homes = [...new Set([os.homedir(), fs.realpathSync(os.homedir())])];
+  const shootSettings = (label: string) =>
+    Promise.all(
+      settingsPages.map(async ({ view, page }) => {
+        await page.evaluate(`(() => { const homes = ${JSON.stringify(homes)}; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let node; (node = walk.nextNode()); ) for (const home of homes) if (node.nodeValue.includes(home)) node.nodeValue = node.nodeValue.split(home).join("~"); return "ok"; })()`);
+        await page.screenshot(path.join(shots, `${label}-${view.name}.png`));
+      }),
+    );
+  const claudeRow = `http://127.0.0.1:${values["web-port"]}/settings?row=claude#usage`;
+  for (const { page } of settingsPages) await page.goto(claudeRow);
+  await Promise.all(settingsPages.map(({ page }) => page.waitFor("[data-testid=provider-claude] [data-testid=connect-claude]", { timeout: 60_000 })));
+  await sleep(600);
+  await shootSettings("s1-settings-signed-out");
+  const signedOut = (await driver.evaluate("({ card: !!document.querySelector('[data-testid=provider-claude] [data-testid=connect-claude]'), loginRow: !!document.querySelector('[data-testid=check-bots-login]'), otherWay: !!document.querySelector('[data-testid=provider-claude] [data-testid=connect-claude-other-way]') })")) as { card: boolean; loginRow: boolean; otherWay: boolean };
+  check("settings: not signed in, one way in (the card), the terminal way behind its Try another way", signedOut.card && !signedOut.loginRow && signedOut.otherWay, signedOut);
+  for (const { page } of settingsPages) await page.goto(`http://127.0.0.1:${values["web-port"]}/welcome`);
+  await driver.waitFor("[data-testid=connect-claude-retry]", { timeout: 60_000 });
   await driver.click("[data-testid=connect-claude-retry]");
   await driver.waitFor(when("document.querySelector('[data-testid=connect-claude]')?.getAttribute('data-step') === 'browser'"), { timeout: 30_000 });
 
@@ -268,6 +291,33 @@ try {
   check("connect: the first Bot's chat opens by itself", ((await driver.evaluate("location.pathname")) as string).startsWith("/bots/"));
   const signedIn = fs.existsSync(path.join(state, "claude-bots", ".credentials.json"));
   check("connect: the sign-in lives in OpenBots' own store", signedIn);
+
+  // Signed in: a refused turn's Sign in (this same link) opens the Claude row with its quiet Sign in
+  // again focused, and that runs the launcher's sign-in again, in the row. No tab is opened here: the
+  // card's own "Open the sign-in page" is the way then, and nothing reaches Claude's site.
+  for (const { page } of settingsPages) await page.goto(claudeRow);
+  await Promise.all(settingsPages.map(({ page }) => page.waitFor(when("document.querySelector('[data-testid=provider-claude]')?.getAttribute('data-open') === 'true' && /Signed in/.test(document.querySelector('[data-testid=provider-claude]')?.textContent ?? '')"), { timeout: 60_000 })));
+  await sleep(800);
+  await shootSettings("s2-settings-signed-in");
+  const focusedAgain = (await driver.evaluate("document.activeElement?.getAttribute('data-testid') ?? ''")) as string;
+  check("settings: signed in, the Claude row opens with Sign in again focused", focusedAgain === "provider-claude-sign-in-again", focusedAgain);
+  for (const { page } of settingsPages) {
+    await page.evaluate("window.open = () => null, 'noop'");
+    await page.waitFor(when("!!document.querySelector('[data-testid=provider-claude-sign-in-again]:not([disabled])')"), { timeout: 10_000 });
+    await page.click("[data-testid=provider-claude-sign-in-again]");
+  }
+  const browserInRow = when("document.querySelector('[data-testid=provider-claude] [data-testid=connect-claude]')?.getAttribute('data-step') === 'browser'");
+  await Promise.all(settingsPages.map(({ page }) => page.waitFor(browserInRow, { timeout: 30_000 })));
+  await sleep(500);
+  await shootSettings("s3-sign-in-again");
+  const againState = await control.claudeSetup.get();
+  check("sign in again: the launcher's own sign-in runs again", againState.ok && againState.value.signIn.phase === "waiting", againState.ok ? againState.value.signIn.phase : againState);
+  await driver.evaluate(`(() => { const input = document.querySelector('[data-testid=provider-claude] [data-testid=connect-claude-code]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, 'qa-good-code-0002'); input.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })()`);
+  await driver.click("[data-testid=provider-claude] [data-testid=connect-claude-code-send]");
+  const done = await driver.waitFor("[data-testid=provider-claude-signed-in-again]", { timeout: 60_000 }).then(() => true, () => false);
+  await sleep(500);
+  await shootSettings("s4-signed-in-again");
+  check("sign in again: the code typed in, the row says so and the card is gone", done && (await driver.evaluate("!document.querySelector('[data-testid=provider-claude] [data-testid=connect-claude]')")) === true, await driver.evaluate("document.querySelector('[data-testid=provider-claude]')?.textContent?.slice(0, 300) ?? ''"));
 
   // home
   const touched = [".claude", ".codex", ".mcp.json", ".claude.json"].filter((name) => fs.existsSync(path.join(home, name)));

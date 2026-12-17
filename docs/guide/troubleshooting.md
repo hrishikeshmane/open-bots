@@ -217,9 +217,18 @@ through a proxy.
 "Signing in stopped" or "took too long": press **Try again** when you're ready (a sign-in waits ten
 minutes). If the page can't open in this browser, **Copy link** and open it in a browser on the
 same computer, or use **Try another way**: run `claude` in a terminal on that computer and type
-`/login`. The screen moves on by itself once Claude answers.
+`/login`. The screen moves on by itself once Claude answers. In **Settings › Models and usage**
+the same card is the way to sign in, and **Try another way** is under it from the start.
 
-**"Bots login" isn't green, or says Claude Code isn't installed.**
+**A Bot's reply says "Sign in again", but Settings says Claude is signed in.**
+Claude refused the sign-in it has. **Sign in** on that reply opens the **Claude** row in
+**Settings › Models and usage** with **Sign in again** ready: press it and sign in as with Connect
+Claude; the row says "Signed in again." when it is done, then **Try again** on the reply. That renews
+the sign-in OpenBots keeps for your Bots. On Linux, a sign-in you made yourself in Claude Code comes
+first: if the reply still says "Sign in again", use **Try another way** there, run `claude` and type
+`/login`.
+
+**Claude Code isn't found, or your Bots aren't signed in ("Bots login").**
 OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from, in the usual
 install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun, and the Node version
 managers Volta, nvm, fnm, asdf and mise), and last in its
