@@ -580,7 +580,8 @@ try {
   const TAB = "[data-testid=computer-tab-view]";
   const SCREEN = `${TAB} [data-testid=computer-screen]`;
   const openPanel = async () => {
-    if (!(await page.evaluate(`!!document.querySelector('[data-testid=bot-panel]')`))) await page.click("[data-testid=chat-pill-toggle]");
+    // Open or not by the pill's own state: a panel left open shows its loading lines before its code is in.
+    if ((await page.evaluate(`document.querySelector('[data-testid=chat-pill-toggle]')?.getAttribute('aria-pressed')`)) !== "true") await page.click("[data-testid=chat-pill-toggle]");
     // The panel opens on Details: the Computer tab is its own (shell design §4).
     await waitTrue(page, `!!document.querySelector('[data-testid=bot-panel-tab-computer]')`, 15_000);
     await page.click("[data-testid=bot-panel-tab-computer]");

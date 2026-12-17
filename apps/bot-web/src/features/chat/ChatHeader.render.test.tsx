@@ -61,6 +61,9 @@ vi.mock("../../connection/launcherComputer", () => ({ useComputerAvailable: () =
 let remote: { status: "ready"; value: { state: "on" | "off"; urls: { web: string } | null } } | { status: "loading" } = { status: "loading" };
 vi.mock("../../connection/launcherEvents", () => ({ useLauncherTopic: () => remote }));
 vi.mock("../../connection/launcherTopics", () => ({ remoteTopic: {} }));
+// The Bot panel's code is a chunk of its own (features/details/lazyPanel): the pill asks for it ahead of the tap.
+const preloadBotPanel = vi.fn();
+vi.mock("../details/lazyPanel", () => ({ preloadBotPanel: () => preloadBotPanel() }));
 
 const { ChatHeader, ChatShareMenu, TitleMenu, titleMenuEntries } = await import("./ChatHeader");
 const { MenuTrigger } = await import("@open-bots/bot-ui/components/menu");
@@ -251,6 +254,21 @@ describe("the chat header", () => {
     expect(navigate).toHaveBeenCalledWith({ to: "/bots/$slug/edit", params: { slug: "sales" } });
   });
 
+  it("fetches the Bot panel's code when a pointer rests on the pill, presses it or the pill takes the focus, before the tap", async () => {
+    await mount({});
+    const pill = q("[data-testid=chat-pill-toggle]")!;
+    for (const [what, fire] of [
+      ["pointer over", () => pill.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: document.body }))],
+      ["pointer down", () => pill.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }))],
+      ["focus", () => pill.focus()],
+    ] as const) {
+      preloadBotPanel.mockClear();
+      act(() => void fire());
+      expect(preloadBotPanel, what).toHaveBeenCalled();
+    }
+    expect(toggleDetails).not.toHaveBeenCalled();
+  });
+
   it("has neither menu nor toggle on a raw chat (no Bot, no panel)", async () => {
     await mount({ slug: null });
     expect(q("[data-testid=chat-title]")).toBeNull();
@@ -280,6 +298,20 @@ describe("the chat header on a phone", () => {
     expect(toggleDetails).toHaveBeenCalledTimes(1);
     expect(q("[data-testid=title-menu]")).toBeNull();
     expect(q("[data-testid=details-toggle]")).toBeNull();
+  });
+
+  it("fetches the Bot panel's code from the phone's pill too, ahead of the tap", async () => {
+    await mount({});
+    const pill = q("[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]")!;
+    for (const [what, fire] of [
+      ["pointer over", () => pill.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: document.body }))],
+      ["pointer down", () => pill.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }))],
+      ["focus", () => pill.focus()],
+    ] as const) {
+      preloadBotPanel.mockClear();
+      act(() => void fire());
+      expect(preloadBotPanel, what).toHaveBeenCalled();
+    }
   });
 
   it("opens the panel's chats menu as a bottom sheet with Export chat and the Bot's settings; a chat picked there closes the panel sheet too", async () => {
