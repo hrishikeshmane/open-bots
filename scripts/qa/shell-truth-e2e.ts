@@ -28,7 +28,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { introIds, introMessage } from "../../packages/bot-kit/src/bots/intro.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
-import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { withRoutinesSession, withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -190,9 +190,11 @@ try {
     // stops when the words are on the page: an observer notes the moment, so the poll's 150 ms and
     // the browser's answers to the next steps are not counted.
     { goto: `${web}/bots/beta/chats/thread-that-does-not-exist` },
+    // Where the time goes (the page's own main-thread work, or waiting): long tasks since the navigation.
+    { eval: "window.__missingTasks = [], new PerformanceObserver((list) => { for (const entry of list.getEntries()) window.__missingTasks.push({ start: entry.startTime, ms: entry.duration }); }).observe({ type: 'longtask', buffered: true }), 'noop'" },
     { eval: "window.__missingStart = Date.now(), window.__missingAt = document.querySelector('[data-testid=chat-missing]') ? Date.now() : null, window.__missingAt === null && new MutationObserver((_, observer) => { if (document.querySelector('[data-testid=chat-missing]')) { window.__missingAt = Date.now(); observer.disconnect(); } }).observe(document, { subtree: true, childList: true }), 'noop'" },
     waitFor("document.querySelector('[data-testid=chat-missing]')", 20_000),
-    json("missing", "const node = document.querySelector('[data-testid=chat-missing]'); return { ms: (window.__missingAt ?? Date.now()) - window.__missingStart, polledMs: Date.now() - window.__missingStart, text: node?.textContent ?? null, home: node?.querySelector('a')?.getAttribute('href') ?? null };"),
+    json("missing", "const node = document.querySelector('[data-testid=chat-missing]'); const at = window.__missingAt ?? Date.now(); const nav = performance.getEntriesByType('navigation')[0]; const load = nav ? nav.loadEventEnd : null; const words = at - performance.timeOrigin; const since = (from) => window.__missingTasks.filter((task) => task.start >= from && task.start < words); const busy = (tasks) => Math.round(tasks.reduce((sum, task) => sum + task.ms, 0)); return { ms: at - window.__missingStart, polledMs: Date.now() - window.__missingStart, text: node?.textContent ?? null, home: node?.querySelector('a')?.getAttribute('href') ?? null, phases: { navToLoad: load === null ? null : Math.round(load), navToWords: Math.round(words), longTaskMsSinceNav: busy(since(0)), longTaskMsSinceLoad: load === null ? null : busy(since(load)), longTasksSinceLoad: load === null ? null : since(load).length, cores: navigator.hardwareConcurrency } };"),
     { screenshot: path.join(out, "05-missing-chat-1440-light.png") },
     { goto: `${web}/bots/beta` },
     { waitFor: "[data-testid=sidebar-resizer]" },
@@ -266,7 +268,18 @@ try {
   check("Q-14 the tab title names the Bot on a chat (\"Beta · OpenBots\", a count before it at most)", /^(\(\d+\+?\) )?Beta · OpenBots$/.test(chatTitle ?? ""), chatTitle);
   const settingsTitle = seen.get("title-settings") as string | undefined;
   check("Q-14 …and \"Settings · OpenBots\" in Settings", /^(\(\d+\+?\) )?Settings · OpenBots$/.test(settingsTitle ?? ""), settingsTitle);
-  const missing = seen.get("missing") as { ms: number; polledMs: number; text: string | null; home: string | null } | undefined;
+  const missing = seen.get("missing") as { ms: number; polledMs: number; text: string | null; home: string | null; phases?: unknown } | undefined;
+  // What the page waits on: the server's archived list, the read it asks for (timed here, three times on one connection).
+  const archiveReadsMs = await withRoutinesSession(t3(), async (client) => {
+    const times: Array<number> = [];
+    for (let index = 0; index < 3; index += 1) {
+      const started = performance.now();
+      await client.archivedThreadIds(beta.projectId);
+      times.push(Math.round(performance.now() - started));
+    }
+    return times;
+  }).catch((error: unknown) => `unread: ${error instanceof Error ? error.message : String(error)}`);
+  say(`Q-11 timing: ${JSON.stringify({ fromLoad: missing?.ms ?? null, ...(missing?.phases as object | undefined), archiveReadsMs, hostLoad: os.loadavg()[0].toFixed(1), hostCores: os.cpus().length })}`);
   check("Q-11 a chat that does not exist says so within 3 s of the page loading", missing !== undefined && missing.ms <= 3_000 && /isn't|missing|deleted/i.test(missing.text ?? ""), missing);
   check("Q-11 …and offers the Bot's home chat", missing?.home === "/bots/beta" && /home chat/i.test(missing?.text ?? ""), missing);
   const ring = seen.get("ring") as { tabIndex: number; focused: boolean; focusVisible: boolean; background: string; width: string; outline: string; shadow: string } | null | undefined;

@@ -234,6 +234,10 @@ export function BotSideChatPage(props: { readonly slug: string; readonly threadI
  * wait, while the archive is read again; "missing" once the grace is over, or, for a chat this page
  * never showed, once that read has answered without it. `holds` false (no Bot, no launcher token)
  * answers at once, as before.
+ *
+ * The fresh read is asked as soon as the page can't find the chat, not once the lists have loaded:
+ * on a page opened at the address, it runs beside the first reads instead of after them (QA Q-11,
+ * one round trip to the server fewer before the page says so).
  */
 function useSideChatHold(input: { readonly threadId: string; readonly found: BotChat | null; readonly settled: boolean; readonly holds: boolean; readonly environmentId: EnvironmentId | null }): SideChatLookup<BotChat> {
   const { threadId, found, settled, holds, environmentId } = input;
@@ -241,22 +245,30 @@ function useSideChatHold(input: { readonly threadId: string; readonly found: Bot
   if (found !== null) seen.current = { threadId, chat: found };
   const lastSeen = seen.current?.threadId === threadId ? seen.current.chat : null;
   const missing = holds && settled && found === null;
+  const notFound = holds && found === null;
   const [missingSince, setMissingSince] = useState<{ readonly threadId: string; readonly at: number } | null>(null);
-  // The miss (its `at`) whose fresh read of the archive has answered.
-  const [readFor, setReadFor] = useState<{ readonly threadId: string; readonly at: number } | null>(null);
+  // The chat whose fresh read of the archive, asked since the page last found it, has answered.
+  const [readFor, setReadFor] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // Read the archive again as soon as the chat isn't in the lists (loaded or not), and say when that
+  // read has answered: a chat this page never showed is missing once it has and the lists are loaded.
+  useEffect(() => {
+    if (!notFound || environmentId === null) return;
+    const stopRead = readBotChatArchive(environmentId, () => setReadFor(threadId));
+    return () => {
+      stopRead();
+      setReadFor(null);
+    };
+  }, [notFound, threadId, environmentId]);
   useEffect(() => {
     if (!missing) {
       setMissingSince(null);
-      setReadFor(null);
       return;
     }
     const at = Date.now();
     setMissingSince({ threadId, at });
     setNowMs(at);
-    // Read the archive again now, and say when that read has answered: a chat this page never
-    // showed is missing as soon as it has. Then again until the chat shows or the grace is over.
-    const stopRead = environmentId !== null ? readBotChatArchive(environmentId, () => setReadFor({ threadId, at })) : () => undefined;
+    // Then again until the chat shows or the grace is over.
     const retry = setInterval(() => {
       setNowMs(Date.now());
       if (environmentId !== null) refreshBotChatArchive(environmentId);
@@ -266,7 +278,6 @@ function useSideChatHold(input: { readonly threadId: string; readonly found: Bot
       setNowMs(Date.now());
     }, SIDE_CHAT_GRACE_MS);
     return () => {
-      stopRead();
       clearInterval(retry);
       clearTimeout(done);
     };
@@ -274,7 +285,7 @@ function useSideChatHold(input: { readonly threadId: string; readonly found: Bot
   if (!holds) return found !== null ? { kind: "chat", chat: found, held: false } : settled ? { kind: "missing" } : { kind: "waiting" };
   // The first render of a miss, before the effect records it, counts as just now.
   const since = missingSince?.threadId === threadId ? missingSince.at : missing ? nowMs : null;
-  const readSinceMiss = missing && since !== null && readFor?.threadId === threadId && readFor.at === since;
+  const readSinceMiss = missing && readFor === threadId;
   return sideChatLookup({ found, lastSeen, settled, missingSinceMs: since, readSinceMiss, nowMs });
 }
 
