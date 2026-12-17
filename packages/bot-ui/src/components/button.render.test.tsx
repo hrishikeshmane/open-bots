@@ -26,7 +26,11 @@ afterEach(async () => {
 /** The browser's focus fixup: a focused element that can't be focused any more loses the focus. */
 function focusFixup() {
   const focused = document.activeElement;
-  if (focused instanceof HTMLButtonElement && focused.disabled) focused.blur();
+  if (!(focused instanceof HTMLButtonElement) || !focused.disabled) return;
+  // jsdom's blur() skips an element that can't be focused: lift `disabled` for the moment it takes.
+  focused.disabled = false;
+  focused.blur();
+  focused.disabled = true;
 }
 
 /** A key on the focused element as the browser runs it: keydown, then the press unless prevented. */
@@ -83,6 +87,8 @@ describe("a busy Button", () => {
     expect(save.getAttribute("aria-disabled")).toBe("true");
     expect(save.getAttribute("aria-busy")).toBe("true");
     expect(save.textContent).toBe("Saving…");
+    // Drawn as a disabled one: theme.css's `disabled` variant, and the shadow the variants drop.
+    expect(save.className.split(" ")).toContain("shadow-none");
   });
 
   it("takes no click and no Enter or Space while busy", async () => {
@@ -151,6 +157,36 @@ describe("a busy Button", () => {
     const off = document.querySelector<HTMLButtonElement>("[data-testid=off]")!;
     expect(off.disabled).toBe(true);
     expect(off.hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("tells its caller's key and pointer handlers nothing while busy", async () => {
+    const heard: Array<string> = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        createElement(
+          Button,
+          {
+            "data-testid": "busy",
+            busy: true,
+            onKeyDown: () => heard.push("keydown"),
+            onKeyUp: () => heard.push("keyup"),
+            onMouseDown: () => heard.push("mousedown"),
+            onPointerDown: () => heard.push("pointerdown"),
+          },
+          "Saving…",
+        ),
+      ),
+    );
+    const busy = document.querySelector<HTMLButtonElement>("[data-testid=busy]")!;
+    busy.focus();
+    await act(async () => pressKey("Enter"));
+    await act(async () => void busy.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    await act(async () => void busy.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(heard).toEqual([]);
+    expect(document.activeElement).toBe(busy);
   });
 
   it("submits no form while busy", async () => {
