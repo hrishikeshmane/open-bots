@@ -13,7 +13,7 @@ owner only" needs a real model, a person, real tokens or the real home: never ru
 (`node scripts/ws.mjs build @open-bots/bot-web`). "Stack up" means this checkout's dev stack is
 running for `$OPEN_BOTS_DEV_DIR` on the ports given (`npm run openbots -- start`; stop it with
 `npm run openbots -- stop`). `stubs/` (Slack, Telegram) and `fixtures/` (a
-`claude` stand-in, a clip) are what the scripts run against. On a pull request the `ci` workflow
+`claude` stand-in, the real-Claude stub stack below, a clip) are what the scripts run against. On a pull request the `ci` workflow
 runs only the eight marked "CI (every PR)". Some checks fail now and then on `main`: [Checks that sometimes
 fail](#checks-that-sometimes-fail).
 
@@ -31,6 +31,9 @@ fail](#checks-that-sometimes-fail).
 | `chat-claude-fixes-e2e.ts` | `--only chat-claude-fixes` | Cards, Stop and Deny in the shapes real Claude sends, on the fake agent: a file-change card with no content, Stop while a card waits, Deny outside the fold, a request left pending on a finished run, "Writing", line breaks, an image upload, a Retry replayed once | the suite | 2 min (load 4-6, suite) |
 | `chat-feel-e2e.ts` | `--only chat-feel` | Paced replies, arrivals, the typing hold | the suite | 2 min (load 5-6, suite) |
 | `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll; typed lines keep the newest row above the composer, and move nothing while you have scrolled up | the suite | 2 min (load 5-7, suite) |
+| `claude-locked-down-e2e.ts` | `--only claude-locked-down` | A locked-down Claude Bot asked to run a command: before, the card and the sandbox; locked, no card, no tool offered, the witness never runs (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 3-20), 10 checks |
+| `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 7-15), 15 checks |
+| `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 13 checks |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
 | `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex, or (as the two below) when the Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
 | `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
@@ -1054,6 +1057,43 @@ home (`hostFreeEnv`), and is in the suite (`--only full-disk`, `--only upload-re
 - `failed-first-reply-e2e.ts` (PR #148): OpenBot, the primary Bot, its first run open; the person's
   first message fails (`/fail`). No offer while that reply runs or under its error card; it shows
   after the next reply that goes through, and stays after a reload.
+
+## A Claude Bot on the real Claude Code, offline (`claude-*-e2e.ts` on `fixtures/claude-stub-stack.ts`)
+
+The stand-in `claude` (`fixtures/claude-stand-in.cjs`) is enough for Connect Claude but cannot run a
+turn on the pinned server. These scripts run the REAL Claude Code instead, against a stub of the
+Messages API on loopback (`fixtures/claude-stub-model.mjs`), told per turn to answer, to ask for a
+command (so the approval card and the sandbox are Claude Code's own), to refuse the token (the 401
+an ended claude.ai sign-in gets: `REFUSED_TOKEN_BODY`), or to fail. `revoke()` ends a sign-in the way
+an account does: the login file stays and every token seen so far is refused; a new sign-in's
+token is answered. Any route but `POST /v1/messages` (and `count_tokens`) is answered 404 by name and
+kept in `unknown`; every request is in `log`.
+
+- The `claude` the stack runs (`fixtures/claude-stub-cli.mjs`) is Claude Code itself, with the stub as
+  its API and every other routing variable cleared; only `auth login` is the stand-in's, so the
+  app's own Connect Claude signs in with a made-up `qa-good-…` code and writes Claude Code's own
+  claude.ai login shape (a fresh made-up token each time), which Claude Code then reads.
+- Every run is inside `fixtures/offline-namespace.mjs`'s `unshare -Urnm`: loopback only (a dummy
+  route drops the rest), the host resolver sockets masked, the real home's `.claude`, `.codex`,
+  `.claude.json`, `.mcp.json`, `CLAUDE.md` and `AGENTS.md` covered. Claude Code signed in as claude.ai
+  fetches a profile and refreshes a refused token on hosts of its own: the namespace is what keeps
+  those on this machine. Claude Code also reads memory, rules and skills from every folder above
+  the one it starts in, which is why the home's agent files are covered.
+- /usr/local/bin inside it is a tmpfs of the namespace's own root holding links to the system's
+  programs: the real system dirs read as owned by nobody there, and the launcher's ownership
+  check (rightly) keeps them off a Bot's PATH.
+- A host without a Claude Code binary (`--claude <path>`, else `findNativeClaude`) or without user
+  namespaces gets one SKIP line and exit 2.
+- `claude-refused-e2e.ts` says on a NOTE line (never a pass) whether Settings › Models and usage
+  offers a way to sign in again after a refused token: today it doesn't, because the server's own
+  sign-in check still reads the login file as signed in. Its "again" steps sign in through the
+  launcher's own sign-in route, the one that control would call.
+
+| Script | What it walks |
+| --- | --- |
+| `claude-refused-e2e.ts` | The sign-in ends mid-chat: the card, its Sign in, signing in again, Try again once |
+| `claude-routine-signed-out-e2e.ts` | A routine due while signed out: fails once, nothing reruns by itself, Try again runs the routine (not the person's last message) |
+| `claude-locked-down-e2e.ts` | The card and the sandbox before; past Claude's settings limit the lock-down: no card, no tool offered, the witness command never runs. The filler folders are counted from the launcher's own record (a folder's share of the settings file follows this host's path lengths), at most 4 restarts and 4,000 folders; short of the lock-down it fails that one check |
 
 ## A Claude chat after a failed first run
 
