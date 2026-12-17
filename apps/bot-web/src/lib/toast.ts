@@ -8,6 +8,8 @@
  */
 import { toastManager } from "@open-bots/bot-ui/components/toast";
 
+import { currentReachCause, withReachCause } from "./reach";
+
 export const ERROR_TOAST_MS = 8_000;
 export const INFO_TOAST_MS = 4_000;
 const EXTRA_MS = 2_000;
@@ -19,7 +21,11 @@ export interface ToastOptions extends Omit<Parameters<typeof toastManager.add>[0
 }
 
 export function toast(options: ToastOptions): string {
-  const { type = "info", description, actionProps, ...rest } = options;
+  const { type = "info", actionProps, ...given } = options;
+  // A command tried while the connection is down says the cause the page's notice says.
+  const cause = currentReachCause();
+  const rest = { ...given, title: withReachCause(given.title, cause) };
+  const description = given.description === undefined ? undefined : withReachCause(given.description, cause);
   const id: string = toastManager.add({
     type,
     timeout: type === "error" ? ERROR_TOAST_MS : INFO_TOAST_MS + (actionProps ? EXTRA_MS : 0) + (description ? EXTRA_MS : 0),

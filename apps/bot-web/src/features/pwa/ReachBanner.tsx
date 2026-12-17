@@ -14,7 +14,7 @@ import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
 import { StartOpenBots } from "../connection/StartOpenBots";
 import { CodeText, CommandLine, launcherCli } from "../connection/ui";
-import { appSavedHere, reachCopy, reachState, readLastOpen, useAppReach, useServerRestarting, type LastOpen } from "../../lib/reach";
+import { appSavedHere, publishReachCause, reachCause, reachCopy, reachState, readLastOpen, useAppReach, useServerRestarting, type LastOpen } from "../../lib/reach";
 import { useShell } from "../../app/shell/ShellContext";
 
 const CHAT_ROUTE = /^\/(bots\/[a-z0-9][a-z0-9-]*|threads\/[^/]+\/[^/]+)\/?$/;
@@ -98,12 +98,16 @@ export function ReachBanner() {
   const { health } = useActiveServer();
   const online = useOnline();
   const serverDown = health.state === "server-down" || health.state === "offline";
-  const appReachable = useAppReach(onChat && online && serverDown);
+  // Probed on every page while the server is down: a failed message's line and a toast anywhere
+  // say the same cause as this banner (publishReachCause).
+  const appReachable = useAppReach(online && serverDown);
   // "Restarting…" only on the launcher's word (it answers and brings the server back, or its last
   // word was "restart"), never a command to run then; a stop on purpose says so at once (Q-05).
   const restarting = useServerRestarting(serverDown, health.state === "connected" || health.state === "syncing");
   const local = isLoopback(window.location.hostname);
   const state = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, local });
+  const cause = reachCause(state, local);
+  useEffect(() => publishReachCause(cause), [cause]);
   const waiting = useWaitingName(pathname);
   const edges = useMainPaneEdges(onChat && state !== "live");
   if (!onChat || state === "live") return null;

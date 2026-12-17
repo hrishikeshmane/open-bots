@@ -35,6 +35,7 @@ import { usePacedText, useWordFade, WORD_FADE } from "./pacedReply";
 import { takeFreshReaction, toggleMessageReaction, useReaction } from "./reactions";
 import { arrivedLive } from "./typingHold";
 import { readCssDuration } from "../../lib/cssTime";
+import { notSentLine, useReachCause } from "../../lib/reach";
 import { useLongPress } from "../../lib/hold";
 import { readAloudSupported, toggleReadAloud, useReadingAloud } from "../voice/readAloud";
 
@@ -226,6 +227,8 @@ export function UserMessage(props: {
   readonly botName: string;
 }) {
   const { row } = props;
+  // What the page knows about why it cannot reach OpenBots, for a failed message's line.
+  const cause = useReachCause();
   // The Bot's 👍 pops in only when it lands while you watch: a row that mounted with it (history) shows it still.
   const [mountedBare] = useState(() => row.reaction === undefined);
   const actions = use(MessageActionsContext);
@@ -296,7 +299,7 @@ export function UserMessage(props: {
           </>
         ) : undefined
       }
-      error={row.error}
+      error={notSentLine(row.error, cause)}
       focusable={actions !== null && !actions.phone && settled}
       holdProps={hold}
       local={row.local}

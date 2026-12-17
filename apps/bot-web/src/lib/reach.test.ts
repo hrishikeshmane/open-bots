@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import * as worker from "../sw/routes";
-import { LAST_OPEN_KEY, launcherRestarting, META_CACHE, reachCopy, reachState, RESTART_CAP_MS } from "./reach";
+import { NOT_CONNECTED_ERROR } from "@open-bots/t3-adapter";
+
+import { LAST_OPEN_KEY, launcherRestarting, META_CACHE, notSentLine, reachCause, reachCopy, reachState, RESTART_CAP_MS, withReachCause } from "./reach";
 
 describe("the worker's names", () => {
   it("are the ones the page reads", () => {
@@ -98,5 +100,35 @@ describe("a restart reads as one (qa-fresh Q-05)", () => {
     expect(launcherRestarting({ live: true, stopping: null }, down + RESTART_CAP_MS - 1, RESTART_CAP_MS, down)).toBe(true);
     expect(launcherRestarting({ live: true, stopping: null }, down + RESTART_CAP_MS, RESTART_CAP_MS, down)).toBe(false);
     expect(launcherRestarting({ live: true, stopping: null }, down + 10 * 60_000, RESTART_CAP_MS, down)).toBe(false);
+  });
+});
+
+describe("one sentence for each reason OpenBots can't be reached", () => {
+  it("the notice's title is the cause a failed message and a toast say", () => {
+    for (const [state, local] of [["computer-unreachable", true], ["computer-unreachable", false], ["server-down", true], ["phone-offline", false]] as const) {
+      expect(reachCopy(state, { local, waiting: null }).title).toBe(reachCause(state, local));
+    }
+    expect(reachCause("computer-unreachable", true)).toBe("OpenBots isn't running on this computer");
+    expect(reachCause("computer-unreachable", false)).toBe("Can't reach your computer");
+    expect(reachCause("server-down", true)).toBe("OpenBots' server isn't answering");
+    expect(reachCause("live", true)).toBeNull();
+  });
+
+  it("a send that failed on the connection says the cause the page knows, and plain Not sent once it is back", () => {
+    const stopped = reachCause("computer-unreachable", true);
+    expect(notSentLine(NOT_CONNECTED_ERROR, stopped)).toBe("Not sent: OpenBots isn't running on this computer");
+    expect(notSentLine(null, stopped)).toBe("Not sent: OpenBots isn't running on this computer");
+    expect(notSentLine(NOT_CONNECTED_ERROR, null)).toBeNull();
+    // Any other reason keeps its own words, reachable or not.
+    expect(notSentLine("That message is too long.", stopped)).toBe("That message is too long.");
+    expect(notSentLine("That message is too long.", null)).toBe("That message is too long.");
+  });
+
+  it("a toast says the cause in place of the connection sentence, and leaves anything else alone", () => {
+    const stopped = reachCause("computer-unreachable", true);
+    expect(withReachCause(NOT_CONNECTED_ERROR, stopped)).toBe("OpenBots isn't running on this computer.");
+    expect(withReachCause(`Couldn't send it now: ${NOT_CONNECTED_ERROR}`, stopped)).toBe("Couldn't send it now: OpenBots isn't running on this computer.");
+    expect(withReachCause(NOT_CONNECTED_ERROR, null)).toBe(NOT_CONNECTED_ERROR);
+    expect(withReachCause("Couldn't save that", stopped)).toBe("Couldn't save that");
   });
 });

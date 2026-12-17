@@ -14,6 +14,13 @@ describe("the pending row while the computer can't be reached", () => {
     expect(UNREACHABLE_PENDING).toBe("Can't reach your computer");
   });
 
+  it("says the cause the app knows when it gives one, and makes a new row when the words change", () => {
+    const stopped = withUnreachablePending([reply, pending], "OpenBots isn't running on this computer");
+    expect(stopped[1]).toMatchObject({ label: "OpenBots isn't running on this computer", unreachable: true });
+    expect(withUnreachablePending([reply, pending], "OpenBots isn't running on this computer")[1]).toBe(stopped[1]);
+    expect(withUnreachablePending([reply, pending])[1]).toMatchObject({ label: UNREACHABLE_PENDING });
+  });
+
   it("keeps the rows as they are when nothing is under way, and makes the same row for the same row (memoized rows skip it)", () => {
     const quiet = [reply];
     expect(withUnreachablePending(quiet)).toBe(quiet);
