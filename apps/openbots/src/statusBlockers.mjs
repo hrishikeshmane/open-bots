@@ -27,6 +27,7 @@ import { CODEX_UPDATE_HINT, codexTooOldWords } from "./control/codexFloor.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { botsSandboxSupport, botTmpTooLong, ownerLoginStore } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";
+import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "./macDevTools.mjs";
 import { homeShort } from "./paths.mjs";
 import { setAsideFiles } from "./setAside.mjs";
 import { readServiceEnv } from "./serviceEnv.mjs";
@@ -76,7 +77,7 @@ export function botsTurnedOff(layout, id = "claude-bots") {
  * `[{ id: "sandbox" | "sign-in" | "bots-off" | "apps" | "codex" | "set-aside", text }]`, most basic first; empty when nothing local blocks.
  * `sandbox`, `executorTrouble`, `serviceEnv` and `codexTooOld` are for tests.
  */
-export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv, codexTooOld = codexBotsTooOld } = {}) {
+export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv, codexTooOld = codexBotsTooOld, devTools = macDeveloperTools } = {}) {
   const paths = controlPaths(layout);
   const blockers = [];
   const optional = (() => {
@@ -94,6 +95,8 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     else if (!support.available && support.fix) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: this computer's AppArmor blocks it. Run \`${support.fix.command}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\`` });
     else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): ${fix}` });
   }
+  // A Mac without Apple's command line tools: a Bot's git and python3 fail (macDevTools.mjs).
+  if (platform === "darwin" && devTools({ platform }).state === "missing") blockers.push({ id: "mac-tools", text: MAC_DEV_TOOLS_MISSING });
   // A dev stack runs the fake agent unless asked: no sign-in to need. The server's own probe saying
   // signed in settles it (a Bedrock login through a `claude` wrapper has no file to see, QA MVP).
   if (platform !== "darwin" && !layout.dev) {
