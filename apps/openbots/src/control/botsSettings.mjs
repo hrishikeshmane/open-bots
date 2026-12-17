@@ -61,6 +61,7 @@ import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FIL
 import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
+import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
 
 // Names the verify suites (scripts/verify-*.mjs), the T3 guard's late import (t3Guard/helpers.mjs)
 // and the handoff worker still take from here; everything else is imported from its part.
@@ -154,7 +155,7 @@ function unexpectedEvents(previous, sessions, allowed, at) {
  * that reached a session (transcript audit), and writes its settings.json (0600).
  * `askRules` replaces the managed connector ask rules; `options` patches the super-user options.
  */
-export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe, maxSettingsBytes = CLAUDE_SETTINGS_MAX_BYTES, maxBotFolders } = {}) {
+export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe, maxSettingsBytes = CLAUDE_SETTINGS_MAX_BYTES, maxBotFolders, platform = process.platform, devTools = macDeveloperTools } = {}) {
   ensureRoot(paths.claudeBotsDir);
   // The saved rules' store and the handoff ledger's dir exist before any deny names them (an absent path binds no mount).
   if (typeof paths.rulesDir === "string") ensureRoot(paths.rulesDir);
@@ -296,6 +297,10 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   // The Bots' PATH (built, never copied; sandbox.mjs): its non-system dirs are write-denied.
   const builtPath = botsPath({ env, toolsBin: sandboxToolsBin(paths) });
   problems.push(...builtPath.problems, ...builtPath.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
+  // A Mac without Apple's command line tools: a Bot's git and python3 are stand-ins that fail
+  // (macDevTools.mjs). `openbots setup` and `status` say so in a terminal; this is what the web app
+  // shows (its warnings), for a person who opened the desktop app and never runs one.
+  if (platform === "darwin" && devTools({ platform }).state === "missing") problems.push(MAC_DEV_TOOLS_MISSING);
   if (memoryExcludes.unsafe.length > 0) problems.push(`host instructions above Bot folders not excluded (glob syntax in the path): ${memoryExcludes.unsafe.join(", ")}`);
   // The T3 guard (t3Guard/index.mjs): its hook whenever it can be installed; its tools only once the
   // probe of exactly that command passed (the server probes after it listens: t3GuardProbe; sync
