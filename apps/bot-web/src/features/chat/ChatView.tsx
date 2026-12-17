@@ -253,6 +253,7 @@ export function ChatView(props: {
   const working = running && !unreachable;
   const info = useServerInfo(environmentId);
   const summary = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));
+  const visitMark = useAtomValue(t3.thread.visitMarkAtom(environmentId, threadId));
   const [editing, setEditing] = useState<{ readonly requestId: string; readonly toolName: string | null; readonly label: string } | null>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const [composerHeight, setComposerHeight] = useState(120);
@@ -722,17 +723,19 @@ export function ChatView(props: {
     [firstRunRows, decisions.feed, offerRows, offerKeys],
   );
   // Where the messages since you last looked begin: one "New" line, fixed for this visit (useUnreadLine.ts).
-  const unreadRows = useUnreadLine({
+  // When you last looked is the server's, never the cache's: a reload paints the shell from a cache
+  // that can be older than your last visit, and the line (and the open at it) would come back.
+  const unread = useUnreadLine({
     scope: chatScope,
     rows: feedRows,
     all: rows,
     live: chat !== null && chat.sync.status === "live",
-    known: summary !== null && summary !== undefined,
-    lastVisitedAt: summary?.lastVisitedAt,
+    known: visitMark !== undefined,
+    lastVisitedAt: visitMark,
     earlier: chat?.history.hasMore === true,
   });
   // The pending row says the computer can't be reached, with no timer (bot-kit feedReach.ts).
-  const shownRows = useMemo(() => (unreachable ? withUnreachablePending(unreadRows) : unreadRows), [unreachable, unreadRows]);
+  const shownRows = useMemo(() => (unreachable ? withUnreachablePending(unread.rows) : unread.rows), [unreachable, unread.rows]);
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
@@ -953,6 +956,7 @@ export function ChatView(props: {
         <Feed
           handle={feedHandle}
           keep={find.keep}
+          lineSettled={unread.settled}
           rows={shownRows}
           actions={feedActions}
           environmentId={environmentId}

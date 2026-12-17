@@ -6,7 +6,7 @@ import { botsInstanceUpsert, codexInstanceUpsert, hasBotsProviderInstance } from
 import { botsInstanceEnvironment, botsProviderInstanceConfig, botsProviderStatus, cheapestClaudeModel } from "./botsInstance.ts";
 import { toRoutineSchedule, toRoutineView, toUpsertInput } from "./routines.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
-import { isoOrNull, olderChatPages, OLDER_CHATS_MAX_PAGES, shellRequestEndedWithRun, toOlderChatsView, toShellItemView, toShellView, toThreadSummary } from "./shell.ts";
+import { EMPTY_SHELL, isoOrNull, olderChatPages, OLDER_CHATS_MAX_PAGES, serverVisitMark, shellRequestEndedWithRun, toOlderChatsView, toShellItemView, toShellView, toThreadSummary } from "./shell.ts";
 import { helperParentOf, TERMINAL_RUN_STATUSES, toThreadView } from "./threadView.ts";
 import { RUNTIME_MODES } from "./types.ts";
 
@@ -179,6 +179,19 @@ describe("shell mapping", () => {
     expect(after.threads[1]).toBe(before.threads[1]);
     expect(after.threads[0]).not.toBe(before.threads[0]);
     expect(after.threads[0]?.title).toBe("Renamed");
+  });
+
+  it("reads when you last looked only from a live shell, never from this browser's cache", () => {
+    const state = (status: string, lastVisitedAt: unknown) => ({ status, error: Option.none(), snapshot: Option.some({ projects: [], threads: [{ ...(threadShell as object), lastVisitedAt }], archivedThreads: [] }) }) as never;
+    const mark = at("2026-10-14T10:00:00Z");
+    // A reload paints the cache first, and the cache is written at most every 10 s: its mark may be from before your last visit.
+    expect(serverVisitMark(toShellView(state("cached", mark)), "t1")).toBeUndefined();
+    expect(serverVisitMark(toShellView(state("synchronizing", mark)), "t1")).toBeUndefined();
+    expect(serverVisitMark(toShellView(state("live", mark)), "t1")).toBe("2026-10-14T10:00:00.000Z");
+    // Never opened: known, and null. A thread the shell doesn't have: not known.
+    expect(serverVisitMark(toShellView(state("live", null)), "t1")).toBeNull();
+    expect(serverVisitMark(toShellView(state("live", mark)), "t9")).toBeUndefined();
+    expect(serverVisitMark(EMPTY_SHELL, "t1")).toBeUndefined();
   });
 
   it("normalizes any timestamp shape", () => {

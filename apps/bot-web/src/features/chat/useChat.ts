@@ -870,8 +870,12 @@ export function useChat(
   // has it.
   const shellRow = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));
   const shellCompletedAt = shellRow?.latestRunCompletedAt ?? null;
+  // Not before the server's own mark has been read (a live shell): the chat's "New" line reads it as
+  // this open's "when you last looked" (useUnreadLine.ts), and a mark sent from a cached shell could
+  // come back in the live one and take the line away.
+  const markKnown = useAtomValue(t3.thread.visitMarkAtom(environmentId, threadId)) !== undefined;
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !markKnown) return;
     const visit = () => {
       const visitedAt = visitWatermark(appAtomRegistry.get(t3.thread.summaryAtom(environmentId, threadId)));
       if (visitedAt !== null && document.visibilityState === "visible") void runCommand(t3.thread.markVisited, { environmentId, threadId, visitedAt });
@@ -884,7 +888,7 @@ export function useChat(
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", visit);
     };
-  }, [loaded, settledKey, shellCompletedAt, environmentId, threadId]);
+  }, [loaded, markKnown, settledKey, shellCompletedAt, environmentId, threadId]);
 
   // Requests T3 left pending on a run that already ended: closed in T3 once (`leftOpen.ts`), from
   // live data only (a cached snapshot may be older than T3's own answer).

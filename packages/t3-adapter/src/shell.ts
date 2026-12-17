@@ -183,6 +183,18 @@ export function toShellView(state: EnvironmentShellState): ShellView {
 }
 
 /**
+ * When you last looked at a thread, as the server has it now: its `lastVisitedAt` (null: never
+ * opened), or undefined while that is not known. A shell painted from this browser's cache, or
+ * still catching up, is not known: the cache is written at most every 10 s (client-runtime
+ * `runCachePersistence`), so it can hold a mark from before your last visit.
+ */
+export function serverVisitMark(view: ShellView, threadId: string): string | null | undefined {
+  if (view.status !== "live") return undefined;
+  const thread = view.threads.find((entry) => entry.id === threadId);
+  return thread === undefined ? undefined : thread.lastVisitedAt;
+}
+
+/**
  * One item of the live shell stream (`orchestration.subscribeShell`) as a plain view, for Node
  * watchers (the launcher's notifier). Archived and deleted threads leave the active set
  * (`thread-removed`); kinds this version does not know are `unknown`. A snapshot that carries
