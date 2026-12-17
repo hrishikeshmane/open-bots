@@ -673,7 +673,9 @@ try {
   await page.click(`${TAB} [data-testid=computer-release]`);
   const gaveBackInTab = await waitTrue(page, `document.querySelector('${TAB} [data-testid=computer-live]')?.dataset.controller === 'agent'`, 15_000);
   const gaveStatus = await control.computer.status(slug);
-  check("panel: Give back in the tab hands it back to the Bot", gaveBackInTab && gaveStatus.ok && gaveStatus.value.controller === "agent", gaveStatus.ok ? gaveStatus.value.controller : gaveStatus.error);
+  // What the tab showed, so a failure says which half was wrong (the server's controller, or the panel's view of it).
+  const tabShown = gaveBackInTab ? null : await page.evaluate(`(() => { const live = document.querySelector('${TAB} [data-testid=computer-live]'); const release = document.querySelector('${TAB} [data-testid=computer-release]'); return { live: live ? live.dataset.controller ?? null : 'missing', release: release ? (release.disabled ? 'disabled' : 'enabled') : 'gone', text: document.querySelector('${TAB}')?.innerText?.slice(0, 200) ?? null }; })()`);
+  check("panel: Give back in the tab hands it back to the Bot", gaveBackInTab && gaveStatus.ok && gaveStatus.value.controller === "agent", { server: gaveStatus.ok ? gaveStatus.value.controller : gaveStatus.error, tab: tabShown });
   // The sections below drive the Computer page.
   await page.goto(computerUrl);
   await waitTrue(page, painted, 20_000);
