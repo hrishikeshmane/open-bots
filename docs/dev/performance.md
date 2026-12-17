@@ -26,7 +26,8 @@ each gap that is left, and how to measure again. `scripts/qa/perf.ts` (described
 . <your env>                                   # OPEN_BOTS_DEV_DIR and a private port block
 node scripts/ws.mjs build @open-bots/bot-web
 node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-running --state "$OPEN_BOTS_DEV_DIR"   # seeds once, ~9 min
-node scripts/qa/perf-vs-t3.ts --runs 3                                  # ~15 min, every row but memory
+node scripts/qa/perf-vs-t3.ts --runs 3                                  # ~15 min, every row but panel and memory
+node scripts/qa/perf-vs-t3.ts --runs 3 --only panel                     # the Bot panel's first open (OpenBots builds only)
 node scripts/qa/perf-vs-t3.ts --runs 3 --only memory                    # 3 x 10 min, both apps at once
 node scripts/qa/perf-vs-t3.ts --runs 3 --only load,routes --net 20,40   # over an emulated 20 Mbps / 40 ms link
 node scripts/qa/perf-vs-t3.ts --runs 3 --only typing --typing-trace DIR  # and a style-invalidation trace per app
@@ -51,7 +52,10 @@ What each row times is listed in the header of `scripts/qa/perf-vs-t3.ts`. In sh
   while it scrolls.
 - **typing** is 40 keys into the composer, 35 to 55 ms apart on a fixed clock (the same for every
   app): the time from each key to the next frame.
-- **idle** is 30 s with the chat open: the page's main-thread time per second, and the CPU of the
+- **panel** (OpenBots builds only: the reference has no Bot panel) is a tap on the chat's panel
+  pill until the panel shows the Bot's name: 300 ms after a cold load, the same with a mouse
+  resting on the pill first, and 6 s after a load.
+- **idle** is 30 s (`--idle-ms`) with the chat open: the page's main-thread time per second, and the CPU of the
   server's processes and of the rest of the launcher, from `/proc`.
 - **start** is `openbots stop`, then `openbots start`.
 - **memory** is ten minutes of switching chats, opening Settings and typing, then the JS heap and
