@@ -28,9 +28,9 @@ fail](#checks-that-sometimes-fail).
 | `bring-in-e2e.ts` | `--only bring-in` | Bring in from Claude Code and Codex | the suite | 72 s (load 5-5, suite) |
 | `channels-e2e.ts` | `--only channels` | A Bot in a Slack DM against the stub Slack | the suite | 4 min (load 7-6, suite) |
 | `channels-telegram-e2e.ts` | `--only channels-telegram` | A Bot in Telegram and the router, stub Telegram | the suite | 2 min (load 5-5, suite) |
-| `chat-claude-fixes-e2e.ts` | `--only chat-claude-fixes` | Cards, Stop and Deny from real-Claude QA round 1, fake agent | the suite | 2 min (load 4-6, suite) |
+| `chat-claude-fixes-e2e.ts` | `--only chat-claude-fixes` | Cards, Stop and Deny in the shapes real Claude sends, on the fake agent: a file-change card with no content, Stop while a card waits, Deny outside the fold, a request left pending on a finished run, "Writing", line breaks, an image upload, a Retry replayed once | the suite | 2 min (load 4-6, suite) |
 | `chat-feel-e2e.ts` | `--only chat-feel` | Paced replies, arrivals, the typing hold | the suite | 2 min (load 5-6, suite) |
-| `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll | the suite | 2 min (load 5-7, suite) |
+| `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll; typed lines keep the newest row above the composer, and move nothing while you have scrolled up | the suite | 2 min (load 5-7, suite) |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
 | `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex, or (as the two below) when the Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
 | `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
@@ -114,7 +114,7 @@ fail](#checks-that-sometimes-fail).
 | `worst-case-e2e.ts` | `node scripts/qa/worst-case-e2e.ts --web-port W --out DIR --cleanup` (stack up; starts its dev Vite) | Worst-case data on every surface: audits and shots (a measurement, no pass/fail) | by hand | 10 min (load 61→36), its own dev Vite, a fresh stack |
 | `t3-dedicated-home-e2e.ts` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P --only t3-dedicated-home --with-real-home` | The server and every claude-bots process use the dedicated home; reads the real home and makes one cloud identity call | the owner only | not run by agents |
 | `hide-t3-screens.ts` | `node scripts/qa/hide-t3-screens.ts --t3-port … --control-port … --web-port … --out DIR` | No screen a person reaches says "T3" | by hand | 76 s (load 45), 27/27 |
-| `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port … [--strict --audit --dialogs]`; `--self-check` alone needs no stack; `--help` lists every flag | Shots of every surface on a seeded private stack, and the taste rules (`--strict` exits 1 on any broken; with no `--widths` it shoots 1440, 390, 844x390 and 1024x768-touch): one primary, pills, what a finger hits, larger text with `--text-size`/`--baseline`, dialogs ([Every screen](#every-screen-before-and-after-a-ui-change)) | the nightly workflow's `calm-audit` job (e2e-nightly.yml); by hand before and after a UI change | 24.5 min on a GitHub runner for `--strict --audit --dialogs` at the four shapes; `--self-check` seconds |
+| `calm-shots.ts` | `node scripts/qa/calm-shots.ts --out DIR --t3-port … --control-port … --web-port … [--strict --audit --dialogs]`; `--self-check` alone needs no stack; `--help` lists every flag | Shots of every surface on a seeded private stack, and the taste rules: one primary, pills, what a finger hits, larger text with `--text-size`/`--baseline`, dialogs ([Every screen](#every-screen-before-and-after-a-ui-change)). With no `--widths` it shoots 1440 and 390, and with `--strict` 1440, 390, 844x390 and 1024x768-touch; `--themes`, `--surfaces`, `--keep`. Exit 1 on a broken rule under `--strict`, a value it can't use or a failed run; 2 on a flag it doesn't take or no `--out` | the nightly workflow's `calm-audit` job (e2e-nightly.yml); by hand before and after a UI change | 24.5 min on a GitHub runner for `--strict --audit --dialogs` at the four shapes; `--self-check` seconds |
 | `calm-shots-artifacts.mjs` | `node scripts/qa/calm-shots-artifacts.mjs --from DIR [--log FILE] --to DIR` | Copies a calm-shots run's rules.json, manifest and log, masked as e2e-artifacts.mjs masks them, and the pictures of only the shots that broke a rule or were not ok; refuses to upload a leftover secret | the nightly workflow's `calm-audit` job (e2e-nightly.yml), on failure | seconds |
 | `calm-shots-seed.ts` | imported | calm-shots' seeded stack: six Bots from the templates, their chats, a handoff, an approval, a question, a group chat, Connect apps; and the finale's answering of what waits | used by calm-shots.ts | runs inside calm-shots.ts |
 | `calm-shots-surfaces.ts` | imported | calm-shots' surfaces: each shot's path, what shows when it is ready, and how its screen is put in its state and back | used by calm-shots.ts | runs inside calm-shots.ts |
@@ -127,7 +127,7 @@ fail](#checks-that-sometimes-fail).
 | `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
 | `proxy-record.mjs` | `node scripts/qa/proxy-record.mjs --port P --log F.jsonl` (stop it with `kill <pid>`), then `--summary F.jsonl` | What a person's proxy sees: each CONNECT host and bytes; nothing to this computer, no plain request ([Behind a proxy](#behind-a-proxy-proxy-recordmjs)) | by hand | setup + start + tools install: 30 s (load 11), 5 hosts |
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
-| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
+| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel; `--trace DIR` a DevTools trace of each (read with trace-frames.mjs) | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
 | `trace-frames.mjs` | `node scripts/qa/trace-frames.mjs FILE.trace.json [--slow 34]` | A perf.ts `--trace` frame by frame: main-thread time by phase (script, style, layout, paint, composite, gc) for every frame and the slow ones | by hand | 0.2 s (load 8), on a 2,000-row Tasks wheel trace (13 MB) |
 | `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
@@ -180,7 +180,7 @@ fail](#checks-that-sometimes-fail).
 | `soak.mjs` | `node scripts/qa/soak.mjs --out DIR --state DIR [--minutes 30]` (ports 7083/7089/7094/7085 by default; give your own) | What grows over hours of ordinary use: processes, the launcher's thread, the page, the state folder, sockets; then a clean stop and a second start ([A soak](#a-soak-what-grows-over-hours)) | by hand | 30 min and 2 h runs, one stack and one Chrome |
 | `soak-heap.mjs` | `node --max-old-space-size=6000 scripts/qa/soak-heap.mjs detached FILE`, `diff A B`, `holders FILE REGEX [--skip REGEX]` | A soak's heap snapshots: detached DOM nodes by tag, what grew between two, and the shortest path that holds a node | by hand | 20 s a snapshot (100 MB) |
 | `bots-settings-bytes.mjs` | `node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape base\|past-limit\|last-resort\|folder-over] [--keep DIR] [--files DIR]` (`--help`) | The bots settings ensure's time (first run, then two that change nothing) and a hash of every file it writes and each Bot folder's `.git` stand-in, on a scratch host with two home spellings, a group chat, a Bot with its Computer off and three `.git`s as sessions leave them; the shapes add the shared lock-down, the last resort, and a Bot folder's file set aside and its lock-down: two checkouts with the same hash write the same bytes. `--files DIR` writes each run's per-file hashes (`DIR/run-<n>.txt`), so two checkouts compare file by file | by hand | 1 s at 12 Bots, 16 s at 400 (one shape) |
-| `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,…]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
+| `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start,panel,memory] [--web LABEL=DIR] [--no-reference] [--net MBPS,RTT] [--reduced-motion] [--cpu-profile DIR] [--typing-trace DIR]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data; typing on a fixed clock; `panel` and `memory` only when named ([Performance](performance.md)) | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `systemd-e2e.mjs` | `node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball T` | Always on under a real systemd user manager: install, restart, stop, uninstall ([Always on](#always-on-against-a-real-systemd-ci-runners-only)) | CI (the always-on workflow); in the suite it always skips (exit 2): it runs only with `--on-a-throwaway-runner` on a GitHub runner | about 4½ min on a runner; it makes a user, so never on a computer you use |
@@ -410,13 +410,18 @@ The sandbox tools are `bwrap` and `socat` in a `bin/` folder with `sandbox-tools
 `--claude` and `--codex` binaries to every run you compare. Their scratch host is never inside your
 home: with a `TMPDIR` there, bots-offline, rooms-offline and mcp-pins make it in `/tmp`
 (`scratchBaseOutsideHome`, scripts/lib/nativeClaude.mjs), since a control session without the
-exclusions would read your own `~/.claude` above it. "Time here" is one run on `main` on a 48-core Linux
-host at the 1-minute load shown.
+exclusions would read your own `~/.claude` above it. computer-offline and codex-bots-offline make
+theirs under `<OPEN_BOTS_DEV_DIR>/scratch`; give codex-bots-offline `--scratch <dir>` (a folder of
+yours, not under `/tmp`), and it refuses a dev root inside an install. A check that says "the
+sandbox refuses X" proves the sandbox was on (`witness: true`, `run.sandboxProblem`) and reads only
+its own session's transcripts (`run.fresh`); a session never starts on settings Claude would
+ignore (`writeSessionSettings`): [verify-suites.md](verify-suites.md#before-you-read-a-number).
+"Time here" is one run on `main` on a 48-core Linux host at the 1-minute load shown.
 
 | Suite | Needs | Checks | Time here | Nightly on | Run it |
 | --- | --- | --- | --- | --- | --- |
 | `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | Linux and macOS | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
-| `npm run verify:codex-bots-offline -- --no-stamp --codex <path>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | Linux (it tests Codex's Linux sandbox: on a Mac it stops before any Codex runs) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` it stamps the dev root, which the Codex Bots e2e read) |
+| `npm run verify:codex-bots-offline -- --no-stamp --codex <path> --scratch <dir>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | Linux (it tests Codex's Linux sandbox: on a Mac it stops before any Codex runs) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` a passing run stamps `control/codex-verified.json` in the dev root and in the installed root, each where its `control/` folder exists; the Codex Bots e2e read the dev root's) |
 | `npm run verify:computer-offline -- --codex <path> --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin` with `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json`, `unshare -Urn` | 65 | 55 s (load 20) | Linux (the Bots' browser box is Linux only: on a Mac it is one SKIP) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
 | `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 36 | 72 s (load 118) | Linux and macOS | after a Claude update; before landing a change to group chat seats or their settings |
 | `npm run verify:mcp-pins` | native Claude | 12 | 21 s (load 87) | Linux and macOS | after a Claude update; before landing a change to the MCP pins in the bots settings |
@@ -800,7 +805,7 @@ Checks the server takes one answer, once; the tab whose pick wasn't used reads "
 first · <the answer used>" in view, the other doesn't; neither card shows a refusal. Not in the
 suite; ~1 min a round.
 
-## Files and the Library (wave 4)
+## Files and the Library
 
 Open in chat finds the newest reply that linked a made file across the
 Bot's home chat and its side chats (`features/files/useFileMessages`, bot-kit `newestFileMessages`, adapter
@@ -898,7 +903,8 @@ only while the animation runs; `--reduced-motion` adds each shape at the first t
 compositor's presented frames), dropped (its `STATE_DROPPED` frames that affect smoothness), late (frame
 intervals over 25 ms), the longest interval, and main-thread tasks over 50 ms (`scripts/lib/motionTrace.mjs`).
 Output: `DIR/<scenario>-<shape>-<throttle>x[-reduced]/` (`frames.json` and the PNGs), `DIR/summary.json` and a
-table. Exit 1 when a case could not be driven (the table names the step), 2 on a bad flag or port.
+table. Exit 1 when a case could not be driven (the table names the step), 2 on a bad flag or port;
+`--help` prints the flags and exits 0.
 Headless Chrome draws with the GPU off: a dropped count here is software raster on a shared host, a
 comparison between runs on one host, not what a person's screen shows. Read the load beside each row.
 
@@ -1171,7 +1177,8 @@ failure, a crash or a timeout still fails it. A release runs the whole suite twi
 What CI runs: the `ci` workflow, the eight scripts above on every pull request, and the launcher's own
 tests inside `npm run check`; the release, always-on and Windows workflows run `package-e2e`,
 `systemd-e2e` and `wsl-e2e` when their files change (the first two weekly too); `e2e-nightly.yml`
-runs the whole suite and the calm audit every night, on `main`, after a change has landed. So no
+runs the whole suite, the calm audit and the offline safety suites (Linux and macOS) every night, on
+`main`, after a change has landed. So no
 check on a pull request runs the rest: run the scripts that walk what you changed
 (`grep -l <test id or route> scripts/qa/*`) before you call a change to a page done.
 

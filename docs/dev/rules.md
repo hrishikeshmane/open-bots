@@ -287,7 +287,7 @@ bot-web relaxes the browser-global ones like T3's apps/web does.
 
 ## Rules from the December 2026 work
 
-Each rule came out of a review or a defect found between 2026-12-11 and 2026-12-16
+Each rule came out of a review or a defect found between 2026-12-11 and 2026-12-17
 ([the decision record](../build/decisions-2026-12.md)). Each is stated once, here, with why and
 where the code holds it today.
 
@@ -348,6 +348,28 @@ where the code holds it today.
 - **A new default reaches an existing Bot only through the product's own path, on the person's
   tap.** Never by rewriting their data. Why: their choice wins (the default model, `RECOMMENDED_BOT_MODEL`
   in bot-kit `prefs`, moves other Bots only from Settings).
+- **A limit of another program that a Bot's safety depends on is measured, written next to the
+  code, and held by a check.** Past it the product refuses with words; a file the other program
+  would ignore is never written. Why: Claude Code ignores a settings file over 2 MiB whole, sandbox
+  and all, and the Bots settings once grew past it (`control/botsSettings.mjs`, the size bound;
+  `apps/openbots/test/botsSettingsBound.test.mjs`).
+- **"Never writes X" holds by construction.** The last fallback is a constant that cannot grow with
+  the host, and a test gives the function a limit under every other fallback's size. Why: a
+  "smallest" lock-down still carried host lists the environment could make large
+  (`control/botsRules.mjs` `lastResortRules`).
+- **A safety rule proven on one platform is not proven on another.** A change to what a Bot or a
+  group chat seat is denied runs the offline suites on Linux and on macOS (the nightly's `safety`
+  and `safety-mac` jobs). A deny that must hold under both sandboxes names the most specific path
+  that exists, because Seatbelt lets an equal-path allow win where bubblewrap does not
+  (`control/roomSeats.mjs` `seatDenyPlan`).
+- **A fix that adds one sandbox entry per item of a list gets a bound in the same change,** and past
+  the bound the feature refuses with words; it never drops a deny silently. A cap is never cut to
+  make room. Any change to what is denied is run at its cap on both systems. Why: a second entry per
+  Bot doubled the macOS sandbox profile to 1.3 MB at the 500-folder cap and every command failed
+  (`MAX_DENIED_BOT_FOLDERS` in `control/roomSeats.mjs`; check (q) in the Bots' offline suite).
+- **The launcher never runs `git` to answer a question it can read from files.** Why: on a Mac
+  without Apple's command line tools `git` is a stand-in that opens an install dialog
+  (`paths.mjs` `gitCheckoutAbove`).
 
 ### App and launcher
 
@@ -395,6 +417,23 @@ where the code holds it today.
   uses `touch:` (a phone's width or any coarse pointer), or `finger:` and `finger-hit` past a phone's
   width, never `max-md:` alone (`scripts/test/touch-sizes.test.mjs`). Why: px words don't grow, and
   a width-only rule gives a phone held sideways and a touch tablet desktop targets.
+- **A guarded write over many files may wait for the disk off the event loop, never skip it.** Use
+  `fsguard.mjs` `writeManagedAsync`: the data is fsync'ed before the rename, the folder checks run
+  before and after it, and two writes of one file land in call order.
+- **Nothing async runs inside `ensureBotsSettings`.** It runs in one synchronous pass inside
+  `withCanonicalPaths` (`paths.mjs`), whose answers are dropped when the pass returns; an await
+  inside it would let another pass read stale answers.
+- **The Slack gateway journals DMs in arrival order.** Anything that awaits before `append` keeps
+  each line waiting for the one before (`channels/gateway.mjs`). Why: a later DM journaled first
+  could burn a pairing code or reorder a person's messages.
+- **The composer's field is not React-controlled.** Read and write it through the helpers in
+  `features/chat/Composer.tsx`; never add `value={...}` back. Why: a controlled field restyled the
+  whole composer on every key, and a plain `value` write is not on the browser's undo history.
+- **Every duration, delay and curve is a token from bot-ui's `theme.css`.** No exit is slower than
+  its enter, a key's action never animates, and reduced motion keeps the state change and drops the
+  travel (`scripts/test/motion-tokens.test.mjs`).
+- **A chat page that is already loaded renders without `React.lazy`:** a new lazy page uses
+  `chunk(load)` (`features/chat/chunk.tsx`).
 
 ### Testing and review
 
@@ -475,3 +514,28 @@ where the code holds it today.
   they leave makes a typecheck elsewhere report hundreds of false errors.
 - **Every image committed is looked at by a person first.** None shows a host name, a home path, a
   real name, an email or a real account. Why: the private-word scan does not read pixels.
+- **A safety check proves its own precondition.** A session the suite runs refuses missing
+  settings (`scripts/lib/offlineSandbox.mjs` `writeSessionSettings`); a check that claims "the
+  sandbox refuses X" asks for a witness (`witness: true`) and reads `run.sandboxProblem`; a check
+  reads only the files its own session made (`run.fresh`). A proof run whose precondition was not
+  asserted is void, whatever it printed.
+- **An offline suite's scratch host is never inside a person's real home or install.** Pass the
+  Codex suite `--scratch <a folder under your state folder>` and read where its header says the
+  scratch host was.
+- **"Flaky" is a count on two trees, never a word.** A check that fails more often on a change than
+  on `main` belongs to the change until its cause is named with file and line, or the same number of
+  runs on `main` shows the same rate. A control whose claim is "X can happen without the guard" may
+  retry a bounded number of times until it sees X; a check whose claim is "X never happens" never
+  retries its way to a pass.
+- **Layered guards are removed together.** Two protections each enough alone pass every test when
+  removed one at a time; say which pairs were removed. Before calling a guard unheld, look for the
+  test its change added for it.
+- **Anything with a cap is timed at its cap,** and a test's cost is read: a test over about 10 s
+  says what it proves that a smaller one does not. Why: a settings write was never timed past a
+  dozen Bots (26 s at 400), and one new test once made the launcher suite five times slower.
+- **A browser script waits for a control to be enabled before it clicks it.** The helper's click is
+  `el.click()`, silent on a disabled button (`scripts/qa/computer-e2e.ts` `pressable`).
+- **A pure move is judged by script,** not by a "verbatim" claim: the added-not-removed lines
+  classified, a suite's verdict lines compared in order, and the bytes where it is a safety file.
+- **No work-unit label in a comment, a test title or a doc** (a team's name for a piece of work, a
+  round, a finding id). Say what the code does and why; history lives in git.
