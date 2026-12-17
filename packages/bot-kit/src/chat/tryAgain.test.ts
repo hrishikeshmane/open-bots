@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { tryAgainOf } from "./tryAgain.ts";
+import { liveFailureKey, tryAgainOf } from "./tryAgain.ts";
 
 const ownerRun = { id: "run-1", userMessageId: "m-1", scheduledTaskId: null };
 const routineRun = { id: "run-2", userMessageId: "m-2", scheduledTaskId: "scheduled-task:inbox" };
@@ -31,5 +31,31 @@ describe("tryAgainOf", () => {
   it("never runs a routine for a card with no run, even beside a routine's message that has no run either", () => {
     const loose = [...items, { kind: "user", runId: null, messageId: "m-4", scheduledTaskId: "scheduled-task:inbox" }];
     expect(tryAgainOf({ runs: [ownerRun, routineRun], items: loose }, null)).toEqual({ kind: "message" });
+  });
+});
+
+describe("liveFailureKey", () => {
+  const user = (key: string) => ({ kind: "user", key });
+  const error = (key: string, runId: string | null) => ({ kind: "error", key, runId });
+  const reply = (key: string, runId: string | null, streaming = false) => ({ kind: "assistant", key, runId, streaming });
+  const chip = (key: string) => ({ kind: "chip", key });
+
+  it("is the newest failure after the person's newest message", () => {
+    expect(liveFailureKey([user("u1"), error("e1", "r1"), user("u2"), error("e2", "r2")])).toBe("e2");
+  });
+  it("is none once the person wrote after it (Try again would resend that message)", () => {
+    expect(liveFailureKey([user("u1"), error("e1", "r1"), user("u2")])).toBeNull();
+    expect(liveFailureKey([user("u1"), error("e1", "r1"), user("u2"), reply("a2", "r2")])).toBeNull();
+  });
+  it("is none once a later run answered after it, with no message of the person's (a routine run again)", () => {
+    expect(liveFailureKey([user("u1"), reply("a1", "r1"), chip("routine"), error("e2", "r2"), chip("routine-again"), reply("a3", "r3")])).toBeNull();
+  });
+  it("stays while the later run's reply still streams, and for the failed run's own reply after its card", () => {
+    expect(liveFailureKey([user("u1"), error("e1", "r1"), reply("a2", "r2", true)])).toBe("e1");
+    expect(liveFailureKey([user("u1"), error("e1", "r1"), reply("a1", "r1")])).toBe("e1");
+  });
+  it("is none in a chat with no failure, and an older failure under a newer one is history", () => {
+    expect(liveFailureKey([user("u1"), reply("a1", "r1")])).toBeNull();
+    expect(liveFailureKey([chip("c"), error("e1", "r1"), error("e2", "r2")])).toBe("e2");
   });
 });

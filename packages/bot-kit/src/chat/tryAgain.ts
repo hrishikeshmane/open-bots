@@ -19,3 +19,23 @@ export function tryAgainOf(
   const routineId = run?.scheduledTaskId ?? chat.items.find((item) => item.kind === "user" && (item.runId === runId || (run !== undefined && item.messageId === run.userMessageId)))?.scheduledTaskId ?? null;
   return routineId ? { kind: "routine", routineId } : { kind: "message" };
 }
+
+/**
+ * The one failure card in a chat that still offers its buttons (Try again, Sign in), by its row
+ * key, or null. Every other failure card is history: it still says what happened, with nothing to
+ * press. The rule, in one place: the newest failure card, only while nothing came after it that
+ * moved on from it, that is, no message of the person's (Try again would resend that one) and no
+ * reply from a later run (a Try again or a routine's next run that worked: nothing is left to do).
+ * Pure, over the feed's rows in order.
+ */
+export function liveFailureKey(rows: ReadonlyArray<{ readonly kind: string; readonly key: string; readonly runId?: string | null; readonly streaming?: boolean }>): string | null {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]!;
+    if (row.kind === "user") return null;
+    if (row.kind === "error") {
+      const answered = rows.slice(index + 1).some((later) => later.kind === "assistant" && later.streaming !== true && later.runId !== row.runId);
+      return answered ? null : row.key;
+    }
+  }
+  return null;
+}
