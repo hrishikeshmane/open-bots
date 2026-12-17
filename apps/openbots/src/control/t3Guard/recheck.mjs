@@ -31,7 +31,6 @@ export function createGuardRecheck({ check, ensure, onError = () => {}, afterMs 
     timer = null;
   };
   const schedule = () => {
-    cancel();
     if (stopped) return;
     const waitMs = afterMs[Math.min(attempt, afterMs.length - 1)];
     attempt += 1;
@@ -65,7 +64,7 @@ export function createGuardRecheck({ check, ensure, onError = () => {}, afterMs 
   };
   return {
     after(verdict) {
-      if (stopped || verdict === null || verdict === undefined) return;
+      if (verdict === null || verdict === undefined) return;
       if (verdict.ok === true) {
         cancel();
         attempt = 0;
