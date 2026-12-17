@@ -514,9 +514,12 @@ describe("channels gateway: sending", () => {
     await gateway.running();
     gateway.send({ id: "a", op: "post", channel: OWNER_DM, text: "one" });
     gateway.send({ id: "b", op: "post", channel: OWNER_DM, text: "two" });
-    await gateway.sent("b");
-    const [first, second] = slack.calls.filter((call) => call.method === "chat.postMessage");
-    assert.ok(second.at - first.at >= 280, `posts ${second.at - first.at} ms apart`);
+    const [one, two] = [await gateway.sent("a"), await gateway.sent("b")];
+    assert.equal(slack.calls.filter((call) => call.method === "chat.postMessage").length, 2);
+    // On the gateway's own clock, the one its floor counts on: the stub stamps a call when its
+    // request has arrived, so a late first request made the gap look shorter than the floor.
+    // A timer may wake within its last millisecond: 299.
+    assert.ok(two.postedAt - one.postedAt >= 299, `posts ${two.postedAt - one.postedAt} ms apart`);
     await gateway.stop();
     const again = startGateway(state);
     await again.running();

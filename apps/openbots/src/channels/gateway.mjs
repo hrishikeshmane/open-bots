@@ -579,7 +579,8 @@ async function gatewayMain(file) {
         lastPostAt = Date.now();
         const posted = await web.postMessage({ channel: principal.convId, text, blocks });
         recordSent(id, posted.ts);
-        return reply({ id, ok: true, ts: posted.ts });
+        // `postedAt`: when this post went out by the clock the floor counts on (what a test reads).
+        return reply({ id, ok: true, ts: posted.ts, postedAt: lastPostAt });
       }
       if (typeof item.name !== "string" || typeof item.ts !== "string") return reply({ id, ok: false, error: "bad_item", permanent: true });
       try {
