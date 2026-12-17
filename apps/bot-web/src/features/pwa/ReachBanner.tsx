@@ -8,7 +8,7 @@
  */
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CloudOffIcon, HourglassIcon, RotateCwIcon, WifiOffIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
@@ -107,7 +107,8 @@ export function ReachBanner() {
   const local = isLoopback(window.location.hostname);
   const state = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, local });
   const cause = reachCause(state, local);
-  useEffect(() => publishReachCause(cause), [cause]);
+  // Before paint, so a failed line never shows another cause than this banner for a frame.
+  useLayoutEffect(() => publishReachCause(cause), [cause]);
   const waiting = useWaitingName(pathname);
   const edges = useMainPaneEdges(onChat && state !== "live");
   if (!onChat || state === "live") return null;
