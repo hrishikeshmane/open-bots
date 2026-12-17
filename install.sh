@@ -264,7 +264,9 @@ valid_version() {
 # While it runs, a Ctrl-C is the launcher's to explain (setup says how to carry on).
 run_handed() {
   handed=true
-  if ! "$yes" && { : </dev/tty; } 2>/dev/null; then
+  # The probe runs in a subshell: a redirection that fails on `:` (a special builtin) ends a POSIX
+  # shell, and dash (Debian's and Ubuntu's sh) then exited 2 here, silently, with no terminal.
+  if ! "$yes" && (: </dev/tty) 2>/dev/null; then
     "$@" </dev/tty
   else
     "$@" </dev/null
@@ -611,12 +613,25 @@ main() {
     case ":$PATH:" in
       *":$bin_dir:"* | *":$bin_dir/:"*) ;;
       *)
-        # A folder in the home is pasted as $HOME/..., as the README shows: it works in any startup file.
-        case "$bin_dir" in
-          "$HOME"/*) pasted='$HOME/'"${bin_dir#"$HOME"/}" ;;
-          *) pasted=$bin_dir ;;
-        esac
-        printf '  %s is not on your PATH yet. Add this line to your shell'"'"'s startup file (~/.bashrc or ~/.zshrc), then open a new terminal:\n    export PATH="%s:$PATH"\n' "$(short "$bin_dir")" "$pasted"
+        # The sentence setup prints, for this $SHELL on this system (src/pathAdvice.mjs: a Mac's bash
+        # reads ~/.bash_profile, never ~/.bashrc), from the release just installed.
+        # shellcheck disable=SC2016 # JavaScript, not shell
+        advice="$("$node" --input-type=module -e '
+          const [dir, binDir] = process.argv.slice(1);
+          const { pathToFileURL } = await import("node:url");
+          const { pathAdvice } = await import(pathToFileURL(`${dir}/src/pathAdvice.mjs`).href);
+          process.stdout.write(pathAdvice(binDir));
+        ' "$state/app/current" "$bin_dir" 2>/dev/null)" || advice=
+        if [ -n "$advice" ]; then
+          printf '  %s.\n' "$advice"
+        else
+          # A folder in the home is pasted as $HOME/..., as the README shows: it works in any startup file.
+          case "$bin_dir" in
+            "$HOME"/*) pasted='$HOME/'"${bin_dir#"$HOME"/}" ;;
+            *) pasted=$bin_dir ;;
+          esac
+          printf '  %s is not on your PATH yet. Add this line to your shell'"'"'s startup file (~/.bashrc or ~/.zshrc), then open a new terminal:\n    export PATH="%s:$PATH"\n' "$(short "$bin_dir")" "$pasted"
+        fi
         ;;
     esac
   fi
