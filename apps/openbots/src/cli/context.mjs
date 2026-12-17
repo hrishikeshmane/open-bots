@@ -291,6 +291,18 @@ export const NOT_SET_UP = "OpenBots isn't set up on this computer yet: `openbots
 
 export const NEVER_STARTED = (cli) => `this install (${homeShort(cli.layout.root)}) hasn't started yet; start it first (\`openbots start\`)`;
 
+/**
+ * A write of this command's own that found the disk full (ENOSPC, or a quota: EDQUOT), as one
+ * sentence with what frees it ("the disk holding ~/.openbots is full (no room left), so <what>: …"),
+ * or null for any other error. Running it again, or a restart, can't help until there is room.
+ */
+export function diskFullWords(cli, error, what) {
+  if (error?.code !== "ENOSPC" && error?.code !== "EDQUOT") return null;
+  const root = cli.layout?.root ?? null;
+  const full = root === null ? null : diskProblem(root, { shown: homeShort(root), failed: true });
+  return `${full?.text ?? "the disk holding OpenBots' state folder is full"}, so ${what}: free up some space on it, then run this again`;
+}
+
 export function t3Cli(cli, args, { throws = false } = {}) {
   // Its CLI runs in the server's home: before a first start there is none (spawn ENOENT), so say so
   // first, before installing the server's runtime for a command that can't work.
