@@ -7,8 +7,8 @@
 //   node scripts/qa/feed-window-e2e.ts [--t3-port 5577 --control-port 5578 --web-port 5579]
 //     [--state DIR] [--turns 300] [--fresh] [--out DIR] [--only open,paging,window,widths,memory,stream,phone,reduced,room,reopen]
 //
-// The state dir (default <tmp>/feed-window-e2e-state) keeps the seeded Bot (one chat of --turns
-// turns, about 2 minutes to seed, once), so a re-run starts at once. Checks, each a pass/fail line:
+// A --state dir keeps the seeded Bot (one chat of --turns turns, about 2 minutes to seed, once), so a
+// re-run with the same --state starts at once; without one the run seeds a scratch state and removes it. Checks, each a pass/fail line:
 //   open     a load of the chat (cold, then a reload from the cache): sampled every frame from the
 //            first frame with rows for a second, the last message is in view in every one (never the
 //            top first); the last row is the chat's latest; wrappers unique, placeholders empty.
@@ -65,6 +65,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-expect-error plain JS helper
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -72,7 +73,7 @@ const { values } = parseArgs({
     "web-port": { type: "string", default: "5579" },
     "t3-port": { type: "string", default: "5577" },
     "control-port": { type: "string", default: "5578" },
-    state: { type: "string", default: path.join(os.tmpdir(), "feed-window-e2e-state") },
+    state: { type: "string" },
     turns: { type: "string", default: "300" },
     fresh: { type: "boolean", default: false },
     out: { type: "string", default: path.join(os.tmpdir(), "feed-window-e2e") },
@@ -84,7 +85,7 @@ for (const port of Object.values(ports)) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
 }
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
-const state = path.resolve(values.state!);
+const state = values.state ? path.resolve(values.state) : fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "feed-window-e2e-state-")));
 if (/[\\/]\.t3([\\/]|$)/.test(state)) throw new Error("never under ~/.t3");
 fs.mkdirSync(state, { recursive: true, mode: 0o700 });
 const out = path.resolve(values.out!);
@@ -1378,6 +1379,7 @@ try {
   } catch {
     // already stopped
   }
+  if (!values.state) removeState(state);
 }
 const failed = checks.filter((entry) => !entry.ok).length;
 say(JSON.stringify({ checks: checks.length, failed }));

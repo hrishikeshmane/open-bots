@@ -237,8 +237,8 @@ real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 
 
 ## The feed's window (`feed-window-e2e.ts`, `feed-reach-e2e.ts`)
 
-Both run on a private stack with a long seeded chat (about 300 turns, kept in `--state` between
-runs) against the production build. `node scripts/qa/feed-window-e2e.ts [--t3-port … --control-port …
+Both run on a private stack with a long seeded chat (about 300 turns, kept in a `--state` folder you
+give between runs; without one, seeded into a scratch state that is removed) against the production build. `node scripts/qa/feed-window-e2e.ts [--t3-port … --control-port …
 --web-port …] [--only open,paging,window,widths,memory,stream,phone,reduced,room,reopen]`: open with no flash at the
 top, an older page landing with no jump by wheel, touch, PageUp, Home, scrollbar drag and a phone's
 pull, the window moving without a jump, a fast flick with no blank frame, the three chat widths
