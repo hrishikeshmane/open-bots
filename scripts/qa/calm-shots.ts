@@ -7,7 +7,8 @@
 // one: the file names line up (`<surface>-<width>-<theme>.png`).
 //
 // Seeding (each step logs and carries on when it fails; manifest.json says what was skipped):
-//   four Bots from the templates (Chief of Staff, Inbox Triage, Research Analyst, Expense Manager),
+//   six Bots from the templates (Chief of Staff, Inbox Triage, Research Analyst, Expense Manager,
+//   Travel Planner, Project Tracker),
 //   planned like New Bot plans them (persona files, paused starter routines), on the fake agent in
 //   approval-required mode; Chief of Staff in a section of the owner's ("Work") with a tag
 //   ("Priority"); Inbox Triage has replies (one markdown); Research Analyst waits on an approval

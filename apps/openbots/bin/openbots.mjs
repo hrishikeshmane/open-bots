@@ -66,8 +66,8 @@ Commands:
                         (it prints the link where there is no browser: over SSH, no desktop, --print)
   stop                  stop them (and a managed Executor); with a service, it stays stopped
   restart               restart the server (a managed Executor keeps running)
-  status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
-                        which ports, where its state is, what keeps it running
+  status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running and at
+                        which address, where its state is, what keeps it running (--verbose: ports, pids)
   status --bots [--json]
                         each Bot: its last reply, what waits on you (cards, held channel messages,
                         handoffs, a reply that asks you), its next routine, its own starts today, one word
