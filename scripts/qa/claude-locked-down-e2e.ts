@@ -135,9 +135,9 @@ try {
   say(`     the Bot was told: ${JSON.stringify(ran?.text)}`);
   check("before: Allow once ran it in the sandbox, which refused the write (no file, a non-zero exit)", ran !== undefined && before.witness.problem(fs.existsSync(before.file), ran.text) === null, { told: ran?.text, file: fs.existsSync(before.file) });
   check("before: the Bots' settings are written in full (not the lock-down)", sizeOf()?.locked !== true, sizeOf());
-  // A call that ran (the sandbox refused its write: it ended with an exit code) reads as one that ran.
+  // A call that ran (in the sandbox, which refused its write) reads as one that ran.
   const ranStep = await until(async () => /Ran touch/.test(await turnText(page, "Make a note file for me, please.")), 30_000);
-  check("before: the step of a command that ran (and failed) says it ran", ranStep, (await turnText(page, "Make a note file for me, please.")).slice(-300));
+  check("before: the step of a command that ran says it ran", ranStep, (await turnText(page, "Make a note file for me, please.")).slice(-300));
 
   // locked: filler Bot folders past Claude's limit, by what the launcher itself measures. A Bot
   // folder's share of the shared settings file follows the length of this host's paths (about 1.7 KB
@@ -166,7 +166,10 @@ try {
     const lockedAsks = stack.stub.log.slice(logAtLocked).filter((entry) => entry.turn === "run");
     check("locked: Claude Code offered the Bot no tool at all (the stub asked for the call anyway)", lockedAsks.length > 0 && lockedAsks.every((entry) => entry.tools === 0), lockedAsks.map((entry) => entry.tools));
     check("locked: the Bot was told its tool was refused", told !== null && !echoed, told);
-    const feed = (await textIn(page, "[data-testid=chat-feed]")).replace(/\n+/g, " | ");
+    // The reply shows once the turn has settled ("Writing" until then).
+    const feedText = async () => (await textIn(page, "[data-testid=chat-feed]")).replace(/\n+/g, " | ");
+    await until(async () => (await feedText()).trimEnd().endsWith("I couldn't run it."), 30_000);
+    const feed = await feedText();
     say(`     the chat reads: ${feed.slice(-400)}`);
     check("locked: the person reads the Bot's reply in the chat (it says it couldn't run it)", feed.trimEnd().endsWith("I couldn't run it."), feed.slice(-300));
     // Claude Code refused the call before it started: its step never says it ran (the chat reads the full item once).
