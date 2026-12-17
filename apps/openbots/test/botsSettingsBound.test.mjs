@@ -278,12 +278,18 @@ describe("a new Bot past the bound is refused before anything is made", () => {
 
   it("refuses with bots_limit at MAX_BOTS Bot folders", () => {
     for (let index = 1; index < MAX_BOTS; index += 1) fs.mkdirSync(path.join(host.layout.projectsDir, `fill-${String(index).padStart(3, "0")}`));
+    // Only the count here: whether 400 Bots' denies fit the size bound depends on how long this
+    // machine's temp path is (every deny carries it; a Mac's /var/folders/…/T/ is about 50 characters,
+    // Linux's /tmp 4), and the next test checks that bound. A larger limit keeps it out of the way.
+    ensureBotsSettings(host.paths, { env: ENV, maxSettingsBytes: 64 * 1024 * 1024 });
     // Re-making an existing Bot's folder name is the create's own refusal, not this one.
     assert.doesNotThrow(() => assertRoomForBot(host.paths, "fill-001"));
     assert.throws(() => assertRoomForBot(host.paths, "newcomer"), (error) => error.status === 409 && error.code === "bots_limit");
-    fs.rmdirSync(path.join(host.layout.projectsDir, "fill-001"));
+    // (The ensure gave each folder its own settings: they go with it.)
+    fs.rmSync(path.join(host.layout.projectsDir, "fill-001"), { recursive: true });
     assert.doesNotThrow(() => assertRoomForBot(host.paths, "newcomer"));
-    for (let index = 2; index < MAX_BOTS; index += 1) fs.rmdirSync(path.join(host.layout.projectsDir, `fill-${String(index).padStart(3, "0")}`));
+    for (let index = 2; index < MAX_BOTS; index += 1) fs.rmSync(path.join(host.layout.projectsDir, `fill-${String(index).padStart(3, "0")}`), { recursive: true });
+    ensureBotsSettings(host.paths, { env: ENV });
   });
 
   it("refuses with sandbox_limit when the settings would pass the create limit with the new Bot", () => {

@@ -261,15 +261,17 @@ describe("a seat's per-Bot denies are bounded (MAX_DENIED_BOT_FOLDERS)", () => {
   });
 
   it("a seat whose settings would be over the 2 MiB Claude reads is never written so, and is not woken, under the cap", async () => {
-    // A long state path (each entry's six rules and two sandbox entries carry it) and long names: 300 entries, about 3 MB.
-    const host = await seated({ deep: Array.from({ length: 6 }, (_, index) => `${String(index)}${"d".repeat(200)}`) });
+    // A long state path (each entry's six rules and two sandbox entries carry it) and long names: 490
+    // entries (the cap is MAX_DENIED_BOT_FOLDERS), about 3 MB. Every path stays under a Mac's 1,024-byte
+    // PATH_MAX (Linux allows 4,096): a deeper state path fails to be made there (ENAMETOOLONG).
+    const host = await seated({ deep: Array.from({ length: 2 }, (_, index) => `${String(index)}${"d".repeat(200)}`) });
     try {
       const folder = seatFolder(host.paths, "launch", "scout");
       const file = path.join(folder, ".claude", "settings.json");
       ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
       assert.deepEqual(seatsNotIsolated(host.paths), []);
       const before = fs.readFileSync(file, "utf8");
-      fill(host, 300, (index) => `Note ${String(index).padStart(4, "0")} ${"n".repeat(240)}`);
+      fill(host, MAX_DENIED_BOT_FOLDERS - 10, (index) => `Note ${String(index).padStart(4, "0")} ${"n".repeat(240)}`);
       assert.equal(seatDenyPlan(host.paths, folder).truncated, 0, "under the count cap");
       const info = ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
       assert.ok(seatsNotIsolated(host.paths).includes(folder));
