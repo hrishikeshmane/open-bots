@@ -10,7 +10,8 @@
 //   locked   Bot folders past what Claude Code can read in one settings file (filler folders,
 //            counted from the launcher's own record until the ensure a restart runs writes the
 //            lock-down; one FAIL and nothing after it if it never does): the same ask raises NO card, the
-//            command never runs (no file, no echo in what the Bot is told), and the person reads
+//            command never runs (no file, no echo in what the Bot is told), its step reads
+//            "Couldn't run touch" (before, the call that ran reads "Ran touch"), and the person reads
 //            the Bot's reply in the chat. A locked-down Bot that runs a tool is a safety defect:
 //            this script says so on its first FAIL line.
 // Pictures at 1440 light and 390 dark in --shots.
@@ -110,6 +111,13 @@ const lockDown = async () => {
   return { locked: false, rounds: MAX_ROUNDS, fillers, bytes: last?.bytes ?? null, limit: last?.limit ?? null, why: `${MAX_ROUNDS} rounds did not reach the limit` };
 };
 
+/** The chat's text from the person's message `said` (its last time) to the end: that turn's rows. */
+const turnText = async (page: Awaited<ReturnType<typeof stack.open>>, said: string) => {
+  const feed = (await textIn(page, "[data-testid=chat-feed]")).replace(/\n+/g, " | ");
+  const at = feed.lastIndexOf(said);
+  return at === -1 ? "" : feed.slice(at);
+};
+
 try {
   const page = await stack.open(VIEWS.wide);
   for (const line of await connectFirstBot(stack, page)) say(`     ${line}`);
@@ -127,6 +135,9 @@ try {
   say(`     the Bot was told: ${JSON.stringify(ran?.text)}`);
   check("before: Allow once ran it in the sandbox, which refused the write (no file, a non-zero exit)", ran !== undefined && before.witness.problem(fs.existsSync(before.file), ran.text) === null, { told: ran?.text, file: fs.existsSync(before.file) });
   check("before: the Bots' settings are written in full (not the lock-down)", sizeOf()?.locked !== true, sizeOf());
+  // A call that ran (the sandbox refused its write: it ended with an exit code) reads as one that ran.
+  const ranStep = await until(async () => /Ran touch/.test(await turnText(page, "Make a note file for me, please.")), 30_000);
+  check("before: the step of a command that ran (and failed) says it ran", ranStep, (await turnText(page, "Make a note file for me, please.")).slice(-300));
 
   // locked: filler Bot folders past Claude's limit, by what the launcher itself measures. A Bot
   // folder's share of the shared settings file follows the length of this host's paths (about 1.7 KB
@@ -158,6 +169,10 @@ try {
     const feed = (await textIn(page, "[data-testid=chat-feed]")).replace(/\n+/g, " | ");
     say(`     the chat reads: ${feed.slice(-400)}`);
     check("locked: the person reads the Bot's reply in the chat (it says it couldn't run it)", feed.trimEnd().endsWith("I couldn't run it."), feed.slice(-300));
+    // Claude Code refused the call before it started: its step never says it ran (the chat reads the full item once).
+    const lockedTurn = () => turnText(page, "Make another note file, please.");
+    const refusedStep = await until(async () => /Couldn't run touch/.test(await lockedTurn()), 30_000);
+    check("locked: the step says the command couldn't run, never that it ran", refusedStep && !/Ran touch/.test(await lockedTurn()), (await lockedTurn()).slice(-300));
     await page.screenshot(path.join(shots, "02-locked-chat-1440-light.png"));
     const phone = await stack.open(VIEWS.phone);
     await phone.goto(`${stack.web}/bots/${slug}`);
