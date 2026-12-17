@@ -451,12 +451,17 @@ export const Composer = memo(forwardRef<
     const id = window.setTimeout(() => writeDraft(key, text), 300);
     return () => window.clearTimeout(id);
   }, [props.draftKey, text]);
-  useEffect(
-    () => () => {
+  // And when the page goes (a reload, a closed or discarded tab) before that moment passed.
+  useEffect(() => {
+    const keep = () => {
       if (latest.current.key) writeDraft(latest.current.key, latest.current.text);
-    },
-    [],
-  );
+    };
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      keep();
+    };
+  }, []);
   const [images, setImages] = useState<ReadonlyArray<ImageDraft>>([]);
   const [docs, setDocs] = useState<ReadonlyArray<PendingFile>>([]);
   const [uploading, setUploading] = useState<{ readonly done: number; readonly total: number } | null>(null);
@@ -481,10 +486,24 @@ export const Composer = memo(forwardRef<
   // textarea has React rewrite its default value (its text child) on every key, which restyles
   // the whole composer under T3's `:has()` surface rules. Only text written from here (a send
   // clearing it, a menu pick, a draft, dictation) is copied in, before the sizing and caret below.
+  // While the person is in the field the text goes in as the browser's own edit, so ⌘Z/Ctrl+Z steps
+  // back over it whole: a plain `value` write is not on the browser's undo history, and undoing past
+  // one spliced older, deleted words into the new text (a mention picked, then Ctrl+Z).
   useLayoutEffect(() => {
     const element = field.current;
-    if (element !== null && element.value !== text) element.value = text;
+    if (element === null || element.value === text) return;
+    if (element === document.activeElement && typeof document.execCommand === "function") {
+      element.select();
+      document.execCommand(text === "" ? "delete" : "insertText", false, text);
+    }
+    if (element.value !== text) element.value = text;
   }, [text]);
+  // A new field (the layout changed: a raw chat's two rows become a phone's pill) starts empty: it
+  // takes the text the old one held.
+  const attachField = useCallback((element: HTMLTextAreaElement | null) => {
+    field.current = element;
+    if (element !== null && element.value !== latest.current.text) element.value = latest.current.text;
+  }, []);
   const files = useRef<HTMLInputElement>(null);
   const softKeyboardOpen = useSoftwareKeyboardOpen();
   // T3's composerBlurFrameRef: the keyboard folds a frame after a send that starts a run.
@@ -1138,7 +1157,7 @@ export const Composer = memo(forwardRef<
         }
       }}
       placeholder={placeholder}
-      ref={field}
+      ref={attachField}
       rows={1}
     />
   );
