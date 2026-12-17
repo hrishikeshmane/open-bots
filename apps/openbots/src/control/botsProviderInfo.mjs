@@ -2,6 +2,7 @@
 // the bots config dir, read from the files the last ensure wrote (botsSettings.mjs) and the host:
 // the sandbox, the connector and computer rules, the MCP policy, T3's own settings. Reads only.
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import { homeShort } from "../paths.mjs";
@@ -12,7 +13,7 @@ import { usableRules } from "./rules.mjs";
 import { BOTS_INSTANCE_ID } from "./config.mjs";
 import { ensureRoot } from "./fsguard.mjs";
 import { VALIDATED_KEYS } from "./settingsShape.mjs";
-import { botsProviderEnvironment, botsSandboxSupport, sandboxToolsBin } from "./sandbox.mjs";
+import { botsProviderEnvironment, botsSandboxSupport, cliInstallDirs, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
 import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedOffHistory, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { COMPUTER_ALLOW_RULE, SELF_DRIVING_TOOLS, SKILL_TOOL_DENY } from "./botsPolicy.mjs";
 import { botsModelsInfo, connectorSandboxPolicy, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
@@ -125,6 +126,21 @@ export function lastProbeFailed(paths) {
   }
 }
 
+/**
+ * The command that opens Claude Code in a terminal, for "Try another way" and the Bots login row:
+ * `claude` when one is on the launcher's PATH, else the one the launcher found where it also looks
+ * (Claude's installer's folders, the Node version managers', last OpenBots' own `cli/bin`, where
+ * Connect Claude installs it), by its path (`~/…` when under the home): a bare `claude` there is
+ * "command not found". Its `/login` signs in the owner's own Claude Code, which the Bots use.
+ */
+export function claudeLoginCommand({ env = process.env, home = env.HOME ?? os.homedir(), installDirs = cliInstallDirs() } = {}) {
+  if (findOnPath("claude", env.PATH) !== null) return "claude";
+  const found = findOnPath("claude", cliSearchPath("", home, installDirs));
+  if (found === null) return "claude";
+  const shown = homeShort(found, home);
+  return /^[\w~./+-]+$/u.test(shown) ? shown : `'${found.replaceAll("'", "'\\''")}'`;
+}
+
 export function botsProviderInfo(paths, { env = process.env } = {}) {
   ensureRoot(paths.controlDir);
   const present = fs.existsSync(paths.claudeBotsDir);
@@ -144,8 +160,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     settingsPath: path.join(paths.claudeBotsDir, SETTINGS_FILE),
     settingsPresent: settings.value !== null,
     credentialsFile: present && fileExists(paths.claudeBotsDir, ".credentials.json"),
-    /** The owner's own Claude Code sign-in is the Bots' (sandbox.mjs ownerLoginStore): plain `claude`, then /login. */
-    loginCommand: "claude",
+    /** The owner's own Claude Code sign-in is the Bots' (sandbox.mjs ownerLoginStore): `claude` (or where it is), then /login. */
+    loginCommand: claudeLoginCommand({ env }),
     managedAskRules: Array.isArray(state.askRules) ? state.askRules : [],
     /** The T3 guard (t3Guard/index.mjs): `ok` while its tools are open to Bots, else `missing` (`t3GuardProblem` says why). */
     t3Guard: state.managed?.t3Guard?.ready === true ? "ok" : "missing",

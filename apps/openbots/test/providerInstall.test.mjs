@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { claudeLoginCommand } from "../src/control/botsProviderInfo.mjs";
 import { CONNECTED_HOLD_MS, createClaudeSignIn, signInLink } from "../src/control/claudeSignIn.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { PROVIDER_SETUP_ROUTE_SCOPES } from "../src/control/providerSetupApi.mjs";
@@ -525,6 +526,32 @@ describe("where the Bots' sign-in is read", () => {
       assert.equal(findOnPath("claude", cliSearchPath(path.join(dir, "mine"), path.join(dir, "home"))), path.join(dir, "mine", "claude"));
     } finally {
       useOwnedStateRoot(null);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the terminal sign-in names `claude` only when it is on PATH; else where it is (OpenBots' own copy too)", () => {
+    const dir = scratch();
+    try {
+      const home = path.join(dir, "home");
+      const own = path.join(home, ".openbots", "cli", "bin");
+      fs.mkdirSync(own, { recursive: true });
+      const installDirs = [own];
+      // Nothing anywhere: the plain word (Connect Claude installs it first).
+      assert.equal(claudeLoginCommand({ env: { PATH: "" }, home, installDirs }), "claude");
+      // Only OpenBots' own copy: its path, under the home as ~ (a bare `claude` is "command not found").
+      fs.writeFileSync(path.join(own, "claude"), binary("9.9.9"), { mode: 0o755 });
+      assert.equal(claudeLoginCommand({ env: { PATH: path.join(dir, "empty") }, home, installDirs }), "~/.openbots/cli/bin/claude");
+      // One on PATH: `claude`.
+      fs.mkdirSync(path.join(dir, "mine"));
+      fs.writeFileSync(path.join(dir, "mine", "claude"), binary("9.9.9"), { mode: 0o755 });
+      assert.equal(claudeLoginCommand({ env: { PATH: path.join(dir, "mine") }, home, installDirs }), "claude");
+      // Outside the home with a space: quoted for a shell.
+      const spaced = path.join(dir, "has space", "bin");
+      fs.mkdirSync(spaced, { recursive: true });
+      fs.writeFileSync(path.join(spaced, "claude"), binary("9.9.9"), { mode: 0o755 });
+      assert.equal(claudeLoginCommand({ env: { PATH: "" }, home, installDirs: [spaced] }), `'${path.join(spaced, "claude")}'`);
+    } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
