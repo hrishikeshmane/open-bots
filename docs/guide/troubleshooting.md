@@ -286,8 +286,11 @@ Codex update.
 **Bots can't use their tools, and the app says "Too many Bots to keep apart".**
 OpenBots keeps every Bot apart from the others by name, and that list has a size limit. Past it,
 every Bot is locked down: it still answers, but it can't run a command, read or write a file, or
-use an app. Delete Bots or group chats you no longer use (each Bot's panel, **Advanced › Delete**);
-your Bots work again by themselves once there are few enough. OpenBots refuses a new Bot before
+use an app. Delete Bots or group chats you no longer use (the screen's **Delete a Bot you don't
+use** opens the one used least, or each Bot's panel, **Advanced › Delete**); your Bots work again by
+themselves within seconds of the delete that brings them under the limit, with no restart, and
+`openbots status` says "the Bots can't use their tools" until then. A Bot folder removed by hand
+outside the app is counted at the next delete in the app or the next `openbots start`. OpenBots refuses a new Bot before
 that point (at 400, or sooner with long folder paths): "You have as many Bots as OpenBots can keep
 safely apart on this computer. Delete a Bot you no longer use, then try again."
 ([At most 400 Bots](safety.md#the-rules-bots-run-under)).

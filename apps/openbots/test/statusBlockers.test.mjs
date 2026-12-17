@@ -135,6 +135,31 @@ describe("status blockers", () => {
     }
   });
 
+  it("says when every Bot is locked down, in the app's words; nothing once the lock-down lifts", async () => {
+    fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
+    fs.writeFileSync(ownerLogin, "{}");
+    fs.mkdirSync(paths.controlDir, { recursive: true });
+    const state = path.join(paths.controlDir, "bots-settings.state.json");
+    const record = (locked) => fs.writeFileSync(state, JSON.stringify({ settingsSize: { bytes: 2_232_619, written: 88_700, limit: 2_097_152, createLimit: 1_835_008, locked } }));
+    try {
+      record(true);
+      const said = blockers().filter((blocker) => blocker.id === "lock-down");
+      assert.equal(said.length, 1);
+      const { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } = await import("../../../packages/bot-kit/src/bots/capacity.ts");
+      const app = (text) => text.replace(/\.$/, "").replace(/^\w/, (letter) => letter.toLowerCase());
+      assert.ok(said[0].text.startsWith(app(LOCKED_DOWN_SUMMARY.replace("Bots can't", "the Bots can't"))), said[0].text);
+      assert.match(said[0].text, /Delete Bots or group chats you no longer use \(in the app\); they work again by themselves once there are few enough$/);
+      assert.ok(LOCKED_DOWN_HINT.startsWith("Delete Bots or group chats you no longer use."), "the app still says the same step");
+      record(false);
+      assert.deepEqual(blockers().filter((blocker) => blocker.id === "lock-down"), []);
+      fs.writeFileSync(state, "not json");
+      assert.deepEqual(blockers().filter((blocker) => blocker.id === "lock-down"), [], "an unreadable state says nothing");
+    } finally {
+      fs.rmSync(state, { force: true });
+      fs.rmSync(ownerLogin, { force: true });
+    }
+  });
+
   it("says in one line when the server has the Bots turned off, and what turns them on; on, nothing (QA v0.5)", () => {
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
     fs.writeFileSync(ownerLogin, "{}");
