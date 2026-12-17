@@ -12,6 +12,8 @@
 //   6. check that the submodule, t3-pin.json and the launcher are in lockstep.
 //
 // Usage: npm run setup   (or: node scripts/setup.mjs [--skip-install])
+// First: an older Node stops here with what to install (it can't run what the imports below load).
+import "./lib/nodeFloor.mjs";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
