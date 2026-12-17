@@ -253,6 +253,18 @@ describe("toChatItem for real-provider-only items", () => {
     expect(failedCommand("<tool_use_error>Error: No such tool available: Bash. Bash is disabled for this session, in subagents as well as here.</tool_use_error>")).toMatchObject({ kind: "command", failed: true, neverRan: true });
     expect(failedCommand("Permission to use Bash with command touch x has been denied.")).toMatchObject({ neverRan: true });
     expect(failedCommand("PreToolUse:Bash hook error: [guard]: blocked by the guard")).toMatchObject({ neverRan: true });
+    // The same words as T3 keeps them (Claude's structured result: "Error: " and no tag).
+    expect(failedCommand("Error: No such tool available: Bash. Bash is disabled for this session, in subagents as well as here.")).toMatchObject({ neverRan: true });
+    expect(failedCommand("Error: Permission to use Bash with command touch x has been denied.")).toMatchObject({ neverRan: true });
+    expect(failedCommand("Error: PreToolUse:Bash hook error: [guard]: blocked by the guard\n")).toMatchObject({ neverRan: true });
+    expect(failedCommand("Error: Exit code 3\noops")).not.toHaveProperty("neverRan");
+    // Claude's code for it, which T3 keeps on every item (no full item needed): a rule or a hook, a no.
+    expect(failedCommand(undefined, { outputOmitted: true, toolNonExecutionKind: "permission-rule" })).toMatchObject({ neverRan: true });
+    expect(failedCommand(undefined, { outputOmitted: true, toolNonExecutionKind: "user-rejected" })).toMatchObject({ neverRan: true });
+    // A Stop is the item's own status, never "couldn't run"; a code on a call that ran (an exit code) is not trusted over it.
+    expect(map({ type: "command_execution", status: "interrupted", input: "touch x", toolNonExecutionKind: "interrupted" })).not.toHaveProperty("neverRan");
+    expect(failedCommand(undefined, { toolNonExecutionKind: "cancelled" })).not.toHaveProperty("neverRan");
+    expect(failedCommand(undefined, { toolNonExecutionKind: "permission-rule", exitCode: 1 })).not.toHaveProperty("neverRan");
     // It ran and failed: its exit code, or Claude's "Exit code N" and its output.
     expect(failedCommand("Exit code 3\noops")).not.toHaveProperty("neverRan");
     expect(failedCommand("Exit code 127\n(eval):1: command not found: nope")).not.toHaveProperty("neverRan");
@@ -265,6 +277,8 @@ describe("toChatItem for real-provider-only items", () => {
     expect(tool([{ type: "text", text: "PreToolUse:mcp__t3__schedule_task hook error: [guard]: denied" }])).toMatchObject({ kind: "tool", neverRan: true });
     expect(tool({ content: [{ type: "text", text: "<tool_use_error>Error: No such tool available: mcp__t3__schedule_task</tool_use_error>" }], isError: true })).toMatchObject({ neverRan: true });
     expect(tool("The calendar answered 500")).not.toHaveProperty("neverRan");
+    expect(tool("Error: No such tool available: mcp__t3__schedule_task")).toMatchObject({ neverRan: true });
+    expect(map({ type: "dynamic_tool", status: "failed", toolName: "mcp__t3__schedule_task", input: {}, toolNonExecutionKind: "permission-rule" })).toMatchObject({ neverRan: true });
     expect(tool("<tool_use_error>quoted</tool_use_error>", "completed")).not.toHaveProperty("neverRan");
   });
 
