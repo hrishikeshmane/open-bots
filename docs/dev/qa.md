@@ -31,7 +31,7 @@ fail](#checks-that-sometimes-fail).
 | `chat-claude-fixes-e2e.ts` | `--only chat-claude-fixes` | Cards, Stop and Deny in the shapes real Claude sends, on the fake agent: a file-change card with no content, Stop while a card waits, Deny outside the fold, a request left pending on a finished run, "Writing", line breaks, an image upload, a Retry replayed once | the suite | 2 min (load 4-6, suite) |
 | `chat-feel-e2e.ts` | `--only chat-feel` | Paced replies, arrivals, the typing hold | the suite | 2 min (load 5-6, suite) |
 | `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll; typed lines keep the newest row above the composer, and move nothing while you have scrolled up | the suite | 2 min (load 5-7, suite) |
-| `claude-locked-down-e2e.ts` | `--only claude-locked-down` | A locked-down Claude Bot asked to run a command: before, the card and the sandbox; locked, no card, no tool offered, the witness never runs (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 24-37), 10 checks |
+| `claude-locked-down-e2e.ts` | `--only claude-locked-down` | A locked-down Claude Bot asked to run a command: before, the card and the sandbox; locked, no card, no tool offered, the witness never runs (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 3-20), 10 checks |
 | `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 7-15), 15 checks |
 | `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 13 checks |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
@@ -1093,7 +1093,7 @@ kept in `unknown`; every request is in `log`.
 | --- | --- |
 | `claude-refused-e2e.ts` | The sign-in ends mid-chat: the card, its Sign in, signing in again, Try again once |
 | `claude-routine-signed-out-e2e.ts` | A routine due while signed out: fails once, nothing reruns by itself, Try again runs the routine (not the person's last message) |
-| `claude-locked-down-e2e.ts` | The card and the sandbox before; past Claude's settings limit the lock-down: no card, the witness command never runs |
+| `claude-locked-down-e2e.ts` | The card and the sandbox before; past Claude's settings limit the lock-down: no card, no tool offered, the witness command never runs. The filler folders are counted from the launcher's own record (a folder's share of the settings file follows this host's path lengths), at most 4 restarts and 4,000 folders; short of the lock-down it fails that one check |
 
 ## A Claude chat after a failed first run
 
