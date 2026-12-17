@@ -1064,7 +1064,8 @@ home (`hostFreeEnv`), and is in the suite (`--only full-disk`, `--only upload-re
 The stand-in `claude` (`fixtures/claude-stand-in.cjs`) is enough for Connect Claude but cannot run a
 turn on the pinned server. These scripts run the REAL Claude Code instead, against a stub of the
 Messages API on loopback (`fixtures/claude-stub-model.mjs`), told per turn to answer, to ask for a
-command (so the approval card and the sandbox are Claude Code's own), to refuse the token (the 401
+command (so the approval card and the sandbox are Claude Code's own) or any other tool with any
+input (`name`, `input`: a Read of a missing file, a Bash call with no command), to refuse the token (the 401
 an ended claude.ai sign-in gets: `REFUSED_TOKEN_BODY`), or to fail. `revoke()` ends a sign-in the way
 an account does: the login file stays and every token seen so far is refused; a new sign-in's
 token is answered. Any route but `POST /v1/messages` (and `count_tokens`) is answered 404 by name and
