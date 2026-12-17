@@ -25,9 +25,9 @@ import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mj
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
-import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, recordedCodexTooOld } from "./codexVerify.mjs";
+import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
-import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
@@ -154,18 +154,32 @@ const FOLDER_DENY_LINE = /^"((?:[^"\\]|\\.)*)" = "deny"$/;
  * no mount point (a Bot deleted since stays named in a loaded session, which can leave one: the
  * next create of that name removes it).
  */
-export function folderReadDenies(folder) {
-  const root = canonicalPath(path.dirname(folder));
+export function folderReadDenies(folder, entries = deniableEntries(path.dirname(folder))) {
   const own = path.basename(folder);
+  const denies = [];
+  for (const { name, entry } of entries) {
+    if (name === own) continue;
+    denies.push(entry);
+    if (denies.length >= FOLDER_DENY_MAX) break;
+  }
+  return denies;
+}
+
+/**
+ * The entries of the Bots folder `dir` a folder's config may deny (resolved, sorted by name):
+ * folderReadDenies' list before its own folder is left out. Read once for a pass over every
+ * folder (they share it) instead of once for each.
+ */
+function deniableEntries(dir) {
+  const root = canonicalPath(dir);
   let names = [];
   try {
     names = fs.readdirSync(root);
   } catch {
     return [];
   }
-  const denies = [];
+  const entries = [];
   for (const name of names.sort()) {
-    if (name === own) continue;
     const entry = path.join(root, name);
     let stat;
     try {
@@ -175,10 +189,18 @@ export function folderReadDenies(folder) {
     }
     // A name TOML can't hold (a control character) stays readable rather than failing the file.
     if (stat.isSymbolicLink() || isPlaceholder(entry) || /[\u0000-\u001f\u007f]/.test(name)) continue;
-    denies.push(entry);
-    if (denies.length >= FOLDER_DENY_MAX) break;
+    entries.push({ name, entry });
   }
-  return denies;
+  return entries;
+}
+
+/** deniableEntries for one pass: each Bots folder read once (by the dir as given). */
+function deniableEntriesOnce() {
+  const read = new Map();
+  return (dir) => {
+    if (!read.has(dir)) read.set(dir, deniableEntries(dir));
+    return read.get(dir);
+  };
 }
 
 /** The text of a Bot folder's `.codex/config.toml`: the header, then a deny per path. Pure. */
@@ -232,31 +254,78 @@ export function isManagedFolderConfig(folder) {
  */
 export function ensureFolderConfigs(folders, { tempDirs } = {}) {
   const problems = [];
+  const entriesOf = deniableEntriesOnce();
   for (const folder of folders) {
-    const dir = path.join(folder, ".codex");
+    const due = folderConfigDue(folder, problems, entriesOf);
+    if (due === null) continue;
     try {
-      // An empty 0444 file there is the mount point a `codex sandbox` run with a workspace write
-      // leaves for its own .codex protection: nobody's config.
-      if (isPlaceholder(dir)) fs.rmSync(dir, { force: true });
-      let exists = true;
-      try {
-        fs.lstatSync(dir);
-      } catch {
-        exists = false;
-      }
-      if (exists && !isManagedFolderConfig(folder)) continue;
-      const text = renderFolderConfig(folderReadDenies(folder));
-      if (exists && readManaged(dir, ["config.toml"], { maxBytes: FOLDER_CONFIG_MAX_BYTES })?.toString("utf8") === text) continue;
-      if (!exists) fs.mkdirSync(dir, { mode: 0o700 });
-      ensureRoot(dir);
       // The temp file outside the folder: a scan meanwhile must see config.toml alone.
-      writeManaged(dir, ["config.toml"], text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) });
+      writeManaged(due.dir, ["config.toml"], due.text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) });
     } catch (error) {
-      problems.push(`could not write ${path.join(dir, "config.toml")} (the other Bots' folders stay readable to this Bot's commands): ${error.message}`);
+      problems.push(folderConfigProblem(due.dir, error));
     }
   }
   return problems;
 }
+
+/** At most this many folder configs wait for the disk at once (each holds two open files meanwhile). */
+const FOLDER_CONFIG_WRITES_AT_ONCE = 16;
+
+/**
+ * ensureFolderConfigs for the launcher: the same checks, folder by folder, on the thread; each
+ * write's wait for the disk (its fsync) off it (writeManagedAsync), a few folders at a time. Every
+ * file is on disk and renamed before this resolves, so the scan that follows sees them all.
+ * Problems in folder order, as ensureFolderConfigs gives them.
+ */
+export async function ensureFolderConfigsAsync(folders, { tempDirs } = {}) {
+  const found = [];
+  const entriesOf = deniableEntriesOnce();
+  // A few folders at a time: their checks on the thread, then their writes' waits off it, so
+  // neither the checks of every folder nor every wait is one stretch on the thread.
+  for (let at = 0; at < folders.length; at += FOLDER_CONFIG_WRITES_AT_ONCE) {
+    const writes = [];
+    for (const folder of folders.slice(at, at + FOLDER_CONFIG_WRITES_AT_ONCE)) {
+      const problems = [];
+      found.push(problems);
+      const due = folderConfigDue(folder, problems, entriesOf);
+      if (due === null) continue;
+      writes.push(
+        writeManagedAsync(due.dir, ["config.toml"], due.text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) }).catch((error) => {
+          problems.push(folderConfigProblem(due.dir, error));
+        }),
+      );
+    }
+    await Promise.all(writes);
+  }
+  return found.flat();
+}
+
+/** What `folder`'s config.toml needs written (`{ dir, text }`, `.codex` made and checked), or null: nothing, or a problem pushed. */
+function folderConfigDue(folder, problems, entriesOf) {
+  const dir = path.join(folder, ".codex");
+  try {
+    // An empty 0444 file there is the mount point a `codex sandbox` run with a workspace write
+    // leaves for its own .codex protection: nobody's config.
+    if (isPlaceholder(dir)) fs.rmSync(dir, { force: true });
+    let exists = true;
+    try {
+      fs.lstatSync(dir);
+    } catch {
+      exists = false;
+    }
+    if (exists && !isManagedFolderConfig(folder)) return null;
+    const text = renderFolderConfig(folderReadDenies(folder, entriesOf(path.dirname(folder))));
+    if (exists && readManaged(dir, ["config.toml"], { maxBytes: FOLDER_CONFIG_MAX_BYTES })?.toString("utf8") === text) return null;
+    if (!exists) fs.mkdirSync(dir, { mode: 0o700 });
+    ensureRoot(dir);
+    return { dir, text };
+  } catch (error) {
+    problems.push(folderConfigProblem(dir, error));
+    return null;
+  }
+}
+
+const folderConfigProblem = (dir, error) => `could not write ${path.join(dir, "config.toml")} (the other Bots' folders stay readable to this Bot's commands): ${error.message}`;
 
 /**
  * Top-level config keys (first segment) others may keep in config.toml: the provider and auth
@@ -809,7 +878,7 @@ const ensures = new Map();
 export function ensureCodexBotsConfigAsync(paths, { env = process.env, trial = true, freshTrial = false, trialRun, trialSleep, versionRun } = {}) {
   const key = path.resolve(paths.controlDir);
   const once = async () => {
-    const ready = ensurePrepare(paths, { env, trial, freshTrial, versionRun });
+    const ready = await ensurePrepareAsync(paths, { env, trial, freshTrial, versionRun });
     const sandboxProblem = ready.runTrial ? await codexSandboxTrialAsync({ ...ready.trialInput, ...(trialRun ? { run: trialRun } : {}), ...(trialSleep ? { sleep: trialSleep } : {}) }) : null;
     return ensureFinish(paths, ready, sandboxProblem);
   };
@@ -831,7 +900,25 @@ export function codexEnsureSettled(paths) {
 }
 
 /** Everything an ensure does before its sandbox trial, CODEX_HOME's config.toml written; what the trial and the rest need. */
-function ensurePrepare(paths, { env, trial, freshTrial, versionRun }) {
+function ensurePrepare(paths, options) {
+  const codex = prepareCodex(paths, options);
+  const head = prepareFolders(paths, codex, installedCodexVersion(codex.codex, { env: options.env, ...(options.versionRun ? { run: options.versionRun } : {}) }));
+  // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
+  head.problems.push(...ensureFolderConfigs(head.botFolders, { tempDirs: botFolderTempDirs(paths) }));
+  return prepareTail(paths, head);
+}
+
+/** ensurePrepare with the folder configs' waits for the disk off the thread (ensureFolderConfigsAsync), the same steps in the same order. */
+async function ensurePrepareAsync(paths, options) {
+  const codex = prepareCodex(paths, options);
+  const codexVersion = options.versionRun ? installedCodexVersion(codex.codex, { env: options.env, run: options.versionRun }) : await installedCodexVersionAsync(codex.codex, { env: options.env });
+  const head = prepareFolders(paths, codex, codexVersion);
+  head.problems.push(...(await ensureFolderConfigsAsync(head.botFolders, { tempDirs: botFolderTempDirs(paths) })));
+  return prepareTail(paths, head);
+}
+
+/** ensurePrepare up to the Codex it runs (its version is read next, by the caller). */
+function prepareCodex(paths, { env, trial, freshTrial }) {
   ensureRoot(paths.codexBotsDir);
   ensureRoot(paths.codexZdotdir);
   // The saved rules' store and the handoff ledger's dir exist before their read denies name them.
@@ -857,11 +944,16 @@ function ensurePrepare(paths, { env, trial, freshTrial, versionRun }) {
   problems.push(...built.problems.map((problem) => problem.replace("cannot start Bot sessions", "cannot start Codex Bot sessions")));
   problems.push(...built.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
   const codex = resolveCodex(built.value, { env, ...(typeof paths.serverHome === "string" ? { home: paths.serverHome } : {}) });
-  const codexDir = codex === null ? null : path.dirname(codex.realpath);
-  // Its version, for "too old for Bots" (codexFloor.mjs): read here, where the ensure already runs
-  // Codex, so a status read never runs it (codexBotsInfo checks the binary is still the same one).
-  const codexVersion = installedCodexVersion(codex, { env, ...(versionRun ? { run: versionRun } : {}) });
+  return { env, trial, freshTrial, now, state, problems, built, codex };
+}
 
+/**
+ * ensurePrepare from the Codex's version to the Bot folders' own configs. The version is for "too
+ * old for Bots" (codexFloor.mjs): read by the ensure, which already runs Codex, so a status read
+ * never runs it (codexBotsInfo checks the binary is still the same one).
+ */
+function prepareFolders(paths, { env, trial, freshTrial, now, state, problems, built, codex }, codexVersion) {
+  const codexDir = codex === null ? null : path.dirname(codex.realpath);
   const executorPaths = executorDenyPaths(paths, { dev: paths.dev === true });
   const denies = codexReadDenies(paths, { executorPaths, keep: [codexDir, paths.codexZdotdir].filter(Boolean) });
   for (const { path: entry, reason } of denies.dropped) problems.push(`read deny for ${entry} left out: ${reason}`);
@@ -869,8 +961,11 @@ function ensurePrepare(paths, { env, trial, freshTrial, versionRun }) {
     problems.push(`${entry} is an empty read-only file, the mount point a Codex sandbox left for a deny on a missing path (OpenBots before 2026-10-16 denied missing paths). If you never made it, remove it: rm ${entry}`);
   }
   const botFolders = unique(botFolderPaths(paths).map(canonicalPath));
-  // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
-  problems.push(...ensureFolderConfigs(botFolders, { tempDirs: botFolderTempDirs(paths) }));
+  return { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders };
+}
+
+/** ensurePrepare from the scan of the Bot folders (their configs written) on. */
+function prepareTail(paths, { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders }) {
   const plants = scanCodexFolders(botFolders);
   for (const { folder, names } of plants) {
     problems.push(`Codex would load ${names.join(", ")} in ${folder}: that Bot cannot run on codex-bots until they are removed (codex_config_in_folder)`);

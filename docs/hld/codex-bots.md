@@ -1150,7 +1150,13 @@ check below with a control (42 checks on Codex 0.162.1).
     while the last one failed, and Re-check (bot-web, `POST /v1/codex-bots/ensure {retrySandbox}`)
     runs it at once; the readiness row offers Re-check. The launcher awaits it off its thread
     (`ensureCodexBotsConfigAsync`): its ensures run one at a time, and `GET /v1/codex-bots` waits for
-    one under way, so an answer is always the trial of the config.toml on disk. verify also runs a session again once when
+    one under way, so an answer is always the trial of the config.toml on disk. The same ensure reads
+    the Codex's version (`codex --version`) and writes every Bot folder's `.codex/config.toml` without
+    holding the thread either (`installedCodexVersionAsync`, `ensureFolderConfigsAsync`): each file is
+    still fsync'ed before the rename that names it (fsguard `writeManagedAsync`), only the wait for the
+    disk is off the thread, a few folders at a time, and the Bots folder is listed once for all of them;
+    every file is in place before the scan reads them. At 200 Bots this took 1.8 to 2.0 s of the thread
+    after each Bot added or removed, 0.12 to 0.16 s after (in-process, load 47 to 65). verify also runs a session again once when
     Codex could not start it because bwrap failed to mount.
   - RC3-05 (Low): a deleted Bot's conversation is swept again at 10 s, 60 s, 3 min and 10 min
     (`RESWEEP_MS`): T3 logged a deleted Codex chat's thread close just after the minute.
