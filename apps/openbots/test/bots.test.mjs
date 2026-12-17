@@ -31,7 +31,10 @@ function fakeMachine() {
 
 function request(port, { method = "GET", url = "/v1/health", headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: "127.0.0.1", port, method, path: url, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+    // One connection per request: a test that keeps the thread busy past the server's keep-alive
+    // (a loop that writes hundreds of folders on a slow disk) must not send its next request on a
+    // socket the server is closing at that moment.
+    const req = http.request({ host: "127.0.0.1", port, method, path: url, headers: { host: `127.0.0.1:${port}`, ...headers }, agent: false }, (res) => {
       const chunks = [];
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () => {
@@ -739,6 +742,23 @@ describe("bots API", () => {
       // A folder that exists but this API did not create, without bot.json, still can't be deleted.
       assert.equal((await del("/v1/bots/squatter/folder")).status, 409);
       await del("/v1/bots/stateful/state");
+    });
+
+    it("gets an answer after the thread was busy past the server's keep-alive", async () => {
+      const kept = [server.keepAliveTimeout, server.keepAliveTimeoutBuffer];
+      // Node's default is 5 s plus a 1 s buffer; 2 s (the shortest its agent still reuses a
+      // socket for) and no buffer make the same race short.
+      server.keepAliveTimeout = 2000;
+      server.keepAliveTimeoutBuffer = 0;
+      try {
+        assert.equal((await get("/v1/bots")).status, 200);
+        // A synchronous stretch past it, as a test's loop of folder writes is on a busy host.
+        const until = Date.now() + 2500;
+        while (Date.now() < until);
+        assert.equal((await get("/v1/bots")).status, 200);
+      } finally {
+        [server.keepAliveTimeout, server.keepAliveTimeoutBuffer] = kept;
+      }
     });
 
     it("refuses the Bot past MAX_BOTS before anything is made (409 bots_limit)", async () => {
