@@ -24,6 +24,7 @@ export const STATUS_WORDS = Object.freeze({
   DISK_FULL: "Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left).",
   SETTINGS_SET_ASIDE: "OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Advanced › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it.",
   SERVER_MISSING: "Run `openbots setup` (on the dev stack: `npm run setup`).",
+  CACHE_NOT_PRIVATE: "Run the `chmod 700` the message names (or set OPEN_BOTS_CACHE_DIR to a folder of your own), then the command again.",
   WEB_APP_MISSING: "Run `openbots setup` again (in a checkout, `npm run build` first).",
   PORT_BUSY: "Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`).",
   PORT_CONFLICT: "Drop the port flags: a running install keeps the ports it started on (`openbots status` shows them).",

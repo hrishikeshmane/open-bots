@@ -233,7 +233,8 @@ describe("the cache and the bytes tar reads (security review LOW 2)", () => {
   it("refuses a cache dir or its server/ that is open to others, not a folder, or another user's; makes a missing one 0700", async () => {
     const open = fresh("cache-open");
     fs.chmodSync(open, 0o755);
-    await assert.rejects(ensureServerArchive(want, { offline: archive.file, cache: open }), /the download cache .* is open to others \(mode 755\): it must be yours and 0700/);
+    // Its own word and the one command that fixes it, never "run setup" (setup hits the same check).
+    await assert.rejects(ensureServerArchive(want, { offline: archive.file, cache: open }), (error) => error.word === "CACHE_NOT_PRIVATE" && error.message.includes(`is open to others (mode 755)`) && error.message.includes(`run \`chmod 700 ${open}\``));
     const cache = freshCache();
     fs.mkdirSync(path.join(cache, "server"), { mode: 0o777 });
     fs.chmodSync(path.join(cache, "server"), 0o777);

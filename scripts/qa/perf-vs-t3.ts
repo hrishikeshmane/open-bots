@@ -7,7 +7,7 @@
 // reference, build …) so the machine's noise favours neither. Median and range over --runs.
 //
 //   node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-running   (seeds once)
-//   node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start,panel]
+//   node scripts/qa/perf-vs-t3.ts [--runs 3] [--only start,load,routes,switch,settings,sidebar,typing,idle (the default), or panel]
 //     [--web openbots=apps/bot-web/dist] [--web before=DIR …] [--memory-ms 600000] [--out DIR] [--keep-running]
 //   add `memory` to --only for ten minutes of use per run (every build at once, in its own Chrome).
 //   --net MBPS,RTT_MS: the load and routes rows over an emulated link (a phone on a remote link),

@@ -202,7 +202,8 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     // it instead of spawning a second supervisor on the same home.
     const env = await waitForHealth(cli, existing);
     if (!env) cli.die(`OpenBots is already running here (supervisor pid ${existing}), but its server doesn't answer; its log is ${homeShort(currentServerLog(cli))}`, "SERVER_UNHEALTHY");
-    cli.say(`already running: OpenBots ${cli.version} at ${cli.t3Url}`);
+    // The page a person opens, as `start` and `status` say it (the server's own address only without the web app).
+    cli.say(`already running: OpenBots ${cli.version} at ${readState(cli)?.webUrl ?? cli.t3Url}`);
     return null;
   }
   // A server of this install whose supervisor died still holds its port: stop it (stopUnlocked

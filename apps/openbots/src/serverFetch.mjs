@@ -136,8 +136,10 @@ export function requirePrivateDir(dir, { create }) {
     stat = fs.lstatSync(dir);
   }
   const uid = process.getuid?.();
-  const problem = !stat.isDirectory() ? "isn't a folder" : uid !== undefined && stat.uid !== uid ? `belongs to another user (uid ${stat.uid})` : (stat.mode & 0o077) !== 0 ? `is open to others (mode ${(stat.mode & 0o777).toString(8)})` : null;
-  if (problem) throw new Error(`the download cache ${dir} ${problem}: it must be yours and 0700 (chmod 700 it, or set OPEN_BOTS_CACHE_DIR to a folder of your own)`);
+  const notOwn = !stat.isDirectory() ? "isn't a folder" : uid !== undefined && stat.uid !== uid ? `belongs to another user (uid ${stat.uid})` : null;
+  if (notOwn !== null) throw new StatusError("CACHE_NOT_PRIVATE", `the download cache ${dir} ${notOwn}: set OPEN_BOTS_CACHE_DIR to a folder of your own, then run the command again`);
+  // Open to others: the one fix is its mode, and `start` and `setup` both say so (never "run setup").
+  if ((stat.mode & 0o077) !== 0) throw new StatusError("CACHE_NOT_PRIVATE", `the download cache ${dir} is open to others (mode ${(stat.mode & 0o777).toString(8)}), so a checked download kept there could be swapped: run \`chmod 700 ${dir}\`, then run the command again`);
 }
 
 /** The cache and its server/ dir, both checked private (made 0700 when `create` and missing). Returns server/. */

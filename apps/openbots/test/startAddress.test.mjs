@@ -1,4 +1,4 @@
-// The address `start` and `status` give a person is the page they open (the web app), never the
+// The address `start` (a first and a second one) and `status` give a person is the page they open (the web app), never the
 // server's or the launcher API's port; those are for `status --verbose`.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -28,6 +28,12 @@ describe("the address start and status give", { skip: process.platform === "win3
       const status = await cli(["status"], env);
       assert.match(status.stdout, new RegExp(`^\\[openbots\\] running: OpenBots \\S+ at http://127\\.0\\.0\\.1:${web}$`, "m"));
       assert.doesNotMatch(status.stdout, new RegExp(`launcher API|ports: |OpenBots web app|:${t3}\\b|:${control}\\b`));
+
+      // A second start says the same page, never the server's address.
+      const again = await cli(["start", "--print", "--web-root", webRoot], env);
+      assert.equal(again.status, 0, again.stdout + again.stderr);
+      assert.match(again.stdout, new RegExp(`^\\[openbots\\] already running: OpenBots \\S+ at http://127\\.0\\.0\\.1:${web}$`, "m"));
+      assert.doesNotMatch(again.stdout, new RegExp(`127\\.0\\.0\\.1:${t3}\\b`));
 
       const verbose = await cli(["status", "--verbose"], env);
       assert.match(verbose.stdout, new RegExp(`running: OpenBots \\S+ at http://127\\.0\\.0\\.1:${web}, server \\S+ at http://127\\.0\\.0\\.1:${t3}, environment `));

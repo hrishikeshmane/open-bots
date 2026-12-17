@@ -22,13 +22,14 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
-  console.log(`Usage: node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape S] [--keep DIR]
+  console.log(`Usage: node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape S] [--keep DIR] [--files DIR]
   The bots settings ensure's time and a hash of every file it writes, on a scratch host of <bots> Bot
   folders (at least 6), from <checkout>'s launcher: two checkouts with the same hash write the same bytes.
   --shape S    base (default), past-limit (the shared file one byte over the limit: the lock-down),
                last-resort (the limit at 8 KiB: the last resort), folder-over (a Bot folder's file set aside)
   --keep DIR   copy the scratch host to DIR before it is removed (its link-home points at DIR/real/home;
                the files in it still name the scratch host's path, which is gone)
+  --files DIR  write each run's per-file hashes to DIR/run-<n>.txt, so two checkouts compare file by file
   -h, --help   this, exit 0`);
   process.exit(0);
 }
