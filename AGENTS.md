@@ -183,8 +183,10 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
   the code. Test logic, not markup. Run one package with `node scripts/ws.mjs test @open-bots/bot-web`,
   one file with `node scripts/ws.mjs test @open-bots/bot-web -- src/lib/wakeAt.test.tsx` (a path
   under the package; the summary says `Test Files  1`).
-- **The launcher's tests** are `node --test`:
-  `cd apps/openbots && node --import ./test/standInPath.mjs --test test/<file>.test.mjs`. A file
+- **The launcher's tests** are `node --test`: `node scripts/ws.mjs test openbots` runs them all as
+  `npm run check` does, `node scripts/ws.mjs test openbots -- test/<file>.test.mjs` one file (or
+  `cd apps/openbots && node --import ./test/standInPath.mjs --test test/<file>.test.mjs`). A
+  package name `ws.mjs` cannot find stops it by name, never a run of nothing. A file
   fails when a process it started still runs at exit: wait for it or stop it by its PID. Test
   installs run with apps off (`test/standInServer.mjs`). Run them from a shell with no
   `OPEN_BOTS_*_PORT` set ([commands.md](docs/dev/commands.md#npm-run-typecheck--npm-test--npm-run-build)).
