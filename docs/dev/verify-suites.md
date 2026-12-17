@@ -24,8 +24,14 @@ Linux mechanism); a SKIP names something you can supply. A run with a SKIP is no
 - **A short `OPEN_BOTS_DEV_DIR`.** A Bot's temp root must fit a Unix socket path; a long one fails
   with "Failed to create bridge sockets".
 - **The scratch host outside your home.** bots-offline, rooms-offline and mcp-pins make their
-  scratch host in the temp folder unless that is inside your home (then `/tmp`), and their header
-  says where (`scratch host under <dir>, outside the home (<home>)`).
+  scratch host in the temp folder unless that is inside your home (then `/tmp`; when both are, they
+  exit 2 and ask for a `TMPDIR` outside it), and their header says where (`scratch host under <dir>,
+  outside the home (<home>)`), since a session there would read your own `~/.claude`
+  (`scripts/lib/nativeClaude.mjs` `scratchBaseOutsideHome`). computer-offline makes it under
+  `<OPEN_BOTS_DEV_DIR>/scratch` (Codex refuses its helpers in a `CODEX_HOME` under `/tmp`).
+  codex-bots-offline makes it under `<OPEN_BOTS_DEV_DIR>/scratch` too, or under `--scratch <dir>`,
+  and exits 2 when the dev root's scratch would be inside an OpenBots install
+  (`scripts/lib/codexOffline.mjs` `codexScratchBase`). Pass `--scratch` with a folder of your own.
 - **Your own ports.** `verify:bots-offline -- --ports <from>-<to>` puts its listeners in that range;
   `verify:computer-offline` takes `--fixture-port`, `--canary-port`, `--debug-port`, `--codex-port`
   and `--api-port`.
@@ -41,11 +47,11 @@ What each one exits (read from the scripts):
 
 | Suite | 0 | 1 | 2 |
 | --- | --- | --- | --- |
-| `verify:bots-offline` | every check ran and passed | a check failed. A run without sandbox tools lands here: every session that requires the sandbox refuses to start | no check failed but some were skipped (it prints `NOT A PASS`); or no native Claude |
+| `verify:bots-offline` | every check ran and passed | a check failed. A run without sandbox tools lands here: every session that requires the sandbox refuses to start | no check failed but some were skipped (it prints `NOT A PASS`); or no native Claude; or a Mac without Apple's command line tools (`N/A on this Mac, not a pass`: the checks run git and python3 in a Bot's shell); or the temp folder and `/tmp` both inside the home |
 | `verify:computer-offline` | every check ran and passed | a check failed, or a port it may not use | no check failed but some were skipped (no Claude, no Codex, no sandbox tools in `<OPEN_BOTS_DEV_DIR>/tools/bin`); or the Bot's browser can't run here at all (not Linux, no headless shell, no box tools) |
-| `verify:rooms-offline` | every check passed | a check failed | no native Claude, or no sandbox tools in `--tools` |
-| `verify:codex-bots-offline` | every check passed | a check failed, or none ran | no native Codex, or `unshare -Urn` does not work |
-| `verify:mcp-pins` | every check passed | a check failed | no native Claude |
+| `verify:rooms-offline` | every check passed | a check failed | no native Claude; no sandbox tools in `--tools` (Linux) or no Seatbelt (macOS); the temp folder and `/tmp` both inside the home; or a `TMPDIR` too long for a Bot's temp root |
+| `verify:codex-bots-offline` | every check passed | a check failed, or none ran | not Linux; no native Codex; `unshare -Urn` does not work; or its scratch would be inside an OpenBots install |
+| `verify:mcp-pins` | every check passed | a check failed | no native Claude, or the temp folder and `/tmp` both inside the home |
 
 The one failure they try again: bubblewrap now and then cannot mount a sandbox's root ("bwrap:
 Can't bind mount / on /: … Operation not permitted"; FOUNDATION §5a: it comes in bursts while other
@@ -58,9 +64,16 @@ No Claude session in bots-offline, rooms-offline or mcp-pins starts on settings 
 ignore: a session given anything but its settings object (or `null`, for one with its own config
 dir) throws, and so does a settings file that does not read back as the JSON written
 (`scripts/lib/offlineSandbox.mjs` `writeSessionSettings`). A forgotten argument once wrote the text
-"undefined" and ran sessions with no sandbox. A check whose claim needs the sandbox asks for a
-witness: one more Bash call, last, that writes into the control dir no sandboxed shell may write;
-the check fails with "ran without a sandbox" if that write lands (`sandboxWitness`).
+"undefined" and ran sessions with no sandbox. A check whose claim needs the sandbox ("the sandbox
+refuses X") proves it was on: in bots-offline it passes `witness: true` to `session()`
+(`scripts/lib/botsOffline/harness.mjs`; with `tools` only, anything else throws), which adds one
+more Bash call, last, that writes into the control dir no sandboxed shell may write
+(`scripts/lib/offlineSandbox.mjs` `sandboxWitness`), and reads `run.sandboxProblem`: `null` when that
+write was refused, else "ran without a sandbox" (the write landed) or "its sandbox witness never
+answered". The witness's own result is left out of the tool results a check reads. Any new
+sandboxed check does both. A check reads only the transcripts its own session made (`run.fresh`),
+never every transcript in the folder: a control once read the session before it and passed for the
+wrong reason.
 
 ## Suites
 
@@ -78,8 +91,13 @@ when the entry imports it, in this order: `setup.mjs` (the caller's proxy, the a
 counter, the Mac and Claude preconditions), `host.mjs` (the scratch host and its bots settings) and
 `harness.mjs` (the stub API, the `session` helper, `check` and `na`). Then `checks/<group>.mjs`, one
 file per group of checks, imported one after another inside one `try`, so the checks run and print
-in the same order as before. A new check goes in its group's file, or in a new file imported where it
-belongs in that list; a value one group hands a later one is an `export` there and an import here.
+in the same order as before. A new check goes in its group's file: each file's first line names its
+checks and what they cover ((a) and (xc) in `shell.mjs`, (r) in `secrets.mjs`, the size checks in
+`sizeLimit.mjs`), so `head -n 1 scripts/lib/botsOffline/checks/*.mjs` finds the group. A check that
+fits none goes in a new file under `checks/`, imported where it belongs in the entry's list. A value
+one group hands a later one is an `export` there and an import here. A sandboxed check passes
+`witness: true` and reads `run.sandboxProblem`, and reads `run.fresh` for its own transcripts
+([Before you read a number](#before-you-read-a-number)).
 
 ### `npm run verify:codex-bots-offline`
 

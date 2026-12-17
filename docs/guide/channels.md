@@ -39,8 +39,9 @@ provider sends them.
 
 - Send your Bot a message. It reacts with ⏳ while it works, then posts its reply. After two
   minutes without a reply you get one "Still working on it."
-- Several messages in a row go to the Bot as one. While it is busy, new messages wait and go
-  together when it's done: nothing interrupts a run.
+- Several messages in a row go to the Bot as one, in the order you sent them: a file comes before
+  the words that follow it. While it is busy, new messages wait and go together when it's done:
+  nothing interrupts a reply.
 - The conversation is an ordinary chat named **Slack** in that Bot's chats in the app. Your
   messages show there with "via Slack". You can open it, read along, answer its cards and type
   there too. It's kept apart from the Bot's home chat on purpose: "Allow this session" choices
