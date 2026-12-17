@@ -3,13 +3,20 @@
 ## Chat
 
 - Type and press **Enter**. **Shift+Enter** adds a new line. **↑** in an empty box brings back
-  your last message.
+  your last message. What you type is kept per chat, also across a reload.
+- **/** opens the chat's menu: its actions first (**Start fresh**, **Tidy up**, **New routine…**,
+  **Routines**, **Memory**, **Connect apps…**), then the Bot's own commands and skills. Typed out
+  in full (`/new routine`, `/start fresh`) and **Enter**, an action runs; nothing is sent to the Bot.
+- **Ctrl+Z** (⌘Z on a Mac) undoes in the box as in any text field, also over a name or command you
+  picked from a menu. Right after a send it brings the sent words back into the box; nothing is
+  sent again.
 - While a Bot is working, Enter **steers** it (your message joins the work in progress) where the
   model allows, or **queues** it for after this reply. The send button says which, and
   **Ctrl+Enter** (⌘Enter on a Mac) does the other.
 - Queued messages wait above the box, each with its words and its files' names. A Stop, a reply
   that failed or a restart pauses them, and the line says which ("Paused after Stop", "Paused
-  after an error", "Paused when OpenBots restarted"). **Resume queue** sends them.
+  after an error", "Paused when OpenBots restarted"). **Resume queue** sends them. **Send now**
+  or **×** on a queued message, pressed from the keyboard, leaves you in the box.
 - **Stop** (the square button, or **Ctrl+.**) stops the reply. **Stop all running Bots** in the
   command palette stops every Bot.
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
@@ -187,7 +194,9 @@ Claude Bots only.
 **Export this Bot…** in the command palette saves it as an `.openbots.json`
 file: its persona, starter routines and the apps it works best with, never its memory or secrets.
 **Import** on the New Bot page shows a preview with any warnings first. Everything lands paused:
-an imported Bot arrives with its routines paused and no apps granted.
+an imported Bot arrives with its routines paused and no apps granted. Import a Bot you already
+have and the preview names it with the next free name ("Travel Planner 2"); change it there if you
+like.
 
 - **Knowledge files.** A shared Bot can bring reference notes. You read them in the preview, and
   they land in the Bot's `knowledge/` folder, checked against the file's digests. They are never
