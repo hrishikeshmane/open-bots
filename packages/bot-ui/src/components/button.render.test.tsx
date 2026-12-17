@@ -8,6 +8,11 @@
  * - Enter or Space on a focused button presses it (a click), unless its keydown was prevented or
  *   the button is disabled.
  */
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as fs from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -81,7 +86,38 @@ async function renderSave(via: "busy" | "disabled" = "busy") {
   return { saved, save, finish: (outcome: "saved" | "refused") => act(async () => finish.current!(outcome)) };
 }
 
+/** What theme.css's `disabled` variant (`disabled:` in every class) picks, as a selector for `matches`. */
+function disabledVariant(): string {
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../styles/theme.css"), "utf8");
+  const found = /@custom-variant disabled \((.*)\);/.exec(css);
+  expect(found, "theme.css overrides no `disabled` variant").not.toBeNull();
+  return found![1]!.replace(/^&/, "*");
+}
+
 describe("a busy Button", () => {
+  it("is drawn by every `disabled:` style, as a disabled Button is; a plain aria-disabled element is not", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <>
+          <Button busy data-testid="busy">
+            Saving…
+          </Button>
+          <Button data-testid="off" disabled>
+            Save
+          </Button>
+          <Button data-testid="on">Save</Button>
+          <div aria-disabled="true" data-testid="row" />
+        </>,
+      ),
+    );
+    const variant = disabledVariant();
+    const pick = (id: string) => document.querySelector(`[data-testid=${id}]`)!.matches(variant);
+    expect([pick("busy"), pick("off"), pick("on"), pick("row")]).toEqual([true, true, false, false]);
+  });
+
   it("keeps the focus while its action runs and reads as off", async () => {
     const { save } = await renderSave();
     save.focus();
