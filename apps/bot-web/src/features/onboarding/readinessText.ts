@@ -1,5 +1,5 @@
 /** The readiness report in words: the verdict sentence and the "N of M ready" line. */
-import { isLockedDownCheck, LOCKED_DOWN_TITLE } from "@open-bots/bot-kit/bots";
+import { isLockedDownCheck } from "@open-bots/bot-kit/bots";
 import { isProviderCheck, setupScreen, wizardTitle, type ReadinessCheck, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 
 const titles = (items: ReadonlyArray<ReadinessCheck>) => items.map((item) => item.title).join(", ");
@@ -28,11 +28,12 @@ export function setupNextLine(report: Pick<ReadinessReport, "checks" | "blocked"
 /**
  * The sidebar's and Home's row while something keeps Bots from running: "Finish setting up · Next: …",
  * or, while every Bot is locked down (more Bots than OpenBots can keep apart: nothing to set up), the
- * lock-down's own name and what to do. Both open /welcome, the setup screen that says the same.
+ * lock-down's own short name and what to do. Both open /welcome, the setup screen that says the same.
  */
 export function setupRowWords(report: Pick<ReadinessReport, "checks" | "blocked" | "unverified">): { readonly lead: string; readonly next: string } {
   const screen = setupScreen(report);
-  if (screen.kind === "fix" && isLockedDownCheck(screen.check)) return { lead: LOCKED_DOWN_TITLE, next: "Delete one you don't use" };
+  // Short: the sidebar's row is about 30 characters wide; the screen it opens says the rest.
+  if (screen.kind === "fix" && isLockedDownCheck(screen.check)) return { lead: "Too many Bots", next: "Delete one" };
   return { lead: "Finish setting up", next: setupNextLine(report) };
 }
 

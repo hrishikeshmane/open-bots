@@ -40,10 +40,10 @@ describe("RosterReadiness", () => {
 
   it("names the lock-down by its own words while every Bot is locked down, opening the same screen", () => {
     readiness.current = { ...readiness.current, report: { ready: false, blocked: [{ status: "error" }] }, health: { state: "connected" } };
-    row.current = { lead: "Too many Bots to keep apart", next: "Delete one you don't use" };
+    row.current = { lead: "Too many Bots", next: "Delete one" };
     const html = renderToStaticMarkup(<RosterReadiness />);
-    expect(html).toContain("Too many Bots to keep apart");
-    expect(html).toContain("Delete one you don&#x27;t use");
+    expect(html).toContain("Too many Bots");
+    expect(html).toContain("Delete one");
     expect(html).not.toContain("Finish setting up");
     expect(html).toContain('href="/welcome"');
   });

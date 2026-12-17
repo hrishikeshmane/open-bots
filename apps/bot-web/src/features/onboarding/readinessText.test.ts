@@ -100,7 +100,7 @@ describe("setupRowWords", () => {
 
   it("names the lock-down, not a sandbox to set up, while every Bot is locked down; else Finish setting up and the next step", () => {
     const locked = { ...check("sandbox", "Sandbox", "error"), summary: LOCKED_DOWN_SUMMARY };
-    expect(setupRowWords(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "ok"), locked]))).toEqual({ lead: "Too many Bots to keep apart", next: "Delete one you don't use" });
+    expect(setupRowWords(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "ok"), locked]))).toEqual({ lead: "Too many Bots", next: "Delete one" });
     // A sandbox that is missing its tools is still something to set up.
     expect(setupRowWords(report([check("bots-instance", "Bots provider instance", "ok"), check("sandbox", "Sandbox", "error")]))).toEqual({ lead: "Finish setting up", next: "Next: Sandbox for Bots' commands" });
     expect(setupRowWords(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "todo")]))).toEqual({ lead: "Finish setting up", next: "Next: Connect Claude" });
