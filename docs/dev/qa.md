@@ -258,7 +258,7 @@ emptied heights, joined corners.
 
 A private stack with two Bots and their group chat, against the production build. `node
 scripts/qa/unread-line-e2e.ts [--t3-port … --control-port … --web-port …] [--state DIR] [--out DIR]
-[--only chat,room]`: a Bot's chat looked at, left for the other Bot's chat (on a computer the home
+[--only chat,room]` (a `--state` folder is kept; without one it makes its own and removes it at the end): a Bot's chat looked at, left for the other Bot's chat (on a computer the home
 page shows a Bot's chat, which would stay on screen), three long turns sent from "another device",
 then opened again, at 1440 light and dark and at 390: the line right above the first new reply
 (never above your message), nothing in it focusable, the view opened at it with the pill showing,
