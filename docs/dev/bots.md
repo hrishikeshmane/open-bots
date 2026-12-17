@@ -236,7 +236,15 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
 - The ensure knows the bytes before it writes. Past Claude's limit, or with more Bot folders than its
   scan lists (2,000), it writes the lock-down (`botsRules.mjs lockdownRules`): every tool denied
   (`LOCKDOWN_TOOLS`), no MCP server allowed, the sandbox on and required whatever the options say,
-  every deny but the per-Bot literals (only a shell could write those). The state's `settingsSize`
+  every deny but the per-Bot literals (only a shell could write those). If that does not fit, it
+  tries the minimal lock-down (no lists a host can grow, such as learned MCP names). That one still
+  carries the host's own lists (secret dirs, PATH dirs, instruction excludes), which nothing bounds,
+  so when even it does not fit the ensure writes the last resort (`botsRules.mjs lastResortRules`):
+  no host list at all, every tool denied, no hooks, every memory file and rules dir excluded by
+  name, under `LAST_RESORT_MAX_BYTES` (8 KiB) whatever the host. So a file Claude reads always
+  exists by construction, and the ensure refuses a `maxSettingsBytes` under that constant. A
+  locked-down Bot still answers people; under the last resort nothing of the host reaches its
+  model request (`verify:bots-offline` size-lock-context). The state's `settingsSize`
   records it; readiness's Sandbox row blocks with what to do, and a Bot's chat says the same. The
   next ensure that fits writes the full file again. A Bot folder's own `.claude/settings.json` gets
   the same treatment (`botFolderSettings.mjs folderLockdown`), and one found over 2 MiB (Claude
@@ -262,8 +270,10 @@ and 0.23 s. 100: 1.3 s and 0.53 s. 200: 2.4 s and 1.5 s. 400: 5.7 s and 5.1 s. T
 
 Within one ensure, `withCanonicalPaths` (`paths.mjs`) has `canonicalPath` answer each path from its
 first lookup (the same dirs were resolved again for every folder's plan) and drops the answers when
-the ensure returns; `folderFacts` builds the prefixes `managedRule` tests every rule against once; and
-a folder file that already holds the text to write is not serialized a second time to compare it.
+the ensure returns. The pass is synchronous: nothing async may run inside it (`withCanonicalPaths`
+throws on a promise, `test/canonicalPaths.test.mjs`): an await would let other work on the thread
+read the pass's answers while the folders change. `folderFacts` builds the prefixes `managedRule`
+tests every rule against once, and a folder file that already holds the text to write is not serialized a second time to compare it.
 Unchanged ensures, measured interleaved against the code before on a busy host (load 40 to 105, so
 slower than above): 50 Bots 0.30 to 0.42 s against 0.52 to 1.0 s; 100: 0.50 to 1.0 s against 0.96 to
 1.8 s; 200: 1.6 to 2.4 s against 2.4 to 4.2 s; 400: 5.1 to 6.7 s against 7.5 to 12.8 s. The bytes are
