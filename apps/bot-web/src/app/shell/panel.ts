@@ -15,6 +15,8 @@ export const hasBotPanel = (selection: ShellSelection): boolean => selection.kin
  * nothing stored is closed. A stored "true" from before v0.4 stays open.
  */
 export const storedPanelOpen = (stored: string | null): boolean => stored === "true";
+/** Where that choice is kept (./AppShell writes it on every open and close). */
+export const PANEL_OPEN_KEY = "openbots:details-open";
 
 /** The desktop column shows on a Bot's route the user opened it on; tablets and phones use sheets. */
 export const showsDetailsColumn = (input: { readonly mode: LayoutMode; readonly selection: ShellSelection; readonly stored: boolean }): boolean =>
