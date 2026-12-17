@@ -1194,7 +1194,9 @@ lane whose ports stay busy is retired, never freed by stopping what listens ther
 past its timeout is stopped with its own children, one PID at a time, never as a process group.
 Every script removes the scratch it made with `removeState` (`scripts/qa/removeState.mjs`), so its
 `TMPDIR` is empty once it exits and its stack is stopped: anything still in it is a leftover, and so
-is a `state left:` line of its own (a folder elsewhere it could not remove). Each is printed as a
+is a `state left:` line of its own (a folder elsewhere it could not remove). Node's compile cache
+(`node-compile-cache/`, which npm turns on under the temp folder) is not a script's scratch and is
+not counted. Each is printed as a
 `LEFT` line naming the script, what is there and any process that names the folder, listed under
 the table in `results.md`, counted as `scratchLeft` in the summary, and the run exits 1 (the script's
 own result stays what its checks said). The folder is then removed.

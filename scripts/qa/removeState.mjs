@@ -44,7 +44,7 @@ function makeWritable(dir) {
 }
 
 /** Up to `limit` paths under `dir` (relative, folders first as they are met), and how many there are. */
-export function leftUnder(dir, limit = 8) {
+export function leftUnder(dir, limit = 8, { skipTop = [] } = {}) {
   const names = [];
   let count = 0;
   const walk = (rel, depth) => {
@@ -55,6 +55,7 @@ export function leftUnder(dir, limit = 8) {
       return;
     }
     for (const entry of entries) {
+      if (rel === "" && skipTop.includes(entry.name)) continue;
       const child = rel ? `${rel}/${entry.name}` : entry.name;
       count += 1;
       if (names.length < limit) names.push(entry.isDirectory() ? `${child}/` : child);
@@ -156,13 +157,19 @@ export function removeState(dir, { maxRetries = 5, retryDelay = 200, rm = fs.rmS
 }
 
 /**
+ * Not a script's scratch: Node's compile cache, which npm turns on (`module.enableCompileCache()`,
+ * whose default folder is `<os.tmpdir()>/node-compile-cache`) when a script runs it (`ws.mjs preview`).
+ */
+export const TOOL_CACHES = Object.freeze(["node-compile-cache"]);
+
+/**
  * What a script left once it exited and its stack was stopped (e2e-all.mjs): every script removes
  * the scratch it made with removeState, so anything in its own temp dir is a leftover, and so is a
  * folder elsewhere that removeState said it could not remove (its `state left:` lines in the
  * script's log). `{ count, names, holders, said }`, or null when there is none.
  */
 export function scratchLeftOf(scriptTmp, logText, { holders = holdersOf } = {}) {
-  const left = leftUnder(scriptTmp);
+  const left = leftUnder(scriptTmp, 8, { skipTop: TOOL_CACHES });
   const said = String(logText).split("\n").filter((line) => line.startsWith(LEFT_PREFIX)).map((line) => line.slice(0, 400));
   if (left.count === 0 && said.length === 0) return null;
   return { count: left.count, names: left.names, holders: left.count === 0 ? [] : holders(scriptTmp).map((holder) => `pid ${holder.pid} [${holder.how}] ${holder.command}`), said };

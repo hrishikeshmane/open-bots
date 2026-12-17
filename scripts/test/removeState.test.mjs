@@ -137,3 +137,13 @@ test("the suite: what is in a script's temp folder, and its own state-left lines
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(empty, { recursive: true, force: true });
 });
+
+test("the suite: npm's compile cache in a script's temp folder is not its scratch; anything beside it is", () => {
+  const dir = scratch();
+  fs.mkdirSync(path.join(dir, "node-compile-cache", "v26"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "node-compile-cache", "v26", "a"), "x");
+  assert.equal(scratchLeftOf(dir, ""), null);
+  fs.writeFileSync(path.join(dir, "state.json"), "{}");
+  assert.deepEqual(scratchLeftOf(dir, "", { holders: () => [] })?.names, ["state.json"]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
