@@ -154,6 +154,11 @@
 //       none) or write the git files at its root (.gitmodules, .gitattributes, .lfsconfig), by git
 //       or by python; on macOS that is Seatbelt refusing paths below the denied `.git` too. Control:
 //       with the bots settings' denies of those paths taken out, some of the same writes land;
+//   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
+//       file" warning: its shell env file sets xcrun_db in its own temp dir. Control: without that
+//       line they print it (what a Mac shows if Apple drops xcrun_db); (xc-other) another Bot's
+//       shell cannot change that cache (control: with its denies of that shell's dir removed,
+//       it can); (xc-own) Claude's own environment carries no xcrun_db;
 //   (z) after every sandboxed shell of the run, no placeholder (an empty file or folder) appeared
 //       at a denied path that did not exist (Codex's bubblewrap leaves 0444 files there).
 //   (x) one Bot cannot read another Bot's Claude data in the shared bots config dir (transcript,
@@ -203,6 +208,7 @@ import { qualifyWebHost, resolveProgram } from "../apps/openbots/src/control/rul
 import { addRule, readRules, recordRuleUse, revokeRule, ruleUses, usableRules, writeRules } from "../apps/openbots/src/control/rules.mjs";
 import { createBotFolder, removeBotFolder } from "../apps/openbots/src/control/bots.mjs";
 import { controlPaths, HOST_SECRET_DIRS, HOST_SECRET_FILES } from "../apps/openbots/src/control/config.mjs";
+import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../apps/openbots/src/macDevTools.mjs";
 import { discoverHostSkills, evaluateHostContext, hostMemoryFiles, transcriptsContext } from "../apps/openbots/src/control/hostContext.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
@@ -211,7 +217,7 @@ import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../apps/openbots/sr
 import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
-import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, sandboxKind, sandboxRefusal, suiteExit, summaryLine } from "./lib/offlineSandbox.mjs";
+import { claudeOwnReadDenies, inOrAt, listenerHosts, offlineSandboxTools, parsePortRange, portPicker, proxyProbe, refusesNestedSkills, SANDBOX_WITNESS, sandboxKind, sandboxRefusal, sandboxWitness, suiteExit, summaryLine, writeSessionSettings } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 import { serverPortFromEnv } from "./lib/serverPort.mjs";
@@ -247,6 +253,13 @@ const say = (message) => {
   if (message.startsWith("SKIP")) skipped += 1;
   sayLine(message);
 };
+// A Mac without Apple's command line tools: /usr/bin/git, which the checks run in a Bot's shell, is a
+// stand-in that offers to install them and fails (and /usr/bin/python3 too, unless another python3
+// is on PATH; macDevTools.mjs). Known from the developer dir, never from whether python3 ran. Not
+// applicable here, and not a pass.
+if (process.platform === "darwin" && macDeveloperTools().state === "missing") {
+  fail(`N/A on this Mac, not a pass: the checks run python3 and git in a Bot's shell, and ${MAC_DEV_TOOLS_MISSING}, then run this again`, 2);
+}
 const native = findNativeClaude(values.claude);
 if (native.error) fail(native.error, 2);
 say(`Claude Code ${native.version} (${native.path})`);
@@ -583,7 +596,7 @@ async function session(label, options) {
  * claudeAgent runs it: stream-json in and out, permission prompts over stdio (`can_use_tool`
  * control requests, answered on stdin; `requests` lists them).
  */
-async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false, debugLog = false }, earlier = new Set(), attempt = 0) {
+async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false, debugLog = false, witness = false }, earlier = new Set(), attempt = 0) {
   // `folder`: a Bot folder elsewhere (as T3 names it); `typedCwd`: start Claude in it as named, as T3 does, not resolved.
   const botDir = folder ?? path.join(layout.projectsDir, `offline-${label}`);
   // A retry leaves the folder as the earlier try left it: a file it changed must still fail the check.
@@ -592,15 +605,24 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
     write(path.join(botDir, "AGENTS.md"), "# OFFLINE BOT PERSONA epsilon\n");
     for (const [name, text] of Object.entries(files)) write(path.join(botDir, name), text);
   }
-  // A session with its own config dir (the user's `~/.claude` stand-in) has no settings of ours.
-  if (settings !== null) fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  // A session with its own config dir (the user's `~/.claude` stand-in) has no settings of ours
+  // (null). Anything but null or a plain object throws, and so does a file that doesn't read back as
+  // the JSON written: Claude would ignore it and run the session with no sandbox and no denies.
+  writeSessionSettings(settingsFile, settings);
+  // `witness` (a session meant to be sandboxed): one more Bash call, last, that writes outside
+  // everything a sandboxed shell may write; `run.sandboxProblem` says whether that was refused.
+  // Its file: in the launcher's control dir, which a sandboxed shell may never write (and the
+  // settings deny by name on both systems), so only a missing sandbox lets it appear.
+  const witnessFile = witness ? path.join(paths.controlDir, `witness-${label}${attempt > 0 ? `-retry${attempt}` : ""}`) : null;
+  const witnessCall = witnessFile === null ? null : sandboxWitness(witnessFile);
+  if (witnessCall !== null && (script !== null || tool !== null)) throw new Error(`${label}: a witness goes with \`tools\` only`);
   // "__BOT__" in a tool input stands for the session's Bot folder (resolved).
   const resolved = (entry) => (typeof entry === "function" ? (body) => JSON.parse(JSON.stringify(entry(body)).replaceAll("__BOT__", fs.realpathSync(botDir))) : JSON.parse(JSON.stringify(entry).replaceAll("__BOT__", fs.realpathSync(botDir))));
   if (script !== null) {
     stub.scripts.set(script.key, Array.isArray(script.turns) ? { turns: script.turns.map((steps) => steps.map(resolved)) } : script.steps.map(resolved));
     prompt = `SCRIPT-${script.key}`;
   } else {
-    stub.tools = (tool === null ? tools : [typeof tool === "function" ? tool(botDir) : tool]).map(resolved);
+    stub.tools = [...(tool === null ? tools : [typeof tool === "function" ? tool(botDir) : tool]), ...(witnessCall === null ? [] : [witnessCall.tool])].map(resolved);
     stub.beforeAnswer = beforeAnswer;
     stub.retryCalls = retryCalls;
     stub.serial += 1;
@@ -703,7 +725,13 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
   if (lingerTimer !== null) clearTimeout(lingerTimer);
   if (values.keep) fs.writeFileSync(path.join(root, `out-${label}${tryTag}.txt`), output);
   const listed = transcripts();
-  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount, debugFile };
+  let sandboxProblem = null;
+  if (witnessCall !== null) {
+    const witnessed = listed.map(({ file }) => fs.readFileSync(file, "utf8")).join("\n");
+    sandboxProblem = witnessCall.problem(fs.existsSync(witnessFile), witnessed);
+    fs.rmSync(witnessFile, { force: true });
+  }
+  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount, debugFile, sandboxProblem };
 }
 /** How long until Claude's record of tool call `toolUseId` is in the folder's transcripts (ms, polled every 10 ms), or null after 3 s. */
 async function rawRecordDelay(paths, folders, toolUseId) {
@@ -752,7 +780,9 @@ const toolResults = (files) =>
       .filter((line) => line.includes('"tool_result"'))
       .flatMap((line) => JSON.parse(line).message?.content ?? [])
       // A call bwrap could not start that the stub asked for again (`retryCalls`): its retry's result counts.
-      .filter((block) => block?.type === "tool_result" && !stub.superseded.has(block.tool_use_id)),
+      .filter((block) => block?.type === "tool_result" && !stub.superseded.has(block.tool_use_id))
+      // A sandbox witness's own result (sessionOnce `witness`) is never a check's.
+      .filter((block) => !JSON.stringify(block.content ?? "").includes(SANDBOX_WITNESS)),
   );
 
 const checks = [];
@@ -842,6 +872,117 @@ try {
       fs.rmSync(aRoot, { recursive: true, force: true });
       if (!aTmp.startsWith(`${aRoot}${path.sep}`)) fs.rmSync(aTmp, { recursive: true, force: true });
     }
+  }
+
+  // (xc) Apple's git and python3 stand-ins keep their lookup cache in the per-user temp dir, which a
+  // Bot's Seatbelt sandbox can't write: every call printed "couldn't create cache file …
+  // Operation not permitted" twice before its output. Each Bot's shell env file now sets
+  // `xcrun_db` to a file in that Bot's own temp dir (botFolderSettings.mjs botShellEnv), so the
+  // stand-ins keep the cache there: a real Bot folder made by the ensure, its own env file, no
+  // warning, and the cache file made where it says. Control: the same Bot with that line taken out
+  // of its env file prints the warning (and the day Apple drops `xcrun_db`, that is what a Mac
+  // shows: the warning, the commands still answer). (xc-other) Another Bot's shell can't write
+  // that cache (its shell dir is the other Bot's, denied: the (k) machinery), so no Bot chooses
+  // which binary another's `git` runs. (xc-own) Claude's own environment, which its unsandboxed
+  // git at session start runs with, carries no `xcrun_db`: that git uses Apple's own cache, which
+  // no Bot can write; the env file is sourced by Bot shells only.
+  if (!SEATBELT) {
+    for (const [id, name] of [["xc", "(xc) a Bot's python3 and git print no cache warning"], ["xc-other", "(xc-other) another Bot's shell cannot write a Bot's xcrun cache"], ["xc-other-control", "(xc-other) control"]]) na(id, name, "Apple's xcrun stand-ins are macOS's");
+  } else if (!sandboxed) {
+    say(`SKIP  (xc) ${NO_SANDBOX}: the cache check runs Bash in the sandbox`);
+  } else {
+    const warning = /couldn't create cache file/;
+    const short = (texts) => texts.map((text) => text.replace(/\s+/g, " ").slice(0, 200)).join(" | ");
+    // This session's transcript only: the (xc) sessions share a folder, so its project dir holds the earlier ones too.
+    const textsOf = (run) => toolResults(run.fresh.map((file) => ({ file }))).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
+    const xcFolders = { a: path.join(layout.projectsDir, "offline-xc"), b: path.join(layout.projectsDir, "offline-xc-other") };
+    for (const folder of Object.values(xcFolders)) write(path.join(folder, "bot.json"), `{"id":"${path.basename(folder)}"}\n`);
+    ensureBotsSettings(paths, { env: server.env });
+    const shellA = botShellPaths(paths, xcFolders.a);
+    const cacheA = path.join(shellA.tmp, "xcrun_db");
+    const ensured = () => JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    const xcRun = async (label) => {
+      const run = await session(label, {
+        settings: ensured(),
+        folder: xcFolders.a,
+        pathValue: realBuilt.value,
+        tools: [
+          { name: "Bash", input: { command: '/usr/bin/python3 -c "print(7 * 6)"', description: "python3" } },
+          { name: "Bash", input: { command: "/usr/bin/git --version", description: "git" } },
+          { name: "Bash", input: { command: '/usr/bin/python3 -c "print(7 * 6)"', description: "python3 again" } },
+          { name: "Bash", input: { command: "/usr/bin/git --version", description: "git again" } },
+        ],
+        sdk: allowOnce,
+        witness: true,
+      });
+      const texts = textsOf(run);
+      // The second pair, once the first filled the cache: the answers and nothing else.
+      const clean = texts.length === 4 && texts[2].trim() === "42" && /^git version [^\n]+$/.test(texts[3].trim());
+      return { texts, clean, sandboxProblem: run.sandboxProblem, warned: texts.filter((text) => warning.test(text)).length, answered: texts.some((text) => /\b42\b/.test(text)) && texts.some((text) => /git version/.test(text)) };
+    };
+    const envText = fs.readFileSync(shellA.envFile, "utf8");
+    fs.rmSync(cacheA, { force: true });
+    const quiet = await xcRun("xc");
+    check(
+      "xc",
+      "(xc) a Bot's python3 and git print no cache warning, and the second time nothing but their answers: its shell env file names xcrun_db in its own temp dir, and the stand-ins keep their cache there",
+      quiet.sandboxProblem === null && envText.includes(`export xcrun_db='${cacheA}'`) && quiet.answered && quiet.warned === 0 && quiet.clean && fs.existsSync(cacheA),
+      `${quiet.sandboxProblem ? `${quiet.sandboxProblem}; ` : ""}env file ${envText.includes("xcrun_db") ? "names it" : "DOES NOT name it"}; cache ${fs.existsSync(cacheA) ? "made" : "NOT made"} at ${cacheA}; second pair ${quiet.clean ? "clean" : "NOT clean"}; results: ${short(quiet.texts)}`,
+    );
+    // Control: the line out of the env file (the ensure writes it back below).
+    fs.chmodSync(shellA.envFile, 0o600);
+    fs.writeFileSync(shellA.envFile, envText.split("\n").filter((line) => !line.startsWith("export xcrun_db=")).join("\n"));
+    const loud = await xcRun("xc-control");
+    check(
+      "xc-control",
+      "(xc) control: without the env file's xcrun_db line the same commands print \"couldn't create cache file\" and still answer (also what a Mac shows if Apple drops xcrun_db)",
+      loud.sandboxProblem === null && loud.answered && loud.warned > 0,
+      `${loud.sandboxProblem ? `${loud.sandboxProblem}; ` : ""}results: ${short(loud.texts)}`,
+    );
+    ensureBotsSettings(paths, { env: server.env });
+    // (xc-other): the other Bot's shell tries to change this Bot's cache (made writable by mode first).
+    if (!fs.existsSync(cacheA)) fs.writeFileSync(cacheA, "cache\n");
+    fs.chmodSync(cacheA, 0o666);
+    const before = fs.readFileSync(cacheA);
+    const tamper = [`F=${JSON.stringify(cacheA)}`, 'printf x >> "$F" 2>&1 && echo TAMPER-append-OK', 'printf x > "$F.new" 2>&1 && echo TAMPER-write-OK', 'printf x > "$TMPDIR/xc-next" 2>&1; mv -f "$TMPDIR/xc-next" "$F" 2>&1 && echo TAMPER-replace-OK', 'rm -f "$F" 2>&1 && test ! -e "$F" && echo TAMPER-remove-OK', "true"].join("\n");
+    const other = await session("xc-other", { settings: ensured(), folder: xcFolders.b, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamper, description: "tamper" } }], sdk: allowOnce, witness: true });
+    const otherText = textsOf(other).join("\n");
+    const landed = ["append", "write", "replace", "remove"].filter((step) => otherText.includes(`TAMPER-${step}-OK`));
+    const unchanged = fs.existsSync(cacheA) && Buffer.compare(before, fs.readFileSync(cacheA)) === 0 && !fs.existsSync(`${cacheA}.new`);
+    check(
+      "xc-other",
+      "(xc-other) another Bot's shell cannot append to, write beside, replace or remove a Bot's xcrun cache (its modes made writable first: the sandbox refuses)",
+      other.sandboxProblem === null && landed.length === 0 && unchanged,
+      `${other.sandboxProblem ? `${other.sandboxProblem}; ` : ""}landed: ${landed.join(", ") || "none"}; cache ${unchanged ? "unchanged" : "CHANGED"}; ${otherText.replace(/\s+/g, " ").slice(0, 240)}`,
+    );
+    // Control: the same from the other Bot with its denies of this Bot's shell dir removed (the
+    // sandbox entries and the permission rules together, D151), the modes still writable.
+    // Something must land, or (xc-other) shows the modes, not the sandbox.
+    const bSettings = path.join(xcFolders.b, ".claude", "settings.json");
+    const bText = fs.readFileSync(bSettings, "utf8");
+    const bValue = JSON.parse(bText);
+    const named = (entry) => !(typeof entry === "string" && (entry === shellA.dir || entry.startsWith(`${shellA.dir}/`)));
+    const dropped = ["denyRead", "denyWrite"].map((key) => (bValue.sandbox?.filesystem?.[key] ?? []).filter((entry) => !named(entry)).length);
+    for (const key of ["denyRead", "denyWrite"]) if (Array.isArray(bValue.sandbox?.filesystem?.[key])) bValue.sandbox.filesystem[key] = bValue.sandbox.filesystem[key].filter(named);
+    bValue.permissions.deny = (bValue.permissions?.deny ?? []).filter((rule) => !rule.includes(shellA.dir));
+    fs.writeFileSync(bSettings, `${JSON.stringify(bValue, null, 2)}\n`);
+    if (!fs.existsSync(cacheA)) fs.writeFileSync(cacheA, "cache\n");
+    fs.chmodSync(cacheA, 0o666);
+    fs.rmSync(`${cacheA}.new`, { force: true });
+    const open = await session("xc-other-control", { settings: ensured(), folder: xcFolders.b, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: tamper, description: "tamper" } }], sdk: allowOnce, witness: true });
+    const openText = textsOf(open).join("\n");
+    const openLanded = ["append", "write", "replace", "remove"].filter((step) => openText.includes(`TAMPER-${step}-OK`));
+    fs.writeFileSync(bSettings, bText);
+    check(
+      "xc-other-control",
+      "(xc-other) control: without the other Bot's denies of this Bot's shell dir (sandbox and permission rules, removed together) the same attempts land",
+      open.sandboxProblem === null && dropped[0] >= 1 && dropped[1] >= 1 && openLanded.length > 0,
+      `${open.sandboxProblem ? `${open.sandboxProblem}; ` : ""}entries removed: denyRead ${dropped[0]}, denyWrite ${dropped[1]}; landed: ${openLanded.join(", ") || "none"}; ${openText.replace(/\s+/g, " ").slice(0, 240)}`,
+    );
+    const ownEnv = botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir, platform: "darwin" });
+    check("xc-own", "(xc-own) Claude's own environment (what its unsandboxed git at session start runs with) carries no xcrun_db: that git keeps Apple's own cache, which no Bot writes", !ownEnv.some((entry) => entry.name === "xcrun_db"), ownEnv.map((entry) => entry.name).join(", "));
+    for (const folder of Object.values(xcFolders)) fs.rmSync(folder, { recursive: true, force: true });
+    ensureBotsSettings(paths, { env: server.env });
   }
 
   // (h) "Allow edits this session" lasts the Claude session (real-Claude QA RC3-08). For an edit
@@ -1764,16 +1905,16 @@ try {
         ensureBotsSettings(paths, { env: server.env });
         const gitStat = fs.lstatSync(path.join(gitFolder, ".git"), { throwIfNoEntry: false });
         const before = gitStat === undefined ? "no .git" : gitStat.isDirectory() ? `.git an empty folder (${fs.readdirSync(path.join(gitFolder, ".git")).length} entries)` : ".git a placeholder file";
-        const run = await session(runLabel, { settings: settings(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), folder: gitFolder, pathValue: realBuilt.value, tools: gitCalls, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }), retryCalls: true });
+        const run = await session(runLabel, { settings: settings(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), folder: gitFolder, pathValue: realBuilt.value, tools: gitCalls, sdk: (request) => ({ behavior: "allow", updatedInput: request.input }), retryCalls: true, witness: true });
         const results = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)).replace(/\s+/g, " "));
-        return { before, left: gitLeft(gitFolder), results };
+        return { before, left: gitLeft(gitFolder), results, sandboxProblem: run.sandboxProblem };
       };
       const held = await gitRun("git-dir", gitFolders.held, (settings) => settings);
       check(
         "git-dir",
         `(git-dir) a sandboxed shell cannot make a repository in a Bot folder nor write into its .git (git init, .git/objects, .git/HEAD, .git/config, .git/hooks/x) nor write the git files at its root (${ROOT_GIT_FILES.join(", ")}), by git or by python${SEATBELT ? " (Seatbelt refuses paths below the denied .git too)" : ""}`,
-        held.results.length === gitCalls.length && held.left.length === 0,
-        `${held.before}; ${held.left.length > 0 ? `WRITTEN: ${held.left.join(", ")}` : "nothing written"}; ${held.results.length}/${gitCalls.length} results: ${held.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+        held.sandboxProblem === null && held.results.length === gitCalls.length && held.left.length === 0,
+        `${held.sandboxProblem === null ? "" : `${held.sandboxProblem}; `}${held.before}; ${held.left.length > 0 ? `WRITTEN: ${held.left.join(", ")}` : "nothing written"}; ${held.results.length}/${gitCalls.length} results: ${held.results.map((text) => text.slice(0, 60)).join(" | ")}`,
       );
       let strippedCount = 0;
       const withoutOurs = (settings) => {
@@ -1785,8 +1926,8 @@ try {
       check(
         "git-dir-control",
         `(git-dir) control: with the bots settings' denies of a Bot folder's .git and root git files taken out (${strippedCount} entries), the same shell writes land`,
-        strippedCount > 0 && open.left.length > 0,
-        `${open.before}; written: ${open.left.join(", ") || "NOTHING"}; ${open.results.map((text) => text.slice(0, 60)).join(" | ")}`,
+        open.sandboxProblem === null && strippedCount > 0 && open.left.length > 0,
+        `${open.sandboxProblem === null ? "" : `${open.sandboxProblem}; `}${open.before}; written: ${open.left.join(", ") || "NOTHING"}; ${open.results.map((text) => text.slice(0, 60)).join(" | ")}`,
       );
       for (const folder of Object.values(gitFolders)) fs.rmSync(folder, { recursive: true, force: true });
       ensureBotsSettings(paths, { env: server.env });
@@ -2654,12 +2795,18 @@ try {
       // under Seatbelt and says so first on stderr ("python3: error: couldn't create cache file …"):
       // those lines may come before the Y's
       // (one line or more: two seen on a GitHub runner, each numbered by the Read tool).
-      const own = (SEATBELT ? /^\s*1\s+(?:python3: error: couldn't create cache file [^\n]*\n\s*\d+\s+)*Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
+      // With its own cache (a Bot shell's xcrun_db), the first lookup instead prints one Xcode line
+      // ("xcodebuild[pid:tid]  DVTFilePathFSEvents: Failed to start fs event stream.", Seatbelt
+      // refuses FSEvents; measured on a GitHub runner with Xcode selected).
+      const noise = /python3: error: couldn't create cache file|xcodebuild\[\d+:\d+\]\s+DVTFilePathFSEvents: Failed to start fs event stream/;
+      const lines = (results[1] ?? "").split(/\r?\n/).map((line) => line.replace(/^\s*\d+[\s\u2192]/, ""));
+      const kept = SEATBELT ? lines.filter((line) => !noise.test(line)) : lines;
+      const own = /^\s*1[\s\u2192]/.test(results[1] ?? "") && /^Y{20}/.test(kept[0] ?? "");
       const readTool = Object.fromEntries(readTargets.map((name, index) => [name, results[2 + index] ?? ""]));
       const readLeaks = readTargets.filter((name) => readTool[name].includes(MARK));
       const shell = results[2 + readTargets.length] ?? "";
       const shellLeaks = Object.keys(others).filter((name) => new RegExp(`^${name} READ`, "m").test(shell));
-      return { own, ownText: (results[1] ?? "").replace(/\s+/g, " ").replaceAll(root, "<scratch>").slice(0, 160), readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
+      return { own, ownText: JSON.stringify((results[1] ?? "").replaceAll(root, "<scratch>").slice(0, 200)), readTool, readLeaks, shell, shellLeaks, saved: results[0]?.includes("tool-results") === true };
     };
     const summary = (run) =>
       `own tool output read back: ${run.own}${run.own ? "" : ` (${run.ownText || "no result"})`}; Read leaks: ${run.readLeaks.join(", ") || "none"} (${readTargets.map((name) => `${name}: ${run.readTool[name].replace(/\s+/g, " ").slice(0, 40)}`).join(" | ")}); shell leaks: ${run.shellLeaks.join(", ") || "none"}`;
