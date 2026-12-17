@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from "react";
 
 import type { ActionResult, DeleteReport } from "../../lib/bots";
+import { errorSentence } from "../../lib/errorSentence";
 import { toast, type ToastOptions } from "../../lib/toast";
 import { deleteLeftoversNotice } from "./deleteCopy";
 
@@ -32,6 +33,9 @@ export function useLeavingBots(): ReadonlySet<string> {
   );
 }
 
+/** What a delete that threw says (a retry reads the Bot's latest record, so it finishes what is left). */
+const THREW = "Something went wrong. Retry finishes what's left.";
+
 /** Where a confirmed delete lands: Home. */
 export const AFTER_DELETE = "/";
 
@@ -53,9 +57,13 @@ export async function finishDelete(input: {
   const notify = input.notify ?? toast;
   const { slug } = input;
   if (slug !== undefined) setLeaving(new Set([...leaving, slug]));
-  const result = await input.remove().finally(() => {
-    if (slug !== undefined) setLeaving(new Set([...leaving].filter((entry) => entry !== slug)));
-  });
+  // A delete that throws instead of answering still ends in words: never a delete that says nothing.
+  const result: ActionResult<DeleteReport> = await input
+    .remove()
+    .catch((cause: unknown) => ({ ok: false as const, error: errorSentence(cause, THREW) }))
+    .finally(() => {
+      if (slug !== undefined) setLeaving(new Set([...leaving].filter((entry) => entry !== slug)));
+    });
   if (!result.ok) {
     notify({ type: "error", title: `Couldn't delete ${input.name}`, description: result.error, actionProps: { children: "Retry", onClick: () => void finishDelete(input) } });
     return;
