@@ -1883,6 +1883,11 @@ credential caches or runs another T3 build says so in the launcher's environment
     and seat folder has a plain `.claude` dir with parseable settings and no `disableAllHooks`, and
     `claude-bots` has no `launchArgs` or `binaryPath` of its own. Readiness says `t3Guard: ok` or
     `missing` with the reason.
+  - A probe that fails is probed again off any request (2, 5, 15 and 30 s, then once a minute while
+    it fails: `t3Guard/recheck.mjs`). Right after a start at a few hundred Bots one of the start's
+    probes can run out of time behind the other start ensure, which holds the launcher's thread for
+    seconds. A failed probe writes nothing. Only a probe that passed reaches the ensure, in the same
+    turn of the thread, so the tools stay denied until one passes.
   - Anything the context can't establish is a deny: an unknown or two-claimant session, a cwd that is
     a link, a subfolder, a room seat or a worktree, a group that throws or answers another shape. An
     `environmentId` at any depth of the input is denied before a group runs.
