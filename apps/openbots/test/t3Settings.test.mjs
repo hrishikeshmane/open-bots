@@ -131,22 +131,12 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(launcherT3Settings({ projectSettingsOverrides: quiet }).projectSettingsOverrides, quiet);
   });
 
-  it("dev: the fake agent keeps its sessions in the stack's own state, never the shared temp dir", () => {
-    const next = launcherT3Settings({}, { dev: { withClaude: false, fakeAgent: { ...fakeAgent, stateDir: "/state/fake-agent" } }, builtInHomes: homes });
-    assert.deepEqual(next.providerInstances.fake.environment, [
-      { name: "OPEN_BOTS_FAKE_CHUNK_DELAY_MS", value: "35", sensitive: false },
-      { name: "OPEN_BOTS_FAKE_STATE_DIR", value: "/state/fake-agent", sensitive: false },
-    ]);
-  });
-
   it("dev: the fake agent is the default; claude-bots is off without --with-claude", () => {
     const next = launcherT3Settings({ providerInstances: { "claude-bots": botsInstance, "fake-wt-1a2b": { driver: "acpRegistry", enabled: true } } }, { dev: { withClaude: false, fakeAgent }, builtInHomes: homes });
     assert.deepEqual(next.defaultModelSelection, { instanceId: "fake", model: "default" });
     assert.equal(next.providerInstances.fake.enabled, true);
     assert.equal(next.providerInstances.fake.driver, "acpRegistry");
     assert.deepEqual(next.providerInstances.fake.config, { source: "local", commandPath: "/usr/bin/node", commandArgs: ["/repo/packages/fake-agent/src/main.ts"] });
-    // No folder given: the fake agent's own default (a test that set OPEN_BOTS_FAKE_STATE_DIR keeps its own).
-    assert.deepEqual(next.providerInstances.fake.environment, [{ name: "OPEN_BOTS_FAKE_CHUNK_DELAY_MS", value: "35", sensitive: false }]);
     assert.deepEqual(next.providerInstances.codex, offBuiltIns.codex);
     assert.deepEqual(next.providerInstances.claudeAgent, offBuiltIns.claudeAgent);
     // The bots instance keeps its config and environment, only switched off (RC-08: fake QA must not make real calls).

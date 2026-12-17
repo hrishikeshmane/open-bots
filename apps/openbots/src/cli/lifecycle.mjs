@@ -26,7 +26,7 @@ import { nextStep } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
-import { fakeAgentPath } from "./devFakeAgent.mjs";
+import { fakeAgentEnv, fakeAgentPath } from "./devFakeAgent.mjs";
 import { deliverPairing, printPairing, verifyPairTargets } from "./pairing.mjs";
 
 export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
@@ -130,9 +130,7 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
     settings = {};
   }
   const paths = controlPaths(cli.layout);
-  // The fake agent keeps each session's history in this stack's own state (a test that names another folder keeps it), never the shared temp dir.
-  const fakeStateDir = process.env.OPEN_BOTS_FAKE_STATE_DIR ? null : path.join(cli.layout.root, "fake-agent");
-  const dev = cli.layout.dev ? { withClaude: cli.values["with-claude"] === true, withCodex: cli.values["with-codex"] === true, fakeAgent: { commandPath: process.execPath, commandArgs: [fakeAgentPath()], stateDir: fakeStateDir } } : null;
+  const dev = cli.layout.dev ? { withClaude: cli.values["with-claude"] === true, withCodex: cli.values["with-codex"] === true, fakeAgent: { commandPath: process.execPath, commandArgs: [fakeAgentPath()] } } : null;
   // Titles on a model that resolves here (the bots settings' modelOverrides): any other would run Opus.
   const models = botsModelsInfo(readT3Settings(path.join(paths.claudeBotsDir, "settings.json")));
   const builtInHomes = builtInInstanceHomes(paths.builtInHomesDir);
@@ -255,7 +253,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     t3Version: t3.version,
     command: t3.command,
     args: ["serve", "--host", "127.0.0.1", "--port", String(cli.t3Port), "--base-dir", cli.layout.t3Home],
-    extraEnv: { ...t3.env, T3CODE_TELEMETRY_ENABLED: "false", T3CODE_NO_BROWSER: "1" },
+    extraEnv: { ...t3.env, ...(cli.layout.dev ? fakeAgentEnv(cli.layout.root) : {}), T3CODE_TELEMETRY_ENABLED: "false", T3CODE_NO_BROWSER: "1" },
     logFile: cli.serverLog,
     webRoot,
     webHost: "127.0.0.1",

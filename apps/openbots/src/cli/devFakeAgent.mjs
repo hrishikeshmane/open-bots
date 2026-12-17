@@ -23,3 +23,12 @@ export function fakeAgentPath() {
   }
   return path.join(REPO_ROOT, "packages", "fake-agent", "src", "main.ts");
 }
+
+/**
+ * The dev server's environment for the fake agent: it keeps each session's history in this stack's
+ * own state (`<root>/fake-agent`), never the temp dir every stack on the machine shares; a test that
+ * names its own folder (OPEN_BOTS_FAKE_STATE_DIR in the launcher's environment) keeps it.
+ */
+export function fakeAgentEnv(root, env = process.env) {
+  return env.OPEN_BOTS_FAKE_STATE_DIR ? {} : { OPEN_BOTS_FAKE_STATE_DIR: path.join(root, "fake-agent") };
+}

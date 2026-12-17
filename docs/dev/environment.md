@@ -110,7 +110,7 @@ A dev launcher only (QA):
 Processes the launcher starts:
 
 - `OPEN_BOTS_COMPUTER_SOCKET`: the computer MCP server's host socket, as `--socket` (computer/mcp.mjs).
-- The fake agent (`packages/fake-agent/src/main.ts`): `OPEN_BOTS_FAKE_CHUNK_DELAY_MS` (between streamed chunks, default 35), `OPEN_BOTS_FAKE_DEFAULT_SCRIPT` (the script for plain prompts, default echo), `OPEN_BOTS_FAKE_SCRIPT_DIR` (more script folders, path-delimited), `OPEN_BOTS_FAKE_STATE_DIR` (where it keeps each session's history: a dev stack sets `<state>/fake-agent` unless the launcher's own environment names one; alone, the temp dir), `OPEN_BOTS_FAKE_TRACE_DIR` (one JSON line per ACP message in and out) and `OPEN_BOTS_FAKE_RESUME=1` (as `--resume`).
+- The fake agent (`packages/fake-agent/src/main.ts`): `OPEN_BOTS_FAKE_CHUNK_DELAY_MS` (between streamed chunks, default 35), `OPEN_BOTS_FAKE_DEFAULT_SCRIPT` (the script for plain prompts, default echo), `OPEN_BOTS_FAKE_SCRIPT_DIR` (more script folders, path-delimited), `OPEN_BOTS_FAKE_STATE_DIR` (where it keeps each session's history: a dev stack's server gets `<state>/fake-agent` unless the launcher's own environment names one; alone, the temp dir), `OPEN_BOTS_FAKE_TRACE_DIR` (one JSON line per ACP message in and out) and `OPEN_BOTS_FAKE_RESUME=1` (as `--resume`).
 
 bot-web, the phone app and the desktop app:
 
