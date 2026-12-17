@@ -40,6 +40,7 @@ import { boundSurfacesOf, useChannels } from "../channels/store";
 import { AppMark } from "../connectors/parts";
 import { useRosterSnapshot } from "../roster/useRoster";
 import { useRoutineIntent } from "./intents";
+import { usePanelContentsWait } from "./lazyPanel";
 import { BotModelPicker, ComputerTab, SHOW_FALLBACK_ROW } from "./mounts";
 import {
   cancelPanelReset,
@@ -93,6 +94,8 @@ function BotPanel(props: { readonly bot: DetailsBot; readonly selection: ShellSe
   useEffect(() => {
     if (intent !== null && (place.tab !== "details" || place.page !== null)) setPanelPlace({ ...place, tab: "details", page: null });
   }, [intent, place]);
+  // Opened with the page, the tabs' contents wait until the chat beside it is in (./lazyPanel).
+  const contentsWait = usePanelContentsWait();
   // Computer mounts the first time it is shown, then stays (its frames keep).
   const [computerSeen, setComputerSeen] = useState(place.tab === "computer");
   useEffect(() => {
@@ -133,17 +136,21 @@ function BotPanel(props: { readonly bot: DetailsBot; readonly selection: ShellSe
       <div className="flex flex-col" data-testid="bot-panel-root" hidden={place.page !== null}>
         <Head bot={bot} />
         <PanelTabs label={`${bot.name}'s panel`} onPick={pick} tab={place.tab} />
-        <TabPane hidden={place.tab !== "details"} tab="details">
-          <DetailsTab bot={bot} selection={selection} />
-        </TabPane>
-        {computerSeen || place.tab === "computer" ? (
-          <TabPane hidden={place.tab !== "computer"} tab="computer">
-            <ComputerTab selection={selection} variant="panel" />
-          </TabPane>
-        ) : null}
-        <TabPane hidden={place.tab !== "advanced"} tab="advanced">
-          <AdvancedTab bot={bot} />
-        </TabPane>
+        {contentsWait ? null : (
+          <>
+            <TabPane hidden={place.tab !== "details"} tab="details">
+              <DetailsTab bot={bot} selection={selection} />
+            </TabPane>
+            {computerSeen || place.tab === "computer" ? (
+              <TabPane hidden={place.tab !== "computer"} tab="computer">
+                <ComputerTab selection={selection} variant="panel" />
+              </TabPane>
+            ) : null}
+            <TabPane hidden={place.tab !== "advanced"} tab="advanced">
+              <AdvancedTab bot={bot} />
+            </TabPane>
+          </>
+        )}
       </div>
       <ActionDialogs bot={bot} place={place} />
     </div>

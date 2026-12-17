@@ -42,7 +42,7 @@ import {
   type SidebarOverride,
 } from "./layout";
 import { PaneResizer } from "./PaneResizer";
-import { hasBotPanel, panelOpen, showsDetailsColumn, storedPanelOpen } from "./panel";
+import { hasBotPanel, PANEL_OPEN_KEY, panelOpen, showsDetailsColumn, storedPanelOpen } from "./panel";
 import { selectionFromPath, type ShellSelection } from "./selection";
 import { ShellContext, type ShellState } from "./ShellContext";
 import { SheetDone } from "./Toolbar";
@@ -89,7 +89,7 @@ export function useShownPage(): { readonly modalOpen: boolean; readonly shown: S
   return { modalOpen, shown: modalOpen ? background : page };
 }
 
-const DETAILS_KEY = "openbots:details-open";
+const DETAILS_KEY = PANEL_OPEN_KEY;
 /** The open Bot panel column's width on <html>, for what must stay clear of it (the toasts). */
 export const DETAILS_COLUMN_VAR = "--details-column-width";
 const SIDEBAR_KEY = "openbots:sidebar-open";

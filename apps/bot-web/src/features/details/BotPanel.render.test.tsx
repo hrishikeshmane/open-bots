@@ -59,6 +59,8 @@ vi.mock("./RoutinesSection", () => ({ RoutinesSection: () => createElement("sect
 vi.mock("./panelParts", () => ({ NeedsYouSection: () => null }));
 vi.mock("./TemplateUpdate", () => ({ TemplateUpdateLine: () => null }));
 vi.mock("./intents", () => ({ useRoutineIntent: () => null }));
+let contentsWait = false;
+vi.mock("./lazyPanel", () => ({ usePanelContentsWait: () => contentsWait }));
 vi.mock("./useSelectedBot", () => ({
   DetailsLoading: () => null,
   useSelectedBot: () => ({
@@ -88,6 +90,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   chatCount = 1;
+  contentsWait = false;
   navigate.mockReset();
   saveAvatar.mockReset();
 });
@@ -113,6 +116,20 @@ describe("the Bot panel", () => {
     act(() => q("[data-testid=bot-panel-tab-advanced]")!.click());
     await settle();
     expect(visibleTab()).toEqual(["advanced"]);
+  });
+
+  it("opened with a loading chat, draws its face, name and tabs at once and its tabs' contents only once the chat is in", async () => {
+    contentsWait = true;
+    await mount();
+    expect(q("[data-testid=bot-panel-name]")?.textContent).toBe("Inbox");
+    expect(q("[data-testid=bot-panel-tab-details]")).not.toBeNull();
+    expect(visibleTab(), "no tab's contents yet").toEqual([]);
+    expect(q("[data-testid=details-routines]")).toBeNull();
+    contentsWait = false;
+    act(() => root!.render(createElement(BotPanelSection, { selection: { kind: "bot", slug: "inbox" }, variant: "panel" })));
+    await settle();
+    expect(visibleTab()).toEqual(["details"]);
+    expect(q("[data-testid=details-routines]")).not.toBeNull();
   });
 
   it("shows Works with (the model picker, Apps) and Library: Chats (New chat with one, the count from two) and Files", async () => {

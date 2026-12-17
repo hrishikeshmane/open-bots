@@ -266,9 +266,40 @@ slower CPU) when the fetch waited for the 5 s fallback, and for 0 ms with the ch
 cold and warm, at both speeds. The chunk's request starts 150 to 230 ms after the chat takes typing,
 never before. Time to typeable did not move (perf-vs-t3 `--only load`, ranges overlap). Two cases
 the trigger cannot change: a press in the very frame the composer shows still sees about 270 ms of
-the chunk's Suspense fallback (the idle moment has not come yet), and a reload with the panel left
-open shows the fallback until about 300 ms after the chat's feed first draws (3.2 s on the 4x CPU),
-though the chunk is in at about 1.2 s: React reveals that boundary with the chat's first draw.
+the chunk's Suspense fallback (the idle moment has not come yet).
+
+**A page that opens with the panel already open** (a desktop window, the column left open) fetches
+the panel's code together with the chat's: `withOpenPanel` (in `lazyPanel.tsx`) adds it to the Bot
+route's chunk load, the one the router waits for before the route first draws, so the panel is in
+the shell's first commit as an ordinary component. Fetched after, the panel was drawn by React's
+Suspense retry, the lowest-priority render there is: every update of the chat loading beside it (a
+transition per frame, `useFrameValue.ts`) interrupted it, and it finished only once the chat had
+drawn its rows, then waited React's fallback throttle (about 300 ms). An instrumented build showed
+the panel rendered 5 times (22 on the 4x CPU) without a commit, though its chunk was in at 0.5 s
+(1.6 s). Its tab contents still wait for the moment the chat asks for the panel's code at idle
+(`usePanelContentsWait`): mounted with the loading chat they made it take typing about 100 ms later
+on a warm reload (the time from the chat's header to typeable, four sessions), while its face, name
+and tabs cost nothing measurable; those draw at once.
+
+The Settings chunk is fetched at that same moment (`afterChatPreload`, from `App.tsx`), or at
+`panelOpener.tsx`'s fallback on a page that is not a chat. At the app's own first idle moment its
+request started at about 0.48 s on a cold load, before the chat could be typed in (about 1.1 s),
+in 3 of 3 runs; now it starts 160 to 240 ms after. Opening Settings the first time did not move
+(perf-vs-t3 `--only settings`: 92 against 87 ms).
+
+Same harness, 30 Bots, 3 runs, load 2 to 3; ms of loading lines, median (runs), before and after:
+
+| reload with the panel left open | 1x | 4x CPU |
+| --- | --- | --- |
+| warm | 626 (660, 626, 610) → 111 (111, 111, 111) | 3,177 (3,177, 3,413, 3,159) → 438 (479, 378, 438) |
+| cold | 572 (606, 572, 348) → 156 (156, 175, 125) | 476 (495, 476, 476) → 525 (581, 495, 525) |
+
+The cold 4x case already showed the panel with the chat's header (the lines there wait for the Bot's
+data, as the chat does). Time to typeable with the panel open: ranges overlap in every case (warm 1x
+780–1,063 against 966–1,082 ms); with it closed (perf-vs-t3 `--only load`, 3 runs, load 2 to 3):
+cold 1,024 (979–1,044) against 1,004 (988–1,059) ms, warm 882 (874–1,081) against 887 (884–891).
+JS files by typeable on a cold load 39 → 34. JS decoded by typeable swings by 550 kB in both builds:
+that is the chat's own highlighter chunk (shiki's), which lands before or after typeable by chance.
 
 | | main | after |
 | --- | --- | --- |
