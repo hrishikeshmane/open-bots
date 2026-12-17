@@ -230,6 +230,13 @@ setup again. A `claude` somewhere else needs its folder on that `PATH`, then `op
 it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
 running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
 
+**Your Bots were signed in, and now a reply says "Sign in again".**
+Claude stopped accepting the sign-in (it ended, or was signed out elsewhere). Press **Sign in** on
+the card, or **Finish setting up** in the sidebar: **Connect Claude** signs you in again in the
+browser and brings you back to the chat, with no reload: press **Try again** on the card for the
+message that failed. `openbots status` says "the Bots' Claude sign-in has ended" once the server has
+checked it. A sign-in made in a terminal (`claude`, then `/login`) works too.
+
 **The desktop app says "OpenBots couldn't start".**
 Under it is what went wrong, then **Try again**. Another program holding a port OpenBots needs: the
 message names it, with "Close the program it names, then Try again." A full disk: "Free some space
@@ -280,8 +287,11 @@ Codex update.
 **Bots can't use their tools, and the app says "Too many Bots to keep apart".**
 OpenBots keeps every Bot apart from the others by name, and that list has a size limit. Past it,
 every Bot is locked down: it still answers, but it can't run a command, read or write a file, or
-use an app. Delete Bots or group chats you no longer use (each Bot's panel, **Advanced › Delete**);
-your Bots work again by themselves once there are few enough. OpenBots refuses a new Bot before
+use an app. Delete Bots or group chats you no longer use (the screen's **Delete a Bot you don't
+use** opens the one used least, or each Bot's panel, **Advanced › Delete**); your Bots work again by
+themselves within seconds of the delete that brings them under the limit, with no restart, and
+`openbots status` says "the Bots can't use their tools" until then. A Bot folder removed by hand
+outside the app is counted at the next delete in the app or the next `openbots start`. OpenBots refuses a new Bot before
 that point (at 400, or sooner with long folder paths): "You have as many Bots as OpenBots can keep
 safely apart on this computer. Delete a Bot you no longer use, then try again."
 ([At most 400 Bots](safety.md#the-rules-bots-run-under)).
