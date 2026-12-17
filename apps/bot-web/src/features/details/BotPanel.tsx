@@ -18,13 +18,12 @@ import { voiceLabel } from "@open-bots/bot-kit/voice";
 import { BotAvatar, type AvatarState } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { PencilIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import type { ShellSelection } from "../../app/shell/selection";
-import { appModalOf } from "../../app/shell/appModal";
 import { useShell } from "../../app/shell/ShellContext";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useComputerAvailable, useLauncherComputer } from "../../connection/launcherComputer";
@@ -44,12 +43,10 @@ import { useRoutineIntent } from "./intents";
 import { BotModelPicker, ComputerTab, SHOW_FALLBACK_ROW } from "./mounts";
 import {
   cancelPanelReset,
-  clearPanelOpening,
   leavePanel,
   peekPanelPlace,
   schedulePanelReset,
   setPanelPlace,
-  usePanelOpening,
   usePanelPlace,
   type PanelPageId,
   type PanelPlace,
@@ -550,19 +547,5 @@ function ActionDialogs(props: { readonly bot: DetailsBot; readonly place: PanelP
   );
 }
 
-/** Opens the panel for a pending request once its Bot's chat is on screen (no modal over it): the panel then shows the place. */
-export function PanelOpener() {
-  const opening = usePanelOpening();
-  const { selection, setDetailsOpen } = useShell();
-  // A route modal (Settings, New Bot) over the chat: the panel waits until it closes (app/shell/appModal).
-  const modalOpen = useRouterState({ select: (state) => state.matches.some((match) => appModalOf(match) !== null) });
-  const settled = opening !== null && !modalOpen;
-  const onScreen = settled && selection.kind === "bot" && selection.slug === opening;
-  useEffect(() => {
-    if (!settled) return;
-    // Another page took over before the panel could open: the ask is stale.
-    if (onScreen) setDetailsOpen(true);
-    clearPanelOpening();
-  }, [settled, onScreen, setDetailsOpen]);
-  return null;
-}
+// The panel chunk's share menu for the shell's header row (./lazyPanel).
+export { PanelShare } from "./mounts";

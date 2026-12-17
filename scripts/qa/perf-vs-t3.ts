@@ -7,7 +7,7 @@
 // reference, build …) so the machine's noise favours neither. Median and range over --runs.
 //
 //   node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-running   (seeds once)
-//   node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start]
+//   node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start,panel]
 //     [--web openbots=apps/bot-web/dist] [--web before=DIR …] [--memory-ms 600000] [--out DIR] [--keep-running]
 //   add `memory` to --only for ten minutes of use per run (every build at once, in its own Chrome).
 //   --net MBPS,RTT_MS: the load and routes rows over an emulated link (a phone on a remote link),
@@ -21,13 +21,19 @@
 // Rows (times in ms from navigation start or from the tap):
 //   load      cold (no HTTP cache, no Cache Storage, no service worker, no IndexedDB: a first visit
 //             after pairing) and warm (a reload) of the 200-message chat: first contentful paint, the
-//             sidebar's first row, the chat's last message in view, interactive (no long task for 1 s
-//             after that), long task time; JavaScript fetched (files, decoded and transferred kB) and
-//             script time on the main thread (Performance.getMetrics).
+//             sidebar's first row, the chat's last message in view, typeable (the first frame with
+//             the composer on screen, enabled and focusable AND the last message in view: the chat a
+//             person can type in), interactive (no long task for 1 s after that), long task time;
+//             JavaScript fetched (files, decoded and transferred kB: all of it, and what had arrived
+//             by the typeable mark) and script time on the main thread (Performance.getMetrics).
 //   routes    a cold load of home and of Settings: the same JavaScript counters, and time to content.
 //   switch    a tap on the sidebar row of the other of two chats (6 and 200 messages) until its last
 //             message is in view; the first open of the 2,000-message chat.
 //   settings  a tap on Settings until its page shows: the first time in a page load, and again.
+//   panel     (OpenBots builds only: the reference has no Bot panel) a tap on the chat's panel toggle
+//             until the panel shows the Bot's name: right after a cold load of the chat (300 ms after
+//             it could take typing, a script's click with no pointer before it), the same with a mouse
+//             resting on the pill for 150 ms first, and 6 s after a load; then closed again.
 //   sidebar   every one of the 30 rows in the DOM after a cold load; DOM nodes in the sidebar;
 //             frames while the wheel scrolls it.
 //   typing    40 keys into the composer of the open 200-message chat, 35 to 55 ms apart on a fixed
@@ -160,6 +166,14 @@ const botWeb = (label: string, origin: string): App => ({
   home: "/",
 });
 
+/**
+ * True in a frame in which the composer can take typing: in the page, on screen, not disabled,
+ * read-only, inert or hidden from assistive tech, and focusable (a textarea or input, or an element
+ * that is editable). Read without focusing it, so the check changes nothing on the page.
+ */
+const composerTypeable = (app: App) =>
+  `(() => { const el = ${app.composer}; if (!el || !el.isConnected) return false; if (el.disabled || el.readOnly || el.getAttribute('aria-disabled') === 'true' || el.closest('[inert], [aria-hidden="true"]')) return false; if (!(el.matches('textarea, input') || el.isContentEditable) || el.getAttribute('tabindex') === '-1') return false; if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false; const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight; })()`;
+
 /** True in the frame in which the chat's newest message holding `marker` is inside the view. */
 const lastMessageShown = (app: App, marker: string) =>
   `(() => { const found = document.evaluate(${JSON.stringify(`.//*[contains(., '${marker}')][not(*[contains(., '${marker}')])]`)}, document.body, null, 7, null); for (let index = found.snapshotLength - 1; index >= 0; index -= 1) { const hit = found.snapshotItem(index); if (!hit.closest(${JSON.stringify(app.feed)})) continue; const box = hit.getBoundingClientRect(); return box.height > 0 && box.bottom > 0 && box.top < innerHeight; } return false; })()`;
@@ -198,8 +212,13 @@ const metrics = async (page: Page) => {
   const get = (name: string) => (list.find((metric) => metric.name === name)?.value ?? 0) * 1000;
   return { task: get("TaskDuration"), script: get("ScriptDuration"), compile: get("V8CompileDuration"), layout: get("LayoutDuration"), style: get("RecalcStyleDuration") };
 };
-/** JavaScript this page load fetched from its own origin (Resource Timing): files, decoded and transferred kB. */
-const JS_FETCHED = `JSON.stringify(performance.getEntriesByType("resource").filter((entry) => entry.name.startsWith(location.origin) && /\\.m?js(\\?|$)/.test(new URL(entry.name).pathname)).reduce((sum, entry) => ({ files: sum.files + 1, decoded: sum.decoded + entry.decodedBodySize / 1024, transfer: sum.transfer + entry.transferSize / 1024 }), { files: 0, decoded: 0, transfer: 0 }))`;
+/**
+ * JavaScript this page load fetched from its own origin (Resource Timing): files, decoded and
+ * transferred kB; with `by`, only what had arrived by then (ms from navigation start).
+ */
+const jsFetched = (by = Infinity) =>
+  `JSON.stringify(performance.getEntriesByType("resource").filter((entry) => entry.name.startsWith(location.origin) && /\\.m?js(\\?|$)/.test(new URL(entry.name).pathname) && entry.responseEnd <= ${Number.isFinite(by) ? by : "Infinity"}).reduce((sum, entry) => ({ files: sum.files + 1, decoded: sum.decoded + entry.decodedBodySize / 1024, transfer: sum.transfer + entry.transferSize / 1024 }), { files: 0, decoded: 0, transfer: 0 }))`;
+const JS_FETCHED = jsFetched();
 
 const link = values.net === undefined ? null : (([mbps, rtt]) => ({ mbps: Number(mbps), rtt: Number(rtt ?? 0) }))(values.net.split(","));
 /** A load of `pathname` that waits for `marks`; `cold` clears everything but the pairing first. */
@@ -220,8 +239,10 @@ async function load(page: Page, app: App, pathname: string, marks: Record<string
   // A navigation may move the page to a new renderer, whose counters start at zero.
   const delta = (key: keyof typeof after) => (after[key] >= before[key] ? after[key] - before[key] : after[key]);
   const js = JSON.parse(await page.evaluate(JS_FETCHED)) as { files: number; decoded: number; transfer: number };
+  const typeableAt = seen.marks.typeable;
+  const jsByTypeable = typeableAt === undefined ? null : (JSON.parse(await page.evaluate(jsFetched(typeableAt))) as { files: number; decoded: number; transfer: number });
   const paints = JSON.parse(await page.evaluate("JSON.stringify(window.__perf.paints)")) as Record<string, number>;
-  return { seen, js, compile: delta("compile"), script: delta("script"), task: delta("task"), fcp: paints["first-contentful-paint"] ?? Number.NaN };
+  return { seen, js, jsByTypeable, compile: delta("compile"), script: delta("script"), task: delta("task"), fcp: paints["first-contentful-paint"] ?? Number.NaN };
 }
 
 /** Starts a watch from now and runs `act` in the page; await the result. */
@@ -355,16 +376,22 @@ async function loadScenario(page: Page, app: App): Promise<Flat> {
   const out: Flat = {};
   const bot = seed.bots.mid;
   for (const kind of ["cold", "warm"] as const) {
-    const result = await load(page, app, app.chatPath(bot), { sidebar: `${app.sidebarRows}.length > 0`, chat: lastMessageShown(app, bot.marker) }, kind === "cold");
+    const shown = lastMessageShown(app, bot.marker);
+    const result = await load(page, app, app.chatPath(bot), { sidebar: `${app.sidebarRows}.length > 0`, chat: shown, typeable: `(${composerTypeable(app)}) && (${shown})` }, kind === "cold");
     const name = `load ${kind}, 200-message chat`;
     out[`${name}: first contentful paint (ms)`] = result.fcp;
     out[`${name}: sidebar's first row (ms)`] = result.seen.marks.sidebar ?? Number.NaN;
     out[`${name}: last message in view (ms)`] = result.seen.marks.chat ?? Number.NaN;
+    out[`${name}: typeable, composer ready and last message in view (ms)`] = result.seen.marks.typeable ?? Number.NaN;
     out[`${name}: interactive (ms)`] = result.seen.interactive;
     out[`${name}: long task time (ms)`] = result.seen.longTaskMs;
     out[`${name}: JS files fetched (count)`] = result.js.files;
     out[`${name}: JS decoded (kB)`] = result.js.decoded;
     out[`${name}: JS transferred (kB)`] = result.js.transfer;
+    // What the chat needed before a person could type in it (code fetched later, after the mark, is left out).
+    out[`${name}: JS files fetched by typeable (count)`] = result.jsByTypeable?.files ?? Number.NaN;
+    out[`${name}: JS decoded by typeable (kB)`] = result.jsByTypeable?.decoded ?? Number.NaN;
+    if (kind === "cold") out[`${name}: JS transferred by typeable (kB)`] = result.jsByTypeable?.transfer ?? Number.NaN;
     out[`${name}: script (ms)`] = result.script;
     out[`${name}: main-thread tasks (ms)`] = result.task;
   }
@@ -421,6 +448,34 @@ async function settingsScenario(page: Page, app: App): Promise<Flat> {
     out[`open Settings, ${time} (ms)`] = seen.marks.shown ?? Number.NaN;
     out[`open Settings, ${time}: long task time (ms)`] = seen.longTaskMs;
     await timed(page, app, { shown: lastMessageShown(app, bot.marker) }, "history.back()");
+  }
+  return out;
+}
+
+const PANEL_SHOWN = `(() => { const name = document.querySelector('[data-testid=bot-panel-name]'); return !!name && name.getBoundingClientRect().height > 0; })()`;
+async function panelScenario(page: Page, app: App): Promise<Flat> {
+  const out: Flat = {};
+  const bot = seed.bots.mid;
+  // A tap with no pointer before it (a script's click: the worst case), and a mouse that rests on the pill for 150 ms first, as a hand does.
+  for (const [when, waitMs, hoverMs] of [["right after a cold load", 300, 0], ["right after a cold load, pointer on the pill 150 ms first", 150, 150], ["6 s after a cold load", 6000, 0]] as const) {
+    const shown = lastMessageShown(app, bot.marker);
+    // The panel starts closed: a stored "open" from an earlier pass is cleared with the rest of the origin's storage.
+    await page.goto("about:blank");
+    await page.send("Network.clearBrowserCache");
+    await page.send("Storage.clearDataForOrigin", { origin: app.origin, storageTypes: "indexeddb,cache_storage,service_workers" }).catch(() => undefined);
+    await navigate(page, `${app.origin}${app.chatPath(bot)}`);
+    await page.evaluate(`(() => { try { localStorage.removeItem("openbots:details-open"); } catch {} return 0; })()`);
+    const loaded = JSON.parse(await page.evaluate(`window.__perf.watch(${JSON.stringify({ typeable: `(${composerTypeable(app)}) && (${shown})` })}, { quietMs: 0, timeoutMs: 60000, since: 0 })`)) as Watched;
+    if (loaded.timedOut) await evidence(page, app, "the chat before the panel");
+    await sleep(waitMs);
+    if (hoverMs > 0) {
+      const [x, y] = JSON.parse(await page.evaluate(`(() => { const r = document.querySelector('[data-testid=chat-pill-toggle]').getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`)) as [number, number];
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      await sleep(hoverMs);
+    }
+    const seen = await timed(page, app, { shown: PANEL_SHOWN }, `document.querySelector('[data-testid=chat-pill-toggle]').click()`);
+    out[`open the Bot panel, ${when} (ms)`] = seen.marks.shown ?? Number.NaN;
+    await page.evaluate(`(() => { document.querySelector('[data-testid=chat-pill-toggle]')?.click(); try { localStorage.removeItem("openbots:details-open"); } catch {} return 0; })()`);
   }
   return out;
 }
@@ -643,6 +698,7 @@ try {
       if (only.has("routes")) add(app.label, await routesScenario(page, app));
       if (only.has("switch")) add(app.label, await switchScenario(page, app));
       if (only.has("settings")) add(app.label, await settingsScenario(page, app));
+      if (only.has("panel") && app !== reference) add(app.label, await panelScenario(page, app));
       if (only.has("sidebar")) add(app.label, await sidebarScenario(page, app));
       if (only.has("typing")) add(app.label, await typingScenario(page, app));
       // One app's page at a time: the other rests on about:blank, so the stack serves one client.

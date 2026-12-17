@@ -3,9 +3,9 @@ import { useCallback, useState } from "react";
 
 import type { DetailsSection } from "../registry/types";
 import { DetailsAttentionContext, DetailsAttentionState } from "../../features/details/fold";
-import { PanelShare } from "../../features/details/mounts";
+import { PanelShareSlot as PanelShare } from "../../features/details/lazyPanel";
 import { leavePanel, setPanelPlace, usePanelPlace } from "../../features/details/panelNav";
-import { PANEL_PAGE_TITLES } from "../../features/details/panelPages";
+import { PANEL_PAGE_TITLES } from "../../features/details/panelTitles";
 import { registry } from "../../features";
 import { botName, useBotRecord } from "../../lib/bots";
 import type { ShellSelection } from "./selection";

@@ -222,11 +222,29 @@ const THREADS = { short: 3, mid: 100, long: 1000 } as const; // turns: 6, 200 an
 type Seeded = { readonly slug: string; readonly threadId: string; readonly projectId: string; marker: string; readonly turns: number };
 type Seed = { readonly version: number; readonly environmentId: string; readonly bots: Record<keyof typeof THREADS, Seeded>; readonly fillers: number };
 
-let cachedToken: { readonly token: string; readonly at: number } | null = null;
+let cachedToken: { readonly token: string; readonly at: number; readonly until: number } | null = null;
+/** The server's URL and a session token, minted again 2 minutes before it expires (and at least every 10 minutes). */
 const t3 = () => {
-  if (cachedToken === null || Date.now() - cachedToken.at > 10 * 60_000) cachedToken = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
+  if (cachedToken === null || Date.now() - cachedToken.at > 10 * 60_000 || Date.now() > cachedToken.until - 2 * 60_000) {
+    const minted = JSON.parse(openbots("token", "--json")) as { token: string; expiresAt?: string };
+    const until = Date.parse(minted.expiresAt ?? "");
+    cachedToken = { token: minted.token, at: Date.now(), until: Number.isFinite(until) ? until : Infinity };
+  }
   return { url: t3Url, token: cachedToken.token };
 };
+/**
+ * `withT3Script` with this run's token; a call the server refuses as unauthenticated (401) is made
+ * once more with a new token (a long seed, 300 Bots, outlived one).
+ */
+async function withT3<A, E>(use: Parameters<typeof withT3Script<A, E>>[1]): Promise<A> {
+  try {
+    return await withT3Script(t3(), use);
+  } catch (error) {
+    if (!/\b401\b/.test(String((error as Error)?.message ?? error))) throw error;
+    cachedToken = null;
+    return withT3Script(t3(), use);
+  }
+}
 const scriptMessage = (text: string, chunkMs: number) => `/script ${JSON.stringify({ chunkMs, steps: [{ say: text }] })}`;
 
 /** A reply as a Bot writes one: mostly a few sentences, now and then a list or a code block. */
@@ -240,10 +258,10 @@ function replyText(index: number, marker: string): string {
 
 /** One turn through the script client: send, then wait until the run is done with `marker` in the reply. */
 async function turn(threadId: string, text: string, marker: string, timeoutMs = 90_000) {
-  await withT3Script(t3(), (client) => client.send(threadId, text));
+  await withT3((client) => client.send(threadId, text));
   const started = Date.now();
   for (;;) {
-    const view = await withT3Script(t3(), (client) => client.thread(threadId));
+    const view = await withT3((client) => client.thread(threadId));
     if (!view.running && view.messages.at(-1)?.role === "assistant" && view.messages.at(-1)!.text.includes(marker)) return;
     if (Date.now() - started > timeoutMs) throw new Error(`a seeded turn did not finish in ${timeoutMs} ms (run ${view.runStatus})`);
     await sleep(40);
@@ -257,11 +275,11 @@ async function makeBot(control: ReturnType<typeof makeControlClient>, root: stri
   const colors = ["#7c6cf2", "#2f9e77", "#d9822b", "#c2528b", "#3b82c4", "#8a8f98"];
   const spec = { specVersion: 1, id: slug, version: "1.0.0", name, description: "QA: speed measurements.", avatar: { shape: "squircle", color: colors[index % colors.length] }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa perf" } };
   const botJson = `${JSON.stringify(spec, null, 2)}\n`;
-  const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: name }));
-  await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
-  const threadId = String(await withT3Script(t3(), (client) => client.launchThread({ projectId, title: name, model: FAKE, runtimeMode: "approval-required" })));
-  await withT3Script(t3(), (client) => client.pinThread(threadId));
-  await withT3Script(t3(), (client) => client.setAutoSettle(threadId, false));
+  const projectId = await withT3((client) => client.ensureProject({ workspaceRoot, title: name }));
+  await withT3((client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+  const threadId = String(await withT3((client) => client.launchThread({ projectId, title: name, model: FAKE, runtimeMode: "approval-required" })));
+  await withT3((client) => client.pinThread(threadId));
+  await withT3((client) => client.setAutoSettle(threadId, false));
   const botState = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
   const saved = await control.putBotState(slug, botState as never, { create: true });
   if (!saved.ok) throw new Error(`BotState ${slug}: ${saved.error}`);
@@ -269,7 +287,7 @@ async function makeBot(control: ReturnType<typeof makeControlClient>, root: stri
 }
 
 async function removeBot(control: ReturnType<typeof makeControlClient>, slug: string, projectId: string) {
-  if (projectId !== "") await withT3Script(t3(), (client) => client.deleteProject(projectId)).catch(() => undefined);
+  if (projectId !== "") await withT3((client) => client.deleteProject(projectId)).catch(() => undefined);
   await control.removeBotFolder(slug);
   await control.removeBotState(slug);
 }
@@ -978,7 +996,7 @@ async function settled(threadId: string, waits: boolean) {
   for (;;) {
     // A refused read (the server just restarted, or no longer takes the token) is read again until the deadline.
     let refused: unknown = null;
-    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId)).catch((error: unknown) => ((refused = error), null));
+    const chat = await withT3((client) => client.threadChat(threadId)).catch((error: unknown) => ((refused = error), null));
     if (chat === null) {
       if (Date.now() > deadline) throw new Error(`seeded Tasks chat ${threadId} could not be read: ${String((refused as Error | null)?.message ?? refused)}`);
       // A token the server no longer takes (401) is asked for again.
@@ -1000,7 +1018,7 @@ async function restartServer(probeThreadId: string) {
   cachedToken = null;
   // Until it answers a read of a chat it has.
   for (let tries = 0; ; tries += 1) {
-    const ok = await withT3Script(t3(), (client) => client.threadChat(probeThreadId)).then(() => true, () => false);
+    const ok = await withT3((client) => client.threadChat(probeThreadId)).then(() => true, () => false);
     if (ok) return;
     if (tries >= 120) throw new Error("the private server did not answer after a restart");
     await sleep(500);
@@ -1035,7 +1053,7 @@ async function seedTasks(control: ReturnType<typeof makeControlClient>, environm
   const launch = async (index: number, waits: boolean) => {
     const bot = seed.bots[index % seed.bots.length]!;
     const threadId = String(
-      await withT3Script(t3(), (client) => client.launchThread({ projectId: bot.projectId, title: `Task ${index + 1}`, model: FAKE, runtimeMode: waits ? "approval-required" : "full-access", text: waits ? APPROVE : `Hello ${index + 1}` } as never)),
+      await withT3((client) => client.launchThread({ projectId: bot.projectId, title: `Task ${index + 1}`, model: FAKE, runtimeMode: waits ? "approval-required" : "full-access", text: waits ? APPROVE : `Hello ${index + 1}` } as never)),
     );
     await settled(threadId, waits);
     return threadId;
@@ -1063,9 +1081,9 @@ async function seedTasks(control: ReturnType<typeof makeControlClient>, environm
   // Each waiting chat asks again where its request did not survive a restart.
   let asked = 0;
   for (const threadId of seed.waiting) {
-    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    const chat = await withT3((client) => client.threadChat(threadId));
     if (chat.pending.approvals.length > 0) continue;
-    await withT3Script(t3(), (client) => client.send(threadId, APPROVE));
+    await withT3((client) => client.send(threadId, APPROVE));
     await settled(threadId, true);
     asked += 1;
   }
@@ -1184,7 +1202,7 @@ if (needsStack) {
     const seeded = tasksOnly ? ({ version: SEED_VERSION, environmentId, bots: {}, fillers: 0 } as unknown as Seed) : await seed(control(), environmentId);
     // An earlier run's streamed replies moved a chat's last message: find the marker it ends with now.
     for (const bot of Object.values(seeded.bots)) {
-      const last = (await withT3Script(t3(), (client) => client.thread(bot.threadId))).messages.at(-1);
+      const last = (await withT3((client) => client.thread(bot.threadId))).messages.at(-1);
       const found = last?.role === "assistant" ? /(last-[a-z]+-[a-z0-9]+|stream-[a-z0-9]+-end|tail-[a-z0-9]+)/.exec(last.text)?.[1] : undefined;
       if (found !== undefined) bot.marker = found;
       else {

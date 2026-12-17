@@ -38,6 +38,7 @@ import { useNewChat } from "../details/useNewChat";
 import { PillFace } from "./ChatPill";
 import type { ChatStatus } from "./chatStatus";
 import { usePhoneHeaderFit } from "./usePhoneHeaderFit";
+import { preloadBotPanel } from "../details/lazyPanel";
 
 /** The side chats the menu lists before "All chats…". */
 export const MENU_CHATS = 5;
@@ -214,6 +215,9 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
       className={cn(pill, "press finger-hit relative outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring")}
       data-testid="chat-pill-toggle"
       onClick={shell.toggleDetails}
+      onFocus={preloadBotPanel}
+      onPointerEnter={preloadBotPanel}
+      onPointerDown={preloadBotPanel}
       type="button"
     >
       {body}
@@ -430,6 +434,9 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
               data-testid="chat-pill-toggle"
               disabled={slug === null}
               onClick={shell.toggleDetails}
+              onFocus={preloadBotPanel}
+              onPointerEnter={preloadBotPanel}
+              onPointerDown={preloadBotPanel}
               type="button"
             >
               {face}
