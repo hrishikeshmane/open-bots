@@ -1,7 +1,9 @@
 // The web app's Sandbox row when AppArmor's user-namespace rule (Ubuntu 23.10+) stops the Bots'
 // sandbox: the launcher sends the one step (apps/openbots/src/control/sandbox.mjs sandboxFix) and
 // the row, the setup screen and a refused run all say that same command.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as fs from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
