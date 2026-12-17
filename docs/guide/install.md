@@ -136,7 +136,8 @@ curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/insta
 ```
 
 On a computer with Claude Code signed in, this is all it prints (about half a minute, most of it
-the 172 MB server download, shown as it goes):
+the server download, shown as it goes: 172 MB on Linux x64, 164 MB on Linux arm64, 143 MB on a
+Mac; the lines below are from Linux x64):
 
 ```text
 Installing OpenBots <version> (linux-x64) into ~/.openbots
@@ -250,7 +251,7 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
 
 - **One package, one pinned server.** The package holds the launcher and the web app, and pins the
   exact chat server it was tested with: the server's own release archive for your platform, by
-  sha256. Setup downloads it once from GitHub (about 170 MB for Linux x64), checks it against that
+  sha256. Setup downloads it once from GitHub (172 MB for Linux x64, 164 MB for Linux arm64, 143 MB for a Mac), checks it against that
   sha256 before anything unpacks it, and keeps it in `~/.cache/openbots`; nothing downloads it
   again when OpenBots starts or restarts. The desktop app carries that archive inside it, so its
   setup downloads nothing. There is no server to install by hand, and an update
@@ -274,8 +275,8 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
   the tarball's path and sha256. Either way it installs OpenBots into `~/.openbots/app` and runs
   setup; from then on use `openbots`.
 - **Disk:** about 500 MB for an install: each version is about 35 MB, setup keeps two, the
-  server's runtime in `~/.openbots/runtime` is about 300 MB, and its archive in the cache about
-  170 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
+  server's runtime in `~/.openbots/runtime` is about 300 MB, and its archive in the cache 143 to
+  172 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
 
 ### Files setup writes
 
@@ -460,7 +461,7 @@ Ctrl-C closes the tunnel without stopping anything there.
   writes it beside the tarball). With OpenBots installed on the laptop, `openbots connect
   you@your-server` does the same.
 
-The same by hand, if you'd rather (use your install's ports, `openbots status` shows them):
+The same by hand, if you'd rather (use your install's ports, `openbots status --verbose` shows them):
 
 ```sh
 ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <host>
