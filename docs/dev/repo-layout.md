@@ -79,7 +79,7 @@ packages/fake-agent/   scripted ACP agent = the dev/test provider (no model call
 scripts/               the root commands: setup, overlay, dev, ws (one package's script), check and every check-*.mjs it
                        runs, scan-private, smoke-fake, pack, install-cli, t3-bump, executor-bump, sync-ui, the verify-*
                        suites, make-icons, template-history
-  lib/                 what those share (common.mjs, sourceImports and importCycles for check-layers, privateStack, launcherStatus (`status --json` read running or not),
+  lib/                 what those share (common.mjs, sourceImports and importCycles for check-layers, privateStack,
                        processTree.mjs the process tree dev.mjs stops, wsArgs.mjs how ws.mjs passes a test file on…;
                        botsOffline/: verify-bots-offline's setup, scratch host, harness and checks/<group>)
   qa/                  browser QA (browser.mjs, cdp.mjs), every *-e2e script and e2e-all.mjs, stubs/, fixtures/
