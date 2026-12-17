@@ -7,7 +7,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
-import { botsClaudeNeed, SANDBOX_APPARMOR_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
+import { botsClaudeNeed, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -32,6 +32,9 @@ import { useReadiness } from "./useReadiness";
 /** The sandbox guide, for a computer where OpenBots' own copies of the tools can't run (setup.mjs SANDBOX_GUIDE_URL). */
 const SANDBOX_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/sandbox-without-root.md";
 
+/** The install guide's section on another state folder: for a folder too deep for the sandbox. */
+const STATE_DIR_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/install.md#another-state-dir";
+
 /** The guide's AppArmor section: what the one sudo step changes and how to undo it. */
 const APPARMOR_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox";
 
@@ -50,7 +53,9 @@ const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line
     line: (check) =>
       check.summary === SANDBOX_APPARMOR_SUMMARY
         ? "Your computer's AppArmor blocks the sandbox they run in. Run this on it once, then openbots setup, and this page moves on by itself. It lets only OpenBots' own sandbox tool through."
-        : "A tool your Bots need to run commands safely is missing on your computer. Run this on it once, and this page moves on by itself.",
+        : check.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY
+          ? `The folder OpenBots keeps its data in is too deep for the sandbox they run in. ${firstSentence(check.hint).replaceAll("`", "")}`
+          : "A tool your Bots need to run commands safely is missing on your computer. Run this on it once, and this page moves on by itself.",
   },
 };
 
@@ -221,6 +226,10 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
       {check.id === "sandbox" && check.summary === SANDBOX_APPARMOR_SUMMARY ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={APPARMOR_GUIDE} rel="noreferrer" target="_blank">
           What this changes, and how to undo it
+        </a>
+      ) : check.id === "sandbox" && check.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY ? (
+        <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={STATE_DIR_GUIDE} rel="noreferrer" target="_blank">
+          How to give it another folder
         </a>
       ) : check.id === "sandbox" && !lockedDown ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={SANDBOX_GUIDE} rel="noreferrer" target="_blank">

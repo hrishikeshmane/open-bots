@@ -157,6 +157,21 @@ describe("the one setup screen", () => {
     expect(guide?.href).toMatch(/^https:\/\/github\.com\/.+\/docs\/guide\/sandbox-without-root\.md$/);
   });
 
+  it("a folder too deep for the sandbox: says to give OpenBots a shorter one, never that a tool is missing or to install it", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    onTestFinished(() => void (status.current = before));
+    const tooLong = "the Bots' temp folder /home/someone-with-a-long-name/state/bot-tmp is too long for the sandbox's sockets (74 bytes, at most 72): give OpenBots a shorter folder (OPEN_BOTS_HOME)";
+    info = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: false, missing: [tooLong], required: true, reported: true } });
+    const screen = await openSetup();
+    expect(screen.getAttribute("data-step")).toBe("fix");
+    const fix = screen.querySelector("[data-testid=setup-fix]")?.textContent ?? "";
+    expect(fix).toContain("The folder OpenBots keeps its data in is too deep for the sandbox they run in. Set OPEN_BOTS_HOME to a shorter folder in your home, then run openbots setup again.");
+    expect(fix).not.toMatch(/missing|tools install|apt|`/);
+    expect(screen.querySelector("[data-testid=setup-fix] code, [data-testid=setup-fix] pre")).toBeNull();
+    expect(screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]")?.href).toMatch(/\/docs\/guide\/install\.md#another-state-dir$/);
+  });
+
   it("every Bot locked down (more Bots than can be kept apart): says so and what to do, not that a tool is missing", async () => {
     const before = status.current;
     status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
