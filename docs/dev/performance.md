@@ -234,6 +234,75 @@ alternating between the two builds in one session:
 On loopback, over 5 runs, the two are not measurably different: 1132 ms (1098–1202) against
 1168 ms (1110–1285).
 
+## The first chat you can type in (2026-12-17)
+
+The load rows' "typeable" mark is the first frame in which the composer is on screen, enabled and
+focusable and the chat's last message is in view. In every app and every run so far, the composer
+was ready before the messages, so typeable is the same as "last message in view". "JS by typeable"
+counts the JavaScript that had arrived by then (Resource Timing).
+
+**What the first page needed, and what was in it that it did not use.** The entry chunk was
+4,571 kB raw (1,440 kB gzip). Its source map, read per package: effect 348 kB, Base UI 283,
+react-dom 174, T3's client state 160, bot-ui's components 157, and parse5 and entities 154 (the
+markdown's raw-HTML path). It also held 195 kB of `features/details`, the Bot panel, which is closed
+until a person opens it (`app/shell/panel.ts`), and with it the panel's editors, routines and
+computer views: about 400 kB of repo code in all.
+
+**The Bot panel's code is a chunk of its own** (`features/details/lazyPanel.tsx`, through
+`chunk(load)`). It is fetched 5 s after the shell's first draw, once the page is idle
+(`panelOpener.tsx`). It is fetched sooner when a pointer rests on the chat's panel pill, presses it,
+or the pill takes the focus.
+
+| | main | after |
+| --- | --- | --- |
+| entry, raw / gzip (kB, `perf.ts --only bundle`) | 4,571 / 1,440 | 4,110 / 1,296 |
+| entry + the chat page's static imports, raw / gzip (kB) | 5,208 / 1,657 | 4,849 / 1,552 |
+| cold load, 200-message chat: JS decoded by typeable (kB) | 5,657 | 5,361 |
+| the same: JS transferred by typeable (kB) | 1,627 | 1,570 |
+| the same: JS files by typeable | 18 | 38 |
+
+The byte rows are the same in every run. The timings were taken at load 19 to 85 on this shared
+host, and none of them separates the two builds:
+
+- **30 Bots** (3 runs, load 85 to 75; reference / main / after): cold typeable 2,086 / 2,054
+  (1,474–2,086) / 1,641 (1,461–2,153) ms; warm 1,734 / 1,791 / 2,035 ms. The ranges overlap.
+- **300 Bots** (5 runs, load 21 to 19): cold typeable 2,664 / 2,368 (2,150–2,484) / 2,181
+  (2,044–2,543) ms; warm 1,872 / 2,097 / 2,150 ms. The ranges overlap.
+- **Over a 20 Mbps / 40 ms link** (30 Bots, load 40 to 70): one session of 3 runs had the change
+  slower (2,658 against 2,366 ms) and one of 5 had it faster (2,374 against 2,683). The 20 more
+  small files (the code shared by the chat page and the panel, now in common chunks) cost round
+  trips. The 57 kB less transfer saves about 23 ms at 20 Mbps. Re-take this at low load.
+- **Opening the Bot panel** (300 Bots, 5 runs). A script's click 300 ms after the chat could take
+  typing, with no pointer before it, took 97 ms on main and 335 ms after the change: the chunk is
+  fetched then. With a mouse resting 150 ms on the pill first it was 102 against 111 ms, and 6 s
+  after a load 96 against 94 ms.
+
+What else could leave the entry, measured the same way (repo code only): onboarding's setup screens
+50 kB, the phone pairing dialog's devices list 28.5 kB, Apps details 11 kB. Each is under 1.2% of
+the entry and was left in. The markdown's raw-HTML path (parse5, entities, hast-util-raw, about
+165 kB) and DOMPurify (29 kB, the Mermaid diagram's static import) are in bot-ui files copied from
+T3 by `sync-ui`, so they are not edited here. The code highlighter (`@pierre/diffs` 525 kB and its
+highlights 432 kB) already loads only when a message has a code block.
+
+### Memory over an hour (2026-12-16, `scripts/qa/soak.mjs`, 65 min)
+
+Six Bots, a message every 20 s, cards, handoffs, a group chat, Telegram and files, as the soak always
+runs. In the tab: chats opened by their rows, the open chat scrolled every minute, Tasks opened and
+its list scrolled every 2 minutes, the Bot panel and Settings, a hidden tab and a second tab. Load
+19 to 106.
+
+| minute | 1 | 20 | 40 | 60 |
+| --- | --- | --- | --- | --- |
+| page JS heap after GC (MB) | 36.0 | 47.2 | 51.9 | 54.3 |
+| page DOM nodes | 700 | 1,115 | 1,039 | 1,337 |
+| event listeners | 811 | 821 | 835 | 836 |
+| launcher RSS (MB) | 218 | 239 | 243 | 295 |
+
+The heap grows by 11.2, 4.7 and 2.4 MB in successive 20-minute stretches: it flattens. A heap
+snapshot diff (minute 1 to 43) shows the growth: compiled code (about 10 MB) and the chats' messages.
+The snapshot at minute 43 has 15 detached nodes, the same set as the earlier soak's. The launcher's
+RSS moves between 226 and 298 MB with its GC, with no steady climb. Nothing grows without bound.
+
 ## Where OpenBots is still behind, and why
 
 - **Idle page main-thread time (2.6x).** The cause is the avatars. Every roster row asks its avatar

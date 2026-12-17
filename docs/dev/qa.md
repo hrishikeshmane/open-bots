@@ -371,7 +371,9 @@ own `--state`; a seed's session token is minted again before it expires, so a 30
 `node scripts/qa/perf-vs-t3.ts` times the same seeded data in bot-web and in T3 Code's own web
 client, which the pinned server serves; [performance.md](performance.md) has the table and how to
 run it. Its load rows include "typeable": the first frame in which the composer is on screen,
-enabled and focusable and the chat's last message is in view, and the JavaScript fetched by then.
+enabled and focusable and the chat's last message is in view, and the JavaScript fetched by then;
+`--only panel` times the Bot panel's first open right after a load and 6 s after one (OpenBots
+builds only).
 It reads the roster's size from the seed, so the same command times a 300-Bot state seeded with
 `perf.ts --bots 300`.
 
