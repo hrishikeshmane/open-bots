@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps } from "react";
+import { Suspense, useSyncExternalStore, type ComponentProps } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { layoutModeForWidth } from "../../app/shell/layout";
@@ -45,8 +45,14 @@ function panelShowsAtLoad(): boolean {
  * then fetches it itself, behind its loading lines.
  */
 export function withOpenPanel<T>(load: () => Promise<T>): () => Promise<T> {
-  return () => (panelShowsAtLoad() ? Promise.all([load(), panel.load().catch(() => undefined)]).then(([page]) => page) : load());
+  return () => {
+    if (!panelShowsAtLoad()) return load();
+    openedWithChat = true;
+    return Promise.all([load(), panel.load().catch(() => undefined)]).then(([page]) => page);
+  };
 }
+/** The panel showed with a Bot's chat as it loaded (`withOpenPanel`): its contents wait for that chat. */
+let openedWithChat = false;
 
 /**
  * The longest a fetch asked for at idle waits for an idle moment: a page that keeps the main thread
@@ -57,8 +63,9 @@ export const PANEL_IDLE_TIMEOUT_MS = 2000;
 export const PANEL_IDLE_FALLBACK_MS = 200;
 let preloadAsked = false;
 let preloadDone = false;
-/** What else waits for that moment (`afterChatPreload`). */
+/** What else waits for that moment (`afterChatPreload`, `usePanelContentsWait`). */
 const waiting = new Set<() => void>();
+const watchers = new Set<() => void>();
 
 /**
  * Fetches the panel's chunk at the page's next idle moment, never in the caller's own task: the chat
@@ -74,6 +81,7 @@ export function preloadBotPanelWhenIdle(): void {
     preloadBotPanel();
     for (const task of waiting) task();
     waiting.clear();
+    for (const watcher of watchers) watcher();
   };
   if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run, { timeout: PANEL_IDLE_TIMEOUT_MS });
   else window.setTimeout(run, PANEL_IDLE_FALLBACK_MS);
@@ -92,6 +100,20 @@ export function afterChatPreload(task: () => void): () => void {
   }
   waiting.add(task);
   return () => void waiting.delete(task);
+}
+
+const watchMoment = (watcher: () => void) => {
+  watchers.add(watcher);
+  return () => void watchers.delete(watcher);
+};
+/**
+ * Whether the panel's tab contents wait (./BotPanel: its face, name and tabs draw at once): only on a
+ * page that opened with the panel beside a loading chat, until the moment the chat is in
+ * (`preloadBotPanelWhenIdle`). Mounted with the chat, they made it take typing about 100 to 200 ms
+ * later; any other time the panel opens they draw with it.
+ */
+export function usePanelContentsWait(): boolean {
+  return useSyncExternalStore(watchMoment, () => openedWithChat && !preloadDone, () => false);
 }
 
 /** The panel's section (./BotPanel `BotPanelSection`), with its loading lines while the chunk comes. */

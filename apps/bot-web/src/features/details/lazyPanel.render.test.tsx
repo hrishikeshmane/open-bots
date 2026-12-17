@@ -108,3 +108,47 @@ describe("preloadBotPanelWhenIdle", () => {
     expect(host!.querySelector("[data-testid=bot-panel-section]")).not.toBeNull();
   });
 });
+
+describe("usePanelContentsWait", () => {
+  /** Renders the hook and returns what it says now. */
+  async function contentsWait() {
+    const { usePanelContentsWait } = await import("./lazyPanel");
+    const seen: Array<boolean> = [];
+    function Probe() {
+      seen.push(usePanelContentsWait());
+      return null;
+    }
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(createElement(Probe)));
+    return () => seen.at(-1);
+  }
+  const width = window.innerWidth;
+  beforeEach(() => {
+    window.localStorage.clear();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  });
+
+  it("makes the contents wait on a page that opened with the panel beside a loading chat, until that chat asks for the panel's code at idle", async () => {
+    window.localStorage.setItem("openbots:details-open", "true");
+    const { withOpenPanel, preloadBotPanelWhenIdle } = await import("./lazyPanel");
+    await withOpenPanel(() => Promise.resolve("chat"))();
+    const now = await contentsWait();
+    expect(now()).toBe(true);
+    act(() => preloadBotPanelWhenIdle());
+    expect(now(), "not before the idle moment").toBe(true);
+    act(() => idles[0]!.run());
+    expect(now()).toBe(false);
+  });
+
+  it("never waits when the panel was not open with the page (it opens after the chat)", async () => {
+    const { withOpenPanel } = await import("./lazyPanel");
+    await withOpenPanel(() => Promise.resolve("chat"))();
+    expect((await contentsWait())()).toBe(false);
+  });
+});
