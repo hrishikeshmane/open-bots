@@ -98,20 +98,28 @@ export function pickupUpserts({ instances, found, managed, homes, enabled, kits,
 export const PICKUP_HOLD_MAX_MS = 10 * 60_000;
 
 /**
- * Whether `wanted` only adds to `current` (instance environments): every entry of `current` is
- * there with its value, except PATH, which may only gain folders. Only such an update may wait for
- * a reply: one that removes a variable, changes a value (a rotated or revoked token) or takes a
- * folder off PATH must reach the next turn, so it is written at once, whatever it cuts off.
+ * Whether `wanted` only adds to `current` (instance environments), in the two ways that change
+ * nothing a turn already relies on: every entry of `current` is there with its value, an added
+ * name is a provider variable (`isProviderEnvName`, as `prune` reads them) that the owner's own
+ * Claude Code settings carry on this look (`ownerNames`: never one the launcher adds itself, such
+ * as a guard like `CLAUDE_CODE_USE_BEDROCK=0`, though it has a provider's name), and
+ * PATH may only gain folders at its END (the old value an exact prefix of the new: the server
+ * resolves the Bots' `claude`, binaryPath unset, on this PATH, so a folder put in front could run
+ * another one). Only such an update may wait for a reply. Anything else is written at once,
+ * whatever it cuts off: a variable removed, a value changed (a rotated or revoked token), a
+ * launcher-managed name added (a new guard), a PATH change that is not an append.
  */
-export function onlyAdds(current, wanted) {
-  const byName = new Map(wanted.map((entry) => [entry?.name, entry]));
-  return current.every((entry) => {
-    const next = byName.get(entry?.name);
-    if (next === undefined) return false;
-    if ((next.value ?? "") === (entry.value ?? "")) return true;
+export function onlyAdds(current, wanted, ownerNames = new Set()) {
+  const byName = new Map(current.map((entry) => [entry?.name, entry]));
+  const kept = new Set(wanted.map((entry) => entry?.name));
+  if (!current.every((entry) => kept.has(entry?.name))) return false;
+  return wanted.every((entry) => {
+    const before = byName.get(entry?.name);
+    if (before === undefined) return isProviderEnvName(entry.name) && ownerNames.has(entry.name);
+    if ((entry.value ?? "") === (before.value ?? "")) return true;
     if (entry.name !== "PATH") return false;
-    const dirs = new Set(String(next.value ?? "").split(":"));
-    return String(entry.value ?? "").split(":").every((dir) => dirs.has(dir));
+    const old = String(before.value ?? "");
+    return old !== "" && String(entry.value ?? "").startsWith(`${old}:`);
   });
 }
 
@@ -147,7 +155,7 @@ function asStored(current, wanted, sent) {
  * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform }) {
   const home = paths.homes?.[0];
   let last = null;
   const sent = new Map();
@@ -169,7 +177,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
     if (found.claude && (changed.claude || !instances["claude-bots"])) await ensureBots();
     if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
-    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs });
+    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform });
     const managed = {
       claude: plan.environment,
       codex: codexProviderEnvironment(paths, { env, installDirs }),
@@ -194,7 +202,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       const cli = PICKUP_CLIS.find((entry) => entry.instanceId === upsert.instanceId)?.command;
       const current = Array.isArray(listed) ? asStored(listed, managed[cli] ?? [], sent) : [];
       const since = heldSince.get(upsert.instanceId) ?? null;
-      const waits = !upsert.created && onlyAdds(current, upsert.instance.environment ?? []) && busy(upsert.instanceId) === true && (since === null || now() - since < holdMaxMs);
+      // Only claude-bots carries the owner's variables (codex-bots: none may be added while it waits).
+      const ownerNames = new Set(cli === "claude" ? (plan.owner ?? []) : []);
+      const waits = !upsert.created && onlyAdds(current, upsert.instance.environment ?? [], ownerNames) && busy(upsert.instanceId) === true && (since === null || now() - since < holdMaxMs);
       if (waits) {
         if (since === null) {
           heldSince.set(upsert.instanceId, now());
@@ -212,8 +222,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const refresh = PICKUP_CLIS.filter(({ command, instanceId }) => upserted.has(instanceId) || (changed[command] && last !== null && instances[instanceId] && !held.includes(instanceId))).map(({ instanceId }) => instanceId);
     if (due.length > 0 || refresh.length > 0) {
       await sync({ upserts: due, refresh });
-      // Only for the values just written: a held update's sensitive values are not in the server yet.
-      if (upserted.has("claude-bots")) for (const entry of managed.claude) if (entry.sensitive === true) sent.set(entry.name, secretDigest(entry.value));
+      // Also while claude-bots' update is held: a held update only adds names, so a digest of a value
+      // not written yet names an entry the server doesn't have, and never reads as written.
+      for (const entry of managed.claude) if (entry.sensitive === true) sent.set(entry.name, secretDigest(entry.value));
       for (const upsert of due) log(`providers: ${upsert.created ? "registered" : "updated"} ${upsert.instanceId}`);
     }
     if (plan.owner !== null) writeOwnerProviderNames(paths.controlDir, plan.owner);

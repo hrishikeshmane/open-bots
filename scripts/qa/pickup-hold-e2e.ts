@@ -1,0 +1,314 @@
+#!/usr/bin/env node
+// The launcher's provider pickup and a Bot's reply, end to end through REAL T3 and the native
+// Claude binary with a STUB model (no model call, no credentials), on a private throwaway stack
+// (this checkout's launcher, a scratch state dir, its own ports; never 3773/3774 or the shared
+// 4773/4779/5174). The server ends every turn of an instance it rewrites, and the pickup
+// (apps/openbots/src/control/providerPickup.mjs) rewrites the Bots' instance when what it reads
+// changes, every 30 s. The owner's Claude Code settings are a file in the scratch state
+// (OPEN_BOTS_CLAUDE_SETTINGS), never the real one:
+//   hold     a reply the stub holds for 45 s; the owner's settings GAIN a provider variable while
+//            it runs: the pickup holds the update, the reply finishes, and the update lands once
+//            the reply is done (once, with the variable);
+//   removal  a second held reply; the owner's settings LOSE it: the pickup writes that at once,
+//            while the reply runs (a new turn must never keep an old value), which ends the reply;
+//            its card reads in plain words with Try again.
+//
+//   node scripts/qa/pickup-hold-e2e.ts [--t3-port 4895 --control-port 4896] [--claude <native binary>] [--keep]
+//
+// About 3 minutes.
+import { execFileSync, spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { createBotFeedDeriver } from "../../packages/bot-kit/src/chat/feed.ts";
+import type { BotFeedRow } from "../../packages/bot-kit/src/chat/feedRows.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+// @ts-ignore: plain JS helpers
+import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
+import { seedSandboxTools } from "../lib/privateStack.mjs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "t3-port": { type: "string", default: "4895" },
+    "control-port": { type: "string", default: "4896" },
+    claude: { type: "string" },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared stack)`);
+}
+const native = findNativeClaude(values.claude) as { path?: string; version?: string; error?: string };
+if (!native.path) {
+  console.log(`no native Claude here (${native.error}): nothing to check`);
+  process.exit(2);
+}
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+let failures = 0;
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  if (!ok) failures += 1;
+  const text = detail === undefined ? "" : typeof detail === "string" ? detail : JSON.stringify(detail);
+  say(`${ok ? "PASS" : "FAIL"}  ${name}${text ? `  (${text.slice(0, 700)})` : ""}`);
+};
+
+/**
+ * The launcher's PATH for the Bots, as it is: its provider pickup (control/providerPickup.mjs) looks
+ * every 30 s and rewrites an instance whose environment is not the launcher's, and T3 ends every
+ * turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so a PATH of
+ * our own was put back a few seconds in and could cut a turn off. Refused unless the `claude` it
+ * finds is the native binary (never a wrapper that may reach a real provider).
+ */
+function launcherClaudePath(value: string): string {
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: value } }).stdout.trim();
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return null;
+    }
+  };
+  if (found === "" || real(found) !== real(native.path!)) throw new Error(`\`claude\` on the launcher's PATH for the Bots is ${found || "missing"}, not the native ${native.path}: refusing`);
+  return value;
+}
+
+// ---- the stub model (Anthropic Messages, streamed) -------------------------------------------
+/** A model id the stub's "API" doesn't have (as the Anthropic API answers an unknown one). */
+const MISSING_MODEL = "claude-nope-9";
+const textOf = (content: unknown): string =>
+  typeof content === "string" ? content : Array.isArray(content) ? content.map((block) => (block && typeof block === "object" && (block as { type?: unknown }).type === "text" ? String((block as { text?: unknown }).text ?? "") : "")).join("\n") : "";
+let requests = 0;
+/** The held replies already started (one per SCRIPT-slow<n>). */
+const slowStarted = new Set<string>();
+const modelsAsked: Array<string> = [];
+const stub = http.createServer((req, res) => {
+  const chunks: Array<Buffer> = [];
+  req.on("data", (chunk) => chunks.push(chunk));
+  req.on("end", () => {
+    requests += 1;
+    if (!(req.url ?? "").startsWith("/v1/messages") || (req.url ?? "").includes("count_tokens")) {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 10 }));
+      return;
+    }
+    let body: { model?: string; messages?: Array<{ role: string; content: unknown }> } = {};
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      // not JSON
+    }
+    modelsAsked.push(String(body.model ?? ""));
+    const last = [...(body.messages ?? [])].reverse().find((message) => message.role === "user");
+    // The newest script only: after a failed turn Claude sends its message again with the next one.
+    const blocks = last ? (typeof last.content === "string" ? [last.content] : Array.isArray(last.content) ? last.content.map((block) => textOf([block])).filter((text) => text !== "") : []) : [];
+    const prompt = blocks.findLast((text) => /SCRIPT-\w+/.test(text)) ?? "";
+    const fail = (status: number, type: string, message: string) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type, message } }));
+    if (String(body.model ?? "").includes(MISSING_MODEL)) return fail(404, "not_found_error", `model: ${body.model}`);
+    if (prompt.includes("SCRIPT-badreq")) return fail(400, "invalid_request_error", "messages: the request is malformed in a way a retry can't fix");
+    if (prompt.includes("SCRIPT-down")) return fail(500, "api_error", "Internal server error");
+    const slow = /SCRIPT-slow\d+/.exec(prompt)?.[0];
+    if (slow !== undefined && !slowStarted.has(slow)) {
+      slowStarted.add(slow);
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+        send("message_start", { type: "message_start", message: { id: `msg_slow_${requests}`, type: "message", role: "assistant", model: "claude-stub", content: [], stop_reason: null, stop_sequence: null, usage } });
+        send("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+        send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "slow done" } });
+        send("content_block_stop", { type: "content_block_stop", index: 0 });
+        send("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } });
+        send("message_stop", { type: "message_stop" });
+        res.end();
+      }, 45_000);
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    send("message_start", { type: "message_start", message: { id: `msg_stub_${requests}`, type: "message", role: "assistant", model: "claude-stub", content: [], stop_reason: null, stop_sequence: null, usage } });
+    send("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "done" } });
+    send("content_block_stop", { type: "content_block_stop", index: 0 });
+    send("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } });
+    send("message_stop", { type: "message_stop" });
+    res.end();
+  });
+});
+const stubUrl = await new Promise<string>((resolve) => stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(stub.address() as { port: number }).port}`)));
+const STUB_ENV: Record<string, string> = {
+  ANTHROPIC_BASE_URL: stubUrl,
+  ANTHROPIC_API_KEY: "sk-ant-runtime-e2e-not-a-key",
+  CLAUDE_CODE_USE_BEDROCK: "0",
+  CLAUDE_CODE_USE_VERTEX: "0",
+  CLAUDE_CODE_MAX_RETRIES: "0",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_AUTOUPDATER: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+};
+
+// ---- a private launcher and T3 ---------------------------------------------------------------
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pickup-hold-e2e-")));
+fs.chmodSync(scratch, 0o700);
+// The sandbox tools (a host without a system bwrap), writable as the launcher keeps them, so the
+// scratch dir can be removed after (a plain copy kept the read-only modes: rm failed with EACCES).
+seedSandboxTools(scratch);
+const env: Record<string, string | undefined> = {
+  ...process.env,
+  ...STUB_ENV,
+  // Real: the server's own `claude` (the host's wrapper, its routing), as an install runs it.
+  // `claude` is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper on PATH.
+  PATH: `${nativeClaudeBin(native.path!, path.join(scratch, "claude-bin"), process.env.PATH ?? "")}${path.delimiter}${process.env.PATH ?? ""}`,
+  OPEN_BOTS_DEV: "1",
+  OPEN_BOTS_DEV_DIR: scratch,
+  // The owner's Claude Code settings: a file in the scratch state this script writes (never the real one).
+  OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "owner-claude-settings.json"),
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
+  OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
+};
+delete env.OPEN_BOTS_T3_HOME;
+delete env.OPEN_BOTS_SERVER_HOME;
+delete env.OPEN_BOTS_T3_PORT;
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
+
+const rowsOf = (chat: ThreadChatView): ReadonlyArray<BotFeedRow> => createBotFeedDeriver()(chat, { expandedRunIds: new Set(), now: Date.now(), locale: "en-US", timeZone: "UTC" });
+
+try {
+  say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]}, stub model ${stubUrl}, Claude ${native.version} (${native.path}); state ${scratch}`);
+  openbots("start", "--with-claude", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  const ensured = await control.ensureBotsProvider();
+  if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
+  const settingsFile = path.join(ensured.value.configDir, "settings.json");
+  const editSettings = (change: (settings: Record<string, unknown>) => void) => {
+    const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown>;
+    change(settings);
+    fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  };
+  editSettings((settings) => {
+    settings.env = { ...((settings.env as Record<string, string> | undefined) ?? {}), ...STUB_ENV };
+  });
+  const info = await control.ensureBotsProvider();
+  if (!info.ok) throw new Error(`ensure: ${info.error}`);
+  // The launcher's own environment (its pickup would rewrite any other), plus the stub's.
+  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // The launcher's log from our registration on: what its pickup holds and writes.
+  const supervisorLog = path.join(scratch, "logs", "supervisor.log");
+  const pickupFrom = fs.existsSync(supervisorLog) ? fs.statSync(supervisorLog).size : 0;
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+
+  /** A Bot on claude-bots as OpenBots makes one: folder, project, bot.json (its digest recorded), pinned home thread, stored state. */
+  const makeBot = async (slug: string, name: string, model: { instanceId: string; model: string }, extra: Record<string, unknown> = {}) => {
+    const folder = path.join(listing.value.root, slug);
+    await control.createBotFolder(slug);
+    const spec = { specVersion: 1, id: slug, version: "1.0.0", name, description: "QA Bot made by script.", avatar: { shape: "squircle", color: "#e5484d" }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa runtime-fixes" } };
+    const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot: folder, title: name }));
+    const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+    await withT3Script(t3(), (client) => client.writeFile(folder, "bot.json", botJson));
+    const homeThreadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: name, model, runtimeMode: "approval-required" }));
+    await withT3Script(t3(), (client) => client.pinThread(homeThreadId));
+    const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot: folder, homeThreadId, spec: spec as never, model, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) }, ...extra };
+    const saved = await control.putBotState(slug, state as never, { create: true });
+    check(`setup: ${slug}'s BotState saved`, saved.ok, saved.ok ? undefined : saved.error);
+    await control.ensureBotsProvider();
+    return { slug, folder, projectId, homeThreadId };
+  };
+  const chatNow = (threadId: string) => withT3Script(t3(), (client) => client.threadChat(threadId)) as Promise<ThreadChatView>;
+  const settled = async (threadId: string, runs: number, ms = 60_000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const chat = await chatNow(threadId);
+      if (chat.runs.length >= runs && !chat.activity.working && ["completed", "failed", "interrupted", "cancelled"].includes(chat.runs.at(-1)?.status ?? "")) return chat;
+      await sleep(400);
+    }
+    return chatNow(threadId);
+  };
+  const HAIKU = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
+
+  const ownerFile = path.join(scratch, "owner-claude-settings.json");
+  const owner = (vars: Record<string, string>) => fs.writeFileSync(ownerFile, JSON.stringify({ env: vars }), { mode: 0o600 });
+  const launcherLines = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(pickupFrom).split("\n").filter((line) => /providers: .*claude-bots/.test(line)) : []);
+  const stampOf = (line: string) => Date.parse(/^\[([^\]]+)\]/.exec(line)?.[1] ?? "");
+  const instanceValue = (name: string) =>
+    ((JSON.parse(fs.readFileSync(path.join(scratch, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value?: string }> }> }).providerInstances?.["claude-bots"]?.environment ?? []).find((entry) => entry.name === name)?.value ?? null;
+  /** Sends `prompt` (a reply the stub holds 45 s) and resolves once its run is running. */
+  const slowReply = async (threadId: string, prompt: string) => {
+    await withT3Script(t3(), (client) => client.send(threadId, prompt));
+    for (let tries = 0; tries < 120 && (await chatNow(threadId)).runs.at(-1)?.status !== "running"; tries += 1) await sleep(250);
+  };
+  const bot = await makeBot("hold-qa", "Hold QA", HAIKU);
+
+  // ---- hold: the owner's settings gain a provider variable while a reply runs -------------------
+  await slowReply(bot.homeThreadId, "SCRIPT-slow1 please");
+  owner({ AWS_REGION: "eu-west-1" });
+  const gainedAt = Date.now();
+  say(`      hold: the owner's settings gained AWS_REGION while the reply runs (${new Date(gainedAt).toISOString()})`);
+  const first = await settled(bot.homeThreadId, 1, 120_000);
+  const firstRun = first.runs.at(-1);
+  const firstEnd = Date.parse(firstRun?.completedAt ?? "");
+  check("hold: the reply finished (the owner's change did not cut it off)", firstRun?.status === "completed", firstRun);
+  // The pickup writes a held update at its first look after the reply (every 30 s); it says so once its sync is done.
+  for (let waited = 0; waited < 60_000 && !launcherLines().some((line) => /updated claude-bots/.test(line)); waited += 500) await sleep(500);
+  const held = launcherLines();
+  say(`      hold: the launcher said: ${JSON.stringify(held)}`);
+  const holding = held.find((line) => /holding the update of claude-bots/.test(line));
+  const written = held.filter((line) => /updated claude-bots/.test(line));
+  check("hold: the launcher held the update while the reply ran", holding !== undefined && stampOf(holding) < firstEnd, held);
+  check("hold: it wrote the update once, after the reply, with the new variable", written.length === 1 && stampOf(written[0]!) >= firstEnd && instanceValue("AWS_REGION") === "eu-west-1", { written, region: instanceValue("AWS_REGION") });
+
+  // ---- removal: the owner's settings lose it while a reply runs: written at once ----------------
+  const before = launcherLines().length;
+  await slowReply(bot.homeThreadId, "SCRIPT-slow2 please");
+  owner({});
+  say(`      removal: the owner's settings lost AWS_REGION while the reply runs (${new Date().toISOString()})`);
+  const second = await settled(bot.homeThreadId, 2, 120_000);
+  const secondRun = second.runs.at(-1);
+  const secondEnd = Date.parse(secondRun?.completedAt ?? "");
+  for (let waited = 0; waited < 30_000 && !launcherLines().slice(before).some((line) => /updated claude-bots/.test(line)); waited += 500) await sleep(500);
+  const removal = launcherLines().slice(before);
+  say(`      removal: the launcher said: ${JSON.stringify(removal)}; the reply's run ${JSON.stringify({ status: secondRun?.status, startedAt: secondRun?.startedAt, completedAt: secondRun?.completedAt })}`);
+  const removedAt = removal.find((line) => /updated claude-bots/.test(line));
+  // The reply ends early only because the instance was written under it (its 45 s hold was not up);
+  // the launcher logs the write once its sync (the write, then a probe) is done, a moment later.
+  const secondMs = secondEnd - Date.parse(secondRun?.startedAt ?? "");
+  check("removal: not held: the launcher wrote it while the reply still ran", removedAt !== undefined && !removal.some((line) => /holding/.test(line)) && secondMs < 44_000 && instanceValue("AWS_REGION") === null, { removal, ms: secondMs, region: instanceValue("AWS_REGION") });
+  const card = rowsOf(second).filter((row) => row.kind === "error").at(-1);
+  say(`      removal: what the chat shows: ${JSON.stringify(card ?? null)}`);
+  check("removal: the reply it ended reads in plain words, with Try again", secondRun?.status !== "completed" && card?.kind === "error" && card.title === "Something went wrong" && card.message === "It stopped before it finished. Trying again usually works." && card.canRetry === true, card ?? secondRun);
+} catch (error) {
+  if ((error as { notReady?: boolean }).notReady) {
+    say(`NOT READY  ${(error as Error).message}`);
+    failures = -1;
+  } else {
+    failures += 1;
+    say(`FAIL  ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  }
+} finally {
+  try {
+    openbots("stop");
+  } catch {
+    // not running
+  }
+  stub.close();
+  if (values.keep) say(`kept ${scratch}`);
+  else fs.rmSync(scratch, { recursive: true, force: true });
+}
+say(`stub model requests: ${requests} (models asked: ${[...new Set(modelsAsked)].join(", ")})`);
+say(failures === 0 ? "pickup hold e2e: all checks passed" : failures < 0 ? "pickup hold e2e: not ready" : `pickup hold e2e: ${failures} failed`);
+process.exit(failures === 0 ? 0 : failures < 0 ? 2 : 1);

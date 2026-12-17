@@ -72,6 +72,7 @@ fail](#checks-that-sometimes-fail).
 | `no-terminal-e2e.ts` | `--only no-terminal` | The no-terminal paths | the suite | 57 s (load 4-5, suite) |
 | `persona-refresh-e2e.ts` | `--only persona-refresh` | A persona or memory edit reaches the next turn | the suite | 2 min (load 5-6, suite) |
 | `phone-loop-e2e.ts` | `--only phone-loop` | The installable app and Web Push | the suite | 5 min (load 5-5, suite) |
+| `pickup-hold-e2e.ts` | `--only pickup-hold` | The launcher's provider pickup and a Bot's reply, through the native Claude binary (stub model): the owner's settings (a scratch file) gain a provider variable mid-reply, the update is held and lands after it; they lose it mid-reply, the update is written at once and the reply's card says to try again | the suite | 2.5 min (a stub reply held 45 s, twice) |
 | `primary-e2e.ts` | `--only primary` | The primary Bot | the suite | 51 s (load 4-5, suite) |
 | `proactive-e2e.ts` | `--only proactive` | The proactive loop and morning brief | the suite | 74 s (load 6-3, suite) |
 | `push-e2e.ts` | `--only push` | Push notifications | the suite | 73 s (load 5-4, suite) |

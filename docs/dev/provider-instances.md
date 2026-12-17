@@ -271,15 +271,22 @@ launcher, in this order:
 3. asks T3 to probe the instances whose CLI changed.
 
 T3 ends every turn of an instance it rewrites ("The provider event stream closed unexpectedly",
-even for an unchanged entry), so step 2 waits for a Bot's reply when it can do so safely: an update
-that only ADDS (every entry kept with its value, PATH only gaining folders: `onlyAdds`) is held
-while the launcher's live view of the server (the rules answerer's shell: a chat on that instance
-with a run or background work, `instanceBusy`) shows that instance busy, and written at the first
-look after it is quiet, planned again from what is wanted then (the newest, once). An update that
-takes something away (a variable removed, a value changed, such as a rotated or revoked token, a
-folder off PATH) is written at once, so a new turn never runs on a value the Bots must no longer
-have; the first registration and any look while the launcher can't see the server are never held;
-and a reply that has held an update for `PICKUP_HOLD_MAX_MS` (10 minutes) no longer holds it.
+even for an unchanged entry). So step 2 holds ONE kind of update while that instance is busy (the
+launcher's live view of the server, the rules answerer's shell, shows a chat on it with a run or
+background work: `instanceBusy`): one that only adds the owner's own provider variables (a name
+`isProviderEnvName` accepts that the owner's Claude Code settings carry on this look) and at most
+appends folders to the END of PATH (the old PATH an exact prefix of the new one: the server runs the
+Bots' `claude` by its bare name on this PATH, so a folder in front could run another one). It is
+written at the first look after the instance is quiet, planned again from what is wanted then (the
+newest, once), or after `PICKUP_HOLD_MAX_MS` (10 minutes) whatever still runs. The first
+registration and a look while the launcher can't see the server are never held.
+
+Everything else is written at once and STILL ENDS a reply under way (its card reads "Something went
+wrong · It stopped before it finished. Trying again usually works.", with Try again): any variable
+removed, any value changed (a rotated or revoked token), any variable the launcher adds itself (a
+new guard, even one with a provider's name such as `CLAUDE_CODE_USE_BEDROCK=0`), and any PATH
+change that is not an append (a folder in front, in between, taken off, or the folders reordered).
+A new turn never runs on an old value the Bots must no longer have, nor without a guard.
 
 T3 is written only through its RPC, with a 10-minute `openbots-providers` session
 (`PICKUP_SESSION`: `orchestration:read`, `orchestration:operate`, `providers:manage`) minted by the
