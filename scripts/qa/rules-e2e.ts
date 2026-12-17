@@ -24,7 +24,7 @@
 //         web?" (without the tool, "Use the web?"; never "Fetch a web page?").
 //
 //   node scripts/qa/rules-e2e.ts [--t3-port 4851 --control-port 4852] [--claude <native binary>] [--keep]
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
@@ -68,6 +68,26 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
   const text = detail === undefined ? "" : typeof detail === "string" ? detail : JSON.stringify(detail);
   say(`${ok ? "PASS" : "FAIL"}  ${name}${text ? `  (${text.slice(0, 700)})` : ""}`);
 };
+
+/**
+ * The launcher's PATH for the Bots, as it is: its provider pickup (control/providerPickup.mjs) looks
+ * every 30 s and rewrites an instance whose environment is not the launcher's, and T3 ends every
+ * turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so a PATH of
+ * our own was put back a few seconds in and could cut a turn off. Refused unless the `claude` it
+ * finds is the native binary (never a wrapper that may reach a real provider).
+ */
+function launcherClaudePath(value: string): string {
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: value } }).stdout.trim();
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return null;
+    }
+  };
+  if (found === "" || real(found) !== real(native.path!)) throw new Error(`\`claude\` on the launcher's PATH for the Bots is ${found || "missing"}, not the native ${native.path}: refusing`);
+  return value;
+}
 
 // ---- the stub model (Anthropic Messages, streamed) -------------------------------------------
 let folder = "";
@@ -171,6 +191,9 @@ const env: Record<string, string | undefined> = {
   PATH: `${claudeBin}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
+  // Never the owner's own Claude Code settings (their provider variables would join the Bots'
+  // instance at the pickup's next look, and that rewrite ends a turn under way): a file that isn't there.
+  OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "no-owner-claude-settings.json"),
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
 };
@@ -199,7 +222,13 @@ try {
   const kept = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as { env?: Record<string, string> };
   check("setup: the bots settings point Claude at the stub (and nothing else)", kept.env?.ANTHROPIC_BASE_URL === stubUrl && kept.env?.CLAUDE_CODE_USE_BEDROCK === "0", kept.env);
   // claude-bots in the private T3, the way bot-web's Set up registers it, plus the stub env and this native binary first on PATH.
-  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // The launcher's own environment, PATH included (its pickup rewrites any other, and that rewrite
+  // ends the turn under way: launcherClaudePath), plus the stub's.
+  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // From our registration on, the launcher's pickup has nothing to rewrite (checked at the end).
+  const supervisorLog = path.join(scratch, "logs", "supervisor.log");
+  const pickupFrom = fs.existsSync(supervisorLog) ? fs.statSync(supervisorLog).size : 0;
+  const pickupRewrites = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(pickupFrom).split("\n").filter((line) => /providers: updated claude-bots/.test(line)) : []);
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
 
@@ -461,6 +490,16 @@ try {
   const finalRules = await rulesNow();
   check("the Rules section lists five rules (the two from closed cards included)", finalRules.length === 5, finalRules.map((rule) => [rule.kind, rule.match, rule.uses]));
   say(`stub model requests: ${requests} (no other model was reachable)`);
+  // What the pickup changed: each entry whose value differs from what this script registered.
+  const t3Instance = (() => {
+    try {
+      return (JSON.parse(fs.readFileSync(path.join(scratch, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value?: string }> }> }).providerInstances?.["claude-bots"]?.environment ?? [];
+    } catch {
+      return [];
+    }
+  })();
+  const changed = [...new Set([...environment.map((entry) => entry.name), ...t3Instance.map((entry) => entry.name)])].filter((name) => environment.find((entry) => entry.name === name)?.value !== t3Instance.find((entry) => entry.name === name)?.value);
+  check("setup: the launcher's provider pickup never rewrote the instance under the turns (a rewrite ends every turn under way)", pickupRewrites().length === 0, { rewrites: pickupRewrites(), changed });
 } catch (error) {
   failures += 1;
   say(`FAIL  ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
