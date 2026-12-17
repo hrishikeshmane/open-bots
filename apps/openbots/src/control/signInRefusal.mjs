@@ -201,7 +201,8 @@ export function createSignInRefusalWatch({ paths, log = () => {}, readRefusal = 
   }
 
   function refused(at, thread, runId) {
-    if (at <= memory.clearedAt || (memory.refusedAt !== null && at <= memory.refusedAt)) return;
+    // A newer refusal stands (one older than the last clear is no current one either: currentSignInRefusal).
+    if (memory.refusedAt !== null && at <= memory.refusedAt) return;
     memory = { ...memory, refusedAt: at, threadId: thread.id, runId };
     save();
     log("claude sign-in: Claude refused the Bots' sign-in (a turn ended authentication_failed)");

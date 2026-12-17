@@ -71,7 +71,7 @@ describe("a sign-in Claude refused", () => {
     const t = Date.parse("2026-12-17T20:01:04.601Z");
     assert.deepEqual(refusalInText([logLine(t - 5000, { type: "system", subtype: "init" }), logLine(t, REFUSED), logLine(t + 50, { type: "result", subtype: "success", is_error: true })].join("\n"), { from: t - 10_000, to: t + 100 }), { at: t });
     // The network: Claude Code's own code for it is not authentication_failed, whatever the sentence says.
-    for (const network of [apiError("unknown", "API Error: Connection error."), apiError("server_error", "Failed to authenticate. API Error: 401 OAuth token has expired."), apiError(undefined, "Failed to authenticate.")]) {
+    for (const network of [apiError("unknown", "API Error: Connection error."), apiError("unknown", "authentication_failed: the proxy could not reach the API"), apiError("server_error", "Failed to authenticate. API Error: 401 OAuth token has expired."), apiError(undefined, "Failed to authenticate.")]) {
       assert.equal(refusalInText(logLine(t, network), { from: t - 10_000, to: t + 100 }), null, JSON.stringify(network.error));
     }
     // Claude's retry notices carry the code too, but only the turn's end (its assistant message) says how it ended.
@@ -136,6 +136,22 @@ describe("a sign-in Claude refused", () => {
     watch.stop();
   });
 
+  it("a newer refusal stands: an older one seen later never replaces it", async () => {
+    forget();
+    const t = Date.now();
+    signIn(t - 600_000);
+    const { watch } = watchWith(async (threadId) => ({ at: threadId === "newer" ? t - 1000 : t - 400_000 }));
+    watch.observe(summary({ id: "newer", runId: "run:n", status: "failed", startedAt: t - 2000, endedAt: t - 1000 }));
+    await until(() => current() !== null, "the newer one");
+    watch.observe(summary({ id: "older", runId: "run:o", status: "failed", startedAt: t - 401_000, endedAt: t - 400_000 }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(current(), { at: new Date(t - 1000).toISOString() });
+    // The older one alone would be from before this sign-in: nothing.
+    signIn(t - 300_000);
+    assert.notEqual(current(), null);
+    watch.stop();
+  });
+
   it("only the Bots' own Claude, and only a run that is over", async () => {
     forget();
     const t = Date.now();
@@ -169,12 +185,18 @@ describe("a sign-in Claude refused", () => {
     forget();
     const t = Date.now();
     signIn(t - 600_000);
-    const { watch } = watchWith(async () => ({ at: t - 10_000 }));
+    const logs = [];
+    const { watch } = watchWith(async () => ({ at: t - 10_000 }), { log: (line) => logs.push(line) });
     watch.observe(summary({ runId: "run:refused", status: "failed", startedAt: t - 20_000, endedAt: t - 10_000 }));
     await until(() => current() !== null, "remembered");
-    // Another chat's turn that worked before the refusal changes nothing.
+    // Another chat's turn that worked before the refusal changes nothing, and says nothing.
+    const marks = [];
+    const stopMarks = onChanged((segments) => marks.push(segments.join("/")));
     watch.observe(summary({ id: "other", runId: "run:old-ok", status: "completed", startedAt: t - 40_000, endedAt: t - 30_000 }));
     assert.notEqual(current(), null);
+    assert.deepEqual(marks, []);
+    assert.equal(logs.some((line) => /cleared/.test(line)), false);
+    stopMarks();
     watch.observe(summary({ id: "other", runId: "run:ok", status: "completed", startedAt: t - 2000, endedAt: t - 1000 }));
     assert.equal(current(), null);
     assert.equal(readRefusalMemory(paths).clearedAt, t - 1000);
@@ -234,6 +256,11 @@ describe("a sign-in Claude refused", () => {
     assert.deepEqual(blockers(), [{ id: "sign-in", text: SIGN_IN_ENDED_BLOCKER }]);
     assert.deepEqual(statusBlockers({ ...layout, dev: true }, { env, platform: "linux", sandbox: { available: true, missing: [] }, executorTrouble: () => null, serviceEnv: {}, devTools: () => ({ state: "ok" }), codexTooOld: () => null }).filter((blocker) => blocker.id === "sign-in"), [{ id: "sign-in", text: SIGN_IN_ENDED_BLOCKER }], "a dev stack");
     assert.deepEqual(botsProviderInfo(paths, { env }).signInRefused, { at: new Date(t - 10_000).toISOString() });
+    // Not signed in at all (no login file, the probe says so): that one line, never a second.
+    fs.rmSync(login);
+    fs.writeFileSync(cache, JSON.stringify({ instanceId: "claude-bots", driver: "claudeAgent", auth: { status: "unauthenticated" } }));
+    assert.deepEqual(blockers().filter((blocker) => blocker.id === "sign-in").length, 1);
+    fs.writeFileSync(cache, JSON.stringify({ instanceId: "claude-bots", driver: "claudeAgent", auth: { status: "authenticated" } }));
     signIn(t - 1000);
     assert.deepEqual(blockers(), []);
     assert.equal(botsProviderInfo(paths, { env }).signInRefused, null);
