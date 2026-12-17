@@ -60,7 +60,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { RoutineClockInfo } from "@open-bots/bot-kit/control";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, type RoutineView } from "@open-bots/t3-adapter";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { t3 } from "../../connection/client";
 import { useServerInfo } from "../../connection/hooks";
@@ -161,6 +161,10 @@ export function RoutineDialog(props: {
   readonly eventTrigger?: EventTriggerView | null;
 }) {
   const { bot, routine } = props;
+  // The routine this dialog was open on: the panel lets go of it as the dialog closes, before the
+  // focus goes back, so its row is found by this.
+  const shownId = useRef<string | null>(null);
+  if (props.open) shownId.current = routine?.id ?? null;
   const info = useServerInfo(bot.environmentId);
   const hostModels = useHostModels();
   const clockInfo = props.clockInfo ?? null;
@@ -417,7 +421,7 @@ export function RoutineDialog(props: {
           // Back on its row in the panel (or the panel's +), never lost on the page: opened from the
           // palette there is no trigger to return to.
           finalFocus={() =>
-            (props.routine ? document.querySelector<HTMLElement>(`[data-testid=bot-panel] [data-routine-id="${CSS.escape(props.routine.id)}"]`) : null) ??
+            (shownId.current !== null ? document.querySelector<HTMLElement>(`[data-testid=bot-panel] [data-routine-id="${CSS.escape(shownId.current)}"]`) : null) ??
             document.querySelector<HTMLElement>("[data-testid=bot-panel] [data-testid=routine-new]") ??
             true
           }

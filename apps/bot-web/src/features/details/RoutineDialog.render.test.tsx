@@ -126,3 +126,42 @@ describe("RoutineDialog", () => {
     expect(dialog.querySelector("[data-testid=routine-time]")?.closest(".w-32")?.className).toMatch(/max-md:w-38/);
   });
 });
+
+describe("the routine dialog closing", () => {
+  const routine = {
+    id: "r1",
+    title: "Trip check",
+    prompt: "Look for trips.",
+    enabled: true,
+    schedule: { type: "daily", timeOfDay: "08:00", weekdays: [1, 4] },
+    projectId: "project-1",
+    threadId: "thread-1",
+    threadMode: "existing",
+    model: null,
+    runtimeMode: "supervised",
+    nextRunAt: "2026-10-15T08:00:00Z",
+    lastRunAt: null,
+    lastRunStatus: null,
+    lastRunError: null,
+    runCount: 0,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-01T10:00:00Z",
+    createdBy: "user",
+    creationSource: "web",
+  } as never;
+
+  it("gives the focus back to the routine's own row, though the panel lets go of the routine as it closes", async () => {
+    const panel = document.createElement("div");
+    panel.dataset.testid = "bot-panel";
+    panel.innerHTML = `<button data-testid="routine-new">New routine</button><button data-routine-id="r1" data-testid="routine-row">Trip check</button>`;
+    document.body.append(panel);
+    const props = { bot, clock, wait: undefined, nowMs: Date.parse("2026-10-14T16:00:00.000Z"), onJump: () => {}, onDone: () => {}, onOpenChange: () => {}, clockInfo, prefill: null };
+    act(() => root.render(createElement(RoutineDialog, { ...props, routine, open: true })));
+    // The panel (RoutinesSection) closes it by forgetting which routine was open.
+    act(() => root.render(createElement(RoutineDialog, { ...props, routine: null, open: false })));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect((document.activeElement as HTMLElement | null)?.dataset.testid).toBe("routine-row");
+  });
+});
