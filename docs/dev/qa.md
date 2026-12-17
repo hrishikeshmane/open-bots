@@ -575,7 +575,7 @@ a reach stopped (`stops`). No control is left out by name for being out of reach
 excused by name on purpose (`PHONE_TARGET_EXCEPTIONS` in `calm-shots-audit.ts`, with its reason): the
 composer's one-line field (a tap anywhere on the composer's surface focuses it).
 
-The flags, in short (the script's header has the full list; it has no `--help`): `--out DIR`
+The flags, in short (`node scripts/qa/calm-shots.ts --help` lists them all): `--out DIR`
 (required, except with `--self-check`); `--t3-port`, `--control-port`, `--web-port` (defaults
 4615, 4616, 5015; 3773, 3774, 4773, 4779 and 5174 are refused); `--widths` (plain widths,
 `WIDTHxHEIGHT` for a phone on its side, `WIDTHxHEIGHT-touch` for a touch tablet; default 1440,390,
