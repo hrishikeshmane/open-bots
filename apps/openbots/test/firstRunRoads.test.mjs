@@ -243,6 +243,58 @@ async function setupOnStandIns(over = () => ({})) {
   return { result, lines };
 }
 
+describe("setup on a Mac without Apple's command line tools", () => {
+  /** One setup as on a Mac (process.platform), short state dir, every Mac tool stood in or refused. */
+  const onMac = async (devTools) => {
+    const own = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { ...own, value: "darwin" });
+    try {
+      const root = path.join(scratchDir("mt-"), "s");
+      const layout = resolveLayout({ dev: false, env: { ...process.env, OPEN_BOTS_HOME: root, OPEN_BOTS_DEV: "0" } });
+      const lines = [];
+      const asked = [];
+      await runSetup({
+        layout,
+        version: "9.9.9",
+        values: { "bin-dir": path.join(root, "bin"), "no-apps": true, quiet: true },
+        interactive: true,
+        askYes: async () => true,
+        ports: { t3: 4001, web: 4002, control: 4003 },
+        webUrl: "http://127.0.0.1:4002",
+        portsProblem: async () => null,
+        installServer: async () => ({ installed: false, version: "1.0.0", dir: path.join(root, "runtime") }),
+        installSelf: async () => ({ changes: [], active: "9.9.9", shim: { conflict: null, file: path.join(root, "bin", "openbots") } }),
+        running: async () => true,
+        startServer: async () => false,
+        verifyTargets: async () => {
+          throw new Error("no launcher in this test");
+        },
+        service: { status: () => ({ kind: null, installed: false, problems: [] }) },
+        serviceRefusal: "a test",
+        runsHere: false,
+        devTools: (options) => (asked.push(options.platform), devTools()),
+        out: (line = "") => lines.push(line),
+      });
+      return { lines, asked };
+    } finally {
+      Object.defineProperty(process, "platform", own);
+    }
+  };
+
+  it("says a Bot's git and python3 can't run, and the one command that installs the tools", async () => {
+    const { lines, asked } = await onMac(() => ({ state: "missing", dir: null }));
+    assert.deepEqual(asked, ["darwin"]);
+    assert.ok(lines.includes("  ! Mac tools       Apple's command line tools aren't installed, so a Bot's git can't run (nor python3, unless you installed one of your own): run `xcode-select --install` once (no restart needed)"), lines.join("\n"));
+  });
+
+  it("says nothing of them when they are there, or when it can't tell", async () => {
+    for (const state of ["ok", "unknown"]) {
+      const { lines } = await onMac(() => ({ state, dir: null }));
+      assert.ok(!lines.some((line) => line.includes("Mac tools")), `${state}: ${lines.join("\n")}`);
+    }
+  });
+});
+
 describe("setup when another setup started OpenBots first", () => {
   it("says it is running, not that it started it", async () => {
     const { result, lines } = await setupOnStandIns((bringUp) => ({ startServer: async () => (bringUp(), false) }));
