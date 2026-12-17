@@ -6,7 +6,7 @@
 // run with no request at all. Codex can update on its own, so the launcher allows the
 // session option only while the installed binary is the one `npm run verify:codex-bots-offline`
 // last passed on: the suite writes `<state>/control/codex-verified.json`, the launcher compares.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -188,16 +188,7 @@ export const wrapperRunsVersion = (wrapperVersion, nativeVersion) => {
 export function codexVersionLine(file, { wrapper = false, env = process.env, home = os.homedir(), run = spawnSync } = {}) {
   const scratch = wrapper ? null : fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-version-"));
   try {
-    const extra = wrapper ? Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])) : {};
-    const result = run(file, ["--version"], {
-      encoding: "utf8",
-      timeout: 20_000,
-      stdio: ["ignore", "pipe", "ignore"],
-      env: { ...extra, PATH: [path.dirname(file), ...SYSTEM_PATH_DIRS].join(path.delimiter), HOME: wrapper ? home : scratch, ...(wrapper ? {} : { CODEX_HOME: scratch }) },
-    });
-    if (result?.status !== 0) return null;
-    const line = String(result.stdout ?? "").trim().split("\n")[0]?.trim() ?? "";
-    return line === "" ? null : line;
+    return versionAnswer(run(file, ["--version"], versionOptions(file, { wrapper, env, home, scratch })));
   } catch {
     return null;
   } finally {
@@ -205,17 +196,80 @@ export function codexVersionLine(file, { wrapper = false, env = process.env, hom
   }
 }
 
+/** codexVersionLine without holding the launcher's thread: the same run (file, args, environment, timeout), awaited. */
+export async function codexVersionLineAsync(file, { wrapper = false, env = process.env, home = os.homedir(), run = spawnOutput } = {}) {
+  const scratch = wrapper ? null : fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-version-"));
+  try {
+    return versionAnswer(await run(file, ["--version"], versionOptions(file, { wrapper, env, home, scratch })));
+  } catch {
+    return null;
+  } finally {
+    if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function versionOptions(file, { wrapper, env, home, scratch }) {
+  const extra = wrapper ? Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])) : {};
+  return {
+    encoding: "utf8",
+    timeout: 20_000,
+    stdio: ["ignore", "pipe", "ignore"],
+    env: { ...extra, PATH: [path.dirname(file), ...SYSTEM_PATH_DIRS].join(path.delimiter), HOME: wrapper ? home : scratch, ...(wrapper ? {} : { CODEX_HOME: scratch }) },
+  };
+}
+
+function versionAnswer(result) {
+  if (result?.status !== 0) return null;
+  const line = String(result.stdout ?? "").trim().split("\n")[0]?.trim() ?? "";
+  return line === "" ? null : line;
+}
+
+/** spawnSync's `{ status, stdout }` for `--version`, awaited (the same file, args, environment, timeout and stdio). */
+function spawnOutput(file, args, { timeout, env, stdio }) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(file, args, { timeout, env, stdio });
+    } catch (error) {
+      resolve({ status: null, stdout: "", error });
+      return;
+    }
+    const out = [];
+    child.stdout?.on("data", (chunk) => out.push(chunk));
+    child.on("error", (error) => {
+      if (child.pid === undefined) resolve({ status: null, stdout: "", error });
+    });
+    child.on("close", (status) => resolve({ status, stdout: Buffer.concat(out).toString("utf8") }));
+  });
+}
+
 const VERSION_TTL_MS = 30_000;
 const versions = new Map();
+const versionKey = (file, options) => {
+  const identity = binaryIdentity(file);
+  return `${options.wrapper ? "w" : "n"}\0${file}\0${identity?.ino}\0${identity?.size}\0${identity?.mtimeMs}`;
+};
+const keepVersion = (key, line, now) => {
+  if (versions.size >= 16) versions.clear();
+  versions.set(key, { line, at: now });
+};
 /** codexVersionLine, kept 30 s per file and identity (a wrapper's own file doesn't change when what it runs does). */
 function cachedVersionLine(file, options, now) {
-  const identity = binaryIdentity(file);
-  const key = `${options.wrapper ? "w" : "n"}\0${file}\0${identity?.ino}\0${identity?.size}\0${identity?.mtimeMs}`;
+  const key = versionKey(file, options);
   const hit = versions.get(key);
   if (hit && now - hit.at < VERSION_TTL_MS) return hit.line;
   const line = codexVersionLine(file, options);
-  if (versions.size >= 16) versions.clear();
-  versions.set(key, { line, at: now });
+  keepVersion(key, line, now);
+  return line;
+}
+
+/** cachedVersionLine with the run awaited (the same cache: the same key, the same 30 s). */
+async function cachedVersionLineAsync(file, options, now) {
+  const key = versionKey(file, options);
+  const hit = versions.get(key);
+  if (hit && now - hit.at < VERSION_TTL_MS) return hit.line;
+  const line = await codexVersionLineAsync(file, options);
+  keepVersion(key, line, now);
   return line;
 }
 
@@ -231,6 +285,17 @@ export function installedCodexVersion(codex, { env = process.env, run, now = Dat
   if (file === null) return null;
   const options = { wrapper: native === null, env, ...(typeof codex.home === "string" ? { home: codex.home } : {}), ...(run ? { run } : {}) };
   const line = run ? codexVersionLine(file, options) : cachedVersionLine(file, options, now);
+  return { version: codexVersionNumber(line), binary: binaryIdentity(file) };
+}
+
+/** installedCodexVersion with `--version` awaited off the launcher's thread (the launcher's ensure). `run` (tests) as there. */
+export async function installedCodexVersionAsync(codex, { env = process.env, run, now = Date.now() } = {}) {
+  if (codex === null || codex === undefined) return null;
+  const native = nativeCodexBinary(codex, { env });
+  const file = native ?? (codex.wrapper === true && typeof codex.path === "string" ? codex.path : null);
+  if (file === null) return null;
+  const options = { wrapper: native === null, env, ...(typeof codex.home === "string" ? { home: codex.home } : {}), ...(run ? { run } : {}) };
+  const line = run ? codexVersionLine(file, options) : await cachedVersionLineAsync(file, options, now);
   return { version: codexVersionNumber(line), binary: binaryIdentity(file) };
 }
 

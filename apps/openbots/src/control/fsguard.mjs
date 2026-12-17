@@ -276,8 +276,60 @@ export function readManaged(root, segments, { maxBytes, head = null, allowDot = 
  * left as it is, for the caller to report).
  */
 export function writeManaged(root, segments, data, { mode = 0o600, allowDot = false, tempDirs, verify = false, strictFolders = false } = {}) {
+  const write = beginWrite(root, segments, data, { mode, allowDot, tempDirs, verify, strictFolders });
+  try {
+    fs.fsyncSync(write.fd);
+  } catch (error) {
+    throw write.abort(error);
+  }
+  return write.commit();
+}
+
+/**
+ * writeManaged with its fsync awaited off the launcher's thread (libuv's pool), for a pass that
+ * writes many files: the same steps in the same order, file by file (the data on disk before the
+ * rename that names it, every check before and after the rename), only the wait for the disk is
+ * not on the thread. Folders stay open and are checked again after the wait, as after the fsync.
+ * Each call is one file; several run at once (`Promise.all`), each renamed when its own data is
+ * on disk. Two of one file land in the order they were called (the second starts once the first
+ * is done). A file written this way is not also written with writeManaged meanwhile (that one
+ * would land first). Resolves to the target's path, as writeManaged returns it.
+ */
+export function writeManagedAsync(root, segments, data, options = {}) {
+  const key = path.resolve(root, ...segments);
+  const run = async () => {
+    const write = beginWrite(root, segments, data, options);
+    try {
+      await new Promise((resolve, reject) => fs.fsync(write.fd, (error) => (error ? reject(error) : resolve())));
+    } catch (error) {
+      throw write.abort(error);
+    }
+    return write.commit();
+  };
+  const result = (asyncWrites.get(key) ?? Promise.resolve()).then(run);
+  const settled = result.then(
+    () => {},
+    () => {},
+  );
+  asyncWrites.set(key, settled);
+  void settled.then(() => {
+    if (asyncWrites.get(key) === settled) asyncWrites.delete(key);
+  });
+  return result;
+}
+
+/** writeManagedAsync's writes under way, by target: the last one's end, for the next of the same file. */
+const asyncWrites = new Map();
+
+/**
+ * The steps of a write up to the temp file written and chmod'ed (not yet fsync'ed): `{ fd, commit,
+ * abort }`. The caller fsyncs `fd`, then `commit()` (close, the checks, the rename, the checks
+ * after, `verify`; returns the target's path) or, on a failed fsync, `throw abort(error)` (our
+ * temp file removed, everything closed). Exactly one of the two, once.
+ */
+function beginWrite(root, segments, data, { mode = 0o600, allowDot = false, tempDirs, verify = false, strictFolders = false } = {}) {
   // Linux: the whole write goes through open folders (security review of phase C, round 4).
-  if (fdWritesAvailable()) return writeThroughFds(root, segments, data, { mode, allowDot, tempDirs, verify });
+  if (fdWritesAvailable()) return beginThroughFds(root, segments, data, { mode, allowDot, tempDirs, verify });
   // Elsewhere a folder on the way could be swapped between the checks below and the rename: a
   // phone's write (strictFolders) may not go into a folder there; the computer's keeps this path.
   if (strictFolders && segments.length > 1) throw new GuardError(409, NO_FD_CHECK, "no_fd_check");
@@ -287,44 +339,63 @@ export function writeManaged(root, segments, data, { mode = 0o600, allowDot = fa
   const tempDir = tempDirs === undefined ? dir : tempDirOn(fs.lstatSync(dir).dev, tempDirs);
   const temp = path.join(tempDir, `.tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`);
   const fd = fs.openSync(temp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, mode);
-  let renamed = false;
   let ours = null;
-  try {
+  const closeFd = () => {
     try {
-      ours = fs.fstatSync(fd);
-      fs.writeFileSync(fd, data);
-      fs.fchmodSync(fd, mode);
-      fs.fsyncSync(fd);
-    } finally {
       fs.closeSync(fd);
+    } catch {
+      // closed already, or the error that matters is the caller's
     }
-    // Right before the rename: the directory is still the one we checked, and the final
-    // name has not become a directory.
-    if (fs.realpathSync(dir) !== expectedDir) throw new GuardError(409, "path changed during the operation; refusing");
-    const stat = lstatOrNull(target.path);
-    if (stat !== null && stat.isDirectory()) throw new GuardError(409, "target is a directory");
-    fs.renameSync(temp, target.path);
-    renamed = true;
-    assertResolvesInside(root, target.path, segments);
+  };
+  try {
+    ours = fs.fstatSync(fd);
+    fs.writeFileSync(fd, data);
+    fs.fchmodSync(fd, mode);
   } catch (error) {
-    // Our own file, wherever it is now (the temp name before the rename, the target name
-    // after), and only if it still is ours (same inode), so a swapped path never makes us
-    // delete someone else's file.
-    removeIfSameFile(renamed ? target.path : temp, ours);
+    closeFd();
+    removeIfSameFile(temp, ours);
     throw error;
   }
-  if (verify) {
-    const expected = Buffer.isBuffer(data) ? data : Buffer.from(data);
-    let back = null;
+  const abort = (error) => {
+    closeFd();
+    removeIfSameFile(temp, ours);
+    return error;
+  };
+  const commit = () => {
+    let renamed = false;
     try {
-      // Larger than what was written, hard-linked, swapped for a link: changed too.
-      back = readManaged(root, segments, { maxBytes: expected.length, allowDot, singleLink: true });
+      fs.closeSync(fd);
+      // Right before the rename: the directory is still the one we checked, and the final
+      // name has not become a directory.
+      if (fs.realpathSync(dir) !== expectedDir) throw new GuardError(409, "path changed during the operation; refusing");
+      const stat = lstatOrNull(target.path);
+      if (stat !== null && stat.isDirectory()) throw new GuardError(409, "target is a directory");
+      fs.renameSync(temp, target.path);
+      renamed = true;
+      assertResolvesInside(root, target.path, segments);
     } catch (error) {
-      if (!(error instanceof GuardError)) throw error;
+      // Our own file, wherever it is now (the temp name before the rename, the target name
+      // after), and only if it still is ours (same inode), so a swapped path never makes us
+      // delete someone else's file.
+      removeIfSameFile(renamed ? target.path : temp, ours);
+      throw error;
     }
-    if (back === null || !back.equals(expected)) throw new GuardError(409, `${segments.join("/")} changed right after it was written`);
+    if (verify) verifyWritten(root, segments, data, allowDot);
+    return target.path;
+  };
+  return { fd, commit, abort };
+}
+
+/** `verify`: the file read back must hold `data` (larger, hard-linked or swapped for a link: changed too). */
+function verifyWritten(root, segments, data, allowDot) {
+  const expected = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  let back = null;
+  try {
+    back = readManaged(root, segments, { maxBytes: expected.length, allowDot, singleLink: true });
+  } catch (error) {
+    if (!(error instanceof GuardError)) throw error;
   }
-  return target.path;
+  if (back === null || !back.equals(expected)) throw new GuardError(409, `${segments.join("/")} changed right after it was written`);
 }
 
 /**
@@ -340,17 +411,30 @@ export function writeManaged(root, segments, data, { mode = 0o600, allowDot = fa
  * checked again and the name must hold our inode. Our own file is removed again on any failure.
  * An fs error names the folders asked for, not their `/proc/self/fd` paths (namedByFolders).
  */
-function writeThroughFds(root, segments, data, options) {
+function beginThroughFds(root, segments, data, options) {
   // fd → the folder it was opened at (root + the segments so far).
   const folders = new Map();
+  const named = (error) => namedByFolders(error, folders);
+  let write;
   try {
-    return writeThroughOpenFolders(root, segments, data, options, folders);
+    write = beginThroughOpenFolders(root, segments, data, options, folders);
   } catch (error) {
-    throw namedByFolders(error, folders);
+    throw named(error);
   }
+  return {
+    fd: write.fd,
+    commit: () => {
+      try {
+        return write.commit();
+      } catch (error) {
+        throw named(error);
+      }
+    },
+    abort: (error) => named(write.abort(error)),
+  };
 }
 
-function writeThroughOpenFolders(root, segments, data, { mode, allowDot, tempDirs, verify }, folders) {
+function beginThroughOpenFolders(root, segments, data, { mode, allowDot, tempDirs, verify }, folders) {
   if (segments.length === 0) throw new GuardError(400, "no file name");
   ensureRoot(root);
   const names = segments.map((segment, index) => assertSegment(segment, "path segment", { allowDot: allowDot && index === segments.length - 1 }));
@@ -366,73 +450,102 @@ function writeThroughOpenFolders(root, segments, data, { mode, allowDot, tempDir
     folders.set(fd, at);
     return fd;
   };
+  const opened = [];
+  const closeFolders = () => {
+    for (const fd of opened.splice(0)) fs.closeSync(fd);
+  };
   let dirFd = openDirFd(root, root);
-  const opened = [dirFd];
+  opened.push(dirFd);
+  let fd;
+  let ours = null;
+  let tempPath;
+  let inside;
+  let name;
+  let parent;
   try {
     assertFdIs(dirFd, root, [], rootReal);
-    for (const [depth, name] of names.slice(0, -1).entries()) {
-      const next = `/proc/self/fd/${dirFd}/${name}`;
+    for (const [depth, segment] of names.slice(0, -1).entries()) {
+      const next = `/proc/self/fd/${dirFd}/${segment}`;
       const stat = lstatOrNull(next);
       if (stat === null) fs.mkdirSync(next, { mode: 0o700 });
-      else if (stat.isSymbolicLink()) throw new GuardError(403, `refusing to follow a symlink at ${name}`);
-      else if (!stat.isDirectory()) throw new GuardError(409, `${name} is not a directory`);
+      else if (stat.isSymbolicLink()) throw new GuardError(403, `refusing to follow a symlink at ${segment}`);
+      else if (!stat.isDirectory()) throw new GuardError(409, `${segment} is not a directory`);
       dirFd = openDirFd(next, path.join(root, ...names.slice(0, depth + 1)));
       opened.push(dirFd);
     }
-    const parent = names.slice(0, -1);
+    parent = names.slice(0, -1);
     assertFdIs(dirFd, root, parent, rootReal);
-    const name = names.at(-1);
-    const inside = (entry) => `/proc/self/fd/${dirFd}/${entry}`;
+    name = names.at(-1);
+    const folderFd = dirFd;
+    inside = (entry) => `/proc/self/fd/${folderFd}/${entry}`;
     const tempName = `.tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
-    const tempPath = tempDirs === undefined ? inside(tempName) : path.join(tempDirOn(fs.fstatSync(dirFd).dev, tempDirs), tempName);
-    let fd;
+    tempPath = tempDirs === undefined ? inside(tempName) : path.join(tempDirOn(fs.fstatSync(dirFd).dev, tempDirs), tempName);
     try {
       fd = fs.openSync(tempPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, mode);
     } catch (error) {
       throw tempDirs === undefined ? namedAsTarget(error, tempPath, inside(name)) : error;
     }
-    let ours = null;
-    let renamed = false;
     try {
-      try {
-        ours = fs.fstatSync(fd);
-        fs.writeFileSync(fd, data);
-        fs.fchmodSync(fd, mode);
-        fs.fsyncSync(fd);
-      } finally {
-        fs.closeSync(fd);
-      }
-      // Right before the rename: the open folder is still root + segments, and the name isn't a directory.
-      assertFdIs(dirFd, root, parent, rootReal);
-      const existing = lstatOrNull(inside(name));
-      if (existing !== null && existing.isDirectory()) throw new GuardError(409, "target is a directory");
-      // A link at the name is refused, as resolveManaged does (the rename would replace it, never follow it).
-      if (existing !== null && existing.isSymbolicLink()) throw new GuardError(403, "refusing to replace a symlink");
-      fs.renameSync(tempPath, inside(name));
-      renamed = true;
-      // After: the folder wasn't moved meanwhile, and the name holds what we wrote.
-      assertFdIs(dirFd, root, parent, rootReal);
-      const now = lstatOrNull(inside(name));
-      if (now === null || now.ino !== ours.ino || now.dev !== ours.dev) throw changedError();
+      ours = fs.fstatSync(fd);
+      fs.writeFileSync(fd, data);
+      fs.fchmodSync(fd, mode);
     } catch (error) {
-      removeIfSameFile(renamed ? inside(name) : tempPath, ours);
+      fs.closeSync(fd);
+      removeIfSameFile(tempPath, ours);
       throw error;
     }
-  } finally {
-    for (const fd of opened) fs.closeSync(fd);
+  } catch (error) {
+    closeFolders();
+    throw error;
   }
-  const target = path.join(root, ...segments);
-  if (verify) {
-    const expected = Buffer.isBuffer(data) ? data : Buffer.from(data);
-    let back = null;
+  const folderFd = dirFd;
+  let fdOpen = true;
+  const closeFd = () => {
+    if (!fdOpen) return;
+    fdOpen = false;
+    fs.closeSync(fd);
+  };
+  const abort = (error) => {
     try {
-      back = readManaged(root, segments, { maxBytes: expected.length, allowDot, singleLink: true });
-    } catch (error) {
-      if (!(error instanceof GuardError)) throw error;
+      try {
+        closeFd();
+      } catch {
+        // the error that matters is the caller's
+      }
+      removeIfSameFile(tempPath, ours);
+    } finally {
+      closeFolders();
     }
-    if (back === null || !back.equals(expected)) throw new GuardError(409, `${segments.join("/")} changed right after it was written`);
-  }
-  return target;
+    return error;
+  };
+  const commit = () => {
+    try {
+      let renamed = false;
+      try {
+        closeFd();
+        // Right before the rename: the open folder is still root + segments, and the name isn't a directory.
+        assertFdIs(folderFd, root, parent, rootReal);
+        const existing = lstatOrNull(inside(name));
+        if (existing !== null && existing.isDirectory()) throw new GuardError(409, "target is a directory");
+        // A link at the name is refused, as resolveManaged does (the rename would replace it, never follow it).
+        if (existing !== null && existing.isSymbolicLink()) throw new GuardError(403, "refusing to replace a symlink");
+        fs.renameSync(tempPath, inside(name));
+        renamed = true;
+        // After: the folder wasn't moved meanwhile, and the name holds what we wrote.
+        assertFdIs(folderFd, root, parent, rootReal);
+        const now = lstatOrNull(inside(name));
+        if (now === null || now.ino !== ours.ino || now.dev !== ours.dev) throw changedError();
+      } catch (error) {
+        removeIfSameFile(renamed ? inside(name) : tempPath, ours);
+        throw error;
+      }
+    } finally {
+      closeFolders();
+    }
+    if (verify) verifyWritten(root, segments, data, allowDot);
+    return path.join(root, ...segments);
+  };
+  return { fd, commit, abort };
 }
 
 /** The first of `candidates` on filesystem `dev` (made 0700 when missing): where a temp file can be renamed from. */
