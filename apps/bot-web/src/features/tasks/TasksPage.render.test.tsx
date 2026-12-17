@@ -325,6 +325,22 @@ describe("Tasks while the list scrolls (59-92 ms frames at 517 rows)", () => {
   });
 });
 
+describe("a done row's outcome", () => {
+  it("is said once: after the row's own words, or as its words when it has none (a restart cut the run before a reply)", () => {
+    const rows = [
+      { ...done("ok"), key: "done:a", outcome: "stopped", line: "" },
+      { ...done("failed"), key: "done:b", line: "" },
+      { ...done("quiet"), key: "done:c", line: "" },
+      { ...done("ok"), key: "done:d", outcome: "stopped" },
+      { ...done("failed"), key: "done:e" },
+    ];
+    tasks.value = { ...tasks.value, done: rows };
+    draw();
+    const lines = [...host.querySelectorAll<HTMLElement>("[data-testid=task-line]")].map((line) => line.textContent);
+    expect(lines).toEqual(["Stopped", "Didn't finish", "Nothing new", "Lisbon wins on price and dates. · Stopped", "Lisbon wins on price and dates. · didn't finish"]);
+  });
+});
+
 describe("a row's line (cut at a 20 px text size on a touch tablet)", () => {
   it("is one line by design, unread or not, and its whole words stay a hover, a screen reader and a tap away", () => {
     const long = "Fake agent here (no model was called). You said \"Thanks, that is everything for this week\".";
