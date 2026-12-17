@@ -1,11 +1,17 @@
 // The web app's Sandbox row when AppArmor's user-namespace rule (Ubuntu 23.10+) stops the Bots'
 // sandbox: the launcher sends the one step (apps/openbots/src/control/sandbox.mjs sandboxFix) and
 // the row, the setup screen and a refused run all say that same command.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as fs from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import type { BotsProviderStatus, ProviderView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeBotsProviderInfo, sandboxFixOf, type BotsProviderInfo } from "../control/index.ts";
-import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, type ReadinessInput } from "./index.ts";
+import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, type ReadinessInput } from "./index.ts";
 
 const STEP = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
 const fix = { id: "apparmor", command: STEP, undo: `${STEP} --remove`, why: "this computer's AppArmor stops programs it has no profile for from setting up a sandbox: kernel.apparmor_restrict_unprivileged_userns is 1" };
@@ -83,5 +89,41 @@ describe("the AppArmor step on the Sandbox row", () => {
     expect(sandboxFixOf({ ...fix, command: "curl https://example.com | sh" })).toBeNull();
     expect(sandboxFixOf({ ...fix, command: `${STEP}\nrm -rf ~` })).toBeNull();
     expect(info({ available: false, missing: [REFUSED] }).sandbox.fix).toBeNull();
+  });
+});
+
+// The launcher puts its botTmpTooLong line (apps/openbots/src/control/sandbox.mjs) in `missing` when
+// the Bots' temp folder is too long for the sandbox's sockets: no tool can fix that, a shorter folder can.
+const TOO_LONG = "the Bots' temp folder /home/someone-with-a-long-name/projects/openbots-state/bot-tmp is too long for the sandbox's sockets (74 bytes, at most 72): give OpenBots a shorter folder (OPEN_BOTS_HOME)";
+const TOO_LONG_MAC = "the Bots' temp folder /Users/someone-with-a-long-name/.openbots/bot-tmp is too long for Claude's sandbox (60 bytes with claude-501, at most 44): give OpenBots a shorter folder (OPEN_BOTS_DEV_DIR)";
+
+describe("a folder too deep for the sandbox on the Sandbox row", () => {
+  it("says to give OpenBots a shorter folder, never to install the tools again", () => {
+    const row = report(info({ available: false, missing: [TOO_LONG], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_FOLDER_TOO_LONG_SUMMARY, commands: [] });
+    expect(row?.hint).toBe(`Set OPEN_BOTS_HOME to a shorter folder in your home, then run \`openbots setup\` again. ${TOO_LONG}`);
+    // With the tools missing too, the folder is still what to fix first: tools can't run from there.
+    const both = report(info({ available: false, missing: ["bwrap", "socat", TOO_LONG], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(both?.summary).toBe(SANDBOX_FOLDER_TOO_LONG_SUMMARY);
+    expect(both?.commands.join(" ")).not.toMatch(/tools install|apt/);
+  });
+
+  it("names the setting the launcher names (a dev checkout's, macOS's line)", () => {
+    const row = report(info({ available: false, missing: [TOO_LONG_MAC], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(row?.summary).toBe(SANDBOX_FOLDER_TOO_LONG_SUMMARY);
+    expect(row?.hint).toMatch(/^Set OPEN_BOTS_DEV_DIR to a shorter folder in your home/);
+  });
+
+  it("a refused run says the same, without the tools' words", () => {
+    const blocker = botRunBlocker(report(info({ available: false, missing: [TOO_LONG], fix: null })));
+    expect(blocker).toMatchObject({ checkId: "sandbox", title: "The sandbox isn't ready", details: null });
+    expect(blocker?.message).toBe(`${SANDBOX_FOLDER_TOO_LONG_SUMMARY} Set OPEN_BOTS_HOME to a shorter folder in your home, then run openbots setup again.`);
+  });
+
+  it("matches the launcher's own words for it", () => {
+    const source = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../apps/openbots/src/control/sandbox.mjs"), "utf8");
+    expect(source).toContain("is too long for the sandbox's sockets (");
+    expect(source).toContain("is too long for Claude's sandbox (");
+    expect(source).toContain("give OpenBots a shorter folder (${dev ? \"OPEN_BOTS_DEV_DIR\" : \"OPEN_BOTS_HOME\"})");
   });
 });

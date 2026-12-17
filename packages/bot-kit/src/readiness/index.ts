@@ -21,7 +21,7 @@ import { mcpWarnings, planWarning, plural, settingsWarnings } from "./warnings.t
 import { serverLinksCheck } from "./serverLinks.ts";
 import { setAsideCheck } from "./setAside.ts";
 import { mcpServerLabel } from "./mcpOptIns.ts";
-import { SANDBOX_APPARMOR_SUMMARY } from "./runBlocker.ts";
+import { SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY } from "./runBlocker.ts";
 import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
 // ---------------------------------------------------------------- checklist
@@ -331,6 +331,9 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
   // The launcher says this (sandbox.mjs BWRAP_FLAW_MESSAGE) for a recorded bwrap older than 0.12.0.
   const flawed = (info?.sandbox.missing ?? []).some((entry) => /known flaw/i.test(entry));
   const seatbelt = seatbeltFailed(info);
+  // The launcher's botTmpTooLong line (sandbox.mjs): the folder's path is too long for the sandbox's
+  // sockets (Linux) or Claude's temp folder (macOS), and it names the setting to change.
+  const tooLong = (info?.sandbox.missing ?? []).find((entry) => /\bis too long for (?:the sandbox's sockets|Claude's sandbox)\b/u.test(entry)) ?? null;
   switch (sandboxState(info)) {
     case "unknown":
       // Unknown is not ok: with the requirement on and no sandbox, Bot sessions would not start.
@@ -356,6 +359,17 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         hint: [...warnings, "Apps that send, change or delete need it required: until then they stay read-only, unless you allow them anyway."].join(" "),
       });
     case "blocked":
+      if (tooLong !== null) {
+        // No tool fixes a path: installing them again can't help (the page used to offer `tools install`).
+        const setting = /\((OPEN_BOTS_[A-Z_]+)\)\s*$/u.exec(tooLong)?.[1] ?? "OPEN_BOTS_HOME";
+        return check({
+          ...base,
+          status: "error",
+          blocking: true,
+          summary: SANDBOX_FOLDER_TOO_LONG_SUMMARY,
+          hint: `Set ${setting} to a shorter folder in your home, then run \`${cli} setup\` again. ${tooLong}`,
+        });
+      }
       if (flawed) {
         // The launcher's recorded bwrap is older than 0.12.0 and nothing newer is on the server.
         return check({
@@ -699,7 +713,7 @@ export type { CheckStatus, ExecutorProbe, PushProbe, ReadinessAction, ReadinessC
 export { mcpWarnings, planWarning, settingsWarnings } from "./warnings.ts";
 export { serverLinksHomeNotice, SERVER_LINKS_HOME_AFTER, SERVER_LINKS_PIN_FAILING_HOME_MS } from "./serverLinks.ts";
 export { ALWAYS_ALLOWED_MCP_SERVERS, mcpServerLabel, parseMcpServerNames, reviewOptIns, type OptInReview } from "./mcpOptIns.ts";
-export { botRunBlocker, SANDBOX_APPARMOR_SUMMARY, SANDBOX_TOOLS_STATUS } from "./runBlocker.ts";
+export { botRunBlocker, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_TOOLS_STATUS } from "./runBlocker.ts";
 export { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
