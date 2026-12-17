@@ -58,6 +58,8 @@ import { startStaticServer } from "../../apps/openbots/src/static.mjs";
 import { launchChrome } from "./cdp.mjs";
 // @ts-ignore: plain JS helpers
 import { pageProbe } from "./perf-page.mjs";
+// @ts-ignore: plain JS helpers
+import { launcherStatus } from "../lib/launcherStatus.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -326,7 +328,8 @@ const cmdline = (pid: number) => {
     return "";
   }
 };
-const supervisorPid = () => (JSON.parse(openbots("status", "--json")) as { supervisorPid: number | null }).supervisorPid;
+// A stopped stack (a seed's `--keep-running` left, then stopped) reads as null, so the run starts it.
+const supervisorPid = () => (launcherStatus((args) => openbots(...args)) as { supervisorPid: number | null }).supervisorPid;
 /** The server's processes (the runtime's `t3` and what it started) and the rest of the launcher's. */
 function stackProcesses() {
   const map = children();
