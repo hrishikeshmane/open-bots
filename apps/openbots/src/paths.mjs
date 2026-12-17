@@ -1,6 +1,5 @@
 // Where the launcher keeps state, and the guards that keep it away from the
 // user's own T3 installs.
-import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -619,11 +618,32 @@ export function assertIsolated(layout, ports, options = {}) {
   // T3 checkpoints projects that live inside git repos, and hides Scratch when
   // its home is inside one. Keep the isolated home outside every checkout.
   if (options.skipGitCheck !== true) {
-    const probe = nearestExistingDir(layout.t3Home);
-    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: probe, encoding: "utf8" });
-    if (top.status === 0) {
-      throw new IsolationError(`${layout.t3Home} is inside the git checkout ${top.stdout.trim()}; use a directory outside any repo`);
+    const top = gitCheckoutAbove(nearestExistingDir(layout.t3Home));
+    if (top !== null) {
+      throw new IsolationError(`${layout.t3Home} is inside the git checkout ${top}; use a directory outside any repo`);
     }
+  }
+}
+
+/**
+ * The git checkout `dir` is in (the nearest dir at or above it, real path, holding a `.git`
+ * repository dir or a `gitdir:` file, as git looks), or null. Read from the files, never by
+ * running git: on a Mac without Apple's command line tools `git` is a stand-in that offers to
+ * install them, and every `openbots` command asks this.
+ */
+export function gitCheckoutAbove(dir) {
+  let current = canonicalPath(dir);
+  for (;;) {
+    const dotGit = path.join(current, ".git");
+    try {
+      const stat = fs.statSync(dotGit);
+      if (stat.isDirectory() ? fs.existsSync(path.join(dotGit, "HEAD")) : stat.isFile() && /^gitdir: /.test(fs.readFileSync(dotGit, "utf8").slice(0, 8))) return current;
+    } catch {
+      // No .git here: look further up.
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    current = parent;
   }
 }
 

@@ -103,6 +103,11 @@ installs the `openbots` command instead of the app, so macOS has nothing to ask 
 One thing a Mac doesn't have yet: [a Bot's own browser](computer.md) works on Linux only today.
 Chats, connected apps, routines and group chats all work on a Mac.
 
+A Bot that runs `git` needs Apple's command line tools. Without them, `git` is a stand-in that only
+offers to install the tools, so the Bot's command fails; `python3` does the same unless you installed
+a Python of your own. `openbots status` and `openbots setup` say so. Run `xcode-select --install`
+once; no restart is needed.
+
 ### Open it on Linux
 
 - **Debian and Ubuntu:** `sudo apt install ./OpenBots-<version>-amd64.deb` (or `-arm64.deb`).
