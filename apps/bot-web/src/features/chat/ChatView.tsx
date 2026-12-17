@@ -6,6 +6,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
 import { plainSnippet } from "@open-bots/bot-kit/search";
+import { tryAgainOf } from "@open-bots/bot-kit/chat";
 import { chatSafetyLine, composerTurn, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, helperInDock, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, withUnreachablePending, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import type { PermissionLevel } from "@open-bots/bot-kit/permissions";
@@ -17,7 +18,7 @@ import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
+import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ModelRef, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { ArchiveRestoreIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -37,6 +38,7 @@ import { usePrefs } from "../../lib/prefs";
 import { useReachCause } from "../../lib/reach";
 import { useBotAccess, useBotConnectorCatalog, useBotConnectors, useConnectorCatalog } from "../../lib/connectors";
 import { useLimitFeedEvents } from "../../lib/limits";
+import { runRoutineNowChecked } from "../../lib/codexBots";
 import { ChatAnnouncer } from "./ChatAnnouncer";
 import { chatStatus } from "./chatStatus";
 import { ChatHeader } from "./ChatHeader";
@@ -360,11 +362,14 @@ export function ChatView(props: {
   const latestUserTexts = controller.userTexts;
   const latestSend = modelBlocked ? refuseSend : controller.send;
   const latestTryAgainIds = chat === null ? null : fallbackTryAgainIds(chat, botFallback);
+  // What Try again on a routine's run reads (the chat, where, which Bot, the host's models).
+  const retryContextRef = useRef({ chat, environmentId, slug: slugOfBot, models: hostModels });
   useLayoutEffect(() => {
     sendRef.current = latestSend;
     userTextsRef.current = latestUserTexts;
     tryAgainIdsRef.current = latestTryAgainIds;
-  }, [latestSend, latestUserTexts, latestTryAgainIds]);
+    retryContextRef.current = { chat, environmentId, slug: slugOfBot, models: hostModels };
+  }, [latestSend, latestUserTexts, latestTryAgainIds, chat, environmentId, slugOfBot, hostModels]);
   const actions: FeedActions = useMemo(
     () => ({
       onEditDraft: (row: Extract<BotFeedRow, { kind: "draft" }>) => {
@@ -372,7 +377,19 @@ export function ChatView(props: {
         setEditing({ requestId: row.approval.requestId, toolName: row.toolName, label: `Changes to the ${row.draft.kind === "message" ? "post" : row.draft.kind === "email" ? "email" : "draft"}${to}` });
         composer.current?.focus();
       },
-      onRetryRun: () => {
+      onRetryRun: (runId: string | null) => {
+        // A routine's run is tried again as the routine (its own prompt, once); never by sending
+        // the person's newest message, which a routine's run never answered.
+        const again = retryContextRef.current.chat === null ? ({ kind: "message" } as const) : tryAgainOf(retryContextRef.current.chat, runId);
+        if (again.kind === "routine") {
+          const { chat: current, environmentId: env, slug, models } = retryContextRef.current;
+          const run = current?.runs.find((candidate) => candidate.id === runId);
+          const model: ModelRef | null = run?.instanceId && run.model ? ({ instanceId: run.instanceId, model: run.model } as ModelRef) : null;
+          void runRoutineNowChecked({ environmentId: env, id: again.routineId, model, slug, models }).then((result) => {
+            if (!result.ok) toast({ type: "error", title: result.error });
+          });
+          return;
+        }
         const last = userTextsRef.current.at(-1);
         const ids = tryAgainIdsRef.current;
         if (last) void sendRef.current(last, ids === null ? {} : { ids });
