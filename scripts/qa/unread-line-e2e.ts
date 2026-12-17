@@ -183,7 +183,8 @@ async function readOnServer(threadId: string, label: string) {
   const started = Date.now();
   let seen: { mark: string | null; newest: string | null } = { mark: null, newest: null };
   for (;;) {
-    const projection = (await withT3Script(t3(), (client) => client.projection(threadId))) as { thread?: { lastVisitedAt?: string | null }; messages?: ReadonlyArray<{ createdAt?: string }> };
+    // The projection's times are date objects; their JSON is the ISO string.
+    const projection = JSON.parse(JSON.stringify(await withT3Script(t3(), (client) => client.projection(threadId)))) as { thread?: { lastVisitedAt?: string | null }; messages?: ReadonlyArray<{ createdAt?: string }> };
     seen = { mark: projection.thread?.lastVisitedAt ?? null, newest: (projection.messages ?? []).map((message) => message.createdAt ?? "").sort().at(-1) ?? null };
     if ((seen.mark !== null && seen.newest !== null && Date.parse(seen.mark) >= Date.parse(seen.newest)) || Date.now() - started > 30_000) break;
     await sleep(250);
