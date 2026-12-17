@@ -34,8 +34,8 @@ openbots tools install
 ```
 
 From a terminal, `install` then also downloads the browser a Bot's computer uses
-([A Bot's own browser](computer.md)). If OpenBots is already running, run `openbots restart`
-afterwards so the Bots get the new `PATH`.
+([A Bot's own browser](computer.md)). If OpenBots is already running, the Bots get the new tools
+on their `PATH` within 30 seconds, with no restart.
 
 `--from` takes another copy instead: a directory `scripts/sandbox-tools/build.mjs` wrote, a
 `file://` URL of one, or an `https://` URL that serves the same files. To make one yourself on any
@@ -150,7 +150,7 @@ glibc. Then hand both tools to OpenBots:
 openbots tools record --bwrap ~/openbots-tools/bubblewrap-0.13.1/build/bwrap --socat ~/openbots-tools/usr/bin/socat
 ```
 
-If OpenBots is already running, run `openbots restart` afterwards.
+If OpenBots is already running, the Bots get them within 30 seconds, with no restart.
 
 ## What `install` and `record` do
 

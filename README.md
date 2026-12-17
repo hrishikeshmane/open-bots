@@ -59,7 +59,7 @@ openbots setup            # downloads the chat server once, then opens OpenBots,
 install-cli names the file to put that `export` line in, so new terminals find `openbots` too.
 
 It keeps its data in `~/.openbots`, as an installed copy does, and `openbots stop`, `start` and
-`status` work as below. `git pull`, then `npm run setup`, `npm run build` and `openbots setup` again,
+`status` work as in [Commands](docs/guide/commands.md). `git pull`, then `npm run setup`, `npm run build` and `openbots setup` again,
 moves it to the newest code. More in [From a checkout](docs/guide/install.md#from-a-checkout); to
 work on OpenBots itself, see [Contributing](CONTRIBUTING.md).
 
