@@ -219,7 +219,6 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
   const base = { id: "bots-instance", group: "bots" as const, title: "Bots setup", blocking: true };
   if (input.connection.state !== "connected") return check({ ...base, status: connecting(input) ? "pending" : "off", summary: "Known once connected." });
   if (botsNotKnownYet(input, info)) return check({ ...base, status: "pending", summary: "Checking…" });
-  const where = info?.configDir ? ` · ${info.configDir}` : "";
   if (info !== null && !info.settingsPresent) {
     return check({
       ...base,
@@ -259,11 +258,12 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
     return check({
       ...base,
       status: "warning",
-      summary: `${bots.instanceId}${where} · settings.json: ${dropped > 0 ? `${plural(dropped, "key")} dropped permanently` : plural(issues.length, "problem")}`,
+      // A person's words: no instance id and no folder path in what Settings shows.
+      summary: `Their Claude settings: ${dropped > 0 ? `${plural(dropped, "key")} dropped permanently` : plural(issues.length, "problem")}`,
       hint: "The launcher keeps the policy valid; a dropped key stays dropped until you restore a valid value by hand.",
     });
   }
-  return check({ ...base, status: "ok", summary: `${bots.instanceId}${where}` });
+  return check({ ...base, status: "ok", summary: "Ready, with Claude settings of their own." });
 }
 
 function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): ReadinessCheck {

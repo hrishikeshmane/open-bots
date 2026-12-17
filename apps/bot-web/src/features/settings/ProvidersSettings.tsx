@@ -6,22 +6,27 @@
  * menu shows (its plan, the share used, when it resets) and the Bots' tokens over 7 days. A signed-in
  * provider whose account isn't that one has its own usage under its row. The server's own Claude
  * and Codex (always off here) are the last fold. While the Bots' Claude needs you, its row holds
- * setup's own Connect Claude card (onboarding/ConnectClaude, install-ux's flow), never a second one.
+ * setup's own Connect Claude card (onboarding/ConnectClaude, install-ux's flow), never a second one:
+ * the card is the way to sign in (Claude Code's own terminal sign-in is its "Try another way"), so
+ * the Bots login check it stands for is left out under it. Signed in with Claude.ai, the row has a
+ * quiet Sign in again (where a refused turn's Sign in lands, focused): the same card and sign-in.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { botsClaudeNeed, builtinProviderChecks, codexWarningsOf, providerRows, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
+import { botsClaudeNeed, builtinProviderChecks, claudeLoginLabel, codexWarningsOf, providerRows, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { ClaudeAI, OpenAI } from "@open-bots/bot-ui/components/Icons";
 import { ProviderRow } from "@open-bots/bot-ui/components/ProviderRow";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { t3 } from "../../connection/client";
+import { useIsPhoneCredential } from "../../connection/control";
 import { ProviderUsage } from "../account/PlanCard";
 import { usePlan } from "../account/usePlan";
 import { launcherInfo } from "../connection/launcher";
-import { ConnectClaude } from "../onboarding/ConnectClaude";
+import { PHONE_TAP } from "../connection/ui";
+import { ConnectClaude, openSignInTab } from "../onboarding/ConnectClaude";
 import { ActionButton, CheckRow } from "../onboarding/ReadinessChecklist";
 import { useReadiness } from "../onboarding/useReadiness";
 import { Fold, PILL, Section, useTargeted } from "./rows";
@@ -53,6 +58,10 @@ function ProviderEntry(props: {
   readonly usage: boolean;
   /** Setup's Connect Claude card, while it has something to do. */
   readonly connect?: ReactNode;
+  /** Signed in: a quiet Sign in again (it opens the card above), and whether one just finished. */
+  readonly signInAgain?: { readonly start: () => void; readonly done: boolean };
+  /** The row was closed: a sign-in-again card it held goes too. */
+  readonly onClose?: () => void;
 }) {
   const { row } = props;
   const [open, setOpen] = useState(row.needsYou || props.targeted);
@@ -60,6 +69,18 @@ function ProviderEntry(props: {
   useEffect(() => {
     if (props.targeted || row.needsYou) setOpen(true);
   }, [props.targeted, row.needsYou]);
+  // Where a refused turn's Sign in lands: its Sign in again takes the focus, so Return signs in.
+  const againButton = useRef<HTMLButtonElement>(null);
+  const canSignInAgain = props.signInAgain !== undefined;
+  useEffect(() => {
+    if (props.targeted && canSignInAgain) againButton.current?.focus({ preventScroll: true });
+  }, [props.targeted, canSignInAgain]);
+  const openChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) props.onClose?.();
+  };
+  // The card is the sign-in: the Bots login check (its terminal way) isn't repeated under it.
+  const checks = props.connect ? row.checks.filter((check) => check.id !== "bots-login") : row.checks;
   const codexWarnings = row.id === "codex" ? codexWarningsOf(props.report.warnings) : [];
   return (
     <div className="min-w-0 scroll-mt-4" id={row.id}>
@@ -81,13 +102,27 @@ function ProviderEntry(props: {
         displayName={row.title}
         headline={row.headline}
         icon={row.id === "claude" ? <ClaudeAI aria-hidden className="size-5 shrink-0" /> : <OpenAI aria-hidden className="size-5 shrink-0 text-foreground" />}
-        onOpenChange={setOpen}
+        onOpenChange={openChange}
         open={open}
         status={row.dot}
       >
         {props.connect ? <div className="mb-3 min-w-0">{props.connect}</div> : null}
+        {props.signInAgain && !props.connect ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Button className={PHONE_TAP} data-testid={`provider-${row.id}-sign-in-again`} onClick={props.signInAgain.start} ref={againButton} size="xs" variant="outline">
+              Sign in again
+            </Button>
+            {props.signInAgain.done ? (
+              <span className="text-13 text-muted-foreground max-md:text-14" data-testid={`provider-${row.id}-signed-in-again`} role="status">
+                Signed in again.
+              </span>
+            ) : (
+              <span className="text-13 text-muted-foreground max-md:text-14">If a Bot asks you to sign in again.</span>
+            )}
+          </div>
+        ) : null}
         <ul className="overflow-hidden rounded-xl border border-border-soft bg-surface" data-testid={`provider-${row.id}-checks`}>
-          {row.checks.map((item) => (
+          {checks.map((item) => (
             <CheckRow codexWarnings={codexWarnings} environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} info={props.info} item={item} key={item.id} />
           ))}
         </ul>
@@ -115,6 +150,31 @@ export function ProvidersSettings() {
   const shownInstance = usePlan(environmentId).meter?.account.instanceId ?? BOTS_PROVIDER_INSTANCE_ID;
   const builtins = builtinProviderChecks(report);
   const allOff = builtins.length > 0 && builtins.every((item) => item.status === "off");
+  // Sign in again (signed in with Claude.ai, on the computer, with the launcher answering): the tab
+  // its click opens, until the card says it is done.
+  const phone = useIsPhoneCredential();
+  const [again, setAgain] = useState<{ readonly tab: Window | null } | null>(null);
+  const [signedInAgain, setSignedInAgain] = useState(false);
+  const canSignInAgain = claudeNeed === "ready" && claudeLoginLabel(claude) === "Claude.ai" && info !== null && !phone;
+  const loginCommand = info?.loginCommand ?? "claude";
+  const claudeCard =
+    claudeNeed !== "ready" && claudeNeed !== "checking" ? (
+      <ConnectClaude environmentId={environmentId} loginCommand={loginCommand} need={claudeNeed} otherWayAtOnce />
+    ) : again !== null && claudeNeed === "ready" ? (
+      <ConnectClaude
+        again={{
+          tab: again.tab,
+          onDone: (signedIn) => {
+            setAgain(null);
+            setSignedInAgain(signedIn);
+          },
+        }}
+        environmentId={environmentId}
+        loginCommand={loginCommand}
+        need={claudeNeed}
+        otherWayAtOnce
+      />
+    ) : null;
   return (
     <>
       <Section id="providers" title="Providers">
@@ -127,8 +187,18 @@ export function ProvidersSettings() {
             report={report}
             row={row}
             targeted={targeted[row.id]}
-            {...(row.id === "claude" && claudeNeed !== "ready" && claudeNeed !== "checking"
-              ? { connect: <ConnectClaude environmentId={environmentId} loginCommand={info?.loginCommand ?? "claude"} need={claudeNeed} /> }
+            {...(row.id === "claude" && claudeCard !== null ? { connect: claudeCard } : {})}
+            {...(row.id === "claude" && canSignInAgain
+              ? {
+                  signInAgain: {
+                    start: () => {
+                      setSignedInAgain(false);
+                      setAgain({ tab: openSignInTab() });
+                    },
+                    done: signedInAgain,
+                  },
+                  onClose: () => setAgain(null),
+                }
               : {})}
             // Usage once the provider is signed in: before that there is nothing to read (review S1).
             // Each provider shows its own account and its own Bots' tokens (CP-08), once.

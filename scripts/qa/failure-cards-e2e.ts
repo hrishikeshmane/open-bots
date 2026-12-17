@@ -129,11 +129,11 @@ try {
     { sleep: 400 },
     { screenshot: path.join(out, "sign-in-1440-dark.png") },
     ...theme(false),
-    // Sign in opens the providers; See usage the plan's usage.
+    // Sign in opens the chat's provider's row; See usage the plan's usage.
     { click: "[data-testid=error-sign-in]" },
     { waitFor: "[data-testid=settings]" },
     { sleep: 800 },
-    json("after-sign-in", "return { path: location.pathname, hash: location.hash, section: document.querySelector('[data-testid=settings]')?.getAttribute('data-section') ?? null };"),
+    json("after-sign-in", "return { path: location.pathname, hash: location.hash, row: new URLSearchParams(location.search).get('row'), section: document.querySelector('[data-testid=settings]')?.getAttribute('data-section') ?? null, claudeOpen: document.querySelector('[data-testid=provider-claude]')?.getAttribute('data-open') ?? null };"),
     ...openChat("usage"),
     { click: "[data-testid=error-see-usage]" },
     { waitFor: "[data-testid=settings]" },
@@ -184,7 +184,8 @@ try {
   check("the sign-in card keeps Try again as a quiet second tap, never a second primary", signIn?.buttons.map((button) => `${button.label}:${button.tone}`).join(",") === "Try again:ghost,Sign in:primary", signIn?.buttons);
   const usage = seen.get("usage") as Card | undefined;
   check("the usage card offers no Try again", usage !== undefined && usage !== null && !usage.buttons.some((button) => button.label === "Try again"), usage?.buttons);
-  check("Sign in opens Settings › Usage & providers", (seen.get("after-sign-in") as { section: string | null } | undefined)?.section === "usage", seen.get("after-sign-in"));
+  const afterSignIn = seen.get("after-sign-in") as { section: string | null; row: string | null; claudeOpen: string | null } | undefined;
+  check("Sign in opens Settings › Models and usage at the chat's provider's row, open", afterSignIn?.section === "usage" && afterSignIn.row === "claude" && afterSignIn.claudeOpen === "true", afterSignIn);
   check("See usage opens Settings › Usage & providers", (seen.get("after-see-usage") as { section: string | null } | undefined)?.section === "usage", seen.get("after-see-usage"));
   check("the phone shows the same one action", (seen.get("phone") as Card | undefined)?.action === "see-usage", seen.get("phone"));
   say(`screenshots in ${out}`);

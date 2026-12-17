@@ -236,6 +236,16 @@ use **Connect Claude** in the app: OpenBots picks it up within a minute, with no
 setup again. A `claude` somewhere else needs its folder on that `PATH`, then `openbots restart`. If
 it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
 running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
+In **Settings › Models and usage**, while Claude needs you, the Connect Claude card is the way to
+sign in there, with **Try another way** (the terminal command) under it from the start.
+
+**A Bot's reply says "Sign in again", but Settings says Claude is signed in.**
+Claude refused the sign-in it has. **Sign in** on that reply opens the **Claude** row in
+**Settings › Models and usage** with **Sign in again** ready: press it and sign in as with Connect
+Claude; the row says "Signed in again." when it is done, then **Try again** on the reply. That renews
+the sign-in OpenBots keeps for your Bots. On Linux, a sign-in you made yourself in Claude Code comes
+first: if the reply still says "Sign in again", use **Try another way** there, run `claude` and type
+`/login`.
 
 **Your Bots were signed in, and now a reply says "Sign in again".**
 Claude stopped accepting the sign-in (it ended, or was signed out elsewhere). Press **Sign in** on

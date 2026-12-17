@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ to, hash, ...rest }: { to: string; hash?: string; [key: string]: unknown }) => createElement("a", { ...rest, href: `${to}${hash ? `#${hash}` : ""}` }),
+  Link: ({ to, hash, search, ...rest }: { to: string; hash?: string; search?: { row?: string }; [key: string]: unknown }) => createElement("a", { ...rest, href: `${to}${search?.row ? `?row=${search.row}` : ""}${hash ? `#${hash}` : ""}` }),
 }));
 
 const { FailureCard } = await import("./FailureCard");
@@ -32,11 +32,11 @@ const row = (action: ErrorRow["action"], canRetry: boolean): ErrorRow => ({
   continues: true,
 });
 
-async function mount(next: ErrorRow, onRetry = () => {}) {
+async function mount(next: ErrorRow, onRetry = () => {}, signInRow?: "claude" | "codex") {
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
-  await act(async () => root.render(createElement(FailureCard, { modelSwitch: null, onRetry, row: next })));
+  await act(async () => root.render(createElement(FailureCard, { modelSwitch: null, onRetry, row: next, signInRow })));
   const buttons = [...element.querySelectorAll<HTMLElement>("button, a")];
   return { element, buttons, labels: buttons.map((button) => button.textContent?.trim()), unmount: () => act(async () => root.unmount()) };
 }
@@ -47,10 +47,19 @@ describe("the failure card's one action", () => {
     expect(card.element.querySelector("[data-testid=error-card]")?.getAttribute("data-action")).toBe("sign-in");
     expect(card.labels).toEqual(["Try again", "Sign in"]);
     const signIn = card.element.querySelector("[data-testid=error-sign-in]");
-    expect(signIn?.getAttribute("href")).toBe("/settings#providers");
+    expect(signIn?.getAttribute("href")).toBe("/settings?row=providers#usage");
     expect(signIn?.getAttribute("data-tone")).toBe("primary");
     expect(card.element.querySelector("[data-testid=error-retry]")?.getAttribute("data-tone")).toBe("ghost");
     await card.unmount();
+  });
+
+  it("sign in: lands on the chat's own provider's row (where Claude's Sign in again is), not the list's top", async () => {
+    const claude = await mount(row("sign-in", true), () => {}, "claude");
+    expect(claude.element.querySelector("[data-testid=error-sign-in]")?.getAttribute("href")).toBe("/settings?row=claude#usage");
+    await claude.unmount();
+    const codex = await mount(row("sign-in", true), () => {}, "codex");
+    expect(codex.element.querySelector("[data-testid=error-sign-in]")?.getAttribute("href")).toBe("/settings?row=codex#usage");
+    await codex.unmount();
   });
 
   it("see usage: the plan's usage, never a retry", async () => {

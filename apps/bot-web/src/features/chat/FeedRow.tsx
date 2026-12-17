@@ -38,6 +38,8 @@ export interface FeedActions {
   readonly onRetryRun: (runId: string | null) => void;
   /** For a run whose model isn't available here (FI-02): the switch the error card offers. */
   readonly modelSwitch?: ModelSwitchAction | null;
+  /** The Settings row of the provider this chat runs on: where a sign-in refusal's Sign in lands. */
+  readonly signInRow?: "claude" | "codex";
   /** A Bot's home chat: what its routine proposal cards create with; null elsewhere. */
   readonly proposals?: ProposalContext | null;
   /** The Bot whose chats its chat-link rows open (docs/hld/side-chats.md); null in a raw thread. */
@@ -439,7 +441,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
         />,
       );
     case "error":
-      return inBot(<FailureCard modelSwitch={props.actions.modelSwitch} onRetry={() => props.actions.onRetryRun(row.runId)} row={row} settled={props.settled} />);
+      return inBot(<FailureCard modelSwitch={props.actions.modelSwitch} onRetry={() => props.actions.onRetryRun(row.runId)} row={row} settled={props.settled} signInRow={props.actions.signInRow} />);
     case "artifact":
       return inBot(<HtmlArtifact environmentId={props.environmentId} html={row.html} />);
     case "chat-link":

@@ -698,8 +698,8 @@ export function ChatView(props: {
   const primaryOfferContext = primaryOffer.context;
   const starterOfferContext = starterHeld ? null : starterOffer.context;
   const feedActions = useMemo(
-    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext, primaryOffer: primaryOfferContext, starterOffer: starterOfferContext }),
-    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext, primaryOfferContext, starterOfferContext],
+    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), signInRow: driver === "codex" ? "codex" : "claude", proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext, primaryOffer: primaryOfferContext, starterOffer: starterOfferContext }),
+    [actions, modelSwitch, driver, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext, primaryOfferContext, starterOfferContext],
   );
   // The decisions dock (simplify-v04 change 5): what waits on you leaves the feed for the dock above
   // the composer. A handoff waits while its card offers a tap (on a phone too: the dock says where

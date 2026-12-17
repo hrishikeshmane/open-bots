@@ -34,6 +34,12 @@ describe("codexReadinessChecks", () => {
     expect(byId(checks)["codex-bots-login"]!.summary).toMatch(/Bedrock/);
     expect(codexRunBlocker(checks)).toBeNull();
   });
+
+  it("says the Codex Bots' setup in a person's words: no instance id, no folder path", () => {
+    const row = byId(codexReadinessChecks(input()))["codex-bots-instance"]!;
+    expect(row.summary).toBe("Ready, with Codex settings of their own.");
+    expect(`${row.summary} ${row.hint ?? ""}`).not.toMatch(/codex-bots|\/s\//);
+  });
   it("asks for Set up before the config exists, then before T3 has the instance", () => {
     expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ configPresent: false }) } })))["codex-bots-instance"]).toMatchObject({ status: "todo", action: "ensure-codex-bots" });
     expect(byId(codexReadinessChecks(input({ status: status({ configured: false }) })))["codex-bots-instance"]).toMatchObject({ status: "todo", action: "ensure-codex-bots" });

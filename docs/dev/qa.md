@@ -32,7 +32,7 @@ fail](#checks-that-sometimes-fail).
 | `chat-feel-e2e.ts` | `--only chat-feel` | Paced replies, arrivals, the typing hold | the suite | 2 min (load 5-6, suite) |
 | `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll; typed lines keep the newest row above the composer, and move nothing while you have scrolled up | the suite | 2 min (load 5-7, suite) |
 | `claude-locked-down-e2e.ts` | `--only claude-locked-down` | A locked-down Claude Bot asked to run a command: before, the card and the sandbox; locked, no card, no tool offered, the witness never runs (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 3-20), 10 checks |
-| `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 7-15), 15 checks |
+| `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 7-15), 16 checks |
 | `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 13 checks |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
 | `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex, or (as the two below) when the Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
@@ -1084,10 +1084,10 @@ kept in `unknown`; every request is in `log`.
   check (rightly) keeps them off a Bot's PATH.
 - A host without a Claude Code binary (`--claude <path>`, else `findNativeClaude`) or without user
   namespaces gets one SKIP line and exit 2.
-- `claude-refused-e2e.ts` says on a NOTE line (never a pass) whether Settings › Models and usage
-  offers a way to sign in again after a refused token: today it doesn't, because the server's own
-  sign-in check still reads the login file as signed in. Its "again" steps sign in through the
-  launcher's own sign-in route, the one that control would call.
+- `claude-refused-e2e.ts` checks that the card's Sign in opens Settings' Claude row with a quiet
+  Sign in again, focused (the server's own sign-in check still reads the login file as signed in, so
+  that row shows no Connect Claude card). Its "again" steps sign in through the launcher's own
+  sign-in route, the one that control calls.
 
 | Script | What it walks |
 | --- | --- |
