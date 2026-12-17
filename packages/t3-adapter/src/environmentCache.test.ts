@@ -269,6 +269,16 @@ describe("the IndexedDB orchestration cache", () => {
     stuck.fail.hang = true;
     expect(Option.isNone(await run(open(stuck, { operationMs: 30 }).loadShell(envA)))).toBe(true);
 
+    // A load gives up at loadMs, not at the 3 s every other call gets: the page's shell waits on it
+    // before it asks the server (an open stuck behind a page in the back/forward cache held every
+    // chat page blank for 3 s).
+    const behind = fakeIndexedDb();
+    behind.fail.hang = true;
+    const started = Date.now();
+    expect(Option.isNone(await run(open(behind, { operationMs: 3_000, loadMs: 40 }).loadShell(envA)))).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(CACHE_LIMITS.loadMs).toBeLessThanOrEqual(500);
+
     // The disk is full: the save is dropped and what was there stays.
     const full = fakeIndexedDb();
     const store = open(full);
