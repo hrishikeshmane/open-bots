@@ -224,7 +224,10 @@ export async function downloadArchive(want, dest, { fetchImpl, log = () => {}, o
     try {
       const reader = response.body.getReader();
       for (;;) {
-        const { done, value } = await reader.read();
+        // The connection dropped part way (Node's "terminated"): the network's, as a request with no answer is (openHttps).
+        const { done, value } = await reader.read().catch((error) => {
+          throw Object.assign(new Error(`the download from ${new URL(want.url).host} stopped part way (${error?.cause?.code ?? error?.message ?? error})`), { unreachable: true });
+        });
         if (done) break;
         size += value.length;
         if (size > max) {

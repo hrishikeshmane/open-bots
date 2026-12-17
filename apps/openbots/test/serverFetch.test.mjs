@@ -282,12 +282,31 @@ describe("ensureServerArchive", () => {
     };
     await assert.rejects(ensureServerArchive(want, { cache, fetchImpl: offline }), (error) => {
       assert.equal(error.message, `couldn't reach ${new URL(want.url).host} (no network? ENOTFOUND)`);
+      assert.equal(error.unreachable, true, "no answer: the network's");
       return true;
     });
     const slow = async () => {
       throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     };
-    await assert.rejects(ensureServerArchive(want, { cache, fetchImpl: slow }), /didn't answer in \d+ s$/);
+    await assert.rejects(ensureServerArchive(want, { cache, fetchImpl: slow }), (error) => /didn't answer in \d+ s$/.test(error.message) && error.unreachable === true);
+    // A connection that drops part way through the body is the network's too, and leaves nothing behind.
+    const dropped = async () => {
+      let sent = false;
+      const body = new ReadableStream({
+        pull(controller) {
+          if (sent) return controller.error(Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) }));
+          sent = true;
+          controller.enqueue(new Uint8Array(16));
+        },
+      });
+      return new Response(body, { status: 200 });
+    };
+    await assert.rejects(ensureServerArchive(want, { cache, fetchImpl: dropped }), (error) => {
+      assert.equal(error.message, `the download from ${new URL(want.url).host} stopped part way (UND_ERR_SOCKET)`);
+      assert.equal(error.unreachable, true);
+      return true;
+    });
+    assert.equal(fs.existsSync(cachedArchive(want, cache)), false, "no partial archive");
     assert.equal(fs.existsSync(cachedArchive(want, cache)), false);
   });
 
