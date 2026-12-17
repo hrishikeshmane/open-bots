@@ -3,6 +3,7 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CheckIcon, CircleCheckIcon, CircleHelpIcon, CircleDashedIcon, CircleMinusIcon, CopyIcon, OctagonAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { SwapIcon } from "@open-bots/bot-ui/components/SwapIcon";
 
 
 /**
@@ -92,7 +93,7 @@ export function CommandLine(props: { readonly command: string; readonly classNam
         }}
         type="button"
       >
-        {copied ? <CheckIcon className="size-3.5 text-success" /> : <CopyIcon className="size-3.5" />}
+        <SwapIcon first={<CopyIcon className="size-3.5" />} second={<CheckIcon className="size-3.5 text-success" />} shown={copied ? "second" : "first"} />
       </button>
     </div>
   );

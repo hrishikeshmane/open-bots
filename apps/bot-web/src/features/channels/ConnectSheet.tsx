@@ -22,6 +22,7 @@ import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { BotPicker, ConnectFrame, ConnectSheetShell, defaultBotPick, DoneButton, DoneStep, Field, PairLater, PairStep, usePairingFlow, useSessionState, type PairWords } from "./ConnectShell";
 import { channelErrorText, foreignCodeText, FULL_SCOPE_REASONS, pairQuestion, PROFILE_LINES, PROFILE_TITLES, SCOPE_REASONS, SCOPES_LEFT_OUT, TRANSIT_LINE } from "./copy";
 import { setSlackView, slackOf, useChannels } from "./store";
+import { SwapIcon } from "@open-bots/bot-ui/components/SwapIcon";
 
 export type ConnectStep = 0 | 1 | 2 | 3;
 const STEPS = ["Create the app", "Tokens", "Pair"] as const;
@@ -98,7 +99,7 @@ function CreateStep(props: { readonly profile: SlackProfile; readonly onProfile:
             size="xs"
             variant="outline"
           >
-            {copied ? <CheckIcon /> : <CopyIcon />}
+            <SwapIcon first={<CopyIcon />} second={<CheckIcon />} shown={copied ? "second" : "first"} />
             {copied ? "Copied" : "Copy"}
           </Button>
         </div>

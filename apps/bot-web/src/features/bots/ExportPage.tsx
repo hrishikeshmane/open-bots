@@ -28,6 +28,7 @@ import { FormSection } from "./BotForm";
 import { useBotRecord, type BotDirectory } from "../../lib/bots";
 import { DirectoryGate, Notice } from "./parts";
 import { TaskModal } from "./TaskModal";
+import { SwapIcon } from "@open-bots/bot-ui/components/SwapIcon";
 
 const NEVER = [
   ["Memory", "what the Bot learned about you and your work"],
@@ -223,7 +224,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
               <DownloadIcon /> Download
             </Button>
             <Button className={cn(PHONE_TAP, "bg-control")} data-testid="export-copy" disabled={reading} onClick={() => void copy()} type="button" variant="ghost">
-              {copied ? <CheckIcon /> : <ClipboardIcon />}
+              <SwapIcon first={<ClipboardIcon />} second={<CheckIcon />} shown={copied ? "second" : "first"} />
               {copied ? "Copied" : "Copy JSON"}
             </Button>
           </div>

@@ -20,6 +20,7 @@ import {
   writeHighlightedHtml,
 } from "./highlight";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
+import { SwapIcon } from "../components/SwapIcon";
 
 const THREAD_FIND_IGNORE_PROPS = {
   "data-thread-find-ignore": "",
@@ -155,7 +156,7 @@ export function MarkdownCodeBlock({
           />
         }
       >
-        {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+        <SwapIcon first={<CopyIcon className="size-3" />} second={<CheckIcon className="size-3" />} shown={copied ? "second" : "first"} />
       </TooltipTrigger>
       <TooltipPopup side="top">{copyLabel}</TooltipPopup>
     </Tooltip>
