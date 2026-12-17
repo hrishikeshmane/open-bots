@@ -7,8 +7,7 @@
 //   refused  the sign-in ends, the next message: the chat card "Sign in again" (Claude Code's own
 //            words folded under Details), the sidebar row says so, Claude Code stops by itself;
 //   way out  the card's Sign in leads to Settings › Models and usage; what that page offers is
-//            written down (a way to sign in again there is unit follow-ups-8's to add; until it
-//            lands this script reports it on a NOTE line, never as a pass);
+//            the Claude row opens with a quiet Sign in again, focused;
 //   again    signed in again (the launcher's own sign-in, which the app's Connect Claude calls):
 //            nothing is sent by itself, the card's Try again sends the message once, on the new
 //            sign-in, and the reply shows without a reload.
@@ -111,14 +110,14 @@ try {
 
   // way out
   const href = card?.buttons.find((button) => button.testid === "error-sign-in")?.href ?? null;
-  check("way out: Sign in leads to Settings › Models and usage", href === "/settings#providers", href);
+  check("way out: Sign in leads to Settings › Models and usage, the Claude row", href === "/settings?row=claude#usage", href);
   await page.click("[data-testid=error-card]:last-of-type [data-testid=error-sign-in]").catch(() => page.evaluate("[...document.querySelectorAll('[data-testid=error-sign-in]')].at(-1).click(), 'noop'"));
   await sleep(2500);
   const settings = (await page.evaluate("(document.querySelector('[role=dialog]') ?? document.querySelector('main'))?.innerText ?? ''")) as string;
   const offers = (await page.evaluate("[...(document.querySelector('[role=dialog]') ?? document).querySelectorAll('button, a')].map((b) => b.innerText.trim()).filter((t) => /sign in|connect/i.test(t))")) as Array<string>;
   say(`     Settings › Models and usage reads: ${settings.replace(/\n+/g, " | ").replace(/\/\S+/g, "<path>").slice(0, 500)}`);
-  if (offers.length === 0) say("NOTE way out: Settings › Models and usage offers nothing to sign in again with (it reads the server's probe, still signed in); unit follow-ups-8 adds it");
-  else say(`     way out: Settings offers ${JSON.stringify(offers)}`);
+  const again = (await page.evaluate("document.activeElement?.getAttribute('data-testid') ?? null")) as string | null;
+  check("way out: the Claude row offers Sign in again, focused", offers.includes("Sign in again") && again === "provider-claude-sign-in-again", { offers, focused: again });
   await page.screenshot(path.join(shots, "03-settings-1440-light.png"));
 
   // again
