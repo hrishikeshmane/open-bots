@@ -522,7 +522,7 @@ function EditForm(props: {
         <Button className={PHONE_TAP} onClick={props.onCancel} size="sm" type="button" variant="ghost">
           Cancel
         </Button>
-        <Button className={PHONE_TAP} data-testid="save-bot" disabled={saving || needsReview || providerProblem !== null} form="edit-bot-form" type="submit">
+        <Button className={PHONE_TAP} busy={saving} data-testid="save-bot" disabled={needsReview || providerProblem !== null} form="edit-bot-form" type="submit">
           {saving ? <Spinner className="size-4" /> : null}
           {saving ? "Saving…" : "Save"}
           {saving ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}
@@ -611,7 +611,7 @@ export function DuplicateDialog(props: { readonly directory: BotDirectory; reado
           <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
             Cancel
           </Button>
-          <Button className={PHONE_TAP} data-testid="confirm-duplicate" disabled={busy || blocked !== null || !visibleName} onClick={() => void duplicate()} type="button">
+          <Button className={PHONE_TAP} busy={busy} data-testid="confirm-duplicate" disabled={blocked !== null || !visibleName} onClick={() => void duplicate()} type="button">
             {busy ? <Spinner className="size-4" /> : null}
             Duplicate
           </Button>

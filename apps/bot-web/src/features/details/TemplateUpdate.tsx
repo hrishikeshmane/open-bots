@@ -272,7 +272,7 @@ export function TemplateReviewDialog(props: {
           <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
             {TEMPLATE_REVIEW_COPY.cancel}
           </Button>
-          <Button className={PHONE_TAP} data-testid="template-review-update" disabled={busy || props.drifted === null || blocked} onClick={() => void update()} type="button">
+          <Button className={PHONE_TAP} busy={busy} data-testid="template-review-update" disabled={props.drifted === null || blocked} onClick={() => void update()} type="button">
             {busy ? <Spinner className="size-4" /> : null}
             {TEMPLATE_REVIEW_COPY.update}
           </Button>

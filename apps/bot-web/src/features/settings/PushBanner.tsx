@@ -124,7 +124,7 @@ export function PushBanner(props: { readonly source?: PermissionSource; readonly
             </p>
           </div>
           {shown === "allow" ? (
-            <Button className={PILL} data-testid="push-banner-allow" disabled={busy || leaving} onClick={() => void allow()} size="xs">
+            <Button className={PILL} busy={busy} data-testid="push-banner-allow" disabled={leaving} onClick={() => void allow()} size="xs">
               {busy ? "Allowing…" : "Allow"}
             </Button>
           ) : shown === "denied" ? (

@@ -78,7 +78,7 @@ export function IntroRestart(props: {
           </p>
         ) : null}
       </div>
-      <Button className="touch:h-11" data-testid="intro-restart" disabled={busy} onClick={() => void restart()} size="sm" variant="outline">
+      <Button className="touch:h-11" busy={busy} data-testid="intro-restart" onClick={() => void restart()} size="sm" variant="outline">
         {busy ? <Spinner className="size-4" /> : <RotateCcwIcon />}
         Restart intro
       </Button>

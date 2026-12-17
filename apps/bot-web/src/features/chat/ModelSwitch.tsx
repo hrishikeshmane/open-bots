@@ -101,7 +101,7 @@ export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly a
               </ChatCardButton>
             ) : null}
             {fresh ? (
-              <ChatCardButton data-testid="model-start-fresh" disabled={busy} onClick={() => void start(fresh.slug)} tone="primary">
+              <ChatCardButton busy={busy} data-testid="model-start-fresh" onClick={() => void start(fresh.slug)} tone="primary">
                 {busy ? <Spinner className="size-3.5" /> : null}
                 Start fresh on {fresh.name}
               </ChatCardButton>
@@ -143,7 +143,7 @@ export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly a
         </ChatCardButton>
       ) : null}
       {target ? (
-        <ChatCardButton data-testid="model-switch" disabled={busy} onClick={() => void switchTo(target.slug)} tone="primary">
+        <ChatCardButton busy={busy} data-testid="model-switch" onClick={() => void switchTo(target.slug)} tone="primary">
           {busy ? <Spinner className="size-3.5" /> : null}
           Switch to {target.name}
         </ChatCardButton>
@@ -213,7 +213,7 @@ export function ModelBlockedCard(props: { readonly modelName: string; readonly b
       {target || action?.botSlug ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {target ? (
-            <Button className={PHONE_TAP} data-testid="model-blocked-switch" disabled={busy} onClick={() => void switchTo(target.slug)} size="sm">
+            <Button className={PHONE_TAP} busy={busy} data-testid="model-blocked-switch" onClick={() => void switchTo(target.slug)} size="sm">
               {busy ? <Spinner className="size-4" /> : null}
               Switch to {target.name}
             </Button>

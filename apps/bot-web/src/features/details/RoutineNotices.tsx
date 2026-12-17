@@ -46,10 +46,10 @@ export function LimitCard(props: { readonly slug: string; readonly limits: BotLi
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5 ps-5.5">
-        <Button className={PHONE_TAP} data-testid="limit-keep" disabled={busy !== null} onClick={() => void act("keep")} size="xs" variant="outline">
+        <Button className={PHONE_TAP} busy={busy === "keep"} data-testid="limit-keep" disabled={busy !== null} onClick={() => void act("keep")} size="xs" variant="outline">
           {card.keepLabel}
         </Button>
-        <Button className={PHONE_TAP} data-testid="limit-raise" disabled={busy !== null} onClick={() => void act("raise")} size="xs">
+        <Button className={PHONE_TAP} busy={busy === "raise"} data-testid="limit-raise" disabled={busy !== null} onClick={() => void act("raise")} size="xs">
           {busy === "raise" ? "Resuming…" : card.raiseLabel}
         </Button>
       </div>
@@ -90,7 +90,7 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
             <span className="min-w-0 truncate">{routineTitle(props.routine.title)}</span>
             <span className="shrink-0">· Missed</span>
           </span>
-          <Button className={cn("shrink-0 rounded-full", PHONE_TAP)} data-testid="routine-run-now" disabled={busy} onClick={() => void run()} size="xs" variant="ghost">
+          <Button className={cn("shrink-0 rounded-full", PHONE_TAP)} busy={busy} data-testid="routine-run-now" onClick={() => void run()} size="xs" variant="ghost">
             {busy ? "Running…" : "Run now"}
           </Button>
         </div>
@@ -106,7 +106,7 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
           {routineTitle(props.routine.title)} missed {when}
           {props.missed.count > 1 ? <span className="text-muted-foreground"> · {props.missed.count} runs missed</span> : null}
         </span>
-        <Button className={PHONE_TAP} data-testid="routine-run-now" disabled={busy} onClick={() => void run()} size="xs" variant="outline">
+        <Button className={PHONE_TAP} busy={busy} data-testid="routine-run-now" onClick={() => void run()} size="xs" variant="outline">
           {busy ? "Running…" : "Run now"}
         </Button>
       </div>

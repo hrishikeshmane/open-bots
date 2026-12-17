@@ -419,7 +419,7 @@ function GrantEditor(props: {
             {busy === "revoke" ? <Spinner className="size-4" /> : null} Remove all apps
           </Button>
         ) : null}
-        <Button className={PHONE_TAP} data-testid="save-grants" disabled={busy !== null || !dirty || issues.blocking.length > 0} onClick={() => void save()} size="sm">
+        <Button className={PHONE_TAP} busy={busy === "save"} data-testid="save-grants" disabled={busy !== null || !dirty || issues.blocking.length > 0} onClick={() => void save()} size="sm">
           {busy === "save" ? <Spinner className="size-4" /> : null}
           {busy === "save" ? "Saving…" : "Save"}
         </Button>

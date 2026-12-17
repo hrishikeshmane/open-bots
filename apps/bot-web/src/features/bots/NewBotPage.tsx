@@ -380,7 +380,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
           </Button>
         }
       >
-        <Button className={PHONE_TAP} data-testid="create-bot" disabled={saving || providers.choices.length === 0} type="submit">
+        <Button className={PHONE_TAP} busy={saving} data-testid="create-bot" disabled={providers.choices.length === 0} type="submit">
           {saving ? <Spinner className="size-4" /> : null}
           {saving ? "Creating…" : "Create Bot"}
           {saving ? null : <ChordHint chord="mod+enter" className={cn("border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground")} />}

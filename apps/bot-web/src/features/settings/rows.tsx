@@ -302,7 +302,7 @@ export function ConfirmDialog(props: {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button className={cn(DIALOG_PILL, PHONE_TAP)} variant="ghost" />}>Cancel</AlertDialogClose>
-          <Button className={cn(DIALOG_PILL, PHONE_TAP)} data-testid={props.testId} disabled={props.busy === true} onClick={props.onConfirm} variant={props.tone ?? "destructive"}>
+          <Button className={cn(DIALOG_PILL, PHONE_TAP)} busy={props.busy === true} data-testid={props.testId} onClick={props.onConfirm} variant={props.tone ?? "destructive"}>
             {props.confirm}
           </Button>
         </AlertDialogFooter>

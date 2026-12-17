@@ -105,7 +105,7 @@ export function AppRequestCard(props: AppRequestCardProps) {
         <ChatCardFooter stack>
           {/* One decision row (FLOW-WALK A9): the primary pill last. */}
           {[...props.actions.filter((action) => (action.tone ?? "primary") !== "primary"), ...props.actions.filter((action) => (action.tone ?? "primary") === "primary")].map((action) => (
-            <ChatCardButton data-testid={action.testId} disabled={action.disabled === true || action.busy === true} key={action.testId} onClick={action.onClick} tone={action.tone ?? "primary"}>
+            <ChatCardButton busy={action.busy === true} data-testid={action.testId} disabled={action.disabled === true} key={action.testId} onClick={action.onClick} tone={action.tone ?? "primary"}>
               {action.busy ? <Spinner className="size-3.5" /> : null}
               {action.label}
             </ChatCardButton>

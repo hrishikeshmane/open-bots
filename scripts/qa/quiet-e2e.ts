@@ -1228,7 +1228,7 @@ try {
     { sleep: 1_200 },
     { click: "[data-testid=template-create-deal-watcher]" },
     { click: "[data-testid=template-preview] [data-testid=template-preview-create]" },
-    waitUntil("/^\\/bots\\/deal-watcher/.test(location.pathname) && document.querySelector('[data-testid=starter-offer][data-state=offered] [data-testid=starter-offer-on]:not([disabled])')", 40_000),
+    waitUntil("/^\\/bots\\/deal-watcher/.test(location.pathname) && document.querySelector('[data-testid=starter-offer][data-state=offered] [data-testid=starter-offer-on]:not([disabled],[aria-disabled=true])')", 40_000),
     { sleep: 600 },
     { viewport: [390, 844] },
     { sleep: 800 },

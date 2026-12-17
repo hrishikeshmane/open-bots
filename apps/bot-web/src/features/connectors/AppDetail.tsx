@@ -332,7 +332,7 @@ function RenameDialog(props: { readonly account: CatalogAccount; readonly open: 
             <Button onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
               Cancel
             </Button>
-            <Button data-testid="rename-account-save" disabled={busy} type="submit">
+            <Button busy={busy} data-testid="rename-account-save" type="submit">
               {busy ? <Spinner className="size-4" /> : null} Rename
             </Button>
           </DialogFooter>
@@ -380,7 +380,7 @@ function DisconnectDialog(props: { readonly app: CatalogApp; readonly requiremen
             {done ? "Done" : "Cancel"}
           </Button>
           {done ? null : (
-            <Button data-testid="confirm-disconnect" disabled={busy} onClick={() => void run()} variant="destructive">
+            <Button busy={busy} data-testid="confirm-disconnect" onClick={() => void run()} variant="destructive">
               {busy ? <Spinner className="size-4" /> : null} Disconnect
             </Button>
           )}

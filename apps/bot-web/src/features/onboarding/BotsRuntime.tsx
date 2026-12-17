@@ -228,7 +228,7 @@ function OptInConfirm(props: { readonly review: OptInReview | null; readonly bus
         </ul>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Cancel</AlertDialogClose>
-          <Button className={PHONE_TAP} data-testid="mcp-optin-confirm-save" disabled={props.busy} onClick={props.onConfirm} variant={flagged ? "destructive" : "default"}>
+          <Button className={PHONE_TAP} busy={props.busy} data-testid="mcp-optin-confirm-save" onClick={props.onConfirm} variant={flagged ? "destructive" : "default"}>
             {props.busy ? "Saving…" : "Add"}
           </Button>
         </AlertDialogFooter>
@@ -314,7 +314,7 @@ function OptInEditor(props: { readonly info: BotsProviderInfo }) {
         <Button className={PHONE_TAP} data-testid="mcp-optin-cancel" onClick={() => setOpen(false)} size="xs" type="button" variant="ghost">
           Cancel
         </Button>
-        <Button className={PHONE_TAP} data-testid="mcp-optin-save" disabled={busy || parsed.invalid.length > 0} size="xs" type="submit">
+        <Button className={PHONE_TAP} busy={busy} data-testid="mcp-optin-save" disabled={parsed.invalid.length > 0} size="xs" type="submit">
           {busy ? "Saving…" : "Review…"}
         </Button>
       </div>

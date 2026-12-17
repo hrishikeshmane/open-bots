@@ -8,7 +8,7 @@
  * - Enter or Space on a focused button presses it (a click), unless its keydown was prevented or
  *   the button is disabled.
  */
-import { act, createElement, useState } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -57,11 +57,16 @@ function SaveForm(props: { readonly saved: Array<string>; readonly finish: { cur
     props.saved.push(`save ${props.saved.length + 1}`);
     setSaving(true);
   };
-  return createElement(
-    "div",
-    null,
-    createElement(Button, { "data-testid": "save", onClick: run, ...(props.via === "busy" ? { busy: saving, disabled: !dirty } : { disabled: saving || !dirty }) }, saving ? "Saving…" : "Save"),
-    createElement("button", { "data-testid": "next", type: "button" }, "Next"),
+  const state = props.via === "busy" ? { busy: saving, disabled: !dirty } : { disabled: saving || !dirty };
+  return (
+    <div>
+      <Button data-testid="save" onClick={run} {...state}>
+        {saving ? "Saving…" : "Save"}
+      </Button>
+      <button data-testid="next" type="button">
+        Next
+      </button>
+    </div>
   );
 }
 
@@ -71,7 +76,7 @@ async function renderSave(via: "busy" | "disabled" = "busy") {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(SaveForm, { saved, finish, via })));
+  await act(async () => root!.render(<SaveForm finish={finish} saved={saved} via={via} />));
   const save = document.querySelector<HTMLButtonElement>("[data-testid=save]")!;
   return { saved, save, finish: (outcome: "saved" | "refused") => act(async () => finish.current!(outcome)) };
 }
@@ -153,7 +158,11 @@ describe("a busy Button", () => {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    await act(async () => root!.render(createElement(Button, { "data-testid": "off", disabled: true }, "Save")));
+    await act(async () => root!.render(
+        <Button data-testid="off" disabled>
+          Save
+        </Button>,
+      ));
     const off = document.querySelector<HTMLButtonElement>("[data-testid=off]")!;
     expect(off.disabled).toBe(true);
     expect(off.hasAttribute("aria-disabled")).toBe(false);
@@ -166,18 +175,16 @@ describe("a busy Button", () => {
     root = createRoot(host);
     await act(async () =>
       root!.render(
-        createElement(
-          Button,
-          {
-            "data-testid": "busy",
-            busy: true,
-            onKeyDown: () => heard.push("keydown"),
-            onKeyUp: () => heard.push("keyup"),
-            onMouseDown: () => heard.push("mousedown"),
-            onPointerDown: () => heard.push("pointerdown"),
-          },
-          "Saving…",
-        ),
+        <Button
+          busy
+          data-testid="busy"
+          onKeyDown={() => heard.push("keydown")}
+          onKeyUp={() => heard.push("keyup")}
+          onMouseDown={() => heard.push("mousedown")}
+          onPointerDown={() => heard.push("pointerdown")}
+        >
+          Saving…
+        </Button>,
       ),
     );
     const busy = document.querySelector<HTMLButtonElement>("[data-testid=busy]")!;
@@ -196,11 +203,16 @@ describe("a busy Button", () => {
     root = createRoot(host);
     await act(async () =>
       root!.render(
-        createElement(
-          "form",
-          { onSubmit: (event: Event) => (event.preventDefault(), submitted.push("submit")) },
-          createElement(Button, { "data-testid": "create", busy: true, type: "submit" }, "Creating…"),
-        ),
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitted.push("submit");
+          }}
+        >
+          <Button busy data-testid="create" type="submit">
+            Creating…
+          </Button>
+        </form>,
       ),
     );
     const create = document.querySelector<HTMLButtonElement>("[data-testid=create]")!;

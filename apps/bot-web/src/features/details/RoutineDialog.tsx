@@ -781,6 +781,7 @@ export function RoutineDialog(props: {
                 </Button>
                 <Button
                   className={cn(PHONE_TAP, onceOver !== null && "hidden")}
+                  busy={busy === "pause"}
                   data-testid="routine-pause"
                   disabled={busy !== null || onceOver !== null}
                   onClick={() =>
@@ -801,6 +802,7 @@ export function RoutineDialog(props: {
                 </Button>
                 <Button
                   className={PHONE_TAP}
+                  busy={busy === "run"}
                   data-testid="routine-run"
                   disabled={busy !== null}
                   onClick={() => void act("run", () => runRoutineNowChecked({ environmentId: bot.environmentId, id: routine.id, model: routine.model, slug: bot.slug, models: hostModels }), `Sent ${routineTitle(routine.title)} to the chat`)}
@@ -815,7 +817,7 @@ export function RoutineDialog(props: {
               <span className="max-sm:hidden" />
             )}
             {!shift && editable ? (
-              <Button className={PHONE_TAP} data-testid="routine-save" disabled={busy !== null || target === null || !dirty} onClick={() => void save()} size="sm">
+              <Button className={PHONE_TAP} busy={busy === "save"} data-testid="routine-save" disabled={busy !== null || target === null || !dirty} onClick={() => void save()} size="sm">
                 {busy === "save" ? "Saving…" : routine ? "Save" : "Create routine"}
               </Button>
             ) : null}
@@ -831,7 +833,7 @@ export function RoutineDialog(props: {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Keep it</AlertDialogClose>
-            <Button className={PHONE_TAP} data-testid="routine-delete-confirmed" disabled={busy === "delete"} onClick={() => void remove()} variant="destructive">
+            <Button className={PHONE_TAP} busy={busy === "delete"} data-testid="routine-delete-confirmed" onClick={() => void remove()} variant="destructive">
               Delete routine
             </Button>
           </AlertDialogFooter>

@@ -88,8 +88,8 @@ function StopAllDialog() {
           {list.length > 0 ? (
             <Button
               className={PHONE_TAP}
+              busy={busy}
               data-testid="stop-all-confirm-stop"
-              disabled={busy}
               onClick={async () => {
                 setBusy(true);
                 // Decided again at this moment (actions.stopBots), from these names; every room stops too.

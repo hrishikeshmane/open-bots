@@ -212,7 +212,7 @@ function StepActions(props: { readonly flow: Flow; readonly view: TelegramView |
         <Button className={PHONE_TAP} onClick={props.onClose} variant="ghost">
           Cancel
         </Button>
-        <Button className={PHONE_TAP} data-testid="channels-save-tokens" disabled={!flow.botReady || flow.busy} onClick={() => void flow.saveToken()}>
+        <Button className={PHONE_TAP} busy={flow.busy} data-testid="channels-save-tokens" disabled={!flow.botReady} onClick={() => void flow.saveToken()}>
           {flow.busy ? <Spinner className="size-4" /> : null}
           {flow.busy ? "Checking with Telegram…" : "Save and pair"}
         </Button>

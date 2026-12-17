@@ -214,7 +214,7 @@ function StepBody(props: {
     case "start":
       return (
         <>
-          <Button className={cn("min-w-44", PHONE_TAP)} data-testid="connect-claude-start" disabled={props.busy} onClick={() => void props.begin(step.then)} size="lg">
+          <Button className={cn("min-w-44", PHONE_TAP)} busy={props.busy} data-testid="connect-claude-start" onClick={() => void props.begin(step.then)} size="lg">
             {props.busy ? <Spinner className="size-4" /> : null}
             Connect Claude
           </Button>
@@ -267,7 +267,7 @@ function StepBody(props: {
             <p className="text-14 font-medium text-strong max-md:text-15">{step.message}</p>
             <p className="text-13 text-muted-foreground max-md:text-14">{step.next}</p>
           </div>
-          <Button className={cn("min-w-32", PHONE_TAP)} data-testid="connect-claude-retry" disabled={props.busy} onClick={() => void props.begin(step.retry)} size="lg">
+          <Button className={cn("min-w-32", PHONE_TAP)} busy={props.busy} data-testid="connect-claude-retry" onClick={() => void props.begin(step.retry)} size="lg">
             Try again
           </Button>
           {errorLine}
@@ -331,7 +331,7 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
           </label>
           <div className="flex gap-2">
             <Input autoComplete="off" className="min-w-0 flex-1" data-testid="connect-claude-code" id="connect-claude-code" nativeInput onChange={(event) => setCode(event.currentTarget.value)} spellCheck={false} value={code} />
-            <Button className={PHONE_TAP} data-testid="connect-claude-code-send" disabled={sending || code.trim() === ""} type="submit" variant={codeFirst ? "default" : "outline"}>
+            <Button className={PHONE_TAP} busy={sending} data-testid="connect-claude-code-send" disabled={code.trim() === ""} type="submit" variant={codeFirst ? "default" : "outline"}>
               {sending ? <Spinner className="size-4" /> : null}
               Continue
             </Button>

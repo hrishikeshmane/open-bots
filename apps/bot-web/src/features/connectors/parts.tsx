@@ -281,7 +281,7 @@ export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly 
       </div>
       <div className="flex flex-wrap gap-2 ps-6.5">
         {policy.nonReadAllowed ? (
-          <SmallButton data-testid="disallow-unsandboxed" disabled={busy} onClick={() => void stop()} variant="outline">
+          <SmallButton busy={busy} data-testid="disallow-unsandboxed" onClick={() => void stop()} variant="outline">
             {busy ? <Spinner className="size-3.5" /> : null} Stop allowing
           </SmallButton>
         ) : (
@@ -331,7 +331,7 @@ export function AllowUnsandboxedDialog(props: { readonly policy: Pick<SandboxPol
           <Button onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
             Cancel
           </Button>
-          <Button data-testid="confirm-allow-unsandboxed" disabled={busy} onClick={() => void run()} variant="destructive">
+          <Button busy={busy} data-testid="confirm-allow-unsandboxed" onClick={() => void run()} variant="destructive">
             {busy ? <Spinner className="size-4" /> : null} Allow anyway
           </Button>
         </DialogFooter>

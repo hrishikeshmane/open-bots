@@ -56,7 +56,7 @@ export function ProviderNotAllowed(props: {
           </p>
         ) : null}
       </div>
-      <Button className={PHONE_TAP} data-testid="provider-move" disabled={busy} onClick={() => void move()} size="sm">
+      <Button className={PHONE_TAP} busy={busy} data-testid="provider-move" onClick={() => void move()} size="sm">
         {busy ? <Spinner className="size-4" /> : null}
         Move to Bots (Claude)
       </Button>

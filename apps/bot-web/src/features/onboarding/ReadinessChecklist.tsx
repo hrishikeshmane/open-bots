@@ -111,7 +111,7 @@ export function ActionButton(props: { readonly item: ReadinessCheck; readonly en
       break;
     case "refresh-bots":
       button = (
-        <Button className={PHONE_TAP} data-testid="readiness-recheck-login" disabled={check.busy || environmentId === null} onClick={() => void check.run()} size="xs" variant="outline">
+        <Button className={PHONE_TAP} busy={check.busy} data-testid="readiness-recheck-login" disabled={environmentId === null} onClick={() => void check.run()} size="xs" variant="outline">
           <RefreshCwIcon className={check.busy ? "motion-safe:animate-spin" : undefined} />
           {check.busy ? "Re-checking…" : "Re-check"}
         </Button>
@@ -257,7 +257,7 @@ export function Diagnostics() {
         <p className="min-w-0 flex-1 text-13 text-muted-foreground max-md:text-14" data-testid="readiness-summary">
           {readinessSummary(report)}
         </p>
-        <Button className={PHONE_TAP} data-testid="readiness-recheck" disabled={check.busy} onClick={() => void check.run()} size="xs" variant="outline">
+        <Button className={PHONE_TAP} busy={check.busy} data-testid="readiness-recheck" onClick={() => void check.run()} size="xs" variant="outline">
           <RefreshCwIcon className={check.busy ? "motion-safe:animate-spin" : undefined} />
           {check.busy ? "Re-checking…" : "Re-check"}
         </Button>

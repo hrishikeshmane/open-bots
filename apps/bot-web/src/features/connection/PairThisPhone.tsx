@@ -91,7 +91,7 @@ export function PairThisPhone(props: { readonly code?: string; readonly onPaired
           {error}
         </p>
       ) : null}
-      <Button className={TAP} data-testid="pair-phone-submit" disabled={busy || code.trim() === ""} type="submit">
+      <Button className={TAP} busy={busy} data-testid="pair-phone-submit" disabled={code.trim() === ""} type="submit">
         {busy ? <Spinner /> : null}
         {busy ? "Connecting…" : "Connect this phone"}
       </Button>

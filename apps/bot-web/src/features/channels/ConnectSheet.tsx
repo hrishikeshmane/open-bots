@@ -341,7 +341,7 @@ function StepActions(props: { readonly flow: Flow; readonly view: SlackView | nu
         <Button className={PHONE_TAP} onClick={() => flow.setStep(0)} variant="ghost">
           Back
         </Button>
-        <Button className={PHONE_TAP} data-testid="channels-save-tokens" disabled={!flow.tokensReady || flow.busy} onClick={() => void flow.saveTokens()}>
+        <Button className={PHONE_TAP} busy={flow.busy} data-testid="channels-save-tokens" disabled={!flow.tokensReady} onClick={() => void flow.saveTokens()}>
           {flow.busy ? <Spinner className="size-4" /> : null}
           {flow.busy ? "Checking with Slack…" : "Save and pair"}
         </Button>

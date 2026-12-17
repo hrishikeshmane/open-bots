@@ -66,7 +66,7 @@ export function BriefOffer(props: BriefOfferProps) {
       ) : null}
       <div className="flex flex-wrap gap-2">
         {/* An offer, not a decision: its yes is the quiet pill too, so a card waiting on the owner stays the one filled button. */}
-        <Button className={SECONDARY} data-testid="brief-offer-yes" disabled={step === "saving" || view === null || view.primary === null} onClick={() => void turnOn()} variant="ghost">
+        <Button className={SECONDARY} busy={step === "saving"} data-testid="brief-offer-yes" disabled={view === null || view.primary === null} onClick={() => void turnOn()} variant="ghost">
           {step === "saving" ? <Spinner className="size-4" /> : null}
           {PROACTIVE_COPY.offerYes}
         </Button>
