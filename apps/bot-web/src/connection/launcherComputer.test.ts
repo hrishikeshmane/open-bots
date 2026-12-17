@@ -2,7 +2,7 @@ import { makeControlClient, normalizeComputerInfo } from "@open-bots/bot-kit/con
 import type { ComputerStreamControl, ComputerStreamInput } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { connectLauncherStream, offSinceOf, enqueueInput, unreachableDelay, type Visibility } from "./launcherComputer";
+import { connectLauncherStream, offSinceOf, enqueueInput, postComputerInput, unreachableDelay, type Visibility } from "./launcherComputer";
 
 const frameResponse = (seq: number, controller = "agent", width = 1280) =>
   new Response(new Uint8Array([0xff, 0xd8, seq]), { headers: { "content-type": "image/jpeg", "x-frame-seq": String(seq), "x-frame-width": String(width), "x-frame-height": "800", "x-controller": controller } });
@@ -152,6 +152,26 @@ describe("the launcher's computer stream", () => {
     for (let index = 0; index < 10; index += 1) await tick();
     expect(seen.frames).toEqual([1, 2]);
     expect(seen.controls.at(-1)?.controller).toBe("agent");
+    stream.stop();
+  });
+
+  // A Give back pressed before the panel's stream connected goes straight to the launcher; the
+  // stream's first poll, out already, came back with "you" from before it, and on a still page no
+  // newer frame came: the tab said you held the browser after you gave it back.
+  it("a Give back sent outside the stream never lets a poll from before it put control back to you", async () => {
+    let answerOld: (() => void) | null = null;
+    const launcher = fakeLauncher([() => new Promise<Response>((resolve) => void (answerOld = () => resolve(frameResponse(1, "you")))) as never]);
+    const seen = recorder();
+    const stream = connectLauncherStream(launcher.client, "giver", seen.handlers, { canOperate: true, visibility: visibilityStub(), sleep: async () => {} });
+    for (let index = 0; index < 5; index += 1) await tick();
+    expect(typeof answerOld).toBe("function");
+    const answer = await postComputerInput(launcher.client, "giver", { type: "releaseControl" });
+    expect(answer.ok).toBe(true);
+    answerOld!();
+    for (let index = 0; index < 10; index += 1) await tick();
+    // Its frame paints; its word about control doesn't count.
+    expect(seen.frames).toEqual([1]);
+    expect(seen.controls.some((control) => control.controller === "you")).toBe(false);
     stream.stop();
   });
 

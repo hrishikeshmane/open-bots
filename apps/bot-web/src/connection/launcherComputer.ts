@@ -66,6 +66,22 @@ export function enqueueInput(queue: Array<ComputerStreamInput>, input: ComputerS
 const isControlInput = (input: ComputerStreamInput) => input.type === "takeControl" || input.type === "releaseControl";
 
 /**
+ * Inputs the launcher answered, per Bot, in this tab: through a stream's queue or not (a Give back
+ * pressed before the panel's stream connected goes straight to the launcher). A frame poll that left
+ * before one of them was answered says who held control then, not now, so its word is not taken.
+ */
+const inputAnswers = new Map<string, number>();
+const answeredInputs = (botId: string) => inputAnswers.get(botId) ?? 0;
+const noteInputAnswer = (botId: string) => void inputAnswers.set(botId, answeredInputs(botId) + 1);
+
+/** Sends one input straight to the launcher (not a stream's queue), counted as the stream's own are. */
+export async function postComputerInput(client: ComputerControl, botId: string, input: Parameters<ComputerControl["computer"]["input"]>[1]) {
+  const result = await client.computer.input(botId, input);
+  if (result.ok) noteInputAnswer(botId);
+  return result;
+}
+
+/**
  * Streams a Bot's browser from the launcher. Frames come one long-poll at a time (`after` = the last
  * frame's number), so only the latest frame is ever fetched; nothing is fetched while the tab is
  * hidden. `send` drops pointer and key input unless you hold control (false), like T3's client.
@@ -82,9 +98,6 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
   let viewport: { width: number; height: number } | null = null;
   const queue: Array<ComputerStreamInput> = [];
   let sending = false;
-  // Input answers counted: a frame poll that left before the latest one says who held control then,
-  // not now (a Give back answered "agent" while a poll that left earlier still carried "you", H16).
-  let answers = 0;
 
   const setConnected = (next: boolean) => {
     if (next === connected) return;
@@ -123,7 +136,9 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
         continue;
       }
       inFlight = new AbortController();
-      const answersBefore = answers;
+      // A poll that left before the latest input answer says who held control then, not now (a Give
+      // back answered "agent" while a poll that left earlier still carried "you", H16): answeredInputs.
+      const answersBefore = answeredInputs(botId);
       const result = await client.computer.frame(botId, after, { signal: inFlight.signal });
       inFlight = null;
       if (stopped) break;
@@ -133,7 +148,7 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
         const frame = result.value;
         if (frame === null) continue;
         after = frame.seq;
-        if (answers === answersBefore) setController(frame.controller);
+        if (answeredInputs(botId) === answersBefore) setController(frame.controller);
         if (viewport?.width !== frame.width || viewport.height !== frame.height) {
           viewport = { width: frame.width, height: frame.height };
           handlers.onViewport(viewport);
@@ -164,11 +179,8 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
     try {
       while (!stopped && queue.length > 0) {
         const input = queue.shift()!;
-        const result = await client.computer.input(botId, input);
-        if (result.ok) {
-          answers += 1;
-          setController(result.value.controller);
-        }
+        const result = await postComputerInput(client, botId, input);
+        if (result.ok) setController(result.value.controller);
         // Not in control any more (the Bot took it back, the browser closed): what waits is dropped.
         else if (result.status === 409) queue.length = 0;
       }
