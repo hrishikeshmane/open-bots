@@ -139,9 +139,11 @@ try {
   check("retry: Try again ran the routine again, once, and it answered", reran && after?.runCount === 2 && turns.length === 1 && turns[0]!.prompt.includes(ROUTINE_PROMPT), { status: after?.lastRunStatus, runs: after?.runCount, turns: turns.length });
   check("retry: the person's earlier question was not sent again", (await askedQuestion()) === questionBefore, { before: questionBefore, after: await askedQuestion() });
   // The old card is history now: its words stay, its Try again and Sign in go.
-  await until(async () => (await errorCards(page)).every((card) => card.buttons.length === 0), 15_000);
+  // (Details, the card's own disclosure of the provider's words, stays.)
+  const actionsOf = (card: { buttons: Array<{ testid: string | null }> }) => card.buttons.filter((button) => button.testid === "error-retry" || button.testid === "error-sign-in");
+  await until(async () => (await errorCards(page)).every((card) => actionsOf(card).length === 0), 15_000);
   const old = await errorCards(page);
-  check("retry: the old card keeps its words and drops Try again and Sign in", old.length > 0 && old.every((card) => card.buttons.length === 0 && card.text.includes("Sign in to Claude again")), old);
+  check("retry: the old card keeps its words and drops Try again and Sign in", old.length > 0 && old.every((card) => actionsOf(card).length === 0 && card.text.includes("Sign in to Claude again")), old);
   await page.screenshot(path.join(shots, "04-after-try-again-1440-light.png"));
   await page.goto(`${stack.web}/tasks`);
   await sleep(3000);
