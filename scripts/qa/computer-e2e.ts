@@ -46,7 +46,7 @@
 //
 // About 4 minutes. Stops the private launcher (its browsers with it), the stub, the fixture server
 // and Chrome; deletes the state unless --keep.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
@@ -282,6 +282,26 @@ if (fs.existsSync(devBrowser)) {
   fs.mkdirSync(path.join(scratch, "t3home", "tools"), { recursive: true });
   fs.symlinkSync(devBrowser, path.join(scratch, "t3home", "tools", "chrome-headless-shell"));
 }
+/**
+ * The launcher's PATH for the Bots, as it is: its provider pickup (control/providerPickup.mjs) looks
+ * every 30 s and rewrites an instance whose environment is not the launcher's, and T3 ends every
+ * turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so a PATH of
+ * our own was put back a few seconds in and could cut a turn off. Refused unless the `claude` it
+ * finds is the native binary (never a wrapper that may reach a real provider).
+ */
+function launcherClaudePath(value: string): string {
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: value } }).stdout.trim();
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return null;
+    }
+  };
+  if (found === "" || real(found) !== real(native.path!)) throw new Error(`\`claude\` on the launcher's PATH for the Bots is ${found || "missing"}, not the native ${native.path}: refusing`);
+  return value;
+}
+
 const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), process.env.PATH ?? "");
 const env: Record<string, string | undefined> = {
   ...process.env,
@@ -289,6 +309,9 @@ const env: Record<string, string | undefined> = {
   PATH: `${claudeBin}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
+  // Never the owner's own Claude Code settings (their provider variables would join the Bots'
+  // instance at the pickup's next look, and that rewrite ends a turn under way): a file that isn't there.
+  OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "no-owner-claude-settings.json"),
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
@@ -339,7 +362,13 @@ try {
   fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
   const info = await control.ensureBotsProvider();
   if (!info.ok) throw new Error(`ensure: ${info.error}`);
-  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // The launcher's own environment, PATH included (its pickup rewrites any other, and that rewrite
+  // ends the turn under way: launcherClaudePath), plus the stub's.
+  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // From our registration on, the launcher's pickup has nothing to rewrite (checked at the end).
+  const supervisorLog = path.join(scratch, "logs", "supervisor.log");
+  const pickupFrom = fs.existsSync(supervisorLog) ? fs.statSync(supervisorLog).size : 0;
+  const pickupRewrites = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(pickupFrom).split("\n").filter((line) => /providers: updated claude-bots/.test(line)) : []);
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
 
@@ -674,7 +703,9 @@ try {
   await page.click(`${TAB} [data-testid=computer-release]`);
   const gaveBackInTab = await waitTrue(page, `document.querySelector('${TAB} [data-testid=computer-live]')?.dataset.controller === 'agent'`, 15_000);
   const gaveStatus = await control.computer.status(slug);
-  check("panel: Give back in the tab hands it back to the Bot", gaveBackInTab && gaveStatus.ok && gaveStatus.value.controller === "agent", gaveStatus.ok ? gaveStatus.value.controller : gaveStatus.error);
+  // What the tab showed, so a failure says which half was wrong (the server's controller, or the panel's view of it).
+  const tabShown = gaveBackInTab ? null : await page.evaluate(`(() => { const live = document.querySelector('${TAB} [data-testid=computer-live]'); const release = document.querySelector('${TAB} [data-testid=computer-release]'); return { live: live ? live.dataset.controller ?? null : 'missing', release: release ? (release.disabled ? 'disabled' : 'enabled') : 'gone', text: document.querySelector('${TAB}')?.innerText?.slice(0, 200) ?? null }; })()`);
+  check("panel: Give back in the tab hands it back to the Bot", gaveBackInTab && gaveStatus.ok && gaveStatus.value.controller === "agent", { server: gaveStatus.ok ? gaveStatus.value.controller : gaveStatus.error, tab: tabShown });
   // The sections below drive the Computer page.
   await page.goto(computerUrl);
   await waitTrue(page, painted, 20_000);
@@ -926,6 +957,7 @@ try {
   await page.close();
   await chat.close();
   say(`stub model requests: ${requests}; fixture hits: ${fixtureHits.length}`);
+  check("setup: the launcher's provider pickup never rewrote the instance under the turns (a rewrite ends every turn under way)", pickupRewrites().length === 0, pickupRewrites());
 } catch (error) {
   check("the run finished", false, String((error as Error)?.stack ?? error));
 } finally {

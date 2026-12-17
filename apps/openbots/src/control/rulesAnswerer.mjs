@@ -415,6 +415,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   let stopping = false;
   let controller = null;
   let lookups = null;
+  /** Whether the shell's first snapshot has come since the stream opened: until then the chats are unknown, not absent. */
+  let shellReady = false;
   const projects = new Map();
   const threads = new Map();
   /** Per Bot id: why its rules answer nothing right now (fail closed). */
@@ -656,6 +658,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
 
   function onItem(item) {
     if (item.kind === "snapshot") {
+      shellReady = true;
       projects.clear();
       threads.clear();
       for (const project of item.projects) projects.set(project.id, project);
@@ -697,6 +700,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
             signal: controller.signal,
             onOpen: (open) => {
               lookups = open;
+              shellReady = false;
               backoff = 1000;
               failures = 0;
             },
@@ -710,6 +714,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
         if (watchFailureMatters(error, failures)) log(`rules: shell watch failed: ${error?.message ?? error}`);
       } finally {
         lookups = null;
+        shellReady = false;
       }
       if (stopping) break;
       await new Promise((resolve) => setTimeout(resolve, backoff).unref?.());
@@ -719,7 +724,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
 
   /** The card as the control API needs it (check, create): the Bot, the card, and whether it qualifies. */
   async function inspect(botId, threadId, requestId, { forOffer = false } = {}) {
-    if (lookups === null) return { ok: false, status: 503, reason: "the launcher is not connected to the server yet" };
+    // Connected but before the first snapshot (just after a restart) a chat is not known yet: wait, never "not this Bot's".
+    if (lookups === null || !shellReady) return { ok: false, status: 503, reason: "the launcher is not connected to the server yet" };
     const thread = threads.get(threadId);
     const bot = thread === undefined ? null : botOf(thread);
     if (bot === null || bot.botId !== botId) return { ok: false, status: 404, reason: "not a chat of this Bot" };
@@ -779,7 +785,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     },
     inspect,
     /** The live shell (Maps of its projects and threads, and its open session's reads), or null while not connected: the T3 guard's context. */
-    shell: () => (lookups === null ? null : { projects, threads, lookups }),
+    shell: () => (lookups === null || !shellReady ? null : { projects, threads, lookups }),
     /**
      * "Always allow" on a card: the rule (from the card the launcher read itself), then Allow once
      * for that card. `exact`: the bytes the user saw on the card; refused unless they are exactly

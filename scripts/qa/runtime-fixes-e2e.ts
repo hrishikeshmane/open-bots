@@ -21,7 +21,7 @@
 //
 //   node scripts/qa/runtime-fixes-e2e.ts [--t3-port 4893 --control-port 4894 --web-port 5293] [--claude <native binary>] [--out DIR] [--keep] [--only b2,b3,b4]
 //   node scripts/qa/runtime-fixes-e2e.ts --real    B2 with ONE real turn on the host's own Haiku (only when asked)
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
@@ -83,6 +83,26 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });
+
+/**
+ * The launcher's PATH for the Bots, as it is: its provider pickup (control/providerPickup.mjs) looks
+ * every 30 s and rewrites an instance whose environment is not the launcher's, and T3 ends every
+ * turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so a PATH of
+ * our own was put back a few seconds in and could cut a turn off. Refused unless the `claude` it
+ * finds is the native binary (never a wrapper that may reach a real provider).
+ */
+function launcherClaudePath(value: string): string {
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: value } }).stdout.trim();
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return null;
+    }
+  };
+  if (found === "" || real(found) !== real(native.path!)) throw new Error(`\`claude\` on the launcher's PATH for the Bots is ${found || "missing"}, not the native ${native.path}: refusing`);
+  return value;
+}
 
 // ---- the stub model (Anthropic Messages, streamed) -------------------------------------------
 /** A model id the stub's "API" doesn't have (as the Anthropic API answers an unknown one). */
@@ -154,6 +174,9 @@ const env: Record<string, string | undefined> = {
   PATH: real ? process.env.PATH : `${nativeClaudeBin(native.path!, path.join(scratch, "claude-bin"), process.env.PATH ?? "")}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
+  // Never the owner's own Claude Code settings (their provider variables would join the Bots'
+  // instance at the pickup's next look, and that rewrite ends a turn under way): a file that isn't there.
+  OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "no-owner-claude-settings.json"),
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
 };
@@ -227,7 +250,11 @@ try {
   // Real: the launcher-managed environment as it is (bot-web's Set up); stub: the native binary first, the stub's env.
   const environment = real
     ? [...info.value.providerEnvironment]
-    : [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path!, path.join(scratch, "claude-bin"), entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+    : [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // From our registration on, the launcher's pickup has nothing to rewrite (checked at the end).
+  const supervisorLog = path.join(scratch, "logs", "supervisor.log");
+  const pickupFrom = fs.existsSync(supervisorLog) ? fs.statSync(supervisorLog).size : 0;
+  const pickupRewrites = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(pickupFrom).split("\n").filter((line) => /providers: updated claude-bots/.test(line)) : []);
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
   let realModel: { instanceId: string; model: string } | null = null;
@@ -288,10 +315,40 @@ try {
         : [];
     const before = new Set(sessionsNow());
     const side = await withT3Script(t3(), (client) => client.launchThread({ projectId: bot.projectId, title: "New chat", model: B2_MODEL, runtimeMode: "approval-required" }));
+    const asked = modelsAsked.length;
     await withT3Script(t3(), (client) => client.send(side, real ? "Reply with just the word: ok" : "hello from a side chat"));
     const chat = await settled(side, 1, real ? 120_000 : 60_000);
-    check(`B2: the side chat's turn completed (${real ? "real model" : "stub reply"})`, chat.runs.at(-1)?.status === "completed", chat.runs.at(-1));
     const transcripts = sessionsNow().filter((file) => !before.has(file));
+    // What the turn did, every run: the stub's requests for it, and when the run failed, what the
+    // server recorded and what Claude wrote (the transcript and T3's log are removed just after).
+    say(`      B2 the turn: run ${chat.runs.at(-1)?.status}; stub requests ${modelsAsked.length - asked} (${modelsAsked.slice(asked).join(", ")})`);
+    if (chat.runs.at(-1)?.status !== "completed") {
+      say(`      B2 items: ${JSON.stringify(chat.items.map((item) => (item.kind === "error" ? { kind: "error", code: item.code, failureClass: item.failureClass, message: item.message, detail: (item as { detail?: unknown }).detail ?? null } : { kind: item.kind, text: "text" in item ? String(item.text).slice(0, 300) : undefined })))}`);
+      for (const file of transcripts) {
+        const lines = fs.readFileSync(file, "utf8").trim().split("\n");
+        say(`      B2 transcript ${path.basename(file)}: ${lines.length} entries: ${lines.map((line) => { try { const entry = JSON.parse(line) as { type?: string; subtype?: string }; return [entry.type, entry.subtype].filter(Boolean).join("/"); } catch { return "?"; } }).join(" ")}`);
+        for (const line of lines.slice(-6)) say(`      B2 transcript entry: …${line.slice(-500)}`);
+      }
+      // T3 writes its provider log of the chat a moment after the turn: wait for it (5 s at most).
+      const providerLogs = path.join(scratch, "t3home", "userdata", "logs", "provider");
+      const providerLog = async () => {
+        for (let waited = 0; waited <= 5_000; waited += 250) {
+          const name = fs.existsSync(providerLogs) ? fs.readdirSync(providerLogs).find((entry) => entry.includes(side)) : undefined;
+          if (name !== undefined) return path.join(providerLogs, name);
+          await sleep(250);
+        }
+        return null;
+      };
+      const logFile = await providerLog();
+      const logged = logFile === null ? [] : fs.readFileSync(logFile, "utf8").trim().split("\n");
+      say(`      B2 T3's provider log of the chat: ${logFile === null ? `none in ${providerLogs} after 5 s` : `${logged.length} lines`}`);
+      for (const line of logged.slice(-30)) say(`      B2 log: ${line.slice(0, 32)} …${line.slice(-500)}`);
+      // The server's own log: only its warnings and errors (never its pairing lines).
+      const server = path.join(scratch, "logs", "server.log");
+      const serverLines = fs.existsSync(server) ? fs.readFileSync(server, "utf8").split("\n").filter((line) => /error|warn|fail|claude/i.test(line) && !/token|pair/i.test(line)) : [];
+      for (const line of serverLines.slice(-20)) say(`      B2 server log: ${line.slice(0, 400)}`);
+    }
+    check(`B2: the side chat's turn completed (${real ? "real model" : "stub reply"})`, chat.runs.at(-1)?.status === "completed", chat.runs.at(-1));
     check("B2: the turn left one Claude transcript in the Bot's project dir", transcripts.length === 1, transcripts);
     const transcript = transcripts[0] ?? "";
     const deleted = await control.deleteBotChat(bot.slug, side);
@@ -511,6 +568,16 @@ try {
     // D54: the hello is OpenBots' own (nothing stored or sent), so the intro stays "pending".
     check("B3: no intro turn was recorded (it stays pending: the hello is OpenBots' own)", introState === "pending", introState);
   }
+  // What the pickup changed: each entry whose value differs from what this script registered.
+  const t3Instance = (() => {
+    try {
+      return (JSON.parse(fs.readFileSync(path.join(scratch, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value?: string }> }> }).providerInstances?.["claude-bots"]?.environment ?? [];
+    } catch {
+      return [];
+    }
+  })();
+  const changed = [...new Set([...environment.map((entry) => entry.name), ...t3Instance.map((entry) => entry.name)])].filter((name) => environment.find((entry) => entry.name === name)?.value !== t3Instance.find((entry) => entry.name === name)?.value);
+  check("setup: the launcher's provider pickup never rewrote the instance under the turns (a rewrite ends every turn under way)", pickupRewrites().length === 0, { rewrites: pickupRewrites(), changed });
 } catch (error) {
   if ((error as { notReady?: boolean }).notReady) {
     say(`NOT READY  ${(error as Error).message}`);
