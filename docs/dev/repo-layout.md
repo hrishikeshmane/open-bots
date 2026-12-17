@@ -67,7 +67,9 @@ packages/bot-kit/      pure TS domain logic (no React/DOM), one folder per area 
                        cards' words and small rules, feedChanges.ts the checks of the streamed-reply patch, feedParts.ts
                        the rows built without a cache, feedOutcomes.ts the outcome lines' words), channels, connectors, events, fallback, files, handoffs, importer, limits, locale (the language dates and numbers are written in), memory,
                        notify, permissions, prefs, proactive, readiness, rooms, routines, search, secrets, status,
-                       tasks, usage, voice
+                       tasks, usage, voice; chat/destination.ts (where a draft goes) re-exports destinationInput.ts
+                       (read from the tool input), destinationView.ts (the card's rows and flags), rawMessage.ts,
+                       safeText.ts and knownDestinations.ts
 packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css: colours, durations, the rem type
                        scale, the `touch:` and `finger:` variants) + SYNC.md; the Bot
                        avatars (src/avatar: characters, their generated Lottie animations; docs/dev/avatars.md)
