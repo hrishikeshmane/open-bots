@@ -2,7 +2,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
-import type * as React from "react";
+import * as React from "react";
 
 import { cn } from "../lib/utils";
 
@@ -86,22 +86,59 @@ type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>["size"]>;
 interface ButtonProps extends useRender.ComponentProps<"button"> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /**
+   * Its action is under way ("Creating…"): the button reads and looks off and ignores every press,
+   * but keeps the keyboard focus. Chrome takes the focus off a button that turns `disabled` (Tab
+   * then starts again at the top of the page). Keep `disabled` for a button with nothing to do.
+   */
+  busy?: boolean;
 }
 
-function Button({ className, variant, size, render, ...props }: ButtonProps) {
+// What an off button that keeps its focus does with a press: nothing, and nothing by default
+// either (no form submitted, no link followed). Tab and the other keys still move on.
+const ignorePress = (event: React.SyntheticEvent) => event.preventDefault();
+const ignoreActivationKey = (event: React.KeyboardEvent) => {
+  if (event.key === "Enter" || event.key === " ") event.preventDefault();
+};
+
+function Button({ className, variant, size, render, busy = false, ...props }: ButtonProps) {
+  // A button turned off while it has the focus (its press finished and left nothing to do) keeps
+  // the focus the same way until the focus moves on; then it is plainly `disabled`.
+  const [focused, setFocused] = React.useState(false);
+  const keepsFocus = busy || (props.disabled === true && focused);
+
   const typeValue: React.ButtonHTMLAttributes<HTMLButtonElement>["type"] = render
     ? undefined
     : "button";
 
   const defaultProps = {
-    className: cn(buttonVariants({ size, variant }), className),
+    // theme.css's `disabled` variant draws an aria-disabled Button as a disabled one; the shadow the
+    // variants drop with a literal `[:disabled]:` goes here.
+    className: cn(buttonVariants({ size, variant }), className, keepsFocus && "shadow-none"),
     "data-slot": "button",
     type: typeValue,
   };
 
+  const merged = mergeProps<"button">(defaultProps, props, {
+    onBlur: () => setFocused(false),
+    onFocus: () => setFocused(true),
+  });
+  if (keepsFocus) {
+    Object.assign(merged, {
+      "aria-busy": busy || undefined,
+      "aria-disabled": true,
+      disabled: undefined,
+      onClick: ignorePress,
+      onKeyDown: ignoreActivationKey,
+      onKeyUp: ignoreActivationKey,
+      onMouseDown: undefined,
+      onPointerDown: undefined,
+    });
+  }
+
   return useRender({
     defaultTagName: "button",
-    props: mergeProps<"button">(defaultProps, props),
+    props: merged,
     render,
   });
 }
