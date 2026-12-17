@@ -59,6 +59,7 @@ import { folderHooksProblem, t3GuardInstall } from "./t3Guard/api.mjs";
 import { ASK_RULE, RESERVED_MCP_SERVERS } from "./botsPolicy.mjs";
 import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
+import { withCanonicalPaths } from "../paths.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
@@ -155,7 +156,12 @@ function unexpectedEvents(previous, sessions, allowed, at) {
  * that reached a session (transcript audit), and writes its settings.json (0600).
  * `askRules` replaces the managed connector ask rules; `options` patches the super-user options.
  */
-export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe, maxSettingsBytes = CLAUDE_SETTINGS_MAX_BYTES, maxBotFolders, platform = process.platform, devTools = macDeveloperTools } = {}) {
+export function ensureBotsSettings(paths, options) {
+  // One pass: each path it names is resolved once (it resolved the same dirs for every Bot folder's plan).
+  return withCanonicalPaths(() => ensureOnce(paths, options));
+}
+
+function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe, maxSettingsBytes = CLAUDE_SETTINGS_MAX_BYTES, maxBotFolders, platform = process.platform, devTools = macDeveloperTools } = {}) {
   ensureRoot(paths.claudeBotsDir);
   // The saved rules' store and the handoff ledger's dir exist before any deny names them (an absent path binds no mount).
   if (typeof paths.rulesDir === "string") ensureRoot(paths.rulesDir);

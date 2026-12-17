@@ -210,7 +210,18 @@ export function homeShort(p, home = os.homedir()) {
  * segments in the non-existing tail cannot escape the check.
  */
 export function canonicalPath(p) {
-  let current = path.resolve(p);
+  const resolved = path.resolve(p);
+  if (canonicalMemo !== null) {
+    const known = canonicalMemo.get(resolved);
+    if (known !== undefined) return known;
+  }
+  const answer = resolveCanonical(resolved);
+  if (canonicalMemo !== null) canonicalMemo.set(resolved, answer);
+  return answer;
+}
+
+function resolveCanonical(resolved) {
+  let current = resolved;
   const tail = [];
   for (;;) {
     try {
@@ -218,10 +229,32 @@ export function canonicalPath(p) {
       return tail.length === 0 ? real : path.join(real, ...tail.reverse());
     } catch {
       const parent = path.dirname(current);
-      if (parent === current) return path.resolve(p);
+      if (parent === current) return resolved;
       tail.push(path.basename(current));
       current = parent;
     }
+  }
+}
+
+/** canonicalPath's answers inside withCanonicalPaths (by resolved path), else null. */
+let canonicalMemo = null;
+
+/**
+ * Runs `run` (synchronous: nothing else runs on the thread meanwhile) with canonicalPath answering
+ * each path from its first lookup in this call, so one pass that resolves the same dirs once per
+ * Bot folder per Bot folder (the Bots settings ensure) asks the filesystem once each. The answers
+ * are dropped when `run` returns: a path resolves as it did at the start of that one pass, never
+ * from an earlier one.
+ */
+export function withCanonicalPaths(run) {
+  if (canonicalMemo !== null) return run();
+  canonicalMemo = new Map();
+  try {
+    const result = run();
+    if (result !== null && typeof result?.then === "function") throw new TypeError("withCanonicalPaths runs synchronous work only");
+    return result;
+  } finally {
+    canonicalMemo = null;
   }
 }
 
