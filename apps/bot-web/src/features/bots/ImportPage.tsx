@@ -69,6 +69,7 @@ import { createBot, useBotDirectory } from "../../lib/bots";
 import { ActionBar, ChordHint, ConnectorList, DirectoryGate, isSubmitChord, Revealed, RoutineList, RunsOnField, sameNameHint } from "./parts";
 import { useBotProviderChoices } from "./providers";
 import { TaskModal } from "./TaskModal";
+import { RoomRefusalLink } from "./DeleteUnusedBotLink";
 import { errorSentence } from "../../lib/errorSentence";
 
 export function ImportPage() {
@@ -333,6 +334,8 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A refusal for room: its words get the link to a Bot to delete (./DeleteUnusedBotLink).
+  const [refusal, setRefusal] = useState<string | null>(null);
   const summary = lintSummary(parsed.lint);
   const dangerous = props.items.some((entry) => lintSummary(entry.parsed.lint).danger > 0);
   const routines = planRoutines(spec.starterRoutines).create;
@@ -355,6 +358,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
     if (blocked || model === null || directory.environmentId === null || directory.root === null || control === null) return;
     setBusy(true);
     setError(null);
+    setRefusal(null);
     try {
       // Every member is its own import through the same plan and consent; one at a time, so each
       // sees the slugs the ones before it took. A failure stops there and says what was installed.
@@ -370,6 +374,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         const result = await createBot({ environmentId: directory.environmentId, control, plan });
         if (!result.ok) {
           setError(made.length === 0 ? result.error : `Installed ${made.length} of ${props.items.length}; ${entry.parsed.spec.name}: ${result.error}`);
+          setRefusal(result.code ?? null);
           return;
         }
         taken.add(result.value.slug);
@@ -569,6 +574,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
 
       <ActionBar
         error={error}
+        errorAction={refusal !== null ? <RoomRefusalLink code={refusal} /> : null}
         start={
           unseen > 0 ? (
             <span className="text-13 text-muted-foreground" data-testid="import-unseen">

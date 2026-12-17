@@ -30,6 +30,7 @@ import { BotAvatar } from "./Avatar";
 import { useBotProviderChoices, type BotProviderChoices, type ProviderChoice } from "./providers";
 import { errorSentence } from "../../lib/errorSentence";
 import type { PreviewStep } from "./previewStep";
+import { RoomRefusalLink } from "./DeleteUnusedBotLink";
 
 /** A touch screen: focusing a field there opens the keyboard over what it filters. */
 const coarsePointer = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
@@ -66,6 +67,8 @@ export function useOneTapCreate() {
   const providers = useBotProviderChoices(directory.environmentId);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A refusal for room: its words get the link to a Bot to delete (./DeleteUnusedBotLink).
+  const [refusal, setRefusal] = useState<string | null>(null);
   // The chip's pick for this sheet; the default (Settings', else the server's) until one is made.
   const [picked, setPicked] = useState<ModelRef | null>(null);
   const choices = oneTapChoices(providers);
@@ -78,6 +81,7 @@ export function useOneTapCreate() {
     if (busy !== null || !ready || control === null || model === null || directory.environmentId === null || directory.root === null) return;
     setBusy(template.id);
     setError(null);
+    setRefusal(null);
     try {
       const usedColors = directory.records.flatMap((record) => (record.spec ? [record.spec.avatar.color] : []));
       const { name } = templateBotName(template, directory.records);
@@ -90,6 +94,7 @@ export function useOneTapCreate() {
       const result = await createBot({ environmentId: directory.environmentId, control, plan, intro: prefs.newBotIntro });
       if (!result.ok) {
         setError(result.error);
+        setRefusal(result.code ?? null);
         return;
       }
       const slug = result.value.slug;
@@ -128,7 +133,7 @@ export function useOneTapCreate() {
   // Loaded, with a provider for Bots but none that can run one now: the Bots aren't signed in (v0.5 QA bug 9).
   const signedOut = providers.loaded && providers.choices.length > 0 && providers.defaultModel === null;
   const nameFor = (template: BotTemplate) => templateBotName(template, directory.records);
-  return { create, nameFor, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: model?.instanceId ?? null, model, choices, pick: (next: ModelRef) => setPicked(providers.withStartingEffort(next)) };
+  return { create, nameFor, busy, error, refusal, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: model?.instanceId ?? null, model, choices, pick: (next: ModelRef) => setPicked(providers.withStartingEffort(next)) };
 }
 
 /** "Runs on [Sonnet 5.5 ⌄]": the model a tap creates on, a menu of the ready ones to change it. */
@@ -380,10 +385,12 @@ export function TemplateTiles(props: {
           {oneTap.error}
         </p>
       ) : null}
+      {oneTap.error && oneTap.refusal !== null && preview === null ? <RoomRefusalLink className="mx-2 sm:mx-3" code={oneTap.refusal} /> : null}
       <TemplatePreview
         busy={preview !== null && oneTap.busy === preview.id}
         disabled={disabled}
         error={preview !== null ? oneTap.error : null}
+        refusal={preview !== null ? oneTap.refusal : null}
         intro={intro}
         modelName={oneTap.model === null ? null : modelName(oneTap.choices, oneTap.model)}
         naming={preview === null ? null : oneTap.nameFor(preview)}
@@ -423,6 +430,8 @@ function TemplatePreview(props: {
   readonly busy: boolean;
   readonly disabled: boolean;
   readonly error: string | null;
+  /** The create's refusal code, for a refusal for room's link. */
+  readonly refusal: string | null;
   readonly intro: boolean;
   readonly modelName: string | null;
   /** The name Create makes and the Bots already called that (null: none open). */
@@ -510,6 +519,7 @@ function TemplatePreview(props: {
                   {props.error}
                 </p>
               ) : null}
+              {props.error && props.refusal ? <RoomRefusalLink className="-ms-1 mt-1" code={props.refusal} /> : null}
             </DialogPanel>
             <DialogFooter>
               <DialogClose render={<Button className="touch:h-11" disabled={props.busy} variant="ghost" />}>Cancel</DialogClose>

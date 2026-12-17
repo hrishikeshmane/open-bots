@@ -8,7 +8,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const readiness = vi.hoisted(() => ({ current: { environment: { environmentId: "env-1" } as unknown, health: { state: "connected" }, report: { ready: false, blocked: [{ status: "error" }] } as unknown } }));
 vi.mock("../onboarding/useReadiness", () => ({ useReadiness: () => readiness.current }));
-vi.mock("../onboarding/readinessText", () => ({ setupNextLine: () => "Next: Your Bots' commands can't run safely yet" }));
+const row = vi.hoisted(() => ({ current: { lead: "Finish setting up", next: "Next: Your Bots' commands can't run safely yet" } }));
+vi.mock("../onboarding/readinessText", () => ({ setupRowWords: () => row.current }));
 vi.mock("@tanstack/react-router", () => ({ Link: (props: { readonly to: string; readonly className?: string; readonly children?: unknown; readonly [key: string]: unknown }) => <a className={props.className} data-testid={props["data-testid"] as string} data-variant={props["data-variant"] as string} href={props.to}>{props.children as never}</a> }));
 
 const { RosterReadiness } = await import("./RosterReadiness");
@@ -35,5 +36,15 @@ describe("RosterReadiness", () => {
     expect(renderToStaticMarkup(<RosterReadiness />)).toBe("");
     readiness.current = { ...readiness.current, report: { ready: false, blocked: [] }, health: { state: "connecting" } };
     expect(renderToStaticMarkup(<RosterReadiness />)).toBe("");
+  });
+
+  it("names the lock-down by its own words while every Bot is locked down, opening the same screen", () => {
+    readiness.current = { ...readiness.current, report: { ready: false, blocked: [{ status: "error" }] }, health: { state: "connected" } };
+    row.current = { lead: "Too many Bots", next: "Delete one" };
+    const html = renderToStaticMarkup(<RosterReadiness />);
+    expect(html).toContain("Too many Bots");
+    expect(html).toContain("Delete one");
+    expect(html).not.toContain("Finish setting up");
+    expect(html).toContain('href="/welcome"');
   });
 });

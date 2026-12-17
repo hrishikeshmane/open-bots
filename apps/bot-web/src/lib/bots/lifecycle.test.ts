@@ -128,7 +128,8 @@ describe("createBot", () => {
       const { control, log: calls } = fakeControl({ createBotFolder: no(409, "the launcher's own sentence", code) });
       const { deps, log } = fakeDeps();
       const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
-      expect(result).toEqual({ ok: false, error: createRefusalWords(code) });
+      // The code goes with the words: the form gives them the link to a Bot to delete.
+      expect(result).toEqual({ ok: false, error: createRefusalWords(code), code });
       expect(result.ok === false && result.error).toMatch(/Delete a Bot you no longer use, then try again\.$/);
       expect(calls).toEqual(["createBotFolder travel-planner"]);
       expect(log).toEqual(["refresh"]);

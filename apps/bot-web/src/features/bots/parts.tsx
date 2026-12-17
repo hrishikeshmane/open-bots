@@ -144,14 +144,17 @@ export function ConnectorList(props: { readonly connectors: ReadonlyArray<Connec
 
 /** The bottom bar of a form page: secondary actions left, the primary on the right with its chord. */
 /** `plain`: inside a settings frame's footer bar (SettingsFrameFooter), which is already under the page: no sticky, no blur. */
-export function ActionBar(props: { readonly children: ReactNode; readonly start?: ReactNode; readonly error?: string | null; readonly className?: string; readonly plain?: boolean }) {
+/** `errorAction`: the one link that does what the error asks (a refusal for room: a Bot to delete), under it. */
+export function ActionBar(props: { readonly children: ReactNode; readonly start?: ReactNode; readonly error?: string | null; readonly errorAction?: ReactNode; readonly className?: string; readonly plain?: boolean }) {
+  const action = props.error ? (props.errorAction ?? null) : null;
   return (
     <div className={cn(props.plain ? "w-full" : "sticky bottom-0 z-10 -mx-4 mt-6 bg-canvas/92 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]", props.className)}>
       {props.error ? (
-        <p className="mb-2 text-sm text-destructive-foreground" data-testid="action-error" role="alert">
+        <p className={cn("text-sm text-destructive-foreground", action === null ? "mb-2" : "mb-1")} data-testid="action-error" role="alert">
           {props.error}
         </p>
       ) : null}
+      {action !== null ? <div className="-ms-1 mb-2">{action}</div> : null}
       {/* A note too long to sit beside the buttons ("Saved · applies from its next turn" in the
           318px Bot panel) takes a line of its own above them, never a column a word wide (QA a-10). */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="action-bar-row">

@@ -22,6 +22,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "features/chat/roomMessageLink.ts": "a group chat's message link: only on the room's own address (never its settings modal's), and rewrites the address bar's own hash",
   "features/connection/PairPhoneRoute.tsx": "rewrites the address bar",
   "features/settings/rows.tsx": "the modal's own hash (a targeted fold)",
+  "features/details/panelOpener.tsx": "an open request waits while the router is already at that Bot's chat: the shown page lags until the chat is drawn",
   "features/pwa/PwaOverlay.tsx": "the tab title names the page in front, a route modal included (\"Settings · OpenBots\" over a chat)",
 };
 

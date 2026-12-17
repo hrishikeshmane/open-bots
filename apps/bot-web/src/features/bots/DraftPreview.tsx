@@ -26,6 +26,7 @@ import { errorSentence } from "../../lib/errorSentence";
 import { PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { BotAvatar } from "./Avatar";
 import { Field, FormSection } from "./BotForm";
+import { RoomRefusalLink } from "./DeleteUnusedBotLink";
 import { ActionBar, ChordHint, ConnectorList, isSubmitChord, Revealed, RoutineList, RunsOnField, sameNameHint } from "./parts";
 import { useBotProviderChoices } from "./providers";
 
@@ -43,6 +44,8 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A refusal for room: its words get the link to a Bot to delete (./DeleteUnusedBotLink).
+  const [refusal, setRefusal] = useState<string | null>(null);
   const summary = lintSummary(parsed.lint);
   const dangerous = summary.danger > 0;
   const routines = planRoutines(spec.starterRoutines).create;
@@ -56,6 +59,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
     if (blocked || model === null || directory.environmentId === null || directory.root === null || control === null) return;
     setBusy(true);
     setError(null);
+    setRefusal(null);
     try {
       const plan = planImport({
         parsed,
@@ -66,6 +70,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
       const result = await createBot({ environmentId: directory.environmentId, control, plan });
       if (!result.ok) {
         setError(result.error);
+        setRefusal(result.code ?? null);
         return;
       }
       void navigate({ to: botPath(result.value.slug) });
@@ -162,6 +167,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
 
       <ActionBar
         error={error}
+        errorAction={refusal !== null ? <RoomRefusalLink code={refusal} /> : null}
         start={
           dangerous && !acknowledged ? (
             <span className="text-13 text-warning-foreground" data-testid="import-blocked">

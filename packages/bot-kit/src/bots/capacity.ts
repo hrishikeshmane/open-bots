@@ -8,6 +8,11 @@
 /** The create's refusal codes: `bots_limit` (the most Bots, MAX_BOTS), `sandbox_limit` (the settings' size). */
 export type CreateRefusalCode = "bots_limit" | "sandbox_limit";
 
+/** A create the launcher refused for room (either code): its words carry the way to delete a Bot. */
+export function isCreateRefusalCode(code: string | null | undefined): code is CreateRefusalCode {
+  return code === "bots_limit" || code === "sandbox_limit";
+}
+
 /** The words for a create the launcher refused for room, or null for any other code. */
 export function createRefusalWords(code: string | null | undefined): string | null {
   switch (code) {
@@ -20,9 +25,17 @@ export function createRefusalWords(code: string | null | undefined): string | nu
   }
 }
 
+/** The lock-down's name wherever setup is named: the setup screen's title, the sidebar's and Home's row. */
+export const LOCKED_DOWN_TITLE = "Too many Bots to keep apart";
+
 /** Readiness (the sandbox row) and a Bot's chat, while every Bot is locked down. */
 export const LOCKED_DOWN_SUMMARY = "Bots can't use their tools: there are more Bots than OpenBots can keep safely apart on this computer.";
 export const LOCKED_DOWN_HINT = "Delete Bots or group chats you no longer use. Your Bots work again by themselves once there are few enough.";
+
+/** The readiness check that says every Bot is locked down (the sandbox row with the lock-down's words). */
+export function isLockedDownCheck(check: { readonly id: string; readonly summary: string }): boolean {
+  return check.id === "sandbox" && check.summary === LOCKED_DOWN_SUMMARY;
+}
 
 /**
  * The Bot the lock-down's "Delete a Bot you don't use" opens (its Delete dialog, which names it and

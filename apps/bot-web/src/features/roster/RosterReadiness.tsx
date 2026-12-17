@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 
 import { StatusGlyph } from "../connection/ui";
-import { setupNextLine } from "../onboarding/readinessText";
+import { setupRowWords } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 
 /**
@@ -15,6 +15,7 @@ import { useReadiness } from "../onboarding/useReadiness";
 export function RosterReadiness(props: { readonly phone?: boolean }) {
   const { environment, health, report } = useReadiness();
   if (environment === null || health.state !== "connected" || report.ready) return null;
+  const words = setupRowWords(report);
   return (
     // A quiet row, not a card (design review 13). 44px under a finger: a phone on its side and a
     // touch tablet show the sidebar's row.
@@ -29,7 +30,7 @@ export function RosterReadiness(props: { readonly phone?: boolean }) {
     >
       <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
       <span className="min-w-0 flex-1 truncate">
-        <span className="font-medium text-foreground">Finish setting up</span> · {setupNextLine(report)}
+        <span className="font-medium text-foreground">{words.lead}</span> · {words.next}
       </span>
       <ChevronRightIcon className={cn("shrink-0 text-faint", props.phone ? "size-4" : "size-3.5")} />
     </Link>

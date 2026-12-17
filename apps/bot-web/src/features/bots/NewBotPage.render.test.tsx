@@ -7,7 +7,13 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { created: 0 };
+const state = { created: 0, refuse: null as null | { error: string; code?: string } };
+const at = (iso: string) => ({ createdAt: iso, updatedAt: iso, latestRunCompletedAt: iso, latestRunStartedAt: iso, latestUserMessageAt: iso });
+const RECORDS = [
+  { slug: "chief", project: {}, spec: null, state: { primary: true, placement: { section: "", pinned: false, hidden: false } }, homeThread: at("2026-01-01T00:00:00Z") },
+  { slug: "notes", project: {}, spec: null, state: null, homeThread: at("2026-03-01T00:00:00Z") },
+  { slug: "old-helper", project: {}, spec: null, state: null, homeThread: at("2026-02-01T00:00:00Z") },
+];
 
 vi.mock("./providers", () => ({
   sameModel: () => true,
@@ -25,8 +31,10 @@ vi.mock("./providers", () => ({
   }),
 }));
 vi.mock("../../lib/bots", () => ({
-  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: [], taken: [] }),
+  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: RECORDS, taken: [] }),
+  primarySlugOf: (records: ReadonlyArray<{ slug: string; state: { primary?: boolean } | null }>) => records.find((record) => record.state?.primary === true)?.slug ?? null,
   createBot: async () => {
+    if (state.refuse !== null) return { ok: false, ...state.refuse };
     state.created += 1;
     return { ok: true, value: { slug: "draft-name" } };
   },
@@ -38,7 +46,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
     ...actual,
-    Link: (props: { readonly children?: unknown; readonly to?: string }) => createElement("a", { href: props.to }, props.children as never),
+    Link: (props: { readonly children?: unknown; readonly to?: string; readonly "data-testid"?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"] }, props.children as never),
     useNavigate: () => () => undefined,
   };
 });
@@ -60,6 +68,7 @@ afterEach(async () => {
   host = null;
   sessionStorage.clear();
   state.created = 0;
+  state.refuse = null;
 });
 async function open() {
   await act(async () => root?.unmount());
@@ -100,5 +109,25 @@ describe("New Bot › Blank keeps what you typed", () => {
     await open();
     await open();
     expect(sessionStorage.length).toBe(0);
+  });
+});
+
+describe("New Bot › Blank refused for room", () => {
+  it("gives the words the link to the Bot used least recently, by the refusal's code; nothing for another refusal", async () => {
+    for (const [refusal, link] of [
+      [{ error: "You have as many Bots as OpenBots can keep safely apart on this computer.", code: "bots_limit" }, "/bots/old-helper"],
+      [{ error: "OpenBots can't keep another Bot safely apart on this computer.", code: "sandbox_limit" }, "/bots/old-helper"],
+      // The same sentence with no code (or another code) is no refusal for room: no link.
+      [{ error: "You have as many Bots as OpenBots can keep safely apart on this computer." }, null],
+      [{ error: "“Draft Name” was just made in another window or tab: it's in your sidebar.", code: "bot_exists" }, null],
+    ] as const) {
+      state.refuse = refusal;
+      await open();
+      type("bot-name", "Draft Name");
+      await act(async () => host!.querySelector<HTMLFormElement>("[data-testid=new-bot-form]")!.requestSubmit());
+      expect(host!.querySelector("[data-testid=action-error]")?.textContent).toBe(refusal.error);
+      expect(host!.querySelector("[data-testid=create-refused-delete]")?.getAttribute("href") ?? null).toBe(link);
+      sessionStorage.clear();
+    }
   });
 });

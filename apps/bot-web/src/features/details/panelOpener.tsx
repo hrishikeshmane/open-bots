@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { appModalOf } from "../../app/shell/appModal";
 import { useShell } from "../../app/shell/ShellContext";
+import { selectionFromPath } from "../../app/shell/selection";
 import { preloadBotPanelWhenIdle } from "./lazyPanel";
 import { clearPanelOpening, usePanelOpening } from "./panelNav";
 
@@ -27,12 +28,23 @@ export function PanelOpener() {
   const modalOpen = useRouterState({ select: (state) => state.matches.some((match) => appModalOf(match) !== null) });
   const settled = opening !== null && !modalOpen;
   const onScreen = settled && selection.kind === "bot" && selection.slug === opening;
+  // Where the router is going: the shell swaps a chat in once it is drawn (AppShell's deferred
+  // page), so leaving a route modal for that Bot's chat shows the old selection for a moment.
+  const targetBot = useRouterState({
+    select: (state) => {
+      const target = selectionFromPath(state.location.pathname);
+      return target.kind === "bot" ? target.slug : null;
+    },
+  });
+  const goingThere = settled && targetBot === opening;
   useEffect(() => {
     if (!settled) return;
-    // Another page took over before the panel could open: the ask is stale.
     if (onScreen) setDetailsOpen(true);
+    // Its chat is still being drawn: wait for it.
+    else if (goingThere) return;
+    // Opened, or another page took over before the panel could open (the ask is stale).
     clearPanelOpening();
-  }, [settled, onScreen, setDetailsOpen]);
+  }, [settled, onScreen, goingThere, setDetailsOpen]);
   useEffect(() => {
     const timer = window.setTimeout(preloadBotPanelWhenIdle, PRELOAD_AFTER_MS);
     return () => window.clearTimeout(timer);
