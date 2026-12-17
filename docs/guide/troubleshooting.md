@@ -98,6 +98,11 @@ from the cut copy, then delete it. Until you delete it, `openbots status` lists 
 you", and **Settings › Advanced › Diagnostics** shows it as **Server settings**, so you see it even
 when OpenBots runs as a service (`SETTINGS_SET_ASIDE`).
 
+**A message says "Your Bots are turned off on the computer they run on."**
+The server has the Bots turned off, so it refused the message; nothing was sent. `openbots status`
+says the same under "needs you". Run `openbots setup` on that computer to turn them on, then press
+Retry under the message.
+
 **`openbots status` says "the server keeps exiting".**
 OpenBots tries the server again every few seconds (at most every 30). When another program holds the
 server's port, status says so (and names it when it can): stop that program, or move OpenBots with

@@ -22,8 +22,33 @@ export interface T3Command<I, A> {
 const ANSWERED_ALREADY = /^Runtime request \S+ is resolved\.?$/;
 const ANSWERED_ALREADY_WORDS = "This was answered already.";
 
+/**
+ * The server refused a message because the chat's provider instance is turned off for its project
+ * (T3's `ThreadManagementProviderInstanceDisabledError`: the Bots turned off on the server, which
+ * `openbots status` names and `openbots setup` undoes). Its own sentence names the instance and the
+ * project's id, so it is told by its code, never shown.
+ */
+export const PROVIDER_OFF_ERROR = "ThreadManagementProviderInstanceDisabledError";
+export const PROVIDER_OFF_WORDS = "Your Bots are turned off on the computer they run on. Run openbots setup there to turn them on, then send it again.";
+
+/**
+ * The codes of a failure and the causes under it (a tagged error's `_tag`; a cause that came over
+ * the wire keeps it as its `name`), outermost first, a few deep.
+ */
+export function failureCodes(error: unknown): ReadonlyArray<string> {
+  const codes: Array<string> = [];
+  let at: unknown = error;
+  for (let depth = 0; depth < 6 && at !== null && typeof at === "object"; depth += 1) {
+    const record = at as { readonly _tag?: unknown; readonly name?: unknown; readonly cause?: unknown };
+    for (const code of [record._tag, record.name]) if (typeof code === "string" && code !== "Error" && !codes.includes(code)) codes.push(code);
+    at = record.cause;
+  }
+  return codes;
+}
+
 /** A readable message for any failure T3 or the adapter produces, in OpenBots' words (copy.ts). */
 export function describeError(error: unknown): string {
+  if (failureCodes(error).includes(PROVIDER_OFF_ERROR)) return PROVIDER_OFF_WORDS;
   const raw = rawError(error);
   return ANSWERED_ALREADY.test(raw.trim()) ? ANSWERED_ALREADY_WORDS : serverCopy(raw);
 }
