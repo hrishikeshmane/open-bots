@@ -22,6 +22,9 @@
 //   slack.drop()                      kills every link (no close handshake); the gateway reconnects at once
 //   slack.outage(ms)                  drops every link and refuses new ones for ms (a gap to fill)
 //   slack.rateLimit(method, retryAfterS, times)   the next `times` calls answer 429
+//   slack.slow(method, ms, match?)    answers `method` (a Web API method, or "files" for a download)
+//                                     `ms` late while match(params) holds (params: the call's, or
+//                                     { path } for a file); slow(method, 0) ends it
 //   slack.addFile({ name, content, mime? })       a file served at /files/… (bot token only)
 //   slack.calls / posts / reactions / acks / revoked / history / connections / opens
 //   slack.onAck(fn)                   fn(envelopeId) when an ack arrives (synchronously)
@@ -179,6 +182,14 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
     }
   }
 
+  /** `slow()`: method → { ms, match }. */
+  const slowed = new Map();
+  const later = (method, params, answer) => {
+    const slow = slowed.get(method);
+    if (slow && slow.match(params)) setTimeout(answer, slow.ms);
+    else answer();
+  };
+
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const auth = /^Bearer (.+)$/.exec(String(request.headers.authorization ?? ""))?.[1] ?? null;
@@ -188,8 +199,10 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
         response.writeHead(file ? 403 : 404, { "content-type": "text/plain" });
         return response.end("no");
       }
-      response.writeHead(200, { "content-type": file.mime, "content-length": file.content.length });
-      return response.end(file.content);
+      return later("files", { path: url.pathname }, () => {
+        response.writeHead(200, { "content-type": file.mime, "content-length": file.content.length });
+        response.end(file.content);
+      });
     }
     const match = /^\/api\/([a-zA-Z.]+)$/.exec(url.pathname);
     if (!match) return json(response, 404, { ok: false, error: "unknown_method" });
@@ -207,7 +220,7 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
         limit.times -= 1;
         return json(response, 429, { ok: false, error: "ratelimited" }, { "retry-after": String(limit.retryAfterS) });
       }
-      json(response, 200, api(method, params, auth));
+      later(method, params, () => json(response, 200, api(method, params, auth)));
     });
   });
 
@@ -323,6 +336,10 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
     },
     rateLimit(method, retryAfterS = 1, times = 1) {
       limits.set(method, { retryAfterS, times });
+    },
+    slow(method, ms, match = () => true) {
+      if (ms > 0) slowed.set(method, { ms, match });
+      else slowed.delete(method);
     },
     /** A file the stub serves; returns the Slack file object for a DM's `files`. */
     addFile({ name, content, mime = "application/octet-stream", size }) {
