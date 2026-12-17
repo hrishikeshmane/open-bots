@@ -107,7 +107,7 @@ import * as http from "node:http";
 import * as Bots from "./bots.mjs";
 import { storedThreadIds } from "./transcripts.mjs";
 import { ensureCodexBotsConfigAsync } from "./codexBotsConfig.mjs";
-import { createProviderPickup, PICKUP_EVERY_MS } from "./providerPickup.mjs";
+import { createProviderPickup, instanceBusy, PICKUP_EVERY_MS } from "./providerPickup.mjs";
 import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
@@ -601,7 +601,16 @@ export async function startControlServer({
   const pickup =
     providerSync === null
       ? null
-      : createProviderPickup({ paths, ensureBots: () => ensure(), ensureCodex: () => ensureCodexBotsConfigAsync(paths), sync: providerSync, everyMs: pickupEveryMs, log });
+      : createProviderPickup({
+          paths,
+          ensureBots: () => ensure(),
+          ensureCodex: () => ensureCodexBotsConfigAsync(paths),
+          sync: providerSync,
+          everyMs: pickupEveryMs,
+          log,
+          // A rewrite of an instance ends its turns under way: an update that only adds waits for them (the live shell says).
+          busy: (instanceId) => instanceBusy(rulesAnswerer?.shell?.() ?? null, instanceId),
+        });
   pickup?.start();
   // Connect Claude (providerSetupApi.mjs): the CLI as the Bots' PATH finds it, OpenBots' own folder included.
   const claudePath = () => findOnPath("claude", cliSearchPath(process.env.PATH ?? "", paths.homes?.[0]));

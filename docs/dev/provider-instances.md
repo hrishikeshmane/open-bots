@@ -270,6 +270,17 @@ launcher, in this order:
    launcher without `--with-claude`/`--with-codex`);
 3. asks T3 to probe the instances whose CLI changed.
 
+T3 ends every turn of an instance it rewrites ("The provider event stream closed unexpectedly",
+even for an unchanged entry), so step 2 waits for a Bot's reply when it can do so safely: an update
+that only ADDS (every entry kept with its value, PATH only gaining folders: `onlyAdds`) is held
+while the launcher's live view of the server (the rules answerer's shell: a chat on that instance
+with a run or background work, `instanceBusy`) shows that instance busy, and written at the first
+look after it is quiet, planned again from what is wanted then (the newest, once). An update that
+takes something away (a variable removed, a value changed, such as a rotated or revoked token, a
+folder off PATH) is written at once, so a new turn never runs on a value the Bots must no longer
+have; the first registration and any look while the launcher can't see the server are never held;
+and a reply that has held an update for `PICKUP_HOLD_MAX_MS` (10 minutes) no longer holds it.
+
 T3 is written only through its RPC, with a 10-minute `openbots-providers` session
 (`PICKUP_SESSION`: `orchestration:read`, `orchestration:operate`, `providers:manage`) minted by the
 pinned CLI while this install's server holds the port (serverGuard.mjs), and revoked after. An

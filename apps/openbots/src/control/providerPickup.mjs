@@ -87,6 +87,49 @@ export function pickupUpserts({ instances, found, managed, homes, enabled, kits,
   return out;
 }
 
+/**
+ * How long an update that takes nothing away waits for an instance's replies to finish. The server
+ * ends every turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so
+ * the pickup holds such an update while one of that instance's chats has a turn or background work
+ * under way and writes it at the first look after they are quiet. A reply that runs longer than
+ * this (a stuck one) no longer holds it: ten minutes is longer than a Bot's long tool loops, and far
+ * under the server's own 30 idle minutes after which a held change would reach nobody sooner anyway.
+ */
+export const PICKUP_HOLD_MAX_MS = 10 * 60_000;
+
+/**
+ * Whether `wanted` only adds to `current` (instance environments): every entry of `current` is
+ * there with its value, except PATH, which may only gain folders. Only such an update may wait for
+ * a reply: one that removes a variable, changes a value (a rotated or revoked token) or takes a
+ * folder off PATH must reach the next turn, so it is written at once, whatever it cuts off.
+ */
+export function onlyAdds(current, wanted) {
+  const byName = new Map(wanted.map((entry) => [entry?.name, entry]));
+  return current.every((entry) => {
+    const next = byName.get(entry?.name);
+    if (next === undefined) return false;
+    if ((next.value ?? "") === (entry.value ?? "")) return true;
+    if (entry.name !== "PATH") return false;
+    const dirs = new Set(String(next.value ?? "").split(":"));
+    return String(entry.value ?? "").split(":").every((dir) => dirs.has(dir));
+  });
+}
+
+/**
+ * Whether the server's live view shows a turn or background work on `instanceId` (the rules
+ * answerer's shell: each chat's `providerInstanceId`, `activeRunId` and background task count, the
+ * same two facts sessionRestarts.mjs waits on); null while the launcher isn't connected (unknown:
+ * nothing is held on it).
+ */
+export function instanceBusy(view, instanceId) {
+  if (view === null || view === undefined || !(view.threads instanceof Map)) return null;
+  for (const thread of view.threads.values()) {
+    if (thread?.providerInstanceId !== instanceId) continue;
+    if ((typeof thread.activeRunId === "string" && thread.activeRunId !== "") || (thread.backgroundTasks ?? 0) > 0) return true;
+  }
+  return false;
+}
+
 /** A digest of a sensitive value, to know it again without keeping it. */
 export const secretDigest = (value) => crypto.createHash("sha256").update(String(value)).digest("hex");
 
@@ -104,19 +147,21 @@ function asStored(current, wanted, sent) {
  * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS }) {
   const home = paths.homes?.[0];
   let last = null;
   const sent = new Map();
+  /** Instance id -> when its update was first held for a reply (epoch ms). */
+  const heldSince = new Map();
   let running = null;
   let timer = null;
   const loadKits = async () => kits ?? { bots: await importKit("t3-adapter/botsInstance"), codex: await importKit("t3-adapter/codexBots") };
   const look = async () => {
     // Read per look: OpenBots' own Claude Code folder joins once the state root is known.
     const installDirs = fixedDirs ?? cliInstallDirs();
-    const now = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, cliSignature(command, { pathValue: env.PATH, home, installDirs })]));
-    const changed = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, last === null || now[command] !== last[command]]));
-    const found = { claude: now.claude !== null, codex: now.codex !== null };
+    const signatures = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, cliSignature(command, { pathValue: env.PATH, home, installDirs })]));
+    const changed = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, last === null || signatures[command] !== last[command]]));
+    const found = { claude: signatures.claude !== null, codex: signatures.codex !== null };
     // Unreadable (T3 mid-write, or not started yet): look again next time rather than take it for empty.
     const settings = readT3Settings(paths.t3SettingsFile);
     if (settings === null) return null;
@@ -140,16 +185,40 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       // The owner's settings unreadable just now: nothing of theirs is taken from the instance on this look.
       written: plan.owner === null ? new Set() : readOwnerProviderNames(paths.controlDir),
     });
-    const upserted = new Set(upserts.map((upsert) => upsert.instanceId));
-    const refresh = PICKUP_CLIS.filter(({ command, instanceId }) => upserted.has(instanceId) || (changed[command] && last !== null && instances[instanceId])).map(({ instanceId }) => instanceId);
-    if (upserts.length > 0 || refresh.length > 0) {
-      await sync({ upserts, refresh });
-      for (const entry of managed.claude) if (entry.sensitive === true) sent.set(entry.name, secretDigest(entry.value));
-      for (const upsert of upserts) log(`providers: ${upsert.created ? "registered" : "updated"} ${upsert.instanceId}`);
+    // An update that only adds waits while the instance's replies run (it would end them); each look
+    // plans it again from what is wanted then, so the newest is written, once, when they are quiet.
+    const due = [];
+    const held = [];
+    for (const upsert of upserts) {
+      const listed = instances[upsert.instanceId]?.environment;
+      const cli = PICKUP_CLIS.find((entry) => entry.instanceId === upsert.instanceId)?.command;
+      const current = Array.isArray(listed) ? asStored(listed, managed[cli] ?? [], sent) : [];
+      const since = heldSince.get(upsert.instanceId) ?? null;
+      const waits = !upsert.created && onlyAdds(current, upsert.instance.environment ?? []) && busy(upsert.instanceId) === true && (since === null || now() - since < holdMaxMs);
+      if (waits) {
+        if (since === null) {
+          heldSince.set(upsert.instanceId, now());
+          log(`providers: holding the update of ${upsert.instanceId} until its replies finish`);
+        }
+        held.push(upsert.instanceId);
+        continue;
+      }
+      if (since !== null) log(`providers: writing the held update of ${upsert.instanceId}${now() - since >= holdMaxMs ? ` (a reply ran past ${Math.round(holdMaxMs / 60_000)} minutes)` : ""}`);
+      heldSince.delete(upsert.instanceId);
+      due.push(upsert);
+    }
+    for (const instanceId of [...heldSince.keys()]) if (!upserts.some((upsert) => upsert.instanceId === instanceId)) heldSince.delete(instanceId);
+    const upserted = new Set(due.map((upsert) => upsert.instanceId));
+    const refresh = PICKUP_CLIS.filter(({ command, instanceId }) => upserted.has(instanceId) || (changed[command] && last !== null && instances[instanceId] && !held.includes(instanceId))).map(({ instanceId }) => instanceId);
+    if (due.length > 0 || refresh.length > 0) {
+      await sync({ upserts: due, refresh });
+      // Only for the values just written: a held update's sensitive values are not in the server yet.
+      if (upserted.has("claude-bots")) for (const entry of managed.claude) if (entry.sensitive === true) sent.set(entry.name, secretDigest(entry.value));
+      for (const upsert of due) log(`providers: ${upsert.created ? "registered" : "updated"} ${upsert.instanceId}`);
     }
     if (plan.owner !== null) writeOwnerProviderNames(paths.controlDir, plan.owner);
-    last = now;
-    return { upserts, refresh };
+    last = signatures;
+    return held.length > 0 ? { upserts: due, refresh, held } : { upserts: due, refresh };
   };
   return {
     /** One look now (one at a time: a look while one runs waits for it). */

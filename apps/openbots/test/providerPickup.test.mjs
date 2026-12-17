@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { cliSignature, createProviderPickup, PICKUP_EVERY_MS, pickupUpserts } from "../src/control/providerPickup.mjs";
+import { cliSignature, createProviderPickup, instanceBusy, onlyAdds, PICKUP_EVERY_MS, pickupUpserts } from "../src/control/providerPickup.mjs";
 import { importKit } from "../src/kit.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { recordTools } from "../src/toolsCli.mjs";
@@ -169,6 +169,123 @@ describe("provider pickup", () => {
     executable(path.join(onPath, "claude"));
     assert.match(cliSignature("claude", { pathValue: onPath, home, installDirs: [".local/bin"] }), new RegExp(`^${path.join(onPath, "claude")}\0`));
     assert.equal(cliSignature("nothing-like-it", { pathValue: onPath, home, installDirs: [".local/bin"] }), null);
+  });
+});
+
+describe("provider pickup while a Bot replies (a rewrite of an instance ends its turns under way)", () => {
+  const root = fs.realpathSync(scratchDir("openbots-pickup-hold-"));
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, "user");
+  fs.mkdirSync(home, { recursive: true });
+  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state"), OPEN_BOTS_DEDICATED_HOME: "0" } });
+  const paths = controlPaths(layout, { home, env: {} });
+  const writeSettings = (providerInstances) => {
+    fs.mkdirSync(path.dirname(paths.t3SettingsFile), { recursive: true });
+    fs.writeFileSync(paths.t3SettingsFile, JSON.stringify({ providerInstances }));
+  };
+  executable(path.join(home, ".local", "bin", "claude"));
+  // The owner's Claude Code settings: their provider variables join the Bots' instance at each look.
+  const ownerSettings = path.join(root, "owner-claude-settings.json");
+  const owner = (vars) => fs.writeFileSync(ownerSettings, JSON.stringify({ env: vars }));
+  const env = { PATH: "/usr/bin:/bin", OPEN_BOTS_CLAUDE_SETTINGS: ownerSettings };
+  const harness = (state) => {
+    const syncs = [];
+    const pickup = createProviderPickup({ paths, env, installDirs: [".local/bin"], everyMs: 0, ensureBots: () => {}, ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: (instanceId) => (instanceId === "claude-bots" ? state.busy : false), now: () => state.clock, holdMaxMs: 10_000 });
+    return { pickup, syncs, bots: () => syncs.flatMap((plan) => plan.upserts).filter((upsert) => upsert.instanceId === "claude-bots") };
+  };
+  const valueOf = (upsert, name) => upsert.instance.environment.find((entry) => entry.name === name)?.value;
+  /** A registered claude-bots as the pickup itself wrote it, so the next look has nothing to do. */
+  const settled = async (state) => {
+    writeSettings({});
+    const { pickup, bots } = harness({ ...state, busy: false });
+    await pickup.tick();
+    writeSettings({ "claude-bots": bots().at(-1).instance });
+  };
+
+  it("holds an update that only adds while a reply runs, then writes the newest one once, when it is quiet", async () => {
+    owner({});
+    const state = { busy: false, clock: 0 };
+    await settled(state);
+    const { pickup, bots } = harness(state);
+    assert.deepEqual(await pickup.tick(), { upserts: [], refresh: [] }, "nothing to write");
+    owner({ AWS_REGION: "eu-west-1" });
+    state.busy = true;
+    assert.deepEqual((await pickup.tick()).held, ["claude-bots"]);
+    assert.equal(bots().length, 0, "nothing written while the reply runs");
+    owner({ AWS_REGION: "eu-west-1", AWS_PROFILE: "work" });
+    state.clock = 5_000;
+    await pickup.tick();
+    assert.equal(bots().length, 0);
+    state.busy = false;
+    await pickup.tick();
+    assert.equal(bots().length, 1, "written once the reply is done");
+    assert.equal(valueOf(bots()[0], "AWS_REGION"), "eu-west-1");
+    assert.equal(valueOf(bots()[0], "AWS_PROFILE"), "work", "the newest wanted environment, not the first held one");
+    writeSettings({ "claude-bots": bots()[0].instance });
+    await pickup.tick();
+    assert.equal(bots().length, 1, "and only once");
+  });
+
+  it("writes it anyway once a reply has held it for the bound (a stuck reply holds nothing for ever)", async () => {
+    owner({});
+    const state = { busy: false, clock: 0 };
+    await settled(state);
+    const { pickup, bots } = harness(state);
+    owner({ AWS_REGION: "eu-west-1" });
+    state.busy = true;
+    await pickup.tick();
+    state.clock = 9_999;
+    await pickup.tick();
+    assert.equal(bots().length, 0, "inside the bound");
+    state.clock = 10_000;
+    await pickup.tick();
+    assert.equal(bots().length, 1, "at the bound, though the reply still runs");
+  });
+
+  it("writes an update that takes something away at once, even while a reply runs (new turns never keep an old value)", async () => {
+    owner({ AWS_REGION: "eu-west-1", AWS_PROFILE: "work" });
+    const state = { busy: false, clock: 0 };
+    await settled(state);
+    const { pickup, bots } = harness(state);
+    state.busy = true;
+    owner({ AWS_REGION: "eu-west-1" });
+    await pickup.tick();
+    assert.equal(bots().length, 1, "a variable removed");
+    assert.equal(valueOf(bots()[0], "AWS_PROFILE"), undefined);
+    writeSettings({ "claude-bots": bots()[0].instance });
+    owner({ AWS_REGION: "us-east-1" });
+    await pickup.tick();
+    assert.equal(bots().length, 2, "a value changed");
+    assert.equal(valueOf(bots()[1], "AWS_REGION"), "us-east-1");
+  });
+
+  it("never holds the first registration, nor an update while the launcher can't see the server", async () => {
+    owner({});
+    writeSettings({});
+    const state = { busy: true, clock: 0 };
+    const first = harness(state);
+    await first.pickup.tick();
+    assert.equal(first.bots().length, 1, "registered at start, whatever is said to run");
+    writeSettings({ "claude-bots": first.bots()[0].instance });
+    owner({ AWS_REGION: "eu-west-1" });
+    state.busy = null;
+    const unknown = harness(state);
+    await unknown.pickup.tick();
+    assert.equal(unknown.bots().length, 1, "unknown is not busy");
+  });
+
+  it("onlyAdds: kept entries and PATH folders gained only; instanceBusy: a turn or background work on that instance", () => {
+    assert.equal(onlyAdds([{ name: "A", value: "1" }], [{ name: "A", value: "1" }, { name: "B", value: "2" }]), true);
+    assert.equal(onlyAdds([{ name: "PATH", value: "/a:/b" }], [{ name: "PATH", value: "/new:/a:/b" }]), true);
+    assert.equal(onlyAdds([{ name: "PATH", value: "/a:/b" }], [{ name: "PATH", value: "/a" }]), false, "a folder taken off");
+    assert.equal(onlyAdds([{ name: "A", value: "1" }], [{ name: "A", value: "2" }]), false, "a changed value");
+    assert.equal(onlyAdds([{ name: "A", value: "1" }], []), false, "a removed variable");
+    const view = (threads) => ({ threads: new Map(threads.map((thread, index) => [String(index), thread])) });
+    assert.equal(instanceBusy(null, "claude-bots"), null);
+    assert.equal(instanceBusy(view([{ providerInstanceId: "codex-bots", activeRunId: "run-1" }]), "claude-bots"), false);
+    assert.equal(instanceBusy(view([{ providerInstanceId: "claude-bots", activeRunId: null, backgroundTasks: 0 }]), "claude-bots"), false);
+    assert.equal(instanceBusy(view([{ providerInstanceId: "claude-bots", activeRunId: "run-1" }]), "claude-bots"), true);
+    assert.equal(instanceBusy(view([{ providerInstanceId: "claude-bots", activeRunId: null, backgroundTasks: 1 }]), "claude-bots"), true);
   });
 });
 
