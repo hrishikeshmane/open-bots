@@ -12,7 +12,7 @@ import { t3 } from "../../connection/client";
 import { useCodexBots } from "../../lib/codexBots";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { Row, Section } from "../settings/rows";
-import { forecastWords, formatPercent, formatReset, formatTokens, formatUsd, ringWindows, windowPeriod } from "./format";
+import { forecastWords, formatPercent, NO_SERVER_USAGE, formatReset, formatTokens, formatUsd, ringWindows, windowPeriod } from "./format";
 import { usePlan, useRecentUsage, useUsageForecast, type UsageForecastState } from "./usePlan";
 
 /**
@@ -120,7 +120,7 @@ export function PlanCard(props: {
         </>
       ) : (
         <p className="text-12.5 text-muted-foreground max-md:text-13.5" data-testid="plan-note">
-          {props.environmentId === null ? "Connect a server to see plan usage." : (meter?.note ?? `${USAGE_NOT_REPORTED}.`)}
+          {props.environmentId === null ? NO_SERVER_USAGE : (meter?.note ?? `${USAGE_NOT_REPORTED}.`)}
         </p>
       )}
       {props.showRecent && props.environmentId !== null ? (
@@ -288,7 +288,7 @@ export function UsageSummaryCard(props: { readonly environmentId: EnvironmentId 
   let kind: string;
   if (props.environmentId === null) {
     kind = "no-server";
-    body = <SummaryText title="Connect a server to see plan usage." />;
+    body = <SummaryText title={NO_SERVER_USAGE} />;
   } else if (meter === null || meter.windows.length === 0) {
     kind = "no-plan";
     body = (

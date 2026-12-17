@@ -5,6 +5,7 @@ import { Skeleton } from "@open-bots/bot-ui/components/skeleton";
 import type { ShellSelection } from "../../app/shell/selection";
 import { useActiveEnvironment } from "../../connection/hooks";
 import { retryBotJsons } from "../../lib/bots";
+import { CONNECT_THIS_BROWSER } from "../connection/ui";
 import { setPanelPlace } from "./panelNav";
 import { UNREADABLE_LINE, useDetailsBot, type DetailsBotState } from "./useDetailsBot";
 
@@ -50,7 +51,7 @@ export function DetailsLoading(props: { readonly state: DetailsBotState }) {
       </div>
     );
   }
-  if (props.state.status === "no-server") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Connect a server to see this Bot.</p>;
+  if (props.state.status === "no-server") return <p className="px-3 text-sm text-muted-foreground sm:px-4">{CONNECT_THIS_BROWSER} to see this Bot.</p>;
   if (props.state.status === "unpaired") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Connect this browser again to see this Bot's details.</p>;
   return null;
 }

@@ -101,7 +101,8 @@ export function decisionLabel(row: DockedRow): string {
     case "approval":
       return row.title.replace(/\?$/, "");
     case "draft":
-      return row.draft.title;
+      // A card's title leaves its app to the chip; a line with no chip beside it names it.
+      return row.draft.kind === "generic" ? `Send via ${row.draft.app.label}` : row.draft.title;
     case "question":
       return row.request.questions.length === 1 ? (row.request.questions[0]?.header ?? "A question") : `${row.request.questions.length} questions`;
     case "secret":

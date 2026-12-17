@@ -42,7 +42,10 @@ vi.mock("../../lib/savedRules", () => ({ useBotRules: () => rules, notifyRulesCh
 vi.mock("../../lib/toast", () => ({ toast }));
 vi.mock("./RoutinesSection", () => ({ useJumpToCard: () => async () => true }));
 vi.mock("./ui", () => ({ browserZone: () => "UTC", useMinuteNow: () => Date.parse("2026-10-21T12:00:00Z") }));
-vi.mock("./useDetailsBot", () => ({ useDetailsBot: () => ({ status: "ready", bot: { slug: "scout", name: "Scout", color: "blue", shape: "circle", environmentId: "env", homeThread: null } }) }));
+// A new Bot object on every render, as the real hook's lookups give.
+const ready = () => ({ status: "ready", bot: { slug: "scout", name: "Scout", color: "blue", shape: "circle", environmentId: "env", homeThread: null } });
+let details: () => { readonly status: string } = ready;
+vi.mock("./useDetailsBot", () => ({ useDetailsBot: () => details() }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => undefined, useParams: () => ({ slug: "scout" }) }));
 
 const { ComputerPage } = await import("./ComputerPage");
@@ -64,11 +67,20 @@ beforeEach(() => {
   for (const fn of [rules.refresh, control.computer.input, control.computer.signOut, control.computer.saveDownload, refresh, notifyRulesChanged, toast]) fn.mockClear();
   inputAnswer = async () => ({ ok: true, value: { controller: "you" } });
   rules.view.rules = [];
+  details = ready;
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
   host.remove();
+});
+
+describe("before this browser is connected", () => {
+  it("names the way in as the signed-out page does, never a server", async () => {
+    details = () => ({ status: "no-server" });
+    await render();
+    expect($("computer-view")!.textContent).toBe("Connect this browser first.");
+  });
 });
 
 describe("Take over before the Bot's first page", () => {

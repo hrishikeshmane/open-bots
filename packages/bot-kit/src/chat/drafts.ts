@@ -11,7 +11,11 @@ export interface OutboundDraft {
   readonly app: ConnectorApp;
   /** "email" when it has a subject or the app is a mail app, "message" for chat posts. */
   readonly kind: "email" | "message" | "generic";
-  /** Card title: "New email", "Post in #team-ops?", "Send via Notion?". */
+  /**
+   * Card title: "New email", "Post in #team-ops?", "Send this?". The card's chip names the app, so
+   * the title and the subtitle never do (as on an approval card: its app named once). Where no chip
+   * is beside it (the dock's "Also waiting"), `decisionLabel` names the app.
+   */
   readonly title: string;
   readonly subtitle: string;
   /** Recipient(s) or channel, as written in the input. */
@@ -83,7 +87,7 @@ export function presentOutboundDraft(toolName: string | null | undefined, input:
       app: tool.app,
       kind,
       title: `Post in ${where}?`,
-      subtitle: `${tool.app.label} · nothing posts until you approve`,
+      subtitle: "Nothing posts until you approve",
       to,
       subject: null,
       body,
@@ -94,7 +98,7 @@ export function presentOutboundDraft(toolName: string | null | undefined, input:
   return {
     app: tool.app,
     kind,
-    title: `Send via ${tool.app.label}?`,
+    title: "Send this?",
     subtitle: "Nothing leaves until you approve",
     to,
     subject,
