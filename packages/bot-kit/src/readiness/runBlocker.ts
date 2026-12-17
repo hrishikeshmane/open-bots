@@ -9,6 +9,15 @@ import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 /** The sandbox row's summary when AppArmor blocks it (the launcher sent a SandboxFix). */
 export const SANDBOX_APPARMOR_SUMMARY = "Bots can't start: this computer's AppArmor blocks their sandbox.";
 
+/**
+ * The sandbox row's summary when OpenBots' folder is too deep for the sandbox (the launcher's
+ * `botTmpTooLong` line in `missing`): no tool fixes a path, only a shorter folder does.
+ */
+export const SANDBOX_FOLDER_TOO_LONG_SUMMARY = "Bots can't start: the folder OpenBots keeps its data in is too deep for their sandbox.";
+
+/** The first sentence of a sandbox row's hint: what to do, without the launcher's line after it. */
+export const firstSentence = (text: string | null): string => (text ?? "").split(/(?<=\.) /u)[0] ?? "";
+
 // ---- run failures a readiness blocker explains (QA-045) ---------------------------------------
 // RunBlocker and explainRunFailure live in runFailure.ts (no imports), so the chat feed and the
 // roster can use them without pulling in the control client.
@@ -39,6 +48,9 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   if (blocked.id === "sandbox" && blocked.summary === LOCKED_DOWN_SUMMARY) {
     // Every Bot locked down (too many to keep apart): what to do, not the sandbox's install words.
     return { checkId: "sandbox", title: "Too many Bots to keep apart", message: `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}`, details: null, action: blocked.action, since: from };
+  }
+  if (blocked.id === "sandbox" && blocked.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY) {
+    return { checkId: "sandbox", title: "The sandbox isn't ready", message: `${SANDBOX_FOLDER_TOO_LONG_SUMMARY} ${firstSentence(blocked.hint).replaceAll("`", "")}`, details: null, action: blocked.action, since: from };
   }
   if (blocked.id === "sandbox") {
     // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the

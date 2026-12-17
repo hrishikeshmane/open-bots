@@ -247,8 +247,8 @@ port while OpenBots starts, `start` stops everything it started and says which p
 **The signed-in link doesn't work.**
 It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one
 (`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type it on
-the app's Connect page. A code connects your chats only, so **Set up** then says **Connect this
-browser**: open a link from `openbots open`, or use a code as below. Or skip the link: a browser
+the app's Connect page. A code connects your chats only, so **Set up** then says **Finish
+connecting this browser** with `openbots pair`: open the link it prints, or use a code as below. Or skip the link: a browser
 that isn't connected shows a code; type it where
 OpenBots is already signed in on this computer. From your laptop, use `openbots connect`
 ([From your laptop](install.md#from-your-laptop)). To use another device, set up
