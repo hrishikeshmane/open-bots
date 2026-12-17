@@ -4,20 +4,22 @@ import { useEffect } from "react";
 import { appModalOf } from "../../app/shell/appModal";
 import { useShell } from "../../app/shell/ShellContext";
 import { selectionFromPath } from "../../app/shell/selection";
-import { preloadBotPanel } from "./lazyPanel";
+import { preloadBotPanelWhenIdle } from "./lazyPanel";
 import { clearPanelOpening, usePanelOpening } from "./panelNav";
 
 /**
- * How long after the shell's first draw the panel's code is fetched, when the page has gone quiet:
- * after a chat's first load even with 300 Bots on a busy computer (its last message showed at 2.1
- * to 3 s), so the fetch never competes with it. A pointer on the chat's pill fetches it sooner.
+ * How long after the shell's first draw the panel's code is fetched, at the next idle moment, when no
+ * Bot's chat has asked for it sooner (features/chat/ChatHeader asks once its rows are in): a first
+ * page that is not a chat (Settings, Tasks, home), or a chat that never loads. Later than a chat's
+ * first load even with 300 Bots on a busy computer (its last message showed at 2.1 to 3 s), so the
+ * fetch never competes with it.
  */
-const PRELOAD_AFTER_MS = 5000;
+export const PRELOAD_AFTER_MS = 5000;
 
 /**
  * Opens the panel for a pending request once its Bot's chat is on screen (no modal over it): the
  * panel then shows the place. Mounted with the shell, so it also fetches the panel's code (./lazyPanel)
- * once the first load is over, for the first open to draw at once.
+ * on a page no Bot's chat asked from, for the first open to draw at once.
  */
 export function PanelOpener() {
   const opening = usePanelOpening();
@@ -44,15 +46,8 @@ export function PanelOpener() {
     clearPanelOpening();
   }, [settled, onScreen, goingThere, setDetailsOpen]);
   useEffect(() => {
-    let idle: number | null = null;
-    const timer = window.setTimeout(() => {
-      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(() => preloadBotPanel(), { timeout: PRELOAD_AFTER_MS });
-      else preloadBotPanel();
-    }, PRELOAD_AFTER_MS);
-    return () => {
-      window.clearTimeout(timer);
-      if (idle !== null) window.cancelIdleCallback(idle);
-    };
+    const timer = window.setTimeout(preloadBotPanelWhenIdle, PRELOAD_AFTER_MS);
+    return () => window.clearTimeout(timer);
   }, []);
   return null;
 }

@@ -152,7 +152,10 @@ stream ends once its token stops signing in. bot-web reads it in `connection/lau
 
 ### `GET /v1/health`
 
-`{ ok, api: 1, launcher, t3Version, dev, t3StartedAt }` (`t3StartedAt`: when the supervisor last started T3, ISO, or null)
+`{ ok, api: 1, launcher, t3Version, dev, t3StartedAt, stopping, disk }` (`t3StartedAt`: when the supervisor last started T3, ISO, or null;
+`stopping`: `{ for: "restart" | "stop", at }` as it stops, else null; `disk`: the disk holding the server's data, `"full"`,
+`"almost-full"` (under 64 MB free) or null, re-read every 10 s on the stream). A write that finds the disk full answers 507 with
+`word: "DISK_FULL"`.
 
 ### `GET /v1/bots-provider`
 
