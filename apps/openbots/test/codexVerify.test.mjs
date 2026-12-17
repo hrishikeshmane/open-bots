@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { nativeBinaryProblem } from "../src/paths.mjs";
-import { codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, seedCodexVerifyStamp, versionNumber, writeCodexVerifyStamp, wrapperRunsVersion } from "../src/control/codexVerify.mjs";
+import { codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, seedCodexVerifyStamp, versionNumber, writeCodexVerifyStamp, wrapperRunsVersion, codexVerifyCommand } from "../src/control/codexVerify.mjs";
 
 const roots = [];
 after(() => {
@@ -228,3 +228,13 @@ describe("seedCodexVerifyStamp (a private QA stack's state, from the dev root's 
     assert.equal(seedCodexVerifyStamp(control, target, link).seeded, true);
   });
 });
+
+describe("codexVerifyCommand: what Settings offers to stamp this computer's Codex", () => {
+  it("is the plain command on a dev stack, and names an install's folder (the suite stamps an install only when named)", () => {
+    assert.equal(codexVerifyCommand({ root: "/home/u/opne-bots-dev", dev: true, home: "/home/u" }), "npm run verify:codex-bots-offline");
+    assert.equal(codexVerifyCommand({ root: "/home/u/.openbots", dev: false, home: "/home/u" }), "npm run verify:codex-bots-offline -- --stamp-root ~/.openbots");
+    assert.equal(codexVerifyCommand({ root: "/srv/open bots", dev: false, home: "/home/u" }), "npm run verify:codex-bots-offline -- --stamp-root '/srv/open bots'");
+    assert.equal(codexVerifyCommand({ root: "/srv/it's", dev: false, home: "/home/u" }), "npm run verify:codex-bots-offline -- --stamp-root '/srv/it'\\''s'");
+  });
+});
+

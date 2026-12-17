@@ -57,6 +57,8 @@ export interface CodexBotsInfo {
     readonly reason: string | null;
     readonly codexVersion: string | null;
     readonly passedAt: string | null;
+    /** The command that stamps this computer's Codex (the launcher's: an install's names its folder), or null from an older launcher. */
+    readonly command: string | null;
   };
   /** Codex's own sandbox with the generated profile (`codex sandbox … true`, no model): null while untried. */
   readonly sandbox: { readonly available: boolean | null; readonly problem: string | null };
@@ -151,6 +153,7 @@ export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
         reason: typeof verified.reason === "string" ? verified.reason : null,
         codexVersion: typeof stamp.codexVersion === "string" ? stamp.codexVersion : null,
         passedAt: typeof stamp.passedAt === "string" ? stamp.passedAt : null,
+        command: typeof verified.command === "string" && verified.command.startsWith("npm run verify:codex-bots-offline") ? verified.command : null,
       };
     })(),
     sandbox: {

@@ -29,6 +29,8 @@ export interface CodexReadinessInput {
 
 /** The offline Codex suite: it stamps the installed binary, which turns "Allow this session" on for commands. */
 export const CODEX_VERIFY_COMMAND = "npm run verify:codex-bots-offline";
+/** The launcher's own command for this computer (an install's names its folder), else the plain one. */
+const verifyCommand = (info: CodexBotsInfo): string => info.verified.command ?? CODEX_VERIFY_COMMAND;
 
 /** The readiness warnings about Codex Bots (codexReadinessWarnings), shown with the Codex approvals row and in Settings. */
 const CODEX_WARNING_IDS = new Set(["codex-config-in-folder", "codex-native", "codex-verify", "codex-approval-lookup", "codex-bots-problems"]);
@@ -154,7 +156,7 @@ function approvalsCheck(base: { id: string; title: string }, info: CodexBotsInfo
       hint: native.found
         ? `OpenBots found it by itself and never edits your settings: point ${native.setting} in config/host.env at it when you can.${verified ? "" : " Then run this in your OpenBots folder (about a minute, offline), then Re-check."}`
         : `Set ${native.setting} in config/host.env to the Codex binary installed now (OpenBots never edits that file), then Re-check.`,
-      commands: native.found && !verified ? [CODEX_VERIFY_COMMAND] : [],
+      commands: native.found && !verified ? [verifyCommand(info)] : [],
     });
   }
   if (info.verified.state !== "verified") {
@@ -166,7 +168,7 @@ function approvalsCheck(base: { id: string; title: string }, info: CodexBotsInfo
           ? "Allow once only: Codex changed since its offline checks passed."
           : "Allow once only: Codex's offline checks haven't passed on this computer yet.",
       hint: "Run this in your OpenBots folder (about a minute, offline: no model calls), then Re-check. Command cards then offer Allow this session too.",
-      commands: [CODEX_VERIFY_COMMAND],
+      commands: [verifyCommand(info)],
     });
   }
   if (lookup !== null) return check({ ...base, status: "warning", summary: "Some Codex approvals could only be denied: OpenBots couldn't read the call." });
@@ -195,7 +197,7 @@ export function codexReadinessWarnings(input: CodexReadinessInput): ReadonlyArra
       severity: native.found ? "warning" : "error",
       title: native.note,
       detail: native.found
-        ? `OpenBots uses the newest Codex it found, since the one ${native.setting} names is gone; it never edits config/host.env.${info.verified.state === "verified" ? "" : ` Until ${CODEX_VERIFY_COMMAND} passes on it, Codex Bots' command cards offer Allow once only.`}`
+        ? `OpenBots uses the newest Codex it found, since the one ${native.setting} names is gone; it never edits config/host.env.${info.verified.state === "verified" ? "" : ` Until ${verifyCommand(info)} passes on it, Codex Bots' command cards offer Allow once only.`}`
         : `No Codex binary was found in its place, so Codex Bots' command cards offer Allow once only. Set ${native.setting} in config/host.env to the Codex installed now.`,
       items: [],
       permanent: false,
@@ -205,7 +207,7 @@ export function codexReadinessWarnings(input: CodexReadinessInput): ReadonlyArra
       id: "codex-verify",
       severity: "warning",
       title: info.verified.state === "changed" ? "Codex changed since its offline checks passed" : "Codex's offline checks haven't passed here yet",
-      detail: `${info.verified.reason ?? "The installed Codex is not the one the offline checks last passed on."} Until ${CODEX_VERIFY_COMMAND} passes on it, Codex Bots' command cards offer Allow once only (no Allow this session).`,
+      detail: `${info.verified.reason ?? "The installed Codex is not the one the offline checks last passed on."} Until ${verifyCommand(info)} passes on it, Codex Bots' command cards offer Allow once only (no Allow this session).`,
       items: [],
       permanent: false,
     });

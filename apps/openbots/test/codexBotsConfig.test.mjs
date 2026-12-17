@@ -464,6 +464,8 @@ describe("the temp dirs (real-Claude QA RC2-06, FOUNDATION §11j)", () => {
     assert.equal(info.codex.native, found);
     assert.deepEqual(info.native, { setting: "OPEN_BOTS_CODEX_NATIVE", found: true, version: "0.166.0", configured: "0.165.0", note: "Codex: using 0.166.0 (the configured 0.165.0 is gone)" });
     assert.equal(info.verified.state, "unverified");
+    // What Settings offers to copy: this root's own command (an install's names its folder).
+    assert.match(info.verified.command ?? "", /^npm run verify:codex-bots-offline( -- --stamp-root \S.*)?$/);
     fs.rmSync(path.join(prefix, "tools", "codex"), { recursive: true });
     const none = codexBotsInfo(m.paths, { env }).native;
     assert.equal(none.found, false);

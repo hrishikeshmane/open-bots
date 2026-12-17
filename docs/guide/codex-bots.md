@@ -31,10 +31,12 @@ app refuse any other provider.
    the one the launcher runs) and `openbots status` and Settings say so: "Codex: using 0.166.0
    (the configured 0.165.0 is gone)". The new version offers Allow once only until the offline
    checks below pass on it. OpenBots never edits `host.env`: update the path when you can.
-3. In the checkout, run the offline checks once (about a minute, no model call):
+3. In the checkout, run the offline checks once (about a minute, no model call), naming your
+   OpenBots folder so the result is recorded there (the checks write into an install only when you
+   name it; **Settings › Models and usage**, the Codex row, shows this command with your folder):
 
    ```sh
-   npm run verify:codex-bots-offline
+   npm run verify:codex-bots-offline -- --stamp-root ~/.openbots
    ```
 
    Until they've passed on this machine's Codex, Codex cards offer **Allow once** only.
@@ -52,7 +54,7 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
   would write says it will likely fail. A command that asks to leave the sandbox is Deny only.
 - **Every command and every file change asks**, whatever the Bot's permission level. Cards offer
   only **Allow once** until
-  `npm run verify:codex-bots-offline` has passed on this machine's Codex. Then **Allow this
+  the offline checks (step 3) have passed on this machine's Codex. Then **Allow this
   session** appears for the calls that can have it. The **Codex approvals** check (open the Codex row
   in **Settings › Models and usage**) says which, with the command to copy.
 - **No saved rules.** "Always allow" isn't offered on Codex cards.

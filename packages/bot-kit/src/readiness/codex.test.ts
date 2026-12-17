@@ -88,6 +88,15 @@ describe("codexReadinessChecks", () => {
     expect(codexRunBlocker(codexReadinessChecks(input({ probe: { state: "ok", info: info({ verified: {} }) } })))).toBeNull();
     expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ configPresent: false }) } })))["codex-approvals"]!.status).toBe("off");
   });
+  it("offers the launcher's own command, which names an install's folder (the suite stamps an install only when named)", () => {
+    const named = "npm run verify:codex-bots-offline -- --stamp-root ~/.openbots";
+    const report = input({ probe: { state: "ok", info: info({ verified: { command: named } }) } });
+    expect(byId(codexReadinessChecks(report))["codex-approvals"]).toMatchObject({ commands: [named] });
+    expect(codexReadinessWarnings(report).find((warning) => warning.id === "codex-verify")?.detail).toContain(named);
+    // Anything else from the launcher is not offered as a command to paste.
+    const odd = input({ probe: { state: "ok", info: info({ verified: { command: "rm -rf ~" } }) } });
+    expect(byId(codexReadinessChecks(odd))["codex-approvals"]).toMatchObject({ commands: [CODEX_VERIFY_COMMAND] });
+  });
   it("dev without --with-codex: codex-bots is off on purpose, with no Set up that would turn it on", () => {
     const off = codexReadinessChecks(input({ status: status({ enabled: false }), probe: { state: "ok", info: info({ devWithCodex: false }) } }));
     expect(byId(off)["codex-bots-instance"]).toMatchObject({ status: "off", action: null });
