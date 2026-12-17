@@ -273,6 +273,14 @@ const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "computer-
 fs.chmodSync(scratch, 0o700);
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
+// The Bots' browser `openbots --dev tools install` put in the dev root's server home (a CI runner
+// has no other): linked into this stack's, where the launcher looks first (computer/box.mjs
+// findHeadlessShell), so the run never depends on a Playwright cache the host happens to have.
+const devBrowser = path.join(os.homedir(), "opne-bots-dev", "t3home", "tools", "chrome-headless-shell");
+if (fs.existsSync(devBrowser)) {
+  fs.mkdirSync(path.join(scratch, "t3home", "tools"), { recursive: true });
+  fs.symlinkSync(devBrowser, path.join(scratch, "t3home", "tools", "chrome-headless-shell"));
+}
 const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), process.env.PATH ?? "");
 const env: Record<string, string | undefined> = {
   ...process.env,
