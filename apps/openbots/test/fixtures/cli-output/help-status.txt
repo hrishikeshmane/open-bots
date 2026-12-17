@@ -1,8 +1,9 @@
 $ openbots status --help
 exit 0
 --- stdout
-  openbots status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running and at
-                                 which address, where its state is, what keeps it running (--verbose: ports, pids)
+  openbots status [--json]       what keeps Bots from working (the sandbox, the sign-in, connected apps), then:
+                                 is it running and at which address, where its state is, what keeps it running
+                                 (--verbose: ports, pids)
   openbots status --bots [--json]
                                  each Bot: its last reply, what waits on you (cards, held channel messages,
                                  handoffs, a reply that asks you), its next routine, its own starts today, one word

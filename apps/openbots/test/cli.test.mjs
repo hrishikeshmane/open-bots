@@ -135,8 +135,8 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
   it("gives each command its own few lines of help, however it is asked", () => {
     const env = { OPEN_BOTS_HOME: prod() };
     for (const [args, own] of [
-      [["start", "--help"], /^ {2}openbots start \[--print\] {2,}start the server/],
-      [["help", "start"], /^ {2}openbots start \[--print\] {2,}start the server/],
+      [["start", "--help"], /^ {2}openbots start \[--print\] {2,}start OpenBots/],
+      [["help", "start"], /^ {2}openbots start \[--print\] {2,}start OpenBots/],
       [["token", "--help"], /^ {2}openbots token \[--json\] \[--ttl 15m\]/],
       [["tools", "-h"], /^ {2}openbots tools status \| install/],
       [["executor", "setup", "--help"], /^ {2}openbots executor setup/],
@@ -704,7 +704,7 @@ describe("openbots token on an install that was never started", () => {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
       assert.equal(result.stdout, "", args.join(" "));
-      assert.match(result.stderr, /error: this install \(.*\) hasn't started yet; start it first \(`openbots start`\)\n\[openbots\] SERVER_NOT_RUNNING: /, args.join(" "));
+      assert.match(result.stderr, /error: this install \(.*\) hasn't started yet\n\[openbots\] SERVER_NOT_RUNNING: Start OpenBots: `openbots start`/, args.join(" "));
       assert.doesNotMatch(result.stderr, /ENOENT|spawnSync|auth session|SERVER_COMMAND_FAILED/, args.join(" "));
     }
     const revoke = cli(["token", "--revoke", "abc"], env);
@@ -1289,7 +1289,7 @@ describe("what pair, open and the dev stack's hints say when nothing runs", () =
     for (const args of [["pair"], ["open", "--print"]]) {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
-      assert.match(result.stderr, /error: this install isn't running \(it was stopped\); `openbots start` starts it\n/, args.join(" "));
+      assert.match(result.stderr, /error: this install isn't running \(it was stopped\)\n\[openbots\] SERVER_NOT_RUNNING: Start OpenBots: `openbots start`/, args.join(" "));
       assert.doesNotMatch(result.stderr, /drop --port/, args.join(" "));
     }
     fs.rmSync(path.dirname(state), { recursive: true, force: true });

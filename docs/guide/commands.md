@@ -1,13 +1,13 @@
 # Commands
 
-The commands you use day to day, then the rarer options. `openbots help` lists every command, and
-`openbots <command> --help` shows one.
+The commands you use day to day, then the rarer options. `openbots help` lists every command (the five you use
+most first: setup, start, open, status, stop), and `openbots <command> --help` shows one.
 
 | Command | What it does |
 | --- | --- |
 | `openbots setup` | Install, set up and open OpenBots in your browser, asking nothing; run it again to repair (`--check` only reports, `--verbose` says every step, it keeps OpenBots running after a restart unless `--no-service`, `--service` also asks to keep an API key for it, `--url tailscale` turns on your phone URL). |
 | `openbots start` | Start OpenBots and open it in this computer's browser, signed in, or print the link where there is no browser: over SSH, no desktop, not at a terminal, or with `--print` (through the service, when there is one). It says `OpenBots <version> is up: http://127.0.0.1:5174`, the address you open. `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
-| `openbots stop` | Stop OpenBots (and a managed Executor); it says `OpenBots stopped`. With a service it stays stopped until `openbots start` or the next boot. A tab you left open comes back by itself within a few seconds of the next start. |
+| `openbots stop` | Stop OpenBots: its chat server, the web app and, when OpenBots runs it, the vault for connected apps (Executor); it says `OpenBots stopped`. With a service it stays stopped until `openbots start` or the next boot. A tab you left open comes back by itself within a few seconds of the next start. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. Claude Code and Codex need no restart: OpenBots picks them up within a minute. Open chats say **Restarting…** until it's back; a reply that was being written stops where it was, marked **Cut short by a restart** with **Try again**, and messages you had queued wait until you press **Resume queue**. Open tabs reconnect by themselves, so it prints no new link; `openbots pair` gives one for a new browser (a restart onto other ports, `--port`, prints the link, since tabs on the old ports can't follow). |
 | `openbots status` | First what keeps Bots from working, each in one sentence with what to do (the sandbox, the sign-in, Executor, a Codex too old for Bots, a settings file that was cut off and set aside, a Mac without Apple's command line tools), then: is it running and the address to open (`running: OpenBots <version> at http://127.0.0.1:5174`, or `not running` with the address `openbots start` opens), where its data is, and what keeps it running. `--verbose` adds the server's version and address and every port. |
 | `openbots status --bots` | One line per Bot: its health in one word (failing, paused, waiting, working, ok), its last reply and how it went, how often it started on its own today against the cap, its next routine; then what waits on you (approvals and questions in any of its chats, held Slack or Telegram messages, handoffs, or a last reply that asks you something). `--json` for scripts. |

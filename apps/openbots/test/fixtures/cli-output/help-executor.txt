@@ -2,7 +2,7 @@ $ openbots executor --help
 exit 0
 --- stdout
   openbots executor setup [--executor-port N] [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
-                                 Executor, the vault for connected apps
+                                 the vault that keeps your connected apps' sign-ins (Executor)
 
 Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
 `openbots --help` lists every command.

@@ -44,7 +44,7 @@ describe("a full disk in the openbots command", () => {
       const env = { HOME: path.join(dir, "home"), PATH: process.env.PATH, OPEN_BOTS_HOME: state, FULL_UNDER: state };
       const run = spawnSync(process.execPath, ["--import", preload, BIN, "stop"], { env, encoding: "utf8", timeout: 30_000 });
       assert.notEqual(run.status, 0);
-      assert.match(run.stderr, /\[openbots\] error: the disk holding .*state is full.*, so OpenBots couldn't save what this command needs: free up some space on it, then run this again\n/, run.stderr);
+      assert.match(run.stderr, /\[openbots\] error: the disk holding .*state is full.*, so OpenBots couldn't save what this command needs\n\[openbots\] DISK_FULL: Free up some space/, run.stderr);
       assert.match(run.stderr, /\[openbots\] DISK_FULL: /);
       assert.doesNotMatch(run.stderr, /INTERNAL|open an issue|ENOSPC/);
     } finally {

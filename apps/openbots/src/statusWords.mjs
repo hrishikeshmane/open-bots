@@ -121,12 +121,80 @@ export function httpWord(status, body) {
 }
 
 /**
+ * The commands a text names: its `code` spans, each spelled as a release's `openbots …` (the dev
+ * stack's `npm run openbots -- …` too), and any --option named outside them.
+ */
+const commandsNamed = (text) => [
+  ...[...text.matchAll(/`([^`]+)`/gu)].map((match) => match[1].replace(/^npm run openbots -- /u, "openbots ")),
+  ...[...text.replace(/`[^`]*`/gu, "").matchAll(/(?<![\w-])--[a-z][a-z-]*/gu)].map((match) => match[0]),
+];
+
+/**
+ * Where a message's last clause starts: after its last ": " or "; ", or at a closing parenthetical
+ * (" (…)" at its very end), counted only outside `code` and other parentheses. Both, last clause
+ * first; an index is where the cut starts.
+ */
+function lastClauses(text) {
+  let code = false;
+  let depth = 0;
+  let separator = null;
+  let opened = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "`") code = !code;
+    else if (code) continue;
+    else if (char === "(") {
+      if (depth === 0) opened = index;
+      depth += 1;
+    } else if (char === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && index > 0 && (char === ":" || char === ";") && text[index + 1] === " ") separator = index;
+  }
+  const clauses = [];
+  if (separator !== null) clauses.push({ cut: separator, tail: text.slice(separator + 2) });
+  if (opened !== null && opened > 0 && text[opened - 1] === " " && text.endsWith(")") && depth === 0) clauses.push({ cut: opened - 1, tail: text.slice(opened + 1, -1) });
+  return clauses;
+}
+
+/** The first three words of a text, lower case: how a step that is said twice starts the same way. */
+const opening = (text) => text.toLowerCase().match(/[a-z']+/gu)?.slice(0, 3).join(" ") ?? "";
+
+/**
+ * Whether `tail` (a message's last clause) only tells the step the word's line tells next: every
+ * command and option it names is one that line names (and it names one), with no "then" (a sequence
+ * says more than the one step) and no aside in parentheses of its own; or it names none and opens with
+ * the step's own first words.
+ */
+function repeatsStep(tail, step) {
+  const named = commandsNamed(tail);
+  if (named.length === 0) return opening(tail).split(" ").length === 3 && opening(tail) === opening(step);
+  const steps = new Set(commandsNamed(step));
+  const words = tail.replace(/`[^`]*`/gu, "");
+  return named.every((span) => steps.has(span)) && !/\bthen\b/u.test(words) && !/\([^)]*[a-z][^)]*\)/iu.test(words);
+}
+
+/**
+ * A one-line message without the next step its word's line says anyway: "this install isn't
+ * running; `openbots start` starts it" is "this install isn't running" above "SERVER_NOT_RUNNING:
+ * Start OpenBots: `openbots start` …". The message says what happened, the word line the step. A
+ * clause that says something the step doesn't (another command, a "then", other words) stays.
+ */
+export function withoutRepeatedStep(text, word) {
+  if (text.includes("\n")) return text;
+  const step = STATUS_WORDS[knownWord(word)];
+  for (const { cut, tail } of lastClauses(text)) {
+    if (repeatsStep(tail, step)) return text.slice(0, cut).trimEnd();
+  }
+  return text;
+}
+
+/**
  * The two lines (and the JSON) a failing command prints. A long or multi-line message keeps its
- * first line unless `verbose` (no stack, no pages of a child's stderr).
+ * first line unless `verbose` (no stack, no pages of a child's stderr). The message's own copy of
+ * the word's next step is left out (withoutRepeatedStep): the step is said once, on the word's line.
  */
 export function failureText(message, word, { verbose = false } = {}) {
   const known = knownWord(word);
   const raw = message instanceof Error ? (verbose && message.stack ? message.stack : message.message) : String(message ?? "");
-  const text = verbose ? raw : raw.split("\n").filter((line) => !/^\s+at\s/u.test(line)).join("\n").trim();
+  const text = withoutRepeatedStep(verbose ? raw : raw.split("\n").filter((line) => !/^\s+at\s/u.test(line)).join("\n").trim(), known);
   return { text, word: known, next: STATUS_WORDS[known], lines: `[openbots] error: ${text}\n[openbots] ${known}: ${STATUS_WORDS[known]}\n` };
 }

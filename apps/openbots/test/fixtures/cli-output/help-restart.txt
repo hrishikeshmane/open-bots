@@ -1,7 +1,7 @@
 $ openbots restart --help
 exit 0
 --- stdout
-  openbots restart               restart the server (a managed Executor keeps running)
+  openbots restart               restart OpenBots' chat server (the vault for connected apps keeps running)
 
 Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
 `openbots --help` lists every command.

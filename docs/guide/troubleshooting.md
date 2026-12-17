@@ -8,7 +8,7 @@ Start with `openbots status` and `openbots logs`. Still stuck? Open an issue on 
 When a command fails, `openbots` says what happened, then one status word and the next step:
 
 ```
-[openbots] error: this install isn't running (it was stopped); `openbots start` starts it
+[openbots] error: this install isn't running (it was stopped)
 [openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).
 ```
 
