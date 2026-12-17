@@ -593,7 +593,9 @@ main() {
         const version = JSON.parse((await import("node:fs")).readFileSync(`${dir}/package.json`, "utf8")).version;
         await installSelf({ layout: resolveLayout({ dev: false }), version, binDir, decide: async (_q, yes) => yes });
       ' "$staging/unpacked/package" "$bin_dir" || rc=$?
-      [ "$rc" -ne 0 ] || printf 'OpenBots %s is installed. Run "openbots setup" to set it up.\n' "$version"
+      # Its next step is said last, after the PATH line below: that command only runs once the PATH has it.
+      # shellcheck disable=SC2016 # backticks for people to read
+      [ "$rc" -ne 0 ] || { printf 'OpenBots %s is installed.\n' "$version"; then_say='Then run `openbots setup` to set it up.'; }
     fi
   elif [ "$installed" = "$version" ]; then
     if "$setup"; then
@@ -606,6 +608,7 @@ main() {
     run_handed "$node" "$state/app/current/bin/openbots.mjs" update "$staging/$tgz" --sha256 "$expected" ${yes_flag:+"$yes_flag"} "$@" || rc=$?
   fi
   [ "$rc" -eq 0 ] || exit "$rc"
+  then_say="${then_say:-}"
 
   # The PATH line, never written for you (setup prints the same one in its Next list).
   if ! "$ran_setup"; then
@@ -635,6 +638,7 @@ main() {
         ;;
     esac
   fi
+  [ -z "$then_say" ] || printf '%s\n' "$then_say"
 }
 
 # The desktop app: the release's build for this computer, checked, then put in place. It carries
