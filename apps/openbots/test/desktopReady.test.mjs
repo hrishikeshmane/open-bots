@@ -67,13 +67,14 @@ describe("a first start on a machine whose usual ports are taken", () => {
 });
 
 describe("pair on an install that never started", () => {
-  it("says SERVER_NOT_RUNNING instead of probing whatever listens on the default ports", () => {
+  // With no server installed either, setup never finished: SERVER_MISSING, which the desktop app answers by running setup (REPAIR_WORDS).
+  it("says SERVER_MISSING instead of probing whatever listens on the default ports", () => {
     const state = path.join(scratch, "never-started");
     const env = { ...process.env, OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
     const result = spawnSync(process.execPath, [BIN, "pair", "--json"], { encoding: "utf8", env });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /hasn't started yet/);
-    assert.match(result.stderr, /SERVER_NOT_RUNNING/);
+    assert.match(result.stderr, /isn't set up on this computer yet: `openbots setup`/);
+    assert.match(result.stderr, /SERVER_MISSING/);
     assert.equal(result.stdout, "");
   });
 });
