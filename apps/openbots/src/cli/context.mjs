@@ -20,7 +20,7 @@ import { assertIsolated, canonicalPath, homeShort, REPO_ROOT, resolveLayout } fr
 import { ourLivePid, readPidFile } from "../pidFile.mjs";
 import { busyPorts, describeConflicts, firstStartPorts, otherInstallPorts, portConflicts } from "../ports.mjs";
 import { createRemoteCli } from "../remoteCli.mjs";
-import { resolveT3 } from "../runtime.mjs";
+import { resolveT3, serverRuntimeStatus } from "../runtime.mjs";
 import { failureText, wordOf } from "../statusWords.mjs";
 
 /**
@@ -271,6 +271,23 @@ export function serverCommand(cli) {
 
 /** The server's home is made by the first `start`: before it there is no server data to read or write. */
 export const neverStarted = (cli) => !fs.existsSync(cli.layout.t3Home);
+
+/**
+ * An installed copy that setup never finished: never started and no server installed, so `start`
+ * would stop with SERVER_MISSING. Commands that would send a person to `start` send them to `setup`.
+ * Never on the dev stack (its server comes from `npm run setup`).
+ */
+export function notSetUp(cli, { serverStatus = serverRuntimeStatus } = {}) {
+  if (cli.layout.dev || cli.recordedPorts !== null) return false;
+  try {
+    return !serverStatus(cli.layout).installed;
+  } catch {
+    return false;
+  }
+}
+
+/** What a command that needs a running install says on one setup never finished (notSetUp). */
+export const NOT_SET_UP = "OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it";
 
 export const NEVER_STARTED = (cli) => `this install (${homeShort(cli.layout.root)}) hasn't started yet; start it first (\`openbots start\`)`;
 

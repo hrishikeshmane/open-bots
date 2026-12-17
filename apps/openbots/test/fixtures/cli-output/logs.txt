@@ -1,5 +1,5 @@
 $ openbots logs
 exit 0
 --- stdout
-[openbots] no logs yet: OpenBots hasn't started here (`openbots start` starts it)
+[openbots] no logs yet: OpenBots isn't set up here yet (`openbots setup` sets it up and opens it)
 --- stderr

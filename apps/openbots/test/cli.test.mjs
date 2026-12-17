@@ -684,7 +684,7 @@ describe("openbots status and logs can be pasted into a public bug report (beta 
     const env = { HOME: home, OPEN_BOTS_HOME: "", OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "", OPEN_BOTS_SERVER_PORT: "4891", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "5291", OPEN_BOTS_CONTROL_PORT: "4892" };
     const status = cli(["status"], env);
     assert.equal(status.status, 1, status.stderr);
-    assert.match(status.stdout, /not running: this install hasn.t started yet \(.*; state ~\/\.openbots\)/);
+    assert.match(status.stdout, /OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it \(state ~\/\.openbots\)/);
     assert.ok(!status.stdout.includes(home), status.stdout);
     const json = JSON.parse(cli(["status", "--json"], env).stdout);
     assert.equal(json.root, state, "--json is what scripts and connect read: exact");
@@ -1264,11 +1264,13 @@ describe("what pair, open and the dev stack's hints say when nothing runs", () =
     for (const args of [["logs"], ["logs", "5"], ["logs", "--raw"]]) {
       const logs = cli(args, env);
       assert.equal(logs.status, 0, logs.stderr);
-      assert.equal(logs.stdout, "[openbots] no logs yet: OpenBots hasn't started here (`openbots start` starts it)\n", args.join(" "));
+      // No server yet either: `start` would stop with SERVER_MISSING, so the step is setup.
+      assert.equal(logs.stdout, "[openbots] no logs yet: OpenBots isn't set up here yet (`openbots setup` sets it up and opens it)\n", args.join(" "));
     }
     const status = cli(["status"], env);
-    assert.match(status.stdout, /not running: this install hasn't started yet \(`openbots start` opens it at http:\/\/127\.0\.0\.1:\d+; state /);
-    assert.match(cli(["status", "--verbose"], env).stdout, /not running: this install hasn't started yet \(it will use server :\d+, web app :\d+, launcher API :\d+; state /);
+    assert.match(status.stdout, /^\[openbots\] OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it \(state /m);
+    assert.doesNotMatch(status.stdout, /`openbots start`/);
+    assert.match(cli(["status", "--verbose"], env).stdout, /isn't set up on this computer yet: `openbots setup` sets it up and opens it \(it will use server :\d+, web app :\d+, launcher API :\d+; state /);
     assert.doesNotMatch(status.stdout, /not started yet\)/);
     // The host's settings: how many, and where; their names with --verbose.
     assert.match(status.stdout, /1 setting from .*host\.env \(`openbots status --verbose` names them\)/);

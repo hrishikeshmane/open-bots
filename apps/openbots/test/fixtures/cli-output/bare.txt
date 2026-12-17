@@ -1,9 +1,5 @@
 $ openbots 
 exit 1
 --- stdout
-[openbots] needs you:
-[openbots]   ! the Bots aren't set up yet: `openbots setup`
-[openbots] not running: this install hasn't started yet (`openbots start` opens it at http://127.0.0.1:5174; state ~/openbots-state)
-[openbots] channels: Slack not connected; Telegram not connected
-[openbots] always on: off (it stops at a reboot; `openbots service install` keeps it running)
+[openbots] OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it (state ~/openbots-state)
 --- stderr
