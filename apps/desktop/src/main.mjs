@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
 import { botPath } from "./botPath.mjs";
-import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
+import { deepLinkInArgv, deepLinkPath, registersUrlScheme } from "./deepLink.mjs";
 import { REPAIR_WORDS, bundledServerArchive, failureDetail, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
 import { AT_LOGIN_FLAG, createLoginItem } from "./loginItem.mjs";
@@ -758,7 +758,7 @@ app.on("window-all-closed", () => {
 });
 
 app.whenReady().then(() => {
-  if (!DEV) app.setAsDefaultProtocolClient(SCHEME);
+  if (registersUrlScheme({ packaged: !DEV })) app.setAsDefaultProtocolClient(SCHEME);
   else if (!IS_MAC) app.setAsDefaultProtocolClient(SCHEME, process.execPath, [path.join(here, "main.mjs")]);
   const link = deepLinkInArgv(process.argv, SCHEME);
   if (link !== null) state.pendingPath = deepLinkPath(link, SCHEME);

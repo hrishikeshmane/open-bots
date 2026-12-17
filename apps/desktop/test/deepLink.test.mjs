@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { deepLinkInArgv, deepLinkPath } from "../src/deepLink.mjs";
+import { deepLinkInArgv, deepLinkPath, registersUrlScheme } from "../src/deepLink.mjs";
 
 test("each kind of link opens its page", () => {
   assert.equal(deepLinkPath("openbots://", "openbots"), "/");
@@ -49,4 +49,11 @@ test("a dev build answers only its own scheme", () => {
 test("a second instance's argv carries the link", () => {
   assert.equal(deepLinkInArgv(["/app/OpenBots", "--flag", "openbots://bot/ana"], "openbots"), "openbots://bot/ana");
   assert.equal(deepLinkInArgv(["/app/OpenBots"], "openbots"), null);
+});
+
+test("a packaged app makes itself the openbots:// handler unless a launch check says not to; a dev build never here", () => {
+  assert.equal(registersUrlScheme({ packaged: true, env: {} }), true);
+  assert.equal(registersUrlScheme({ packaged: true, env: { OPEN_BOTS_DESKTOP_NO_URL_SCHEME: "1" } }), false);
+  assert.equal(registersUrlScheme({ packaged: true, env: { OPEN_BOTS_DESKTOP_NO_URL_SCHEME: "0" } }), true);
+  assert.equal(registersUrlScheme({ packaged: false, env: {} }), false);
 });

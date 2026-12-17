@@ -20,6 +20,14 @@ test("the app under a launch check has a home of its own", () => {
   assert.equal(launchEnv({ base, scratch, ports: { server: 1, web: 2, control: 3 }, appImage: true }).APPIMAGE_EXTRACT_AND_RUN, "1");
 });
 
+test("on macOS the app under a launch check leaves the account's openbots:// handler alone; on Linux it registers inside the scratch folder", () => {
+  const ports = { server: 1, web: 2, control: 3 };
+  assert.equal(launchEnv({ base, scratch, ports, platform: "darwin" }).OPEN_BOTS_DESKTOP_NO_URL_SCHEME, "1");
+  assert.ok(!("OPEN_BOTS_DESKTOP_NO_URL_SCHEME" in launchEnv({ base, scratch, ports, platform: "linux" })), "--deep-link needs the handler, in $XDG_CONFIG_HOME");
+  assert.ok(inside(launchEnv({ base, scratch, ports, platform: "linux" }).XDG_CONFIG_HOME));
+  assert.ok(watchedPaths("darwin").includes("Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist"), "a check that changes the handlers fails");
+});
+
 test("the real homes are the account's and the shell's", () => {
   assert.deepEqual(realHomes({ env: { HOME: "/home/a" }, account: "/home/a" }), ["/home/a"]);
   assert.deepEqual(realHomes({ env: { HOME: "/tmp/elsewhere" }, account: "/Users/a" }), ["/Users/a", "/tmp/elsewhere"]);
