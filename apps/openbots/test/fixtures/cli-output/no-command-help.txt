@@ -1,9 +1,16 @@
 $ openbots help help
 exit 0
 --- stdout
-openbots: runs OpenBots (its own chat server, the web app and the launcher API) on this machine.
+openbots: runs OpenBots on this computer: its own chat server and the web app you open in your browser.
 
 Usage: openbots <command> [options]
+
+Most used:
+  openbots setup        set OpenBots up and open it in your browser, signed in (again: it repairs)
+  openbots start        start OpenBots and open it in your browser
+  openbots open         open OpenBots in your browser again, signed in
+  openbots status       whether it's running and where, and anything that keeps your Bots from working
+  openbots stop         stop OpenBots
 
 Commands:
   setup [--check] [--verbose] [--service | --cron | --no-service] [--url tailscale] [--no-apps] [--yes]
@@ -19,13 +26,15 @@ Commands:
                         --tools-from: another copy of OpenBots' prebuilt sandbox
                         tools than the package's; --forget-env drops a variable the service kept;
                         --server-archive: the server's release archive from a file, not a download
-  start [--print]       start the server, the web app and the launcher API (through the service when
-                        one is installed), then open OpenBots in this computer's browser, signed in
-                        (it prints the link where there is no browser: over SSH, no desktop, --print)
-  stop                  stop them (and a managed Executor); with a service, it stays stopped
-  restart               restart the server (a managed Executor keeps running)
-  status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running and at
-                        which address, where its state is, what keeps it running (--verbose: ports, pids)
+  start [--print]       start OpenBots (through the service when one is installed), then open it in
+                        this computer's browser, signed in (it prints the link where there is no
+                        browser: over SSH, no desktop, --print)
+  stop                  stop OpenBots: its chat server, the web app and, when OpenBots runs it, the
+                        vault for connected apps; with a service, it stays stopped until you start it
+  restart               restart OpenBots' chat server (the vault for connected apps keeps running)
+  status [--json]       what keeps Bots from working (the sandbox, the sign-in, connected apps), then:
+                        is it running and at which address, where its state is, what keeps it running
+                        (--verbose: ports, pids)
   status --bots [--json]
                         each Bot: its last reply, what waits on you (cards, held channel messages,
                         handoffs, a reply that asks you), its next routine, its own starts today, one word
@@ -80,7 +89,7 @@ Commands:
                         agent's skills folder (~/.claude/skills, ~/.agents/skills); keeps files you
                         edited unless --force (backed up first)
   executor setup [--executor-port N] [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
-                        Executor, the vault for connected apps
+                        the vault that keeps your connected apps' sign-ins (Executor)
   tools status | install [--from <dir | file:// URL | https:// URL>] [--force] | record --bwrap <file> --socat <file>
                         the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
                         takes OpenBots' prebuilt ones (Linux x64, carried in this package, sha256-pinned;
@@ -100,7 +109,7 @@ Commands:
 Options:
   --port N              the server's port (default 4773, or the ports the last start recorded)
   --web-port N          the web app's port (default 5174)
-  --control-port N      the launcher API's port (default 4779)
+  --control-port N      the port the app and these commands use to control OpenBots (default 4779)
   --no-web              start without serving the web app
   --no-service-worker   serve the web app without its offline service worker (and remove one a
                         browser already installed); --service-worker turns it on for a dev stack

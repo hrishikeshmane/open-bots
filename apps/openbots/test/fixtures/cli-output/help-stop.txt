@@ -1,7 +1,8 @@
 $ openbots stop --help
 exit 0
 --- stdout
-  openbots stop                  stop them (and a managed Executor); with a service, it stays stopped
+  openbots stop                  stop OpenBots: its chat server, the web app and, when OpenBots runs it, the
+                                 vault for connected apps; with a service, it stays stopped until you start it
 
 Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
 `openbots --help` lists every command.

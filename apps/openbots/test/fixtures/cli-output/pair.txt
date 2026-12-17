@@ -2,5 +2,5 @@ $ openbots pair
 exit 1
 --- stdout
 --- stderr
-[openbots] error: OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it
+[openbots] error: OpenBots isn't set up on this computer yet
 [openbots] SERVER_MISSING: Run `openbots setup` (on the dev stack: `npm run setup`).

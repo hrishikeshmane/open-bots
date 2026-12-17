@@ -2,5 +2,5 @@ $ openbots pair --phone
 exit 1
 --- stdout
 --- stderr
-[openbots] error: remote access is off: `openbots url` turns it on
+[openbots] error: remote access is off
 [openbots] REMOTE_OFF: Turn the phone address on with `openbots url`.

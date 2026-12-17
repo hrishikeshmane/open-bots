@@ -1,9 +1,9 @@
 $ openbots start --help
 exit 0
 --- stdout
-  openbots start [--print]       start the server, the web app and the launcher API (through the service when
-                                 one is installed), then open OpenBots in this computer's browser, signed in
-                                 (it prints the link where there is no browser: over SSH, no desktop, --print)
+  openbots start [--print]       start OpenBots (through the service when one is installed), then open it in
+                                 this computer's browser, signed in (it prints the link where there is no
+                                 browser: over SSH, no desktop, --print)
 
 Every command also takes --port N, --web-port N, --control-port N (this install's own by default), --dev and --verbose.
 `openbots --help` lists every command.
