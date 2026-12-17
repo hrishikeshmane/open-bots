@@ -25,6 +25,9 @@ on:
       part:
         description: "what to run: all, e2e, calm or safety"
         default: "all"
+      repeat:
+        description: "runs of the only scripts on each of the four runners, one at a time (1: the usual shards)"
+        default: "1"
 
 # Least privilege: the jobs only read the repo (sec-beta P3).
 permissions:
@@ -77,12 +80,32 @@ jobs:
           ONLY: ${{ inputs.only }}
           LANES: ${{ inputs.lanes || '2' }}
           SHARD: ${{ matrix.shard }}/4
+          REPEAT: ${{ inputs.repeat || '1' }}
+        # With repeat N (and an only list) every runner runs those scripts N times in a row, each run
+        # in its own folder (run-1 … run-N), so one dispatch counts a check 4N times on clean runners.
         run: |
           case "$LANES" in ''|*[!0-9]*) echo "lanes must be a number"; exit 2;; esac
-          node scripts/qa/e2e-all.mjs --out "$RUNNER_TEMP/e2e" --lanes "$LANES" --port-base 5100 --shard "$SHARD" ${ONLY:+--only "$ONLY"}
+          case "$REPEAT" in ''|*[!0-9]*|0*) echo "repeat must be a number from 1"; exit 2;; esac
+          if [ "$REPEAT" = 1 ]; then
+            node scripts/qa/e2e-all.mjs --out "$RUNNER_TEMP/e2e" --lanes "$LANES" --port-base 5100 --shard "$SHARD" ${ONLY:+--only "$ONLY"}
+            exit
+          fi
+          if [ -z "$ONLY" ]; then echo "repeat needs an only list"; exit 2; fi
+          failed=0
+          for run in $(seq 1 "$REPEAT"); do
+            node scripts/qa/e2e-all.mjs --out "$RUNNER_TEMP/e2e/run-$run" --lanes "$LANES" --port-base 5100 --only "$ONLY" || failed=1
+          done
+          exit "$failed"
       - name: Results and the failing scripts' logs, masked
         if: always()
-        run: node scripts/qa/e2e-artifacts.mjs --from "$RUNNER_TEMP/e2e" --to "$RUNNER_TEMP/e2e-upload"
+        run: |
+          if [ ! -d "$RUNNER_TEMP/e2e/run-1" ]; then
+            node scripts/qa/e2e-artifacts.mjs --from "$RUNNER_TEMP/e2e" --to "$RUNNER_TEMP/e2e-upload"
+            exit
+          fi
+          for dir in "$RUNNER_TEMP"/e2e/run-*; do
+            node scripts/qa/e2e-artifacts.mjs --from "$dir" --to "$RUNNER_TEMP/e2e-upload/$(basename "$dir")" || exit 1
+          done
       - name: Upload
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
