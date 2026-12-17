@@ -213,7 +213,7 @@ describe("control client", () => {
 });
 
 describe("normalizeControlHealth", () => {
-  const today = { ok: true, api: 1, launcher: "0.6.0", t3Version: "0.1.15", dev: false, t3StartedAt: "2026-12-13T08:00:00.000Z", stopping: null };
+  const today = { ok: true, api: 1, launcher: "0.6.0", t3Version: "0.1.15", dev: false, t3StartedAt: "2026-12-13T08:00:00.000Z", stopping: null, disk: null };
 
   it("keeps a launcher's answer as it is", () => {
     expect(normalizeControlHealth(today)).toEqual(today);
@@ -230,10 +230,16 @@ describe("normalizeControlHealth", () => {
       dev: false,
       t3StartedAt: null,
       stopping: null,
+      disk: null,
     });
     expect(normalizeControlHealth({ ...today, stopping: { for: "nap", at: "2026-12-13T09:00:00.000Z" } }).stopping).toBeNull();
     expect(normalizeControlHealth({ ...today, stopping: { for: "stop" } }).stopping).toBeNull();
-    for (const raw of [null, "ok", [today], 7]) expect(normalizeControlHealth(raw)).toEqual({ ok: true, api: 0, launcher: "", t3Version: null, dev: false, t3StartedAt: null, stopping: null });
+    for (const raw of [null, "ok", [today], 7]) expect(normalizeControlHealth(raw)).toEqual({ ok: true, api: 0, launcher: "", t3Version: null, dev: false, t3StartedAt: null, stopping: null, disk: null });
+  });
+
+  it("keeps the disk's state as the launcher says it, and anything else (or an older launcher's nothing) as no word", () => {
+    for (const disk of ["full", "almost-full"] as const) expect(normalizeControlHealth({ ...today, disk }).disk).toBe(disk);
+    for (const disk of ["FULL", true, 0, { full: true }, undefined]) expect(normalizeControlHealth({ ...today, disk }).disk).toBeNull();
   });
 
   it("is what the client's health() answers", async () => {
