@@ -64,6 +64,13 @@ jobs:
           node apps/openbots/bin/openbots.mjs --dev tools status
       - name: Build the web app
         run: node scripts/ws.mjs build @open-bots/bot-web
+      # computer-e2e drives a Bot's browser with the native Claude Code (it says "no native Claude
+      # here" and skips without one): the same signed install the safety jobs use, no sign-in, no
+      # model call (its stubs answer).
+      - name: Claude Code, checked
+        run: |
+          node scripts/qa/offline-suites.mjs install --only claude --into "$RUNNER_TEMP/providers"
+          echo "$RUNNER_TEMP/providers/claude/bin" >> "$GITHUB_PATH"
       - name: End-to-end suite, part ${{ matrix.shard }} of 4
         env:
           OPEN_BOTS_CHROME: /usr/bin/google-chrome
