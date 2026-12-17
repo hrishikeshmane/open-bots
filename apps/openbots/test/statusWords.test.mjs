@@ -35,8 +35,12 @@ describe("status words", () => {
     kept("was never started, so there is nothing to restart: use `openbots start` (with --port, --web-port and --control-port to pick its ports).", "NOTHING_TO_RESTART"); // options
     kept("isn't running; `openbots start` starts it, or drop --port (this install runs on :4774)", "SERVER_NOT_RUNNING");
     kept("--port is not a port: \"99999\"", "USAGE"); // what happened, no step
-    kept("`openbots start` first", "SERVER_NOT_RUNNING"); // nothing would be left
-    kept("the server's `auth` failed:\n`openbots start` first", "SERVER_COMMAND_FAILED"); // a child's lines, as they came
+    kept("`openbots start` first", "SERVER_NOT_RUNNING"); // no clause: nothing would be left
+    kept(": `openbots start` first", "SERVER_NOT_RUNNING");
+    kept("the server's `auth` failed:\nerror: `openbots start` first", "SERVER_NOT_RUNNING"); // a child's lines, as they came
+    kept("isn't running: `openbots start` with --port 4774", "SERVER_NOT_RUNNING"); // an option the step doesn't name
+    kept("the server (pid 5: `openbots status` names it) didn't answer", "SERVER_NOT_RUNNING"); // a ": " inside parentheses
+    assert.equal(failureText("`echo (` broke: `openbots start` first", "SERVER_NOT_RUNNING").text, "`echo (` broke", "a ( inside code opens nothing");
   });
 
   it("BAD_MANIFEST's next step is one that works: a packed tarball, never \"a checkout\" (QA P3-3)", () => {

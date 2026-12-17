@@ -131,26 +131,23 @@ const commandsNamed = (text) => [
 
 /**
  * Where a message's last clause starts: after its last ": " or "; ", or at a closing parenthetical
- * (" (…)" at its very end), counted only outside `code`, "quotes" and other parentheses. Both, last
- * clause first; an index is where the cut starts.
+ * (" (…)" at its very end), counted only outside `code` and other parentheses. Both, last clause
+ * first; an index is where the cut starts.
  */
 function lastClauses(text) {
   let code = false;
-  let quote = false;
   let depth = 0;
   let separator = null;
   let opened = null;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
-    if (char === "`" && !quote) code = !code;
+    if (char === "`") code = !code;
     else if (code) continue;
-    else if (char === '"') quote = !quote;
-    else if (quote) continue;
     else if (char === "(") {
       if (depth === 0) opened = index;
       depth += 1;
     } else if (char === ")") depth = Math.max(0, depth - 1);
-    else if (depth === 0 && (char === ":" || char === ";") && text[index + 1] === " ") separator = index;
+    else if (depth === 0 && index > 0 && (char === ":" || char === ";") && text[index + 1] === " ") separator = index;
   }
   const clauses = [];
   if (separator !== null) clauses.push({ cut: separator, tail: text.slice(separator + 2) });
@@ -185,7 +182,7 @@ export function withoutRepeatedStep(text, word) {
   if (text.includes("\n")) return text;
   const step = STATUS_WORDS[knownWord(word)];
   for (const { cut, tail } of lastClauses(text)) {
-    if (cut > 0 && repeatsStep(tail, step)) return text.slice(0, cut).trimEnd();
+    if (repeatsStep(tail, step)) return text.slice(0, cut).trimEnd();
   }
   return text;
 }
