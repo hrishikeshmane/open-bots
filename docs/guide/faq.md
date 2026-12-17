@@ -46,7 +46,7 @@ when OpenBots starts. See [Routines](routines.md#catch-up-on-start).
 
 **Does it run on a Mac or Windows?**
 On a Mac with Apple silicon, yes ([On a Mac](install.md#on-a-mac)); the Bots' own browser is Linux
-only. On Windows it runs inside WSL 2 and opens in your Windows browser ([On Windows](windows.md));
+only, and a Bot's `git` needs Apple's command line tools (`xcode-select --install`). On Windows it runs inside WSL 2 and opens in your Windows browser ([On Windows](windows.md));
 there's no Windows app. From any laptop you can also run OpenBots on another computer and
 [connect](install.md#from-your-laptop) to it over SSH.
 
@@ -61,7 +61,9 @@ Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2
 **Can I change how it looks?**
 Settings › General › Appearance: five themes (Light, Warm, System, Dark and a true Black for
 OLED screens), how wide the chat gets on a computer (Narrow, Medium, Wide), and Motion: as your
-computer is set, or Reduced, where things fade but never slide, grow or bounce. ⌘⇧L (Ctrl+Shift+L)
+computer is set, or Reduced, where things fade but never slide, grow or bounce: the sidebar's Bots
+and the Tasks rows take their new places at once, and a jump to a quoted message, a card or a
+setting goes straight there (as it does after a key press with either setting). ⌘⇧L (Ctrl+Shift+L)
 swaps light and dark: Light with Dark, Warm with Black. Each is kept on this browser.
 Words follow your browser's text size: raise it in the browser's settings and the app grows with
 it. On a touch screen (a phone, one held sideways, a touch tablet) what you tap is at least 44 px
@@ -79,6 +81,11 @@ A Claude Bot can. Ask for a routine in its chat and it saves it itself. It can a
 that work on part of a task in its folder, and show a Page in its chat. Its permission level
 decides whether each of these needs your tap ([Routines](routines.md#the-cap-on-automatic-work)).
 Codex Bots propose a routine card for you to create instead.
+
+**Can a Bot use git?**
+Yes, but not in its own folder itself: there it fails on purpose. On Linux a Bot keeps a
+repository in a subfolder of its folder; on a Mac, in its temp folder. See
+[A Bot and git](safety.md#a-bot-and-git).
 
 **Can I use the chat server's own web page?**
 It isn't part of OpenBots, and answering a Bot's approvals there skips OpenBots' checks. See

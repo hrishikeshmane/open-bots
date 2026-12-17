@@ -76,19 +76,8 @@ and how to check each claim yourself.
 - **Each Bot shell has its own home.** OpenBots' server and every Bot session run with a `HOME` of
   their own (`~/.openbots/home`), each Bot shell gets its own writable `$HOME` and
   `$TMPDIR`, and your real home stays hidden from sandboxed shells.
-- **A Bot and git.** A Bot's folder itself is never a git repository: OpenBots keeps its `.git` an
-  empty folder the shell can't write, because Claude Code runs `git` there outside the sandbox
-  when a session starts, so whatever a repository there said would run unsandboxed; `git init` or
-  `git clone` into the folder itself fails. Where a Bot can keep a repository:
-  - **On Linux:** in a subfolder of its folder (`git clone <url> code/app`, `git init notes/repo`),
-    where you see it in its Files and it goes with the folder when you delete the Bot; also in its
-    own `$HOME` or `$TMPDIR` (in `~/.openbots/bot-tmp`). All of these stay across restarts.
-  - **On a Mac:** not in its folder or any subfolder of it. Claude Code's own sandbox refuses every
-    `.git/hooks` and `.git/config`, so a clone stops with "cannot copy …/hooks/… Operation not
-    permitted" (and with `--template=`, "could not lock config file … Operation not permitted").
-    A clone into the Bot's `$TMPDIR` works. That folder is in `~/.openbots/bot-tmp`, or in
-    `/private/tmp` when your user name is long ([Temp folder](install.md#on-a-mac)), which a Mac
-    empties when it restarts.
+- **A Bot and git.** A Bot can use `git`, but its folder itself is never a repository, and on a
+  Mac a repository goes in its temp folder ([A Bot and git](#a-bot-and-git)).
 - **No sandbox, no acting apps.** Without the sandbox, approving any shell command can give the Bot
   full access to every connected app. So grants that write, send or delete are refused (or paused)
   until the sandbox is back, unless you opt in with a separate confirmation.
@@ -100,8 +89,9 @@ and how to check each claim yourself.
   Code reads the Bots' safety settings only up to 2 MiB. So OpenBots refuses the 401st Bot, or one
   sooner where folder paths are long enough that the settings would pass 1.75 MiB, and says to
   delete a Bot first. If the settings would ever pass 2 MiB anyway (Bots made by hand, a very long
-  path), OpenBots never writes a file Claude would ignore: it writes a lock-down instead, every Bot
-  is stopped from using any tool, and Settings says why until you delete Bots or group chats.
+  path), OpenBots never writes a file Claude would ignore: it writes a lock-down instead. Every Bot
+  still answers but can't use any tool or app, and Set up and each chat say **Too many Bots to keep
+  apart** until you delete Bots or group chats you no longer use; then they work again by themselves.
   Keeping every Bot apart by name has a cost: each time a Bot is made or deleted, or a setting
   changes, OpenBots works out every Bot's safety settings again, and nothing else on the launcher runs
   meanwhile, so a Bot's next tool call can wait that long: about 0.7 seconds with 50 Bots, 1.3 with
@@ -125,7 +115,7 @@ and how to check each claim yourself.
   package runners, `git`) never qualify. Every rule is listed in **Settings › Permissions** with Revoke.
   Claude Bots only.
 - **Handoffs carry nothing but text and files.** The Bot that receives a handoff runs with its own
-  folder, apps and approvals. Its cards in that run offer only Allow once and Deny, no saved rule
+  folder, apps and approvals. Its cards for that handoff offer only Allow once and Deny, no saved rule
   answers them, and its answer waits for you before it goes back. See [Handoffs](handoffs.md).
 - **Bots in a group chat keep apart.** In a group chat each Bot works in a folder of its own. It can't read the
   other Bots' files, other group chats or your private memory (`USER.md`, `MEMORY.md`), and it has no
@@ -133,6 +123,27 @@ and how to check each claim yourself.
 - **A cap on automatic work.** Routines and handoffs count against a per-Bot daily cap (48 by
   default). At the cap the launcher pauses the Bot's routines.
 - **Every app call is logged.** See below.
+
+### A Bot and git
+
+A Bot can use `git`, with one rule: its folder itself is never a repository. When a session
+starts, Claude Code runs `git` in the Bot's folder outside the sandbox, so a repository there
+could make it start something outside the sandbox. OpenBots keeps an empty `.git` folder there
+that the Bot can't write, so `git init` or `git clone` into the folder itself fails ("Read-only
+file system" on Linux).
+
+Where a Bot can keep a repository:
+
+| | On Linux | On a Mac |
+| --- | --- | --- |
+| A subfolder of its folder (`git clone <url> code/app`, `git init notes/repo`) | Yes. You see it in the Bot's Files, and it goes when you delete the Bot. | No. Claude Code's own sandbox refuses every `.git/hooks` and `.git/config` there, so a clone stops with "Operation not permitted". |
+| The Bot's own `$HOME` | Yes | No, for the same reason |
+| The Bot's `$TMPDIR` | Yes | Yes |
+
+The Bot's `$TMPDIR` is in `~/.openbots/bot-tmp`, which stays across restarts. On a Mac with a long
+user name it is in `/private/tmp` instead ([Temp folder](install.md#on-a-mac)), which the Mac
+empties when it restarts. On a Mac, `git` also needs Apple's command line tools
+(`xcode-select --install`, [On a Mac](install.md#on-a-mac)).
 
 ### Every app call is logged
 
