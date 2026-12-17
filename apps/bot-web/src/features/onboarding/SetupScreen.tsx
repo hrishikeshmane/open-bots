@@ -6,7 +6,8 @@
  * it never shows. Every check is one tap away in Settings › Advanced › Diagnostics.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
+import { leastUsedBot, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
+import { activityAt } from "@open-bots/bot-kit/roster";
 import { botsClaudeNeed, SANDBOX_APPARMOR_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -17,7 +18,7 @@ import { botPath } from "../../app/shell/selection";
 
 import { t3 } from "../../connection/client";
 import { useLauncherControl } from "../../connection/control";
-import { useBotDirectory } from "../../lib/bots";
+import { primarySlugOf, useBotDirectory } from "../../lib/bots";
 import { writePrefs } from "../../lib/prefs";
 import { toast } from "../../lib/toast";
 import { FirstBotOffer } from "../bots/FirstBotOffer";
@@ -200,6 +201,9 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
   // the chat's blocker says the same (bot-kit runBlocker.ts).
   const lockedDown = check.id === "sandbox" && check.summary === LOCKED_DOWN_SUMMARY;
   const words = lockedDown ? { title: "Too many Bots to keep apart", line: () => `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` } : FIX_WORDS[check.id];
+  // The way to what it asks: the Delete dialog of the Bot used least recently (it names the Bot and asks first).
+  const directory = useBotDirectory();
+  const toDelete = lockedDown ? leastUsedBot(directory.records.map((record) => ({ slug: record.slug, usedAt: activityAt(record.homeThread) })), primarySlugOf(directory.records)) : null;
   const command = check.commands[0] ?? null;
   return (
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
@@ -222,6 +226,10 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={APPARMOR_GUIDE} rel="noreferrer" target="_blank">
           What this changes, and how to undo it
         </a>
+      ) : toDelete !== null ? (
+        <Link className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center" data-testid="setup-fix-delete" to={botPath(toDelete, "delete")}>
+          Delete a Bot you don't use
+        </Link>
       ) : check.id === "sandbox" && !lockedDown ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={SANDBOX_GUIDE} rel="noreferrer" target="_blank">
           If it says they can't run here, see the other ways

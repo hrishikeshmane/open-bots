@@ -23,3 +23,20 @@ export function createRefusalWords(code: string | null | undefined): string | nu
 /** Readiness (the sandbox row) and a Bot's chat, while every Bot is locked down. */
 export const LOCKED_DOWN_SUMMARY = "Bots can't use their tools: there are more Bots than OpenBots can keep safely apart on this computer.";
 export const LOCKED_DOWN_HINT = "Delete Bots or group chats you no longer use. Your Bots work again by themselves once there are few enough.";
+
+/**
+ * The Bot the lock-down's "Delete a Bot you don't use" opens (its Delete dialog, which names it and
+ * asks first): the one used least recently, a Bot never used before any other, and never the
+ * primary Bot. `usedAt`: its home chat's last activity (epoch ms), null when there is none. Null
+ * when no Bot but the primary one is left.
+ */
+export function leastUsedBot(bots: ReadonlyArray<{ readonly slug: string; readonly usedAt: number | null }>, primary: string | null): string | null {
+  let pick: { readonly slug: string; readonly usedAt: number | null } | null = null;
+  for (const bot of bots) {
+    if (bot.slug === primary) continue;
+    const at = bot.usedAt ?? -Infinity;
+    const best = pick === null ? null : (pick.usedAt ?? -Infinity);
+    if (pick === null || at < best! || (at === best && bot.slug < pick.slug)) pick = bot;
+  }
+  return pick?.slug ?? null;
+}

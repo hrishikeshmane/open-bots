@@ -52,7 +52,8 @@ vi.mock("./useReadiness", () => ({
 }));
 vi.mock("./ReadinessChecklist", () => ({ ActionButton: () => null }));
 vi.mock("../connection/launcher", () => ({ recheck: vi.fn(async () => ({ ok: true })), setUpBots: vi.fn(async () => ({ ok: true })) }));
-vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: "ready", records: [] }) }));
+const directoryRecords = vi.hoisted(() => ({ current: [] as Array<{ slug: string; state: { primary?: boolean } | null; homeThread: { createdAt: string; updatedAt: string; latestRunCompletedAt: string | null; latestRunStartedAt: string | null; latestUserMessageAt: string | null } | null }> }));
+vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: "ready", records: directoryRecords.current }), primarySlugOf: (records: ReadonlyArray<{ slug: string; state: { primary?: boolean } | null }>) => records.find((record) => record.state?.primary === true)?.slug ?? null }));
 vi.mock("../../lib/prefs", () => ({ writePrefs: () => undefined }));
 vi.mock("../../lib/toast", () => ({ toast: () => undefined }));
 vi.mock("../bots/OpenBotStarter", () => ({ useOpenBotStart: () => ({ due: false }) }));
@@ -63,7 +64,7 @@ vi.mock("@tanstack/react-router", async () => {
   const { createElement } = await import("react");
   return {
     useNavigate: () => () => undefined,
-    Link: (props: { readonly to: string; readonly children?: unknown }) => createElement("a", { href: props.to }, props.children as never),
+    Link: (props: { readonly to: string; readonly children?: unknown; readonly "data-testid"?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"] }, props.children as never),
   };
 });
 
@@ -175,6 +176,34 @@ describe("the one setup screen", () => {
     expect(fix).toContain(LOCKED_DOWN_HINT);
     expect(fix).not.toMatch(/missing|Run this|tools install/);
     expect(screen.querySelector("[data-testid=setup-fix-guide]")).toBeNull();
+    // No Bot but the primary one to offer: no link.
+    expect(screen.querySelector("[data-testid=setup-fix-delete]")).toBeNull();
+  });
+
+  it("every Bot locked down: one link to the Delete dialog of the Bot used least recently, never the primary Bot", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    const thread = (at: string, ran: string | null) => ({ createdAt: at, updatedAt: at, latestRunCompletedAt: ran, latestRunStartedAt: ran, latestUserMessageAt: ran });
+    directoryRecords.current = [
+      { slug: "chief", state: { primary: true }, homeThread: thread("2026-01-01T00:00:00Z", null) },
+      { slug: "notes", state: null, homeThread: thread("2026-01-02T00:00:00Z", "2026-03-01T00:00:00Z") },
+      { slug: "old-helper", state: null, homeThread: thread("2026-01-03T00:00:00Z", "2026-02-01T00:00:00Z") },
+    ];
+    onTestFinished(() => {
+      status.current = before;
+      directoryRecords.current = [];
+    });
+    info = normalizeBotsProviderInfo({
+      instanceId: "claude-bots",
+      loginCommand: "claude",
+      settingsPresent: true,
+      sandbox: { available: true, missing: [], required: true, reported: true },
+      settingsLimit: { bytes: 2_218_745, limit: 2_097_152, createLimit: 1_835_008, locked: true, lockedFolders: 0 },
+    });
+    const screen = await openSetup();
+    const link = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-delete]");
+    expect(link?.textContent).toBe("Delete a Bot you don't use");
+    expect(link?.getAttribute("href")).toBe("/bots/old-helper/delete");
   });
 
   it("AppArmor blocks the sandbox (stock Ubuntu 23.10+): the one sudo step, why in plain words, and how to undo it one tap away", async () => {
