@@ -80,4 +80,18 @@ describe("QueueTray", () => {
     expect(held("restart")).toContain("Paused when OpenBots restarted · 1 queued");
     expect(held("restart")).not.toContain("Stop");
   });
+
+  it("a message sent as OpenBots stopped, held once it is back with no run cut: a restart, not a Stop", () => {
+    const runs = [
+      { status: "completed", requestedAt: "2026-12-16T23:06:08.746Z" },
+      { status: "queued", requestedAt: "2026-12-16T23:19:04.950Z" },
+    ];
+    // The server started after the message was sent: its recovery holds the queue.
+    expect(queueHeldAfter(runs, "2026-12-16T23:19:20.000Z")).toBe("restart");
+    // Sent after the server started (a Stop between runs holds it too), or the start unknown: a Stop.
+    expect(queueHeldAfter(runs, "2026-12-16T23:00:00.000Z")).toBe("stop");
+    expect(queueHeldAfter(runs, null)).toBe("stop");
+    // A run a Stop cut stays a Stop, whenever the server started.
+    expect(queueHeldAfter([{ status: "interrupted", requestedAt: "2026-12-16T23:06:08.746Z" }, ...runs.slice(1)], "2026-12-16T23:19:20.000Z")).toBe("stop");
+  });
 });

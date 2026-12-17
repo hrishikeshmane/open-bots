@@ -18,15 +18,20 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { Repeat2Icon, XIcon } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 
 import { queueWindow } from "./queueWindow";
 
-/** What held the queue: the last run that ran failed (T3 holds the queue after a provider failure), else a Stop. */
-export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string }>): "stop" | "error" | "restart" {
+/** What held the queue: the last run that ran failed (T3 holds the queue after a provider failure), a restart, else a Stop. */
+export function queueHeldAfter(runs: ReadonlyArray<{ readonly status: string; readonly requestedAt?: string | null }>, serverStartedAt: string | null = null): "stop" | "error" | "restart" {
   const last = runs.findLast((run) => run.status !== "queued")?.status;
   // A Stop ends a run `interrupted`; the server's recovery after a restart ends it `cancelled`.
-  return last === "failed" ? "error" : last === "cancelled" ? "restart" : "stop";
+  if (last === "failed") return "error";
+  if (last === "cancelled") return "restart";
+  if (last === "interrupted") return "stop";
+  // No run was cut (a message sent as OpenBots stopped): held by the restart when it was sent before the server started.
+  const started = serverStartedAt === null ? Number.NaN : Date.parse(serverStartedAt);
+  return runs.some((run) => run.status === "queued" && typeof run.requestedAt === "string" && Date.parse(run.requestedAt) < started) ? "restart" : "stop";
 }
 
 export function QueueTray(props: {
@@ -47,6 +52,8 @@ export function QueueTray(props: {
   readonly heldAfter?: "stop" | "error" | "restart";
   /** The dock already says why your messages wait ("Sent. It reads this after you answer."): no "Queued" chip beside them, one explainer at a time. */
   readonly explained?: boolean;
+  /** Where the focus goes when the row whose button had it leaves (the composer). */
+  readonly onFocusLost?: () => void;
 }) {
   const { messages, held, canPromoteToSteer } = props.queue;
   const [expanded, setExpanded] = useState(false);
@@ -57,6 +64,27 @@ export function QueueTray(props: {
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   const newest = messages.at(-1)?.runId ?? null;
+
+  // Send now or × pressed from the keyboard takes its row away, and its button with the focus:
+  // the focus moves on (props.onFocusLost) instead of falling to the page, so Tab goes on from
+  // there and not from the top.
+  const pressed = useRef(false);
+  const press = (event: MouseEvent, run: () => void) => {
+    // A keyboard press is a click with no pointer count; a tap never pulls a phone's keyboard up.
+    pressed.current = event.detail === 0;
+    run();
+  };
+  const onFocusLost = useRef(props.onFocusLost);
+  onFocusLost.current = props.onFocusLost;
+  const rescue = () => {
+    const active = document.activeElement;
+    if (!pressed.current || (active !== null && active !== document.body && active.isConnected)) return;
+    pressed.current = false;
+    onFocusLost.current?.();
+  };
+  useLayoutEffect(rescue, [messages]);
+  // The last row going takes the tray away too: look once it is gone.
+  useEffect(() => () => queueMicrotask(rescue), []);
 
   // Short again: the next long queue starts collapsed.
   useEffect(() => {
@@ -140,11 +168,11 @@ export function QueueTray(props: {
                   <OwnQueued text={message.text} />
                 )}
                 {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId && sender === null ? (
-                  <Button className="touch:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
+                  <Button className="touch:h-11" onClick={(event) => press(event, () => props.onSteer(message.runId))} size="xs" variant="ghost">
                     Send now
                   </Button>
                 ) : null}
-                <Button aria-label="Cancel queued message" className="touch:size-11" onClick={() => props.onCancel(message.runId)} size="icon-xs" variant="ghost-muted">
+                <Button aria-label="Cancel queued message" className="touch:size-11" onClick={(event) => press(event, () => props.onCancel(message.runId))} size="icon-xs" variant="ghost-muted">
                   <XIcon />
                 </Button>
               </div>
