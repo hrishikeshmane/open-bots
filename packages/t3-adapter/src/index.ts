@@ -27,7 +27,7 @@
 export * from "./types.ts";
 export { makeT3Client, type BotsOptions, type T3Client, type T3ClientOptions } from "./client.ts";
 export { memoryStorage, type KeyValueStorage, type T3Host } from "./runtime.ts";
-export { answeredAlready, describeError, runT3Command, sendFailure, type SendFailure, type T3Command } from "./commands.ts";
+export { answeredAlready, describeError, NOT_CONNECTED_ERROR, runT3Command, sendFailure, type SendFailure, type T3Command } from "./commands.ts";
 export { serverCopy } from "./copy.ts";
 export { summarizeWorkSteps, type WorkStepInput } from "./workLog.ts";
 export {

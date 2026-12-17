@@ -29,22 +29,25 @@ type PendingRow = Extract<BotFeedRow, { kind: "pending" }>;
 
 const marked = new WeakMap<PendingRow, PendingRow>();
 
-/** The pending row as it reads while the computer can't be reached (the same object for the same row). */
-export function unreachablePending(row: PendingRow): PendingRow {
+/**
+ * The pending row as it reads while the computer can't be reached (the same object for the same
+ * row and words). `label`: the cause the app knows, as its notice says it (UNREACHABLE_PENDING by default).
+ */
+export function unreachablePending(row: PendingRow, label: string = UNREACHABLE_PENDING): PendingRow {
   let made = marked.get(row);
-  if (made === undefined) {
-    made = { ...row, label: UNREACHABLE_PENDING, startedAt: null, waitedMs: 0, progress: null, unreachable: true };
+  if (made === undefined || made.label !== label) {
+    made = { ...row, label, startedAt: null, waitedMs: 0, progress: null, unreachable: true };
     marked.set(row, made);
   }
   return made;
 }
 
 /** The rows with their pending row (if any) as it reads while the computer can't be reached; the same array when there is none. */
-export function withUnreachablePending(rows: ReadonlyArray<BotFeedRow>): ReadonlyArray<BotFeedRow> {
+export function withUnreachablePending(rows: ReadonlyArray<BotFeedRow>, label: string = UNREACHABLE_PENDING): ReadonlyArray<BotFeedRow> {
   const index = rows.findLastIndex((row) => row.kind === "pending");
   if (index < 0) return rows;
   const next = rows.slice();
-  next[index] = unreachablePending(rows[index] as PendingRow);
+  next[index] = unreachablePending(rows[index] as PendingRow, label);
   return next;
 }
 

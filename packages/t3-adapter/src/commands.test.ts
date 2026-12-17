@@ -1,7 +1,7 @@
 import { OrchestrationV2DispatchCommandError, PersistChatAttachmentsError } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { answeredAlready, describeError, failure, notSentFailure, sendFailure } from "./commands.ts";
+import { answeredAlready, describeError, failure, NOT_CONNECTED_ERROR, notSentFailure, sendFailure } from "./commands.ts";
 import { imagesRefusal } from "./thread.ts";
 
 describe("sendFailure (a message send only)", () => {
@@ -94,6 +94,7 @@ describe("describeError never names the machine T3 connects to", () => {
   it("says OpenBots' server where T3 names the host, in every sentence that does", () => {
     const stopped = named([["host"], " is not connected."], `${host} is not connected.`);
     expect(describeError(stopped)).toBe("OpenBots' server is not connected.");
+    expect(describeError(stopped)).toBe(NOT_CONNECTED_ERROR);
     // The same words reach the send toast ("Couldn't send it: …") and a failed bubble.
     expect(failure(stopped)).toMatchObject({ ok: false, error: "OpenBots' server is not connected." });
     expect(notSentFailure(stopped)).toMatchObject({ ok: false, error: "OpenBots' server is not connected." });

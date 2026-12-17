@@ -34,6 +34,7 @@ import { decodeBotFallback, fallbackTryAgainIds } from "@open-bots/bot-kit/fallb
 import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, startBotChat, switchBotModel, canTidyUp, tidyUpUnavailable, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
 import { uploadToInbox } from "../../lib/files";
 import { usePrefs } from "../../lib/prefs";
+import { useReachCause } from "../../lib/reach";
 import { useBotAccess, useBotConnectorCatalog, useBotConnectors, useConnectorCatalog } from "../../lib/connectors";
 import { useLimitFeedEvents } from "../../lib/limits";
 import { ChatAnnouncer } from "./ChatAnnouncer";
@@ -735,7 +736,9 @@ export function ChatView(props: {
     earlier: chat?.history.hasMore === true,
   });
   // The pending row says the computer can't be reached, with no timer (bot-kit feedReach.ts).
-  const shownRows = useMemo(() => (unreachable ? withUnreachablePending(unread.rows) : unread.rows), [unreachable, unread.rows]);
+  // The pending row says the cause the banner above it says ("OpenBots isn't running on this computer").
+  const cause = useReachCause();
+  const shownRows = useMemo(() => (unreachable ? withUnreachablePending(unread.rows, cause ?? undefined) : unread.rows), [unreachable, unread.rows, cause]);
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;

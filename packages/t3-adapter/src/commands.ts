@@ -35,6 +35,11 @@ export function describeError(error: unknown): string {
  * operations/commands.ts), and the label is the computer's own name, often its full DNS name.
  */
 const HOST_WORDS = "OpenBots' server";
+/**
+ * What `describeError` says for T3's "<host> is not connected." (a command tried while the page's
+ * connection is down). The app puts the cause it knows in its place (bot-web lib/reach `reachCause`).
+ */
+export const NOT_CONNECTED_ERROR = `${HOST_WORDS} is not connected.`;
 
 /** T3's marked text with its `host` value as HOST_WORDS; null when no sentence names a host. */
 function withoutHost(text: MarkedText): string | null {

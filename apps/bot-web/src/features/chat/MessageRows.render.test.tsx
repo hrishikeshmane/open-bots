@@ -289,6 +289,22 @@ describe("message actions", () => {
     expect(within("user:1").querySelector("[data-testid=user-message-delete]")).toBeNull();
   });
 
+  it("a send that failed on the connection says why as the notice above does, and Not sent once OpenBots is back", async () => {
+    const { NOT_CONNECTED_ERROR } = await import("@open-bots/t3-adapter");
+    const { publishReachCause } = await import("../../lib/reach");
+    const failed = { ...user("9", "Plan the offsite"), local: "failed", error: NOT_CONNECTED_ERROR } as BotFeedRow;
+    const line = () => within("user:9").querySelector("[data-testid=user-message-retry]")?.parentElement?.textContent;
+    try {
+      await act(async () => publishReachCause("OpenBots isn't running on this computer"));
+      await render([failed]);
+      expect(line()).toBe("Not sent: OpenBots isn't running on this computer" + "RetryDelete");
+      await act(async () => publishReachCause(null));
+      expect(line()).toBe("Not sent" + "RetryDelete");
+    } finally {
+      publishReachCause(null);
+    }
+  });
+
   it("offers Send again and Edit only on your own messages without images", async () => {
     const withImage = { ...user("1", "Look at this"), attachments: [{ id: "a", type: "image", name: "x.png", mimeType: "image/png", sizeBytes: 1 }] } as BotFeedRow;
     const fromAgent = { ...user("2", "From elsewhere"), attribution: "Sent by another agent", sender: "agent" } as BotFeedRow;

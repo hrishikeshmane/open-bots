@@ -12,7 +12,8 @@
  * Nothing here makes a card answerable offline or queues anything: an answer sent late may approve
  * what you no longer mean.
  */
-import { useEffect, useState } from "react";
+import { NOT_CONNECTED_ERROR } from "@open-bots/t3-adapter";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useLauncherTopic } from "../connection/launcherEvents";
 import { healthTopic } from "../connection/launcherTopics";
@@ -160,6 +161,60 @@ export function appSavedHere(): boolean {
 }
 
 /**
+ * Why nothing reaches OpenBots, in the words the notice's title uses, so a failed message's line
+ * and a toast say the same thing as the notice above them. Null while the page reaches it.
+ */
+export function reachCause(state: ReachState, local: boolean): string | null {
+  switch (state) {
+    case "live":
+      return null;
+    case "restarting":
+      return "OpenBots is restarting";
+    case "phone-offline":
+      return "This device is offline";
+    case "computer-unreachable":
+      return local ? "OpenBots isn't running on this computer" : "Can't reach your computer";
+    case "server-down":
+      return "OpenBots' server isn't answering";
+  }
+}
+
+/** The page's reach as the chat banner last worked it out (ReachBanner publishes it on every page). */
+let pageCause: string | null = null;
+const causeListeners = new Set<() => void>();
+export function publishReachCause(cause: string | null): void {
+  if (cause === pageCause) return;
+  pageCause = cause;
+  for (const listener of causeListeners) listener();
+}
+export const currentReachCause = (): string | null => pageCause;
+export function useReachCause(): string | null {
+  return useSyncExternalStore(
+    (listener) => {
+      causeListeners.add(listener);
+      return () => causeListeners.delete(listener);
+    },
+    currentReachCause,
+    currentReachCause,
+  );
+}
+
+/**
+ * A failed message's line: the cause the page knows when its connection was what failed (the
+ * adapter's "OpenBots' server is not connected."), the failure's own words otherwise. Null (the
+ * bubble's plain "Not sent") once the page reaches OpenBots again: Retry is then all there is to do.
+ */
+export function notSentLine(error: string | null, cause: string | null): string | null {
+  if (error !== null && error !== NOT_CONNECTED_ERROR) return error;
+  return cause === null ? null : `Not sent: ${cause}`;
+}
+
+/** Any error text with the adapter's connection sentence said as the cause the page knows (toasts). */
+export function withReachCause(text: string, cause: string | null): string {
+  return cause === null || !text.includes(NOT_CONNECTED_ERROR) ? text : text.replace(NOT_CONNECTED_ERROR, `${cause}.`);
+}
+
+/**
  * The copy for a state (the notice and the chat banner say the same). `local`: the page is on this
  * computer's loopback. `saved`: the app is saved on this device (`appSavedHere`). `cli`: the
  * launcher's command (`openbots`). `startable`: the OpenBots app's window, which starts it again
@@ -182,10 +237,10 @@ export function reachCopy(
     case "phone-offline":
       return waiting
         ? { title: `${waiting} is waiting on your computer`, body: "This device is offline. Connect to answer: nothing is sent from here until then." }
-        : { title: "This device is offline", body: "OpenBots reconnects as soon as the network is back. Nothing you can answer is shown until then." };
+        : { title: reachCause("phone-offline", false)!, body: "OpenBots reconnects as soon as the network is back. Nothing you can answer is shown until then." };
     case "computer-unreachable":
       if (options.local) {
-        const title = waiting ? `${waiting} is waiting, but OpenBots isn't running` : "OpenBots isn't running on this computer";
+        const title = waiting ? `${waiting} is waiting, but OpenBots isn't running` : reachCause("computer-unreachable", true)!;
         const meanwhile = options.saved ? "Until then this is the copy of the app saved here, and nothing can be answered." : "Nothing can be answered until it's back.";
         if (options.startable) return { title, body: `Start it again from here. ${meanwhile}` };
         const how = options.mac ? "Open the OpenBots app to start it, or run this on this computer." : "Start it by running this on this computer.";
@@ -194,7 +249,7 @@ export function reachCopy(
       return waiting
         ? { title: `${waiting} is waiting on your computer`, body: "Can't reach your computer: it may be asleep, or the connection to it dropped. Connect to answer: nothing is sent from here until then." }
         : {
-            title: "Can't reach your computer",
+            title: reachCause("computer-unreachable", false)!,
             body: options.saved
               ? "It may be asleep, or the connection to it dropped. This is the copy of the app saved on this device; nothing can be answered until it's back."
               : "It may be asleep, or the connection to it dropped. Nothing can be answered until it's back.",
@@ -205,7 +260,7 @@ export function reachCopy(
       const status = `\`${options.cli ?? "openbots"} status\``;
       return waiting
         ? { title: `${waiting} is waiting on your computer`, body: `Your computer answers, but OpenBots' server there doesn't. ${status} on it says why; answer once it's back.` }
-        : { title: "OpenBots' server isn't answering", body: `Your computer answers, but the server on it doesn't. ${status} on it says why.` };
+        : { title: reachCause("server-down", false)!, body: `Your computer answers, but the server on it doesn't. ${status} on it says why.` };
     }
   }
 }
