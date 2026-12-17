@@ -5,6 +5,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { removeState } from "./removeState.mjs";
+
 /** Flags for both launchers (browser.mjs, cdp.mjs). */
 export const QUIET_CHROME_ARGS = [
   // Component updates, variations and other background fetches.
@@ -39,4 +41,28 @@ export const QUIET_PREFERENCES = {
 export function seedQuietProfile(profile) {
   fs.mkdirSync(path.join(profile, "Default"), { recursive: true });
   fs.writeFileSync(path.join(profile, "Default", "Preferences"), JSON.stringify(QUIET_PREFERENCES));
+}
+
+/** The folder a full Chrome keeps its one-instance socket in (`<temp dir>/com.google.Chrome.XXXXXX`, Chromium's `org.chromium.Chromium.XXXXXX`). */
+const SINGLETON_DIR = /^(?:com\.google\.Chrome|org\.chromium\.Chromium)\.[A-Za-z0-9]{6}$/;
+
+/**
+ * Removes a QA browser's profile once its Chrome is gone, and the one-instance folder a full Chrome
+ * made for it in the temp dir: the profile's Singleton links point into it, and a Chrome that is
+ * killed (as the launchers stop theirs) never removes it, so each run left one behind.
+ */
+export function removeChromeProfile(profile, { remove = removeState } = {}) {
+  const dirs = new Set();
+  for (const name of ["SingletonSocket", "SingletonCookie"]) {
+    let target;
+    try {
+      target = fs.readlinkSync(path.join(profile, name));
+    } catch {
+      continue;
+    }
+    const dir = path.dirname(path.resolve(profile, target));
+    if (SINGLETON_DIR.test(path.basename(dir))) dirs.add(dir);
+  }
+  for (const dir of dirs) remove(dir);
+  remove(profile);
 }

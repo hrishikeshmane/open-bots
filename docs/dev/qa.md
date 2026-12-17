@@ -168,7 +168,7 @@ fail](#checks-that-sometimes-fail).
 | `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
 | `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon | used by other scripts | runs inside the scripts that use it |
-| `chromeProfile.mjs` | imported | The QA browsers' flags and seeded throwaway profile: none of a full Chrome's own calls home | used by other scripts | runs inside the scripts that use it |
+| `chromeProfile.mjs` | imported | The QA browsers' flags and seeded throwaway profile: none of a full Chrome's own calls home; `removeChromeProfile` removes the profile and the one-instance folder (`com.google.Chrome.XXXXXX`) a full Chrome makes for it in the temp dir, which a killed Chrome never removes | used by other scripts | runs inside the scripts that use it |
 | `removeState.mjs` | imported | How every QA script removes the scratch it made (`removeState(dir)`): Node's own retries, read-only parts made writable; a folder it still cannot remove is one `state left:` line naming what is left and the process that holds it, never a throw after the result line (the suite counts it: "scratch left" in `e2e-all.mjs`) | used by other scripts | runs inside the scripts that use it |
 | `pairing.mjs` | imported | One-time pairing links | used by other scripts | runs inside the scripts that use it |
 | `roster-lib.mjs` | imported | Shared roster and pairing helpers | used by other scripts | runs inside the scripts that use it |
