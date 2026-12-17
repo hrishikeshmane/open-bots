@@ -109,6 +109,23 @@ describe("Feed rendering", () => {
     document.body.innerHTML = "";
   });
 
+  it("tells Try again which failed run it is on, so a routine's run is tried again as the routine", async () => {
+    const asked: Array<unknown> = [];
+    const seen = { ...actions, onRetryRun: (...args: Array<unknown>) => void asked.push(args) };
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const rows: ReadonlyArray<BotFeedRow> = [
+      { kind: "user", key: "u1", messageId: "u1", text: "What's on today?", attachments: [], at: "2026-10-16T20:59:50.000Z", steered: false, attribution: null, sender: null, local: null, error: null },
+      { kind: "error", key: "error:run-routine", runId: "run-routine", title: "Something went wrong", message: "Trying again usually works.", failureClass: "provider_error", resetAt: null, canRetry: true, details: null, action: "retry", model: null, header: null, continues: true },
+    ];
+    await act(async () => root.render(createElement(Feed, { actions: seen, bot, bottomInset: 100, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never })));
+    await act(async () => (document.querySelector("[data-testid=error-retry]") as HTMLButtonElement).click());
+    expect(asked).toEqual([["run-routine"]]);
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+  });
+
   it("re-renders only the streaming row on an update", async () => {
     // Under reduced motion a streamed reply shows each update as it comes; paced, its body renders
     // only on a pacing step (pacedReply), which this test's frames never reach.

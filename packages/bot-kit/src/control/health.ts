@@ -18,6 +18,11 @@ export interface ControlHealth {
    * "stop" otherwise (ISO `at`); null while it runs, absent from older launchers.
    */
   readonly stopping?: { readonly for: "restart" | "stop"; readonly at: string } | null;
+  /**
+   * The disk holding the server's data: "full" (messages and changes can't be saved), "almost-full",
+   * or null (room, or not known). Absent from older launchers.
+   */
+  readonly disk?: "full" | "almost-full" | null;
 }
 
 /**
@@ -38,6 +43,7 @@ export function normalizeControlHealth(raw: unknown): ControlHealth {
     dev: health.dev === true,
     t3StartedAt: startedAt,
     stopping: (stopping.for === "restart" || stopping.for === "stop") && typeof stopping.at === "string" ? { for: stopping.for, at: stopping.at } : null,
+    disk: health.disk === "full" || health.disk === "almost-full" ? health.disk : null,
   };
 }
 

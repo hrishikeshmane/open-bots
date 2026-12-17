@@ -4,6 +4,7 @@ import { defineFeature } from "../../app/registry/types";
 import { BrowserRequests } from "./BrowserRequests";
 import { SignedOutScreen } from "./ConnectionNotice";
 import { ConnectPage } from "./ConnectPage";
+import { DiskFullNotice } from "./DiskFullNotice";
 import { DeviceRenewal } from "./DeviceRenewal";
 import { PairPhoneRoute } from "./PairPhoneRoute";
 import { PairRoute } from "./PairRoute";
@@ -27,6 +28,8 @@ export default defineFeature({
     { id: "connection.signed-out", component: SignedOutScreen },
     // The server back after a stop: the connection tries again at once, not at its backoff's next try.
     { id: "connection.reconnect-when-back", component: ReconnectWhenBack },
+    // The computer's disk full or nearly: one toast while it holds (DiskFullNotice.tsx).
+    { id: "connection.disk-full", component: DiskFullNotice },
   ],
   // Phones only: the home's first-run / connection state, before the roster (same order, id first).
   // The server's address and version are Settings' (Servers, About), not a right column on every page.
