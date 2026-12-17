@@ -294,10 +294,10 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     cli.die(`the server ${why}; everything this start began is stopped. See ${cli.serverLog} and ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
   }
   cli.beforeDie.splice(cli.beforeDie.indexOf(restorePorts), 1);
-  // OpenBots' own version: the server's (the engine's) is in `status --verbose` and the logs.
-  cli.say(`OpenBots ${cli.version} is up: ${cli.t3Url}`);
+  // OpenBots' own version and the page a person opens (the web app; the server's address without
+  // one); the server's (the engine's) version and address are in `status --verbose` and the logs.
+  cli.say(`OpenBots ${cli.version} is up: ${webRoot ? cli.webUrl : cli.t3Url}`);
   cli.say(`${stateLine(cli)}; logs ${homeShort(cli.layout.logDir)}`);
-  if (webRoot) cli.say(`OpenBots web app: ${cli.webUrl}`);
   if (cli.layout.dev) {
     cli.say(`provider: fake agent${cli.values["with-claude"] ? " (+ claude-bots enabled: real Claude)" : " (claude-bots off)"}${cli.values["with-codex"] ? " (+ codex-bots enabled: real Codex)" : "; codex-bots off"}; the server's built-in codex and claudeAgent off`);
   }

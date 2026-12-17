@@ -448,11 +448,13 @@ describe("pair, status and token never hand a secret to a listener that isn't th
       fs.writeFileSync(path.join(machine.runDir, "state.json"), JSON.stringify({ restarts: 2, t3Pid: 1 }));
       const plain = await cliAsync(["status"], machine.env);
       assert.match(plain.stdout, /running: OpenBots \S+ at http:\/\/127\.0\.0\.1:\d+\n/);
+      assert.doesNotMatch(plain.stdout, /launcher API|ports: /, "the ports and the launcher API only with --verbose");
       assert.doesNotMatch(plain.stdout, /server fake/, "the server's own version only with --verbose");
       assert.match(plain.stdout, /the server restarted by itself 2 times since the start/);
       assert.doesNotMatch(plain.stdout, /env-ours|supervisor pid|server pid/);
       const verbose = await cliAsync(["status", "--verbose"], machine.env);
-      assert.match(verbose.stdout, /running: OpenBots \S+ at http:\/\/127\.0\.0\.1:\d+, server fake, environment env-ours\n/);
+      assert.match(verbose.stdout, new RegExp(`running: OpenBots \\S+ at http://127\\.0\\.0\\.1:\\d+, server fake at http://127\\.0\\.0\\.1:${machine.ports.t3}, environment env-ours\\n`));
+      assert.match(verbose.stdout, /ports: server :\d+, web app :\d+, launcher API :\d+/);
       assert.match(verbose.stdout, /supervisor pid \d+, server pid 1, restarts 2/);
     } finally {
       machine.done();
@@ -760,10 +762,13 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
     const env = { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
     const stopped = cli(["status"], env);
     assert.equal(stopped.status, 1);
-    assert.match(stopped.stdout, /not running \(server :4891, web app :5291, launcher API :4892 \(as recorded by its last start\);/);
+    // The page a person opens; every port, the launcher API's too, with --verbose.
+    assert.match(stopped.stdout, /not running \(`openbots start` opens it at http:\/\/127\.0\.0\.1:5291; state /);
+    assert.doesNotMatch(stopped.stdout, /launcher API|server :/);
+    assert.match(cli(["status", "--verbose"], env).stdout, /not running \(server :4891, web app :5291, launcher API :4892 \(as recorded by its last start\);/);
     // A port asked for is never shown as the recorded one.
     const asked = cli(["status", "--web-port", "5292"], env);
-    assert.match(asked.stdout, /not running \(server :4891, web app :5291, launcher API :4892 \(as recorded by its last start\); asked for web app :5292 \(--web-port\);/);
+    assert.match(asked.stdout, /not running \(`openbots start` opens it at http:\/\/127\.0\.0\.1:5291; asked for web app :5292 \(--web-port\);/);
     // A supervisor of this state is alive (a stand-in whose command line names run/supervisor.json, as the real one's does).
     const standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
     try {
@@ -1262,7 +1267,8 @@ describe("what pair, open and the dev stack's hints say when nothing runs", () =
       assert.equal(logs.stdout, "[openbots] no logs yet: OpenBots hasn't started here (`openbots start` starts it)\n", args.join(" "));
     }
     const status = cli(["status"], env);
-    assert.match(status.stdout, /not running: this install hasn't started yet \(it will use server :\d+, web app :\d+, launcher API :\d+; state /);
+    assert.match(status.stdout, /not running: this install hasn't started yet \(`openbots start` opens it at http:\/\/127\.0\.0\.1:\d+; state /);
+    assert.match(cli(["status", "--verbose"], env).stdout, /not running: this install hasn't started yet \(it will use server :\d+, web app :\d+, launcher API :\d+; state /);
     assert.doesNotMatch(status.stdout, /not started yet\)/);
     // The host's settings: how many, and where; their names with --verbose.
     assert.match(status.stdout, /1 setting from .*host\.env \(`openbots status --verbose` names them\)/);
