@@ -313,6 +313,8 @@ const waitTrue = async (page: Page, expression: string, ms = 20_000) => {
   }
   return false;
 };
+/** Waits until `selector` is a control that can be pressed: a click on a disabled one does nothing, and says nothing. */
+const pressable = (page: Page, selector: string, ms = 20_000) => waitTrue(page, `!!document.querySelector(${JSON.stringify(`${selector}:not([disabled])`)})`, ms);
 
 const slug = "computer-qa";
 try {
@@ -595,11 +597,16 @@ try {
   check("panel: the Computer tab shows the open browser live", tabLive, await page.evaluate(`document.querySelector('${TAB}')?.innerText ?? null`));
   const framesNow = () => page.evaluate(`Number(document.querySelector('${SCREEN}')?.dataset.frames ?? 0)`) as Promise<number>;
   check("panel: it paints a frame of it", await waitTrue(page, `Number(document.querySelector('${SCREEN}')?.dataset.frames ?? 0) > 0`, 20_000), await framesNow());
+  const firstFrameAt = Date.now();
   check("panel: it says who has it, with Take over", (await page.evaluate(`document.querySelector('${TAB} [data-testid=computer-status]')?.textContent`)) !== null && (await page.evaluate(`!!document.querySelector('${TAB} [data-testid=computer-take]')`)) === true);
   // Frames flow (review G2 R1): the owner takes the browser from the tab and moves it between the
   // fixture's pages (a new picture each time), so the counts below measure real frames. The page's own
   // frame polls are counted from its resource timings (`…/computer/frame?after=N`): one loop asks each `after` once.
   await page.evaluate("performance.setResourceTimingBufferSize(10000)");
+  // Take over is disabled until the panel's stream is connected (ComputerTab.tsx), which under load comes after the first frame.
+  const takeReady = await pressable(page, `${TAB} [data-testid=computer-take]`);
+  say(`panel: Take over could be pressed ${Date.now() - firstFrameAt} ms after the first frame painted`);
+  check("panel: Take over can be pressed once the stream is connected", takeReady, await page.evaluate(`document.querySelector('${TAB} [data-testid=computer-status]')?.textContent ?? null`));
   await page.click(`${TAB} [data-testid=computer-take]`);
   const tookInTab = await waitTrue(page, `document.querySelector('${TAB} [data-testid=computer-live]')?.dataset.controller === 'you'`, 15_000);
   const tookStatus = await control.computer.status(slug);
@@ -750,11 +757,13 @@ try {
   }
   const [keep, drop] = dls;
   if (keep && drop) {
+    await pressable(page, `[data-testid=computer-download][data-download="${keep.id}"] [data-testid=computer-download-save]`);
     await page.click(`[data-testid=computer-download][data-download="${keep.id}"] [data-testid=computer-download-save]`);
     const savedShown = await waitTrue(page, `(document.querySelector('[data-testid=computer-download][data-download="${keep.id}"] [data-testid=computer-download-saved]')?.innerText ?? '').includes('downloads/report.txt')`, 15_000);
     const savedFile = path.join(folder, "downloads", "report.txt");
     const savedMode = fs.existsSync(savedFile) ? (fs.statSync(savedFile).mode & 0o777).toString(8) : null;
     check(`download: Save copies it into the Bot folder's downloads/ ("Saved to downloads/report.txt"), 0600`, savedShown && savedMode === "600" && fs.readFileSync(savedFile, "utf8") === REPORT, { saved: await page.evaluate(`document.querySelector('[data-testid=computer-download-saved]')?.innerText ?? null`), savedMode });
+    await pressable(page, `[data-testid=computer-download][data-download="${drop.id}"] [data-testid=computer-download-delete]`);
     await page.click(`[data-testid=computer-download][data-download="${drop.id}"] [data-testid=computer-download-delete]`);
     const deleted = await waitTrue(page, `!document.querySelector('[data-testid=computer-download][data-download="${drop.id}"]') && !!document.querySelector('[data-testid=computer-download][data-download="${keep.id}"]')`, 15_000);
     check("download: Delete removes one (the page, the status and its file); the other stays", deleted && !fs.existsSync(path.join(quarantine, drop.id)) && fs.existsSync(path.join(quarantine, keep.id)) && !((await statusNow())?.downloads ?? []).some((entry) => entry.id === drop.id), (await statusNow())?.downloads);
@@ -806,14 +815,17 @@ try {
       await phone.close();
     }
   }
+  await pressable(page, `[data-testid=computer-site][data-site="news.test"] [data-testid=computer-site-remove]`);
   await page.click(`[data-testid=computer-site][data-site="news.test"] [data-testid=computer-site-remove]`);
   const removed = await waitTrue(page, `!document.querySelector('[data-testid=computer-site][data-site="news.test"]') && !!document.querySelector('[data-testid=computer-site][data-site="shop.test"]')`, 15_000);
   check("sites: Remove takes news.test off (page and rules); shop.test stays", removed && (await browserRules()).map((rule) => rule.site).join(",") === "shop.test", await browserRules());
+  await pressable(page, "[data-testid=computer-sign-out]");
   await page.click("[data-testid=computer-sign-out]");
   const asked = await waitTrue(page, `!!document.querySelector('[data-testid=computer-sign-out-ask] [data-testid=signout-forget-sites]')`, 5_000);
   check(`sign out: it asks, with "Also forget the sites this Bot may use" (the Bot has a saved site)`, asked, await page.evaluate(`document.querySelector('[data-testid=computer-sign-out-ask]')?.innerText ?? null`));
   await page.click("[data-testid=signout-forget-sites]");
   await sleep(300);
+  await pressable(page, "[data-testid=computer-sign-out-confirm]");
   await page.click("[data-testid=computer-sign-out-confirm]");
   const gone = await waitTrue(page, `!document.querySelector('[data-testid=computer-signed-in]')`, 15_000);
   const afterSignOut = await control.computer.status(slug);
@@ -823,6 +835,7 @@ try {
   check("sign out: with the box ticked, the sites are forgotten too (no browser-site rule left; the list is gone)", sitesGone && (await browserRules()).length === 0, await browserRules());
 
   // ---- off: the UI switch, then the tool and the settings ---------------------------------------
+  await pressable(page, "[data-testid=computer-switch]");
   await page.click("[data-testid=computer-switch]");
   const off = await waitTrue(page, `document.querySelector('[data-testid=computer-view]')?.dataset.state === 'off'`, 15_000);
   const offStatus = await control.computer.status(slug);
