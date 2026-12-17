@@ -3,7 +3,7 @@
 Status: built for the messages the owner types in the app (2026-12-14). The launcher's worker
 (`apps/openbots/src/limits/fallbackWorker.mjs`) switches on the pure decision
 (`packages/bot-kit/src/fallback`), keeps its ledger (`apps/openbots/src/limits/fallbackLedger.mjs`),
-the feed shows the one note (`fallbackFeedMarks` in `chat/feed.ts`), and the Bot panel's Fallback row
+the feed shows the one note (`fallbackFeedMarks` in bot-kit `fallback`, read by `chat/feed.ts`), and the Bot panel's Fallback row
 picks one model (`apps/bot-web/src/features/bots/BotFallbackPicker.tsx`). Proven end to end on the
 fake provider (`scripts/qa/fallback-e2e.ts`). Routines, Slack and Telegram chats, handoffs and group
 chats are left out, each with its reason ("Where else a Bot answers"). "The rest, sized" at the end
