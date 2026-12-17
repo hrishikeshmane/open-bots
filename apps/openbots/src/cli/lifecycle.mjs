@@ -443,7 +443,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
     }
   }
   clearRunFiles(cli);
-  cli.say(`stopped (supervisor pid ${pid})`);
+  cli.say("OpenBots stopped");
   cli.saidStopped = pid;
 }
 
@@ -533,7 +533,7 @@ export async function runLifecycle(cli, command) {
         await serviceCli(cli).through("stop");
         // systemd or launchd stopped it: said once, as a stop of our own says it (it used to read "not running").
         const stopped = before !== null && !supervisorAlive(cli, before);
-        if (stopped && cli.saidStopped !== before) cli.say(`stopped (supervisor pid ${before})`);
+        if (stopped && cli.saidStopped !== before) cli.say("OpenBots stopped");
         await locked(cli, () => stopUnlocked(cli, { quietIfStopped: stopped }));
       } else {
         if (serviceRecord(cli)?.kind === "cron") markStopped(cli.layout.runDir, true);
