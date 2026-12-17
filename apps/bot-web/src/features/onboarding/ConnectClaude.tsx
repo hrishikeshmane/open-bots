@@ -20,6 +20,7 @@ import { launcherControlClient, useLauncherControl } from "../../connection/cont
 import { recheck, setUpBots } from "../connection/launcher";
 import { CommandLine, PHONE_TAP } from "../connection/ui";
 import { ClaudeSignInAction, useSignInProbe } from "./ClaudeSignIn";
+import { SwapIcon } from "@open-bots/bot-ui/components/SwapIcon";
 
 /** How often the launcher is asked how the install or sign-in goes: often while one runs, rarely otherwise. */
 const BUSY_POLL_MS = 1000;
@@ -363,7 +364,7 @@ function CopyLink(props: { readonly url: string }) {
   }, [copied]);
   return (
     <Button className={PHONE_TAP} data-testid="connect-claude-copy" onClick={() => void navigator.clipboard?.writeText(props.url).then(() => setCopied(true))} size="sm" variant="ghost-muted">
-      {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}
+      <SwapIcon first={<CopyIcon />} second={<CheckIcon className="text-success" />} shown={copied ? "second" : "first"} />
       {copied ? "Copied" : "Copy link"}
     </Button>
   );

@@ -13,6 +13,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { cn } from "../lib/utils";
+import { SwapIcon } from "../components/SwapIcon";
 
 export interface MessageTime {
   /** "2:14 PM" */
@@ -206,7 +207,7 @@ export function MessageToolbar(props: {
             <MenuTrigger
               render={
                 <button aria-label="More actions" className={TOOL} data-testid="message-more" tabIndex={-1} title="More actions" type="button">
-                  {copied ? <CheckIcon /> : <EllipsisIcon />}
+                  <SwapIcon first={<EllipsisIcon />} second={<CheckIcon />} shown={copied ? "second" : "first"} />
                 </button>
               }
             />
