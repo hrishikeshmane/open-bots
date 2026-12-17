@@ -331,6 +331,17 @@ next write stores the accent. Elsewhere it is not read (unreleased builds of 202
 stored a default `false`). Spellcheck is
 prefs `spellcheck`, set on `<html>` by `~/lib/prefs`.
 
+## A button whose action is under way
+
+A bot-ui `Button` that waits on its own action says so with `busy` ("Creating…": `busy={saving}`),
+and keeps `disabled` for "nothing to do" (`busy={saving} disabled={!dirty}`). A busy Button is
+`aria-disabled` and `aria-busy`, ignores every click and key press (no second create, no form
+submitted), and keeps the keyboard focus: a `disabled` one loses it (Chrome blurs it, and Tab starts
+again at the top of the page). A Button turned `disabled` while it has the focus (its press finished
+and left nothing to do) does the same until the focus moves on. theme.css's `disabled` variant
+draws both as disabled. A browser script that waits for a Button to be pressable checks
+`:enabled:not([aria-disabled=true])`, not `.disabled === false`.
+
 ## Shell controls
 
 **Shell controls** for components and commands: `useShell()` → `mode`, `selection`, `pathname` (the shown page's), `modalOpen`,

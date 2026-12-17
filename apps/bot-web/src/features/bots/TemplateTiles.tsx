@@ -516,7 +516,7 @@ function TemplatePreview(props: {
               <Button className="touch:h-11" data-testid="template-preview-customize" disabled={props.busy} render={<Link replace={props.replaceOnLeave} to={`/bots/new/${template.id}`} />} variant="outline">
                 Customize
               </Button>
-              <Button className="touch:h-11" data-testid="template-preview-create" disabled={props.busy || props.disabled} onClick={() => props.onCreate(template)}>
+              <Button className="touch:h-11" busy={props.busy} data-testid="template-preview-create" disabled={props.disabled} onClick={() => props.onCreate(template)}>
                 {props.busy ? <Spinner className="size-4" /> : null}
                 {props.busy ? "Creating…" : `Create ${name}`}
               </Button>

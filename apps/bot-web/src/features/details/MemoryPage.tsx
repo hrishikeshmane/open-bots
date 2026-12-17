@@ -366,7 +366,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
             >
               Cancel
             </Button>
-            <Button className={PILL} data-testid="memory-save" disabled={busy || !dirty} onClick={() => void save()} size="sm">
+            <Button className={PILL} busy={busy} data-testid="memory-save" disabled={!dirty} onClick={() => void save()} size="sm">
               {busy ? "Saving…" : "Save"}
             </Button>
           </>

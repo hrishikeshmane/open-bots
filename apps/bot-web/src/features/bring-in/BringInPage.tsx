@@ -59,7 +59,7 @@ export function BringInPage() {
               ) : null}
               {flow.why ? <p className="text-13 text-muted-foreground">{flow.why}</p> : null}
               <div className="flex items-center gap-3">
-                <Button className={PILL} data-testid="bring-in-look" disabled={!flow.ready || working} onClick={() => void flow.look()}>
+                <Button className={PILL} busy={working} data-testid="bring-in-look" disabled={!flow.ready} onClick={() => void flow.look()}>
                   {state.step === "looking" ? <Spinner className="size-4" /> : null}
                   {state.step === "looking" ? "Looking…" : "Look for them"}
                 </Button>

@@ -145,7 +145,7 @@ export function UseAnotherComputerDialog(props: { readonly open: boolean; readon
             <Button disabled={busy} onClick={() => close(false)} type="button" variant="ghost">
               {answer?.tone === "info" ? "Done" : "Cancel"}
             </Button>
-            <Button data-testid="remote-connect" disabled={busy} type="submit">
+            <Button busy={busy} data-testid="remote-connect" type="submit">
               {busy ? <Spinner className="size-4" /> : null} Connect
             </Button>
           </DialogFooter>

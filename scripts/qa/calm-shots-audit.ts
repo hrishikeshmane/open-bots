@@ -432,7 +432,7 @@ export function auditPage(minTarget) {
     const footer = [...popup.querySelectorAll("[data-slot=dialog-footer] button,[data-slot=alert-dialog-footer] button,[data-slot=sheet-footer] button")];
     const acts = footer.length > 0 ? footer : [...popup.querySelectorAll("button")].filter((button) => /(?:^|\s)bg-(?:primary|destructive)(?:\s|$)/.test(button.className));
     for (const button of acts) {
-      if (!button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.matches(":disabled")) continue;
+      if (!button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.matches(":disabled,[aria-disabled=true]")) continue;
       const box = button.getBoundingClientRect();
       const whole = box.top >= -0.5 && box.left >= -0.5 && box.bottom <= innerHeight + 0.5 && box.right <= innerWidth + 0.5;
       const at = whole ? document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) : null;

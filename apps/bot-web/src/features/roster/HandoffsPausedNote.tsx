@@ -44,7 +44,7 @@ export function HandoffsPausedNote(props: { readonly phone?: boolean }) {
       {phoneCredential ? null : (
         // The sidebar is narrow: the button goes under the words there, beside them on the phone home.
         <span className={cn(!props.phone && "basis-full ps-5.5")}>
-          <Button className={cn(props.phone && "h-11 px-3.5 text-15")} data-testid="handoffs-paused-turn-on" disabled={busy} onClick={turnOn} size="xs" variant="outline">
+          <Button className={cn(props.phone && "h-11 px-3.5 text-15")} busy={busy} data-testid="handoffs-paused-turn-on" onClick={turnOn} size="xs" variant="outline">
             Turn back on
           </Button>
         </span>

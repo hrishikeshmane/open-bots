@@ -287,7 +287,7 @@ try {
   check("its Start opens /bring-in", atPage === "/bring-in|true", atPage);
 
   // 3. Look: the preview.
-  await until("Look is ready", () => page!.evaluate(`${q("[data-testid=bring-in-look]")}?.disabled === false`) as Promise<boolean>, Boolean, 30_000);
+  await until("Look is ready", () => page!.evaluate(`${q("[data-testid=bring-in-look]")}?.matches(":enabled:not([aria-disabled=true])") === true`) as Promise<boolean>, Boolean, 30_000);
   await page.click("[data-testid=bring-in-look]");
   await until("the preview", () => step(page!), (value) => value === "preview" || value === "error", 30_000);
   const botsRow = (await text(page, "[data-testid=bring-in-bots]")) ?? "";
@@ -382,7 +382,7 @@ try {
   // 5. A second Look: nothing new.
   await page.goto(`${web}/bring-in`);
   await page.waitFor("[data-testid=bring-in]", { timeout: 20_000 });
-  await until("Look is ready", () => page!.evaluate(`${q("[data-testid=bring-in-look]")}?.disabled === false`) as Promise<boolean>, Boolean, 30_000);
+  await until("Look is ready", () => page!.evaluate(`${q("[data-testid=bring-in-look]")}?.matches(":enabled:not([aria-disabled=true])") === true`) as Promise<boolean>, Boolean, 30_000);
   const lastLine = (await text(page, "[data-testid=bring-in-last]")) ?? "";
   await page.click("[data-testid=bring-in-look]");
   await until("the second preview", () => step(page!), (value) => value === "preview" || value === "error", 30_000);
@@ -429,7 +429,7 @@ try {
   check("hostile: no token or never-read text in the scan response", leaks(JSON.stringify(hostileItems)).length === 0 && !JSON.stringify(hostileItems).includes("SSH-KEY") && !JSON.stringify(hostileItems).includes("OUTSIDE-MUST"), leaks(JSON.stringify(hostileItems)));
   await page.goto(`${web}/bring-in`);
   await page.waitFor("[data-testid=bring-in]", { timeout: 30_000 });
-  await until("Look is ready", () => page!.evaluate(`${q("[data-testid=bring-in-look]")}?.disabled === false`) as Promise<boolean>, Boolean, 30_000);
+  await until("Look is ready", () => page!.evaluate(`${q("[data-testid=bring-in-look]")}?.matches(":enabled:not([aria-disabled=true])") === true`) as Promise<boolean>, Boolean, 30_000);
   await page.click("[data-testid=bring-in-look]");
   await until("the hostile preview", () => step(page!), (value) => value === "preview" || value === "error", 30_000);
   const hostileBots = (await text(page, "[data-testid=bring-in-bots]")) ?? "";

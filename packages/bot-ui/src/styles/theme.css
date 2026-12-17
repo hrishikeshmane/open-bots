@@ -33,6 +33,10 @@
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
+/* An off Button that keeps the keyboard focus (bot-ui Button's `busy`, or one turned off while it
+   had the focus) is `aria-disabled` instead of `disabled`: every `disabled:` style, the Button's
+   own and its callers', draws it exactly as a disabled one. */
+@custom-variant disabled (&:is(:disabled, [data-slot="button"][aria-disabled="true"]));
 /* Settings › Motion › Reduced (`<html data-motion="reduced">`, bot-web lib/prefs.ts) is the same as
    this computer asking for reduced motion: Tailwind's `motion-reduce:` and `motion-safe:`, and every
    `@variant motion-reduce` below, follow either one (settings-plus.md §1.4, §2.3). JS asks

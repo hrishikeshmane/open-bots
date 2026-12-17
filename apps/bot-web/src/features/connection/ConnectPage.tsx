@@ -152,7 +152,7 @@ export function ConnectPage() {
               <span className="text-xs text-faint max-md:hidden">
                 <Kbd>Enter</Kbd> to connect
               </span>
-              <Button className={PHONE_TAP} data-testid="connect-submit" disabled={pending || parsed.kind === "empty" || refusal !== null} type="submit">
+              <Button className={PHONE_TAP} busy={pending} data-testid="connect-submit" disabled={parsed.kind === "empty" || refusal !== null} type="submit">
                 {pending ? "Connecting…" : "Connect"}
               </Button>
             </div>

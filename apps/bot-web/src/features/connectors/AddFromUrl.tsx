@@ -224,7 +224,7 @@ export function AddFromUrlView(props: { readonly url: string }) {
         )}
       </Field>
       <div className="flex justify-end">
-        <Button data-testid="url-add" disabled={busy || addable === null} type="submit">
+        <Button busy={busy} data-testid="url-add" disabled={addable === null} type="submit">
           {busy ? <Spinner className="size-4" /> : null} {busy ? "Checking…" : refusal?.keyHost ? `Send key to ${refusal.keyHost}` : "Add API"}
         </Button>
       </div>

@@ -277,10 +277,10 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button className={PILL} data-testid="push-save" disabled={!dirty || busy !== null} onClick={() => void save()} size="xs">
+        <Button className={PILL} busy={busy === "save"} data-testid="push-save" disabled={!dirty || busy !== null} onClick={() => void save()} size="xs">
           {busy === "save" ? "Saving…" : "Save"}
         </Button>
-        <Button className={SECONDARY} data-testid="push-test" disabled={busy !== null || (config.topic === "" && topic.trim() === "")} onClick={() => void test()} size="xs" variant="ghost">
+        <Button className={SECONDARY} busy={busy === "test"} data-testid="push-test" disabled={busy !== null || (config.topic === "" && topic.trim() === "")} onClick={() => void test()} size="xs" variant="ghost">
           <SendIcon />
           {busy === "test" ? "Sending…" : "Send test"}
         </Button>

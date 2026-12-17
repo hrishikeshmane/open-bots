@@ -165,7 +165,7 @@ function DisconnectRow(props: { readonly surface: ChannelSurface; readonly disab
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Keep it</AlertDialogClose>
-            <Button className={PILL} data-testid="channels-disconnect-confirm" disabled={busy} onClick={() => void disconnect()} variant="destructive">
+            <Button className={PILL} busy={busy} data-testid="channels-disconnect-confirm" onClick={() => void disconnect()} variant="destructive">
               Disconnect
             </Button>
           </AlertDialogFooter>

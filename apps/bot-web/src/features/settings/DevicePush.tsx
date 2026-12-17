@@ -156,7 +156,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
       {on ? (
         <Row
           control={
-            <Button className={SECONDARY} data-testid="device-test" disabled={busy === "test"} onClick={() => void test()} size="xs" variant="ghost">
+            <Button className={SECONDARY} busy={busy === "test"} data-testid="device-test" onClick={() => void test()} size="xs" variant="ghost">
               <SendIcon />
               Send a test
             </Button>
@@ -185,7 +185,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
                   {device.endpointHost} · {deviceLine(device, now)}
                 </p>
               </div>
-              <Button className={SECONDARY} data-testid="device-remove" disabled={busy === device.id} onClick={() => void remove(device.id)} size="xs" variant="ghost">
+              <Button className={SECONDARY} busy={busy === device.id} data-testid="device-remove" onClick={() => void remove(device.id)} size="xs" variant="ghost">
                 Remove
               </Button>
             </div>

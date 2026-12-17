@@ -561,8 +561,8 @@ function AppsStopped(props: { readonly status: ExecutorStatus }) {
       {managed ? (
         <Button
           className="rounded-full"
+          busy={busy}
           data-testid="apps-start"
-          disabled={busy}
           onClick={() => {
             setBusy(true);
             void turnOnApps().finally(() => setBusy(false));

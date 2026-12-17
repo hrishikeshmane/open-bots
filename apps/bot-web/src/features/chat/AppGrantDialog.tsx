@@ -185,7 +185,7 @@ function GrantEditorBody(props: DialogProps) {
           <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
             Cancel
           </Button>
-          <Button className={PHONE_TAP} data-testid="app-grant-save" disabled={busy || !changed || blocking.length > 0} onClick={() => void save()} type="button">
+          <Button className={PHONE_TAP} busy={busy} data-testid="app-grant-save" disabled={!changed || blocking.length > 0} onClick={() => void save()} type="button">
             {busy ? <Spinner className="size-4" /> : null}
             {busy ? "Saving…" : `Give ${label}`}
           </Button>

@@ -192,7 +192,7 @@ export function ChatRow(props: {
             size="sm"
             value={draft}
           />
-          <Button data-testid="chat-rename-save" disabled={busy} onPointerDown={(event) => event.preventDefault()} ref={save} size="compact" type="submit" variant="ghost">
+          <Button busy={busy} data-testid="chat-rename-save" onPointerDown={(event) => event.preventDefault()} ref={save} size="compact" type="submit" variant="ghost">
             Save
           </Button>
         </form>
@@ -569,7 +569,7 @@ export function ChatsSection(props: DetailsSectionProps) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button className="touch:h-11" variant="ghost" />}>Cancel</AlertDialogClose>
-            <Button className="touch:h-11" data-testid="chat-delete-confirm" disabled={deleting} onClick={() => (confirm ? void remove(confirm) : undefined)} variant="destructive">
+            <Button className="touch:h-11" busy={deleting} data-testid="chat-delete-confirm" onClick={() => (confirm ? void remove(confirm) : undefined)} variant="destructive">
               {deleting ? "Deleting…" : "Delete"}
             </Button>
           </AlertDialogFooter>

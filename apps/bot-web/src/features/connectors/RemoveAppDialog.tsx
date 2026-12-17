@@ -64,7 +64,7 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
           <Button onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
             Cancel
           </Button>
-          <Button className={cn(busy && "opacity-80")} data-testid="confirm-remove-app" disabled={busy} onClick={() => void run()} variant="destructive">
+          <Button className={cn(busy && "opacity-80")} busy={busy} data-testid="confirm-remove-app" onClick={() => void run()} variant="destructive">
             {busy ? <Spinner className="size-4" /> : null} Remove
           </Button>
         </DialogFooter>

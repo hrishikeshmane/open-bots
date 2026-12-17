@@ -171,7 +171,7 @@
       "local": "src/components/button.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "as upstream; the caller's className is cn's last argument instead of folded into buttonVariants, so a caller's size wins at every width (lib/utils.ts cn); press and focus-ring timing come from theme.css \"Primitives\"; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size"
+      "note": "as upstream; the caller's className is cn's last argument instead of folded into buttonVariants, so a caller's size wins at every width (lib/utils.ts cn); press and focus-ring timing come from theme.css \"Primitives\"; text sizes T3 sets in px are the type scale's rem tokens (theme.css), so they follow the browser's text size; a `busy` prop and a button turned `disabled` while it has the focus stay focusable as `aria-disabled` (presses ignored, drawn as disabled through theme.css's `disabled` variant), so the focus is never dropped"
     },
     {
       "upstream": "components/ui/checkbox.tsx",

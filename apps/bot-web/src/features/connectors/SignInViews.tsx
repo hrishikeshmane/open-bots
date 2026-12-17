@@ -269,7 +269,7 @@ export function SignInKeyView(props: { readonly family: "google" | "microsoft"; 
               </p>
             ) : null}
             <div className="flex justify-end">
-              <Button data-testid="sign-in-key-save" disabled={busy} type="submit">
+              <Button busy={busy} data-testid="sign-in-key-save" type="submit">
                 {busy ? <Spinner className="size-4" /> : null} {app ? "Save and sign in" : "Save"}
               </Button>
             </div>

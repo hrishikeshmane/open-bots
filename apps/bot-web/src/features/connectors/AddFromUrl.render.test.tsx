@@ -146,7 +146,8 @@ describe("Add your own API: the form", () => {
     await render("https://api.example.com/openapi.json");
     await press("url-add");
     expect($("url-add")?.textContent?.trim()).toBe("Checking…");
-    expect(($("url-add") as HTMLButtonElement).disabled).toBe(true);
+    // Off while it checks, and still focusable (a busy Button is aria-disabled, never disabled).
+    expect($("url-add")?.getAttribute("aria-disabled")).toBe("true");
     await act(async () => finish({ ok: false, error: "x", status: 502, code: "spec_unreachable" }));
     expect($("url-add")?.textContent?.trim()).toBe("Add API");
     expect(errorUnder("url")).toBe("Couldn't download the spec from that address.");

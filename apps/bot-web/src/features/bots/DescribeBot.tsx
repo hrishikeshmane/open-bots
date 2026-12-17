@@ -120,7 +120,7 @@ export function DescribeBot() {
           </Button>
         }
       >
-        <Button className={PHONE_TAP} data-testid="describe-write" disabled={busy || over || text.trim() === ""} type="submit">
+        <Button className={PHONE_TAP} busy={busy} data-testid="describe-write" disabled={over || text.trim() === ""} type="submit">
           {busy ? <Spinner className="size-4" /> : null}
           {busy ? "Drafting… (up to a minute)" : "Draft it"}
           {busy ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}

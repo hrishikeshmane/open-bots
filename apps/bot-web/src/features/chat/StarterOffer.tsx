@@ -162,7 +162,7 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
               <ChatCardButton data-testid="starter-offer-not-now" disabled={busy || leaving} onClick={() => setLeaving(true)} tone="ghost">
                 {STARTER_OFFER_COPY.notNow}
               </ChatCardButton>
-              <ChatCardButton data-testid="starter-offer-on" disabled={block !== null || busy || task === null} onClick={() => void turnOn()} tone="secondary">
+              <ChatCardButton busy={busy} data-testid="starter-offer-on" disabled={block !== null || task === null} onClick={() => void turnOn()} tone="secondary">
                 {busy ? STARTER_OFFER_COPY.turningOn : STARTER_OFFER_COPY.turnOn}
               </ChatCardButton>
             </>

@@ -34,7 +34,7 @@ export function FirstBotStart(props: { readonly className?: string; readonly onC
     void navigate({ to: "/bots/$slug", params: { slug } });
   };
   return (
-    <Button className={cn("rounded-full px-4 touch:h-11", props.className)} data-testid="first-bot-start" disabled={busy || !openBot.canStart} onClick={() => void start()}>
+    <Button className={cn("rounded-full px-4 touch:h-11", props.className)} busy={busy} data-testid="first-bot-start" disabled={!openBot.canStart} onClick={() => void start()}>
       {busy ? <Spinner className="size-4" /> : null}
       {busy ? "Setting up OpenBot…" : "Start with OpenBot"}
     </Button>

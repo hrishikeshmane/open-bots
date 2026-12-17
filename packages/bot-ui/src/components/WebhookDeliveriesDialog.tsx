@@ -218,7 +218,7 @@ export function WebhookDeliveriesDialog({
             <Button
               variant="outline"
               size="sm"
-              disabled={pending}
+              busy={pending}
               onClick={onRefresh}
             >
               {copy.refresh}
