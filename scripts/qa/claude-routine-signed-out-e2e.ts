@@ -3,11 +3,13 @@
 // against a loopback stub model (fixtures/claude-stub-stack.ts: a network namespace of its own,
 // signed in through the app's own Connect Claude with a made-up code, never a real account):
 //   due      the routine runs once and fails on the refused sign-in (never skipped silently,
-//            never retried by itself); its chat shows the sign-in card; Tasks and the sidebar say so;
+//            never retried by itself); its chat shows the sign-in card; the sidebar says so, and
+//            Tasks lists it under Needs you in the card's words with the card's Sign in;
 //   again    signed in again (the launcher's own sign-in, what the app's Connect Claude calls):
 //            nothing runs by itself;
 //   retry    the card's Try again runs the ROUTINE again, once (its own prompt, as the routine),
-//            and does not send the person's earlier message again.
+//            and does not send the person's earlier message again; the old card keeps its words
+//            and drops its buttons, and Tasks no longer lists it.
 // Pictures at 1440 light and 390 dark in --shots.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
@@ -97,8 +99,17 @@ try {
   await sleep(3000);
   const tasks = (await textIn(page, "main")).replace(/\n+/g, " | ");
   say(`     Tasks: ${tasks}`);
-  check("due: Tasks lists the routine's run as not finished", tasks.includes("Inbox check · didn't finish"), tasks);
+  // A run that failed on the sign-in needs the person: under Needs you, in the card's words, with the card's Sign in.
+  const signedOutRow = (await page.evaluate("(() => { const row = document.querySelector('[data-testid=task-row][data-kind=signed-out]'); return row ? { line: row.querySelector('[data-testid=task-line]')?.textContent ?? '', signIn: !!row.querySelector('[data-testid=task-sign-in]') } : null; })()")) as { line: string; signIn: boolean } | null;
+  check("due: Tasks lists the run under Needs you, in the card's words, with its Sign in (never \"Nothing needs you\")", signedOutRow?.line === "Sign in to Claude again, then try again." && signedOutRow.signIn && !tasks.includes("Nothing needs you"), { row: signedOutRow, tasks });
   await page.screenshot(path.join(shots, "03-tasks-1440-light.png"));
+  const phoneTasks = await stack.open(VIEWS.phone);
+  await phoneTasks.goto(`${stack.web}/tasks`);
+  await sleep(3000);
+  await phoneTasks.screenshot(path.join(shots, "03-tasks-390-dark.png"));
+  await page.evaluate("document.querySelector('[data-testid=task-sign-in]').click(), 'noop'");
+  const landed = await until(async () => (await page.evaluate("location.pathname + location.search + location.hash")) === "/settings?row=claude#usage", 10_000);
+  check("due: its Sign in lands where the chat card's does (the Claude row in Settings)", landed, await page.evaluate("location.pathname + location.search + location.hash"));
 
   // again: signed in again; nothing runs by itself.
   const started = await stack.control.claudeSetup.signIn();
@@ -127,7 +138,15 @@ try {
   say(`     after Try again: routine ${after?.lastRunStatus}, runs ${after?.runCount}; model turns ${JSON.stringify(turns.map((turn) => turn.prompt.slice(-160)))}`);
   check("retry: Try again ran the routine again, once, and it answered", reran && after?.runCount === 2 && turns.length === 1 && turns[0]!.prompt.includes(ROUTINE_PROMPT), { status: after?.lastRunStatus, runs: after?.runCount, turns: turns.length });
   check("retry: the person's earlier question was not sent again", (await askedQuestion()) === questionBefore, { before: questionBefore, after: await askedQuestion() });
+  // The old card is history now: its words stay, its Try again and Sign in go.
+  await until(async () => (await errorCards(page)).every((card) => card.buttons.length === 0), 15_000);
+  const old = await errorCards(page);
+  check("retry: the old card keeps its words and drops Try again and Sign in", old.length > 0 && old.every((card) => card.buttons.length === 0 && card.text.includes("Sign in to Claude again")), old);
   await page.screenshot(path.join(shots, "04-after-try-again-1440-light.png"));
+  await page.goto(`${stack.web}/tasks`);
+  await sleep(3000);
+  const tasksAfter = (await textIn(page, "main")).replace(/\n+/g, " | ");
+  check("retry: Tasks no longer lists it under Needs you (a later run answered)", !tasksAfter.includes("Sign in to Claude again") && (await page.evaluate("!document.querySelector('[data-testid=task-row][data-kind=signed-out]')")) === true, tasksAfter);
   check("nothing but the stub's two routes was asked for", stack.stub.unknown.length === 0, stack.stub.unknown);
   say(`     stub model requests: ${stack.stub.log.length} (POST /v1/messages and count_tokens only; the namespace has no other network)`);
 } catch (error) {

@@ -24,7 +24,8 @@ import { showStopNotice } from "../roster/actions";
 import { botPath, roomPath } from "../../app/shell/selection";
 import { chatIdOf } from "./useTasks";
 
-export type TaskAction = ({ readonly kind: "open" } | { readonly kind: "answer"; readonly index: number } | { readonly kind: "allow" } | { readonly kind: "stop" }) & { readonly byKey?: boolean };
+/** `sign-in`: a "signed-out" row's Sign in, to its provider's Settings row (where the chat card's Sign in lands). */
+export type TaskAction = ({ readonly kind: "open" } | { readonly kind: "sign-in" } | { readonly kind: "answer"; readonly index: number } | { readonly kind: "allow" } | { readonly kind: "stop" }) & { readonly byKey?: boolean };
 
 type Records = ReadonlyMap<string, BotRecord>;
 

@@ -50,6 +50,7 @@ medium muted above each group. Max width is the chat's (46rem).
 | An answer waiting for your Send | "Wrote an answer for {Bot}. Send it back?" (**one row**, on the Bot that wrote it) | | Open |
 | Held channel messages | "{n} messages held from Slack" | | Open |
 | A reply that hands back | its first line | | Open |
+| A run that failed on the sign-in (seen or not, a routine's too), until a later run of that Bot answers | the failure card's own words ("Sign in to Claude again, then try again.") | "Sign in" (the card's own: the provider's row in Settings) | Open |
 | A failed turn, not yet seen | the failure card's own words ("Couldn't reply", "Model not available") | "Open to try again" (the chat's card has Try again) | Open |
 
 "Open" is the whole row: Enter or a click opens the chat at the card (`?card=` rings it, the

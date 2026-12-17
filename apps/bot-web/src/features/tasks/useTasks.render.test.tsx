@@ -38,7 +38,7 @@ vi.mock("@open-bots/bot-kit/tasks", async (actual) => {
 });
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => state.routines }));
 vi.mock("../../connection/client", () => ({ t3: { routines: { listAtom: () => "routines" } } }));
-vi.mock("../../connection/hooks", () => ({ useShellState: () => state.shell }));
+vi.mock("../../connection/hooks", () => ({ useShellState: () => state.shell, useServerInfo: () => null }));
 vi.mock("../../lib/bots", () => ({ botName: (record: { slug: string }) => record.slug, useBotDirectory: () => state.directory }));
 vi.mock("../../lib/handoffs", () => ({ useOpenHandoffs: () => state.open }));
 vi.mock("../../lib/rooms", () => ({ useRooms: () => state.rooms }));

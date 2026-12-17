@@ -465,3 +465,47 @@ describe("buildTasks while this page can't reach the computer", () => {
     expect(buildTasks(input(false)).working.map((task) => [task.slug, task.line])).toEqual([["ben", "Market scan"]]);
   });
 });
+
+describe("buildTasks: a run that failed on the sign-in needs you", () => {
+  const SIGNED_OUT = "Claude could not authenticate. For subscription login, run `claude auth login` with CLAUDE_CONFIG_DIR set to \"/x\", then start a new thread.";
+  const names = { "claude-bots": "Claude", "codex-bots": "Codex" };
+  const failed = (id: string, projectId: string, minutesAgo: number, patch: Partial<TaskChat> = {}) =>
+    chat(id, projectId, { status: "failed", lastError: SIGNED_OUT, latestRunCompletedAt: iso(minutesAgo), lastVisitedAt: iso(0), model: { instanceId: "claude-bots" }, ...patch });
+
+  it("is a Needs you row with the card's words and its Sign in's row, even after the person saw the chat", () => {
+    const tasks = buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5)], signInNames: names });
+    expect(tasks.waiting).toEqual([expect.objectContaining({ key: "signed-out:home-ana", kind: "signed-out", slug: "ana", threadId: null, line: "Sign in to Claude again, then try again.", signInRow: "claude" })]);
+    expect(tasks.waitingCount).toBe(1);
+    expect(tasks.botsWaiting).toBe(1);
+    // A Codex Bot's lands on Codex's row.
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { model: { instanceId: "codex-bots" } })], signInNames: names }).waiting[0]).toMatchObject({ kind: "signed-out", signInRow: "codex", line: "Sign in to Codex again, then try again." });
+  });
+
+  it("goes once a later run of that Bot answered, in any of its chats", () => {
+    const side = chat("side-ana", "p-ana", { status: "completed", latestRunCompletedAt: iso(2) });
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5), side], signInNames: names }).waiting).toEqual([]);
+    // An answer from before the failure, or another Bot's, doesn't count.
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5), { ...side, latestRunCompletedAt: iso(9) }], signInNames: names }).waiting).toHaveLength(1);
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5), chat("home-ben", "p-ben", { status: "completed", latestRunCompletedAt: iso(1) })], signInNames: names }).waiting).toHaveLength(1);
+    // A later run that failed too (still signed out), or was stopped, is no answer.
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5), { ...side, status: "interrupted" }], signInNames: names }).waiting).toHaveLength(1);
+  });
+
+  it("is only a chat whose latest run failed: a later run of that chat that answered ends it, whatever error the shell still keeps", () => {
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { status: "completed" })], signInNames: names }).waiting).toEqual([]);
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { status: "running", activeRunId: "r2" })], signInNames: names }).waiting).toEqual([]);
+  });
+
+  it("leaves every other failure where it was", () => {
+    // Seen: not listed; unseen: the red row that asks for Try again.
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { lastError: "boom" })], signInNames: names }).waiting).toEqual([]);
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { lastError: "boom", lastVisitedAt: null })], signInNames: names }).waiting).toEqual([expect.objectContaining({ kind: "failed" })]);
+  });
+
+  it("a routine that failed on the sign-in waits there instead of under Done today", () => {
+    const inbox = routine({ id: "r-inbox", title: "Inbox check", lastRunAt: iso(6), lastRunStatus: "failed" });
+    const tasks = buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { latestRunStartedAt: iso(6) })], routines: [inbox], signInNames: names });
+    expect(tasks.waiting.map((task) => task.kind)).toEqual(["signed-out"]);
+    expect(tasks.done).toEqual([]);
+  });
+});

@@ -24,6 +24,7 @@ import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 
 import { t3 } from "../../connection/client";
 import { COARSE_TAP } from "../connection/ui";
+import { settingsLink } from "../settings/sections";
 import { allowInPlaceLines, answerInPlace } from "@open-bots/bot-kit/tasks";
 
 import { allowOnce, answerOption, setTasksEnvironment, stopWork, taskPath, type TaskAction } from "./actions";
@@ -273,6 +274,10 @@ function TaskList(props: {
         void navigate({ href: taskPath(task, records) });
         return;
       }
+      if (action.kind === "sign-in") {
+        void navigate(settingsLink(task.group === "waiting" ? (task.signInRow ?? "providers") : "providers"));
+        return;
+      }
       if (!settled(task.key, action.byKey === true)) return;
       setBusy((before) => new Set(before).add(task.key));
       const failed = action.kind === "allow" && task.group === "waiting" ? await allowOnce(task, records) : action.kind === "answer" && task.group === "waiting" ? await answerOption(task, action.index, records) : action.kind === "stop" && task.group === "working" ? await stopWork(task, records) : null;
@@ -426,6 +431,8 @@ function TaskRow(props: {
   const time = task.at === null ? null : task.group === "done" ? whenText(task.at, props.now, true) : task.group === "working" ? workingFor(task.at, props.now) : whenText(task.at, props.now, false);
   // A failure says how to fix it: its chat's card has Try again.
   const retry = task.group === "waiting" && task.kind === "failed";
+  // A refused sign-in: the chat card's Sign in, the same Settings row.
+  const signIn = task.group === "waiting" && task.kind === "signed-out";
   const press = (event: { preventDefault: () => void; stopPropagation: () => void }, action: TaskAction) => {
     event.preventDefault();
     event.stopPropagation();
@@ -504,6 +511,13 @@ function TaskRow(props: {
             <div className="col-span-2 col-start-2 mt-1.5 flex min-w-0 items-baseline gap-1.5 text-xs text-faint" data-testid="task-preview">
               <span className="shrink-0">Preview</span>
               <code className="min-w-0 truncate font-mono">{preview}</code>
+            </div>
+          ) : null}
+          {signIn ? (
+            <div className="col-span-2 col-start-2 mt-2 flex">
+              <Chip data-testid="task-sign-in" muted onPress={(event) => press(event, { kind: "sign-in" })}>
+                Sign in
+              </Chip>
             </div>
           ) : null}
           {retry ? (
