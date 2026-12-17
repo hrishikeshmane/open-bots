@@ -13,7 +13,9 @@
 //   - Telegram (the stub Bot API, scripts/qa/stubs/telegram.mjs): an owner message in and its reply
 //     out every 2 min; pushes go to a fake ntfy;
 //   - in the tab: another Bot's chat or the group chat (a click on its row: no page load), the Bot
-//     panel opened and closed, Settings opened and closed, the tab hidden for 30 s and shown again
+//     panel opened and closed, Settings opened and closed, the open chat scrolled up and back down
+//     with the wheel, the Tasks page opened from the sidebar and its list scrolled down and back up,
+//     the tab hidden for 30 s and shown again
 //     (document.visibilityState as a person's switch of tabs makes it), and a second tab that
 //     connects, stays 20 s and leaves every 10 min;
 //   - Executor (the pinned managed one, its catalog pointed at a closed loopback port) when the
@@ -32,7 +34,11 @@
 // against the first, and stopped.
 //
 //   node scripts/qa/soak.mjs --out DIR --state DIR [--minutes 30] [--sample-seconds 30] \
-//     [--t3-port 7083 --control-port 7089 --web-port 7094 --executor-port 7085] [--no-executor] [--keep]
+//     [--t3-port 7083 --control-port 7089 --web-port 7094 --executor-port 7085] [--no-executor] [--keep] \
+//     [--at-minutes 1,20,60]
+//
+// --at-minutes: the summary's table of the page's JS heap after GC, its DOM nodes and the launcher's
+// RSS in the first sample at or after each of those minutes (default 1, 20, 60).
 //
 // --state must not exist yet (or be empty) and be short (a Bot's temp root must fit a Unix socket
 // path). Build the web app first (`node scripts/ws.mjs build @open-bots/bot-web`). The soak is one
@@ -55,7 +61,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 import { launchChrome } from "./cdp.mjs";
-import { descendants, diskSummary, grows, latencyStats, parentMap, parseNetTcp, parseNetUnix, processSample, roleOf, socketSummary, summarize } from "./soak-lib.mjs";
+import { atMinutes, descendants, diskSummary, grows, latencyStats, parentMap, parseNetTcp, parseNetUnix, processSample, roleOf, socketSummary, summarize } from "./soak-lib.mjs";
 import { startTelegramStub } from "./stubs/telegram.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -72,6 +78,7 @@ const { values } = parseArgs({
     "no-executor": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
     "heap-snapshot-minutes": { type: "string" },
+    "at-minutes": { type: "string", default: "1,20,60" },
   },
 });
 if (!values.out || !values.state) throw new Error("--out DIR and --state DIR are required");
@@ -445,6 +452,17 @@ const sendTo = async (slug, text) => {
   await sleep(600);
   return idle(slug);
 };
+/** The wheel over `selector`'s middle for `ms`, one way and back (`first` -1: down first, 1: up first). */
+const wheel = async (selector, ms, first = 1) => {
+  const at = JSON.parse(await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return "null"; const r = el.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`));
+  if (at === null) throw new Error(`nothing to scroll at ${selector}`);
+  for (const sign of [first, -first]) {
+    for (let step = 0; step < Math.round(ms / 2 / 32); step += 1) {
+      await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at[0], y: at[1], deltaX: 0, deltaY: -sign * 120 });
+      await sleep(32);
+    }
+  }
+};
 let serial = 0;
 const slugs = BOTS.map(([slug]) => slug);
 const nextSlug = () => slugs[serial++ % slugs.length];
@@ -548,8 +566,8 @@ const activities = {
     await page.evaluate(`(() => { const link = document.querySelector('a[href="/bots/${slug}"]'); link?.click(); return !!link; })()`);
     await page.waitFor("[data-testid=chat-pill-toggle]", { timeout: 15_000 });
     await sleep(800);
-    const visible = (selector) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return !!el && el.checkVisibility() && el.getBoundingClientRect().height > 0; })()`);
-    if (!(await visible("[data-testid=bot-panel]"))) await page.click("[data-testid=chat-pill-toggle]");
+    // Open or not by the pill's own state: a panel left open shows its loading lines before its code is in.
+    if ((await page.evaluate(`document.querySelector('[data-testid=chat-pill-toggle]')?.getAttribute('aria-pressed')`)) !== "true") await page.click("[data-testid=chat-pill-toggle]");
     await page.waitFor("[data-testid=bot-panel-name]", { timeout: 15_000 });
     await sleep(2000);
     await page.click("[data-testid=chat-pill-toggle]");
@@ -562,6 +580,27 @@ const activities = {
     await sleep(2500);
     await page.click("[data-app-modal] [data-testid=app-modal-close]");
     await sleep(800);
+  },
+  async scroll() {
+    // The open chat's feed under the wheel: up a few screens and back down, as a person reads back.
+    // Off a chat (Tasks, the group chat's page), a Bot's row opens one first.
+    if (!(await page.evaluate("!!document.querySelector('[data-testid=chat-feed]')"))) {
+      await page.evaluate(`(() => { document.querySelector('a[href="/bots/${nextSlug()}"]')?.click(); return 0; })()`);
+      await page.waitFor("[data-testid=chat-feed]", { timeout: 15_000 });
+      await sleep(1000);
+    }
+    await wheel("[data-testid=chat-feed]", 2000);
+  },
+  async tasks() {
+    // The Tasks page from the sidebar (a click: no page load), its list under the wheel down and back
+    // up, then back to a chat by its row.
+    const opened = await page.evaluate("(() => { const nav = document.querySelector('[data-testid=tasks-nav]'); nav?.click(); return !!nav; })()");
+    if (!opened) throw new Error("no Tasks row in the sidebar");
+    await page.waitFor("[data-testid=tasks-page]", { timeout: 15_000 });
+    await sleep(1500);
+    await wheel("[data-testid=tasks-page]", 3000, -1);
+    await page.evaluate(`(() => { document.querySelector('a[href="/bots/${nextSlug()}"]')?.click(); return 0; })()`);
+    await sleep(1000);
   },
   async hide() {
     const visibility = (hidden) => page.evaluate(`(() => { const hidden = ${hidden}; Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") }); Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden }); document.dispatchEvent(new Event("visibilitychange")); dispatchEvent(new Event(hidden ? "blur" : "focus")); return hidden; })()`);
@@ -591,6 +630,8 @@ const schedule = [
   ["navigate", 60_000, 30_000],
   ["panel", 300_000, 90_000],
   ["settings", 300_000, 210_000],
+  ["scroll", 60_000, 45_000],
+  ["tasks", 120_000, 75_000],
   ["hide", 300_000, 250_000],
   ["secondTab", 600_000, 280_000],
 ].map(([name, every, first]) => ({ name, every, due: startedAt + first }));
@@ -658,7 +699,8 @@ const MONOTONE = /^(page\.layoutCount|page\.recalcStyleCount|traffic\.|launcher\
 const growing = Object.entries(summary.metrics)
   .filter(([key, metric]) => !MONOTONE.test(key) && grows(metric, { hours: 24, share: 0.1, floor: key.includes("bytes") || key.endsWith(".rss") || key.startsWith("page.heap") ? 1_000_000 : 1 }))
   .map(([key, metric]) => ({ key, ...metric }));
-fs.writeFileSync(path.join(out, "summary.json"), `${JSON.stringify({ ...summary, minutes, firstStartMs, counts, growing, executorOn, telegramOn, pushes }, null, 2)}\n`);
+const marks = atMinutes(samples, values["at-minutes"].split(",").map(Number));
+fs.writeFileSync(path.join(out, "summary.json"), `${JSON.stringify({ ...summary, minutes, firstStartMs, counts, growing, executorOn, telegramOn, pushes, atMinutes: marks.map((mark) => ({ minute: mark.minute, elapsedS: mark.sample?.elapsedS ?? null, page: mark.sample?.metrics.page ?? null, launcherRss: mark.sample?.metrics.proc?.launcher?.rss ?? null, load: mark.sample?.load ?? null })) }, null, 2)}\n`);
 const mb = (n) => (Math.abs(n) >= 1_000_000 ? `${(n / 1048576).toFixed(2)} MB` : Number.isInteger(n) ? String(n) : n.toFixed(2));
 const lines = [
   `# Soak summary: ${summary.samples} samples over ${(summary.durationS / 60).toFixed(1)} min`,
@@ -670,6 +712,12 @@ const lines = [
   "| Activity | ok | failed | last error |",
   "| --- | --- | --- | --- |",
   ...Object.entries(counts).map(([name, entry]) => `| ${name} | ${entry.ok} | ${entry.failed} | ${entry.lastError ?? ""} |`),
+  "",
+  "## At minutes (the first sample at or after each)",
+  "",
+  "| minute | sample at | page JS heap after GC | page DOM nodes | in the document | listeners | launcher RSS | load |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- |",
+  ...marks.map((mark) => (mark.sample === null ? `| ${mark.minute} | (no sample) | | | | | | |` : `| ${mark.minute} | +${mark.sample.elapsedS} s | ${mb(mark.sample.metrics.page?.heapUsed ?? 0)} | ${mark.sample.metrics.page?.nodes ?? ""} | ${mark.sample.metrics.page?.inDocument ?? ""} | ${mark.sample.metrics.page?.listeners ?? ""} | ${mb(mark.sample.metrics.proc?.launcher?.rss ?? 0)} | ${mark.sample.load.toFixed(1)} |`)),
   "",
   "## Numbers that grow (late-half slope adds over 10% in a day)",
   "",

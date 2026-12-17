@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { descendants, diskSummary, fileKind, flatten, grows, latencyStats, parseNetTcp, parseNetUnix, parseStat, parseStatus, profileBlocks, roleOf, slope, socketSummary, summarize } from "../qa/soak-lib.mjs";
+import { atMinutes, descendants, diskSummary, fileKind, flatten, grows, latencyStats, parseNetTcp, parseNetUnix, parseStat, parseStatus, profileBlocks, roleOf, slope, socketSummary, summarize } from "../qa/soak-lib.mjs";
 
 describe("soak-lib", () => {
   it("names each of the stack's processes by its command line", () => {
@@ -120,5 +120,11 @@ describe("soak-lib", () => {
     assert.deepEqual([blocks[1].startMs, blocks[1].ms, blocks[1].longestSampleMs], [94, 88, 88]);
     assert.equal(blocks[1].stack[0], "fsyncSync node:fs:2");
     assert.equal(profileBlocks(profile, { overMs: 100 }).length, 0);
+  });
+
+  it("takes the first sample at or after each minute, and none past the run's end", () => {
+    const samples = [0, 30, 60, 90, 1200, 1230].map((elapsedS) => ({ elapsedS }));
+    const marks = atMinutes(samples, [1, 20, 60]);
+    assert.deepEqual(marks.map((mark) => [mark.minute, mark.sample?.elapsedS ?? null]), [[1, 60], [20, 1200], [60, null]]);
   });
 });

@@ -264,8 +264,9 @@ agent, the built web app in one headless Chrome tab, and steady, ordinary traffi
 six Bots chatting, two one-minute routines, approval and question cards asked and answered, a
 handoff sent, answered and sent back, a group chat of three, files attached, Telegram in and out
 (the stub Bot API), pushes to a fake ntfy, and in the tab: other chats by a click on their row,
-the Bot panel and Settings opened and closed, the tab hidden and shown, and a second tab that
-connects and leaves. The pinned Executor runs too when its archive is in the download cache
+the Bot panel and Settings opened and closed, the open chat scrolled up and back with the wheel,
+the Tasks page opened from the sidebar and its list scrolled down and back, the tab hidden and
+shown, and a second tab that connects and leaves. The pinned Executor runs too when its archive is in the download cache
 (`--no-executor` leaves it out; its catalog points at a closed loopback port, so nothing leaves
 the computer).
 
@@ -278,7 +279,8 @@ document, event listeners, layout count and lottie's avatar players against the 
 page (CDP); the state folder's bytes and files per folder
 and by kind (databases, WAL, logs, temp, set-aside); the sockets and listeners the stack holds.
 `DIR/summary.md` lists, per number, first, last, min, max and the slope per hour over the last half
-of the run, and which numbers grow by more than a tenth a day. At the end it stops the stack,
+of the run, which numbers grow by more than a tenth a day, and (`--at-minutes 1,20,60`, the
+default) the page's JS heap after GC, its DOM nodes and the launcher's RSS at those minutes. At the end it stops the stack,
 checks no process, listener or lock is left (`DIR/after.json`), starts it again to time the second
 start against the first, and stops it.
 
