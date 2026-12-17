@@ -40,4 +40,10 @@ describe("summarizeWorkSteps", () => {
     expect(summarizeWorkSteps([step("read"), step("edit", { mono: "a.md", declined: "stopped" })]).summary).toBe("Read 1 file and didn't run an edit");
     expect(summarizeWorkSteps([step("read"), step("command", { mono: "ls" }), denied]).summary).toBe("Read 1 file and ran 1 command, and declined a command");
   });
+
+  it("never counts a call the provider refused before it started as one that ran", () => {
+    const refused = step("command", { label: "Couldn't run", mono: "touch", failed: true, declined: "refused" });
+    expect(summarizeWorkSteps([step("read"), refused]).summary).toBe("Read 1 file and couldn't run a command");
+    expect(summarizeWorkSteps([refused, { ...refused, id: "again" }]).summary).toBe("Couldn't run 2 commands");
+  });
 });

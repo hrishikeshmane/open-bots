@@ -68,6 +68,7 @@ import { dropDraftEdit, handOverDraftEdit } from "~/lib/connectors";
 
 import { claimForUserEverywhere, heldByGrant } from "./approvalClaims";
 import { useCodexCalls } from "./useCodexCalls";
+import { useNeverRan } from "./useNeverRan";
 import { useCodexApprovalGate } from "./useCodexApprovalGate";
 import { useEditGrant } from "./useEditGrant";
 import { handoffFeedOption } from "./handoffChat";
@@ -194,6 +195,8 @@ export function useChat(
   const approvalGate = useCodexApprovalGate(chat, threadFolder);
   // codex-bots: what T3's items leave out (a patch's files, a refused command's exit code), from the rollout.
   const codexCalls = useCodexCalls(chat, threadFolder);
+  // Calls Claude Code refused before they started: "Couldn't run touch", never "Ran touch".
+  const neverRan = useNeverRan(chat, environmentId, threadId);
   // A Claude Bot's "Allow edits this session" (RC3-08): the grant, its auto-answers and what they allowed.
   // Handoffs: the feed's ledger view, and who started each run. Never "the owner's" by default
   // (security r1 HIGH-1): a Bot's chat without its ledger (its Bot not known here) says unknown for
@@ -364,6 +367,7 @@ export function useChat(
             serverStartedAt,
             approvalGate,
             codexCalls,
+            neverRan,
             autoAllowedEdits: editGrant.autoAllowed,
             ruleAllowed: threadRules.uses,
             ruleDenyLost: threadRules.denyLost,
@@ -381,7 +385,7 @@ export function useChat(
             fallback,
           }),
     // fallbackTick: only there to derive again when the fallback's wait ends; dayTick, when the day does.
-    [fallback, fallbackTick, dayTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, answersSentHere, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    [fallback, fallbackTick, dayTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, answersSentHere, runBlocker, serverStartedAt, approvalGate, codexCalls, neverRan, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).

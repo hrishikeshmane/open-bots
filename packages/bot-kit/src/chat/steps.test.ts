@@ -117,3 +117,38 @@ describe("a web step: a page the Bot opened is never a search for its URL", () =
     expect(stepFor(web(["is https://example.com down"], null))!.label).toBe("Searched the web for “is https://example.com down”");
   });
 });
+
+describe("a call's words follow what happened to it: never \"Ran\" for one that never started", () => {
+  const command = (extra: Record<string, unknown> = {}) =>
+    ({ id: "i-cmd", kind: "command", type: "command_execution", status: "failed", title: null, command: "touch notes.md", program: "touch", exitCode: null, failed: true, outputOmitted: true, workspacePreparation: false, ...extra }) as never;
+  const tool = (extra: Record<string, unknown> = {}) =>
+    ({ id: "i-tool", kind: "tool", type: "dynamic_tool", status: "failed", title: "Tool", toolName: "Read", t3Tool: null, t3ToolLabel: null, toolSource: null, input: { kind: "object", value: { file_path: "/w/notes.md" } }, outputFailed: true, outputOmitted: true, outputIds: {}, htmlRender: null, ...extra }) as never;
+  const line = (step: ReturnType<typeof stepFor>) => [step!.label, step!.mono].filter(Boolean).join(" ");
+
+  it("a command Claude Code refused before it started (a lock-down, a deny rule, the guard) couldn't run", () => {
+    const step = stepFor(command({ neverRan: true }));
+    expect(line(step)).toBe("Couldn't run touch");
+    expect(step!.status).toBe("fail");
+    expect(step!.refused).toBe(true);
+    expect(stepFor(command({ neverRan: true, command: "Ran command", program: null }))!.label).toBe("Couldn't run a command");
+  });
+  it("a command that ran and failed, or whose result isn't known, still reads as one that ran", () => {
+    expect(line(stepFor(command({ exitCode: 3 })))).toBe("Ran touch");
+    expect(line(stepFor(command()))).toBe("Ran touch");
+    expect(stepFor(command())!.refused).toBeUndefined();
+  });
+  it("a refusal never outranks the person's no, a Stop, or a call still running", () => {
+    expect(stepFor(command({ neverRan: true }), { declined: "declined" })!.label).toBe("Declined");
+    expect(stepFor(command({ neverRan: true }), { declined: "declined" })!.refused).toBeUndefined();
+    expect(stepFor(command({ neverRan: true, status: "interrupted" }))!.label).toBe("Stopped");
+    expect(stepFor(command({ neverRan: true, status: "running" }))!.label).toBe("Running");
+  });
+  it("tools say they couldn't, in their own verb", () => {
+    expect(line(stepFor(tool({ neverRan: true })))).toBe("Couldn't read notes.md");
+    expect(line(stepFor(tool()))).toBe("Read notes.md");
+    expect(stepFor(tool({ neverRan: true, toolName: "Grep", input: { kind: "object", value: { pattern: "TODO" } } }))!.label).toBe("Couldn't search for");
+    expect(stepFor(tool({ neverRan: true, toolName: "mcp__notes__thing", title: "Notes lookup", input: { kind: "object", value: {} } }))!.label).toBe("Couldn't use Notes lookup");
+    expect(stepFor(tool({ neverRan: true, toolName: "mcp__t3-code__schedule_task", t3Tool: "schedule_task", t3ToolLabel: "Schedule task", input: { kind: "object", value: { title: "Inbox check" } } }))!.label).toBe("Couldn't save routine “Inbox check”");
+    expect(stepFor(tool({ neverRan: true, toolName: "mcp__t3-code__html_render", t3Tool: "html_render", t3ToolLabel: "Render HTML", input: { kind: "object", value: {} } }))!.label).toBe("Couldn't use Render HTML");
+  });
+});

@@ -19,8 +19,11 @@ export interface WorkStepInput {
   readonly app: { readonly slug: string; readonly label: string } | null;
   /** An edit's files: each one counts ("changed 2 files"); else the code part is the one file. */
   readonly files?: ReadonlyArray<string>;
-  /** The person said no to it ("declined"), or a Stop cancelled it while it asked ("stopped"): it never ran. */
-  readonly declined?: "declined" | "stopped" | null;
+  /**
+   * It never ran: the person said no to it ("declined"), a Stop cancelled it while it asked
+   * ("stopped"), or the provider refused it before it started ("refused": a lock-down, a deny rule).
+   */
+  readonly declined?: "declined" | "stopped" | "refused" | null;
 }
 
 const EPOCH = "1970-01-01T00:00:00.000Z";
@@ -61,7 +64,7 @@ function notRunNoun(kind: string, count: number): string {
 }
 
 /**
- * Steps that never ran, as clauses ("declined a command", "didn't run 2 edits"). T3 would count a
+ * Steps that never ran, as clauses ("declined a command", "didn't run 2 edits", "couldn't run a command"). T3 would count a
  * declined command as one it ran ("ran 1 command"): on a refused `rm -rf` that line is the one a
  * person reads to know whether it ran.
  */
@@ -75,7 +78,7 @@ function notRunClauses(steps: ReadonlyArray<WorkStepInput>): string[] {
   }
   return [...counts].map(([key, count]) => {
     const [how, noun] = key.split(":") as [string, string];
-    return `${how === "declined" ? "declined" : "didn't run"} ${notRunNoun(noun, count)}`;
+    return `${how === "declined" ? "declined" : how === "refused" ? "couldn't run" : "didn't run"} ${notRunNoun(noun, count)}`;
   });
 }
 
