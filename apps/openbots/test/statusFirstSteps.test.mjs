@@ -10,7 +10,7 @@ import { notSetUp } from "../src/cli/context.mjs";
 import { blockerWords } from "../src/cli/status.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
-import { SIGN_IN_BLOCKER } from "../src/statusBlockers.mjs";
+import { SIGN_IN_BLOCKER, SIGN_IN_ENDED_BLOCKER } from "../src/statusBlockers.mjs";
 import { freePort } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -23,6 +23,12 @@ describe("status' sign-in line", () => {
     const words = blockerWords(signIn, { running: false });
     assert.match(words, /`openbots start`, and its first screen signs you in/);
     assert.doesNotMatch(words, /`openbots open`/);
+  });
+
+  it("an ended sign-in sends a stopped install to `openbots start` too", () => {
+    const ended = { id: "sign-in", text: SIGN_IN_ENDED_BLOCKER };
+    assert.match(blockerWords(ended, { running: false }), /`openbots start`, and its first screen signs you in again/);
+    assert.equal(blockerWords(ended, { running: true }), SIGN_IN_ENDED_BLOCKER);
   });
 
   it("keeps `openbots open` while it runs, and every other blocker as it is", () => {

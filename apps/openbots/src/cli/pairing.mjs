@@ -14,7 +14,7 @@ import { terminalQr } from "../remote/qr.mjs";
 import { resolveT3 } from "../runtime.mjs";
 import { clearCachedSession, DEFAULT_PAIRING_TTL, DEFAULT_SCRIPT_TTL, expandScopes, formatPairedSessions, pairedSessions, parseIssuedSession, readCachedSession, SCRIPT_LABEL, SCRIPT_SCOPES, scriptSessionsToPrune, tokenOptionsProblem, writeCachedSession } from "../scriptToken.mjs";
 import { wordOf } from "../statusWords.mjs";
-import { descriptor, devViteHolds, liveSupervisor, NEVER_STARTED, neverStarted, NOT_SET_UP, notSetUp, ownEnvironmentId, readSupervisorConfig, refuseConflictingPorts, remoteCli, t3Cli, t3Listener } from "./context.mjs";
+import { descriptor, devViteHolds, diskFullWords, liveSupervisor, NEVER_STARTED, neverStarted, NOT_SET_UP, notSetUp, ownEnvironmentId, readSupervisorConfig, refuseConflictingPorts, remoteCli, t3Cli, t3Listener } from "./context.mjs";
 
 /** `browserId`: the launcher token the link's ticket will make (control/browsers.mjs), named in the server pairing's label. */
 export function mintPairing(cli, browserId = null) {
@@ -107,7 +107,10 @@ export async function mintPairingLink(cli) {
   // A launcher API from before the challenge predates pairing tickets too: asking it for one would
   // send it the token (FI-03: nothing goes to a listener that hasn't proved itself), so stop here.
   if (cli.controlPredatesTickets) cli.die("this install's launcher API predates pairing tickets, so a link can't carry one: `openbots restart` updates it, then pair again", "SERVER_UNHEALTHY");
-  const control = await pairingControlParams(cli.layout, { port: cli.ctlPort, webPort: cli.webPort, addOrigins: !cli.values["no-origins"] }).catch((error) => cli.die(error.message, "SERVER_UNHEALTHY"));
+  const control = await pairingControlParams(cli.layout, { port: cli.ctlPort, webPort: cli.webPort, addOrigins: !cli.values["no-origins"] }).catch((error) => {
+    const full = diskFullWords(cli, error, "a pairing link couldn't be saved");
+    return full !== null ? cli.die(full, "DISK_FULL") : cli.die(error.message, "SERVER_UNHEALTHY");
+  });
   const token = mintPairing(cli, control.browserId);
   return { token, link: `${cli.webUrl}/pair?host=${encodeURIComponent(cli.t3Url)}${control.query}#token=${token}${control.fragment}` };
 }

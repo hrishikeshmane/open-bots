@@ -63,7 +63,8 @@ vi.mock("../../connection/launcherEvents", () => ({ useLauncherTopic: () => remo
 vi.mock("../../connection/launcherTopics", () => ({ remoteTopic: {} }));
 // The Bot panel's code is a chunk of its own (features/details/lazyPanel): the pill asks for it ahead of the tap.
 const preloadBotPanel = vi.fn();
-vi.mock("../details/lazyPanel", () => ({ preloadBotPanel: () => preloadBotPanel() }));
+const preloadBotPanelWhenIdle = vi.fn();
+vi.mock("../details/lazyPanel", () => ({ preloadBotPanel: () => preloadBotPanel(), preloadBotPanelWhenIdle: () => preloadBotPanelWhenIdle() }));
 
 const { ChatHeader, ChatShareMenu, TitleMenu, titleMenuEntries } = await import("./ChatHeader");
 const { MenuTrigger } = await import("@open-bots/bot-ui/components/menu");
@@ -73,6 +74,7 @@ let host: HTMLDivElement | null = null;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOON);
+  preloadBotPanelWhenIdle.mockClear();
 });
 
 afterEach(() => {
@@ -92,11 +94,13 @@ async function mountShare() {
   act(() => root!.render(createElement(ChatShareMenu, { name: "Sales Outbound", slug: "sales", threadId: "t-home" })));
   await settle();
 }
-async function mount(props: { sideChat?: { title: string } | null; slug?: string | null }) {
+const header = (props: { sideChat?: { title: string } | null; slug?: string | null; loaded?: boolean }) =>
+  createElement(ChatHeader, { bot: { name: "Sales Outbound", color: null, shape: null }, slug: props.slug === undefined ? "sales" : props.slug, threadId: "t-home", status: null, loaded: props.loaded ?? false, sideChat: props.sideChat ?? null });
+async function mount(props: { sideChat?: { title: string } | null; slug?: string | null; loaded?: boolean }) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(createElement(ChatHeader, { bot: { name: "Sales Outbound", color: null, shape: null }, slug: props.slug === undefined ? "sales" : props.slug, threadId: "t-home", status: null, sideChat: props.sideChat ?? null })));
+  act(() => root!.render(header(props)));
   await settle();
 }
 const q = (selector: string) => document.querySelector<HTMLElement>(selector);
@@ -149,7 +153,7 @@ describe("the chat header", () => {
     document.body.append(host);
     root = createRoot(host);
     const end = createElement("span", { "data-testid": "raw-end" });
-    act(() => root!.render(createElement(ChatHeader, { bot: { name: "Raw", color: null, shape: null }, slug: null, threadId: "t-raw", status: null, sideChat: null, end })));
+    act(() => root!.render(createElement(ChatHeader, { bot: { name: "Raw", color: null, shape: null }, slug: null, threadId: "t-raw", status: null, loaded: true, sideChat: null, end })));
     const header = q("[data-testid=chat-header]")!;
     expect(header.children).toHaveLength(3);
     expect(header.children[2]!.contains(q("[data-testid=raw-end]"))).toBe(true);
@@ -301,6 +305,30 @@ describe("the chat header", () => {
       expect(preloadBotPanel, what).toHaveBeenCalled();
     }
     expect(toggleDetails).not.toHaveBeenCalled();
+  });
+
+  it("asks for the Bot panel's code at the next idle moment once the chat it heads is in, not while it loads, with no pointer near the pill", async () => {
+    for (const mode_ of ["desktop", "phone"] as const) {
+      mode = mode_;
+      preloadBotPanelWhenIdle.mockClear();
+      preloadBotPanel.mockClear();
+      await mount({ loaded: false });
+      expect(preloadBotPanelWhenIdle, `${mode_}: while the chat loads`).not.toHaveBeenCalled();
+      act(() => root!.render(header({ loaded: true })));
+      await settle();
+      expect(preloadBotPanelWhenIdle, `${mode_}: once the chat is in`).toHaveBeenCalledTimes(1);
+      // Never in the chat's own task: the fetch itself waits for the idle moment (../details/lazyPanel).
+      expect(preloadBotPanel, mode_).not.toHaveBeenCalled();
+      act(() => root?.unmount());
+      host?.remove();
+      root = host = null;
+    }
+    mode = "desktop";
+  });
+
+  it("does not ask for the panel's code from a raw chat (no Bot, no panel)", async () => {
+    await mount({ slug: null, loaded: true });
+    expect(preloadBotPanelWhenIdle).not.toHaveBeenCalled();
   });
 
   it("has neither menu nor toggle on a raw chat (no Bot, no panel)", async () => {
