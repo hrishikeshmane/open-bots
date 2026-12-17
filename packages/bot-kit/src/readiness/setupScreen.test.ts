@@ -34,6 +34,24 @@ describe("the one setup screen", () => {
     expect(setupScreen(withCheck(missing))).toEqual({ kind: "ready" });
   });
 
+  it("a check that can't be read until this browser is connected asks for the connection, not the check's fix", () => {
+    // Paired with the code alone: the server answers, the launcher doesn't know this browser, so the
+    // sandbox is unread ("unknown"), not missing; connecting is the one thing to do.
+    const missing = { ...check("control", "warning", false), action: "pair-control" as const };
+    const unread = check("sandbox", "unknown");
+    expect(setupScreen(withCheck(missing, unread))).toEqual({ kind: "fix", check: missing });
+    expect(setupScreen(withCheck(missing, unread, check("bots-login", "error")))).toEqual({ kind: "fix", check: missing });
+    const refused = { ...check("control", "error"), action: "pair-control" as const };
+    expect(setupScreen(withCheck(refused, unread))).toEqual({ kind: "fix", check: refused });
+    // Still asking the launcher: nothing yet, never the unread check's words.
+    expect(setupScreen(withCheck(check("control", "pending", false), unread))).toEqual({ kind: "checking" });
+    // Connected and still unknown (an older launcher): the check itself.
+    expect(setupScreen(withCheck(unread))).toEqual({ kind: "fix", check: unread });
+    // A sandbox that failed is shown, connected or not.
+    const failed = check("sandbox", "error");
+    expect(setupScreen(withCheck(missing, failed))).toEqual({ kind: "fix", check: failed });
+  });
+
   it("never holds for the server's own providers, its version, push or the first Bot", () => {
     const extra = [{ ...check("p1", "error"), group: "providers" as const }, check("version", "error"), check("push", "error"), check("first-bot", "todo")];
     expect(setupScreen({ checks: [...ok, ...extra] })).toEqual({ kind: "ready" });
