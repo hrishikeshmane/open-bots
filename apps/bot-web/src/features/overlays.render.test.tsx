@@ -14,6 +14,7 @@ const BROWSER_OVERLAYS = [
   "bots.session-restarter",
   "connection.browser-requests",
   "connection.device-renewal",
+  "connection.disk-full",
   "connection.reconnect-when-back",
   "connection.signed-out",
   "connectors.dialog",
