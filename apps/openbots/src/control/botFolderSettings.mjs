@@ -55,6 +55,9 @@ const TOO_LARGE = "larger than 2 MiB";
 const LOCKDOWN_RULES = new Set(LOCKDOWN_TOOLS);
 /** Under the control dir: `<slug>.env` per Bot (read- and write-denied to Bots with the control dir). */
 export const BOT_SHELL_DIR = "bot-shell";
+
+/** The name of a Bot shell's xcrun lookup cache in its own temp dir (macOS, botShellEnv). */
+export const XCRUN_DB = "xcrun_db";
 const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const spellings = (p) => unique([path.resolve(p), canonicalPath(p)]);
@@ -99,12 +102,18 @@ const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
  * The env file of a Bot's shell: its own `$HOME` and `$TMPDIR`, and the XDG base dirs unset so
  * `~/.config`, `~/.cache` and friends follow `$HOME` even when the server's environment sets them.
  */
-export function botShellEnv(shell) {
+export function botShellEnv(shell, { platform = process.platform } = {}) {
   return [
     "# OpenBots: this Bot's shell (FOUNDATION.md §11j). The launcher rewrites this file.",
     `export HOME=${shellQuote(shell.home)}`,
     `export TMPDIR=${shellQuote(shell.tmp)}`,
     "unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME",
+    // macOS: Apple's git and python3 stand-ins keep their lookup cache in the per-user temp dir,
+    // which the sandbox can't write ("couldn't create cache file" twice before every command's
+    // output). `xcrun_db` (Apple's libxcrun reads it; not in `man xcrun`: if Apple drops it the
+    // warning comes back, nothing else) puts it in this Bot's own temp dir, which only its shell
+    // writes; Claude's own git, outside the sandbox, never sources this file.
+    ...(platform === "darwin" ? [`export xcrun_db=${shellQuote(path.join(shell.tmp, XCRUN_DB))}`] : []),
     "",
   ].join("\n");
 }
@@ -262,6 +271,11 @@ export function botFolderTempPlan(paths, folder, botFolders, existing = existing
   const keys = otherTempKeys(folder, botFolders, existing, facts);
   const kept = keys.slice(0, MAX_DENIED_TEMP_DIRS);
   const dirs = unique(temps.flatMap((temp) => kept.map((key) => facts.join(temp, key))));
+  // Each key dir only, never a file under it by name as well (a Bot shell's xcrun cache, botShellEnv):
+  // no allow names a path at or under another Bot's key dir, so the dir's deny holds for all of it
+  // (verify:bots-offline (xc-other) and its control), and on macOS a second entry per key doubles
+  // the Seatbelt profile past the exec argument limit at MAX_DENIED_TEMP_DIRS (1.3 MB, E2BIG,
+  // verify:bots-offline (q), measured).
   const sandboxDirs = kept.map((key) => facts.join(temps[0], key));
   return { dirs, sandboxDirs, rules: dirs.flatMap((dir) => [`Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`]), truncated: keys.length - kept.length };
 }
@@ -358,7 +372,7 @@ export function ensureBotShell(paths, shell) {
   const rootStat = fs.lstatSync(root);
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error(`${root} is not a plain directory`);
   for (const dir of [path.dirname(shell.dir), shell.dir, shell.home, shell.tmp]) plainDir(dir);
-  const text = botShellEnv(shell);
+  const text = botShellEnv(shell, { platform: paths.platform ?? process.platform });
   let current = null;
   try {
     const stat = fs.lstatSync(shell.envFile);
