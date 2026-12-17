@@ -46,7 +46,16 @@ const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line
   server: { title: "Can't reach your computer", line: () => "OpenBots on your computer isn't answering. This page reconnects by itself once it is." },
   control: {
     title: "Connect this browser",
-    line: (check) => (check.status === "error" && check.action !== "pair-control" ? "OpenBots on your computer isn't answering this page." : "This browser needs to be connected to OpenBots on your computer first."),
+    // pair-control: this browser has no sign-in to the launcher (a pairing code connects the chats
+    // only) or a refused one; only a link from the pair command carries it, so the screen shows that command.
+    line: (check) =>
+      check.action !== "pair-control"
+        ? check.status === "error"
+          ? "OpenBots on your computer isn't answering this page."
+          : "This browser needs to be connected to OpenBots on your computer first."
+        : check.status === "error"
+          ? "OpenBots on your computer no longer accepts this browser. Run this on your computer and open the link it prints."
+          : "This browser reaches your chats, but not your Bots yet. Run this on your computer and open the link it prints.",
   },
   sandbox: {
     title: "Your Bots' commands can't run safely yet",
@@ -210,14 +219,17 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
       <div className="grid gap-1.5">
         <h1 className="text-20 font-semibold tracking-[-0.01em] text-strong max-md:text-22" id="setup-fix-title">
-          {words?.title ?? wizardTitle(check)}
+          {check.action === "pair-control" && check.status === "warning" ? "Finish connecting this browser" : (words?.title ?? wizardTitle(check))}
         </h1>
         <p className="max-w-[36ch] text-14 text-pretty break-words text-muted-foreground max-md:text-15">{words ? words.line(check) : [check.summary, check.hint].filter(Boolean).join(" ")}</p>
       </div>
       {check.action === "pair-control" ? (
-        <Button className={PHONE_TAP} render={<Link to="/connect" />} size="lg">
-          Connect this browser
-        </Button>
+        <>
+          {command !== null ? <CommandLine className="w-full max-w-[24rem] text-start" command={command} /> : null}
+          <Button className={PHONE_TAP} render={<Link to="/connect" />} size="lg">
+            Paste the link
+          </Button>
+        </>
       ) : check.action !== null && check.action !== "refresh-bots" ? (
         <ActionButton environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} item={check} />
       ) : null}
