@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
+import { onChanged } from "../src/control/changed.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { APP_SIGN_IN_MARKER } from "../src/control/sandbox.mjs";
 import { createSignInRefusalWatch, currentSignInRefusal, readRefusalMemory, refusalInText, refusedInLog, REFUSAL_FILE } from "../src/control/signInRefusal.mjs";
@@ -118,9 +119,14 @@ describe("a sign-in Claude refused", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(fs.existsSync(path.join(paths.controlDir, REFUSAL_FILE)), false);
     assert.equal(current(), null);
+    const marks = [];
+    const stopMarks = onChanged((segments) => marks.push(segments.join("/")));
     const { watch, reads } = watchWith(async () => ({ at: t - 1000 }));
     watch.observe(summary({ runId: "run:2", status: "failed", startedAt: t - 20_000, endedAt: t - 1000 }));
     await until(() => current() !== null, "the refusal remembered");
+    // The app's streams read the launcher's report again at once.
+    assert.deepEqual(marks, ["v1/bots-provider"]);
+    stopMarks();
     assert.deepEqual(current(), { at: new Date(t - 1000).toISOString() });
     assert.deepEqual(reads, [{ threadId: THREAD, window: { from: t - 20_000, to: t - 1000 } }]);
     // The same run seen again (every shell update repeats it) is not read again.

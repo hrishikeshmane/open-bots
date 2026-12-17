@@ -340,6 +340,8 @@ describe("readinessReport", () => {
     expect(byId(refused, "bots-login")).toMatchObject({ status: "error", blocking: true, summary: "Claude refused your Bots' sign-in.", hint: "Sign in again: Settings › Models and usage › Claude.", action: "sign-in-again" });
     expect(refused.ready).toBe(false);
     expect(refused.blocked.map((item) => item.id)).toContain("bots-login");
+    // The refused turn's own card says to sign in again: no blocker rewrites it into the check's words.
+    expect(botRunBlocker(refused)).toBeNull();
     // Nothing remembered (or an older launcher that sends nothing): signed in, as T3 says.
     expect(byId(readinessReport(input()), "bots-login")).toMatchObject({ status: "ok" });
     expect(normalizeBotsProviderInfo({ signInRefused: { at: 5 } }).signInRefused).toBeNull();

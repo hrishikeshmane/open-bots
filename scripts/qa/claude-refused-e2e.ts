@@ -6,12 +6,16 @@
 //   reply    signed in, a message gets Claude Code's reply through the stub;
 //   refused  the sign-in ends, the next message: the chat card "Sign in again" (Claude Code's own
 //            words folded under Details), the sidebar row says so, Claude Code stops by itself;
-//   way out  the card's Sign in leads to Settings › Models and usage; what that page offers is
-//            the Claude row opens with a quiet Sign in again, focused;
+//   said     the server's own probe still says signed in (the login file is there), but the
+//            launcher remembers the refused turn: `openbots status` says the sign-in ended, the
+//            setup row atop the sidebar leads to a screen that says Claude refused it;
+//   way out  the card's Sign in leads to Settings › Models and usage; the Claude row says
+//            "Sign-in refused" (not "Signed in") and opens with a quiet Sign in again, focused;
 //   again    signed in again (the launcher's own sign-in, which the app's Connect Claude calls):
-//            nothing is sent by itself, the card's Try again sends the message once, on the new
-//            sign-in, and the reply shows without a reload.
-// Pictures at 1440 light and 390 dark in --shots.
+//            status and Settings say signed in again by themselves, nothing is sent by itself,
+//            the card's Try again sends the message once, on the new sign-in, and the reply shows
+//            without a reload.
+// Pictures at 1440 light and 390 dark in --shots (the Claude row refused and signed in again too).
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/claude-refused-e2e.ts --t3-port 4895 --control-port 4896 --web-port 4897 [--claude <native Claude Code>] [--state <dir>] [--shots <dir>]
@@ -23,6 +27,9 @@ import { parseArgs } from "node:util";
 
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+// @ts-ignore: plain JS helpers
+import { SIGN_IN_ENDED_BLOCKER } from "../../apps/openbots/src/statusBlockers.mjs";
+import { SIGN_IN_REFUSED_SUMMARY } from "../../packages/bot-kit/src/readiness/index.ts";
 // @ts-ignore: plain JS helpers
 import { REFUSED_TOKEN_BODY } from "./fixtures/claude-stub-model.mjs";
 import { botRecord, connectFirstBot, enterStubStack, errorCards, removeRoot, serverToken, sleep, startStubStack, textIn, until, VIEWS, writeInChat } from "./fixtures/claude-stub-stack.ts";
@@ -108,6 +115,29 @@ try {
   })();
   say(`     the server's own sign-in probe now: ${probe}`);
 
+  // said
+  const statusNow = () => {
+    try {
+      return stack.openbots("status");
+    } catch (error) {
+      return String((error as { stdout?: string }).stdout ?? error);
+    }
+  };
+  // The words before the command (a dev stack names its command `npm run openbots --`).
+  const ENDED = SIGN_IN_ENDED_BLOCKER.split(":")[0];
+  const refusedStatus = await until(() => statusNow().includes(ENDED), 60_000);
+  const statusText = statusNow();
+  check("said: openbots status says the sign-in ended, while the server's own probe says signed in", refusedStatus && probe === "authenticated", statusText.split("\n").filter((line) => /sign-in|signed/i.test(line)));
+  const setupRow = await until(async () => /Finish setting up/.test(await textIn(page, "[data-testid=roster-readiness]")), 60_000);
+  check("said: the setup row atop the sidebar says there is something to finish", setupRow, await textIn(page, "[data-testid=roster-readiness]"));
+  await page.evaluate("document.querySelector('[data-testid=roster-readiness]').click(), 'noop'");
+  const fixShown = await until(async () => (await textIn(page, "[data-testid=setup-fix]")).includes(SIGN_IN_REFUSED_SUMMARY), 30_000);
+  const fix = (await page.evaluate("(() => { const fix = document.querySelector('[data-testid=setup-fix]'); return fix ? { check: fix.getAttribute('data-check'), text: fix.innerText.replace(/\\n+/g, ' | '), href: fix.querySelector('[data-testid=readiness-sign-in-again]')?.getAttribute('href') ?? null } : null; })()")) as { check: string; text: string; href: string | null } | null;
+  check("said: it leads to a screen that says Claude refused the sign-in, with Sign in again to the Claude row", fixShown && fix?.check === "bots-login" && fix.href === "/settings?row=claude#usage", fix);
+  await page.screenshot(path.join(shots, "03a-setup-refused-1440-light.png"));
+  await page.goto(`${stack.web}/bots/${slug}`);
+  await page.waitFor("[data-testid=error-card] [data-testid=error-sign-in]", { timeout: 60_000 });
+
   // way out
   const href = card?.buttons.find((button) => button.testid === "error-sign-in")?.href ?? null;
   check("way out: Sign in leads to Settings › Models and usage, the Claude row", href === "/settings?row=claude#usage", href);
@@ -118,7 +148,16 @@ try {
   say(`     Settings › Models and usage reads: ${settings.replace(/\n+/g, " | ").replace(/\/\S+/g, "<path>").slice(0, 500)}`);
   const again = (await page.evaluate("document.activeElement?.getAttribute('data-testid') ?? null")) as string | null;
   check("way out: the Claude row offers Sign in again, focused", offers.includes("Sign in again") && again === "provider-claude-sign-in-again", { offers, focused: again });
+  const claudeRow = () => textIn(page, "[data-testid=provider-claude]");
+  const rowRefused = await claudeRow();
+  check("way out: the Claude row says the sign-in was refused, not signed in", rowRefused.includes("Sign-in refused") && rowRefused.includes(SIGN_IN_REFUSED_SUMMARY) && !rowRefused.includes("Signed in · Claude.ai"), rowRefused.replace(/\n+/g, " | "));
   await page.screenshot(path.join(shots, "03-settings-1440-light.png"));
+  await phone.goto(`${stack.web}/settings?row=claude#usage`);
+  await phone.waitFor("[data-testid=provider-claude]", { timeout: 60_000 });
+  await until(async () => (await textIn(phone, "[data-testid=provider-claude]")).includes("Sign-in refused"), 30_000);
+  await phone.evaluate("document.querySelector('[data-testid=provider-claude]').scrollIntoView({ block: 'start' }), 'noop'");
+  await sleep(300);
+  await phone.screenshot(path.join(shots, "03b-settings-refused-390-dark.png"));
 
   // again
   const started = await stack.control.claudeSetup.signIn();
@@ -129,6 +168,17 @@ try {
     return setup.ok && setup.value.signIn.phase === "connected";
   }, 30_000);
   check("again: signed in again (the launcher's own sign-in, a new made-up token)", started.ok && coded.ok && connected);
+  const clearedStatus = await until(() => !statusNow().includes(ENDED), 30_000);
+  check("again: openbots status no longer says the sign-in ended (the refusal was before this sign-in)", clearedStatus, statusNow().split("\n").filter((line) => /sign-in|signed/i.test(line)));
+  const rowAgain = await until(async () => (await claudeRow()).includes("Signed in · Claude.ai"), 45_000);
+  check("again: the Claude row says signed in again, by itself", rowAgain && !(await claudeRow()).includes("Sign-in refused"), (await claudeRow()).replace(/\n+/g, " | "));
+  await page.screenshot(path.join(shots, "03c-settings-again-1440-light.png"));
+  await phone.goto(`${stack.web}/settings?row=claude#usage`);
+  await phone.waitFor("[data-testid=provider-claude]", { timeout: 60_000 });
+  await until(async () => (await textIn(phone, "[data-testid=provider-claude]")).includes("Signed in · Claude.ai"), 30_000);
+  await phone.evaluate("document.querySelector('[data-testid=provider-claude]').scrollIntoView({ block: 'start' }), 'noop'");
+  await sleep(300);
+  await phone.screenshot(path.join(shots, "03d-settings-again-390-dark.png"));
   const quiet = stack.stub.log.length;
   await sleep(30_000);
   check("again: nothing is sent by itself after signing in again", stack.stub.log.length === quiet, stack.stub.log.slice(quiet));
@@ -143,6 +193,7 @@ try {
   const feed = await textIn(page, "[data-testid=chat-feed]");
   check("again: the reply shows without a reload", feed.trimEnd().endsWith("Hello from the stub model."), feed.slice(-200));
   await page.screenshot(path.join(shots, "04-answered-1440-light.png"));
+  check("again: after the reply, status still says nothing of a refused sign-in", !statusNow().includes(ENDED));
   check("nothing but the stub's two routes was asked for", stack.stub.unknown.length === 0, stack.stub.unknown);
   say(`     stub model requests: ${stack.stub.log.length} (POST /v1/messages and count_tokens only; the namespace has no other network)`);
 } catch (error) {

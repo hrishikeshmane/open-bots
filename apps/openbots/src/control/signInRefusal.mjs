@@ -26,6 +26,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { markChanged } from "./changed.mjs";
 import { BOTS_INSTANCE_ID } from "./config.mjs";
 import { readManaged, writeManaged } from "./fsguard.mjs";
 import { APP_SIGN_IN_MARKER, ownerLoginStore } from "./sandbox.mjs";
@@ -184,6 +185,8 @@ export function createSignInRefusalWatch({ paths, log = () => {}, readRefusal = 
     } catch (error) {
       log(`claude sign-in: couldn't remember a refused sign-in: ${error?.message ?? error}`);
     }
+    // The launcher's report (GET /v1/bots-provider) carries it: the app's streams read it again now.
+    markChanged(["v1", "bots-provider"]);
   };
 
   function succeeded(at) {

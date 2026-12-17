@@ -41,7 +41,8 @@ export const SANDBOX_TOOLS_STATUS = "TOOLS_MISSING: Install bubblewrap and socat
  */
 export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, since: Readonly<Record<string, string>> = {}): RunBlocker | null {
   if (report === null) return null;
-  const blocked = RUN_BLOCKERS.map((id) => report.blocked.find((item) => item.id === id)).find((item) => item !== undefined);
+  // A sign-in Claude refused is learned from the failed turn itself, whose card already says to sign in again in its own words.
+  const blocked = RUN_BLOCKERS.map((id) => report.blocked.find((item) => item.id === id && item.action !== "sign-in-again")).find((item) => item !== undefined);
   if (!blocked) return null;
   // When readiness first reported it (`trackBlockerSince`): only failures from then on are its (R3-013).
   const from = since[blocked.id] ?? null;
