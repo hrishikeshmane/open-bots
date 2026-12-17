@@ -139,7 +139,9 @@ finished entries go first, and nothing still waiting or under way (`host.mjs` `F
   the platform, a crash after is caught by dedup.
 - **Dedup keys:** Slack `event_id`, with `channel:ts` first-class (gap-fill has no `event_id`;
   a retry and a gap-fill collapse on it); Telegram `update_id`.
-- **Ordering:** one journal per surface, one consumer (`host.mjs`), one delivery in flight per
+- **Ordering:** one journal per surface, written in the order messages arrive (the Slack gateway
+  handles envelopes at once, and a DM that waits on Slack, for its sender's organization or its
+  files, still has its line written after the one before it), one consumer (`host.mjs`), one delivery in flight per
   binding; records move `received → dropped | held | queued → delivering → started → replied |
   failed`, persisted before each effect. T3 message ids derive from the dedup key, so a replay
   upserts.
