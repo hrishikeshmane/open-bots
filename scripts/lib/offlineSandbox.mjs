@@ -3,6 +3,7 @@
 // folder, first on PATH: offlineSandboxTools). macOS: Apple's
 // Seatbelt (`sandbox-exec`, built in: nothing to install or put on PATH). Every value for "linux"
 // is what the script used before it knew about macOS, but for (n)'s listener (listenerHosts).
+import * as fs from "node:fs";
 import * as http from "node:http";
 
 import { checkRootToolsDir, checkToolsBin, ROOT_TOOLS_DIR } from "../../apps/openbots/src/control/sandbox.mjs";
@@ -150,4 +151,54 @@ export function proxyProbe(proxy, port, host, targetPort, { request = http.reque
       done({ status: 0, text: `the probe could not be sent: ${error?.code ? `${error.code} ` : ""}${error?.message ?? String(error)}` });
     }
   });
+}
+
+/**
+ * Why a suite session's `settings` can't be used, or null: `null` (a session with its own config
+ * dir: no settings of ours) or a plain object. Anything else (above all `undefined`, a forgotten
+ * argument) would be written as text Claude ignores, and the session would run with no sandbox
+ * and no denies: the check would pass or fail for the wrong reason.
+ */
+export function sessionSettingsProblem(settings) {
+  if (settings === null) return null;
+  if (settings === undefined) return "a session needs its settings: pass the generated ones, or null for a session with its own config dir";
+  const proto = typeof settings === "object" && !Array.isArray(settings) ? Object.getPrototypeOf(settings) : undefined;
+  if (proto !== Object.prototype && proto !== null) return `a session's settings must be a plain object (got ${Array.isArray(settings) ? "an array" : typeof settings})`;
+  return null;
+}
+
+/**
+ * Writes a session's settings file and reads it back: throws when `settings` can't be used
+ * (sessionSettingsProblem) or the file doesn't hold the JSON meant (a cut write, a stray writer),
+ * so no session starts on a file Claude would ignore. `null` writes nothing.
+ */
+export function writeSessionSettings(file, settings, { write = (where, text) => fs.writeFileSync(where, text, { mode: 0o600 }), read = (where) => fs.readFileSync(where, "utf8") } = {}) {
+  const problem = sessionSettingsProblem(settings);
+  if (problem !== null) throw new Error(problem);
+  if (settings === null) return;
+  const text = `${JSON.stringify(settings, null, 2)}\n`;
+  write(file, text);
+  let back;
+  try {
+    back = JSON.stringify(JSON.parse(read(file)), null, 2);
+  } catch (error) {
+    throw new Error(`the session's settings file ${file} is not JSON after writing it (${error.message}): no session starts on it`);
+  }
+  if (`${back}\n` !== text) throw new Error(`the session's settings file ${file} is not the JSON written: no session starts on it`);
+}
+
+/** The line a sandbox witness prints (sandboxWitness): kept out of the tool results a check reads. */
+export const SANDBOX_WITNESS = "OPEN-BOTS-SANDBOX-WITNESS";
+
+/**
+ * A Bash call added last to a session meant to be sandboxed, and what it proves: it writes `file`
+ * (a path no sandboxed shell may write: the suite's control dir). Under the sandbox
+ * the write is refused and the file never appears; without one it does. `ran(exists)`: null when
+ * the sandbox was on, else the reason the check fails.
+ */
+export function sandboxWitness(file) {
+  return {
+    tool: { name: "Bash", input: { command: `touch '${file}' 2>/dev/null; echo ${SANDBOX_WITNESS}-$?`, description: "sandbox witness" } },
+    problem: (exists, output) => (exists ? `ran without a sandbox: its witness wrote ${file}` : new RegExp(`${SANDBOX_WITNESS}-[1-9]`).test(output) ? null : "its sandbox witness never answered, so whether a sandbox was on is unknown"),
+  };
 }

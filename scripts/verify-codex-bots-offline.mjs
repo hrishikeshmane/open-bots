@@ -35,6 +35,7 @@ import {
   callOutputs,
   outputOf,
   cannotReachOutside,
+  codexScratchBase,
   execCall,
   findNativeCodex,
   patchCall,
@@ -106,18 +107,6 @@ if (values.inner) {
 
 // ------------------------------------------------------------------ outer: the scratch host
 
-/**
- * The state root the scratch host goes under (fresh-install re-check NEW-4: never
- * ~/opne-bots-dev/scratch on every machine, a dev root a normal install never has): the dev root
- * with OPEN_BOTS_DEV=1, else the first of ~/.openbots (OPEN_BOTS_HOME) and the dev root that
- * exists, else ~/.openbots.
- */
-function scratchRoot(resolveLayout, env = process.env) {
-  if (env.OPEN_BOTS_DEV === "1") return resolveLayout({ dev: true, env }).root;
-  const roots = [resolveLayout({ dev: false, env }).root, resolveLayout({ dev: true, env }).root];
-  return roots.find((root) => fs.existsSync(root)) ?? roots[0];
-}
-
 /** Removes `dir` and its parents while they are empty, up to `first` (the first dir mkdir made; null: none). */
 function removeEmptyUpTo(dir, first) {
   if (first === null) return;
@@ -155,9 +144,15 @@ async function outer() {
   say(`codex ${native.version} (${native.bin})${native.wrapper ? `, wrapper ${native.wrapper}` : ", no wrapper"}`);
 
   // Not under /tmp: Codex refuses to create its helper aliases (codex-linux-sandbox, for a TTY
-  // command) in a CODEX_HOME under the temporary dir, and production's never is. So under the
-  // state root in use (scratchRoot), and every dir this run made is removed again at the end.
-  const scratchBase = path.resolve(values.scratch ?? path.join(scratchRoot(resolveLayout), "scratch"));
+  // command) in a CODEX_HOME under the temporary dir, and production's never is. So under the dev
+  // root, never a person's install unless --scratch names it (codexOffline.mjs codexScratchBase),
+  // and every dir this run made is removed again at the end.
+  const scratchAt = codexScratchBase({ scratch: values.scratch ?? null, env: process.env, resolveLayout });
+  if (scratchAt.refusal) {
+    say(scratchAt.refusal);
+    process.exit(2);
+  }
+  const scratchBase = scratchAt.base;
   const madeFirst = fs.mkdirSync(scratchBase, { recursive: true, mode: 0o700 }) ?? null;
   const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "verify-codex-")));
   const realHome = path.join(root, "real", "home");
