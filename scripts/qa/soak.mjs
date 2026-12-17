@@ -583,6 +583,12 @@ const activities = {
   },
   async scroll() {
     // The open chat's feed under the wheel: up a few screens and back down, as a person reads back.
+    // Off a chat (Tasks, the group chat's page), a Bot's row opens one first.
+    if (!(await page.evaluate("!!document.querySelector('[data-testid=chat-feed]')"))) {
+      await page.evaluate(`(() => { document.querySelector('a[href="/bots/${nextSlug()}"]')?.click(); return 0; })()`);
+      await page.waitFor("[data-testid=chat-feed]", { timeout: 15_000 });
+      await sleep(1000);
+    }
     await wheel("[data-testid=chat-feed]", 2000);
   },
   async tasks() {
