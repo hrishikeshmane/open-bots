@@ -18,6 +18,7 @@ import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinne
 import { COMPUTER_ALLOW_RULE, SELF_DRIVING_TOOLS, SKILL_TOOL_DENY } from "./botsPolicy.mjs";
 import { botsModelsInfo, connectorSandboxPolicy, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames } from "./botsRules.mjs";
+import { currentSignInRefusal } from "./signInRefusal.mjs";
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -160,6 +161,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     settingsPath: path.join(paths.claudeBotsDir, SETTINGS_FILE),
     settingsPresent: settings.value !== null,
     credentialsFile: present && fileExists(paths.claudeBotsDir, ".credentials.json"),
+    /** A turn ended with Claude refusing the Bots' sign-in, since their last sign-in and last turn that worked (signInRefusal.mjs): `{ at }`, or null. */
+    signInRefused: currentSignInRefusal(paths, { env }),
     /** The owner's own Claude Code sign-in is the Bots' (sandbox.mjs ownerLoginStore): `claude` (or where it is), then /login. */
     loginCommand: claudeLoginCommand({ env }),
     managedAskRules: Array.isArray(state.askRules) ? state.askRules : [],

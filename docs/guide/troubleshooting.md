@@ -244,8 +244,11 @@ running `claude` and typing `/login`: your Bots use that sign-in. Set up notices
 In **Settings › Models and usage**, while Claude needs you, the Connect Claude card is the way to
 sign in there, with **Try another way** (the terminal command) under it from the start.
 
-**A Bot's reply says "Sign in again", but Settings says Claude is signed in.**
-Claude refused the sign-in it has. **Sign in** on that reply opens the **Claude** row in
+**A Bot's reply says "Sign in again", and Settings says "Sign-in refused".**
+Claude refused the sign-in it has (the login is still on the computer, so only a reply shows it).
+OpenBots remembers that reply until a reply works again or you sign in again: meanwhile the Claude
+row says **Sign-in refused**, the sidebar says **Finish setting up**, and `openbots status` says
+"the Bots' Claude sign-in has ended". **Sign in** on that reply opens the **Claude** row in
 **Settings › Models and usage** with **Sign in again** ready: press it and sign in as with Connect
 Claude; the row says "Signed in again." when it is done, then **Try again** on the reply. That renews
 the sign-in OpenBots keeps for your Bots. On Linux, a sign-in you made yourself in Claude Code comes

@@ -26,6 +26,13 @@ export interface BotsProviderInfo {
    * `bots.providerStatusAtom`), which is authoritative.
    */
   readonly credentialsFile: boolean;
+  /**
+   * A turn of the Bots ended with Claude refusing their sign-in (Claude Code's
+   * `authentication_failed`), newer than their last sign-in and than the last turn that worked: when
+   * (ISO). T3's own probe still says signed in then (the login file is there). Null otherwise, and
+   * from an older launcher. Always set by `normalizeBotsProviderInfo`.
+   */
+  readonly signInRefused?: { readonly at: string } | null;
   /** What the user runs once, then `/login` inside Claude, when T3 reports no login. */
   readonly loginCommand: string;
   /** Connector tools the launcher keeps on `permissions.ask` (merged with the user's own). */
@@ -352,6 +359,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
     settingsPath: text(info.settingsPath),
     settingsPresent: info.settingsPresent === true,
     credentialsFile: info.credentialsFile === true,
+    signInRefused: typeof record(info.signInRefused).at === "string" ? { at: record(info.signInRefused).at as string } : null,
     loginCommand: text(info.loginCommand),
     managedAskRules: strings(info.managedAskRules),
     connectorRules: {

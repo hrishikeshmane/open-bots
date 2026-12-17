@@ -266,6 +266,10 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
   return check({ ...base, status: "ok", summary: "Ready, with Claude settings of their own." });
 }
 
+/** The Bots login check's words while Claude refuses the sign-in it still has (`BotsProviderInfo.signInRefused`). */
+export const SIGN_IN_REFUSED_SUMMARY = "Claude refused your Bots' sign-in.";
+export const SIGN_IN_REFUSED_HINT = "Sign in again: Settings › Models and usage › Claude.";
+
 function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): ReadinessCheck {
   const { bots } = input;
   const base = { id: "bots-login", group: "bots" as const, title: "Bots login", blocking: true };
@@ -274,6 +278,10 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
   if (botsNotKnownYet(input, info)) return check({ ...base, status: "pending", summary: "Checking…" });
   if (info?.devWithClaude === false && (!bots.configured || !bots.enabled)) return check({ ...base, status: "off", summary: "Checked once the launcher runs with --with-claude (real Claude is off in this dev launcher)." });
   if (!bots.configured) return check({ ...base, status: "off", summary: "Checked once the Bots are set up." });
+  // A turn ended with Claude refusing the sign-in since it was made (the launcher remembers it,
+  // signInRefusal.mjs): T3's probe still reads the login file and says signed in. Settings' Claude
+  // row signs in again.
+  if (bots.authenticated && info?.signInRefused) return check({ ...base, status: "error", summary: SIGN_IN_REFUSED_SUMMARY, hint: SIGN_IN_REFUSED_HINT, action: "sign-in-again" });
   if (bots.authenticated) return check({ ...base, status: "ok", summary: describeLogin(bots) });
   if (bots.installed === false) {
     return check({
