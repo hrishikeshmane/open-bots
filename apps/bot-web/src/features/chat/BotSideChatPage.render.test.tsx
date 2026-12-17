@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * A side chat's address (QA Q-11): a chat the Bot doesn't have says so as soon as the app knows,
- * that is once the lists are loaded and the archive read it asks for then has answered without
- * it, with no timer on top; a chat that is merely still loading never says "isn't one of", and a
+ * that is once the lists are loaded and the archive read it asks for as soon as it can't find the
+ * chat has answered without it, with no timer on top; a chat that is merely still loading never says "isn't one of", and a
  * chat that shows up in that read opens. A chat the page showed keeps its long grace.
  */
 import { act, createElement } from "react";
@@ -104,12 +104,37 @@ describe("BotSideChatPage: a chat that isn't the Bot's (QA Q-11)", () => {
     expect(testId("chat-missing")?.querySelector("a")?.getAttribute("href")).toBe("/bots/$slug");
   });
 
-  it("never says it while the lists are still loading, however long that takes", () => {
+  it("never says it while the lists are still loading, however long that takes (even once its read has answered)", () => {
     render("thread-that-does-not-exist");
+    expect(reads).toHaveLength(1);
+    act(() => reads[0]!());
     wait(SIDE_CHAT_GRACE_MS * 4);
-    expect(reads).toHaveLength(0);
     expect(missingText()).toBeNull();
     expect(testId("chat-loading")).not.toBeNull();
+  });
+
+  it("on a page opened at the address, asks the read at once, beside the lists' first reads: once both are in, it says so with no second read", () => {
+    render("thread-that-does-not-exist");
+    // Asked before the lists have loaded, not after them (one round trip fewer, QA Q-11).
+    expect(reads).toHaveLength(1);
+    act(() => reads[0]!());
+    expect(missingText()).toBeNull();
+    loaded = true;
+    rerender("thread-that-does-not-exist");
+    expect(reads).toHaveLength(1);
+    expect(missingText()).toContain("isn't one of Beta's");
+  });
+
+  it("a read answered for another address doesn't count for this one", () => {
+    loaded = true;
+    render("t-one");
+    act(() => reads[0]!());
+    expect(missingText()).toContain("isn't one of Beta's");
+    rerender("t-two");
+    expect(missingText()).toBeNull();
+    expect(reads).toHaveLength(2);
+    act(() => reads[1]!());
+    expect(missingText()).toContain("isn't one of Beta's");
   });
 
   it("waits for the read, not a clock: while it hasn't answered, the page keeps loading", () => {
