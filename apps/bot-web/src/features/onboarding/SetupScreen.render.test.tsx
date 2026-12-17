@@ -4,6 +4,7 @@
  * action at a time, the download's real progress, the sign-in page with its code field, a failure
  * in one sentence with Try again, and no plumbing words anywhere.
  */
+import { LOCKED_DOWN_HINT } from "@open-bots/bot-kit/bots";
 import { normalizeBotsProviderInfo, normalizeClaudeSetup } from "@open-bots/bot-kit/control";
 import { readinessReport, type ReadinessInput } from "@open-bots/bot-kit/readiness";
 import { act, createElement } from "react";
@@ -154,6 +155,26 @@ describe("the one setup screen", () => {
     expect(screen.querySelector("[data-testid=setup-fix]")?.textContent).toContain("openbots tools install");
     const guide = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]");
     expect(guide?.href).toMatch(/^https:\/\/github\.com\/.+\/docs\/guide\/sandbox-without-root\.md$/);
+  });
+
+  it("every Bot locked down (more Bots than can be kept apart): says so and what to do, not that a tool is missing", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    onTestFinished(() => void (status.current = before));
+    info = normalizeBotsProviderInfo({
+      instanceId: "claude-bots",
+      loginCommand: "claude",
+      settingsPresent: true,
+      sandbox: { available: true, missing: [], required: true, reported: true },
+      settingsLimit: { bytes: 2_218_745, limit: 2_097_152, createLimit: 1_835_008, locked: true, lockedFolders: 0 },
+    });
+    const screen = await openSetup();
+    expect(screen.getAttribute("data-step")).toBe("fix");
+    const fix = screen.querySelector("[data-testid=setup-fix]")?.textContent ?? "";
+    expect(fix).toContain("Too many Bots to keep apart");
+    expect(fix).toContain(LOCKED_DOWN_HINT);
+    expect(fix).not.toMatch(/missing|Run this|tools install/);
+    expect(screen.querySelector("[data-testid=setup-fix-guide]")).toBeNull();
   });
 
   it("AppArmor blocks the sandbox (stock Ubuntu 23.10+): the one sudo step, why in plain words, and how to undo it one tap away", async () => {

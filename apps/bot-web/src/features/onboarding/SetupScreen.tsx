@@ -6,6 +6,7 @@
  * it never shows. Every check is one tap away in Settings › Advanced › Diagnostics.
  */
 import { useAtomValue } from "@effect/atom-react";
+import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
 import { botsClaudeNeed, SANDBOX_APPARMOR_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -195,7 +196,10 @@ function CodexInstead(props: { readonly loginCommand: string }) {
 /** One thing other than Claude that blocks, in plain words, with its one action. */
 function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
   const { check } = props;
-  const words = FIX_WORDS[check.id];
+  // Every Bot locked down (more Bots than OpenBots can keep apart): nothing is missing or to install;
+  // the chat's blocker says the same (bot-kit runBlocker.ts).
+  const lockedDown = check.id === "sandbox" && check.summary === LOCKED_DOWN_SUMMARY;
+  const words = lockedDown ? { title: "Too many Bots to keep apart", line: () => `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` } : FIX_WORDS[check.id];
   const command = check.commands[0] ?? null;
   return (
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
@@ -218,7 +222,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={APPARMOR_GUIDE} rel="noreferrer" target="_blank">
           What this changes, and how to undo it
         </a>
-      ) : check.id === "sandbox" ? (
+      ) : check.id === "sandbox" && !lockedDown ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={SANDBOX_GUIDE} rel="noreferrer" target="_blank">
           If it says they can't run here, see the other ways
         </a>
