@@ -1204,7 +1204,10 @@ scripts are routine-calendar ~16 min, handoffs and missed-run ~14 min, rooms ~11
 sample of eight fast scripts on two lanes (`.github/workflows/ci.yml` "End-to-end sample", about 3
 minutes). The whole suite runs nightly and by hand (Actions › e2e-nightly › Run workflow, with an optional
 `only` list) on four runners, each `--shard K/4` on two lanes; never on pull requests and never a
-required check. Each runner first runs `openbots tools install` (OpenBots' pinned sandbox tools, as a
+required check. To count a check that fails now and then on clean runners, dispatch it with `only`
+and `repeat` N: each of the four runners runs those scripts N times in a row, one at a time, and
+uploads each run's results under `e2e-part-K/run-<i>/` (`gh workflow run e2e-nightly.yml --ref
+<branch> -f part=e2e -f only=<script> -f repeat=5` counts it 20 times). Each runner first runs `openbots tools install` (OpenBots' pinned sandbox tools, as a
 person's setup does) and lifts Ubuntu's user-namespace restriction (a throwaway runner). Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
 screenshots, through `scripts/qa/e2e-artifacts.mjs`, which masks every pairing link, bearer and
 credential shape and refuses to upload when one is left (the artifacts are public). A check that
