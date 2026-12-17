@@ -119,7 +119,6 @@ import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
 import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
-import * as Connectors from "./connectors.mjs";
 import * as Executor from "./executor.mjs";
 import { executorRoutes } from "./executorApi.mjs";
 import { createExecutorLive, EventStream } from "./executorLive.mjs";
@@ -133,6 +132,7 @@ import { botsRoutes } from "./botsApi.mjs";
 import { pairingRoutes } from "./pairingApi.mjs";
 import { remoteRoutes } from "./remoteApi.mjs";
 import { fdChecksAvailable, fdWritesAvailable, GuardError } from "./fsguard.mjs";
+import { readBytes, readJson, send, splitPath } from "./httpIo.mjs";
 import * as Files from "./files.mjs";
 import { createPages, PAGE_VIEW_PREFIX } from "./pages.mjs";
 import * as Memory from "./memory.mjs";
@@ -175,7 +175,6 @@ import { eventsRoutes } from "../events/api.mjs";
 import { proactiveRoutes } from "../proactive/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
 import { forgetChannelBot } from "../channels/hostFiles.mjs";
-import { httpWord } from "../statusWords.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -202,74 +201,6 @@ export function forgetBrowserSites(paths, botId) {
   Bots.assertBotId(botId);
   const identity = Bots.botIdentity(paths, botId);
   return identity === null ? 0 : forgetSiteRules(paths, botId, { identity });
-}
-
-function send(response, status, body, headers = {}) {
-  // A body refused before it was read is drained, so a kept-alive connection stays usable.
-  if (response.req && !response.req.complete) response.req.resume();
-  const isBytes = body instanceof Uint8Array;
-  // Every error says its status word (statusWords.mjs): its own, a known code's, else its status's.
-  if (status >= 400 && !isBytes && typeof body?.error === "string") body = { ...body, word: httpWord(status, body) };
-  const payload = body === undefined ? "" : isBytes ? body : JSON.stringify(body);
-  response.writeHead(status, {
-    "content-type": isBytes ? "application/octet-stream" : "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-    "content-length": Buffer.byteLength(payload),
-    ...headers,
-  });
-  response.end(payload);
-}
-
-/** The body, up to `maxBytes`. A larger body is drained (bounded by requestTimeout) and refused with 413. */
-function readBody(request, maxBytes) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    let tooLarge = Number(request.headers["content-length"] ?? 0) > maxBytes;
-    request.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > maxBytes) tooLarge = true;
-      if (!tooLarge) chunks.push(chunk);
-    });
-    request.on("end", () => (tooLarge ? reject(new GuardError(413, "request body too large")) : resolve(Buffer.concat(chunks))));
-    request.on("error", reject);
-  });
-}
-
-/** Raw bytes (application/octet-stream), up to `maxBytes`. */
-async function readBytes(request, maxBytes) {
-  const type = String(request.headers["content-type"] ?? "");
-  if (!type.startsWith("application/octet-stream")) throw new GuardError(415, "expected application/octet-stream");
-  return readBody(request, maxBytes);
-}
-
-async function readJson(request, maxBytes = Connectors.MAX_JSON_BYTES) {
-  const type = String(request.headers["content-type"] ?? "");
-  if (!type.startsWith("application/json")) throw new GuardError(415, "expected application/json");
-  const raw = await readBody(request, maxBytes);
-  try {
-    return raw.length === 0 ? {} : JSON.parse(raw.toString("utf8"));
-  } catch {
-    throw new GuardError(400, "invalid JSON");
-  }
-}
-
-/** Path segments, percent-decoded; dot-segments, empty segments and bad escapes are refused. */
-function splitPath(rawUrl) {
-  const pathname = String(rawUrl ?? "/").split("?")[0];
-  if (!pathname.startsWith("/")) throw new GuardError(400, "bad path");
-  const segments = pathname.slice(1).split("/");
-  return segments.map((segment) => {
-    let decoded;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      throw new GuardError(400, "bad path encoding");
-    }
-    if (decoded === "" || decoded === "." || decoded === ".." || /[/\\\0]/.test(decoded)) throw new GuardError(400, "bad path segment");
-    return decoded;
-  });
 }
 
 /**
