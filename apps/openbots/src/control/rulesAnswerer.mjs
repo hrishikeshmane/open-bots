@@ -47,6 +47,7 @@ import { botLevel, loadPermissionsKit, recordLevelUse } from "./permissions.mjs"
 import { cardAction, editAction, fakeCard } from "./rulesLevel.mjs";
 import { awayEntries, createAwayDecliner } from "./awayDecline.mjs";
 import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
+import { createSignInRefusalWatch } from "./signInRefusal.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -411,7 +412,7 @@ async function cardContext(paths, bot, card, { env, executorCatalog, computerTok
  * `tokenInfo` (what a computer confirm's token stands for, `{ site, kind, method, url, summary }` or
  * null; never spends it), for "Allow for this site".
  */
-export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {}, codexTurns: codexTurnOptions = {}, only = null }) {
+export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {}, codexTurns: codexTurnOptions = {}, signInRefusals: refusalOptions = {}, only = null }) {
   let stopping = false;
   let controller = null;
   let lookups = null;
@@ -461,6 +462,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   });
   // Codex Bot runs Codex ended in a way T3 can't read (codexTurnFailures.mjs): stopped as failed. Same shell, same session.
   const codexTurns = createCodexTurnWatch({ paths, lookups: () => lookups, log, ...codexTurnOptions });
+  // A claude-bots turn Claude Code ended authentication_failed (signInRefusal.mjs): remembered, for status, Settings and readiness. Same shell.
+  const refusals = createSignInRefusalWatch({ paths, log, ...refusalOptions });
 
   async function consider(threadId, requestId) {
     const key = `${threadId} ${requestId}`;
@@ -679,6 +682,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
         continue;
       }
       codexTurns.observe(thread);
+      refusals.observe(thread);
       if (pending && pending.kind !== "user_input") {
         void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
         void away.consider(thread.id, pending.id);
@@ -781,6 +785,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       stopping = true;
       away.stop();
       codexTurns.stop();
+      refusals.stop();
       controller?.abort();
     },
     inspect,

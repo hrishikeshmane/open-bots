@@ -67,6 +67,8 @@ function claudeRow(checks: ReadonlyArray<ReadinessCheck>, status: BotsProviderSt
   // A dev launcher without --with-claude keeps real Claude off on purpose.
   if (instance.status === "off") return { ...base, dot: "disabled", headline: "Off", detail: instance.summary, action: null };
   if (instance.status === "error") return { ...base, dot: "error", headline: "Needs attention", detail: instance.summary, action: instance.action === "ensure-bots" ? "ensure-bots" : null };
+  // Claude refused the sign-in T3 still reads as there (the Bots login check's Sign in again): the row's own Sign in again is the way.
+  if (login.action === "sign-in-again") return { ...base, dot: "error", headline: "Sign-in refused", detail: null, action: null };
   if (login.status === "ok") {
     const signedIn = `Signed in · ${claudeLoginLabel(status)}`;
     return instance.status === "warning"

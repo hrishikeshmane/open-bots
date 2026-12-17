@@ -8,7 +8,9 @@
 //            sign in with it) has no login file and no cloud, API-key or token sign-in
 //            is set for the service (Bedrock, Vertex, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN) or
 //            in the bots settings.json (`apiKeyHelper`, or its `env`). macOS keeps the login in the
-//            keychain: not judged there; nor on a dev stack (the fake agent)
+//            keychain: not judged there; nor on a dev stack (the fake agent);
+//            or a turn of the Bots' ended with Claude refusing the sign-in since they last signed
+//            in and since the last turn that worked (signInRefusal.mjs; a dev stack too)
 //   bots-off the server's settings have the Bots' instance turned off (`enabled: false`): set up,
 //            but nothing runs; `openbots setup` turns it back on; not on a dev stack (off unless
 //            --with-claude, by design)
@@ -32,6 +34,7 @@ import { managedExecutorTrouble } from "./executorCli.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "./macDevTools.mjs";
 import { homeShort } from "./paths.mjs";
 import { setAsideFiles } from "./setAside.mjs";
+import { currentSignInRefusal } from "./control/signInRefusal.mjs";
 import { readServiceEnv } from "./serviceEnv.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
 
@@ -44,8 +47,9 @@ export const SIGN_IN_BLOCKER = "the Bots aren't signed in to Claude yet: `openbo
 
 /**
  * What `status` says when the Bots were signed in and the server's own probe, newer than the login
- * file, says they no longer are (Claude refused the stored sign-in, or it ended): the login file is
- * still there, so "not signed in yet" would be wrong, and saying nothing hid it.
+ * file, says they no longer are, or a turn since the last sign-in ended with Claude refusing it
+ * (signInRefusal.mjs; the probe still says signed in then): the login file is still there, so "not
+ * signed in yet" would be wrong, and saying nothing hid it.
  */
 export const SIGN_IN_ENDED_BLOCKER = "the Bots' Claude sign-in has ended (Claude no longer accepts it): `openbots open`, and its first screen signs you in again";
 
@@ -120,14 +124,14 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
   if (platform === "darwin" && devTools({ platform }).state === "missing") blockers.push({ id: "mac-tools", text: MAC_DEV_TOOLS_MISSING });
   // A dev stack runs the fake agent unless asked: no sign-in to need. The server's own probe saying
   // signed in settles it (a Bedrock login through a `claude` wrapper has no file to see, QA MVP).
+  const saved = serviceEnv !== undefined ? serviceEnv : (() => {
+    try {
+      return readServiceEnv(layout) ?? {};
+    } catch {
+      return {};
+    }
+  })();
   if (platform !== "darwin" && !layout.dev) {
-    const saved = serviceEnv !== undefined ? serviceEnv : (() => {
-      try {
-        return readServiceEnv(layout) ?? {};
-      } catch {
-        return {};
-      }
-    })();
     const inherited = INHERITED_SIGN_IN.some((name) => Boolean(env[name]) || Boolean(saved[name]));
     const serverAuth = serverBotsAuth(layout);
     const loginFile = path.join(ownerLoginStore({ env: { ...saved, ...env }, home: layout.userHome, platform }), ".credentials.json");
@@ -137,6 +141,12 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
       // A login file the server's probe refused after it was written: a sign-in since then is newer than the probe.
       else if (serverAuth === "unauthenticated" && probedAfter(layout, loginFile)) blockers.push({ id: "sign-in", text: SIGN_IN_ENDED_BLOCKER });
     }
+  }
+  // A turn Claude ended because it refused the sign-in (signInRefusal.mjs), newer than the login and
+  // than any turn that worked since: the probe above still says signed in. A dev stack too: only a
+  // real claude-bots turn records one.
+  if (!blockers.some((blocker) => blocker.id === "sign-in") && currentSignInRefusal(paths, { env: { ...saved, ...env }, home: layout.userHome, platform }) !== null) {
+    blockers.push({ id: "sign-in", text: SIGN_IN_ENDED_BLOCKER });
   }
   // Set up, but the server has them off: nothing runs (QA v0.5). A dev stack keeps them off unless --with-claude.
   if (!layout.dev && fs.existsSync(paths.claudeBotsDir) && botsTurnedOff(layout)) blockers.push({ id: "bots-off", text: "the Bots are turned off on the server: `openbots setup` turns them on" });

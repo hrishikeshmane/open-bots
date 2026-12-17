@@ -209,6 +209,31 @@ describe("Settings › Models and usage: one way to sign in, and Sign in again",
     open.mockRestore();
   });
 
+  it("a sign-in Claude refused (the launcher remembers the turn) while the server still says signed in: the row says so, opens by itself, Sign in again is its way", () => {
+    state.bots = status();
+    state.probe = answered({ signInRefused: { at: "2026-12-17T20:01:04.601Z" } });
+    draw();
+    expect(claudeOpen()).toBe("true");
+    const row = host.querySelector("[data-testid=provider-claude]")!;
+    expect(row.textContent).toContain("Sign-in refused");
+    expect(row.textContent).not.toContain("Signed in · Claude.ai");
+    expect(row.textContent).toContain("Claude refused your Bots' sign-in.");
+    expect(host.querySelector("[data-testid=provider-claude-sign-in-again]")).not.toBeNull();
+    // The row says it: the Bots login check (its own Sign in again link) isn't repeated under it.
+    expect(host.querySelector("[data-check=bots-login]")).toBeNull();
+    // On a phone (no Sign in again there) the check stays, with its words.
+    phone.current = true;
+    draw();
+    expect(host.querySelector("[data-testid=provider-claude-sign-in-again]")).toBeNull();
+    expect(host.querySelector("[data-check=bots-login]")).not.toBeNull();
+    // Cleared (a turn worked, or a new sign-in): signed in again, as before.
+    phone.current = false;
+    state.probe = answered();
+    draw();
+    expect(host.querySelector("[data-testid=provider-claude]")!.textContent).toContain("Signed in · Claude.ai");
+    expect(host.textContent).toContain("If a Bot asks you to sign in again.");
+  });
+
   it("no Sign in again for a sign-in that isn't Claude's own (Amazon Bedrock), on a phone, or without the launcher", () => {
     location.search = { row: "claude" };
     state.probe = answered();

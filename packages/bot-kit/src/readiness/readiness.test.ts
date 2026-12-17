@@ -334,6 +334,21 @@ describe("readinessReport", () => {
     expect(unknownSandbox.unverified.map((item) => item.id)).toEqual(["sandbox"]);
   });
 
+  it("says Claude refused the Bots' sign-in while the server's probe still says signed in (the launcher remembers the refused turn)", () => {
+    const control = okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true }, signInRefused: { at: "2026-12-17T20:01:04.601Z" } }));
+    const refused = readinessReport(input({ control, bots: bots({ authType: "max", authLabel: "Claude Pro" }) }));
+    expect(byId(refused, "bots-login")).toMatchObject({ status: "error", blocking: true, summary: "Claude refused your Bots' sign-in.", hint: "Sign in again: Settings › Models and usage › Claude.", action: "sign-in-again" });
+    expect(refused.ready).toBe(false);
+    expect(refused.blocked.map((item) => item.id)).toContain("bots-login");
+    // Nothing remembered (or an older launcher that sends nothing): signed in, as T3 says.
+    expect(byId(readinessReport(input()), "bots-login")).toMatchObject({ status: "ok" });
+    expect(normalizeBotsProviderInfo({ signInRefused: { at: 5 } }).signInRefused).toBeNull();
+    expect(normalizeBotsProviderInfo({}).signInRefused).toBeNull();
+    // Signed out by T3's own probe: that check's words, not this one's.
+    const signedOut = readinessReport(input({ control, bots: bots({ authenticated: false, authStatus: "unauthenticated", authType: null }) }));
+    expect(byId(signedOut, "bots-login")).toMatchObject({ status: "error", action: "refresh-bots" });
+  });
+
   it("points a signed-out bots instance at the owner's own Claude Code sign-in and re-checks an unverified one", () => {
     const loggedOut = readinessReport(input({ bots: bots({ authenticated: false, authStatus: "unauthenticated", authType: null }) }));
     expect(byId(loggedOut, "bots-login")).toMatchObject({

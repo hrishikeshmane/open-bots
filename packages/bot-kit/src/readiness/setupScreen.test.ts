@@ -27,6 +27,14 @@ describe("the one setup screen", () => {
     expect(setupScreen(withCheck(sandbox))).toEqual({ kind: "fix", check: sandbox });
   });
 
+  it("a sign-in Claude refused while the server still reads it as there is the one thing to fix, not the Connect Claude card", () => {
+    const refused = { ...check("bots-login", "error"), action: "sign-in-again" as const };
+    expect(setupScreen(withCheck(refused))).toEqual({ kind: "fix", check: refused });
+    // Reaching the computer and the safety check still come first.
+    const sandbox = check("sandbox", "error");
+    expect(setupScreen(withCheck(refused, sandbox))).toEqual({ kind: "fix", check: sandbox });
+  });
+
   it("Claude needs this browser connected to the computer first", () => {
     const missing = check("control", "warning", false);
     expect(setupScreen(withCheck(missing, check("bots-instance", "todo")))).toEqual({ kind: "fix", check: missing });

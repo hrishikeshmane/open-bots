@@ -5,7 +5,7 @@
  * `trackBlockerSince` remembers when readiness first reported it.
  */
 /** What the UI's fix-it button does. */
-export type ReadinessAction = "connect" | "pair-control" | "ensure-bots" | "refresh-bots" | "ensure-codex-bots" | "refresh-codex-bots" | "sandbox" | "mcp" | "create-bot" | "connect-apps" | "notifications";
+export type ReadinessAction = "connect" | "pair-control" | "ensure-bots" | "refresh-bots" | "sign-in-again" | "ensure-codex-bots" | "refresh-codex-bots" | "sandbox" | "mcp" | "create-bot" | "connect-apps" | "notifications";
 
 /** Why Bot sessions can't start right now, in the words a failed run should use. */
 export interface RunBlocker {

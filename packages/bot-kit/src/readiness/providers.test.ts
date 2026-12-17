@@ -54,6 +54,11 @@ describe("providerRows", () => {
     expect(rows([check("codex-bots-instance", "ok"), check("codex-bots-login", "unknown", { action: "refresh-codex-bots" }), check("codex-sandbox", "ok")]).codex).toMatchObject({ headline: "Set up", action: "refresh-codex-bots" });
     expect(rows([check("codex-bots-instance", "ok"), check("codex-bots-login", "ok"), check("codex-sandbox", "error", { summary: "no userns" })]).codex).toMatchObject({ dot: "error", headline: "Needs attention", detail: "no userns" });
   });
+  it("says a sign-in Claude refused, though the server still reads it as signed in; the row's own Sign in again is the way", () => {
+    const refused = rows([check("bots-instance", "ok"), check("bots-login", "error", { action: "sign-in-again" })], status({ authType: "max", authLabel: "Claude Pro" })).claude;
+    expect(refused).toMatchObject({ dot: "error", headline: "Sign-in refused", detail: null, action: null, needsYou: true });
+    expect(providersLine([refused])).toBe("Claude: Sign-in refused");
+  });
   it("keeps a dev launcher's switched-off Claude quiet, with its reason", () => {
     expect(rows([check("bots-instance", "off", { summary: "off: fake agent" }), check("bots-login", "off")]).claude).toMatchObject({ dot: "disabled", headline: "Off", detail: "off: fake agent", action: null });
   });

@@ -10,9 +10,11 @@
  * the card is the way to sign in (Claude Code's own terminal sign-in is its "Try another way"), so
  * the Bots login check it stands for is left out under it. Signed in with Claude.ai, the row has a
  * quiet Sign in again (where a refused turn's Sign in lands, focused): the same card and sign-in.
+ * While Claude refuses the sign-in T3 still reads as there (the launcher remembers a refused turn),
+ * the row says "Sign-in refused" and the same Sign in again is the way.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { botsClaudeNeed, builtinProviderChecks, claudeLoginLabel, codexWarningsOf, providerRows, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
+import { botsClaudeNeed, builtinProviderChecks, claudeLoginLabel, codexWarningsOf, providerRows, SIGN_IN_REFUSED_SUMMARY, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { ClaudeAI, OpenAI } from "@open-bots/bot-ui/components/Icons";
 import { ProviderRow } from "@open-bots/bot-ui/components/ProviderRow";
@@ -79,8 +81,10 @@ function ProviderEntry(props: {
     setOpen(next);
     if (!next) props.onClose?.();
   };
-  // The card is the sign-in: the Bots login check (its terminal way) isn't repeated under it.
-  const checks = props.connect ? row.checks.filter((check) => check.id !== "bots-login") : row.checks;
+  // The card is the sign-in: the Bots login check (its terminal way) isn't repeated under it. Nor
+  // a sign-in Claude refused under the row's own Sign in again (the row says it).
+  const refused = row.checks.some((check) => check.id === "bots-login" && check.action === "sign-in-again");
+  const checks = props.connect || (refused && props.signInAgain) ? row.checks.filter((check) => check.id !== "bots-login") : row.checks;
   const codexWarnings = row.id === "codex" ? codexWarningsOf(props.report.warnings) : [];
   return (
     <div className="min-w-0 scroll-mt-4" id={row.id}>
@@ -117,7 +121,7 @@ function ProviderEntry(props: {
                 Signed in again.
               </span>
             ) : (
-              <span className="text-13 text-muted-foreground max-md:text-14">If a Bot asks you to sign in again.</span>
+              <span className="text-13 text-muted-foreground max-md:text-14">{refused ? SIGN_IN_REFUSED_SUMMARY : "If a Bot asks you to sign in again."}</span>
             )}
           </div>
         ) : null}

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { launcherInfo, recheck, refreshLauncher, setUpBots } from "../connection/launcher";
 import { CommandLine, PHONE_TAP, StatusGlyph } from "../connection/ui";
 import { readinessSummary } from "./readinessText";
+import { settingsLink } from "../settings/sections";
 import { McpPanel, SandboxPanel, SettingsFilePanel, WarningList } from "./BotsRuntime";
 import { recheckCodexBots, setUpCodexBots } from "../../lib/codexBots";
 import { useReadiness } from "./useReadiness";
@@ -114,6 +115,14 @@ export function ActionButton(props: { readonly item: ReadinessCheck; readonly en
         <Button className={PHONE_TAP} busy={check.busy} data-testid="readiness-recheck-login" disabled={environmentId === null} onClick={() => void check.run()} size="xs" variant="outline">
           <RefreshCwIcon className={check.busy ? "motion-safe:animate-spin" : undefined} />
           {check.busy ? "Re-checking…" : "Re-check"}
+        </Button>
+      );
+      break;
+    // Claude refused the sign-in T3 still reads as there: Settings' Claude row, its Sign in again focused.
+    case "sign-in-again":
+      button = (
+        <Button className={PHONE_TAP} data-testid="readiness-sign-in-again" render={<Link {...settingsLink("claude")} />} size="xs">
+          Sign in again
         </Button>
       );
       break;

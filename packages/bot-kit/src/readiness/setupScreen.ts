@@ -39,7 +39,9 @@ export function setupScreen(report: Pick<ReadinessReport, "checks">): SetupScree
   // A safety check that failed comes before Claude (a pending one never holds the Claude card back).
   const safety = holding.find((check) => check.id === "sandbox" && !pending(check));
   if (safety !== undefined) return { kind: "fix", check: safety };
-  const claude = holding.filter((check) => CLAUDE.has(check.id));
+  // A sign-in Claude refused while T3 still reads it as there is no Connect Claude (that card says
+  // connected): it is the one thing to fix, with its Sign in again.
+  const claude = holding.filter((check) => CLAUDE.has(check.id) && check.action !== "sign-in-again");
   if (claude.length > 0) {
     if (claude.every(pending)) return { kind: "checking" };
     // Connecting Claude needs this browser connected to OpenBots on the computer.
