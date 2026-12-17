@@ -240,6 +240,10 @@ describe("toChatItem for real-provider-only items", () => {
     });
     expect(map({ type: "system_notice", message: "Provider restarted" })).toMatchObject({ kind: "notice", message: "Provider restarted" });
     expect(map({ type: "handoff", contextHandoffId: "h", fromProviderThreadIds: [], toProviderThreadId: "pt2", fromProviderInstanceIds: [], toProviderInstanceId: "codex", toModel: "gpt-5", strategy: "full_thread_summary" })).toMatchObject({ kind: "handoff", toModel: "gpt-5" });
+    // Where it came from, so the feed can tell a switch from a fresh session of the same model.
+    expect(
+      map({ type: "handoff", contextHandoffId: "h", fromProviderThreadIds: ["pt1"], toProviderThreadId: "pt2", fromProviderInstanceIds: ["fake"], fromModelSelections: [{ instanceId: "fake", model: "default" }], toProviderInstanceId: "fake", toModel: "default", strategy: "full_thread_summary" }),
+    ).toMatchObject({ kind: "handoff", fromProviderInstanceIds: ["fake"], fromModels: ["default"] });
     expect(map({ type: "brand_new_item" })).toMatchObject({ kind: "unknown", type: "brand_new_item" });
   });
 

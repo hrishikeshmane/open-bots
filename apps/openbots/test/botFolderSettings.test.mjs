@@ -581,4 +581,19 @@ describe("one ensure's folder facts join a dir and a name exactly as path.join d
       assert.equal(facts.join(dir, "key"), `${dir}/key`);
     }
   });
+
+  it("joins as path.join does when the Bots' Claude temp dir resolves to / (a link to the root): that spelling is not normal", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "facts-root-")));
+    try {
+      const botTmpDir = path.join(root, "bot-tmp");
+      fs.mkdirSync(botTmpDir);
+      fs.symlinkSync("/", path.join(botTmpDir, `claude-${process.getuid()}`));
+      const linked = folderFacts({ claudeBotsDir: path.join(root, "bots"), botTmpDir }, []);
+      assert.ok(linked.temps.includes("/"), "the link's resolved spelling is the root");
+      // A shortcut that trusted every own dir would write "//key", a rule for no path.
+      assert.equal(linked.join("/", "key"), "/key");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

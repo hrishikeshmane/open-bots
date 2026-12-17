@@ -85,7 +85,7 @@ naming), pinned by sha256 in `t3-pin.json`'s `server` block and cached by sha256
 download it, start never does (docs/hld/t3-runtime-fetch.md; `serverFetch.mjs`). Up to .3190 it was
 the npm package, as below (kept for the record; the code path is gone).
 
-(Review round 1 hardened this: see "Launcher safety" below.)
+(A security review hardened this: see "Launcher safety" below.)
 `apps/openbots` depends on exactly `t3@<pin>` (installed with npm, outside T3's workspace,
 no lockfile: the platform package bundles its own `node_modules`, which makes npm lockfiles
 platform-specific and breaks `npm ci`; and re-running `npm install` on an existing tree makes
@@ -102,7 +102,7 @@ restart with backoff 1 s to 30 s, pidfile and `state.json` in `<state>/run`, log
 - Both refuse ports 3773/3774, homes inside `~/.t3` or the other live install, and homes inside
   a git checkout (T3 would checkpoint Bot folders into it).
 
-### 4b. Launcher safety (review round 1)
+### 4b. Launcher safety
 - **Isolation guard** (`apps/openbots/src/paths.mjs`): paths are canonicalized (realpath of the
   nearest existing ancestor + the rest), compared against `~/.t3` and
   every dir in `$OPEN_BOTS_LIVE_T3_DIRS` (other live T3 installs, §11l) under every spelling of
@@ -500,7 +500,7 @@ are disabled in dev (Codex would also run thread-title generation).
   narrows, but cannot close, a race in which someone who can already write the managed dirs
   swaps a parent for a symlink between those steps. A write that fails any check leaves nothing
   behind: the temp file (or the renamed file, if it landed outside) is unlinked, but only while
-  it is still our inode, so a swapped path never deletes someone else's file (review round 2
+  it is still our inode, so a swapped path never deletes someone else's file (a review
   saw a race leak `.tmp-*` files outside the root). A write into a Bot folder (the refreshed
   `AGENTS.md`, `.mcp.json`'s `connectors` entry) makes its temp file outside it, in `control/tmp/`
   (denied to Bots with the control dir), or in `<projects>/.openbots-tmp/` (denied by name) when the
@@ -740,7 +740,7 @@ are disabled in dev (Codex would also run thread-title generation).
      the model's say-so and is neither reported nor learned. The control API runs an `ensure` at
      start when the bots dir exists, so an upgrade applies the allowlist before new sessions.
   4. `verify:bots-permissions` check (d) (below).
-- **A Bot cannot brick `ensure`** (review rounds 1-2): learned names are kept in two capped
+- **A Bot cannot brick `ensure`** (found in review): learned names are kept in two capped
   lists: names a transcript shows Claude admitted (`admittedMcpServers`, 256, first come first,
   ahead of everything and never evicted by host-config names) and the rest (`seenMcpServers`,
   512: what the host configures now, then older names); the injected seeds are denied
@@ -2004,7 +2004,7 @@ adapter `usage.threadAtom`, `files.list`, `computer.ts`.
   never appear, and search drops their matches.
 - **Memory saves go through the launcher** (`PUT /v1/bots/:botId/memory/<path>`, §10): T3's
   `writeFile` follows symlinks, so a MEMORY.md swapped for a link to AGENTS.md mid-edit would
-  overwrite AGENTS.md (security review round 1). Each save reads the file and its revision,
+  overwrite AGENTS.md (found in a security review). Each save reads the file and its revision,
   then writes over that revision (If-Match); a change in between is a 412, and the save starts
   again from the newer file (up to 3 times). Unchanged → write; changed → the Bot's new entries
   are recorded as learned, then a clean line-based three-way merge is shown ("the Bot added n
@@ -2667,13 +2667,13 @@ until the user agrees.
    bodies"). The roster's status line ("Archived 14 newsletters") needs each Bot's newest message,
    so today bot-web fetches it per thread: `t3.thread.fetchPreview` mounts the thread state (a
    bounded snapshot), reads the message and unmounts, once per finished run, only for idle or
-   unread Bots on screen (F1 review round 1; `scripts/qa/roster-measure.mjs` measures it). A
+   unread Bots on screen (a design review asked for it; `scripts/qa/roster-measure.mjs` measures it). A
    capped preview (role, first ~200 characters, `updatedAt`) in the shell row would remove those
    fetches, keep shell rows small, and give T3's own sidebar the same preview.
 2. **`projects.writeFile` should refuse symlinks** (or check the resolved real path the way
    `projects.readFile` does): today it follows any symlink, so a memory file swapped for a link
    mid-edit (to AGENTS.md, bot.json, `.claude/settings.json`, `.mcp.json`) gets its target
-   overwritten (F3 security review round 1). OpenBots routes memory saves through the
+   overwritten (found in a security review). OpenBots routes memory saves through the
    launcher's memory API instead (§10, §12); the T3 path stays only as a guarded fallback without
    a launcher token, and would need no guard with this fix.
 3. **Stream Claude reply text** (real-Claude QA RC-04; T3 issue #17270 "ClaudeAdapterV2 drops

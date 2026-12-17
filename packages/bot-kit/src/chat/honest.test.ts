@@ -197,6 +197,16 @@ describe("a reply that ends in the token is still a reply (review R1)", () => {
 });
 
 describe("a model switch (CP-08, shot 61)", () => {
+  it("says nothing when the server only moved the chat to a fresh session of the same model (a restart): nothing switched", () => {
+    const fresh = item("handoff", { toModel: "default", toProviderInstanceId: "fake", fromProviderInstanceIds: ["fake"], fromModels: ["default"] });
+    expect(chips(derive(chat([fresh])))).toEqual([]);
+    // No earlier run named (its first one): the same instance is still no switch.
+    expect(chips(derive(chat([item("handoff", { toModel: "default", toProviderInstanceId: "fake", fromProviderInstanceIds: ["fake"], fromModels: [] })])))).toEqual([]);
+    // Another model, or another instance, is a switch.
+    expect(chips(derive(chat([item("handoff", { toModel: "claude-haiku-5-5", toProviderInstanceId: "claude-bots", fromProviderInstanceIds: ["claude-bots"], fromModels: ["claude-sonnet-5-5"] })])))[0]).toMatchObject({ text: "Switched to" });
+    expect(chips(derive(chat([item("handoff", { toModel: "default", toProviderInstanceId: "fake", fromProviderInstanceIds: ["claude-bots"], fromModels: ["default"] })])))[0]).toMatchObject({ text: "Switched to" });
+  });
+
   it("names the model as the server lists it, never its slug", () => {
     const switched = item("handoff", { toModel: "openai.gpt-5.6-luna", toProviderInstanceId: "codex-bots" });
     const named = chips(derive(chat([switched]), { modelNames: new Map([[modelNameKey("codex-bots", "openai.gpt-5.6-luna"), "GPT-5.6 Luna"]]) }));
