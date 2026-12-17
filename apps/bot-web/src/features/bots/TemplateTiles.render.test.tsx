@@ -8,7 +8,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new", control: false, plans: [] as unknown[], records: [] as Array<{ slug: string; spec: { name: string; avatar: { color: string } } | null }> };
+const at = (iso: string) => ({ createdAt: iso, updatedAt: iso, latestRunCompletedAt: iso, latestRunStartedAt: iso, latestUserMessageAt: iso });
+/** Three Bots the server knows: the primary one, one used in March, one last used in February (the one to offer). */
+const ROOM_RECORDS = [
+  { slug: "chief", project: {}, spec: null, state: { primary: true, placement: { section: "", pinned: false, hidden: false } }, homeThread: at("2026-01-01T00:00:00Z") },
+  { slug: "notes", project: {}, spec: null, state: null, homeThread: at("2026-03-01T00:00:00Z") },
+  { slug: "old-helper", project: {}, spec: null, state: null, homeThread: at("2026-02-01T00:00:00Z") },
+];
+const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new", control: false, plans: [] as unknown[], records: [] as Array<{ slug: string; spec: { name: string; avatar: { color: string } } | null }>, refuse: null as null | { error: string; code?: string } };
 const MODELS = [
   { slug: "claude-sonnet-5-5", name: "Sonnet 5.5", isDefault: true },
   { slug: "claude-haiku-5-5", name: "Haiku 5.5", isDefault: false },
@@ -33,8 +40,9 @@ vi.mock("../../lib/bots", () => ({
   useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: state.records, taken: state.records.map((record) => record.slug) }),
   createBot: async (input: { readonly plan: unknown }) => {
     state.plans.push(input.plan);
-    return { ok: false, error: "no" };
+    return { ok: false, error: "no", ...state.refuse };
   },
+  primarySlugOf: (list: ReadonlyArray<{ slug: string; state: { primary?: boolean } | null }>) => list.find((record) => record.state?.primary === true)?.slug ?? null,
   deleteBot: async () => ({ ok: true }),
   knownBotRoots: () => [],
   lastBotRecord: () => null,
@@ -322,5 +330,43 @@ describe("New Bot's tiles", () => {
     host?.remove();
     const empty = await render({ templates: [] });
     expect(empty.querySelectorAll("[data-slot=settings-row]").length).toBe(0);
+  });
+});
+
+describe("a template preview's Create refused for room", () => {
+  it("gives the words the link to the Bot used least recently, by the refusal's code; nothing for another refusal", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    state.path = "/bots/new";
+    state.control = true;
+    state.records = ROOM_RECORDS as never;
+    try {
+      for (const [refusal, link] of [
+      [{ error: "You have as many Bots as OpenBots can keep safely apart on this computer.", code: "bots_limit" }, "/bots/old-helper"],
+      [{ error: "OpenBots can't keep another Bot safely apart on this computer.", code: "sandbox_limit" }, "/bots/old-helper"],
+      // The same words with no code, or another refusal: no link.
+      [{ error: "You have as many Bots as OpenBots can keep safely apart on this computer." }, null],
+      [{ error: "Can't make a Bot named “x”: something else holds it", code: "bot_exists" }, null],
+    ] as const) {
+        state.refuse = refusal;
+        const view = await render();
+        await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=template-create-inbox-triage]")!.click());
+        await act(async () => document.querySelector<HTMLButtonElement>("[data-testid=template-preview-create]")!.click());
+        const preview = document.querySelector<HTMLElement>("[data-testid=template-preview]")!;
+        expect(preview.querySelector("[data-testid=template-error]")?.textContent).toBe(refusal.error);
+        expect(preview.querySelector("[data-testid=create-refused-delete]")?.getAttribute("href") ?? null).toBe(link);
+        // Closed, the words stay under the rows: with the same link.
+        await act(async () => [...preview.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!.click());
+        await vi.waitFor(() => expect(document.querySelector("[data-testid=template-preview]")).toBeNull());
+        expect(view.querySelector("[data-testid=template-error]")?.textContent).toBe(refusal.error);
+        expect(view.querySelector("[data-testid=create-refused-delete]")?.getAttribute("href") ?? null).toBe(link);
+        await act(async () => root?.unmount());
+        host?.remove();
+        root = null;
+      }
+    } finally {
+      state.control = false;
+      state.records = [];
+      state.refuse = null;
+    }
   });
 });

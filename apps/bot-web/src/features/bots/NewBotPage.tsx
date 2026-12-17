@@ -62,6 +62,7 @@ import { TemplateTiles } from "./TemplateTiles";
 import { useTemplatePreviewStep } from "./previewStep";
 import { sameModel, useBotProviderChoices } from "./providers";
 import { templateStartsLine } from "./templateCopy";
+import { RoomRefusalLink } from "./DeleteUnusedBotLink";
 import { errorSentence } from "../../lib/errorSentence";
 import { clearNewBotDraft, newBotDraftKey, readNewBotDraft, writeNewBotDraft } from "./newBotDraft";
 
@@ -270,6 +271,8 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
   const [skipIntro, setSkipIntro] = useState(() => !prefs.newBotIntro);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A refusal for room: its words get the link to a Bot to delete (./DeleteUnusedBotLink).
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const issues = useMemo(() => validateDraft(draft), [draft]);
   const hiddenFields = useMemo(() => hiddenInDraft(draft), [draft]);
@@ -292,6 +295,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
     if (saving || Object.values(issues).some(Boolean) || directory.environmentId === null || directory.root === null || control === null) return;
     setSaving(true);
     setError(null);
+    setRefusal(null);
     try {
       const plan = planNewBot({
         draft,
@@ -307,6 +311,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
       const result = await createBot({ environmentId: directory.environmentId, control, plan, intro: !skipIntro });
       if (!result.ok) {
         setError(result.error);
+        setRefusal(result.code ?? null);
         return;
       }
       edited.current = false;
@@ -374,6 +379,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
       <ActionBar
         className="-mx-8 px-8 max-md:-mx-4 max-md:px-4"
         error={error}
+        errorAction={refusal !== null ? <RoomRefusalLink code={refusal} /> : null}
         start={
           <Button className={PHONE_TAP} render={<Link to="/bots/new" />} size="sm" variant="ghost">
             <ArrowLeftIcon /> Templates

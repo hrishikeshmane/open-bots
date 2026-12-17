@@ -283,7 +283,9 @@ use an app. Delete Bots or group chats you no longer use (each Bot's panel, **Ad
 your Bots work again by themselves once there are few enough. OpenBots refuses a new Bot before
 that point (at 400, or sooner with long folder paths): "You have as many Bots as OpenBots can keep
 safely apart on this computer. Delete a Bot you no longer use, then try again."
-([At most 400 Bots](safety.md#the-rules-bots-run-under)).
+([At most 400 Bots](safety.md#the-rules-bots-run-under)). Under those words, and on the lock-down
+screen, **Delete a Bot you don't use** opens the Delete dialog of the Bot you used least recently
+(never your primary Bot); it names the Bot and asks first.
 
 **On a Mac, a Bot's `git` or `python3` fails, or OpenBots says "Apple's command line tools aren't installed".**
 macOS's `git` and `python3` are stand-ins until Apple's command line tools are installed: they only

@@ -11,7 +11,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { plans: [] as unknown[] };
+const state = { plans: [] as unknown[], records: [] as unknown[], refuse: null as null | { error: string; code?: string } };
+const at = (iso: string) => ({ createdAt: iso, updatedAt: iso, latestRunCompletedAt: iso, latestRunStartedAt: iso, latestUserMessageAt: iso });
+/** Three Bots the server knows: the primary one, one used in March, one last used in February (the one to offer). */
+const ROOM_RECORDS = [
+  { slug: "chief", project: {}, spec: null, state: { primary: true, placement: { section: "", pinned: false, hidden: false } }, homeThread: at("2026-01-01T00:00:00Z") },
+  { slug: "notes", project: {}, spec: null, state: null, homeThread: at("2026-03-01T00:00:00Z") },
+  { slug: "old-helper", project: {}, spec: null, state: null, homeThread: at("2026-02-01T00:00:00Z") },
+];
 vi.mock("./providers", () => ({
   sameModel: () => true,
   useBotProviderChoices: () => ({
@@ -29,14 +36,20 @@ vi.mock("./providers", () => ({
 }));
 vi.mock("../../lib/bots", () => ({
   LAUNCHER_UNREACHABLE: "unreachable",
-  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: [], taken: new Set<string>() }),
+  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: state.records, taken: new Set<string>() }),
+  primarySlugOf: (list: ReadonlyArray<{ slug: string; state: { primary?: boolean } | null }>) => list.find((record) => record.state?.primary === true)?.slug ?? null,
   createBot: async (input: { readonly plan: unknown }) => {
     state.plans.push(input.plan);
+    if (state.refuse !== null) return { ok: false, ...state.refuse };
     return { ok: true, value: { slug: "garden-helper" } };
   },
 }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => ({}), useIsPhoneCredential: () => false }));
-vi.mock("@tanstack/react-router", async (importOriginal) => ({ ...(await importOriginal<typeof import("@tanstack/react-router")>()), useNavigate: () => () => undefined }));
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: (props: { readonly children?: unknown; readonly to?: string; readonly "data-testid"?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"] }, props.children as never),
+  useNavigate: () => () => undefined,
+}));
 
 const { DraftPreview } = await import("./DraftPreview");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,6 +62,8 @@ afterEach(async () => {
   root = null;
   host = null;
   state.plans = [];
+  state.records = [];
+  state.refuse = null;
 });
 
 const REPLY = {
@@ -128,5 +143,25 @@ describe("a described Bot's preview", () => {
     expect(view.querySelector("[data-testid=import-blocked]")?.textContent).toContain("I've read this");
     await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=import-acknowledge]")!.click());
     expect(view.querySelector<HTMLButtonElement>("[data-testid=import-install]")!.disabled).toBe(false);
+  });
+});
+
+describe("a described Bot refused for room", () => {
+  it("gives the words the link to the Bot used least recently, by the refusal's code; nothing for another refusal", async () => {
+    state.records = ROOM_RECORDS;
+    for (const [refusal, link] of [
+      [{ error: "You have as many Bots as OpenBots can keep safely apart on this computer.", code: "bots_limit" }, "/bots/old-helper"],
+      [{ error: "OpenBots can't keep another Bot safely apart on this computer.", code: "sandbox_limit" }, "/bots/old-helper"],
+      [{ error: "You have as many Bots as OpenBots can keep safely apart on this computer." }, null],
+    ] as const) {
+      state.refuse = refusal;
+      const view = await render(draftOf(REPLY));
+      await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=import-install]")!.click());
+      expect(view.querySelector("[data-testid=action-error]")?.textContent).toBe(refusal.error);
+      expect(view.querySelector("[data-testid=create-refused-delete]")?.getAttribute("href") ?? null).toBe(link);
+      await act(async () => root?.unmount());
+      host?.remove();
+      root = null;
+    }
   });
 });

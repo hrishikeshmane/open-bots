@@ -8,6 +8,11 @@
 /** The create's refusal codes: `bots_limit` (the most Bots, MAX_BOTS), `sandbox_limit` (the settings' size). */
 export type CreateRefusalCode = "bots_limit" | "sandbox_limit";
 
+/** A create the launcher refused for room (either code): its words carry the way to delete a Bot. */
+export function isCreateRefusalCode(code: string | null | undefined): code is CreateRefusalCode {
+  return code === "bots_limit" || code === "sandbox_limit";
+}
+
 /** The words for a create the launcher refused for room, or null for any other code. */
 export function createRefusalWords(code: string | null | undefined): string | null {
   switch (code) {

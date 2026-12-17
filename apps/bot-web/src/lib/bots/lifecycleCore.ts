@@ -48,6 +48,8 @@ import {
   specGate,
   withIntro,
   createRefusalWords,
+  isCreateRefusalCode,
+  type CreateRefusalCode,
   withModelState,
   withOfferMark,
   withPlacement,
@@ -68,7 +70,8 @@ import { BOTS_PROVIDER_INSTANCE_ID, sendFailure, type BotWorkspace, type ChatSen
 
 import { errorSentence } from "../errorSentence";
 
-export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string };
+/** `code`: a create the launcher refused for room (its words then carry the way to delete a Bot). */
+export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string; readonly code?: CreateRefusalCode };
 
 /** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server". */
 /** A create whose folder call got no answer: what happened, and what to do. */
@@ -184,11 +187,11 @@ export function makeLifecycle(deps: LifecycleDeps) {
       // note stays for the cut-create cleanup to finish once the computer answers.
       outcome.leftBehind = folder.status === 0;
       await deps.refresh(control);
+      // More Bots than OpenBots can keep apart here (the launcher's MAX_BOTS, or the settings' size):
+      // what to do, and the code that gives the words their link.
+      if (folder.status === 409 && isCreateRefusalCode(folder.code)) return { ok: false, error: createRefusalWords(folder.code) ?? "", code: folder.code };
       return failed(
-        folder.status === 409 && createRefusalWords(folder.code) !== null
-          ? // More Bots than OpenBots can keep apart here (the launcher's MAX_BOTS, or the settings' size): what to do.
-            (createRefusalWords(folder.code) ?? "")
-          : folder.status === 409 && folder.code === "transcripts_kept"
+        folder.status === 409 && folder.code === "transcripts_kept"
           ? `Can't make a Bot named “${plan.slug}”: ${folder.error}`
           : folder.status === 409 && folder.code === "bot_exists"
             ? // Another window or tab made a Bot on this name a moment ago (two devices pressing Create

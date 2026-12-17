@@ -6,8 +6,7 @@
  * it never shows. Every check is one tap away in Settings › Advanced › Diagnostics.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { leastUsedBot, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
-import { activityAt } from "@open-bots/bot-kit/roster";
+import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
 import { botsClaudeNeed, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -18,14 +17,14 @@ import { botPath } from "../../app/shell/selection";
 
 import { t3 } from "../../connection/client";
 import { useLauncherControl } from "../../connection/control";
-import { primarySlugOf, useBotDirectory } from "../../lib/bots";
+import { useBotDirectory } from "../../lib/bots";
 import { writePrefs } from "../../lib/prefs";
 import { toast } from "../../lib/toast";
+import { DeleteUnusedBotLink, useBotToDelete } from "../bots/DeleteUnusedBotLink";
 import { FirstBotOffer } from "../bots/FirstBotOffer";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { takeJustPaired } from "../connection/firstRun";
 import { CommandLine, PHONE_TAP } from "../connection/ui";
-import { requestPanelPlace } from "../details/panelNav";
 import { useLandingBot } from "../home/useLandingBot";
 import { ConnectClaude } from "./ConnectClaude";
 import { ActionButton } from "./ReadinessChecklist";
@@ -216,12 +215,8 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
   // the chat's blocker says the same (bot-kit runBlocker.ts).
   const lockedDown = check.id === "sandbox" && check.summary === LOCKED_DOWN_SUMMARY;
   const words = lockedDown ? { title: "Too many Bots to keep apart", line: () => `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` } : FIX_WORDS[check.id];
-  const navigate = useNavigate();
-  // The way to what it asks: the Delete dialog of the Bot used least recently (it names the Bot and
-  // asks first), in its panel over its chat. Only a Bot the server knows has a chat to open.
-  const directory = useBotDirectory();
-  const deletable = directory.records.filter((record) => record.project !== null);
-  const toDelete = lockedDown ? leastUsedBot(deletable.map((record) => ({ slug: record.slug, usedAt: activityAt(record.homeThread) })), primarySlugOf(directory.records)) : null;
+  // The way to what it asks: the Delete dialog of the Bot used least recently (features/bots/DeleteUnusedBotLink).
+  const toDelete = useBotToDelete(lockedDown);
   const command = check.commands[0] ?? null;
   return (
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
@@ -248,15 +243,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
           What this changes, and how to undo it
         </a>
       ) : toDelete !== null ? (
-        <Link className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center" data-testid="setup-fix-delete" onClick={(event) => {
-            // The panel opens for a Bot whose chat is on screen: the chat first, then the ask.
-            event.preventDefault();
-            void navigate({ to: botPath(toDelete) }).then(() => requestPanelPlace({ slug: toDelete, tab: "advanced", page: null, dialog: "delete" }));
-          }}
-          to={botPath(toDelete)}
-        >
-          Delete a Bot you don't use
-        </Link>
+        <DeleteUnusedBotLink slug={toDelete} testId="setup-fix-delete" />
       ) : check.id === "sandbox" && check.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={STATE_DIR_GUIDE} rel="noreferrer" target="_blank">
           How to give it another folder

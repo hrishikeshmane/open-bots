@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeBotsProviderInfo, type BotsProviderInfo, type ExecutorStatus, type NotificationsInfo } from "../control/index.ts";
 import { DEFAULT_PUSH_CONFIG } from "../notify/config.ts";
-import { createRefusalWords, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
+import { createRefusalWords, isCreateRefusalCode, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 import {
   botRunBlocker,
   connectionHealth,
@@ -707,6 +707,8 @@ describe("more Bots than OpenBots can keep apart", () => {
     expect(createRefusalWords("sandbox_limit")).toMatch(/Delete a Bot you no longer use, then try again\.$/);
     expect(createRefusalWords("bot_exists")).toBeNull();
     expect(createRefusalWords(undefined)).toBeNull();
+    // Either code gives the words their link to a Bot to delete; nothing else does.
+    expect([isCreateRefusalCode("bots_limit"), isCreateRefusalCode("sandbox_limit"), isCreateRefusalCode("bot_exists"), isCreateRefusalCode(null)]).toEqual([true, true, false, false]);
   });
 });
 
