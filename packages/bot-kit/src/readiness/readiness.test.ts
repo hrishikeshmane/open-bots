@@ -198,6 +198,12 @@ const input = (overrides: Partial<ReadinessInput> = {}): ReadinessInput => ({
 const byId = (report: ReturnType<typeof readinessReport>, id: string) => report.checks.find((item) => item.id === id);
 
 describe("readinessReport", () => {
+  it("says the Bots' setup in a person's words: no instance id, no folder path", () => {
+    const row = byId(readinessReport(input()), "bots-instance");
+    expect(row).toMatchObject({ status: "ok", summary: "Ready, with Claude settings of their own." });
+    expect(`${row?.summary} ${row?.hint ?? ""}`).not.toMatch(/claude-bots|\//);
+  });
+
   it("is ready on a healthy setup and keeps the bots instance out of the provider list", () => {
     const report = readinessReport(input());
     expect(report.ready).toBe(true);
@@ -636,7 +642,7 @@ describe("MCP and settings warnings", () => {
     expect(report.warnings[0]?.severity).toBe("error");
     expect(byId(report, "mcp")?.status).toBe("ok");
     expect(byId(report, "bots-instance")).toMatchObject({ status: "warning" });
-    expect(byId(report, "bots-instance")?.summary).toContain("settings.json: 1 key dropped permanently");
+    expect(byId(report, "bots-instance")?.summary).toBe("Their Claude settings: 1 key dropped permanently");
     expect(report.ready).toBe(true);
     const onlyUnvalidated = readinessReport(input({ control: okControl({ ...devInfo({ unvalidatedSettingsKeys: ["x"] }), sandbox: { available: true, missing: [], required: true, reported: true } }) }));
     expect(byId(onlyUnvalidated, "bots-instance")?.status).toBe("ok");

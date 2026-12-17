@@ -78,7 +78,6 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
 
   const out: ReadinessCheck[] = [];
   const tooOld = info?.tooOld ?? null;
-  const where = info?.codexHome ? ` · ${info.codexHome}` : "";
   if (info !== null && !info.configPresent) {
     out.push(check({ ...instance, status: "todo", summary: "Codex Bots need Codex settings of their own: what they may read, approvals, no apps.", hint: "Set up makes them and tells the chat server about them. Your own ~/.codex is never touched.", action: "ensure-codex-bots" }));
   } else if (!status.configured) {
@@ -105,7 +104,7 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
       }),
     );
   } else {
-    out.push(check({ ...instance, status: "ok", summary: `${status.instanceId}${where}` }));
+    out.push(check({ ...instance, status: "ok", summary: "Ready, with Codex settings of their own." }));
   }
 
   if (!status.configured) out.push(check({ ...login, status: "off", summary: "Checked once Codex Bots are set up." }));
