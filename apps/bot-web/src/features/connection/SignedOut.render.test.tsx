@@ -128,4 +128,14 @@ describe("the signed-out page's words", () => {
     expect(document.querySelector("[data-testid=connect-paste-link]")?.textContent).toBe("Paste a link instead");
     expect(document.querySelector<HTMLElement>("[data-testid=connection-notice]")!.textContent).not.toMatch(/server/i);
   });
+
+  it("the card for a browser not connected yet says the same as the page, never a server", async () => {
+    state.health = "none";
+    await act(async () => root.render(createElement(ConnectionNotice, { showNone: true })));
+    const notice = document.querySelector<HTMLElement>("[data-testid=connection-notice]")!;
+    expect(notice.getAttribute("data-state")).toBe("none");
+    expect(notice.textContent).toContain("Connect this browser");
+    expect(document.querySelector("[data-testid=connect-paste-link]")?.textContent).toBe("Paste a link instead");
+    expect(notice.textContent).not.toMatch(/server/i);
+  });
 });

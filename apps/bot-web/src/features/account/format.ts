@@ -4,6 +4,12 @@ import type { PlanWindowView } from "@open-bots/t3-adapter";
 
 
 import { appLocale } from "@open-bots/bot-kit/locale";
+
+import { CONNECT_THIS_BROWSER } from "../connection/ui";
+
+/** Usage while this browser isn't connected: what to do to see it (the plan card and the account menu). */
+export const NO_SERVER_USAGE = `${CONNECT_THIS_BROWSER} to see plan usage.`;
+
 /** 1234 → "1.2k", 1_234_567 → "1.2M". */
 export function formatTokens(count: number): string {
   if (!Number.isFinite(count) || count < 1000) return String(Math.max(0, Math.round(count || 0)));

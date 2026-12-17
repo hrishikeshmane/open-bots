@@ -14,7 +14,7 @@ import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { StartOpenBots } from "./StartOpenBots";
 import { shortHostLabel, useActiveServer } from "./health";
-import { CodeText, CommandLine, launcherCli, PASTE_A_LINK, PHONE_TAP } from "./ui";
+import { CodeText, CommandLine, CONNECT_THIS_BROWSER, launcherCli, PASTE_A_LINK, PHONE_TAP } from "./ui";
 
 /** One connection problem, said once: its words and its one action. Rendered as a card or a full page. */
 interface Notice {
@@ -62,7 +62,7 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
           ? {
               state: "none",
               icon: <PlugZapIcon />,
-              title: "Connect this browser",
+              title: CONNECT_THIS_BROWSER,
               body: null,
               line: "This browser isn't connected to OpenBots yet.",
               action: (
@@ -77,17 +77,17 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
           : {
               state: "none",
               icon: <PlugZapIcon />,
-              title: "No server yet",
+              title: CONNECT_THIS_BROWSER,
               body: (
                 <>
-                  OpenBots runs on a server you control. On it, this prints a link that connects this browser:
+                  On your computer, this prints a link that connects this browser:
                   <CommandLine className="mt-2 max-w-md" command={pairCommand} />
                 </>
               ),
               line: null,
               action: (
-                <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm">
-                  Connect a server
+                <Button className={cn(PHONE_TAP, pill)} data-testid="connect-paste-link" render={<Link to="/connect" />} size="sm" variant="outline">
+                  {PASTE_A_LINK}
                 </Button>
               ),
             };

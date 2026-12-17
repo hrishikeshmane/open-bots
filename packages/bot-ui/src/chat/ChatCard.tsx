@@ -30,7 +30,10 @@ export function ChatCard({ className, tone = "default", ...props }: ComponentPro
   );
 }
 
-/** Header row: a 28px icon box, title and subtitle, optional trailing element (app chip). */
+/**
+ * Header row: a 28px icon box, title and subtitle, optional trailing element (app chip). The chip
+ * shows on a phone too: it is where a card names its app, and the title and subtitle don't.
+ */
 export function ChatCardHeader(props: {
   readonly icon: ReactNode;
   readonly title: ReactNode;
@@ -61,7 +64,11 @@ export function ChatCardHeader(props: {
           </p>
         ) : null}
       </div>
-      {props.end ? <div className="ms-auto shrink-0 max-md:hidden">{props.end}</div> : null}
+      {props.end ? (
+        <div className="ms-auto shrink-0" data-slot="chat-card-end">
+          {props.end}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -14,7 +14,7 @@ import { readBotChatArchive, refreshBotChatArchive, useBotChats, useBotRecord } 
 import { knownName } from "../../lib/bots/knownNames";
 import { useRooms } from "../../lib/rooms";
 import { useActiveServer } from "../connection/health";
-import { CodeText, launcherCli } from "../connection/ui";
+import { CodeText, CONNECT_THIS_BROWSER, launcherCli } from "../connection/ui";
 import { UNREADABLE_LINE } from "../details/useDetailsBot";
 import { RetryBotRead } from "../details/useSelectedBot";
 import { ChatView } from "./ChatView";
@@ -127,7 +127,7 @@ export function BotChatPage(props: { readonly slug: string }) {
   if (resolution.status === "unreadable") return <BotUnreadable />;
   const message =
     resolution.status === "no-server"
-      ? "Connect a server to talk to your Bots."
+      ? `${CONNECT_THIS_BROWSER} to talk to your Bots.`
       : resolution.status === "loading"
         ? null
         : resolution.status === "unpaired"
