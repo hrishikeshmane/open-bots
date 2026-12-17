@@ -123,7 +123,8 @@ describe("a message refused because the Bots are turned off on the server", () =
 
   it("says it in the app's words, with the one thing that turns them on, never the server's sentence", () => {
     expect(describeError(refused())).toBe(PROVIDER_OFF_WORDS);
-    expect(failure(refused()).error).toBe(PROVIDER_OFF_WORDS);
+    const result = failure(refused());
+    expect(result.ok ? null : result.error).toBe(PROVIDER_OFF_WORDS);
     expect(PROVIDER_OFF_WORDS).toContain("Run openbots setup there");
     expect(PROVIDER_OFF_WORDS).not.toMatch(/instance|project|claude-bots/i);
     // A cause that is the tagged error itself (not over the wire) is the same.
