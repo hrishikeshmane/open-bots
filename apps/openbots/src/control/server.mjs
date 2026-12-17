@@ -116,6 +116,7 @@ import { ensureBotsSettings } from "./botsSettings.mjs";
 import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
+import { createGuardRecheck, RECHECK_AFTER_MS } from "./t3Guard/recheck.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
@@ -265,6 +266,10 @@ export async function startControlServer({
   ensureOnStart = true,
   /** How often a lock-down looks for Bot folders removed by hand (lockdownRecount.mjs); 0: never. */
   lockdownRecountEveryMs = RECOUNT_EVERY_MS,
+  /** The waits before the tool guard is checked again after a check that failed (t3Guard/recheck.mjs). */
+  guardRecheckAfterMs = RECHECK_AFTER_MS,
+  /** The tool guard's check (t3Guard/api.mjs probeT3Guard); tests pass one that fails first. */
+  guardCheck = probeT3Guard,
   extraOrigins = [],
   onError = () => {},
   notifier = null,
@@ -432,8 +437,13 @@ export async function startControlServer({
    * An ensure that first checks the recorded T3 origin answers as T3 (the t3-code URL pin depends
    * on it). `probe: null` skips the check (no stale verdict is kept either): T3 is still starting.
    */
-  const ensure = async (options = {}, { probe } = {}) =>
-    ensureBotsSettings(paths, { ...options, t3Probe: probe === null ? null : (probe ?? (await probeT3(readEndpoints(paths).t3))), t3GuardProbe: await guardProbe() });
+  const ensure = async (options = {}, { probe } = {}) => {
+    const t3Probe = probe === null ? null : (probe ?? (await probeT3(readEndpoints(paths).t3)));
+    const t3GuardProbe = await guardProbe();
+    const result = ensureBotsSettings(paths, { ...options, t3Probe, t3GuardProbe });
+    guardRecheck?.after(t3GuardProbe);
+    return result;
+  };
   /**
    * The T3 guard's check (t3Guard/api.mjs probeT3Guard), once this API listens: null before (no
    * guarded tool opens); undefined (the last verdict kept) when the hook names another control API
@@ -442,8 +452,24 @@ export async function startControlServer({
   const guardProbe = async () => {
     if (boundPort === null) return null;
     if (readEndpoints(paths).control !== `http://127.0.0.1:${boundPort}`) return undefined;
-    return probeT3Guard(t3GuardInstall(paths).hook);
+    return guardCheck(t3GuardInstall(paths).hook);
   };
+  /**
+   * After a guard check that failed (one of the start's can run out of time behind another ensure
+   * at a few hundred Bots), the check again off any request until one passes, and only then the
+   * ensure that opens the guarded tools (t3Guard/recheck.mjs). A sidecar never checks.
+   */
+  const guardRecheck = ensureOnStart
+    ? createGuardRecheck({
+        check: guardProbe,
+        ensure: (verdict) => {
+          // Stopped with this API (its close): only a Bots provider still there is written.
+          if (fs.existsSync(paths.claudeBotsDir)) ensureBotsSettings(paths, { t3GuardProbe: verdict });
+        },
+        afterMs: guardRecheckAfterMs,
+        onError,
+      })
+    : null;
   /**
    * On ensure: every untouched Bot's AGENTS.md brought up to date with this launcher's rules
    * (personaRefresh.mjs), then its quiet sessions restarted so the next turn reads it. `restart:
@@ -1160,6 +1186,7 @@ export async function startControlServer({
     if (codexTimer !== null) clearInterval(codexTimer);
     pickup?.stop();
     recount?.stop();
+    guardRecheck?.stop();
     signIn.close?.();
     clearInterval(pruneTimer);
   });
@@ -1177,7 +1204,9 @@ export async function startControlServer({
   if (ensureOnStart && fs.existsSync(paths.claudeBotsDir)) {
     void (async () => {
       try {
-        ensureBotsSettings(paths, { t3GuardProbe: await guardProbe() });
+        const verdict = await guardProbe();
+        ensureBotsSettings(paths, { t3GuardProbe: verdict });
+        guardRecheck?.after(verdict);
       } catch (error) {
         onError(error);
       }
