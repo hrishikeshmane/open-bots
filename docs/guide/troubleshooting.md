@@ -229,6 +229,13 @@ setup again. A `claude` somewhere else needs its folder on that `PATH`, then `op
 it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
 running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
 
+**Your Bots were signed in, and now a reply says "Sign in again".**
+Claude stopped accepting the sign-in (it ended, or was signed out elsewhere). Press **Sign in** on
+the card, or **Finish setting up** in the sidebar: **Connect Claude** signs you in again in the
+browser and brings you back to the chat, with no reload: press **Try again** on the card for the
+message that failed. `openbots status` says "the Bots' Claude sign-in has ended" once the server has
+checked it. A sign-in made in a terminal (`claude`, then `/login`) works too.
+
 **The desktop app says "OpenBots couldn't start".**
 Under it is what went wrong, then **Try again**. Another program holding a port OpenBots needs: the
 message names it, with "Close the program it names, then Try again." A full disk: "Free some space

@@ -104,6 +104,37 @@ describe("status blockers", () => {
     fs.rmSync(cache);
   });
 
+  it("says the sign-in ended when the server's probe, newer than the login file, refused it; a sign-in since then counts", () => {
+    fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
+    const login = path.join(paths.claudeBotsDir, ".credentials.json");
+    fs.writeFileSync(login, "{}");
+    const cache = path.join(layout.t3Home, "caches", "claude-bots.json");
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    const probe = (status, at) => {
+      fs.writeFileSync(cache, JSON.stringify({ instanceId: "claude-bots", driver: "claudeAgent", auth: { status } }));
+      fs.utimesSync(cache, at, at);
+    };
+    const written = fs.statSync(login).mtime.getTime() / 1000;
+    try {
+      probe("unauthenticated", written + 60);
+      assert.deepEqual(blockers(), [{ id: "sign-in", text: "the Bots' Claude sign-in has ended (Claude no longer accepts it): `openbots open`, and its first screen signs you in again" }]);
+      // Signed in again after that probe: the file is newer, so the old answer no longer counts.
+      probe("unauthenticated", written - 60);
+      assert.deepEqual(blockers(), []);
+      probe("authenticated", written + 60);
+      assert.deepEqual(blockers(), []);
+      // "unknown" (a probe that failed) is no refusal: nothing said, as before.
+      probe("unknown", written + 60);
+      assert.deepEqual(blockers(), []);
+      // A cloud or API-key sign-in the service keeps wins, as it does for a missing file.
+      probe("unauthenticated", written + 60);
+      assert.deepEqual(blockers({ serviceEnv: { CLAUDE_CODE_USE_BEDROCK: "1" } }), []);
+    } finally {
+      fs.rmSync(cache, { force: true });
+      fs.rmSync(login, { force: true });
+    }
+  });
+
   it("says in one line when the server has the Bots turned off, and what turns them on; on, nothing (QA v0.5)", () => {
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
     fs.writeFileSync(ownerLogin, "{}");

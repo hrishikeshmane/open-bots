@@ -40,6 +40,13 @@ import { readT3Settings } from "./t3Settings.mjs";
  */
 export const SIGN_IN_BLOCKER = "the Bots aren't signed in to Claude yet: `openbots open`, and its first screen signs you in (it installs Claude Code first if it's missing)";
 
+/**
+ * What `status` says when the Bots were signed in and the server's own probe, newer than the login
+ * file, says they no longer are (Claude refused the stored sign-in, or it ended): the login file is
+ * still there, so "not signed in yet" would be wrong, and saying nothing hid it.
+ */
+export const SIGN_IN_ENDED_BLOCKER = "the Bots' Claude sign-in has ended (Claude no longer accepts it): `openbots open`, and its first screen signs you in again";
+
 /** A cloud, API-key or token sign-in the Bots inherit: no login file is needed for it. */
 const INHERITED_SIGN_IN = Object.freeze(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]);
 
@@ -65,6 +72,15 @@ export function serverBotsAuth(layout) {
   if (cached?.instanceId !== "claude-bots" || cached?.driver !== "claudeAgent") return null;
   const status = cached?.auth?.status;
   return status === "authenticated" || status === "unauthenticated" ? status : null;
+}
+
+/** The server's last probe of the Bots' sign-in (its cache file) is newer than `file`. */
+function probedAfter(layout, file) {
+  try {
+    return fs.lstatSync(path.join(layout.t3Home, "caches", "claude-bots.json")).mtimeMs > fs.statSync(file).mtimeMs;
+  } catch {
+    return false;
+  }
 }
 
 /** The server's settings have the Bots' instance (`claude-bots`, or `id`) and it is turned off. */
@@ -108,9 +124,13 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
       }
     })();
     const inherited = INHERITED_SIGN_IN.some((name) => Boolean(env[name]) || Boolean(saved[name]));
+    const serverAuth = serverBotsAuth(layout);
+    const loginFile = path.join(ownerLoginStore({ env: { ...saved, ...env }, home: layout.userHome, platform }), ".credentials.json");
     if (!fs.existsSync(paths.claudeBotsDir)) blockers.push({ id: "sign-in", text: "the Bots aren't set up yet: `openbots setup`" });
-    else if (!inherited && serverBotsAuth(layout) !== "authenticated" && !fs.existsSync(path.join(ownerLoginStore({ env: { ...saved, ...env }, home: layout.userHome, platform }), ".credentials.json")) && !settingsSignIn(paths.claudeBotsDir)) {
-      blockers.push({ id: "sign-in", text: SIGN_IN_BLOCKER });
+    else if (!inherited && serverAuth !== "authenticated" && !settingsSignIn(paths.claudeBotsDir)) {
+      if (!fs.existsSync(loginFile)) blockers.push({ id: "sign-in", text: SIGN_IN_BLOCKER });
+      // A login file the server's probe refused after it was written: a sign-in since then is newer than the probe.
+      else if (serverAuth === "unauthenticated" && probedAfter(layout, loginFile)) blockers.push({ id: "sign-in", text: SIGN_IN_ENDED_BLOCKER });
     }
   }
   // Set up, but the server has them off: nothing runs (QA v0.5). A dev stack keeps them off unless --with-claude.
