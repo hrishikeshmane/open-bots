@@ -1,13 +1,14 @@
 # Decisions, December 2026
 
 This record continues [PLAN.md](PLAN.md), which stops on 2026-11-09. It covers the work from
-2026-12-11 to 2026-12-16, on `main` up to the merge of PR #300. Each entry says what was decided,
+2026-12-11 to 2026-12-17, on `main` up to the merge of PR #392. Each entry says what was decided,
 why, and the pull requests on `hrishikeshmane/open-bots` that carry it. Every PR named here is
 merged unless it says "not merged".
 
 Rules that bind later work (for contributors, not for people using OpenBots) are in
 [docs/dev/rules.md](../dev/rules.md), "Rules from the December 2026 work". They are not repeated
-here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is not tagged.
+here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is not tagged, and
+nothing has been published.
 
 ## Install and first run
 
@@ -91,6 +92,27 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   so the sidebar said this browser couldn't see the Bots until a reload (3 of 6 fresh upgrades). A
   Bot create cut off by a stopped computer is now cleaned up when the computer is back (it was 2 of
   5). #286
+- **The terminal gives the address a person opens, and no process numbers.** `openbots start`
+  says `OpenBots <version> is up:` and the web app's address, `status` says `running: OpenBots
+  <version> at` that address and shows each blocker as its sentence, and every stop says
+  `OpenBots stopped`. The ports, the engine's version and a blocker's id are in `status --verbose`
+  and `--json`. Why: the server's address is not the page anyone opens, and a process id or an
+  internal id is nothing a person can act on. #336, #358, #382
+- **The install guide gives the download per system** (172 MB Linux x64, 164 MB Linux arm64,
+  143 MB on a Mac), from the pinned server release's asset sizes. No test holds these numbers: the
+  pin records only the Linux x64 size. #382
+- **One sentence for "not on your PATH", for the person's own shell.** Setup, `npm run install-cli`
+  and `install.sh --no-setup` share `pathAdvice.mjs` (install.sh asks the release it just
+  installed, so the two cannot drift): `~/.bash_profile` for bash on a Mac, `fish_add_path` for
+  fish. Ctrl-C in the one-line installer says what setup says when stopped. #323, #353
+- **`openbots tools install` needs no restart.** The running launcher's provider pickup (every
+  30 s) puts the recorded tools first on the Bots' PATH. #336
+- **The desktop app's couldn't-start page adds the step a person at the app can take** for a busy
+  port and a full disk, and its launch check runs in a throwaway home and leaves a Mac's
+  `openbots://` handler alone. #324, #326, #359
+- **After pairing with the code, setup asks to connect this browser.** A code alone does not
+  connect the browser to the launcher, so a check that holds setup back is unread, not failed; the
+  screen no longer says a tool is missing. #383
 
 ## Safety
 
@@ -169,6 +191,41 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   the loop; uploads into one Bot's inbox run one at a time, so the quota is checked against every
   earlier upload, and a file gets its name only after its fsync. The fsync in guarded file writes
   stays, though it is now the largest stall left on that loop: it is a safety guard. #256
+- **The Bots settings never pass what Claude Code reads.** Claude Code ignores a settings file
+  over 2 MiB whole, and with it the sandbox, every deny and the tool guard; the shared Bots settings
+  grow with every Bot and passed that at about 650 Bots (measured: at 700 a home Bot's shell ran
+  unsandboxed). Now the launcher knows the size before it writes. Past the limit it writes a
+  lock-down: every tool denied, no MCP server, the sandbox on and required, every other deny kept.
+  If even that does not fit, a constant last resort with no host lists (`botsRules.mjs`
+  `lastResortRules`, about 2 KB), so the bound holds by construction. A new Bot is refused at 400
+  (`bots_limit`) or when the settings would pass the limit less a margin (`sandbox_limit`), before
+  anything is made; Bots that exist are never removed. The app names the lock-down "Too many Bots
+  to keep apart" and says to delete Bots or group chats; the full file comes back by itself. A Bot
+  folder's or a group chat seat's own settings follow the same rule. #318, #319, #332, #380
+- **On macOS a group chat seat denies each home Bot's folder by its own path.** The seat denied the
+  folder that holds them, but the Bots settings re-allow that same path and Seatbelt lets an equal
+  allow win, so a seat's shell could read every home Bot's `MEMORY.md` and `USER.md` on a Mac
+  (bubblewrap resolves it the other way; Linux was never affected). The per-Bot entries are capped
+  at 500, and past the cap a Bot is left out of the group chat with words, never with a deny
+  dropped. #313, #318
+- **A Bot folder's `.git` is an empty directory the launcher keeps.** Claude Code runs `git` in the
+  folder outside the sandbox when a session starts, so the folder must never become a repository;
+  the deny of `.git` used to bind an empty file on a missing path, which git 2.56 refuses, so every
+  git command a Bot ran there failed. The deny list is unchanged (`botFolderSettings.mjs`
+  `ensureGitStandIn`). What a Bot can do with git on each system is in the safety guide. #320,
+  #352, #390
+- **On macOS a Bot's lookup cache for Apple's `git` and `python3` stand-ins lives in its own temp
+  dir** (`xcrun_db` in its shell's environment). Every other Bot's sandbox already denies that dir.
+  A deny of the file by name was not added: a second entry per Bot doubled the Seatbelt profile to
+  1.3 MB at the 500-folder cap and every command failed with E2BIG, and the cap is never cut to make
+  room. It is proven instead by a tamper check with a control on a macOS runner. What a Bot gains,
+  choosing what its own later lookups resolve to, it could already do with its own PATH. #340
+- **On a Mac without Apple's command line tools, OpenBots says so and never runs `git` to find a
+  checkout.** There `git` is a stand-in that opens an install dialog. The launcher reads `.git`
+  files itself (`paths.mjs` `gitCheckoutAbove`, only stricter than git), and setup, status and the
+  app say to run `xcode-select --install`. #338, #362
+- **A QA stack keeps the host's own protections** (secret folders, other live installs, denied MCP
+  servers) for its private launcher: a safety setting is never dropped silently. #363
 
 ## Chat and feed
 
@@ -224,6 +281,31 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   is shown.** Why: on a full Chrome six cached pages held all six connections to the computer and the
   next page's request stalled. #271
 - **A search hit inside a handoff keeps the words it matched.** #273
+- **The composer's field is not React-controlled.** The app writes the field only when the text it
+  holds differs, and while the field has the focus it writes through the browser's own edit, so
+  undo steps back over a picked mention or command and never mixes old words in. Why: a controlled
+  textarea rewrote its text child on every render, which made the composer's `:has()` rules restyle
+  the whole composer on every key (about a third of the style work now). #342, #354
+- **A chat action typed out in full runs.** The `/` menu stays open after a space while the words
+  are the start of one of the chat's own action labels (`/new routine`, `/start fresh`). #367
+- **The newest row stays above the composer as it grows,** through the same pin a docking card
+  uses, with no glide; "Jump to latest" never rises above the chat's own top. #306
+- **A chat opens at its end when the "New" line would be stale.** The read mark is taken only once
+  the app is in sync with the server, not from the browser's saved copy. #374
+- **A page reconnects as soon as the computer answers again,** instead of waiting out a backoff of
+  up to five minutes: while the server is down the page checks its own address and retries at once
+  when it answers. #327
+- **A chat page that is already loaded renders without `React.lazy`** (`features/chat/chunk.tsx`),
+  and the Bot panel's code is its own chunk, fetched when the page is idle or the pill is hovered.
+  Why: a lazy page always arrived by a Suspense retry that other updates threw away, leaving the
+  pane blank for over a second on a slow machine. #345, #355
+- **Each group chat has its own composer and draft** (keyed by its address, as a Bot's chat is by
+  its chat). Text typed in one group chat could be sent to another. #372
+- **Smaller fixes:** keyboard focus after a queued message is sent or cancelled, and after a
+  routine's dialog closes; a Bot's sidebar line after a cancelled queued message; the chat header's
+  room for a long name; a copy button's quick swap (kept after its frames were read at 4x CPU against `main`);
+  the `@` menu's names at a large text size; fewer words on approval and draft cards; "Connect this
+  browser" on every signed-out line. #339, #360, #361, #364, #369, #370, #378, #385
 
 ## Bots and routines
 
@@ -269,6 +351,9 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **New group chat keeps what was filled in, for this tab.** Like New Bot, it keeps the name, the
   purpose, the Bots picked and the budget until the tab closes or the group chat is made. A kept
   pick of a Bot that is gone is dropped. #270
+- **An imported Bot whose name is taken starts at the next free name,** as a template's one tap
+  already did. #386
+- **A done Tasks row says its outcome once.** #384
 
 ## Avatars
 
@@ -315,6 +400,29 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **Scrolling a long Tasks page costs about half.** The page, the sidebar row and the badge share one
   build of the tasks, and a preview's answer rebuilds at most every 100 ms. At 2,000 rows a wheel
   frame's p95 went from about 90 ms to about 33 ms. #287
+- **The launcher's remaining long blocks run off its event loop:** making its own server session,
+  trying Codex's sandbox, and making phones' and browsers' credentials now run on a spawn, in the
+  same order and with the same words (the largest, a start's reconcile, held it for 1.4 s).
+  #321, #325, #328, #335
+- **The Bots settings ensure resolves each path once per pass.** It runs in one synchronous pass
+  inside `withCanonicalPaths`, which answers each resolved path from its first lookup and drops the
+  answers when the pass returns, so nothing async may run inside it. A first ensure at 400 Bots
+  went from 26 s to about 5.7 s, and one that changes nothing from 111 s to about 5 s, with the same
+  bytes written (checked by hashing everything the ensure writes at 12, 100 and 400 Bots in four
+  shapes). #341, #373
+- **The launcher's guarded writes may wait for the disk off its event loop** (`fsguard.mjs`
+  `writeManagedAsync`), used for the Bots' Codex folder configs: 1.5 to 2 s held at 200 Bots became
+  about 0.1 s. What stays unchanged: the data is fsync'ed before the rename that names it, the
+  folder checks run before and after the rename, and two writes of one file land in call order.
+  #365
+- **Log rotation keeps the lines written while it copies.** It reads the live log through one
+  descriptor until a read finds nothing, then truncates that descriptor, with a last pass of its
+  own bound; the loss left is a gap one system call long, and the stress test checks each lost line
+  against that gap. `.1` is opened so that a planted link is refused. #303, #322, #346
+- **Typing is measured on a fixed seeded clock** (35 to 55 ms between keys, the same for every app),
+  and the performance table was re-taken on the current `main`. #329, #343
+- **Tasks scrolls smoothly at 2,000 rows:** a face that comes into view during a scroll keeps its
+  still drawing until nothing has scrolled for 150 ms. #331
 
 ## Architecture
 
@@ -334,6 +442,23 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   handoff worker, the channels and browser hosts, readiness and the sandbox each lost their leaf
   parts to their own files, with tests unchanged. `docs/dev/architecture.md` names each package's
   seams and the checks that hold them. #203, #204, #205, #206, #210, #211, #212, #214
+- **Seven large files were split by pure moves:** the control API's request helpers
+  (`httpIo.mjs`), bot-kit's feed parts and outcome words, `destination.ts` (one entry re-exporting
+  five files, because the launcher loads it by module name), the chat's `FeedRow.tsx`, the
+  composer's types, slots, tiles and three hooks, calm-shots' seeding, surfaces and audit, and the
+  Bots' offline safety suite (`scripts/lib/botsOffline/`, one file per check group). A pure move is
+  judged by the added lines classified by script, a suite's verdict lines compared in order, and the
+  bytes where it is a safety file. `docs/dev/architecture.md` lists them. #371, #375, #376, #377,
+  #379, #387, #388, #389
+- **Every duration, delay and curve is a token in bot-ui's `theme.css`,** held by
+  `scripts/test/motion-tokens.test.mjs`, which also fails on an exit slower than its enter. A key's
+  action never animates, and reduced motion keeps the state change and drops the travel. #351, #368
+- **The Slack gateway journals DMs in arrival order.** Each DM's line waits for the one before it,
+  so a pairing code sent first is applied first and a file's download cannot reorder a person's
+  messages. The cost: a slow download holds the DMs after it (Slack redelivers them, deduplicated
+  by key). #391
+- **No work-unit names in comments or test titles.** A comment says what the code does and why;
+  history lives in git. #317
 
 ## Platforms
 
@@ -353,6 +478,10 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
   Bot's browser, so it would be a weaker product. #66
 - **Stock Ubuntu 24.04 needs one AppArmor step for Bots' commands.** Setup names the step. OpenBots
   never turns the restriction off itself and never runs sudo. #105, #130, #131
+- **The launcher's and scripts' tests run on macOS too:** the leftover-process check without
+  `/proc`, the listener checks (skipped only where who holds a port can't be told, with the reason),
+  install.sh's terminal test with BSD `script`, and the size-bound tests on a Mac's longer temp
+  paths. The group chat suite runs under Seatbelt on a Mac. #310, #311, #314, #349, #350
 
 ## Settings and look
 
@@ -404,6 +533,14 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **A phone lists no keyboard-only command** and draws no key caps in the command palette. #260
 - **One primary in Settings › Models and usage.** With neither Claude nor Codex set up, Codex's Set up
   is outlined, so Claude's Connect is the one filled button. #296
+- **Reduced motion is honoured where it was not:** the sidebar's re-sort and an answered Tasks row
+  no longer slide under Settings › Motion › Reduced, and jumps the app makes go straight there after
+  a key press. #351
+- **Nothing is cut at a 20 px text size on the touch shapes,** the Bot panel's model pill names the
+  model as the reference app's picker does, and New Bot's model chip is 44 px under a finger.
+  #307, #308, #316
+- **Settings › Models and usage waits for both reports before it judges Claude,** so it says
+  "Checking…" and then the truth, and never opens the row on some loads and not others. #357
 
 ## Testing
 
@@ -451,6 +588,26 @@ here. No release was cut in this period: the next version, `0.6.0-alpha.13`, is 
 - **Tests wait for the thing they check, with a deadline that names it.** Fixed waits in launcher,
   web and log-rotation tests were replaced. A refused fetch in the copies check is tried again before
   it fails. #291, #292, #293, #298
+- **The offline safety suites run every night on GitHub's runners, on Linux and on macOS** (jobs
+  `safety` and `safety-mac` in `e2e-nightly.yml`, or by hand with `part=safety`). The macOS job runs
+  the suites whose mechanisms exist there; a rule proven under one sandbox is not proven under the
+  other. #309, #330
+- **A safety suite's session refuses missing settings and proves the sandbox was on.**
+  `writeSessionSettings` throws on missing settings and reads the file back; a check that claims
+  "the sandbox refuses X" asks for a witness (one more write that must be refused) and fails as
+  "ran without a sandbox" otherwise; a check reads only the files its own session made. Why: a
+  session called without settings ran with no sandbox, and its "refused" lines meant nothing. #348
+- **An offline suite's scratch host is never inside a person's real home or install.** Claude reads
+  rules and skills from every folder above its working folder. #312, #347
+- **Suite fixes that change no product rule:** the Codex suite reads how today's Codex lists a skill
+  and gives a root control up to eight sessions for a probe Codex ignores; the Bot-browser suite
+  retries one known bubblewrap mount failure and nothing else; a browser check waits for a control
+  to be enabled before it clicks it; the fallback race reads every frame. #305, #315, #333, #337,
+  #366, #392
+- **Tests read nothing of the host's home:** the CLI output test makes its own. #334
+- **New by-hand tools:** a motion trace of the most used animations (`scripts/qa/motion-trace.ts`),
+  a soak that scrolls and reads the page at minutes 1, 20 and 60, `--help` for calm-shots and
+  `bots-settings-bytes`. #344, #356, #368, #381
 
 ## Open
 
@@ -473,15 +630,20 @@ These are questions about the product that are still to be decided.
 - Whether `openbots start` gets faster. That changes how its pairing code is made, so it waits until
   after the first release.
 - When to publish the first release, `0.6.0-alpha.13`, and everything about releasing.
-- Layout questions found at the touch shapes and at a larger text size: the Bot panel's Model pill
-  cuts a long model name at 1440 px; a running routine's row is cut in the panel; the composer, as it
-  grows, covers the newest row; the Computer tab's status words are cut; and at a 20 px text size on
-  a phone held sideways "Jump to latest" sits over the chat header and four lines or titles are cut.
-- How log rotation should work. It copies the log and then truncates it, which loses the lines a
-  writer adds in between (about one burst per rotation under a stress writer). No order of the steps
-  closes that; only writers that reopen their file would.
-- Whether the offline safety suites run in a workflow. None does yet; a nightly job needs a proof
-  run on a runner first.
+- Whether a running routine's row in the Bot panel may stay cut, as its layout rule says (its whole
+  name and time stay in its hover title, its accessible name and its dialog). The Model pill, the
+  composer over the newest row, the Computer tab's words, "Jump to latest" and the cut titles at a
+  20 px text size were fixed (#306, #307, #308).
+- Whether log writers should reopen their file. Rotation now loses only what lands in a gap one
+  system call long (#303, #322); only writers that reopen their file would close it.
+- Whether the pairing code should connect a browser fully. Today a code alone leaves it
+  half-connected, so a person must open a link anyway.
+- Whether Ctrl+Z right after a send should bring the sent words back (it does, as after deleting
+  them by hand), and whether the search palette should include group chat messages.
+- Whether a Bot should be able to keep a repository inside its own folder on a Mac (today only its
+  temporary folder works), and whether `openbots start` keeps a start-up code cache.
+- On a Mac: Codex Bots still warn under their own Seatbelt; Apple's other stand-ins (`make`,
+  `clang`, `swift`) and a Mac with the command line tools but no Xcode are not measured.
 
 Not proven yet, by anyone: a reply from a real model (every test used the fake agent), Safari on a
 real Mac, iPhone or iPad (larger text and finger sizes were checked in Chrome at those shapes),

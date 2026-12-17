@@ -173,8 +173,11 @@ What it does, in order:
    With `OPEN_BOTS_HOME` set to a folder of your own it stays off unless you add `-- --service`.
 
 It never uses `sudo` and never edits your shell's startup files: when `~/.local/bin` isn't on your
-`PATH` it prints the one line to add. Stopped with Ctrl-C, it says "Install stopped. Run the same
-command again to carry on.", and running the same line again carries on. Everything it writes is inside your home folder, with one
+`PATH` it prints the one line to add and the file your shell reads at a new terminal: `~/.zshrc`
+for zsh (a Mac's default), `~/.bash_profile` for bash on a Mac, `~/.bashrc` for bash on Linux, and
+a `fish_add_path` line for fish. `--no-setup` prints the same line. Stopped with Ctrl-C, it says
+"Install stopped. Run the same command again to carry on.", and running the same line again
+carries on. Everything it writes is inside your home folder, with one
 exception: on a Linux with no user service manager, the always-on service is two lines in your own
 crontab.
 
@@ -421,7 +424,9 @@ Setup and `openbots start` open a signed-in link in your browser when you run th
 (`xdg-open` on Linux). Over SSH, on a machine with no desktop, or from a script, they print it
 instead. It opens OpenBot's chat, or **Set up** if something still needs you. Open the link
 within a minute: it works once. The pairing code printed beside it can be typed on the app's
-Connect page instead, once, for 15 minutes. `openbots open` opens a new link; `openbots open
+Connect page instead, once, for 15 minutes. A code connects your chats only: **Set up** then
+says **Connect this browser**, because the browser still needs a link (from `openbots open`) or a
+code from a browser you connected before. `openbots open` opens a new link; `openbots open
 --print` prints it with a QR code, for a machine with no browser, and `openbots pair` prints it
 without one. Treat both as a password.
 
@@ -772,6 +777,13 @@ browser connect to. `openbots setup` is the same as on Linux, with less to do:
 - **Temp folder.** Claude keeps a sandboxed command's temp files in `<folder>/claude-<uid>` only
   while that path is 44 bytes or less. When `~/.openbots/bot-tmp` is longer (a long user name),
   OpenBots uses `/private/tmp/o<id>` instead (short enough for any user id), owner-only, and refuses one it doesn't own. It removes one whose state dir is gone.
+- **Apple's command line tools.** A Bot's `git` needs them, and so does its `python3` unless you
+  installed a Python of your own. Without them, `openbots status` and `openbots setup` say "Apple's
+  command line tools aren't installed", and **Settings › Advanced › Diagnostics** shows "A Bot's
+  git can't run on this Mac" (the desktop app too). Run `xcode-select --install` once; no restart
+  is needed.
+- **git.** A Bot can't keep a repository inside its own folder on a Mac; one in its `$TMPDIR` works
+  ([A Bot and git](safety.md#a-bot-and-git)).
 - **Ports.** Before it hands a credential to a port, OpenBots checks with `netstat` and `ps` that its
   own server holds it, as it does with `/proc` on Linux.
 - **Always on.** A login item (launchd), [Always on](#always-on).
