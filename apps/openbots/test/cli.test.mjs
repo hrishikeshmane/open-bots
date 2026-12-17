@@ -1356,3 +1356,43 @@ describe("openbots stop and uninstall with a service manager running OpenBots", 
     assert.deepEqual(result.stdout.split("\n").filter((line) => /stopped|not running|pid/.test(line)), ["[openbots] OpenBots stopped"]);
   });
 });
+
+describe("openbots stop with the connected-apps vault running", () => {
+  /** An install with a stand-in supervisor and a stand-in vault sidecar, each a group of its own whose command line names its file, as the real ones do. */
+  const stopWith = async (args) => {
+    const base = scratchDir("openbots-cli-stop-vault-");
+    const state = path.join(base, "state");
+    const { resolveLayout } = await import("../src/paths.mjs");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
+    const vaultRun = path.join(state, "executor", "run");
+    fs.mkdirSync(layout.runDir, { recursive: true });
+    fs.mkdirSync(vaultRun, { recursive: true });
+    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
+    const vault = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(vaultRun, "sidecar.json")], { stdio: "ignore", detached: true });
+    fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
+    fs.writeFileSync(path.join(vaultRun, "sidecar.pid"), `${vault.pid}\n`);
+    const gone = new Promise((resolve) => vault.on("exit", resolve));
+    try {
+      const result = await cliAsync(args, { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" });
+      return { result, vaultPid: vault.pid, vaultExit: await Promise.race([gone.then(() => "stopped"), new Promise((resolve) => setTimeout(() => resolve("still running"), 5000))]) };
+    } finally {
+      supervisor.kill("SIGKILL");
+      vault.kill("SIGKILL");
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  };
+
+  it("stops the vault too and says one line, with no process ids", async () => {
+    const { result, vaultExit } = await stopWith(["stop"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(vaultExit, "stopped", "the vault was stopped with OpenBots");
+    assert.deepEqual(result.stdout.split("\n").filter((line) => line !== ""), ["[openbots] OpenBots stopped"], result.stdout);
+  });
+
+  it("--verbose names the vault it stopped", async () => {
+    const { result, vaultPid, vaultExit } = await stopWith(["stop", "--verbose"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(vaultExit, "stopped");
+    assert.match(result.stdout, new RegExp(`^\\[openbots\\] stopped Executor \\(sidecar pid ${vaultPid}\\)$`, "m"), result.stdout);
+  });
+});
