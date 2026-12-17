@@ -2,10 +2,12 @@
 // (scripts/qa/fixtures/claude-stub-cli.mjs points it here): no model, no network, no credentials.
 // Told what each turn does, in order (`next`); a turn with nothing queued answers one line of text:
 //   { kind: "answer", text }      one text reply;
-//   { kind: "run", command, force? }  asks for a Bash call (`command`): Claude itself raises the
+//   { kind: "run", command, force?, name?, input? }  asks for a Bash call (`command`): Claude itself raises the
 //                                 approval card and runs it in its sandbox; once the result comes back,
 //                                 says "Ran it." ("I couldn't run it." when the call was refused or
 //                                 failed); the result is kept in `results`, word for word.
+//                                 `name` and `input`: another tool, or Bash with an input of its own
+//                                 (`command` is then only the result's label);
 //                                 `force`: asked for even when Claude offers no tool at all (a
 //                                 locked-down Bot is offered none), as the offline suite's (size-lock);
 //   { kind: "refuse" }            this turn's token is refused, the way the API refuses an expired or
@@ -140,7 +142,7 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
         const back = resultsOf(last?.content);
         if (!turn.asked) {
           turn.asked = true;
-          return void stream(res, [{ type: "tool_use", id: `toolu_stub_${serial + 1}`, name: "Bash", input: { command: turn.command, description: "Run the command asked for" } }], "tool_use");
+          return void stream(res, [{ type: "tool_use", id: `toolu_stub_${serial + 1}`, name: turn.name ?? "Bash", input: turn.input ?? { command: turn.command, description: "Run the command asked for" } }], "tool_use");
         }
         turn.done = true;
         for (const block of back) results.push({ command: turn.command, isError: block.is_error === true, text: typeof block.content === "string" ? block.content : textOf(block.content) });
