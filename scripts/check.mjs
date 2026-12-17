@@ -22,6 +22,7 @@ import * as path from "node:path";
 
 import { fail, log, repoRoot, run } from "./lib/common.mjs";
 import { unmountedPackages, vendorDirt } from "./overlay.mjs";
+import { outsideTestArgs } from "./lib/wsArgs.mjs";
 
 const args = new Set(process.argv.slice(2));
 // Every scripts/test/*.test.mjs, listed here rather than by a shell glob, so a new test runs
@@ -32,13 +33,12 @@ const SCRIPT_TESTS = fs
   .sort()
   .map((name) => path.join("scripts", "test", name));
 const node = (script, ...rest) => {
-  if (script === "--test-launcher") {
-    return run(process.execPath, ["--import", "./test/standInPath.mjs", "--test", "test/*.test.mjs"], { gentle: true, cwd: path.join(repoRoot, "apps", "openbots") });
-  }
-  if (script === "--test-desktop") {
-    // The desktop app's own tests need nothing installed (electron is only for its build).
-    const tests = fs.readdirSync(path.join(repoRoot, "apps", "desktop", "test")).filter((name) => name.endsWith(".test.mjs")).sort();
-    return run(process.execPath, ["--test", ...tests.map((name) => path.join("test", name))], { gentle: true, cwd: path.join(repoRoot, "apps", "desktop") });
+  if (script === "--test-launcher" || script === "--test-desktop") {
+    // The same arguments `node scripts/ws.mjs test openbots` (or @open-bots/desktop) runs. The
+    // desktop app's own tests need nothing installed (electron is only for its build).
+    const dir = script === "--test-launcher" ? "apps/openbots" : "apps/desktop";
+    const tests = fs.readdirSync(path.join(repoRoot, dir, "test")).filter((name) => name.endsWith(".test.mjs")).sort();
+    return run(process.execPath, outsideTestArgs(dir, [], tests), { gentle: true, cwd: path.join(repoRoot, dir) });
   }
   if (script === "--test-scripts") {
     // The launcher's stand-ins too (a scratch HOME, no host tools, the live ports refused): standInPath.mjs.
