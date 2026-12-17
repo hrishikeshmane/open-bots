@@ -559,7 +559,8 @@ export const Composer = memo(forwardRef<
       })),
     [props.mentions],
   );
-  const trigger = detectComposerTrigger(text, caret, { mentions: props.mentions !== undefined });
+  const phrases = useMemo(() => (props.commands ?? []).flatMap((item) => (item.type === "action" ? [item.label] : [])), [props.commands]);
+  const trigger = detectComposerTrigger(text, caret, { mentions: props.mentions !== undefined, phrases });
   const menuKey = trigger === null ? null : `${trigger.kind}:${trigger.start}:${trigger.query}`;
   const triggerKey = trigger === null ? null : `${trigger.kind}:${trigger.start}`;
   if (menuClosed !== null && triggerKey !== menuClosed) setMenuClosed(null);

@@ -853,6 +853,22 @@ describe("the / menu, ↑ history and T3 file attachments", () => {
     expect(document.querySelector("[data-testid=composer-menu]")).toBeNull();
   });
 
+  it("runs an action typed out in full with its space (\"/start fresh\"), never sends those words to the Bot", async () => {
+    const ran: Array<string> = [];
+    const sent: Array<string> = [];
+    const commands = [
+      { id: "a:fresh", type: "action", label: "Start fresh", description: "A new home chat", run: () => ran.push("fresh") },
+      { id: "a:routine", type: "action", label: "New routine…", description: "Run something on a schedule", run: () => ran.push("routine") },
+    ];
+    const view = render({ phone: false, runtimeLocked: true, onSend: (async (text: string) => (sent.push(text), true)) as never, extra: { commands } });
+    await typeAt(view, "/start fresh");
+    expect(menuLabels()).toEqual(["Start freshA new home chat"]);
+    await key("Enter");
+    expect(ran).toEqual(["fresh"]);
+    expect(sent).toEqual([]);
+    expect(field(view).value).toBe("");
+  });
+
   it("Esc keeps the menu shut while that / stays, and once it is deleted a new / opens it again", async () => {
     const commands = [{ id: "p:compact", type: "prompt", kind: "command", name: "compact", label: "/compact", description: "Summarise" }];
     const view = render({ phone: false, runtimeLocked: true, extra: { commands } });
