@@ -246,7 +246,14 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
   locked-down Bot still answers people; under the last resort nothing of the host reaches its
   model request (`verify:bots-offline` size-lock-context). The state's `settingsSize`
   records it; readiness's Sandbox row blocks with what to do, and a Bot's chat says the same. The
-  next ensure that fits writes the full file again. A Bot folder's own `.claude/settings.json` gets
+  next ensure that fits writes the full file again: an in-app delete runs one, a restart does, and
+  while locked down the launcher looks every 15 s whether the folders the ensure counts (Bot folders
+  and group chat seats) are still the number it recorded (`control/lockdownRecount.mjs`, a listing
+  that writes nothing); when not (folders removed by hand), it runs the same ensure an in-app delete
+  runs, once, off any request, and waits at least five times that ensure's own time before it looks
+  again (an ensure at this size holds the launcher's thread for seconds). It changes when the ensure
+  runs, never what it writes: `test/lockdownRecount.test.mjs` compares the bytes after a lift with a
+  restart's on the same disk, and a host still over stays locked. A Bot folder's own `.claude/settings.json` gets
   the same treatment (`botFolderSettings.mjs folderLockdown`), and one found over 2 MiB (Claude
   ignores it, so nothing in it held) is set aside as `settings.json.too-large` and written again.
 - Proof: `test/botsSettingsBound.test.mjs` (each guard removed in turn fails one), `bots.test.mjs`
