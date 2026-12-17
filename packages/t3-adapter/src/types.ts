@@ -849,6 +849,8 @@ export type ChatItem = ChatItemCommon &
         readonly exitCode: number | null;
         readonly failed: boolean;
         readonly outputOmitted: boolean;
+        /** It failed before it started (Claude Code refused it: callOutcome.ts). Only a full item (`thread.getItem`) can say. */
+        readonly neverRan?: true;
         /** T3's synthetic "Preparing workspace" step (hidden). */
         readonly workspacePreparation: boolean;
       }
@@ -877,6 +879,8 @@ export type ChatItem = ChatItemCommon &
         readonly input: ChatToolInput;
         readonly outputFailed: boolean;
         readonly outputOmitted: boolean;
+        /** It failed before it started (Claude Code refused it: callOutcome.ts). Only a full item (`thread.getItem`) can say. */
+        readonly neverRan?: true;
         /** Ids the compact output keeps (`scheduledTaskId`, `threadId`, …). */
         readonly outputIds: Readonly<Record<string, string>>;
         readonly htmlRender: ChatHtmlRender | null;

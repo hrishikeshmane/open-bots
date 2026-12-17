@@ -83,4 +83,11 @@ describe("foldSummary with a collapsed group", () => {
     const denied = step("b", { label: "Declined", mono: "rm -rf ./tmp/exports", status: "neutral", declined: "declined" });
     expect(foldSummary([note, denied])).toBe("Used Notes integration and declined a command");
   });
+
+  it("never says a command the provider refused before it started was run", () => {
+    // A locked-down Bot: Claude Code refused the Bash call ("No such tool available").
+    const refused = step("b", { icon: "command", label: "Couldn't run", mono: "touch", status: "fail", refused: true });
+    expect(foldSummary([refused])).toBe("Couldn't run touch");
+    expect(foldSummary([step("a", { label: "Read", mono: "x.md", icon: "read" }), refused])).toBe("Read 1 file and couldn't run a command");
+  });
 });

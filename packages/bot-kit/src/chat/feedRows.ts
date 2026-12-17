@@ -558,6 +558,12 @@ export interface FeedOptions {
    */
   readonly codexCalls?: ReadonlyMap<string, CodexCallResult> | null;
   /**
+   * The failed calls (item ids) whose full item says Claude Code refused them before they started
+   * (the adapter's `neverRan`, read with `thread.getItem`: the wire leaves the result out). Their
+   * steps read "Couldn't run touch", never "Ran touch".
+   */
+  readonly neverRan?: ReadonlySet<string> | null;
+  /**
    * A provider's model (`modelNameKey`) → its name as the server lists it ("GPT-5.6 Luna"), for the
    * switch chip. By instance too: two providers can share a slug ("default"), Q-31.
    */

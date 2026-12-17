@@ -455,6 +455,18 @@ describe("real-provider shapes", () => {
     position = counter;
   });
 
+  it("a call Claude Code refused before it started reads \"Couldn't run\" once its full item says so, and its fold says it too", () => {
+    const counter = position;
+    const touch = item("command", { title: "touch", command: "touch notes.md", program: "touch", exitCode: null, failed: true, outputOmitted: true, workspacePreparation: false, status: "failed", nativeId: "t1" });
+    const view = chat([user("make a note"), touch, say("I couldn't run it.")]);
+    const step = (options: Record<string, unknown>) => steps(derive(view, { expandedRunIds: new Set(["r1"]), ...options })).find((row) => row.itemId === touch.id);
+    // Before the read (or when the read says it ran): the words it always had.
+    expect(step({})).toMatchObject({ label: "Ran", mono: "touch", status: "fail" });
+    expect(step({ neverRan: new Set(["other"]) })).toMatchObject({ label: "Ran" });
+    expect(step({ neverRan: new Set([touch.id]) })).toMatchObject({ label: "Couldn't run", mono: "touch", status: "fail", refused: true });
+    position = counter;
+  });
+
   it("codex-bots: a patch's card names its files from the rollout (T3 has no item while it asks, CP-03), and its step counts both (CP-06)", () => {
     const counter = position;
     const paths = ["/bots/scout/USER.md", "/bots/scout/MEMORY.md"];
