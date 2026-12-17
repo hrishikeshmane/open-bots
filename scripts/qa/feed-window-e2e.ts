@@ -598,6 +598,26 @@ async function loadChat(page: Page, reload = false) {
   return ev<{ frames: Array<{ t: number; st: number; sh: number; ch: number; rows: number; lastKey: string; lastTop: number; lastBottom: number; viewH: number; atTop: boolean; line: boolean; pill: boolean }>; firstRowsAt: number | null }>(page, "__fwOpen");
 }
 
+/**
+ * Waits until the server has the chat read up to its newest message, as a person who has looked at
+ * it leaves it. The seeded turns all came after T3's first read mark, so until a page marks the chat
+ * read it opens at its "New" line (designed). A new browser's first page (the pairing link, then the
+ * home page, which shows this pinned chat) marks it in a task after it loads: a fixed sleep raced
+ * that on a busy machine, and the first load then opened at the line.
+ */
+async function readOnServer(threadId: string, label: string) {
+  const started = Date.now();
+  let seen: { mark: string | null; newest: string | null } = { mark: null, newest: null };
+  for (;;) {
+    // The projection's times are date objects; their JSON is the ISO string.
+    const projection = JSON.parse(JSON.stringify(await withT3Script(t3(), (client) => client.projection(threadId)))) as { thread?: { lastVisitedAt?: string | null }; messages?: ReadonlyArray<{ createdAt?: string }> };
+    seen = { mark: projection.thread?.lastVisitedAt ?? null, newest: (projection.messages ?? []).map((message) => message.createdAt ?? "").sort().at(-1) ?? null };
+    if ((seen.mark !== null && seen.newest !== null && Date.parse(seen.mark) >= Date.parse(seen.newest)) || Date.now() - started > 30_000) break;
+    await sleep(250);
+  }
+  check(`${label}: the chat is read on the server before it opens`, seen.mark !== null && seen.newest !== null && Date.parse(seen.mark) >= Date.parse(seen.newest), { ...seen, waitedMs: Date.now() - started });
+}
+
 /** Check 1: the chat lands at its last message at once and stays there; the window's DOM is sound. */
 async function openChecks(page: Page, label: string, marker: string | null, reload = false) {
   const open = await loadChat(page, reload);
@@ -911,6 +931,7 @@ try {
   watchErrors(desk, "1440");
 
   await phase("open", async () => {
+    await readOnServer(seeded.threadId, "open setup");
     await openChecks(desk, "open (first load)", server.marker);
     await openChecks(desk, "open (reload, from the cache)", server.marker, true);
   });

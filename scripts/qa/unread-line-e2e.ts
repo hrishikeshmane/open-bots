@@ -172,6 +172,25 @@ const READ = String.raw`(() => {
 })()`;
 type Read = { rows: number; line: { text: string; top: number; bottom: number; viewHeight: number; focusable: boolean } | null; before: { key: string; row: string | null; text: string } | null; after: Array<{ key: string; row: string | null; text: string }>; gap: number; jump: string | null };
 
+/**
+ * Waits until the server has the chat read up to its newest message, as a person who has looked at
+ * it leaves it. A new browser's first page (the pairing link, then the home page, which shows this
+ * chat) marks it in a task after it loads; a chat never looked at shows the line over every reply
+ * since T3's first read mark (designed). A fixed sleep raced that on a busy machine, and the first
+ * shape's "looked at, nothing new" open found the line.
+ */
+async function readOnServer(threadId: string, label: string) {
+  const started = Date.now();
+  let seen: { mark: string | null; newest: string | null } = { mark: null, newest: null };
+  for (;;) {
+    // The projection's times are date objects; their JSON is the ISO string.
+    const projection = JSON.parse(JSON.stringify(await withT3Script(t3(), (client) => client.projection(threadId)))) as { thread?: { lastVisitedAt?: string | null }; messages?: ReadonlyArray<{ createdAt?: string }> };
+    seen = { mark: projection.thread?.lastVisitedAt ?? null, newest: (projection.messages ?? []).map((message) => message.createdAt ?? "").sort().at(-1) ?? null };
+    if ((seen.mark !== null && seen.newest !== null && Date.parse(seen.mark) >= Date.parse(seen.newest)) || Date.now() - started > 30_000) break;
+    await sleep(250);
+  }
+  check(`${label}: the chat is read on the server before it opens`, seen.mark !== null && seen.newest !== null && Date.parse(seen.mark) >= Date.parse(seen.newest), { ...seen, waitedMs: Date.now() - started });
+}
 /** Opens a page of the app and waits until its feed has rows and has settled (the chat marks itself seen meanwhile). */
 async function open(page: Page, url: string) {
   await page.goto(url);
@@ -238,6 +257,7 @@ try {
       { label: "390 light", width: 390, height: 844, touch: true },
     ]) {
       const page = await newPage(shot);
+      await readOnServer(threadId, `${shot.label} setup`);
       const first = await open(page, `${web}/bots/${SLUG}`);
       check(`${shot.label}: looked at, nothing new: no line`, first.line === null, { rows: first.rows });
       await leave(page);
