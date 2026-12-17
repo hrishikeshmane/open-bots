@@ -161,6 +161,15 @@ describe("the guard's check again after one that failed", () => {
     assert.equal(recheck.pending(), false);
     assert.equal(timers.fire(), false);
     assert.equal(checks, 0);
+    // After a written pass, the next failure waits the shortest time again.
+    recheck.after({ ok: false });
+    timers.fire();
+    await settle();
+    assert.deepEqual(timers.waits.slice(-2), RECHECK_AFTER_MS.slice(0, 2));
+    recheck.after({ ok: true });
+    recheck.after({ ok: false });
+    assert.equal(timers.waits.at(-1), RECHECK_AFTER_MS[0]);
+    recheck.stop();
     // A check this API may not judge (another control API's hook) is no verdict: nothing more is scheduled.
     const quiet = createGuardRecheck({ check: async () => undefined, ensure: () => assert.fail("no ensure"), ...handTimers() });
     assert.equal(await quiet.tick(), "skipped");
@@ -197,7 +206,7 @@ describe("the guard's check again after one that failed", () => {
   it("stop ends the checks: a waiting one never runs, one under way ensures nothing and schedules nothing", async () => {
     const waiting = handTimers();
     let checks = 0;
-    const idle = createGuardRecheck({ check: async () => (checks++, { ok: true }), ensure: () => assert.fail("stopped"), ...waiting });
+    const idle = createGuardRecheck({ check: async () => (checks++, { ok: true }), ensure: () => checks++, ...waiting });
     idle.after({ ok: false });
     idle.stop();
     assert.equal(waiting.fire(), false);
@@ -205,7 +214,8 @@ describe("the guard's check again after one that failed", () => {
     for (const answer of [{ ok: true }, { ok: false }]) {
       const timers = handTimers();
       let release;
-      const recheck = createGuardRecheck({ check: () => new Promise((resolve) => (release = resolve)), ensure: () => assert.fail("stopped"), ...timers });
+      let ensures = 0;
+      const recheck = createGuardRecheck({ check: () => new Promise((resolve) => (release = resolve)), ensure: () => ensures++, ...timers });
       recheck.after({ ok: false });
       timers.fire();
       recheck.stop();
@@ -213,6 +223,7 @@ describe("the guard's check again after one that failed", () => {
       await settle();
       recheck.after({ ok: false });
       assert.equal(timers.fire(), false, `stopped while a check that ${answer.ok ? "passes" : "fails"} was under way`);
+      assert.equal(ensures, 0);
     }
   });
 
@@ -335,11 +346,19 @@ describe("the launcher's control API checks the guard again", () => {
   it("writes nothing when the Bots provider's settings dir went away before a check passed", async () => {
     let lateFor = 2;
     let checks = 0;
-    const { host, close } = await serve(async (hook) => (checks++, lateFor-- > 0 ? late(hook) : await probeT3Guard(hook)), { guardRecheckAfterMs: [40] });
+    const { host, close } = await serve(
+      async (hook) => {
+        const result = lateFor-- > 0 ? late(hook) : await probeT3Guard(hook);
+        checks++;
+        return result;
+      },
+      { guardRecheckAfterMs: [40] },
+    );
     try {
       await waitFor(() => checks >= 1 && botsProviderInfo(host.paths).t3GuardProblem !== "not checked yet", "the start's check");
       fs.rmSync(host.paths.claudeBotsDir, { recursive: true, force: true });
       await waitFor(() => checks >= 3, "a check that passed");
+      assert.equal(lateFor < 0, true);
       await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(fs.existsSync(host.paths.claudeBotsDir), false);
     } finally {
