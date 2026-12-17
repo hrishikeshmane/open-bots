@@ -10,7 +10,7 @@ describe("normalizeCodexBotsInfo", () => {
     expect(info.sandbox).toEqual({ available: null, problem: null });
     expect(info.codexConfigInFolder).toEqual([{ folder: "/b/alpha", names: [".codex"] }]);
     expect(info.approvalChecks).toEqual({ read: 0, unread: 0, lastReadAt: null, lastUnread: null });
-    expect(info.verified).toEqual({ state: "unverified", reason: null, codexVersion: null, passedAt: null });
+    expect(info.verified).toEqual({ state: "unverified", reason: null, codexVersion: null, passedAt: null, command: null });
     expect(normalizeCodexBotsInfo(null).providerEnvironment).toEqual([]);
   });
   it("keeps what the launcher sends", () => {
