@@ -45,7 +45,7 @@ import { seatsNotIsolated } from "../apps/openbots/src/control/botsSettingsState
 import { MAX_DENIED_BOT_FOLDERS, seatFolder, writeSeatFolder } from "../apps/openbots/src/control/roomSeats.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
 import { botsPath, botsProviderEnvironment, botTmpTooLong, sandboxSupport, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
-import { sandboxKind } from "./lib/offlineSandbox.mjs";
+import { sandboxKind, writeSessionSettings } from "./lib/offlineSandbox.mjs";
 import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { reapProcessesUnder } from "./lib/codexOffline.mjs";
@@ -247,7 +247,8 @@ const apiUrl = await new Promise((resolve) => api.listen(0, "127.0.0.1", () => r
  * each step's tool result `{ id, error, text }` by step index, the cards raised, the init message.
  */
 async function session(label, { folder, steps, answer, instanceSettings = instance, folderSettings = null }) {
-  fs.writeFileSync(instanceFile, `${JSON.stringify(instanceSettings, null, 2)}\n`, { mode: 0o600 });
+  // Throws on anything but a plain object, or a file that doesn't read back as it (offlineSandbox.mjs).
+  writeSessionSettings(instanceFile, instanceSettings);
   const seatFile = path.join(folder, ".claude", "settings.json");
   const original = fs.readFileSync(seatFile, "utf8");
   if (folderSettings !== null) fs.writeFileSync(seatFile, `${JSON.stringify(folderSettings, null, 2)}\n`);
