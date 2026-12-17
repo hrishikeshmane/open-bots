@@ -52,7 +52,7 @@ vi.mock("./useReadiness", () => ({
 }));
 vi.mock("./ReadinessChecklist", () => ({ ActionButton: () => null }));
 vi.mock("../connection/launcher", () => ({ recheck: vi.fn(async () => ({ ok: true })), setUpBots: vi.fn(async () => ({ ok: true })) }));
-const directoryRecords = vi.hoisted(() => ({ current: [] as Array<{ slug: string; state: { primary?: boolean } | null; homeThread: { createdAt: string; updatedAt: string; latestRunCompletedAt: string | null; latestRunStartedAt: string | null; latestUserMessageAt: string | null } | null }> }));
+const directoryRecords = vi.hoisted(() => ({ current: [] as Array<{ slug: string; project: object | null; state: { primary?: boolean } | null; homeThread: { createdAt: string; updatedAt: string; latestRunCompletedAt: string | null; latestRunStartedAt: string | null; latestUserMessageAt: string | null } | null }> }));
 vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: "ready", records: directoryRecords.current }), primarySlugOf: (records: ReadonlyArray<{ slug: string; state: { primary?: boolean } | null }>) => records.find((record) => record.state?.primary === true)?.slug ?? null }));
 vi.mock("../../lib/prefs", () => ({ writePrefs: () => undefined }));
 vi.mock("../../lib/toast", () => ({ toast: () => undefined }));
@@ -60,11 +60,14 @@ vi.mock("../bots/OpenBotStarter", () => ({ useOpenBotStart: () => ({ due: false 
 vi.mock("../bots/FirstBotOffer", () => ({ FirstBotOffer: () => null }));
 vi.mock("../connection/firstRun", () => ({ takeJustPaired: () => false }));
 vi.mock("../home/useLandingBot", () => ({ useLandingBot: () => null }));
+const panelRequests = vi.hoisted(() => [] as Array<unknown>);
+vi.mock("../details/panelNav", () => ({ requestPanelPlace: (place: unknown) => void panelRequests.push(place) }));
 vi.mock("@tanstack/react-router", async () => {
   const { createElement } = await import("react");
   return {
     useNavigate: () => () => undefined,
-    Link: (props: { readonly to: string; readonly children?: unknown; readonly "data-testid"?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"] }, props.children as never),
+    Link: (props: { readonly to: string; readonly children?: unknown; readonly "data-testid"?: string; readonly onClick?: () => void }) =>
+      createElement("a", { href: props.to, "data-testid": props["data-testid"], onClick: (event: Event) => (event.preventDefault(), props.onClick?.()) }, props.children as never),
   };
 });
 
@@ -185,13 +188,16 @@ describe("the one setup screen", () => {
     status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
     const thread = (at: string, ran: string | null) => ({ createdAt: at, updatedAt: at, latestRunCompletedAt: ran, latestRunStartedAt: ran, latestUserMessageAt: ran });
     directoryRecords.current = [
-      { slug: "chief", state: { primary: true }, homeThread: thread("2026-01-01T00:00:00Z", null) },
-      { slug: "notes", state: null, homeThread: thread("2026-01-02T00:00:00Z", "2026-03-01T00:00:00Z") },
-      { slug: "old-helper", state: null, homeThread: thread("2026-01-03T00:00:00Z", "2026-02-01T00:00:00Z") },
+      { slug: "chief", project: {}, state: { primary: true }, homeThread: thread("2026-01-01T00:00:00Z", null) },
+      { slug: "notes", project: {}, state: null, homeThread: thread("2026-01-02T00:00:00Z", "2026-03-01T00:00:00Z") },
+      { slug: "old-helper", project: {}, state: null, homeThread: thread("2026-01-03T00:00:00Z", "2026-02-01T00:00:00Z") },
+      // A folder the server doesn't know (made on disk): no chat to open its panel over.
+      { slug: "on-disk", project: null, state: null, homeThread: null },
     ];
     onTestFinished(() => {
       status.current = before;
       directoryRecords.current = [];
+      panelRequests.length = 0;
     });
     info = normalizeBotsProviderInfo({
       instanceId: "claude-bots",
@@ -203,7 +209,11 @@ describe("the one setup screen", () => {
     const screen = await openSetup();
     const link = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-delete]");
     expect(link?.textContent).toBe("Delete a Bot you don't use");
-    expect(link?.getAttribute("href")).toBe("/bots/old-helper/delete");
+    expect(link?.getAttribute("href")).toBe("/bots/old-helper");
+    // Its chat, with the panel's Delete open over it (what `/bots/<slug>/delete` asks for, which from here would close back to this page).
+    panelRequests.length = 0;
+    await act(async () => link?.click());
+    expect(panelRequests).toEqual([{ slug: "old-helper", tab: "advanced", page: null, dialog: "delete" }]);
   });
 
   it("AppArmor blocks the sandbox (stock Ubuntu 23.10+): the one sudo step, why in plain words, and how to undo it one tap away", async () => {

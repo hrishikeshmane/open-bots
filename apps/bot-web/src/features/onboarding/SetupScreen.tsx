@@ -25,6 +25,7 @@ import { FirstBotOffer } from "../bots/FirstBotOffer";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { takeJustPaired } from "../connection/firstRun";
 import { CommandLine, PHONE_TAP } from "../connection/ui";
+import { requestPanelPlace } from "../details/panelNav";
 import { useLandingBot } from "../home/useLandingBot";
 import { ConnectClaude } from "./ConnectClaude";
 import { ActionButton } from "./ReadinessChecklist";
@@ -201,9 +202,11 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
   // the chat's blocker says the same (bot-kit runBlocker.ts).
   const lockedDown = check.id === "sandbox" && check.summary === LOCKED_DOWN_SUMMARY;
   const words = lockedDown ? { title: "Too many Bots to keep apart", line: () => `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` } : FIX_WORDS[check.id];
-  // The way to what it asks: the Delete dialog of the Bot used least recently (it names the Bot and asks first).
+  // The way to what it asks: the Delete dialog of the Bot used least recently (it names the Bot and
+  // asks first), in its panel over its chat. Only a Bot the server knows has a chat to open.
   const directory = useBotDirectory();
-  const toDelete = lockedDown ? leastUsedBot(directory.records.map((record) => ({ slug: record.slug, usedAt: activityAt(record.homeThread) })), primarySlugOf(directory.records)) : null;
+  const deletable = directory.records.filter((record) => record.project !== null);
+  const toDelete = lockedDown ? leastUsedBot(deletable.map((record) => ({ slug: record.slug, usedAt: activityAt(record.homeThread) })), primarySlugOf(directory.records)) : null;
   const command = check.commands[0] ?? null;
   return (
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
@@ -227,7 +230,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
           What this changes, and how to undo it
         </a>
       ) : toDelete !== null ? (
-        <Link className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center" data-testid="setup-fix-delete" to={botPath(toDelete, "delete")}>
+        <Link className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center" data-testid="setup-fix-delete" onClick={() => requestPanelPlace({ slug: toDelete, tab: "advanced", page: null, dialog: "delete" })} to={botPath(toDelete)}>
           Delete a Bot you don't use
         </Link>
       ) : check.id === "sandbox" && !lockedDown ? (
