@@ -2,5 +2,5 @@ $ openbots pair --json
 exit 1
 --- stdout
 --- stderr
-[openbots] error: this install (~/openbots-state) hasn't started yet; start it first (`openbots start`)
-[openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).
+[openbots] error: OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it
+[openbots] SERVER_MISSING: Run `openbots setup` (on the dev stack: `npm run setup`).

@@ -574,6 +574,9 @@ describe("uninstall.mjs", () => {
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(appPaths(layout).appRoot), false);
     assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
+    // The Bots sign in with the owner's own Claude Code login (sandbox.mjs ownerLoginStore): the line claims only that uninstall leaves both alone.
+    assert.ok(done.includes("OpenBots is uninstalled. If you connected apps, also revoke OpenBots' access at each service (removing its files doesn't). Your own ~/.claude and ~/.codex are left as they are."), done.join("\n"));
+    assert.doesNotMatch(done.join("\n"), /never used/);
   });
 
   it("without --purge, says what stays and its size, and how to delete it with nothing of OpenBots left (no npx)", async () => {

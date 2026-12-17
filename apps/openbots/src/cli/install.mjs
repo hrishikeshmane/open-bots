@@ -245,7 +245,7 @@ export async function runInstall(cli, command) {
             if (stopped && cli.saidStopped !== before) cli.say("OpenBots stopped");
           }
           await locked(cli, () => stopUnlocked(cli, { quietIfStopped: stopped }));
-          await stopManagedExecutor(cli.layout, cli.say);
+          await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
         },
         removeService: () => serviceCli(cli).uninstall(),
       });

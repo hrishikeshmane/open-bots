@@ -684,7 +684,7 @@ describe("openbots status and logs can be pasted into a public bug report (beta 
     const env = { HOME: home, OPEN_BOTS_HOME: "", OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "", OPEN_BOTS_SERVER_PORT: "4891", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "5291", OPEN_BOTS_CONTROL_PORT: "4892" };
     const status = cli(["status"], env);
     assert.equal(status.status, 1, status.stderr);
-    assert.match(status.stdout, /not running: this install hasn.t started yet \(.*; state ~\/\.openbots\)/);
+    assert.match(status.stdout, /OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it \(state ~\/\.openbots\)/);
     assert.ok(!status.stdout.includes(home), status.stdout);
     const json = JSON.parse(cli(["status", "--json"], env).stdout);
     assert.equal(json.root, state, "--json is what scripts and connect read: exact");
@@ -1264,11 +1264,13 @@ describe("what pair, open and the dev stack's hints say when nothing runs", () =
     for (const args of [["logs"], ["logs", "5"], ["logs", "--raw"]]) {
       const logs = cli(args, env);
       assert.equal(logs.status, 0, logs.stderr);
-      assert.equal(logs.stdout, "[openbots] no logs yet: OpenBots hasn't started here (`openbots start` starts it)\n", args.join(" "));
+      // No server yet either: `start` would stop with SERVER_MISSING, so the step is setup.
+      assert.equal(logs.stdout, "[openbots] no logs yet: OpenBots isn't set up here yet (`openbots setup` sets it up and opens it)\n", args.join(" "));
     }
     const status = cli(["status"], env);
-    assert.match(status.stdout, /not running: this install hasn't started yet \(`openbots start` opens it at http:\/\/127\.0\.0\.1:\d+; state /);
-    assert.match(cli(["status", "--verbose"], env).stdout, /not running: this install hasn't started yet \(it will use server :\d+, web app :\d+, launcher API :\d+; state /);
+    assert.match(status.stdout, /^\[openbots\] OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it \(state /m);
+    assert.doesNotMatch(status.stdout, /`openbots start`/);
+    assert.match(cli(["status", "--verbose"], env).stdout, /isn't set up on this computer yet: `openbots setup` sets it up and opens it \(it will use server :\d+, web app :\d+, launcher API :\d+; state /);
     assert.doesNotMatch(status.stdout, /not started yet\)/);
     // The host's settings: how many, and where; their names with --verbose.
     assert.match(status.stdout, /1 setting from .*host\.env \(`openbots status --verbose` names them\)/);
@@ -1354,5 +1356,45 @@ describe("openbots stop and uninstall with a service manager running OpenBots", 
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(calls, /^--user stop /m);
     assert.deepEqual(result.stdout.split("\n").filter((line) => /stopped|not running|pid/.test(line)), ["[openbots] OpenBots stopped"]);
+  });
+});
+
+describe("openbots stop with the connected-apps vault running", () => {
+  /** An install with a stand-in supervisor and a stand-in vault sidecar, each a group of its own whose command line names its file, as the real ones do. */
+  const stopWith = async (args) => {
+    const base = scratchDir("openbots-cli-stop-vault-");
+    const state = path.join(base, "state");
+    const { resolveLayout } = await import("../src/paths.mjs");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
+    const vaultRun = path.join(state, "executor", "run");
+    fs.mkdirSync(layout.runDir, { recursive: true });
+    fs.mkdirSync(vaultRun, { recursive: true });
+    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
+    const vault = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(vaultRun, "sidecar.json")], { stdio: "ignore", detached: true });
+    fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
+    fs.writeFileSync(path.join(vaultRun, "sidecar.pid"), `${vault.pid}\n`);
+    const gone = new Promise((resolve) => vault.on("exit", resolve));
+    try {
+      const result = await cliAsync(args, { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" });
+      return { result, vaultPid: vault.pid, vaultExit: await Promise.race([gone.then(() => "stopped"), new Promise((resolve) => setTimeout(() => resolve("still running"), 5000))]) };
+    } finally {
+      supervisor.kill("SIGKILL");
+      vault.kill("SIGKILL");
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  };
+
+  it("stops the vault too and says one line, with no process ids", async () => {
+    const { result, vaultExit } = await stopWith(["stop"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(vaultExit, "stopped", "the vault was stopped with OpenBots");
+    assert.deepEqual(result.stdout.split("\n").filter((line) => line !== ""), ["[openbots] OpenBots stopped"], result.stdout);
+  });
+
+  it("--verbose names the vault it stopped", async () => {
+    const { result, vaultPid, vaultExit } = await stopWith(["stop", "--verbose"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(vaultExit, "stopped");
+    assert.match(result.stdout, new RegExp(`^\\[openbots\\] stopped Executor \\(sidecar pid ${vaultPid}\\)$`, "m"), result.stdout);
   });
 });

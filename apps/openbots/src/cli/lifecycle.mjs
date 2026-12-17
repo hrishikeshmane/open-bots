@@ -540,7 +540,8 @@ export async function runLifecycle(cli, command) {
         if (serviceRecord(cli)?.kind === "cron") markStopped(cli.layout.runDir, true);
         await locked(cli, () => stopUnlocked(cli));
       }
-      await stopManagedExecutor(cli.layout, cli.say);
+      // The connected-apps vault goes with it: "OpenBots stopped" said it (--verbose names it).
+      await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
       break;
     case "restart":
       // An install that was never started (no recorded ports, nothing running) has nothing to restart,

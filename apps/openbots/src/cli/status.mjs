@@ -18,8 +18,8 @@ import { portConflicts, portHolder } from "../ports.mjs";
 import { readRemote, remoteState, remoteUrls } from "../remote/config.mjs";
 import { serviceProblemText, serviceWords } from "../service.mjs";
 import { hostEnvFile } from "../serviceEnv.mjs";
-import { statusBlockers } from "../statusBlockers.mjs";
-import { currentServerLog, descriptor, fileSize, neverStarted, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
+import { SIGN_IN_BLOCKER, statusBlockers } from "../statusBlockers.mjs";
+import { currentServerLog, descriptor, fileSize, neverStarted, NOT_SET_UP, notSetUp, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
 import { serviceCli } from "./lifecycle.mjs";
 
 /**
@@ -44,6 +44,16 @@ export async function statusBots(cli) {
 export function channelsLine(summaries, { packaged = PACKAGED } = {}) {
   const unset = !packaged && summaries.some((summary) => /^Cannot find (package|module) /u.test(summary.error ?? ""));
   return unset ? "channels: can't be read until this checkout is set up: run `npm run setup`" : channelsStatusText(summaries);
+}
+
+/**
+ * A blocker's sentence as `status` prints it. The sign-in one sends a person to `openbots open`,
+ * which refuses a stopped install: while it isn't running, `openbots start` (it opens the same
+ * first screen, signed in).
+ */
+export function blockerWords(blocker, { running }) {
+  if (running || blocker.text !== SIGN_IN_BLOCKER) return blocker.text;
+  return SIGN_IN_BLOCKER.replace("`openbots open`", "`openbots start`");
 }
 
 export async function status(cli) {
@@ -86,10 +96,12 @@ export async function status(cli) {
   const channels = await channelsSummaries(controlPaths(cli.layout));
   // A native-binary setting gone stale (a version manager's update): what is used instead, or the setting to fix.
   const nativeSettings = nativeSettingNotes(process.env, { serverHome: cli.layout.serverHome ?? os.homedir() });
-  if (!cli.values.json && blockers.length > 0) {
+  // Setup never finished: it does every blocker's step, so the one line below says it (--json keeps the list).
+  const unset = !running && notSetUp(cli);
+  if (!cli.values.json && blockers.length > 0 && !unset) {
     show("needs you:");
     // The sentence only: a blocker's id is for --json.
-    for (const blocker of blockers) show(`  ! ${blocker.text}`);
+    for (const blocker of blockers) show(`  ! ${blockerWords(blocker, { running })}`);
   }
   if (cli.values.json) {
     process.stdout.write(
@@ -118,13 +130,15 @@ export async function status(cli) {
     else show(`not working: the server ${down.restarts === 1 ? "exited" : "keeps exiting"} (${down.restarts} restart${down.restarts === 1 ? "" : "s"}${down.exit})${down.why}`);
     if (portsShown) show(`ports: ${portsLine}`);
   } else {
-    show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; state ${cli.layout.root})`);
+    if (unset) show(`${NOT_SET_UP} (${cli.values.verbose === true ? `it will use ${portsLine}; ` : ""}state ${homeShort(cli.layout.root)})`);
+    else show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; state ${cli.layout.root})`);
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): said plainly.
   const appsLine = managedAppsLine(cli.layout);
   if (!cli.values.json) {
     if (appsLine) show(appsLine);
-    show(channelsLine(channels));
+    // Channels and always-on are setup's to make: nothing to say before it ran.
+    if (!unset) show(channelsLine(channels));
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
     // Only when there are some: "host settings: 0" was a line nobody could use (release-check).
@@ -134,7 +148,7 @@ export async function status(cli) {
     // One line for many (mac-pass: 15 on a real home made a wall); `--verbose` lists each and the host.env line.
     for (const line of credentialLines(credentialDirs, { short, hostEnv: hostEnvFile(cli.layout), verbose: cli.values.verbose === true, home, existing: process.env.OPEN_BOTS_SECRET_DIRS ?? "" })) show(`  ${line}`);
   }
-  if (!cli.values.json && service !== null) {
+  if (!cli.values.json && service !== null && !unset) {
     show(`always on: ${service.kind === null || service.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
     for (const problem of service.problems) show(`  ! ${serviceProblemText(problem, { name: service.name })}`);
   }
@@ -171,7 +185,7 @@ export function logs(cli) {
   const present = files.filter(([, file]) => fs.existsSync(file));
   // Nothing written yet is said, never a blank.
   if (present.length === 0) {
-    cli.say(neverStarted(cli) ? "no logs yet: OpenBots hasn't started here (`openbots start` starts it)" : `no logs yet in ${homeShort(cli.layout.logDir)}`);
+    cli.say(notSetUp(cli) ? "no logs yet: OpenBots isn't set up here yet (`openbots setup` sets it up and opens it)" : neverStarted(cli) ? "no logs yet: OpenBots hasn't started here (`openbots start` starts it)" : `no logs yet in ${homeShort(cli.layout.logDir)}`);
     return;
   }
   for (const [who, file, show] of present) {
