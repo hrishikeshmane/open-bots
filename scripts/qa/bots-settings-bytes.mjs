@@ -21,6 +21,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  console.log(`Usage: node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape S] [--keep DIR]
+  The bots settings ensure's time and a hash of every file it writes, on a scratch host of <bots> Bot
+  folders (at least 6), from <checkout>'s launcher: two checkouts with the same hash write the same bytes.
+  --shape S    base (default), past-limit (the shared file one byte over the limit: the lock-down),
+               last-resort (the limit at 8 KiB: the last resort), folder-over (a Bot folder's file set aside)
+  --keep DIR   copy the scratch host to DIR before it is removed (its link-home points at DIR/real/home;
+               the files in it still name the scratch host's path, which is gone)
+  -h, --help   this, exit 0`);
+  process.exit(0);
+}
 const repo = process.argv[2];
 const N = Number(process.argv[3]);
 const flag = (name) => {
@@ -175,5 +186,12 @@ for (let run = 0; run < 3; run += 1) {
 const size = sizeOf();
 const setAside = bots.filter((bot) => fs.existsSync(path.join(layout.projectsDir, bot, ".claude", "settings.json.too-large")));
 console.log(`${path.basename(repo)} bots ${N} ${SHAPE}: ${out.join(" | ")} (shared file ${size.written} of ${size.bytes} bytes, locked ${size.locked}; set aside: ${setAside.join(" ") || "none"})`);
-if (flag("--keep")) fs.cpSync(root, flag("--keep"), { recursive: true, verbatimSymlinks: true });
+if (flag("--keep")) {
+  const keep = path.resolve(flag("--keep"));
+  fs.cpSync(root, keep, { recursive: true, verbatimSymlinks: true });
+  // The home link named the scratch host's real home, removed below: point it at the copy's.
+  fs.rmSync(path.join(keep, "link-home"));
+  fs.symlinkSync(path.join(keep, "real", "home"), path.join(keep, "link-home"));
+  console.log(`kept in ${keep}`);
+}
 fs.rmSync(root, { recursive: true, force: true });
