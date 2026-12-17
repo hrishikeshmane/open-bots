@@ -910,7 +910,14 @@ export type ChatItem = ChatItemCommon &
     | { readonly kind: "interrupt_request"; readonly message: string }
     | { readonly kind: "interrupt_result"; readonly message: string }
     | { readonly kind: "compaction"; readonly summary: string | null }
-    | { readonly kind: "handoff"; readonly toModel: string | null; readonly toProviderInstanceId: string }
+    | {
+        readonly kind: "handoff";
+        readonly toModel: string | null;
+        readonly toProviderInstanceId: string;
+        /** Where it came from: the same instance and model as `to*` is no switch (a session picked up again after a restart). */
+        readonly fromProviderInstanceIds: ReadonlyArray<string>;
+        readonly fromModels: ReadonlyArray<string>;
+      }
     | { readonly kind: "fork"; readonly targetThreadId: string }
     | { readonly kind: "thread_created"; readonly targetThreadId: string; readonly targetModel: string }
     | { readonly kind: "checkpoint" }

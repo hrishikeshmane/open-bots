@@ -1231,6 +1231,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           break;
         case "handoff":
           if (fallbackMarks.quietItems.has(item.id)) break;
+          // The server's hand-over to a fresh session of the same model (its session could not be
+          // picked up after a restart) is no switch: "Switched to" would say one happened.
+          if (handoffKeepsModel(item)) break;
           center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: (item.toModel ? (options.modelNames?.get(modelNameKey(item.toProviderInstanceId, item.toModel)) ?? item.toModel) : null) ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
           break;
         case "fork":
@@ -1815,4 +1818,16 @@ function clockHolds(state: Pick<LastDerive, "options" | "day" | "captionEpochs" 
   for (const epoch of state.captionEpochs) if (!dayCaptionHolds(epoch, state.options.now, options.now, state.day, day)) return null;
   for (const read of state.clockReads) if (read.read(options.now) !== read.value) return null;
   return day;
+}
+
+/**
+ * A handoff item whose every source is its own target instance and model (the server moved the
+ * conversation to a fresh session of the same model): nothing switched. One with no source named
+ * is a switch, as before.
+ */
+export function handoffKeepsModel(item: { readonly toProviderInstanceId: string; readonly toModel: string | null; readonly fromProviderInstanceIds?: ReadonlyArray<string>; readonly fromModels?: ReadonlyArray<string> }): boolean {
+  const instances = item.fromProviderInstanceIds ?? [];
+  const models = item.fromModels ?? [];
+  if (instances.length === 0) return false;
+  return instances.every((instance) => instance === item.toProviderInstanceId) && models.every((model) => item.toModel === null || model === item.toModel);
 }

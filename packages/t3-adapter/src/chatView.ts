@@ -339,7 +339,14 @@ export function toChatItem(row: Row): ChatItem {
     case "compaction":
       return { ...common, kind: "compaction", summary: item.summary ?? null };
     case "handoff":
-      return { ...common, kind: "handoff", toModel: item.toModel ?? null, toProviderInstanceId: item.toProviderInstanceId };
+      return {
+        ...common,
+        kind: "handoff",
+        toModel: item.toModel ?? null,
+        toProviderInstanceId: item.toProviderInstanceId,
+        fromProviderInstanceIds: [...item.fromProviderInstanceIds],
+        fromModels: (item.fromModelSelections ?? []).map((selection) => selection.model),
+      };
     case "fork":
       return { ...common, kind: "fork", targetThreadId: item.targetThreadId };
     case "thread_created":

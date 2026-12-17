@@ -62,7 +62,10 @@ const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const spellings = (p) => unique([path.resolve(p), canonicalPath(p)]);
 const plainName = (key) => typeof key === "string" && key !== "" && !key.includes("/") && key !== "." && key !== "..";
-/** A dir path.join leaves as it is: joined with a plain name, it is `${dir}/${name}`. */
+/**
+ * A dir path.join leaves as it is: joined with a plain name, it is `${dir}/${name}`. Not every own dir
+ * is: the temp root's resolved spelling is "/" when its claude-<uid> is a link to the root.
+ */
 const isNormalDir = (dir) => path.isAbsolute(dir) && dir !== "/" && !dir.endsWith("/") && path.normalize(dir) === dir;
 
 /** The spellings of `<claude-bots>/projects` a managed rule may start with. */
