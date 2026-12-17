@@ -590,7 +590,10 @@ describe("uninstall.mjs", () => {
     const said = [];
     await runUninstall({ layout, plan, home, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
     const text = said.join("\n");
-    assert.doesNotMatch(text, /npx/, "uninstall just removed the Node npx would need");
+    // The words may name this test's scratch folders, whose random names can hold the letters "npx":
+    // what must not be there is npx as a command, so those paths go before the match.
+    const words = [fs.realpathSync(scratch), scratch].reduce((all, dir) => all.replaceAll(dir, "<scratch>"), text);
+    assert.doesNotMatch(words, /\bnpx\b/, "uninstall just removed the Node npx would need");
     const stays = said.find((line) => line.startsWith("Still on this computer"));
     assert.match(stays, /^Still on this computer, \d+ MB in all: /);
     // The Bots' own folders (projects/) are in the state dir: the files they made are named.
