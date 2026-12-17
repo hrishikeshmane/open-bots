@@ -49,7 +49,10 @@ The app carries its own runtime and the chat server, so its first open downloads
 them: it unpacks, sets OpenBots up with no questions, and opens on your first Bot. Closing the
 window leaves your Bots running; the tray menu has **Quit and Stop Bots**. The app doesn't turn
 on the [always-on service](#always-on) by itself yet: Settings › Computer › **Keeps running after
-a restart** does, and so does `openbots setup` in a terminal.
+a restart** does, and so does `openbots setup` in a terminal. A build without the chat server inside
+downloads it on its first open; when that download gets no answer, the app says to check the
+connection (and a proxy, if you use one), with **Try again**, and shows the terminal install below
+as the other way in.
 
 Settings › General › Desktop app has **Open at login** (a login item on a Mac, an entry in
 `~/.config/autostart` on Linux; it opens to the tray) and the keys for **Quick ask**, the small

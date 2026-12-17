@@ -121,7 +121,8 @@ export async function openHttps(url, { fetchImpl = downloadFetch, timeoutMs = 12
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (current.protocol !== "https:") throw new Error(hop === 0 ? `${current.href}: https only` : `${url} redirects to ${current.protocol} (https only)`);
     const response = await fetchImpl(current.href, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" }).catch((error) => {
-      throw new Error(unreachable(current.host, error, timeoutMs));
+      // `unreachable`: no answer at all (the network, a proxy, a timeout), so a caller can say to check the connection.
+      throw Object.assign(new Error(unreachable(current.host, error, timeoutMs)), { unreachable: true });
     });
     if (REDIRECTS.has(response.status)) {
       const location = response.headers?.get?.("location");

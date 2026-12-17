@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import { test } from "node:test";
 
 import { newerVersion } from "../../openbots/src/install.mjs";
+import { RELEASE_REPO } from "../../openbots/src/update.mjs";
+import * as firstRun from "../src/firstRun.mjs";
 import { DESKTOP_NEXT, REPAIR_WORDS, SETUP_ARGS, bundledServerArchive, failureDetail, setupArgs, setupPlan, setupProgress } from "../src/firstRun.mjs";
 import { progressPage, statusPage } from "../src/pages.mjs";
 
@@ -86,4 +89,26 @@ test("the couldn't-start page says what a person at the app can do, by the launc
   assert.equal(failureDetail("the launcher did not answer", "SERVER_COMMAND_FAILED"), "the launcher did not answer", "a word the app has no step for: the message alone");
   assert.equal(failureDetail("the launcher did not answer", null), "the launcher did not answer");
   for (const next of Object.values(DESKTOP_NEXT)) assert.doesNotMatch(next, /--|`|openbots /u, "no flag or command in a window's words");
+});
+
+test("a server download that got no answer says what to check, Try again, and the terminal install as the other way", () => {
+  const detail = failureDetail("The server couldn't be installed: couldn't reach github.com (no network? ENOTFOUND)", "UPSTREAM_FAILED");
+  const said = detail.match(/^The server couldn't be installed: couldn't reach github\.com \(no network\? ENOTFOUND\)\. (.*) Or install OpenBots from a terminal instead:$/u);
+  assert.ok(said, detail);
+  assert.match(said[1], /online/u, "the connection");
+  assert.match(said[1], /proxy/u, "a proxy");
+  assert.match(said[1], /Try again\.$/u, "the page's one button");
+  // The command is the install guide's, word for word, from this project's own repository, on a line of its own.
+  const command = firstRun.failureCommand?.("UPSTREAM_FAILED") ?? null;
+  assert.ok(command, "a command under the words");
+  const guide = fs.readFileSync(new URL("../../../docs/guide/install.md", import.meta.url), "utf8");
+  assert.ok(guide.split("\n").includes(command), `docs/guide/install.md has the line ${command}`);
+  assert.ok(command.includes(`https://raw.githubusercontent.com/${RELEASE_REPO}/main/install.sh`), command);
+  const page = decodeURIComponent(statusPage({ appName: "OpenBots", dark: false, title: "OpenBots couldn't start", detail, command, retry: true }));
+  assert.match(page, /<code data-testid="status-command">curl -fsSL https:\/\/raw\.githubusercontent\.com\/[^<]+\| sh<\/code>/u);
+  assert.match(page, /code\{-webkit-app-region:no-drag;user-select:all/u, "a person can select it to copy (the page is a drag region and unselectable)");
+  // Any other failure: as it was, with no command.
+  assert.equal(failureDetail("The server couldn't be installed: https://github.com/x: HTTP 404", "SETUP_FAILED"), "The server couldn't be installed: https://github.com/x: HTTP 404");
+  assert.equal(firstRun.failureCommand?.("SETUP_FAILED") ?? null, null);
+  assert.doesNotMatch(decodeURIComponent(statusPage({ appName: "OpenBots", dark: false, title: "x", detail: "y", retry: true })), /<code/u);
 });

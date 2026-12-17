@@ -457,7 +457,8 @@ async function setupSteps(ctx, { out, liveRow }) {
       if (server.installed) changes.push(`server ${server.version}`);
       ok("Server", `${downloaded ? `downloaded (${megabytes(downloaded.received)})` : "ready"}${full ? `, ${server.version} in ${short(server.dir)}` : ""}`, server.installed);
     } catch (error) {
-      return stop(`The server couldn't be installed: ${String(error?.message ?? error).split("\n")[0]}`, wordOf(error, "SETUP_FAILED"));
+      // No answer from the download's host is the network's (UPSTREAM_FAILED: check it, then try again), not a setup to fix.
+      return stop(`The server couldn't be installed: ${String(error?.message ?? error).split("\n")[0]}`, error?.unreachable === true ? "UPSTREAM_FAILED" : wordOf(error, "SETUP_FAILED"));
     }
   }
 
