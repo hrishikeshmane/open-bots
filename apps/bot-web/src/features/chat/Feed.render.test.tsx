@@ -22,6 +22,12 @@ vi.mock("@open-bots/bot-ui/chat/FeedRows", async (importOriginal) => {
   };
 });
 
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  // A failure card's Sign in is a router link: a plain anchor here (no router is mounted).
+  Link: ({ to, hash, search: _search, ...rest }: { to: string; hash?: string; search?: unknown; [key: string]: unknown }) => createElement("a", { ...rest, href: `${to}${hash ? `#${hash}` : ""}` }),
+}));
+
 const { Feed, ownSendKeys } = await import("./Feed");
 
 class Observer {
@@ -105,6 +111,21 @@ describe("Feed rendering", () => {
     // A new message after the newest failure: no card offers to resend it.
     await feed.render([...first, user("u2"), failure("e2"), user("u3")]);
     expect(retries()).toEqual([]);
+    await feed.unmount();
+    document.body.innerHTML = "";
+  });
+
+  it("keeps an old sign-in card as history once a later run answered: no Try again, no Sign in", async () => {
+    const user: BotFeedRow = { kind: "user", key: "u1", messageId: "u1", text: "What's on today?", attachments: [], at: "2026-10-16T20:59:50.000Z", steered: false, attribution: null, sender: null, local: null, error: null };
+    const refused: BotFeedRow = { kind: "error", key: "error:run-1", runId: "run-1", title: "Sign in again", message: "Sign in to Claude again, then try again.", failureClass: "provider_error", resetAt: null, canRetry: true, details: null, action: "sign-in", model: null, header: null, continues: true };
+    const buttons = () => [...document.querySelectorAll("[data-testid=error-retry], [data-testid=error-sign-in]")].map((button) => button.getAttribute("data-testid"));
+    const feed = mount();
+    await feed.render([user, refused]);
+    expect(buttons()).toEqual(["error-retry", "error-sign-in"]);
+    // Signed in again and a routine's next run (no message of the person's) answered after it.
+    await feed.render([user, refused, { kind: "chip", key: "chip:routine", icon: "routine", text: "Inbox check", strong: null, detail: null, tone: "default", more: null }, { kind: "assistant", key: "assistant:a2", itemId: "a2", runId: "run-2", text: "Nothing new today.", streaming: false, attachments: [], header: null, continues: true }]);
+    expect(buttons()).toEqual([]);
+    expect(document.querySelector("[data-testid=error-card]")?.textContent).toContain("Sign in to Claude again");
     await feed.unmount();
     document.body.innerHTML = "";
   });

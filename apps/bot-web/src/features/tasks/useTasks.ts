@@ -10,11 +10,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { buildTasks, type DoneTask, type Tasks, type WaitingTask, type WorkingTask } from "@open-bots/bot-kit/tasks";
 import type { ThreadId } from "@open-bots/t3-adapter";
-import { SELF_ANSWER_GRACE_MS } from "@open-bots/bot-kit/chat";
+import { SELF_ANSWER_GRACE_MS, signInName } from "@open-bots/bot-kit/chat";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { t3 } from "../../connection/client";
-import { useShellState } from "../../connection/hooks";
+import { useServerInfo, useShellState } from "../../connection/hooks";
 import { botName, useBotDirectory } from "../../lib/bots";
 import { useOpenHandoffs } from "../../lib/handoffs";
 import { useRooms } from "../../lib/rooms";
@@ -136,6 +136,10 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
   const routines = useAtomValue(t3.routines.listAtom(environmentId));
   const previews = usePreviewBatch();
   const now = useMinute();
+  // Who each provider signs in with: a refused sign-in's row names it, as the chat's card does.
+  const providers = useServerInfo(environmentId)?.providers;
+  // As a string: every reader's build input is then the same value (`shared` compares by identity).
+  const signInKey = useMemo(() => JSON.stringify((providers ?? []).map((provider) => [provider.instanceId, signInName(provider)] as const)), [providers]);
   // The zone is read once a minute, not on every render (each read builds an Intl formatter).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const zone = useMemo(() => browserZone(), [now]);
@@ -157,7 +161,7 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
   // The page, the sidebar's Tasks row and the tab's badge each read this hook: with the same inputs
   // they share one build (`shared`), so a preview arriving costs one pass over every chat, not three.
   const heldKey = [...hold.held].sort().join("\n");
-  const inputs = [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, heldKey, unreachable] as const;
+  const inputs = [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, heldKey, unreachable, signInKey] as const;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const tasks = useMemo(() => shared(inputs, () => {
     const held = new Map<string, number>();
@@ -178,6 +182,7 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
       nameOf: (slug) => names.get(slug) ?? "",
       heldCards: hold.held,
       unreachable,
+      signInNames: Object.fromEntries(JSON.parse(signInKey) as Array<[string, string]>),
     });
     // `previews`: a preview arrived; `now`: the minute moved (today, a hand-back's day).
   }), inputs);

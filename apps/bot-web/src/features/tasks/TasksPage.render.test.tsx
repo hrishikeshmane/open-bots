@@ -20,7 +20,8 @@ vi.mock("../../lib/bots", () => ({ botName: (_record: unknown, slug: string) => 
 vi.mock("../roster/parts", () => ({ RosterAvatar: () => null }));
 vi.mock("../roster/previews", () => ({ usePreviewScope: () => undefined }));
 vi.mock("../../connection/client", () => ({ t3: {} }));
-vi.mock("@tanstack/react-router", () => ({ Link: (props: { children?: unknown }) => createElement("a", null, props.children as never), useNavigate: () => () => undefined }));
+const navigated = vi.hoisted(() => [] as Array<unknown>);
+vi.mock("@tanstack/react-router", () => ({ Link: (props: { children?: unknown }) => createElement("a", null, props.children as never), useNavigate: () => (to: unknown) => void navigated.push(to) }));
 
 const { SETTLE_MS, TasksPage } = await import("./TasksPage");
 const { buildTasks } = await import("@open-bots/bot-kit/tasks");
@@ -373,5 +374,23 @@ describe("a row's line (cut at a 20 px text size on a touch tablet)", () => {
       expect(line.title).toBe(long);
       expect(line.closest("[data-testid=task-row]")?.getAttribute("aria-label")).toContain(long);
     }
+  });
+});
+
+describe("Tasks: a run that failed on the sign-in", () => {
+  const signedOut = { slug: "travel-planner", threadId: null, room: null, line: "Sign in to Claude again, then try again.", at, key: "signed-out:t1", kind: "signed-out", requestId: null, other: null, detail: null, signInRow: "claude" };
+
+  it("waits with the card's words and the card's Sign in, to the same Settings row; the page never says nothing needs you", () => {
+    tasks.value = { ...tasks.value, waiting: [signedOut], waitingCount: 1 };
+    navigated.length = 0;
+    draw();
+    const row = host.querySelector<HTMLElement>("[data-testid=task-row]");
+    expect(row?.getAttribute("data-kind")).toBe("signed-out");
+    expect(row?.querySelector("[data-testid=task-line]")?.textContent).toBe("Sign in to Claude again, then try again.");
+    expect(host.textContent).not.toContain("Nothing needs you");
+    const signIn = host.querySelector<HTMLElement>("[data-testid=task-sign-in]");
+    expect(signIn?.textContent).toBe("Sign in");
+    act(() => signIn!.click());
+    expect(navigated).toEqual([{ to: "/settings", hash: "usage", search: { row: "claude" } }]);
   });
 });

@@ -3,7 +3,7 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading. One row's view is FeedRow.tsx.
  */
-import { linkIdOf, reactionKey, UNREAD_KEY, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { linkIdOf, liveFailureKey, reactionKey, UNREAD_KEY, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
@@ -154,10 +154,8 @@ export function Feed(props: {
   const lastUserKey = lastUserAt === -1 ? null : rows[lastUserAt]!.key;
   const newestReplyAt = useLastMatch((row) => row.kind === "assistant")(rows);
   const newestReplyKey = newestReplyAt === -1 ? null : rows[newestReplyAt]!.key;
-  // Try again resends your newest message: only the newest failure after it offers it (b-02).
-  const lastErrorAt = useLastMatch((row) => row.kind === "error")(rows);
-  const lastAnyUserAt = useLastMatch((row) => row.kind === "user")(rows);
-  const retryErrorKey = lastErrorAt > lastAnyUserAt ? rows[lastErrorAt]!.key : null;
+  // Only one failure card keeps its buttons (Try again, Sign in): bot-kit's liveFailureKey says which.
+  const retryErrorKey = useMemo(() => liveFailureKey(rows), [rows]);
   const openReplies = useRef(new Map<string, boolean>());
   const openReply = (key: string) => {
     let open = openReplies.current.get(key);
