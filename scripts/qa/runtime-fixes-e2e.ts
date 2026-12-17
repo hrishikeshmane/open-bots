@@ -287,10 +287,40 @@ try {
         : [];
     const before = new Set(sessionsNow());
     const side = await withT3Script(t3(), (client) => client.launchThread({ projectId: bot.projectId, title: "New chat", model: B2_MODEL, runtimeMode: "approval-required" }));
+    const asked = modelsAsked.length;
     await withT3Script(t3(), (client) => client.send(side, real ? "Reply with just the word: ok" : "hello from a side chat"));
     const chat = await settled(side, 1, real ? 120_000 : 60_000);
-    check(`B2: the side chat's turn completed (${real ? "real model" : "stub reply"})`, chat.runs.at(-1)?.status === "completed", chat.runs.at(-1));
     const transcripts = sessionsNow().filter((file) => !before.has(file));
+    // What the turn did, every run: the stub's requests for it, and when the run failed, what the
+    // server recorded and what Claude wrote (the transcript and T3's log are removed just after).
+    say(`      B2 the turn: run ${chat.runs.at(-1)?.status}; stub requests ${modelsAsked.length - asked} (${modelsAsked.slice(asked).join(", ")})`);
+    if (chat.runs.at(-1)?.status !== "completed") {
+      say(`      B2 items: ${JSON.stringify(chat.items.map((item) => (item.kind === "error" ? { kind: "error", code: item.code, failureClass: item.failureClass, message: item.message, detail: (item as { detail?: unknown }).detail ?? null } : { kind: item.kind, text: "text" in item ? String(item.text).slice(0, 300) : undefined })))}`);
+      for (const file of transcripts) {
+        const lines = fs.readFileSync(file, "utf8").trim().split("\n");
+        say(`      B2 transcript ${path.basename(file)}: ${lines.length} entries: ${lines.map((line) => { try { const entry = JSON.parse(line) as { type?: string; subtype?: string }; return [entry.type, entry.subtype].filter(Boolean).join("/"); } catch { return "?"; } }).join(" ")}`);
+        for (const line of lines.slice(-6)) say(`      B2 transcript entry: …${line.slice(-500)}`);
+      }
+      // T3 writes its provider log of the chat a moment after the turn: wait for it (5 s at most).
+      const providerLogs = path.join(scratch, "t3home", "userdata", "logs", "provider");
+      const providerLog = async () => {
+        for (let waited = 0; waited <= 5_000; waited += 250) {
+          const name = fs.existsSync(providerLogs) ? fs.readdirSync(providerLogs).find((entry) => entry.includes(side)) : undefined;
+          if (name !== undefined) return path.join(providerLogs, name);
+          await sleep(250);
+        }
+        return null;
+      };
+      const logFile = await providerLog();
+      const logged = logFile === null ? [] : fs.readFileSync(logFile, "utf8").trim().split("\n");
+      say(`      B2 T3's provider log of the chat: ${logFile === null ? `none in ${providerLogs} after 5 s` : `${logged.length} lines`}`);
+      for (const line of logged.slice(-30)) say(`      B2 log: ${line.slice(0, 32)} …${line.slice(-500)}`);
+      // The server's own log: only its warnings and errors (never its pairing lines).
+      const server = path.join(scratch, "logs", "server.log");
+      const serverLines = fs.existsSync(server) ? fs.readFileSync(server, "utf8").split("\n").filter((line) => /error|warn|fail|claude/i.test(line) && !/token|pair/i.test(line)) : [];
+      for (const line of serverLines.slice(-20)) say(`      B2 server log: ${line.slice(0, 400)}`);
+    }
+    check(`B2: the side chat's turn completed (${real ? "real model" : "stub reply"})`, chat.runs.at(-1)?.status === "completed", chat.runs.at(-1));
     check("B2: the turn left one Claude transcript in the Bot's project dir", transcripts.length === 1, transcripts);
     const transcript = transcripts[0] ?? "";
     const deleted = await control.deleteBotChat(bot.slug, side);
