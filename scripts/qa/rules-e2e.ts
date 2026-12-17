@@ -251,6 +251,20 @@ try {
     }
     return false;
   };
+  /**
+   * When no card came: what the turn did (its run record, the error the server recorded, the
+   * stub's requests since the send and Claude's transcript of the session), so a failure names its cause.
+   */
+  const whyNoCard = async (label: string, askedBefore: number) => {
+    const chat = await chatNow();
+    const run = chat.runs.at(-1);
+    say(`      ${label} no card: the turn's run ${JSON.stringify(run ?? null)}; stub requests since the send ${requests - askedBefore}`);
+    say(`      ${label} its items: ${JSON.stringify(chat.items.filter((item) => item.runId === run?.id).map((item) => (item.kind === "error" ? { kind: "error", code: item.code, failureClass: item.failureClass, message: item.message } : { kind: item.kind, text: "text" in item ? String(item.text).slice(0, 200) : undefined, status: "status" in item ? item.status : undefined })))}`);
+    const projects = path.join(scratch, "claude-bots", "projects");
+    const transcripts = fs.existsSync(projects) ? fs.readdirSync(projects, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(projects, name)) : [];
+    const newest = transcripts.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+    if (newest !== undefined) for (const line of fs.readFileSync(newest, "utf8").trim().split("\n").slice(-8)) say(`      ${label} transcript entry: …${line.slice(-400)}`);
+  };
   const seen = new Set<string>();
   /** Sends `prompt` once the last turn has ended, as a person does after its reply (a send into a turn still ending is queued behind it). */
   const sendWhenIdle = async (prompt: string) => {
@@ -259,10 +273,14 @@ try {
     await withT3Script(t3(), (client) => client.send(threadId, prompt));
   };
   const ruleFlow = async (label: string, prompt: string, expectKind: string) => {
+    const asked = requests;
     await sendWhenIdle(prompt);
     const first = await nextCard(seen);
     check(`${label}: the first card arrives (${expectKind})`, first?.card.requestKind === expectKind, first?.card ?? "no card");
-    if (!first) return null;
+    if (!first) {
+      await whyNoCard(label, asked);
+      return null;
+    }
     // The launcher's answerer may still be connecting to the private T3 (it backs off while T3 starts).
     let offer = await control.rules.check(slug, { threadId, requestId: first.card.requestId });
     for (let tries = 0; tries < 30 && offer.ok && !offer.value.offered && /not connected/.test(offer.value.reason ?? ""); tries += 1) {
