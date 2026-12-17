@@ -12,9 +12,21 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
+import { descendants } from "../lib/processTree.mjs";
 
 const repo = path.join(import.meta.dirname, "..", "..");
-const hasScript = process.platform === "linux" && spawnSync("script", ["--version"], { encoding: "utf8" }).status === 0;
+// A pseudo-terminal from script(1): util-linux's on Linux (`script -qfec <command> /dev/null`), the BSD
+// one macOS ships on a Mac (`script -q /dev/null <command ...>`, which has no --version and takes the
+// command as its own arguments). A Mac is where most people run install.sh.
+const mac = process.platform === "darwin";
+const ptyScript = (command) =>
+  mac ? ["-q", "/dev/null", "sh", "-c", command] : ["-qfec", command, "/dev/null"];
+const hasScript = mac
+  ? spawnSync("script", ["-q", "/dev/null", "true"], { stdio: ["ignore", "pipe", "pipe"] }).status === 0
+  : process.platform === "linux" && spawnSync("script", ["--version"], { encoding: "utf8" }).status === 0;
+// This Node first: install.sh takes the first `node` on PATH when it is new enough, and downloads one
+// when not (an older one first on the caller's PATH turned the test into a Node download).
+const nodeFirst = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`;
 const hasCurl = spawnSync("curl", ["--version"], { encoding: "utf8" }).status === 0;
 
 const freePort = () =>
@@ -26,7 +38,7 @@ const freePort = () =>
     });
   });
 
-describe("install.sh at a terminal", { skip: !hasScript || !hasCurl ? "needs script(1) from util-linux and curl" : false }, () => {
+describe("install.sh at a terminal", { skip: !hasScript || !hasCurl ? "needs script(1) (util-linux's, or macOS's own) and curl" : false }, () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-sh-"));
   let site = null;
   after(() => {
@@ -52,12 +64,16 @@ describe("install.sh at a terminal", { skip: !hasScript || !hasCurl ? "needs scr
     await new Promise((resolve) => site.stdout.once("data", resolve));
     const home = path.join(scratch, "home");
     fs.mkdirSync(home);
-    const run = spawnSync("script", ["-qfec", `sh ${JSON.stringify(path.join(repo, "install.sh"))} --no-setup`, "/dev/null"], {
+    const run = spawnSync("script", ptyScript(`sh ${JSON.stringify(path.join(repo, "install.sh"))} --no-setup`), {
       encoding: "utf8",
       timeout: 60_000,
-      env: { HOME: home, PATH: process.env.PATH, TERM: "xterm-256color", OPEN_BOTS_RELEASE_TEST_BASE_URL: `http://127.0.0.1:${port}` },
+      // macOS's script(1) refuses a pipe or a socket for its stdin (below).
+      ...(mac ? { stdio: ["ignore", "pipe", "pipe"] } : {}),
+      env: { HOME: home, PATH: nodeFirst, TERM: "xterm-256color", OPEN_BOTS_RELEASE_TEST_BASE_URL: `http://127.0.0.1:${port}` },
     });
-    const raw = run.stdout;
+    // macOS's script(1) passes its stdin's end on as the terminal's EOF, which the terminal echoes
+    // ("^D" and two backspaces) before anything the installer prints.
+    const raw = run.stdout.replace(/^\^D\x08\x08/u, "");
     assert.match(raw, /isn't an OpenBots release: nothing was installed/, raw);
     // The step line was drawn, and cleared (erase-line) before the next line.
     assert.match(raw, /Finding the newest release\.\.\.\r\x1b\[2K/u);
@@ -98,9 +114,11 @@ describe("install.sh at a terminal", { skip: !hasScript || !hasCurl ? "needs scr
     await new Promise((resolve) => slow.listen(0, "127.0.0.1", resolve));
     const home = path.join(scratch, "home-stopped");
     fs.mkdirSync(home);
-    const run = spawn("script", ["-qfec", `sh ${JSON.stringify(path.join(repo, "install.sh"))} --no-setup`, "/dev/null"], {
-      env: { HOME: home, PATH: process.env.PATH, TERM: "xterm-256color", OPEN_BOTS_RELEASE_TEST_BASE_URL: `http://127.0.0.1:${slow.address().port}` },
-      stdio: ["pipe", "pipe", "pipe"],
+    const run = spawn("script", ptyScript(`sh ${JSON.stringify(path.join(repo, "install.sh"))} --no-setup`), {
+      env: { HOME: home, PATH: nodeFirst, TERM: "xterm-256color", OPEN_BOTS_RELEASE_TEST_BASE_URL: `http://127.0.0.1:${slow.address().port}` },
+      // macOS's script(1) refuses a pipe or a socket for its stdin ("tcgetattr/ioctl: Operation not
+      // supported on socket"), so there nothing can be typed into it: see the Ctrl-C below.
+      stdio: [mac ? "ignore" : "pipe", "pipe", "pipe"],
     });
     let raw = "";
     run.stdout.on("data", (chunk) => (raw += chunk));
@@ -108,8 +126,11 @@ describe("install.sh at a terminal", { skip: !hasScript || !hasCurl ? "needs scr
     try {
       await Promise.race([downloading, ended]);
       // The terminal's Ctrl-C (script(1) passes it to the pseudo-terminal, whose line discipline signals the job).
-      run.stdin.write("\x03");
-      const code = await Promise.race([ended, new Promise((resolve) => setTimeout(() => resolve("no exit within 20 s"), 20_000))]);
+      // On a Mac, what that line discipline does: SIGINT to the terminal's foreground job, the process
+      // group of the shell script(1) started as the session's leader (install.sh and its curl).
+      if (mac) process.kill(-descendants(run.pid)[0], "SIGINT");
+      else run.stdin.write("\x03");
+      const code = await Promise.race([ended, new Promise((resolve) => setTimeout(() => resolve("no exit within 20 s"), 20_000).unref())]);
       assert.equal(code, 130, raw);
       assert.match(raw, /Install stopped\. Run the same command again to carry on\./u, raw);
       assert.ok(!fs.existsSync(path.join(home, ".openbots")), "the state folder this run made is gone");
