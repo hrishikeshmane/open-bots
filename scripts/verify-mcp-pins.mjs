@@ -27,6 +27,7 @@ import { controlPaths } from "../apps/openbots/src/control/config.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
+import { writeSessionSettings } from "./lib/offlineSandbox.mjs";
 
 const { values } = parseArgs({ options: { claude: { type: "string", default: process.env.CLAUDE_BIN } } });
 
@@ -119,7 +120,8 @@ fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { "t3-code": { type: "h
 async function session(label, settings, folderServers) {
   const configDir = path.join(root, `claude-${label}`);
   fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(configDir, "settings.json"), JSON.stringify(settings, null, 2), { mode: 0o600 });
+  // Throws on anything but a plain object, or a file that doesn't read back as it (offlineSandbox.mjs).
+  writeSessionSettings(path.join(configDir, "settings.json"), settings);
   fs.writeFileSync(path.join(ws, ".mcp.json"), JSON.stringify({ mcpServers: folderServers }, null, 2));
   events.length = 0;
   fs.rmSync(stdioLog, { force: true });

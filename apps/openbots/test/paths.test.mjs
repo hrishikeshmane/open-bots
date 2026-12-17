@@ -50,6 +50,36 @@ describe("assertIsolated", () => {
     }
   });
 
+  it("refuses a server home inside a git checkout, read from its files with no git on PATH", () => {
+    const home = fakeHome();
+    const savedPath = process.env.PATH;
+    try {
+      const checks = { homes: [home.linkHome], env: options(home).env };
+      // No `git` to run: on a Mac without the command line tools it is a stand-in that offers to install them.
+      process.env.PATH = path.join(home.realHome, "no-tools");
+      const repo = path.join(home.realHome, "repo");
+      fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+      fs.writeFileSync(path.join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+      // The server home doesn't exist yet: its nearest existing dir is looked up from.
+      assert.throws(() => assertIsolated(layoutFor(path.join(repo, "dev"), path.join(repo, "dev", "missing", "t3home")), [4773], checks), (error) => error instanceof IsolationError && error.message.includes(`inside the git checkout ${repo};`));
+      // Through a symlinked home, as git resolves it.
+      assert.throws(() => assertIsolated(layoutFor(path.join(home.linkHome, "repo", "dev")), [4773], checks), /inside the git checkout/);
+      // A worktree's `.git` is a file naming its git dir.
+      const worktree = path.join(home.realHome, "worktree");
+      fs.mkdirSync(worktree);
+      fs.writeFileSync(path.join(worktree, ".git"), `gitdir: ${path.join(repo, ".git", "worktrees", "w")}\n`);
+      assert.throws(() => assertIsolated(layoutFor(path.join(worktree, "dev")), [4773], checks), (error) => error.message.includes(`inside the git checkout ${worktree};`));
+      // Not a repository: a `.git` dir with no HEAD, a `.git` file that names nothing.
+      const near = path.join(home.realHome, "near");
+      fs.mkdirSync(path.join(near, ".git"), { recursive: true });
+      fs.writeFileSync(path.join(home.realHome, ".git"), "not a gitfile\n");
+      assert.doesNotThrow(() => assertIsolated(layoutFor(path.join(near, "dev")), [4773], checks));
+    } finally {
+      process.env.PATH = savedPath;
+      home.cleanup();
+    }
+  });
+
   it("refuses ~/.t3 under every spelling, existing or not", () => {
     const home = fakeHome();
     try {
