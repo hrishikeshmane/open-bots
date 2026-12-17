@@ -216,8 +216,9 @@ through a proxy.
 "That code didn't work": press **Try again**, and copy the whole code the sign-in page shows.
 "Signing in stopped" or "took too long": press **Try again** when you're ready (a sign-in waits ten
 minutes). If the page can't open in this browser, **Copy link** and open it in a browser on the
-same computer, or use **Try another way**: run `claude` in a terminal on that computer and type
-`/login`. The screen moves on by itself once Claude answers.
+same computer, or use **Try another way**: run the command it shows in a terminal on that computer
+(`claude`, or `~/.openbots/cli/bin/claude` when Connect Claude installed it and it isn't on your
+`PATH`) and type `/login`. The screen moves on by itself once Claude answers.
 
 **"Bots login" isn't green, or says Claude Code isn't installed.**
 OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from, in the usual
