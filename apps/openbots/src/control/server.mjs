@@ -233,6 +233,12 @@ export const RESWEEP_MS = Object.freeze([3_000, 10_000, 60_000, 180_000, 600_000
 /** What a person reads for a launcher API failure nobody planned for: what to do, and where the log is. */
 export const UNEXPECTED_FAILURE = (dev) => `Something went wrong in OpenBots on your computer. Try again; if it keeps happening, \`${dev ? "npm run openbots --" : "openbots"} logs\` says why.`;
 
+/**
+ * What a person reads when a launcher write found the disk full (ENOSPC, or a quota: EDQUOT): the
+ * same thing with nothing to fix in OpenBots, so it says the disk and what frees it, with DISK_FULL.
+ */
+export const DISK_FULL_FAILURE = "The disk on the computer OpenBots runs on is full, so this couldn't be saved. Free up some space on it, then try again.";
+
 export async function startControlServer({
   host = "127.0.0.1",
   port,
@@ -1072,6 +1078,8 @@ export async function startControlServer({
         return send(response, 403, { error: `OpenBots isn't allowed to read or change ${error.path ? `“${String(error.path).split(/[\\/]/).slice(-2).join("/")}”` : "a file it manages"} (its permissions were changed). Make it readable and writable by your user again, then try again.` }, cors);
       }
       onError(error);
+      // A full disk: nothing in OpenBots is broken, and the next try works once there is room.
+      if (error?.code === "ENOSPC" || error?.code === "EDQUOT") return send(response, 507, { error: DISK_FULL_FAILURE, word: "DISK_FULL" }, cors);
       // With CORS headers too (the same allowed origin only): without them the web app can't read
       // the answer, and a launcher bug reads to a person as "Can't reach your computer".
       return send(response, 500, { error: UNEXPECTED_FAILURE(dev), word: "INTERNAL" }, cors);

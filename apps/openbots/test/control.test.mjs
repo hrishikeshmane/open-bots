@@ -164,6 +164,23 @@ describe("control API", () => {
       }
     });
 
+    it("answers a full disk as one, with DISK_FULL and what frees it, never the error's own text", async () => {
+      for (const code of ["ENOSPC", "EDQUOT"]) {
+        const full = await startControlServer({ port: 0, paths: machine.paths, launcherVersion: "0.0.1", t3Version: "test", dev: false, ensureOnStart: false, t3StartedAt: () => {
+          throw Object.assign(new Error(`${code}: no space left on device, write '/state/projects/x/bot.json'`), { code });
+        } });
+        try {
+          const answer = await request(full.address().port, { headers: { ...auth(), origin: "http://127.0.0.1:5175" } });
+          assert.equal(answer.status, 507, code);
+          assert.equal(answer.headers["access-control-allow-origin"], "http://127.0.0.1:5175", "the web app can read it");
+          assert.deepEqual(answer.json, { error: "The disk on the computer OpenBots runs on is full, so this couldn't be saved. Free up some space on it, then try again.", word: "DISK_FULL" });
+          assert.doesNotMatch(answer.raw.toString(), /state\/projects|no space left/, "never the path or the error's own text");
+        } finally {
+          full.close();
+        }
+      }
+    });
+
     it("refuses a foreign Host header (DNS rebinding)", async () => {
       assert.equal((await request(port, { headers: { ...auth(), host: `evil.example:${port}` } })).status, 421);
     });
