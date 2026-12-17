@@ -566,8 +566,8 @@ const activities = {
     await page.evaluate(`(() => { const link = document.querySelector('a[href="/bots/${slug}"]'); link?.click(); return !!link; })()`);
     await page.waitFor("[data-testid=chat-pill-toggle]", { timeout: 15_000 });
     await sleep(800);
-    const visible = (selector) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return !!el && el.checkVisibility() && el.getBoundingClientRect().height > 0; })()`);
-    if (!(await visible("[data-testid=bot-panel]"))) await page.click("[data-testid=chat-pill-toggle]");
+    // Open or not by the pill's own state: a panel left open shows its loading lines before its code is in.
+    if ((await page.evaluate(`document.querySelector('[data-testid=chat-pill-toggle]')?.getAttribute('aria-pressed')`)) !== "true") await page.click("[data-testid=chat-pill-toggle]");
     await page.waitFor("[data-testid=bot-panel-name]", { timeout: 15_000 });
     await sleep(2000);
     await page.click("[data-testid=chat-pill-toggle]");
