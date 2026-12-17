@@ -137,7 +137,7 @@ export function WorstCasePage() {
             {headerBots(mode).map((entry, index) => (
               // The phone header floats over its chat (absolute): each gets a chat's top to float in.
               <div className="relative bg-canvas max-md:h-16" data-bot-scope="" key={index} style={{ "--bot": entry.color } as CSSProperties}>
-                <ChatHeader bot={entry} sideChat={null} slug={`breakui-fixture-${index}`} status={index % 2 === 0 ? { word: "Needs you", tone: "needs" } : null} threadId="worst-case" />
+                <ChatHeader bot={entry} loaded={false} sideChat={null} slug={`breakui-fixture-${index}`} status={index % 2 === 0 ? { word: "Needs you", tone: "needs" } : null} threadId="worst-case" />
               </div>
             ))}
           </div>

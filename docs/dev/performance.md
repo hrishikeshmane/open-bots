@@ -253,9 +253,22 @@ until a person opens it (`app/shell/panel.ts`), and with it the panel's editors,
 computer views: about 400 kB of repo code in all.
 
 **The Bot panel's code is a chunk of its own** (`features/details/lazyPanel.tsx`, through
-`chunk(load)`). It is fetched 5 s after the shell's first draw, once the page is idle
-(`panelOpener.tsx`). It is fetched sooner when a pointer rests on the chat's panel pill, presses it,
-or the pill takes the focus.
+`chunk(load)`). A Bot's chat asks for it at the first idle moment after its rows are in and its
+composer takes typing (`ChatHeader`'s `loaded`, then `preloadBotPanelWhenIdle`: one idle callback
+per page load, never in the chat's own task). On any other first page (Settings, Tasks, home) it is
+fetched 5 s after the shell's first draw, once the page is idle (`panelOpener.tsx`). A pointer
+resting on the chat's panel pill, pressing it or the pill taking the focus fetches it at once.
+
+Measured with a small CDP script (a frame sampler for `details-loading`, the pill pressed by a
+script's click with no pointer before it; 30 Bots, the 200-message chat, 3 runs, load 2 to 3): a
+press 300 ms after the chat could take typing showed the loading lines for 283 ms (150 ms on a 4x
+slower CPU) when the fetch waited for the 5 s fallback, and for 0 ms with the chat asking at idle,
+cold and warm, at both speeds. The chunk's request starts 150 to 230 ms after the chat takes typing,
+never before. Time to typeable did not move (perf-vs-t3 `--only load`, ranges overlap). Two cases
+the trigger cannot change: a press in the very frame the composer shows still sees about 270 ms of
+the chunk's Suspense fallback (the idle moment has not come yet), and a reload with the panel left
+open shows the fallback until about 300 ms after the chat's feed first draws (3.2 s on the 4x CPU),
+though the chunk is in at about 1.2 s: React reveals that boundary with the chat's first draw.
 
 | | main | after |
 | --- | --- | --- |
