@@ -9,7 +9,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { createClaudeSignIn, signInLink } from "../src/control/claudeSignIn.mjs";
+import { claudeLoginCommand } from "../src/control/botsProviderInfo.mjs";
+import { CONNECTED_HOLD_MS, createClaudeSignIn, signInLink } from "../src/control/claudeSignIn.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { PROVIDER_SETUP_ROUTE_SCOPES } from "../src/control/providerSetupApi.mjs";
 import { APP_SIGN_IN_MARKER, cliInstallDirs, cliSearchPath, findOnPath, ownerLoginStore, ownedCliBin, useOwnedStateRoot } from "../src/control/sandbox.mjs";
@@ -529,6 +530,32 @@ describe("where the Bots' sign-in is read", () => {
     }
   });
 
+  it("the terminal sign-in names `claude` only when it is on PATH; else where it is (OpenBots' own copy too)", () => {
+    const dir = scratch();
+    try {
+      const home = path.join(dir, "home");
+      const own = path.join(home, ".openbots", "cli", "bin");
+      fs.mkdirSync(own, { recursive: true });
+      const installDirs = [own];
+      // Nothing anywhere: the plain word (Connect Claude installs it first).
+      assert.equal(claudeLoginCommand({ env: { PATH: "" }, home, installDirs }), "claude");
+      // Only OpenBots' own copy: its path, under the home as ~ (a bare `claude` is "command not found").
+      fs.writeFileSync(path.join(own, "claude"), binary("9.9.9"), { mode: 0o755 });
+      assert.equal(claudeLoginCommand({ env: { PATH: path.join(dir, "empty") }, home, installDirs }), "~/.openbots/cli/bin/claude");
+      // One on PATH: `claude`.
+      fs.mkdirSync(path.join(dir, "mine"));
+      fs.writeFileSync(path.join(dir, "mine", "claude"), binary("9.9.9"), { mode: 0o755 });
+      assert.equal(claudeLoginCommand({ env: { PATH: path.join(dir, "mine") }, home, installDirs }), "claude");
+      // Outside the home with a space: quoted for a shell.
+      const spaced = path.join(dir, "has space", "bin");
+      fs.mkdirSync(spaced, { recursive: true });
+      fs.writeFileSync(path.join(spaced, "claude"), binary("9.9.9"), { mode: 0o755 });
+      assert.equal(claudeLoginCommand({ env: { PATH: "" }, home, installDirs: [spaced] }), `'${path.join(spaced, "claude")}'`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the owner's own sign-in always wins; the app's is used only when the owner has none", () => {
     const dir = scratch();
     try {
@@ -630,6 +657,35 @@ describe("signing the Bots in from the app", () => {
       assert.ok(fs.existsSync(path.join(configDir, APP_SIGN_IN_MARKER)));
       assert.deepEqual(fs.readdirSync(home), [], "nothing in the home");
       assert.ok(!logs.some((line) => /good-code|oauth|https:/.test(line)), "no link or code in a log line");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a confirmed sign-in reads as connected only while T3 catches up, then as idle: a sign-in that ended since can be started again", async () => {
+    const dir = scratch();
+    try {
+      const configDir = path.join(dir, "claude-bots");
+      const home = path.join(dir, "home");
+      fs.mkdirSync(home);
+      let clock = 1_000_000;
+      const signIn = createClaudeSignIn({ configDir, home, claudePath: () => signInStandIn(dir), now: () => clock });
+      signIn.start();
+      await until(() => signIn.state().phase === "waiting");
+      signIn.submitCode("good-code-123");
+      await until(() => signIn.state().phase === "connected");
+      clock += CONNECTED_HOLD_MS - 1;
+      assert.equal(signIn.state().phase, "connected", "still connected while T3's probe catches up");
+      clock += 1;
+      // The sign-in ended later (its file gone): the app is told nothing runs, so it offers Connect Claude again.
+      fs.rmSync(path.join(configDir, ".credentials.json"));
+      assert.equal(signIn.state().phase, "idle");
+      assert.equal(signIn.state().failure, null);
+      assert.equal(signIn.start().phase, "starting", "a new sign-in starts");
+      await until(() => signIn.state().phase === "waiting");
+      signIn.submitCode("good-code-123");
+      await until(() => signIn.state().phase === "connected");
+      assert.ok(fs.existsSync(path.join(configDir, ".credentials.json")));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

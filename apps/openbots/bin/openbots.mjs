@@ -17,7 +17,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { bareCommand } from "../src/cli/bareCommand.mjs";
-import { createCliContext, runFiles } from "../src/cli/context.mjs";
+import { createCliContext, diskFullWords, runFiles } from "../src/cli/context.mjs";
 import { runDelegations } from "../src/cli/delegations.mjs";
 import { runInstall } from "../src/cli/install.mjs";
 import { runLifecycle } from "../src/cli/lifecycle.mjs";
@@ -168,8 +168,14 @@ install is refused, and a port variable that disagrees is not used (status says 
  */
 const cli = createCliContext(process.argv, process.env, { version: VERSION });
 // An error nothing caught is a bug's, not the owner's: one line and INTERNAL (the stack with --verbose).
-process.on("uncaughtException", (error) => cli.die(cli.verbose ? error : (error?.message ?? String(error)), wordOf(error, "INTERNAL")));
-process.on("unhandledRejection", (error) => cli.die(cli.verbose ? error : (error?.message ?? String(error)), wordOf(error, "INTERNAL")));
+// A full disk is nobody's bug: said as one, with what frees it (DISK_FULL), whatever write found it.
+const uncaught = (error) => {
+  const full = diskFullWords(cli, error, "OpenBots couldn't save what this command needs");
+  if (full !== null) return cli.die(cli.verbose ? `${full}\n${error?.stack ?? error}` : full, "DISK_FULL");
+  return cli.die(cli.verbose ? error : (error?.message ?? String(error)), wordOf(error, "INTERNAL"));
+};
+process.on("uncaughtException", uncaught);
+process.on("unhandledRejection", uncaught);
 
 /** The launcher's options (`parseArgs`); unset means the command's own default. */
 const OPTIONS = {

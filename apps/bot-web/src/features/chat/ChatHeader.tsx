@@ -22,7 +22,7 @@ import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftRightIcon, BrainIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, FolderIcon, HouseIcon, LinkIcon, ListIcon, MessageCircleIcon, MonitorIcon, PlusIcon, Settings2Icon, Share2Icon, UploadIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { DetailsToggle } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
@@ -38,7 +38,7 @@ import { useNewChat } from "../details/useNewChat";
 import { PillFace } from "./ChatPill";
 import type { ChatStatus } from "./chatStatus";
 import { usePhoneHeaderFit } from "./usePhoneHeaderFit";
-import { preloadBotPanel } from "../details/lazyPanel";
+import { preloadBotPanel, preloadBotPanelWhenIdle } from "../details/lazyPanel";
 
 /** The side chats the menu lists before "All chats…". */
 export const MENU_CHATS = 5;
@@ -93,6 +93,8 @@ export function ChatHeader(props: {
   readonly slug: string | null;
   readonly threadId: string;
   readonly status: ChatStatus | null;
+  /** The chat's rows are in and its composer takes typing (ChatView `loaded`). */
+  readonly loaded: boolean;
   /** One of the Bot's side chats. */
   readonly sideChat: { readonly title: string } | null;
   /** Before the toggle: a raw chat's safety line (it has no panel to say it in). */
@@ -100,6 +102,13 @@ export function ChatHeader(props: {
 }) {
   const shell = useShell();
   const phone = shell.mode === "phone";
+  // A Bot's chat that a person can type in asks for its panel's code at the next idle moment, so
+  // the first press of the pill draws the panel at once (a slow computer showed loading lines for
+  // up to 2 s when the fetch waited for the shell's 5 s fallback, ../details/panelOpener).
+  const panel = props.slug !== null;
+  useEffect(() => {
+    if (props.loaded && panel) preloadBotPanelWhenIdle();
+  }, [props.loaded, panel]);
   return phone ? <PhoneChatHeader {...props} /> : <DesktopChatHeader {...props} />;
 }
 
