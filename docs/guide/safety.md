@@ -76,6 +76,19 @@ and how to check each claim yourself.
 - **Each Bot shell has its own home.** OpenBots' server and every Bot session run with a `HOME` of
   their own (`~/.openbots/home`), each Bot shell gets its own writable `$HOME` and
   `$TMPDIR`, and your real home stays hidden from sandboxed shells.
+- **A Bot and git.** A Bot's folder itself is never a git repository: OpenBots keeps its `.git` an
+  empty folder the shell can't write, because Claude Code runs `git` there outside the sandbox
+  when a session starts, so whatever a repository there said would run unsandboxed; `git init` or
+  `git clone` into the folder itself fails. Where a Bot can keep a repository:
+  - **On Linux:** in a subfolder of its folder (`git clone <url> code/app`, `git init notes/repo`),
+    where you see it in its Files and it goes with the folder when you delete the Bot; also in its
+    own `$HOME` or `$TMPDIR` (in `~/.openbots/bot-tmp`). All of these stay across restarts.
+  - **On a Mac:** not in its folder or any subfolder of it. Claude Code's own sandbox refuses every
+    `.git/hooks` and `.git/config`, so a clone stops with "cannot copy …/hooks/… Operation not
+    permitted" (and with `--template=`, "could not lock config file … Operation not permitted").
+    A clone into the Bot's `$TMPDIR` works. That folder is in `~/.openbots/bot-tmp`, or in
+    `/private/tmp` when your user name is long ([Temp folder](install.md#on-a-mac)), which a Mac
+    empties when it restarts.
 - **No sandbox, no acting apps.** Without the sandbox, approving any shell command can give the Bot
   full access to every connected app. So grants that write, send or delete are refused (or paused)
   until the sandbox is back, unless you opt in with a separate confirmation.
