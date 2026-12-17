@@ -19,6 +19,7 @@ import { parseArgs } from "node:util";
 
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4891" }, "control-port": { type: "string", default: "4892" }, keep: { type: "boolean", default: false } } });
@@ -94,7 +95,7 @@ try {
     // not running
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 say(failures === 0 ? "queue order e2e: all checks passed" : `queue order e2e: ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

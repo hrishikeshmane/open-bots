@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -123,7 +124,7 @@ try {
   } catch {
     // already stopped
   }
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
 }
 process.stdout.write(`${failed === 0 ? "PASS" : `FAIL (${failed})`}\n`);
 process.exit(failed === 0 ? 0 : 1);

@@ -23,6 +23,7 @@ import { writeStubClaude } from "./claude-stub-cli.mjs";
 import { startClaudeStubModel } from "./claude-stub-model.mjs";
 // @ts-ignore: plain JS helpers
 import { enterOfflineNamespace, sealOfflineNamespace } from "./offline-namespace.mjs";
+import { removeState } from "../removeState.mjs";
 
 export type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launchChrome>>["newPage"]>>;
 export type View = { readonly name: string; readonly width: number; readonly height: number; readonly dark: boolean };
@@ -233,12 +234,7 @@ export async function until(test: () => Promise<boolean> | boolean, ms: number):
 export const errorCards = (page: Page) =>
   page.evaluate(`[...document.querySelectorAll('[data-testid=error-card]')].map((card) => ({ text: card.innerText.replace(/\\n+/g, ' | '), action: card.getAttribute('data-action'), buttons: [...card.querySelectorAll('button, a')].map((b) => ({ text: b.innerText.trim(), testid: b.getAttribute('data-testid'), href: b.getAttribute('href') })) }))`) as Promise<Array<{ text: string; action: string | null; buttons: Array<{ text: string; testid: string | null; href: string | null }> }>>;
 
-/** Removes a scratch root the run made (the launcher leaves parts of its runtime read-only). */
+/** Removes a scratch root the run made (removeState: read-only parts made writable, what is left said by name). */
 export function removeRoot(root: string): void {
-  try {
-    execFileSync("chmod", ["-R", "u+w", root]);
-  } catch {
-    // nothing left to make writable
-  }
-  fs.rmSync(root, { recursive: true, force: true });
+  removeState(root);
 }

@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { SLACK_APP_TOKEN, SLACK_BOT_TOKEN, TELEGRAM_BOT_TOKEN } from "../../packages/bot-kit/src/secrets/index.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = [
@@ -216,6 +217,6 @@ try {
   } catch {
     // stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 }
 process.exit(failures === 0 ? 0 : 1);

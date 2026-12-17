@@ -24,6 +24,7 @@ import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import * as delivery from "../../packages/t3-adapter/src/delivery.ts";
 import { withT3Script, type ScriptClient } from "../../packages/t3-adapter/src/script.ts";
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
+import { removeState } from "./removeState.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({ options: { bot: { type: "string", default: "openbot" }, "t3-port": { type: "string", default: serverPortFromEnv(process.env, "4773") }, keep: { type: "boolean", default: false } } });
@@ -111,7 +112,7 @@ try {
     const applied = await applyClock({ paths, t3: session, routines: await call((client) => client.listScheduledTasks), serverZone: zone, nowMs: Date.now() });
     check("1: the routine clock records it ran, and never touches the row", applied === 1 && (await readClock(paths)).routines[once.id]?.state === "done" && calls.length === 0, { applied, calls });
   } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
+    removeState(temp);
   }
 
   // 2. A fresh-session routine, run now.

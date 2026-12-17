@@ -44,6 +44,7 @@ import { reapProcessesUnder } from "../lib/codexOffline.mjs";
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -214,7 +215,7 @@ function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 30_000): 
     check(`${label}: no page errors`, report.pageErrors.length === 0, report.pageErrors);
     return seen;
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
 }
 const pairing = (): ReadonlyArray<Step> => {
@@ -775,7 +776,7 @@ try {
   const changed = [...new Set([...codexBefore.keys(), ...codexAfter.keys()])].filter((key) => codexBefore.get(key) !== codexAfter.get(key));
   // The user's own Codex (their T3, an app-server) writes ~/.codex all the time; this run's processes never use it (above).
   info("~/.codex entries whose size or mtime changed during the run (names only; the user's own Codex writes there)", changed.length === 0 ? "none" : changed);
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   else say(`kept ${scratch}`);
 }
 say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);

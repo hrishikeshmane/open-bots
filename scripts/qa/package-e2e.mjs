@@ -56,6 +56,7 @@ import { parseArgs } from "node:util";
 import { newerVersion as newerVersionOf } from "../../apps/openbots/src/install.mjs";
 import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
 import { repoRoot } from "../lib/common.mjs";
+import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -799,6 +800,6 @@ say(`${results.filter((result) => result.ok).length}/${results.length} checks pa
 if (failed || values.keep) say(`scratch kept: ${scratch}`);
 else {
   spawnSync("chmod", ["-R", "u+w", scratch]);
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
 }
 process.exit(failed ? 1 : 0);

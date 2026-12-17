@@ -68,6 +68,7 @@ import { auditPage, countAtoms, probeSelfCheck, tasteRules } from "./calm-shots-
 import type { Page } from "./calm-shots-audit.ts";
 import { seedStack } from "./calm-shots-seed.ts";
 import { calmSurfaces } from "./calm-shots-surfaces.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = [
@@ -427,7 +428,7 @@ try {
     } catch {
       // nothing to fix
     }
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeState(scratch);
   }
 }
 process.exit(exitCode);

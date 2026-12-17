@@ -39,6 +39,7 @@ import { startControlServer } from "../../apps/openbots/src/control/server.mjs";
 import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -146,7 +147,7 @@ try {
   const fixtureFile = path.join(scratch, "fixture.json");
   fs.writeFileSync(fixtureFile, JSON.stringify(fixture), { mode: 0o600 });
   writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, fixtureFile) }, { dev: true });
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
   const status = await api("GET", "/v1/executor");
   check("the fake Executor is set up and answers", status.json?.configured === true && status.json.mode === "fake" && status.json.reachable === true);
 
@@ -280,7 +281,7 @@ try {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(stackRoot, { recursive: true, force: true });
+  if (!values.keep) removeState(stackRoot);
 }
 const failed = results.filter((result) => !result.ok);
 if (values.json) process.stdout.write(`${JSON.stringify({ slug, results }, null, 2)}\n`);

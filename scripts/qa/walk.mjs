@@ -15,6 +15,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { assertPort, pairingLink, repo } from "./roster-lib.mjs";
+import { removeState } from "./removeState.mjs";
 
 const [file, ...flags] = process.argv.slice(2);
 if (!file) {
@@ -41,5 +42,5 @@ try {
   process.stderr.write((result.stderr ?? "").replace(/#token=\S+/g, "#token=…"));
   process.exitCode = result.status ?? 1;
 } finally {
-  fs.rmSync(dir, { recursive: true, force: true });
+  removeState(dir);
 }

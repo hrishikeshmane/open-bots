@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { QUIET_CHROME_ARGS, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
+import { removeState } from "./removeState.mjs";
 
 export { findChrome };
 
@@ -90,9 +91,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       chrome.kill("SIGKILL");
     }
     reapLaunchDaemons(marker, launchedAt);
-    try {
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-    } catch {}
+    removeState(profile);
   };
   process.on("exit", cleanup);
 

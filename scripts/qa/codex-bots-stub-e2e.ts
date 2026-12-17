@@ -37,6 +37,7 @@ import { execCall, findNativeCodex, oldCodexGap, patchCall, reapProcessesUnder, 
 import { runBrowser } from "../lib/browserRun.mjs";
 // @ts-ignore: plain JS helpers
 import { seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -140,7 +141,7 @@ async function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 30_
     check(`${label}: browser run finished`, report.error === undefined, report.error);
     check(`${label}: no page errors`, report.pageErrors.length === 0, report.pageErrors);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
   await sleep(300);
   return seen;
@@ -475,8 +476,8 @@ try {
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   await stub.close();
   if (!values.keep) {
-    fs.rmSync(scratch, { recursive: true, force: true });
-    if (fakeHome !== null) fs.rmSync(fakeHome, { recursive: true, force: true });
+    removeState(scratch);
+    if (fakeHome !== null) removeState(fakeHome);
   } else say(`kept ${scratch}${fakeHome ? ` and ${fakeHome}` : ""}`);
 }
 if (hostGap !== null) {

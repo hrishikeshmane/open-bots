@@ -48,6 +48,7 @@ import { parseArgs } from "node:util";
 
 import { findNativeClaude } from "../lib/nativeClaude.mjs";
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -582,7 +583,7 @@ try {
   if (values.keep || failed) say(`scratch kept: ${scratch}`);
   else {
     spawnSync("chmod", ["-R", "u+w", scratch]);
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeState(scratch);
   }
 }
 say(`report: ${path.join(out, "summary.json")}`);

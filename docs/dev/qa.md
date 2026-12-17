@@ -168,6 +168,7 @@ fail](#checks-that-sometimes-fail).
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
 | `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon | used by other scripts | runs inside the scripts that use it |
 | `chromeProfile.mjs` | imported | The QA browsers' flags and seeded throwaway profile: none of a full Chrome's own calls home | used by other scripts | runs inside the scripts that use it |
+| `removeState.mjs` | imported | How every QA script removes the scratch it made (`removeState(dir)`): Node's own retries, read-only parts made writable; a folder it still cannot remove is one `state left:` line naming what is left and the process that holds it, never a throw after the result line (the suite counts it: "scratch left" in `e2e-all.mjs`) | used by other scripts | runs inside the scripts that use it |
 | `pairing.mjs` | imported | One-time pairing links | used by other scripts | runs inside the scripts that use it |
 | `roster-lib.mjs` | imported | Shared roster and pairing helpers | used by other scripts | runs inside the scripts that use it |
 | `perf-page.mjs` | imported | perf.ts's in-page probe | used by other scripts | runs inside the scripts that use it |
@@ -1191,11 +1192,17 @@ Each script gets its own `TMPDIR`; a stack it leaves up (a timeout, a crash) is 
 log and stopped with `openbots stop` on that state dir, and only one recorded on that lane's ports. A
 lane whose ports stay busy is retired, never freed by stopping what listens there. A script that runs
 past its timeout is stopped with its own children, one PID at a time, never as a process group.
+Every script removes the scratch it made with `removeState` (`scripts/qa/removeState.mjs`), so its
+`TMPDIR` is empty once it exits and its stack is stopped: anything still in it is a leftover, and so
+is a `state left:` line of its own (a folder elsewhere it could not remove). Each is printed as a
+`LEFT` line naming the script, what is there and any process that names the folder, listed under
+the table in `results.md`, counted as `scratchLeft` in the summary, and the run exits 1 (the script's
+own result stays what its checks said). The folder is then removed.
 
 Output: one line per script as it ends (`PASS`, `FAIL` with its first failures, `SKIP` for exit 2,
 "this host lacks something", or `TIMEOUT`, with seconds and the host load at start and end), the whole
 table again at the end, and `DIR/results.md` and `results.json`. `DIR/<script>.log` is the script's
-output, `DIR/<script>/` its screenshots. It exits 1 on any fail or timeout. A timeout at a host load
+output, `DIR/<script>/` its screenshots. It exits 1 on any fail, timeout or scratch left. A timeout at a host load
 far above the core count is not a result: rerun it (`--rerun`). `t3-dedicated-home` reads the real home
 and the owner's own sign-ins, so it runs only with `--with-real-home`.
 

@@ -31,6 +31,7 @@ import { parseArgs } from "node:util";
 import { FIRST_RUN_COPY } from "../../packages/bot-kit/src/bots/firstRun.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -299,7 +300,7 @@ async function onFreshStack(label: string, steps: ReadonlyArray<Step>): Promise<
       // already stopped
     }
     fs.rmSync(stepsFile, { force: true });
-    if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+    if (!values.keep) removeState(scratch);
   }
 }
 

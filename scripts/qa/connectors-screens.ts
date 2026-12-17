@@ -41,6 +41,7 @@ import { forgetHeads } from "../../apps/openbots/src/control/auditChain.mjs";
 import { executorDirs, holdFakeExecutor, installFakeFixture, removeExecutorConfig, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -77,7 +78,7 @@ const teardown = () => {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratchState, { recursive: true, force: true });
+  if (!values.keep) removeState(scratchState);
 };
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 let control: ReturnType<typeof makeControlClient>;
@@ -112,7 +113,7 @@ function browse(steps: ReadonlyArray<Record<string, unknown>>) {
       evals: Array<unknown>;
     };
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeState(scratch);
   }
 }
 
@@ -199,7 +200,7 @@ try {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-fixture-"));
   fs.writeFileSync(path.join(scratch, "fixture.json"), JSON.stringify(fixture), { mode: 0o600 });
   writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(scratch, "fixture.json")) }, { dev: true });
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
 
   // 1. Create the Bot from the template (lands on the Connect apps step), photograph the step,
   //    then grant through the editor.

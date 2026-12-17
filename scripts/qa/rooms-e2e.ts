@@ -51,6 +51,7 @@ import * as Bots from "../../apps/openbots/src/control/bots.mjs";
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { addRule } from "../../apps/openbots/src/control/rules.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -927,7 +928,7 @@ try {
     // already stopped
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 const failed = checks.filter((entry) => !entry.ok).length;
 say(JSON.stringify({ checks: checks.length, failed }));

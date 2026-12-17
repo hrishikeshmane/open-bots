@@ -33,6 +33,7 @@ import { currentTemplateRevision } from "../../packages/bot-kit/src/bots/templat
 import { findTemplate, type BotTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -319,7 +320,7 @@ try {
     }
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 const failed = checks.filter((entry) => !entry.ok);
 say(`\n${checks.length - failed.length}/${checks.length} checks passed${shots ? `; screenshots in ${shots}` : ""}`);

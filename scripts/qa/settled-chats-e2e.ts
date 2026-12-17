@@ -30,6 +30,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { chatPathSegment } from "../../packages/bot-kit/src/bots/chats.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { newId } from "../../packages/t3-adapter/src/uuid.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -385,7 +386,7 @@ try {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   else say(`kept the scratch state in ${scratch}`);
 }
 const failed = checks.filter((entry) => !entry.ok).length;

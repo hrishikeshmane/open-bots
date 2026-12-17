@@ -40,6 +40,7 @@ import { forgetHeads } from "../../apps/openbots/src/control/auditChain.mjs";
 import { executorDirs, holdFakeExecutor, installFakeFixture, removeExecutorConfig, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -73,7 +74,7 @@ const teardown = () => {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 };
 const controlUrl = `http://127.0.0.1:${values["control-port"]}`;
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
@@ -107,7 +108,7 @@ function browse(steps: ReadonlyArray<Record<string, unknown>>) {
       error?: string;
     };
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeState(scratch);
   }
 }
 const pairLink = () => {
@@ -179,7 +180,7 @@ try {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-fixture-"));
   fs.copyFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), path.join(scratch, "fixture.json"));
   writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(scratch, "fixture.json")) }, { dev: true });
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
 
   // The QA Bot, the way the create flow makes one (folder, project, bot.json, home thread, state).
   const made = await control.createBotFolder(slug);

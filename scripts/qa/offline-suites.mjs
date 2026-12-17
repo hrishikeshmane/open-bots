@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { leftovers, scrub } from "./e2e-artifacts.mjs";
+import { removeState } from "./removeState.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const say = (line) => process.stdout.write(`[offline-suites] ${line}\n`);
@@ -118,7 +119,7 @@ async function installCodexInto(root) {
     if (version.status !== 0 || !version.stdout.includes(release.version)) throw new Error(`${bin} --version: ${(version.stdout + version.stderr).trim() || `exit ${version.status}`}`);
     say(`codex ${release.version} at ${bin} (the server's pinned archive, sha256 and size checked)`);
   } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+    removeState(staging);
   }
 }
 

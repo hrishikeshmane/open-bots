@@ -51,6 +51,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 // @ts-ignore: plain JS helper
 import { turnBudget, turnCap } from "../lib/turnBudget.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const say = (text: string) => process.stdout.write(`${text}\n`);
@@ -969,7 +970,7 @@ try {
     }
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 
 // ---- the report ---------------------------------------------------------------------------------------

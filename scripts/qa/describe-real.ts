@@ -23,6 +23,7 @@ import { parseDescribeReply } from "../../packages/bot-kit/src/bots/describe.ts"
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4995" }, "control-port": { type: "string", default: "4996" }, keep: { type: "boolean", default: false } } });
@@ -113,7 +114,7 @@ try {
     // already stopped
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 say(JSON.stringify({ realTurns: turns, failures, exit }));
 process.exit(exit);

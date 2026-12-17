@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { assertPort, pairingLink, repo } from "./roster-lib.mjs";
+import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -81,7 +82,7 @@ try {
   const result = spawnSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "90000"], { encoding: "utf8", maxBuffer: 1 << 24 });
   report = JSON.parse(result.stdout || "{}");
 } finally {
-  fs.rmSync(dir, { recursive: true, force: true });
+  removeState(dir);
 }
 const results = (report.evals ?? []).map((value, index) => ({ what: labels[index], ...JSON.parse(String(value ?? "{}")) }));
 process.stdout.write(`${JSON.stringify({ results, pageErrors: (report.pageErrors ?? []).length }, null, 1)}\n`);

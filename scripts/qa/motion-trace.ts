@@ -53,6 +53,7 @@ import { launchChrome } from "./cdp.mjs";
 import { analyzeTrace as analyzeMotionTrace, LATE_MS, LONG_TASK_MS, MARK_END, MARK_START } from "../lib/motionTrace.mjs";
 // @ts-ignore: plain JS helper
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
+import { removeState } from "./removeState.mjs";
 
 const USAGE = `node scripts/qa/motion-trace.ts [--out DIR] [--only sidebar,dialog,card,composer,tasks,copy] [--shapes 1440,390]
   [--throttle 1,4] [--reduced-motion] [--film-slow N] [--t3-port N --control-port N --web-port N] [--state-root DIR] [--keep] [--existing]
@@ -531,7 +532,7 @@ try {
     } catch {
       // already stopped
     }
-    if (!values.keep) fs.rmSync(state, { recursive: true, force: true });
+    if (!values.keep) removeState(state);
   }
 }
 

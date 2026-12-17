@@ -19,6 +19,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
 import { makePairing } from "./pairing.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -173,7 +174,7 @@ try {
   const report = JSON.parse(out) as { screenshots: Array<string>; pageErrors: Array<unknown>; evals: Array<unknown> };
   process.stdout.write(`${report.screenshots.length} screenshots in ${values.out}; page errors: ${report.pageErrors.length}; last: ${String(report.evals.at(-1))}\n`);
 } finally {
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
   // Belt and braces: whatever the browser left behind goes.
   const folder = path.join(stateRoot, "projects", tempSlug);
   const project = (await withT3Script(t3Options, (t3) => t3.listProjects)).find((candidate) => candidate.workspaceRoot === folder);

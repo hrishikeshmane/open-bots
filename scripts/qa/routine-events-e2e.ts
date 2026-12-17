@@ -54,6 +54,7 @@ import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { launchChrome } from "./cdp.mjs";
 // @ts-ignore
 import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RESERVED = ["3773", "3774", "4773", "4779", "5174", "4883", "4889", "5284", "4983", "4989", "5384", "5083", "5089", "5484", "4412"];
@@ -183,7 +184,7 @@ export async function startEventsStack(options: EventsStackOptions) {
       say(`stop: ${(error as Error).message}`);
     }
     await fake.close();
-    if (!keep) fs.rmSync(scratch, { recursive: true, force: true });
+    if (!keep) removeState(scratch);
     else say(`kept ${scratch}`);
   };
 

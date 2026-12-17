@@ -29,6 +29,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
 // @ts-ignore: plain JS helper
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -235,7 +236,7 @@ try {
     } catch {
       // already stopped
     }
-    if (!values.keep) fs.rmSync(state, { recursive: true, force: true });
+    if (!values.keep) removeState(state);
   }
 }
 const failed = checks.filter((entry) => !entry.ok).length;

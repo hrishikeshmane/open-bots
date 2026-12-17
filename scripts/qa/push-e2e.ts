@@ -32,6 +32,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { normalizeConfig, writeNotifications } from "../../apps/openbots/src/notify/config.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4971" }, "control-port": { type: "string", default: "4972" }, keep: { type: "boolean", default: false } } });
@@ -288,7 +289,7 @@ try {
   }
   ntfy.closeAllConnections();
   ntfy.close();
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   process.stdout.write(failures === 0 ? `push e2e: all checks passed (${pushes.length} pushes)\n` : `push e2e: ${failures} check(s) failed\n`);
   process.exit(failures === 0 ? 0 : 1);
 }

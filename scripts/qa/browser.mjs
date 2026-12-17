@@ -61,6 +61,7 @@ import { parseArgs } from "node:util";
 import { QUIET_CHROME_ARGS, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
+import { removeState } from "./removeState.mjs";
 
 // OPEN_BOTS_QA_FOCUS_PULSE=1 sends every page a window `focus` event every 2.5 s, as a person
 // switching back to the tab does. Headless Chrome never fires one, and bot-web re-reads what a
@@ -156,11 +157,8 @@ function cleanup() {
     chrome.kill("SIGKILL");
   }
   reapLaunchDaemons(launchMarker, launchedAt);
-  try {
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  } catch {
-    // a stray file; the OS tmp cleaner takes it
-  }
+  // What cannot be removed is said on stderr by name (stdout is the report).
+  removeState(profile);
 }
 process.on("exit", cleanup);
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(128 + os.constants.signals[signal]));

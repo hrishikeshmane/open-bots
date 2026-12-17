@@ -44,6 +44,7 @@ import { startControlServer } from "../../apps/openbots/src/control/server.mjs";
 import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({ options: { "allow-unsandboxed": { type: "boolean", default: false }, "dry-run": { type: "boolean", default: false }, "allow-unverified-login": { type: "boolean", default: false } } });
@@ -114,7 +115,7 @@ try {
   fs.chmodSync(scratch, 0o700);
   fs.writeFileSync(path.join(scratch, "fixture.json"), JSON.stringify(fixture), { mode: 0o600 });
   writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(scratch, "fixture.json")) }, { dev: true });
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
   if (info.sandbox.required && !info.sandbox.available) {
     say(`sandbox unavailable (${info.sandbox.missing.join(", ")}): opting out for this run only`);
     ensureBotsSettings(paths, { options: { sandbox: "optional" } });

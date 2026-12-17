@@ -53,6 +53,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const self = fileURLToPath(import.meta.url);
@@ -507,7 +508,7 @@ try {
   clearInterval(sampler);
   proxy.close();
   if (values.keep) say(`kept ${root}`);
-  else fs.rmSync(root, { recursive: true, force: true });
+  else removeState(root);
 }
 const failed = checks.filter((entry) => !entry.ok);
 say(`\n${checks.length - failed.length}/${checks.length} checks passed`);

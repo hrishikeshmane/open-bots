@@ -33,6 +33,7 @@ import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/typ
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helper
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -202,7 +203,7 @@ async function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 30_
     check(`${label}: browser run finished`, report.error === undefined, report.error);
     check(`${label}: no page errors`, report.pageErrors.length === 0, report.pageErrors);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
   await sleep(300);
   return seen;
@@ -498,7 +499,7 @@ try {
   const canaryAfter = metadata();
   const changed = [...new Set([...canaryBefore.keys(), ...canaryAfter.keys()])].filter((key) => canaryBefore.get(key) !== canaryAfter.get(key));
   info("canary: entries of the real ~/.codex, ~/.claude, ~/.claude.json, ~/.mcp.json whose size or mtime changed (names only; this run's processes held none of them, above)", changed.length === 0 ? "none" : changed.slice(0, 40));
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   else say(`kept ${scratch}`);
 }
 say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);

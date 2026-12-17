@@ -48,6 +48,7 @@ import { diffHomeCanary, plantHomeCanary, snapshotHomeCanary } from "../lib/home
 // @ts-ignore
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -399,7 +400,7 @@ try {
   if (values.keep) say(`kept ${root}`);
   else {
     if (fs.existsSync(path.join(state, "tools", "bin"))) fs.chmodSync(path.join(state, "tools", "bin"), 0o755);
-    fs.rmSync(root, { recursive: true, force: true });
+    removeState(root);
   }
 }
 const failed = checks.filter((entry) => !entry.ok);

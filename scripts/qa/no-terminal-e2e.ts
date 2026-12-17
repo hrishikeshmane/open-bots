@@ -28,6 +28,7 @@ import { parseArgs } from "node:util";
 
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -231,7 +232,7 @@ try {
       // already stopped
     }
   }
-  if (!values.keep && !values.state) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (!values.keep && !values.state) removeState(scratch);
   else say(`kept ${scratch}`);
 }
 say(failures === 0 ? "no-terminal e2e: all checks passed" : `no-terminal e2e: ${failures} failed`);

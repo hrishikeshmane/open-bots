@@ -20,6 +20,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { removeState } from "./removeState.mjs";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(`Usage: node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape S] [--keep DIR] [--files DIR]
@@ -203,4 +204,4 @@ if (flag("--keep")) {
   fs.symlinkSync(path.join(keep, "real", "home"), path.join(keep, "link-home"));
   console.log(`kept in ${keep}`);
 }
-fs.rmSync(root, { recursive: true, force: true });
+removeState(root);

@@ -50,6 +50,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 // @ts-ignore
 import { startSlackStub } from "./stubs/slack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RESERVED = new Set(["3773", "3774", "4773", "4779", "5174", "4883", "4889", "5284", "4983", "4989", "5384", "5083", "5089", "5484", "4412"]);
@@ -469,7 +470,7 @@ try {
   const stoodDown = await until(() => secondMessages, (list) => list.some((message) => message.type === "stand-down"), 15_000);
   check("gateways: a second state root's gateway with the same token stands down (another-root)", stoodDown.some((message) => message.type === "stand-down" && message.other === "another-root"), secondMessages);
   if (second.exitCode === null) second.kill("SIGTERM");
-  fs.rmSync(otherRoot, { recursive: true, force: true });
+  removeState(otherRoot);
   // Another computer (a foreign nonce in an echo of the same bot's post, started earlier): ours is younger and stands down.
   slack.botMessage({ channel: ownerDm, blocks: [{ type: "markdown", block_id: `ob1.fedcba9876543210.${(Date.now() - 86_400_000).toString(36)}.0.0`, text: "from another computer" }] });
   const down = await until(view, (value) => value.gateway.state === "stood-down", 15_000);
@@ -507,7 +508,7 @@ try {
     process.stdout.write(`stop: ${(error as Error).message}\n`);
   }
   await slack.close();
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   else process.stdout.write(`kept ${scratch}\n`);
 }
 process.stdout.write(`\n${count - failures}/${count} checks passed\n`);

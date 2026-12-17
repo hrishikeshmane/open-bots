@@ -48,6 +48,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
 import { makeCertificates } from "./fake-serve.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -469,7 +470,7 @@ try {
       // already stopped
     }
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (!values.keep) removeState(scratch);
   else say(`kept ${scratch}`);
 }
 say(failures === 0 ? "remote e2e: all checks passed" : `remote e2e: ${failures} failed`);

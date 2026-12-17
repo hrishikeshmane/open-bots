@@ -24,7 +24,9 @@
 // DIR/<script>.log is the script's output, DIR/<script>/ its screenshots, DIR/results.json and
 // DIR/results.md the table: pass (exit 0), fail (its FAIL lines), skip (exit 2: something the
 // script needs is missing on this host), timeout, or quarantined (it failed only on checks
-// e2eQuarantine.mjs names, each with its cause and fix: reported, not failing the run). A script that leaves its private stack up is
+// e2eQuarantine.mjs names, each with its cause and fix: reported, not failing the run). What a script
+// leaves in its own temp dir once it exited and its stack was stopped is a LEFT line naming the script
+// (every script removes its scratch with removeState.mjs): it fails the run, never the script's row. A script that leaves its private stack up is
 // followed by `openbots stop` on the state dirs its own log names; a lane whose ports are still
 // busy after that (or are held by something this run did not start) is retired, never freed by
 // stopping whatever listens there.
@@ -39,6 +41,7 @@ import { parseArgs } from "node:util";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 import { QUARANTINE, applyQuarantine, quarantineProblems } from "./e2eQuarantine.mjs";
+import { scratchLeftOf, suiteLeftLine } from "./removeState.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -205,7 +208,7 @@ function removeTree(dir) {
   try {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
   } catch {
-    // a file still held open: the temp dir stays, which costs disk, not a result
+    // a file still held open: the temp dir stays (scratchLeft, read before this, names what was in it)
   }
 }
 
@@ -300,13 +303,15 @@ function stopTree(pid) {
 }
 
 const results = [];
+const leftLine = (row) => suiteLeftLine(row.script, row.scratchLeft);
 /** One line per script: `FAIL    dock-e2e.ts  312s  4 of 103 failed  load 9→14`. */
 const rowLine = (row) =>
   [row.status.toUpperCase().padEnd(7), row.script.padEnd(32), row.seconds === undefined ? "" : `${row.seconds}s`.padStart(6), row.status === "pass" ? (row.checks ? `${row.checks} checks` : "") : row.failed ? `${row.failed} of ${row.checks ?? "?"} failed` : "", row.load ? `load ${row.load.join("→")}` : "", row.status === "pass" ? "" : (row.why ?? "").slice(0, 160)].filter(Boolean).join("  ");
 function writeResults() {
   fs.writeFileSync(path.join(out, "results.json"), JSON.stringify(results, null, 2));
   const rows = [...results].sort((a, b) => a.script.localeCompare(b.script)).map((row) => `| ${row.script} | ${row.status} | ${row.checks ?? ""} | ${row.failed ?? ""} | ${row.seconds ?? ""} | ${row.load?.join("→") ?? ""} | ${(row.why ?? "").replaceAll("|", "\\|").replaceAll("\n", " ")} |`);
-  fs.writeFileSync(path.join(out, "results.md"), ["| script | result | checks | failed | seconds | load | why |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows, ""].join("\n"));
+  const left = [...results].filter((row) => row.scratchLeft).sort((a, b) => a.script.localeCompare(b.script)).map((row) => `- ${leftLine(row).replace(/^LEFT\s+/, "")}`);
+  fs.writeFileSync(path.join(out, "results.md"), ["| script | result | checks | failed | seconds | load | why |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows, "", ...(left.length > 0 ? ["Left in their temp folders after they exited and their stacks were stopped:", "", ...left, ""] : [])].join("\n"));
 }
 
 function run(command, args, options, logFile, minutes) {
@@ -366,14 +371,15 @@ async function runOne(script, lane) {
   let stopped = [];
   if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane, scriptTmp);
   const left = await settled(lane);
-  if (left.length === 0) removeTree(scriptTmp);
   const text = fs.readFileSync(logFile, "utf8");
+  const scratchLeft = scratchLeftOf(scriptTmp, text);
+  if (left.length === 0) removeTree(scriptTmp);
   const fails = text.split("\n").filter((line) => /^\s*FAIL\b/.test(line));
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);
   const status = timedOut ? "timeout" : code === 0 ? "pass" : code === 2 ? "skip" : "fail";
   const tail = text.trim().split("\n").slice(-3).join(" / ").slice(-400);
   const why = status === "pass" ? "" : fails.length > 0 ? fails.slice(0, 6).map((line) => line.trim().slice(0, 260)).join(" ;; ") : tail;
-  return applyQuarantine({ script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary ? Number(summary[2]) : fails.length || undefined, why, load: [Math.round(loadAtStart), Math.round(os.loadavg()[0])], ...(stopped.length > 0 ? { stoppedStacks: stopped } : {}), ...(left.length > 0 ? { laneLeftBusy: left } : {}) }, fails);
+  return applyQuarantine({ script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary ? Number(summary[2]) : fails.length || undefined, why, load: [Math.round(loadAtStart), Math.round(os.loadavg()[0])], ...(stopped.length > 0 ? { stoppedStacks: stopped } : {}), ...(left.length > 0 ? { laneLeftBusy: left } : {}), ...(scratchLeft ? { scratchLeft } : {}) }, fails);
 }
 
 // A quarantined script runs after the others (e2eQuarantine.mjs); a list with a nameless entry stops the run.
@@ -417,6 +423,7 @@ await new Promise((resolve) => {
           results.push(result);
           writeResults();
           process.stdout.write(`${rowLine(result)}\n`);
+          if (result.scratchLeft) process.stdout.write(`${leftLine(result)}\n`);
           if (result.laneLeftBusy) lane.retired = `port ${result.laneLeftBusy.join(", ")} stayed busy after ${pick}`;
           else lane.busy = false;
           pump();
@@ -432,7 +439,10 @@ for (const script of queue) results.push({ script, status: "not run", why: `need
 writeResults();
 const count = (status) => results.filter((row) => row.status === status).length;
 process.stdout.write(`\n${[...results].sort((a, b) => a.script.localeCompare(b.script)).map(rowLine).join("\n")}\n\n`);
-process.stdout.write(`${JSON.stringify({ pass: count("pass"), fail: count("fail"), timeout: count("timeout"), skip: count("skip"), notRun: count("not run"), quarantined: count("quarantined") })}\n`);
+const leftBy = results.filter((row) => row.scratchLeft);
+process.stdout.write(`${JSON.stringify({ pass: count("pass"), fail: count("fail"), timeout: count("timeout"), skip: count("skip"), notRun: count("not run"), quarantined: count("quarantined"), scratchLeft: leftBy.length })}\n`);
+// A leftover fails the run, never the script's own result: its checks passed, what it left is said by name.
+if (leftBy.length > 0) process.stdout.write(`scratch left by ${leftBy.length} ${leftBy.length === 1 ? "script" : "scripts"} (their temp folders after they exited and their stacks were stopped):\n${leftBy.map(leftLine).join("\n")}\n`);
 if (count("quarantined") > 0) process.stdout.write(`quarantined (failed only on named checks, e2eQuarantine.mjs): ${results.filter((row) => row.status === "quarantined").map((row) => row.script).join(", ")}\n`);
 if (count("fail") + count("timeout") > 0) process.stdout.write(`re-run the failures: node scripts/qa/e2e-all.mjs --out <new dir> --rerun ${out} <the same lanes>\n`);
-process.exit(count("fail") + count("timeout") > 0 ? 1 : 0);
+process.exit(count("fail") + count("timeout") + leftBy.length > 0 ? 1 : 0);

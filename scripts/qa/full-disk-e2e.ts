@@ -34,6 +34,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { hostFreeEnv } from "../lib/privateStack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const here = fileURLToPath(import.meta.url);
 const repo = path.resolve(path.dirname(here), "../..");
@@ -65,7 +66,7 @@ if (values.inside === undefined) {
   }
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "full-disk-"));
   const child = spawnSync("unshare", ["-Urm", process.execPath, here, ...process.argv.slice(2), "--inside", scratch], { stdio: "inherit" });
-  if (!values.keep) for (const dir of [scratch, `${scratch}-home`, `${scratch}-bin`]) fs.rmSync(dir, { recursive: true, force: true });
+  if (!values.keep) for (const dir of [scratch, `${scratch}-home`, `${scratch}-bin`]) removeState(dir);
   process.exit(child.status ?? 1);
 }
 

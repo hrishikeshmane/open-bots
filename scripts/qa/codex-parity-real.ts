@@ -50,6 +50,7 @@ import { reapProcessesUnder } from "../lib/codexOffline.mjs";
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 // @ts-ignore: plain JS helper
 import { turnBudget, turnCap } from "../lib/turnBudget.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -151,7 +152,7 @@ function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 60_000): 
     check(`${label}: the browser run finished, no page errors`, report.error === undefined && report.pageErrors.length === 0, { error: report.error, pageErrors: report.pageErrors });
     return seen;
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
 }
 /** Picks a provider (and, when given, a model) in BotForm's selects by the option's leading text; the provider sits under More options. */
@@ -588,7 +589,7 @@ try {
   const used = tokens();
   say(`TOKENS ${JSON.stringify(used)} over ${budget.used} real Codex turn(s)`);
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 say(`\n${passes}/${passes + failures} checks passed`);
 say(`summary: ${JSON.stringify({ turns: budget.used, failures, exit, shots: values.shots ?? null })}`);
