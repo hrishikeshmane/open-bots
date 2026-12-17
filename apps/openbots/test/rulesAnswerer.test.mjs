@@ -542,6 +542,37 @@ describe("the raw call check (step 3 review): Claude's own record of the call, b
   });
 });
 
+describe("the answerer between connecting and the server's first snapshot", () => {
+  it("says it is not connected yet, never that a card's chat is not this Bot's", async () => {
+    const m = machine();
+    let snapshot = () => {};
+    const watch = async (_options, { signal, onOpen, onItem }) => {
+      onOpen({ threadChat: async () => null, respond: async () => {}, pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      // The shell's first snapshot comes after the stream opens (a restart, a slow server).
+      snapshot = () => onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [{ id: "thread-1", projectId: "project-1", pendingRuntimeRequest: null }] });
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    };
+    const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims: createClaims(), watch });
+    answerer.start();
+    try {
+      await settle();
+      const early = await answerer.inspect("scout", "thread-1", "req-1");
+      assert.equal(early.ok, false);
+      assert.equal(early.status, 503, "a caller waits and asks again");
+      assert.match(early.reason, /not connected/);
+      assert.equal(answerer.shell(), null, "nothing reads an empty shell as the server's");
+      snapshot();
+      const later = await answerer.inspect("scout", "thread-1", "req-1");
+      assert.notEqual(later.status, 503);
+      assert.notEqual(answerer.shell(), null);
+      // A chat the snapshot doesn't have is still nobody's.
+      assert.equal((await answerer.inspect("scout", "thread-9", "req-1")).reason, "not a chat of this Bot");
+    } finally {
+      answerer.stop();
+    }
+  });
+});
+
 describe("the claim registry", () => {
   it("gives a card to one answerer at a time; the user's claim always wins and holds it", () => {
     let clock = 0;

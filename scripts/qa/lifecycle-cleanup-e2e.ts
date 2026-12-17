@@ -293,10 +293,19 @@ try {
     probe("c.kept", `${q("[data-testid=delete-kept]")}?.innerText`),
     ...shot("3-delete-dialog"),
     { eval: `(() => { const field = ${q("[data-testid=delete-confirm-input]")}; if (!field) return 'no slug asked'; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(slug)}); field.dispatchEvent(new Event('input', { bubbles: true })); return 'slug typed'; })()` },
+    // From the press on, every address and every toast the page shows, with when (ms after the
+    // press): a toast that comes and goes while another step waits is still seen, and a failure
+    // says what the page did instead.
+    { eval: `(() => { const t0 = performance.now(); const trail = { paths: [], toasts: [] }; window.__deleteTrail = trail; const look = () => { const ms = Math.round(performance.now() - t0); if (trail.paths.at(-1)?.path !== location.pathname) trail.paths.push({ ms, path: location.pathname }); for (const node of document.querySelectorAll('[data-slot=toast-viewport] > [data-position]')) { const text = node.textContent ?? ''; if (text && !trail.toasts.some((seen) => seen.text === text)) trail.toasts.push({ ms, text }); } }; new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true }); setInterval(look, 50); look(); return 'trail on'; })()` },
+    // The helper's click is el.click(), silent on a disabled button: wait until Delete can be pressed.
+    until("c.pressable", `!!document.querySelector('[data-testid=confirm-delete]:not([disabled])')`),
     { click: "[data-testid=confirm-delete]" },
-    until("c.home", `location.pathname === '/'`),
+    // The press lands on Home, and Home on a computer opens the next Bot at once (home/landing.ts):
+    // "/" lasts a few ms (11 to 28 ms measured), shorter than a poll, so the trail is read, not the address.
+    until("c.home", `window.__deleteTrail.paths.some((seen) => seen.path === '/')`),
     // The dialog closes at once and the delete runs behind it: its toast says when it ended.
-    until("c.toast", `[...document.querySelectorAll('[data-slot=toast-viewport] > [data-position]')].map((node) => node.textContent ?? '').find((text) => /Deleted|Couldn't delete/.test(text))`, 30_000),
+    until("c.toast", `window.__deleteTrail.toasts.map((seen) => seen.text).find((text) => /Deleted|Couldn't delete/.test(text))`, 30_000),
+    probe("c.trail", `window.__deleteTrail`),
   ]);
   await settle();
   check("RC-17: after the restart the chat offers Restart intro (attempt 2)", second.get("b.offer") === true && second.get("b.attempt") === "2", [second.get("b.offer"), second.get("b.attempt")]);
@@ -309,7 +318,11 @@ try {
   check("RC-09: the dialog names the transcripts and the server's logs", /Claude's transcript of its session and the server's logs of its chat \(\d+(\.\d)? KB\), outside the folder/.test(String(third.get("c.transcripts"))), third.get("c.transcripts"));
   check("RC-09: the dialog says what stays: the server's note of the chat (not its messages), the app-tool record", String(third.get("c.kept")).includes("A note in the server's database that the chat existed") && String(third.get("c.kept")).includes("the server erases a deleted chat's messages") && String(third.get("c.kept")).includes("which app tools it used"), third.get("c.kept"));
   check("RC-09: and that the project dir it shares with lifecycle/qa stays", String(third.get("c.kept")).includes("is shared with another folder"), third.get("c.kept"));
-  check("RC-09: Delete went through (its Deleted toast)", third.get("c.home") === true && String(third.get("c.toast")).startsWith("Deleted"), third.get("c.toast"));
+  check("RC-09: Delete can be pressed once the dialog has read the folder", third.get("c.pressable") === true);
+  say(`      RC-09 after the press: ${JSON.stringify(third.get("c.trail"))}`);
+  check("RC-09: Delete went through (its Deleted toast)", third.get("c.home") === true && String(third.get("c.toast")).startsWith("Deleted"), { home: third.get("c.home"), toast: third.get("c.toast") });
+  const trailPaths = ((third.get("c.trail") as { paths?: ReadonlyArray<{ path: string }> } | undefined)?.paths ?? []).map((seen) => seen.path);
+  check("RC-09: and the page left the deleted Bot for Home, never back to it", trailPaths.includes("/") && !trailPaths.slice(trailPaths.indexOf("/")).some((seen) => seen === `/bots/${slug}` || seen.startsWith(`/bots/${slug}/`)), trailPaths);
 
   // ---- RC-09: what the delete removed, and what it left -------------------------------------------
   check("RC-09: the Bot folder is gone", !fs.existsSync(folder));

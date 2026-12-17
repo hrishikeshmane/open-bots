@@ -45,6 +45,22 @@ describe("the delete's toast", () => {
     expect(toasts[1]).toEqual({ title: "Deleted Ana" });
   });
 
+  it("says it failed, with Retry, when the delete throws instead of answering (never a silent end)", async () => {
+    const toasts: Array<ToastOptions> = [];
+    let attempts = 0;
+    const remove = async (): Promise<ActionResult<DeleteReport>> => {
+      attempts += 1;
+      if (attempts === 1) throw new TypeError("Cannot read properties of undefined (reading 'id')");
+      return done;
+    };
+    await finishDelete({ name: "Ana", slug: "ana", remove, notify: (options) => toasts.push(options) });
+    expect(toasts[0]).toMatchObject({ type: "error", title: "Couldn't delete Ana", description: "Something went wrong. Retry finishes what's left.", actionProps: { children: "Retry" } });
+    toasts[0]!.actionProps!.onClick!({} as never);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(attempts).toBe(2);
+    expect(toasts[1]).toEqual({ title: "Deleted Ana" });
+  });
+
   it("says what the launcher couldn't remove instead of a plain done", async () => {
     const toasts: Array<ToastOptions> = [];
     const leftover: ActionResult<DeleteReport> = { ok: true, value: { folderKept: null, routinesDeleted: 0, transcripts: { removed: 1, kept: ["/x is a symlink"] } as never } };
