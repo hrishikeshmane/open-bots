@@ -6,7 +6,7 @@
  * it never shows. Every check is one tap away in Settings › Advanced › Diagnostics.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
+import { isLockedDownCheck, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY, LOCKED_DOWN_TITLE } from "@open-bots/bot-kit/bots";
 import { botsClaudeNeed, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -213,8 +213,8 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
   const { check } = props;
   // Every Bot locked down (more Bots than OpenBots can keep apart): nothing is missing or to install;
   // the chat's blocker says the same (bot-kit runBlocker.ts).
-  const lockedDown = check.id === "sandbox" && check.summary === LOCKED_DOWN_SUMMARY;
-  const words = lockedDown ? { title: "Too many Bots to keep apart", line: () => `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` } : FIX_WORDS[check.id];
+  const lockedDown = isLockedDownCheck(check);
+  const words = lockedDown ? { title: LOCKED_DOWN_TITLE, line: () => `${LOCKED_DOWN_SUMMARY} ${LOCKED_DOWN_HINT}` } : FIX_WORDS[check.id];
   // The way to what it asks: the Delete dialog of the Bot used least recently (features/bots/DeleteUnusedBotLink).
   const toDelete = useBotToDelete(lockedDown);
   const command = check.commands[0] ?? null;

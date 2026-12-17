@@ -7,7 +7,7 @@ import { ChevronRightIcon, GaugeIcon } from "lucide-react";
 import { usePlanNotice } from "../../lib/limits";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
-import { setupNextLine } from "../onboarding/readinessText";
+import { setupRowWords } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { NoBotsPage } from "../bots/FirstBotOffer";
@@ -67,8 +67,8 @@ export function HomePage() {
               to="/welcome"
             >
               <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
-              <span className="font-medium text-foreground">Finish setting up</span>
-              <span className="min-w-0 truncate">{setupNextLine(report)}</span>
+              <span className="font-medium text-foreground">{setupRowWords(report).lead}</span>
+              <span className="min-w-0 truncate">{setupRowWords(report).next}</span>
               <ChevronRightIcon className="size-3.5 shrink-0 text-faint" />
             </Link>
           ) : null}

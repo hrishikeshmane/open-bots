@@ -1,7 +1,9 @@
 import type { ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { describe, expect, it } from "vite-plus/test";
 
-import { itemTail, readinessSummary, readinessVerdict, setupNextLine } from "./readinessText";
+import { LOCKED_DOWN_SUMMARY } from "@open-bots/bot-kit/bots";
+
+import { itemTail, readinessSummary, readinessVerdict, setupNextLine, setupRowWords } from "./readinessText";
 
 const check = (id: string, title: string, status: ReadinessCheck["status"]): ReadinessCheck => ({
   id,
@@ -86,5 +88,21 @@ describe("setupNextLine (QA v0.4 B8)", () => {
 
   it("says Checking… while the step is only waiting on an answer", () => {
     expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "pending")]))).toBe("Checking…");
+  });
+});
+
+describe("setupRowWords", () => {
+  const report = (checks: ReadonlyArray<ReadinessCheck>) => ({
+    checks,
+    blocked: checks.filter((item) => item.blocking && (item.status === "error" || item.status === "todo")),
+    unverified: checks.filter((item) => item.blocking && (item.status === "pending" || item.status === "unknown")),
+  });
+
+  it("names the lock-down, not a sandbox to set up, while every Bot is locked down; else Finish setting up and the next step", () => {
+    const locked = { ...check("sandbox", "Sandbox", "error"), summary: LOCKED_DOWN_SUMMARY };
+    expect(setupRowWords(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "ok"), locked]))).toEqual({ lead: "Too many Bots to keep apart", next: "Delete one you don't use" });
+    // A sandbox that is missing its tools is still something to set up.
+    expect(setupRowWords(report([check("bots-instance", "Bots provider instance", "ok"), check("sandbox", "Sandbox", "error")]))).toEqual({ lead: "Finish setting up", next: "Next: Sandbox for Bots' commands" });
+    expect(setupRowWords(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "todo")]))).toEqual({ lead: "Finish setting up", next: "Next: Connect Claude" });
   });
 });
