@@ -1359,6 +1359,37 @@ describe("openbots stop and uninstall with a service manager running OpenBots", 
   });
 });
 
+describe("openbots stop waits for what the supervisor started as it stopped", () => {
+  // The stand-in supervisor leads its own group, as the real one does; on SIGTERM it starts a child in
+  // that group (the notifier's session revoke, a run of the server's CLI) and exits at once. The child
+  // writes into the state folder for a while after, as the revoke writes the server's database.
+  it("returns once that child is gone, never while it still writes into the state folder", async () => {
+    const base = scratchDir("openbots-cli-stop-group-");
+    const state = path.join(base, "state");
+    const { resolveLayout } = await import("../src/paths.mjs");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
+    fs.mkdirSync(layout.runDir, { recursive: true });
+    const done = path.join(state, "late-writer.done");
+    const writer = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(done)}, String(process.pid)), 1500)`;
+    const stand = `process.on("SIGTERM", () => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" }).unref(); process.exit(0); }); setInterval(() => {}, 1000);`;
+    const supervisor = spawn(process.execPath, ["-e", stand, path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
+    fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
+    try {
+      // Its handler is in place before the stop signals it.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const result = await cliAsync(["stop"], { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" });
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(fs.existsSync(done), "stop returned while the supervisor's child still ran");
+      const writerPid = Number(fs.readFileSync(done, "utf8"));
+      assert.throws(() => process.kill(writerPid, 0), { code: "ESRCH" }, "the child is gone when stop returns");
+      assert.deepEqual(result.stdout.split("\n").filter((line) => line !== ""), ["[openbots] OpenBots stopped"], result.stdout);
+    } finally {
+      supervisor.kill("SIGKILL");
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("openbots stop with the connected-apps vault running", () => {
   /** An install with a stand-in supervisor and a stand-in vault sidecar, each a group of its own whose command line names its file, as the real ones do. */
   const stopWith = async (args) => {

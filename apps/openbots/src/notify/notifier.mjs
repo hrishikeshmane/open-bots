@@ -301,11 +301,11 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
         if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGTERM");
       }, 2000).unref();
     }
-    if (session !== null) {
-      const id = session.sessionId;
-      session = null;
-      void revoke(id);
-    }
+    if (session === null) return Promise.resolve();
+    const id = session.sessionId;
+    session = null;
+    // The revoke is a run of the server's CLI: whoever stops the launcher waits for it (it writes the server's database).
+    return revoke(id);
   }
 
   const api = {
@@ -320,7 +320,7 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
       if (wanted && !was) pushOnSince = reloaded ? Date.now() : null;
       reloaded = true;
       if (!wanted) {
-        stopWorker();
+        void stopWorker();
         setState("off");
         return;
       }
@@ -341,13 +341,15 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
       watching = Array.isArray(next) ? next : [];
       if (child !== null) sendPresence(child);
     },
+    /** Resolves once the session's revoke has finished (never rejects). */
     stop() {
       wanted = false;
       unsubscribe();
       unsubscribeRules();
       unsubscribeHandoffs();
-      stopWorker();
+      const revoked = stopWorker();
       setState("off");
+      return revoked;
     },
   };
   return api;

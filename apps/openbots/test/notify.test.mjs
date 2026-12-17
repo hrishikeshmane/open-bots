@@ -1006,6 +1006,44 @@ describe("notifier (supervisor side)", () => {
     }
   });
 
+  it("stop() resolves only once its session's revoke has finished (the launcher waits for it before it exits)", async () => {
+    const machine = botMachine();
+    try {
+      writeNotifications(machine.paths, normalizeConfig({ enabled: true, topic: "openbots-test" }), undefined);
+      let finishRevoke = null;
+      let revokedAt = null;
+      const cli = async (_t3, args) => {
+        if (args[2] === "issue") return '{"token":"t3-secret","sessionId":"s-new","expiresAt":"2026-10-15T12:00:00Z","scopes":["orchestration:read"]}';
+        if (args[2] === "list") return "[]";
+        if (args[2] === "revoke" && args[3] === "s-new") {
+          await new Promise((resolve) => (finishRevoke = resolve));
+          revokedAt = Date.now();
+        }
+        return "";
+      };
+      fs.mkdirSync(machine.layout.runDir, { recursive: true });
+      const workers = [];
+      const notifier = createNotifier({ paths: machine.paths, t3: { command: "t3", env: {}, home: machine.layout.t3Home }, t3Url: "http://127.0.0.1:4773", logFile: path.join(machine.root, "notifier.log"), runDir: machine.layout.runDir, cli, spawnWorker: () => {
+        const worker = fakeWorker();
+        workers.push(worker);
+        return worker;
+      } });
+      notifier.reload();
+      workers[0].emit("message", { type: "need-token" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      let stopped = false;
+      const stopping = Promise.resolve(notifier.stop()).then(() => (stopped = true));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(typeof finishRevoke, "function", "the revoke started");
+      assert.equal(stopped, false, "stop() resolved while its revoke still ran");
+      finishRevoke();
+      await stopping;
+      assert.ok(revokedAt !== null && Date.now() >= revokedAt);
+    } finally {
+      machine.cleanup();
+    }
+  });
+
   it("hands the worker's card closures to the channels, checked field by field (research 28 §5 item 2)", async () => {
     const machine = botMachine();
     try {
