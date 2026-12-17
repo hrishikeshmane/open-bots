@@ -242,7 +242,7 @@ export async function runInstall(cli, command) {
             const before = supervisorAlive(cli, readPid(cli)) ? readPid(cli) : null;
             await serviceCli(cli).through("stop").catch(() => {});
             stopped = before !== null && !supervisorAlive(cli, before);
-            if (stopped && cli.saidStopped !== before) cli.say(`stopped (supervisor pid ${before}, through the service)`);
+            if (stopped && cli.saidStopped !== before) cli.say("OpenBots stopped");
           }
           await locked(cli, () => stopUnlocked(cli, { quietIfStopped: stopped }));
           await stopManagedExecutor(cli.layout, cli.say);

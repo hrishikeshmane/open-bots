@@ -912,7 +912,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
     try {
       const result = await cliAsync(["restart", "--no-web"], { ...clear, OPEN_BOTS_HOME: state });
       assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.match(result.stdout, /stopped \(supervisor pid \d+\)/);
+      assert.match(result.stdout, /^\[openbots\] OpenBots stopped$/m);
       assert.match(result.stderr, new RegExp(`Port ${held.port} \\(the server[;)].*is in use by another program\\. ${CHOICES} This install was stopped by the restart and is not running now: \`openbots start\` starts it again on the ports it had\\.\\n\\[openbots\\] PORT_BUSY: [^\\n]+\\n$`));
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, "ports.json"), "utf8")), recorded);
     } finally {
@@ -1302,9 +1302,9 @@ describe("what pair, open and the dev stack's hints say when nothing runs", () =
   });
 });
 
-describe("openbots uninstall with a service manager running OpenBots", () => {
+describe("openbots stop and uninstall with a service manager running OpenBots", () => {
   /** An install whose record names a systemd user service, a stand-in supervisor, and a `systemctl` stand-in first on PATH. */
-  const uninstallWith = async ({ active }) => {
+  const uninstallWith = async ({ active, args = ["uninstall", "--yes"] }) => {
     const base = scratchDir("openbots-cli-uninstall-");
     const state = path.join(base, "state");
     const bin = path.join(base, "bin");
@@ -1321,7 +1321,7 @@ describe("openbots uninstall with a service manager running OpenBots", () => {
       // `systemctl --user`: the unit is active while the stand-in runs (or never, `active: false`), and its stop stops it, as systemd's does.
       const isActive = active ? `kill -0 ${supervisor.pid} 2>/dev/null` : "exit 3";
       fs.writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> '${base}/calls.log'\ncase "$2" in\n  is-active) ${isActive} ;;\n  stop) kill ${supervisor.pid} ;;\n  *) exit 0 ;;\nesac\n`, { mode: 0o755 });
-      const result = await cliAsync(["uninstall", "--yes"], { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+      const result = await cliAsync(args, { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", PATH: `${bin}${path.delimiter}${process.env.PATH}` });
       return { result, pid: supervisor.pid, calls: fs.readFileSync(path.join(base, "calls.log"), "utf8") };
     } finally {
       supervisor.kill();
@@ -1332,14 +1332,21 @@ describe("openbots uninstall with a service manager running OpenBots", () => {
     const { result, pid, calls } = await uninstallWith({ active: true });
     assert.equal(result.status, 0, result.stderr);
     assert.match(calls, /^--user stop openbots\.service$/m, "stopped through the service");
-    assert.ok(result.stdout.includes(`[openbots] stopped (supervisor pid ${pid}, through the service)\n`), result.stdout);
+    assert.deepEqual(result.stdout.split("\n").filter((line) => /stopped|not running|pid/.test(line)), ["[openbots] OpenBots stopped"], result.stdout);
     assert.doesNotMatch(result.stdout, /not running/);
+  });
+
+  it("`openbots stop` stops it through the service and says so once, as a stop of its own does", async () => {
+    const { result, calls } = await uninstallWith({ active: true, args: ["stop"] });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(calls, /^--user stop openbots\.service$/m, "stopped through the service");
+    assert.deepEqual(result.stdout.split("\n").filter((line) => /stopped|not running|pid/.test(line)), ["[openbots] OpenBots stopped"], result.stdout);
   });
 
   it("a supervisor the service doesn't run is stopped directly and said once", async () => {
     const { result, pid, calls } = await uninstallWith({ active: false });
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(calls, /^--user stop /m);
-    assert.deepEqual(result.stdout.split("\n").filter((line) => /stopped|not running/.test(line)), [`[openbots] stopped (supervisor pid ${pid})`]);
+    assert.deepEqual(result.stdout.split("\n").filter((line) => /stopped|not running|pid/.test(line)), ["[openbots] OpenBots stopped"]);
   });
 });
