@@ -411,8 +411,15 @@ async function gatewayMain(file) {
     return line;
   }
 
-  /** A DM, from the socket or a history page. Resolves once it is journaled (or found a duplicate). */
+  /**
+   * A DM, from the socket or a history page. Resolves once it is journaled (or found a duplicate).
+   * Envelopes are handled at once (slack.mjs #deliver), and one may wait on Slack (who its sender is,
+   * its files): its line is still written after the line of every DM that came before it, so the host
+   * reads them in the order they came (a pairing code sent first is applied first; a person's
+   * messages reach the Bot in their order).
+   */
   const inflight = new Map();
+  let lastLine = Promise.resolve();
   function handleMessage(envelope, source) {
     const key = envelope.eventKey;
     const hiddenKey = droppedKey(envelope);
@@ -421,6 +428,11 @@ async function gatewayMain(file) {
       return Promise.resolve(false);
     }
     if (inflight.has(key)) return inflight.get(key).then(() => false);
+    const before = lastLine;
+    let written;
+    lastLine = new Promise((resolve) => {
+      written = resolve;
+    });
     const work = (async () => {
       const attempt = await pairingAttempt(envelope);
       let line;
@@ -433,6 +445,7 @@ async function gatewayMain(file) {
       } else {
         line = { kind: "dropped", eventType: "message.im" };
       }
+      await before;
       const lineKey = line.kind === "dropped" || line.kind === "foreign-code" ? hiddenKey : key;
       append({ key: lineKey, eventId: envelope.eventId, kind: line.kind, source, ...line });
       journal.markSeen(lineKey, envelope.eventId);
@@ -444,7 +457,7 @@ async function gatewayMain(file) {
         process.exit(EXIT_FAULT);
       }
       return true;
-    })();
+    })().finally(() => written());
     inflight.set(key, work);
     return work.finally(() => inflight.delete(key));
   }

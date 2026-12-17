@@ -15,6 +15,7 @@ import { writeManaged } from "../src/control/fsguard.mjs";
 import { blockIdTag, droppedKey, GATEWAY_KEYS, losesTo, MAX_TAG_SKEW_MS, parseBlockIdTag, plausibleTag } from "../src/channels/gateway.mjs";
 import { tokenLockName } from "../src/channels/gatewayLock.mjs";
 import { readJournal, requestRedaction } from "../src/channels/journal.mjs";
+import { loadChannelsKit } from "../src/channels/kit.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GATEWAY = path.resolve(HERE, "..", "src", "channels", "gateway.mjs");
@@ -267,6 +268,8 @@ describe("channels gateway: inbound", () => {
     slack.grid({ enterpriseId: "E0ORG", install: true, users: { [OWNER]: "E0ORG", U0EVIL: "E0ELSE" } });
     writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: "T0ACME", name: "Acme", enterpriseId: "E0ORG", enterpriseInstall: true } } } })}\n`, { mode: 0o600 });
     await reloadGateway(gateway);
+    // Slack answers who OWNER is last: the lines still come in the order the DMs did.
+    slack.slow("users.info", 300, (params) => params.user === OWNER);
     slack.dm({ user: OWNER, team: "T0HOME", text: "482913" });
     slack.dm({ user: "U0EVIL", team: "T0THEIRS", text: "482913" });
     slack.dm({ user: "U0NOBODY", team: "T0THEIRS", text: "482913" });
@@ -276,6 +279,43 @@ describe("channels gateway: inbound", () => {
     assert.equal(connect.kind, "foreign-code", "a Slack Connect sender from another organization");
     assert.equal(unknown.kind, "foreign-code", "Slack names no organization for the sender");
     await gateway.stop();
+  });
+
+  it("journals DMs in the order they came, whatever one of them waits on (a sender's organization, a file)", async () => {
+    // A pairing: OWNER's right code from another team of the organization (an org-wide install asks
+    // users.info who OWNER is, and Slack answers late), then five wrong codes from the workspace's own
+    // team (asked nothing). Applied in that order the code is OWNER's; with the wrong codes first it burns.
+    const slack = await stub();
+    const salt = crypto.randomBytes(16).toString("hex");
+    const codeHash = crypto.createHash("sha256").update(`${salt}482913`).digest("hex");
+    const pairing = { state: "open", codeHash, salt, expiresAt: new Date(Date.now() + 600_000).toISOString(), attempts: 0, candidate: null };
+    const state = stateRoot(slack, { principal: false, pairing });
+    slack.grid({ enterpriseId: "E0ORG", install: true, users: { [OWNER]: "E0ORG" } });
+    writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: TEAM, name: "Acme", enterpriseId: "E0ORG", enterpriseInstall: true } } } })}\n`, { mode: 0o600 });
+    const gateway = startGateway(state);
+    await gateway.running();
+    slack.slow("users.info", 300, (params) => params.user === OWNER);
+    slack.dm({ user: OWNER, team: "T0HOME", text: "482913" });
+    for (let index = 0; index < 5; index += 1) slack.dm({ user: `U0GUESS${index}`, text: `11111${index}` });
+    await waitFor(() => state.journal().length === 6, "six lines");
+    assert.deepEqual(state.journal().map((line) => [line.kind, line.pairing.userId, line.pairing.codeOk]), [["pairing", OWNER, true], ...[0, 1, 2, 3, 4].map((index) => ["pairing", `U0GUESS${index}`, false])]);
+    const kit = await loadChannelsKit();
+    const applied = state.journal().reduce((at, line) => kit.applyCodeAttempt(at, { ...line.pairing, teamName: null }, Date.now(), { teamId: TEAM, enterpriseId: "E0ORG" }), pairing);
+    assert.deepEqual([applied.state, applied.candidate?.userId], ["candidate", OWNER]);
+    await gateway.stop();
+
+    // The owner's DM with a file, then one without: the second never overtakes the first's download.
+    const owned = await stub();
+    const ownerState = stateRoot(owned);
+    const ownerGateway = startGateway(ownerState);
+    await ownerGateway.running();
+    owned.slow("files", 300);
+    owned.dm({ user: OWNER, text: "the agenda", files: [owned.addFile({ name: "agenda.pdf", content: "PDF", mime: "application/pdf" })] });
+    owned.dm({ user: OWNER, text: "and summarize it" });
+    await waitFor(() => ownerLines(ownerState).length === 2, "two owner lines");
+    assert.deepEqual(ownerLines(ownerState).map((line) => line.envelope.text), ["the agenda", "and summarize it"]);
+    assert.equal(ownerLines(ownerState)[0].envelope.files[0].error, undefined, "its file downloaded");
+    await ownerGateway.stop();
   });
 
   it("redacts the lines the host names (a deleted Bot's) as the journal's one writer: keys kept, words gone, appends go on", async () => {
