@@ -58,6 +58,7 @@ import { setUpExecutor } from "./executorCli.mjs";
 import { defaultServiceRefusal, detectKind, serviceWords } from "./service.mjs";
 import { wslAlwaysOnWords, wslFoundText, wslRefusal } from "./wsl.mjs";
 import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
+import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "./macDevTools.mjs";
 import { serverBotsAuth } from "./statusBlockers.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
 
@@ -352,6 +353,7 @@ const letSignalsIn = async () => {
 
 async function setupSteps(ctx, { out, liveRow }) {
   const { layout, values, version } = ctx;
+  const devTools = ctx.devTools ?? macDeveloperTools;
   const check = values.check === true;
   // Every row where nobody is waiting on it (a script, CI, the desktop app's progress screen reads
   // them) or it was asked for; a person at a terminal reads only what changed or needs them.
@@ -477,6 +479,8 @@ async function setupSteps(ctx, { out, liveRow }) {
       sandboxReady = false;
       warn(SAFETY, `can't run safely here: start OpenBots from a plain Terminal, not from inside another app's sandbox, then run \`openbots setup\` again${full ? ` (${support.missing.join(", ")})` : ""}`);
     }
+    // Apple's git and python3 are stand-ins until its command line tools are installed (macDevTools.mjs).
+    if (devTools({ platform: process.platform }).state === "missing") warn("Mac tools", MAC_DEV_TOOLS_MISSING);
   } else {
     let support = botsSandboxSupport(paths);
     let why = null;
