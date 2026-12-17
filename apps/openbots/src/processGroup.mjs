@@ -23,10 +23,20 @@ export function groupAlive(pgid, kill = process.kill) {
   }
 }
 
-/** The pids in group `pgid`, from `ps` (Linux and macOS print the same columns): [] when it can't tell. */
+/** Whether a process with pid `pid` lives (an EPERM answer is a process there, someone else's). */
+function alive(pid, kill) {
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+/** The pids in group `pgid`, from `ps` (Linux and macOS print the same columns); null when `ps` can't tell. */
 export function groupMembers(pgid, run = spawnSync) {
   const result = run("/bin/ps", ["-ax", "-o", "pid=,pgid="], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin" } });
-  if (result.error || result.status !== 0) return [];
+  if (result.error || result.status !== 0) return null;
   return String(result.stdout ?? "")
     .split("\n")
     .map((line) => line.trim().split(/\s+/).map(Number))
@@ -35,20 +45,33 @@ export function groupMembers(pgid, run = spawnSync) {
 }
 
 /**
- * Waits until group `pgid` is empty (its leader has exited), up to `settleMs`; then signals what is
- * left, SIGTERM and then SIGKILL, as a stop that outlasts its wait does. Resolves to the pids still
- * there after all of it ([] when the group is gone), so the caller can say what it left.
+ * Waits until group `pgid` is empty, up to `settleMs`; then signals what is left, SIGTERM and then
+ * SIGKILL, as a stop that outlasts its wait does. Called only once the group's leader (the
+ * supervisor, whose pid is the group id) has been seen to exit. Resolves to what is still there:
+ * [] (nothing of ours), the pids, or null (something is, and `ps` could not say which).
+ *
+ * It never signals a group that is not ours, and the check is exact: while any process of our group
+ * lives, the system never hands its id out again as a pid (Linux and macOS both keep a pid in use as
+ * long as a group carries it), and our leader has exited, so a live process whose pid IS the group
+ * id means our group emptied and that id now belongs to a new process, which may lead a group of its
+ * own (someone's editor, a build) under the same number. So before every look that could lead to a
+ * signal, and again right before each signal: a live process with pid `pgid` means nothing of ours is
+ * left, and nothing is signalled.
  */
 export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = TERM_GRACE_MS, killMs = KILL_GRACE_MS, kill = process.kill, members = groupMembers, sleep = nap, step = 100 } = {}) {
+  if (!Number.isInteger(pgid) || pgid <= 1) return [];
+  // "gone": no process of ours is in the group (it emptied, or its id is someone else's now).
+  const gone = () => alive(pgid, kill) || !groupAlive(pgid, kill);
   const until = async (ms) => {
     for (let waited = 0; waited < ms; waited += step) {
-      if (!groupAlive(pgid, kill)) return true;
+      if (gone()) return true;
       await sleep(step);
     }
-    return !groupAlive(pgid, kill);
+    return gone();
   };
   if (await until(settleMs)) return [];
   for (const [signal, grace] of [["SIGTERM", termMs], ["SIGKILL", killMs]]) {
+    if (gone()) return [];
     try {
       kill(-pgid, signal);
     } catch (error) {
@@ -60,8 +83,12 @@ export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = T
   return members(pgid);
 }
 
-/** What `stop` says about pids that are still there after settleGroup: plain, with the command that stops them. */
-export function leftWords(pids) {
+/**
+ * What `stop` says about what settleGroup left: the pids with the command that stops them, or, when
+ * `ps` could not say which (null), that some may still run and how to find them.
+ */
+export function leftWords(pids, pgid) {
+  if (pids === null) return `Some of its processes may still be running, and this computer would not list them: \`ps -ax -o pid,pgid,command\` shows them as group ${pgid}.`;
   const one = pids.length === 1;
   return `${one ? "One of its processes" : `${pids.length} of its processes`} did not stop (pid ${pids.join(", ")}): \`kill ${pids.join(" ")}\` stops ${one ? "it" : "them"}.`;
 }
