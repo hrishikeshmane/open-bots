@@ -207,7 +207,7 @@ export function AppRouteModal({
             data-slot="dialog-popup"
             data-app-modal=""
             className={cn(
-              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] text-foreground outline-none transition-[opacity,scale,translate] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-[0.985] motion-safe:data-starting-style:scale-[0.985] max-md:motion-safe:data-ending-style:scale-none max-md:motion-safe:data-starting-style:scale-none max-md:motion-safe:data-ending-style:translate-y-4 max-md:motion-safe:data-starting-style:translate-y-4 md:max-h-[60rem] md:max-w-[80rem] md:rounded-2xl md:border md:shadow-2xl/40",
+              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] text-foreground outline-none transition-[opacity,scale,translate] duration-(--duration-enter) ease-out data-ending-style:duration-(--duration-exit) [-webkit-app-region:no-drag] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-[0.985] motion-safe:data-starting-style:scale-[0.985] max-md:motion-safe:data-ending-style:scale-none max-md:motion-safe:data-starting-style:scale-none max-md:motion-safe:data-ending-style:translate-y-4 max-md:motion-safe:data-starting-style:translate-y-4 md:max-h-[60rem] md:max-w-[80rem] md:rounded-2xl md:border md:shadow-2xl/40",
               className,
             )}
           >

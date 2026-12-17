@@ -292,6 +292,13 @@
   --duration-highlight: 1200ms;
   /* The amber ring on a card you jumped to: held, then faded ([data-attention]). */
   --duration-attention: 1600ms;
+  /* A deep link's target in Settings pulses twice (once, slower, under reduced motion). */
+  --duration-target-pulse: 650ms;
+  /* Holds before something shows: a slow send dims its bubble and says "Sending…" only after
+     --delay-sending (a quick one never flickers); a fresh row's tint waits --delay-highlight for
+     the scroll that brought it to settle. */
+  --delay-sending: 600ms;
+  --delay-highlight: 300ms;
   /* Chat feel (docs/design/motion/PLANS/012-chat-feel.md). A streamed reply is paced (bot-kit
      chat/reveal): a step at most every stream-step (stream-step-long in a reply past 1,500
      characters), a backlog cleared in stream-catch-up; each new word fades in over word-fade. Your
@@ -1237,7 +1244,7 @@
     border-radius: inherit;
     background: color-mix(in srgb, var(--bot) var(--bot-tint), transparent);
     pointer-events: none;
-    animation: fresh-highlight var(--duration-highlight) var(--ease-out) 300ms both;
+    animation: fresh-highlight var(--duration-highlight) var(--ease-out) var(--delay-highlight) both;
   }
 }
 
@@ -1657,7 +1664,7 @@
   }
 }
 @utility sending-late {
-  animation: sending-late var(--duration-color) var(--ease-out) 600ms both;
+  animation: sending-late var(--duration-color) var(--ease-out) var(--delay-sending) both;
 }
 /* Replies of one turn stack 4px apart (bot-web spacing.ts) and join with 6px corners on the
    avatar side, as Grok's runs do. A reaction hanging under the upper one keeps its room. Feed

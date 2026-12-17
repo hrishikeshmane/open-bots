@@ -344,7 +344,7 @@ export const UserBubble = memo(function UserBubble(props: {
           // MOTION-REVIEW-2 N8): mounted at full, it dims after 600 ms and brightens back at once
           // the server has it.
           "transition-opacity duration-(--duration-color) ease-(--ease-out)",
-          props.local === "sending" && "opacity-75 delay-600 starting:opacity-100",
+          props.local === "sending" && "opacity-75 delay-(--delay-sending) starting:opacity-100",
         )}
         // The text reads in the direction of most of its words (an Arabic message right-to-left,
         // even one opening with an English term: T3 #22777; B7).

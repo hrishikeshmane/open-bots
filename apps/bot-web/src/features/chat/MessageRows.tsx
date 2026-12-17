@@ -34,6 +34,7 @@ import { messageTime } from "./messageTime";
 import { usePacedText, useWordFade, WORD_FADE } from "./pacedReply";
 import { takeFreshReaction, toggleMessageReaction, useReaction } from "./reactions";
 import { arrivedLive } from "./typingHold";
+import { readCssDuration } from "../../lib/cssTime";
 import { useLongPress } from "../../lib/hold";
 import { readAloudSupported, toggleReadAloud, useReadingAloud } from "../voice/readAloud";
 
@@ -139,8 +140,8 @@ export function renderedText(rowKey: string, fallback: string): string {
   return text.trim() === "" ? fallback : text;
 }
 
-/** How long the sheet takes to go (theme.css --duration-sheet-exit, 280 ms) plus a frame. */
-const SHEET_EXIT_MS = 320;
+/** How long the sheet takes to go (theme.css --duration-sheet-exit, 280 ms) plus two frames. */
+const sheetExitMs = () => readCssDuration("--duration-sheet-exit", 280) + 40;
 
 /** Selects a message's text (the sheet's Select text). */
 function selectRowText(rowKey: string): void {
@@ -173,7 +174,7 @@ export function MessageActionsProvider(props: { readonly value: MessageActions |
             setTarget(null);
             setSelectable(rowKey);
             // Once the sheet has gone (and given the focus back), its text is selected for you to adjust.
-            window.setTimeout(() => selectRowText(rowKey), SHEET_EXIT_MS);
+            window.setTimeout(() => selectRowText(rowKey), sheetExitMs());
           }}
           target={target}
         />

@@ -87,7 +87,11 @@ entry (`@open-bots/bot-kit/<area>`).
   `theme.typeScale.test.ts`). It also holds the `touch:` variant (a phone's width or any coarse
   pointer) and `finger:` (a coarse pointer from 768 px): 44 px sizes and hit areas key on them,
   never on `max-md:` alone (`scripts/test/touch-sizes.test.mjs`). The design note is
-  [calm-ui.md](../design/calm-ui.md) §5.
+  [calm-ui.md](../design/calm-ui.md) §5. Motion is tokens too: every duration, delay and curve is
+  a `--duration-*`, `--delay-*` or `--ease-*` there (`duration-(--duration-enter)`, `ease-out`,
+  `var(--duration-exit)`), never `duration-200`, `delay-[600ms]`, a raw `350ms` in CSS or a
+  hand-typed `cubic-bezier(…)`; a curve written out as a fallback must equal a token's value, and
+  an exit is never slower than its enter (`scripts/test/motion-tokens.test.mjs`).
 
 **`apps/bot-web`**
 - A feature is `src/features/<id>/` with its `register.ts`. A feature never imports
