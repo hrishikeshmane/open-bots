@@ -24,7 +24,8 @@ import { DOCK_FRONT_EVENT } from "../../lib/cards";
 import { readCssDuration } from "../../lib/cssTime";
 import { toast } from "../../lib/toast";
 import { batchItemViews, batchLook, useBatchAnswers, type HeldBatch } from "./DockBatch";
-import { assessDraft, CardWaiting, DOCK_LEFT_EVENT, FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./Feed";
+import { assessDraft, CardWaiting, FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./FeedRow";
+import { DOCK_LEFT_EVENT } from "./Feed";
 import type { ChatController } from "./useChat";
 
 /**

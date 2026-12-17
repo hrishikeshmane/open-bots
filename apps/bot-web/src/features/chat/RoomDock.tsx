@@ -17,7 +17,7 @@ import type { ChatAnswers } from "@open-bots/t3-adapter/types";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { DockFrame, dockLeaving, dockRoom, useArrivedBehind, useDockExit, useSettlingFront, useVisualViewportHeight } from "./DecisionDock";
-import { CardWaiting } from "./Feed";
+import { CardWaiting } from "./FeedRow";
 import type { ChatIdentity } from "./useBot";
 
 export type SeatCardRow = Extract<BotFeedRow, { kind: "approval" | "question" }>;
