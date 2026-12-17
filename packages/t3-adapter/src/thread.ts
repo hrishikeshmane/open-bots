@@ -55,7 +55,7 @@ import { toT3RuntimeMode } from "./modes.ts";
 import type { T3Runtime } from "./runtime.ts";
 import type { Shell } from "./shell.ts";
 import { isoOrNull } from "./time.ts";
-import { toThreadPreview, toThreadView, type ThreadView } from "./threadView.ts";
+import { latestRunCompletion, toThreadPreview, toThreadView, type ThreadView } from "./threadView.ts";
 import {
   RUNTIME_MODES,
   type ApprovalDecision,
@@ -372,8 +372,7 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
           if (state.status !== "live") return;
           const projection = Option.getOrNull(state.data);
           if (projection !== null && notBefore !== null) {
-            const completed = Date.parse(isoOrNull(projection.runs.findLast((run) => run.completedAt)?.completedAt) ?? "");
-            if (!(completed >= notBefore)) return; // the replay has not reached that run yet
+            if (!(latestRunCompletion(projection.runs) >= notBefore)) return; // the replay has not reached that run yet
           }
           const asked = input.pendingRequestId ?? null;
           if (projection !== null && asked !== null && !projection.runtimeRequests.some((request) => request.id === asked)) return; // nor that request

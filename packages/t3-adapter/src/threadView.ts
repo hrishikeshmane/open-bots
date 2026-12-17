@@ -179,6 +179,15 @@ function writtenForTheModel(message: Pick<OrchestrationV2ThreadProjection["messa
  * or null. A queued message is not sent yet: its run waits (behind a run, or held after Stop), and
  * the chat shows it in the queue, so a preview never reads it as said (QA-025).
  */
+/**
+ * When the thread's newest-finishing run ended (ms; -Infinity before any), as the shell's
+ * `latestRunCompletedAt` counts it. Not the last run listed: a queued message cancelled while the
+ * reply before it still worked is listed after that reply and ended first.
+ */
+export function latestRunCompletion(runs: ReadonlyArray<{ readonly completedAt?: unknown }>): number {
+  return Math.max(...runs.map((run) => Date.parse(isoOrNull(run.completedAt) ?? "")).filter(Number.isFinite));
+}
+
 export function toThreadPreview(
   projection: Pick<OrchestrationV2ThreadProjection, "messages"> & Partial<Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">>,
 ): ThreadPreview | null {
