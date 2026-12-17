@@ -205,10 +205,20 @@ function controlCheck(input: ReadinessInput): ReadinessCheck {
   }
 }
 
+/**
+ * The answer about the Bots' Claude would be a guess: the server hasn't said its providers yet (the
+ * Bots' status is then the empty default), or the Bots aren't set up and on while the launcher's own
+ * report, which can say that is on purpose (a dev launcher without --with-claude), is still coming.
+ * A guess that "needs you" opens Settings' Claude row for good and flashes "Not set up", so it waits.
+ */
+const botsNotKnownYet = (input: ReadinessInput, info: BotsProviderInfo | null): boolean =>
+  input.providers === null || (info === null && input.control.state === "checking" && (!input.bots.configured || !input.bots.enabled));
+
 function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null): ReadinessCheck {
   const { bots } = input;
   const base = { id: "bots-instance", group: "bots" as const, title: "Bots setup", blocking: true };
   if (input.connection.state !== "connected") return check({ ...base, status: connecting(input) ? "pending" : "off", summary: "Known once connected." });
+  if (botsNotKnownYet(input, info)) return check({ ...base, status: "pending", summary: "Checking…" });
   const where = info?.configDir ? ` · ${info.configDir}` : "";
   if (info !== null && !info.settingsPresent) {
     return check({
@@ -261,6 +271,7 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
   const base = { id: "bots-login", group: "bots" as const, title: "Bots login", blocking: true };
   const login = info?.loginCommand ? [info.loginCommand, "/login"] : [];
   if (input.connection.state !== "connected") return check({ ...base, status: connecting(input) ? "pending" : "off", summary: "Known once connected." });
+  if (botsNotKnownYet(input, info)) return check({ ...base, status: "pending", summary: "Checking…" });
   if (info?.devWithClaude === false && (!bots.configured || !bots.enabled)) return check({ ...base, status: "off", summary: "Checked once the launcher runs with --with-claude (real Claude is off in this dev launcher)." });
   if (!bots.configured) return check({ ...base, status: "off", summary: "Checked once the Bots are set up." });
   if (bots.authenticated) return check({ ...base, status: "ok", summary: describeLogin(bots) });

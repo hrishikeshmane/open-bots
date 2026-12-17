@@ -376,6 +376,22 @@ describe("readinessReport", () => {
     expect(report.unverified.map((item) => item.id)).toEqual(["bots-login"]);
   });
 
+  it("waits, never guessing 'needs you', while what decides the Bots' Claude is still coming", () => {
+    const checking: ControlProbe = { state: "checking", url: "http://127.0.0.1:4779" };
+    const pending = (report: ReturnType<typeof readinessReport>) => [byId(report, "bots-instance")?.status, byId(report, "bots-login")?.status];
+    // The launcher's report is on its way: a dev launcher may keep Claude off on purpose, so not set up (or off) is no answer yet.
+    expect(pending(readinessReport(input({ control: checking, bots: bots({ configured: false, enabled: false, authenticated: false, authStatus: null }) })))).toEqual(["pending", "pending"]);
+    expect(pending(readinessReport(input({ control: checking, bots: bots({ enabled: false, authenticated: false, authStatus: "unknown" }) })))).toEqual(["pending", "pending"]);
+    // The server hasn't said its providers: the Bots' status is only the empty default.
+    expect(pending(readinessReport(input({ providers: null, bots: bots({ configured: false, enabled: false, authenticated: false, authStatus: null }) })))).toEqual(["pending", "pending"]);
+    expect(readinessReport(input({ control: checking, bots: bots({ configured: false, enabled: false }) })).blocked.map((item) => item.id)).not.toContain("bots-instance");
+    // Set up and on, nothing the launcher says can make it need you: no "Checking…" for a signed-in Claude.
+    expect(pending(readinessReport(input({ control: checking })))).toEqual(["ok", "ok"]);
+    // Once the launcher has answered, or there is none to ask, the answer stands.
+    expect(pending(readinessReport(input({ control: { state: "missing" }, bots: bots({ configured: false, authenticated: false }) })))).toEqual(["todo", "off"]);
+    expect(pending(readinessReport(input({ control: okControl(devInfo({ devWithClaude: false })), bots: bots({ configured: false, enabled: false, authenticated: false, authStatus: "unknown" }) })))).toEqual(["off", "off"]);
+  });
+
   it("blocks on a disabled bots instance", () => {
     const report = readinessReport(input({ bots: bots({ enabled: false }) }));
     expect(byId(report, "bots-instance")).toMatchObject({ status: "error", blocking: true, action: "ensure-bots" });
