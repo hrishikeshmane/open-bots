@@ -185,7 +185,7 @@ export async function runUninstall({ layout, plan: given, say, confirm, stop, re
     say(`removed ${short(dir)}`);
   }
   say("");
-  say("OpenBots is uninstalled. If you connected apps, also revoke OpenBots' access at each service (removing its files doesn't). Your own ~/.claude and ~/.codex were never used or changed.");
+  say("OpenBots is uninstalled. If you connected apps, also revoke OpenBots' access at each service (removing its files doesn't). Your own ~/.claude and ~/.codex are left as they are.");
   // Without --purge the command (and the Node install.sh brought) is gone now: say what stayed, its
   // size, and a way to remove it that needs nothing of OpenBots (mac-pass: no npx on a Mac without Node).
   const stays = purgeable.filter(({ dir }) => fs.existsSync(dir)).map(({ dir }) => ({ dir, bytes: treeBytes(dir) }));
