@@ -9,7 +9,7 @@
 // folder's .claude/settings.json (and a set-aside settings.json.too-large), each bot-shell/*.env,
 // and each folder's `.git` (its type, mode and every entry under it). The checkout's own path is
 // left out of the hash, so two checkouts compare.
-//   node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape S] [--keep DIR]
+//   node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape S] [--keep DIR] [--files DIR]
 // Shapes: `base` (the above); `past-limit` (the shared file one byte over the limit: the lock-down);
 // `last-resort` (the limit at 8 KiB, the least the ensure takes: even the minimal lock-down does
 // not fit, so the last resort is written); `folder-over` (one Bot folder's file found over 2 MiB,
@@ -128,9 +128,12 @@ const tree = (file) => {
   if (!stat.isDirectory() || stat.isSymbolicLink()) return head;
   return [head, ...fs.readdirSync(file).sort().map((name) => `${name}: ${tree(path.join(file, name)).replaceAll("\n", "\n  ")}`)].join("\n");
 };
+/** With --files DIR: each run's per-file hashes (DIR/run-<n>.txt), so two checkouts compare file by file. */
+const perFile = [];
 const digest = () => {
   const hash = crypto.createHash("sha256");
   let count = 0;
+  perFile.length = 0;
   for (const file of files()) {
     let text;
     if (path.basename(file) === ".git") text = tree(file);
@@ -148,6 +151,7 @@ const digest = () => {
     if (file.endsWith("bots-settings.state.json")) text = text.replace(/would be \d+ bytes, more than the \d+ Claude reads/g, "would be - bytes, more than the - Claude reads");
     text = text.replaceAll(path.resolve(repo), "<checkout>");
     hash.update(`${path.relative(root, file)}\0${text}\0`);
+    perFile.push(`${path.relative(root, file)} ${crypto.createHash("sha256").update(text).digest("hex").slice(0, 16)}`);
     count += 1;
   }
   return `${count} files ${hash.digest("hex").slice(0, 16)}`;
@@ -182,6 +186,10 @@ for (let run = 0; run < 3; run += 1) {
   ensureBotsSettings(paths, { env: ENV, ...(maxSettingsBytes === undefined ? {} : { maxSettingsBytes }) });
   const ms = Math.round(performance.now() - t);
   out.push(`${ms} ms ${digest()} ${lockedNow()}`);
+  if (flag("--files")) {
+    fs.mkdirSync(flag("--files"), { recursive: true });
+    fs.writeFileSync(path.join(flag("--files"), `run-${run}.txt`), `${perFile.join("\n")}\n`);
+  }
 }
 const size = sizeOf();
 const setAside = bots.filter((bot) => fs.existsSync(path.join(layout.projectsDir, bot, ".claude", "settings.json.too-large")));
