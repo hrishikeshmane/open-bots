@@ -33,6 +33,7 @@ import { botName, useBotDirectory } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
 import { scrollToMessage } from "../../lib/cards";
 import { postToRoom, refreshRoom, resumeRoom, roomMessageId, shortTokens, stopRoom, useRoom, useRooms, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
+import { useDayTick } from "../../lib/dayTick";
 import { PHONE_TAP } from "../connection/ui";
 import { RoomFaces } from "../rooms/RoomFaces";
 import { pauseLineInCard, roomFeedLayout } from "../rooms/roomFeed";
@@ -251,7 +252,15 @@ function SendLine(props: { readonly room: RoomView; readonly draft: ReturnType<t
   );
 }
 
+/**
+ * One page per group chat: the shell keeps a hosted page mounted from one room to the next, and
+ * the composer's draft, quote and reply are that room's (as a Bot's ChatView is keyed by its chat).
+ */
 export function RoomChatPage(props: { readonly slug: string }) {
+  return <RoomChat key={props.slug} slug={props.slug} />;
+}
+
+function RoomChat(props: { readonly slug: string }) {
   const { slug } = props;
   const page = useRoom(slug);
   // The header and the composer draw at once from the list's read; the feed's lines follow.
@@ -322,7 +331,9 @@ export function RoomChatPage(props: { readonly slug: string }) {
   // Your messages a Stop dropped before any Bot read them (named on the stop's line).
   const droppedIds = useMemo(() => new Set(page.lines.flatMap((line) => (line.kind === "event" && line.event?.code === "stopped" ? (line.event.dropped ?? []) : []))), [page.lines]);
   // The DM's rhythm and time captions (bot-kit feed): 20px between blocks, 4px within a run.
-  const layout = useMemo(() => roomFeedLayout(shown, Date.now()), [shown]);
+  // Derived again just after local midnight, so "Today" turns "Yesterday" without a reload.
+  const dayTick = useDayTick();
+  const layout = useMemo(() => roomFeedLayout(shown, Date.now()), [shown, dayTick]);
   // The feed's rows: the lines that draw something, each with its place in `shown` (the layout's index).
   const lineRows = useMemo(() => shown.flatMap((line, index) => (linePaints(line) ? [{ key: line.id, line, index }] : [])), [shown]);
   // Where the lines since you last looked begin (this browser's last look: rooms/roomSeen.ts): read

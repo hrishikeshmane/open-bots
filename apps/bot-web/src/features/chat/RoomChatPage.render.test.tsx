@@ -6,6 +6,7 @@
  * Esc to the composer), and the "New" line marks where the lines since your last look begin. A Bot
  * that has left keeps its name and face on what it said. One quiet line under the composer says who a
  * message goes to and what today comes to with it. A search hit's link opens the room at its message.
+ * Each group chat keeps its own draft when the page goes from one to another.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -105,6 +106,21 @@ describe("a group chat's page", () => {
     expect(sendLine()).toBe("Goes to Editor Bot · about 60k of 200k tokens today");
     await type("");
     records = [];
+  });
+
+  it("a group chat left open over midnight: its \"Today\" stamp says \"Yesterday\" once the day changes, without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 8, 23, 59, 30));
+      const at = new Date(2026, 10, 8, 23, 0).toISOString();
+      await mount({}, LINES.map((entry) => ({ ...entry, createdAt: at })));
+      const stamp = () => [...host!.querySelectorAll("*")].find((node) => node.children.length === 0 && /^(Today|Yesterday) /.test(node.textContent ?? ""))?.textContent;
+      expect(stamp()).toMatch(/^Today /);
+      await act(async () => void vi.advanceTimersByTime(60_000));
+      expect(stamp()).toMatch(/^Yesterday /);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says a message waits while a member works, and shows no line while a pause card speaks", async () => {
@@ -223,6 +239,9 @@ describe("a group chat's page", () => {
       expect(window.location.hash).toBe("");
       await drain();
       expect(scrolled).toEqual([]);
+      // Once the page is gone (its midnight tick goes with it), no link timer is left.
+      act(() => root?.unmount());
+      root = null;
       expect(vi.getTimerCount(), "a timer outlives the test").toBe(0);
     } finally {
       vi.useRealTimers();
@@ -266,6 +285,30 @@ describe("a group chat's page", () => {
       expect(sessionStorage.getItem("room:crew")).toBe("Plan the offsite\nand a half-written one");
     } finally {
       frame.mockRestore();
+    }
+  });
+
+  it("keeps each group chat's draft its own when the page goes from one to another", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      sessionStorage.clear();
+      sessionStorage.setItem("room:other", "Other's own draft");
+      await mount();
+      const field = () => q("[data-testid=composer-input]") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "Only for the launch crew");
+        field().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => void vi.advanceTimersByTime(400));
+      // The shell keeps a hosted page mounted across routes: the same element, another slug.
+      page = { status: "ready", room: room({ slug: "other", name: "Other crew" }), lines: [], problem: null };
+      await act(async () => root!.render(createElement(RoomChatPage, { slug: "other" })));
+      await act(async () => void vi.advanceTimersByTime(400));
+      expect(field().value).toBe("Other's own draft");
+      expect(sessionStorage.getItem("room:other")).toBe("Other's own draft");
+      expect(sessionStorage.getItem("room:crew")).toBe("Only for the launch crew");
+    } finally {
+      vi.useRealTimers();
     }
   });
 
