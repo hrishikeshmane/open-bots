@@ -228,6 +228,12 @@ setup again. A `claude` somewhere else needs its folder on that `PATH`, then `op
 it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
 running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
 
+**The desktop app says "OpenBots couldn't start".**
+Under it is what went wrong, then **Try again**. Another program holding a port OpenBots needs: the
+message names it, with "Close the program it names, then Try again." A full disk: "Free some space
+on this computer, then Try again." Anything else: read `openbots logs` in a terminal, or open an
+issue with the message.
+
 **`openbots setup` or `openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
 Another program holds that port: the message names it, and nothing was started (setup checks before
 it downloads anything). This happens only for a port you chose, or one a start already recorded: on
@@ -240,7 +246,9 @@ port while OpenBots starts, `start` stops everything it started and says which p
 **The signed-in link doesn't work.**
 It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one
 (`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type it on
-the app's Connect page. Or skip the link: a browser that isn't connected shows a code; type it where
+the app's Connect page. A code connects your chats only, so **Set up** then says **Connect this
+browser**: open a link from `openbots open`, or use a code as below. Or skip the link: a browser
+that isn't connected shows a code; type it where
 OpenBots is already signed in on this computer. From your laptop, use `openbots connect`
 ([From your laptop](install.md#from-your-laptop)). To use another device, set up
 [remote access](remote-access.md).
@@ -267,12 +275,38 @@ installed it), then **Re-check** on the **Codex** row in **Settings › Models a
 Run `npm run verify:codex-bots-offline` in the checkout (no model call). Run it again after every
 Codex update.
 
+**Bots can't use their tools, and the app says "Too many Bots to keep apart".**
+OpenBots keeps every Bot apart from the others by name, and that list has a size limit. Past it,
+every Bot is locked down: it still answers, but it can't run a command, read or write a file, or
+use an app. Delete Bots or group chats you no longer use (each Bot's panel, **Advanced › Delete**);
+your Bots work again by themselves once there are few enough. OpenBots refuses a new Bot before
+that point (at 400, or sooner with long folder paths): "You have as many Bots as OpenBots can keep
+safely apart on this computer. Delete a Bot you no longer use, then try again."
+([At most 400 Bots](safety.md#the-rules-bots-run-under)).
+
+**On a Mac, a Bot's `git` or `python3` fails, or OpenBots says "Apple's command line tools aren't installed".**
+macOS's `git` and `python3` are stand-ins until Apple's command line tools are installed: they only
+offer to install the tools. Run `xcode-select --install` once, in a terminal on the Mac. No restart
+is needed.
+
+**A Bot's `git clone` or `git init` fails with "Operation not permitted" (a Mac) or "Read-only file system".**
+A Bot can't make a repository in its folder itself, and on a Mac not anywhere inside it. Ask it to
+use a subfolder on Linux, or its `$TMPDIR` on a Mac ([A Bot and git](safety.md#a-bot-and-git)).
+
+**A page you left open says "Can't reach your computer" or "OpenBots' server isn't answering".**
+OpenBots was stopped, is restarting, or the computer is asleep. Once OpenBots runs again
+(`openbots start`), the page comes back by itself within a few seconds, with no reload. Still
+there? `openbots status` on that computer says why.
+
 **A Bot's routines are paused.**
 Routines from templates and imports start paused; resume them in the Bot's panel (**Routines**). If
 the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
 
 **`openbots: command not found`.**
-Add `export PATH="$HOME/.local/bin:$PATH"` to your shell's rc file and open a new shell.
+Add `export PATH="$HOME/.local/bin:$PATH"` to the file your shell reads at a new terminal
+(`~/.zshrc` for zsh, a Mac's default; `~/.bash_profile` for bash on a Mac; `~/.bashrc` for bash
+on Linux; for fish, `fish_add_path $HOME/.local/bin` in `~/.config/fish/config.fish`), then open a
+new terminal. Setup and the installer print that line for your shell.
 
 **Something else.**
 `openbots status` and `openbots logs` are the place to start. If the installed app misbehaves,
