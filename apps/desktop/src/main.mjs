@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
 import { botPath } from "./botPath.mjs";
 import { deepLinkInArgv, deepLinkPath, registersUrlScheme } from "./deepLink.mjs";
-import { REPAIR_WORDS, bundledServerArchive, failureDetail, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
+import { REPAIR_WORDS, bundledServerArchive, failureCommand, failureDetail, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
 import { AT_LOGIN_FLAG, createLoginItem } from "./loginItem.mjs";
 import { menuTemplate } from "./menu.mjs";
@@ -124,7 +124,7 @@ const originOf = (url) => {
 };
 const isAppUrl = (url) => state.webUrl !== null && originOf(url) === originOf(state.webUrl);
 
-const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry, reduced: readDesktop().reducedMotion });
+const statusPage = (title, detail, { retry = false, command = null } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, command, retry, reduced: readDesktop().reducedMotion });
 const showPage = (url) => {
   if (mainWindow !== null && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
 };
@@ -281,7 +281,7 @@ async function pairAndOpen() {
 function failed(message, word = null) {
   state.phase = "failed";
   log("could not connect:", message);
-  showPage(statusPage("OpenBots couldn't start", failureDetail(message, word), { retry: true }));
+  showPage(statusPage("OpenBots couldn't start", failureDetail(message, word), { retry: true, command: failureCommand(word) }));
 }
 
 /**

@@ -22,9 +22,14 @@ ${extraCss}</style></head><body>${body}</body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-/** "Starting OpenBots…" with a pulsing dot, or a failure with its detail and Try again. */
-export function statusPage({ appName, dark, title, detail = null, retry = false, reduced = false }) {
-  return page(appName, dark, `${retry ? "" : '<div class="dot"></div>'}<h1>${escape(title)}</h1>${detail ? `<p>${escape(detail)}</p>` : ""}${retry ? '<button onclick="window.openbotsDesktop.retry()">Try again</button>' : ""}`, "", reduced);
+/**
+ * "Starting OpenBots…" with a pulsing dot, or a failure with its detail and Try again; `command`, a
+ * terminal command the detail points to, on a line of its own that a person can select and copy.
+ */
+export function statusPage({ appName, dark, title, detail = null, command = null, retry = false, reduced = false }) {
+  const { faint } = palette(dark);
+  const css = command ? `code{-webkit-app-region:no-drag;user-select:all;cursor:text;max-width:440px;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:6px 10px;border:1px solid ${faint};border-radius:8px}` : "";
+  return page(appName, dark, `${retry ? "" : '<div class="dot"></div>'}<h1>${escape(title)}</h1>${detail ? `<p>${escape(detail)}</p>` : ""}${command ? `<code data-testid="status-command">${escape(command)}</code>` : ""}${retry ? '<button onclick="window.openbotsDesktop.retry()">Try again</button>' : ""}`, css, reduced);
 }
 
 const GLYPH = { done: "✓", warn: "!", active: "", pending: "" };

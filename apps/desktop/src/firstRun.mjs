@@ -23,14 +23,31 @@ export function setupPlan({ packaged, installed, bundled, newer }) {
 export const DESKTOP_NEXT = Object.freeze({
   PORT_BUSY: "Close the program it names, then Try again.",
   DISK_FULL: "Free some space on this computer, then Try again.",
+  UPSTREAM_FAILED: "Check that this computer is online, and its proxy settings if you use a proxy, then Try again.",
 });
+
+/** The install guide's terminal install (docs/guide/install.md), the other way in when the app can't download. */
+export const TERMINAL_INSTALL = "curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh";
+
+/**
+ * After the step, the other way in, for a word whose cause a terminal can get around (its own
+ * network and proxy settings): its sentence, and the command the page shows on a line of its own.
+ */
+export const DESKTOP_OTHER_WAY = Object.freeze({
+  UPSTREAM_FAILED: Object.freeze({ text: "Or install OpenBots from a terminal instead:", command: TERMINAL_INSTALL }),
+});
+
 /** The failure page's words: the launcher's message, then what to do when the app knows it. */
 export function failureDetail(message, word = null) {
   const next = word ? (DESKTOP_NEXT[word] ?? null) : null;
   if (next === null) return message;
+  const step = [next, DESKTOP_OTHER_WAY[word]?.text].filter(Boolean).join(" ");
   const text = String(message ?? "").trim();
-  return text === "" ? next : `${/[.!?]$/u.test(text) ? text : `${text}.`} ${next}`;
+  return text === "" ? step : `${/[.!?]$/u.test(text) ? text : `${text}.`} ${step}`;
 }
+
+/** The command the failure page shows under its words (the other way in), or null. */
+export const failureCommand = (word = null) => (word ? (DESKTOP_OTHER_WAY[word]?.command ?? null) : null);
 
 /** A pairing that failed for one of these words needs setup again (a removed server or web app). */
 export const REPAIR_WORDS = Object.freeze(new Set(["SERVER_MISSING", "WEB_APP_MISSING"]));

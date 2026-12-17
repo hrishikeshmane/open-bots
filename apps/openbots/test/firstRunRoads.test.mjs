@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import { browserLauncher, NO_DESKTOP, SSH_SESSION } from "../src/browser.mjs";
 import { bareCommand } from "../src/cli/bareCommand.mjs";
 import { channelsLine } from "../src/cli/status.mjs";
+import { openHttps } from "../src/compatFetch.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { fitWidth, liveLine, nodeRefusal, pairingLinkLines, runSetup, SETUP_STOPPED, writeCommand } from "../src/setup.mjs";
 import { STATUS_WORDS } from "../src/statusWords.mjs";
@@ -367,6 +368,22 @@ describe("Ctrl-C during setup", () => {
     }));
     assert.deepEqual(order, ["exit 130"]);
     assert.ok(lines.includes(SETUP_STOPPED), lines.join("\n"));
+  });
+});
+
+describe("setup when the server's download gets no answer", () => {
+  const offline = async () => {
+    throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND github.com"), { code: "ENOTFOUND" }) });
+  };
+  it("says UPSTREAM_FAILED (check the network, then try again), not a setup to fix", async () => {
+    const { result } = await setupOnStandIns(() => ({ installServer: () => openHttps("https://github.com/x/releases/download/v1/server.tar.gz", { fetchImpl: offline }) }));
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.failure, { message: "The server couldn't be installed: couldn't reach github.com (no network? ENOTFOUND)", word: "UPSTREAM_FAILED" });
+    assert.match(STATUS_WORDS.UPSTREAM_FAILED, /check the network, then try again/);
+  });
+  it("a download that did answer, but wrongly, stays SETUP_FAILED", async () => {
+    const { result } = await setupOnStandIns(() => ({ installServer: async () => { throw new Error("https://github.com/x: HTTP 404"); } }));
+    assert.equal(result.failure.word, "SETUP_FAILED");
   });
 });
 
