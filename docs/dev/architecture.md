@@ -64,9 +64,10 @@ entry (`@open-bots/bot-kit/<area>`).
 - `chat/feed.ts` is the one stateful part of the chat: `createBotFeedDeriver` is a closure over
   its caches, and its full derive and its streamed-reply patch both read them. The other files
   are pure and imported by it: `feedRows.ts` (the row and option types), `feedRules.ts` (the
-  cards' words and small rules) and `feedChanges.ts` (the checks that pick the patch over a full
-  derive). The patch must equal a full derive (`feed.incremental.test.ts`; run it with
-  `OPEN_BOTS_FEED_SEEDS=all` after a change to any of the four files).
+  cards' words and small rules), `feedChanges.ts` (the checks that pick the patch over a full
+  derive), `feedParts.ts` (rows built without a cache) and `feedOutcomes.ts` (the outcome lines'
+  words). The patch must equal a full derive (`feed.incremental.test.ts`; run it with
+  `OPEN_BOTS_FEED_SEEDS=all` after a change to any of the six files).
 - `control/` is the launcher's client: one `Transport` (`transport.ts`), one file per route
   area, and every answer decoded (`decode.ts`). A wrong shape becomes a refusal at the boundary
   (each area's decode tests).
