@@ -25,7 +25,7 @@ import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mj
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
-import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
+import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyCommand, codexVerifyStatus, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
@@ -1118,7 +1118,7 @@ export function codexBotsInfo(paths, { env = process.env } = {}) {
      */
     tooOld: state.codex ? recordedCodexTooOld(state.codexVersion) : null,
     /** The offline suite's last pass vs the installed binary (only `verified` allows "Allow this session" on commands). */
-    verified: codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env }),
+    verified: { ...codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env }), command: codexVerifyCommand({ root: path.dirname(paths.controlDir), dev: paths.dev === true }) },
     sandbox: isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
     readDenies: list(state.denies),
     hiddenSkills: list(state.hostSkills).length,

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npm run verify:codex-bots-offline [-- --codex <native binary>] [--keep] [--json] [--no-stamp]`: proves,
+// `npm run verify:codex-bots-offline [-- --codex <native binary>] [--keep] [--json] [--no-stamp] [--stamp-root <dir>]`: proves,
 // OFFLINE (no model runs), on the installed Codex, what the codex-bots config
 // (apps/openbots/src/control/codexBotsConfig.mjs) promises for a Codex Bot session. The plan and
 // the reasons are docs/hld/codex-bots.md §9.1; every check that can be paired with a control is
@@ -36,6 +36,7 @@ import {
   outputOf,
   cannotReachOutside,
   codexScratchBase,
+  codexStampDirs,
   execCall,
   findNativeCodex,
   patchCall,
@@ -91,6 +92,7 @@ const { values } = parseArgs({
     scratch: { type: "string" },
     keep: { type: "boolean", default: false },
     "no-stamp": { type: "boolean", default: false },
+    "stamp-root": { type: "string" },
     json: { type: "boolean", default: false },
     inner: { type: "string" },
   },
@@ -337,9 +339,10 @@ async function outer() {
     const wrapperVersion = native.wrapper ? codexVersionLine(native.wrapper, { wrapper: true, env: { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" } }) : null;
     const stampable = native.wrapper === null || wrapperRunsVersion(wrapperVersion, native.version);
     if (!stampable) say(`not stamped: the wrapper ${native.wrapper} runs Codex ${wrapperVersion ?? "(unreadable)"}, not ${native.version}`);
-    for (const dev of stampable ? [true, false] : []) {
-      const controlDir = controlPaths(resolveLayout({ dev })).controlDir;
-      if (!fs.existsSync(controlDir)) continue;
+    // The dev root's control dir; an install's only when named (codexOffline.mjs codexStampDirs).
+    const where = codexStampDirs({ stampRoot: values["stamp-root"] ?? null, env: process.env, resolveLayout, controlPaths });
+    for (const { dir, why } of stampable ? where.skipped : []) say(`not stamped ${dir}: ${why}`);
+    for (const controlDir of stampable ? where.dirs : []) {
       try {
         const stamp = writeCodexVerifyStamp(controlDir, { binary: native.bin, codexVersion: native.version, checks: checks.length, wrapperVersion });
         say(`stamped ${path.join(controlDir, "codex-verified.json")}: Codex ${native.version} (${stamp.sha256.slice(0, 12)}…)`);

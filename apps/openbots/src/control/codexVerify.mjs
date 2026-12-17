@@ -17,6 +17,20 @@ import { nativeBinaryProblem, nativeResolveNote, resolveNativeBinary, wrappedNat
 import { SYSTEM_PATH_DIRS } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 
+/**
+ * The command that stamps this state root's Codex (scripts/verify-codex-bots-offline.mjs, run in a
+ * checkout). The suite stamps the dev root by itself and an install only when named, so an
+ * installed OpenBots's copyable command names its own root: `-- --stamp-root ~/.openbots`.
+ */
+export function codexVerifyCommand({ root, dev, home = os.homedir() }) {
+  const base = "npm run verify:codex-bots-offline";
+  if (dev) return base;
+  const rel = path.relative(home, root);
+  const underHome = rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  const shown = underHome && /^[\w./-]+$/.test(rel) ? `~/${rel}` : `'${root.replaceAll("'", "'\\''")}'`;
+  return `${base} -- --stamp-root ${shown}`;
+}
+
 export const CODEX_VERIFY_FILE = "codex-verified.json";
 
 /** Whether `$OPEN_BOTS_CODEX_NATIVE` is set at all (a rejected value still says `codex` is a wrapper). */

@@ -35,6 +35,37 @@ export function codexScratchBase({ scratch = null, env = process.env, resolveLay
 }
 
 /**
+ * Where a passing verify:codex-bots-offline writes its stamp (control/codex-verified.json, what the
+ * launcher and codex-bots-stub-e2e read): the dev root's control dir, and an install's only when
+ * the person names it, with --stamp-root <its state folder> or OPEN_BOTS_HOME set. A check suite
+ * writes nothing in a real install (~/.openbots) by itself, as codexScratchBase keeps its scratch
+ * host out of one. A dev root inside the install is skipped the same way. Only folders that exist
+ * (a stack made them) are stamped. `resolveLayout` is paths.mjs's, `controlPaths` config.mjs's.
+ * Returns `{ dirs, skipped }`: `skipped` says which existing install was left alone, and why.
+ */
+export function codexStampDirs({ stampRoot = null, env = process.env, home = os.homedir(), resolveLayout, controlPaths, exists = fs.existsSync }) {
+  const named = typeof stampRoot === "string" && stampRoot !== "";
+  const installEnv = named ? { ...env, OPEN_BOTS_HOME: path.resolve(stampRoot) } : env;
+  const installLayout = resolveLayout({ dev: false, env: installEnv, home });
+  const install = canonicalPath(installLayout.root);
+  const devLayout = resolveLayout({ dev: true, env, home });
+  const devReal = canonicalPath(devLayout.root);
+  const devInside = devReal === install || devReal.startsWith(`${install}${path.sep}`);
+  const dirs = [];
+  const skipped = [];
+  const devControl = controlPaths(devLayout, { home, env }).controlDir;
+  if (!devInside && exists(devControl)) dirs.push(devControl);
+  else if (devInside && exists(devControl) && !named) skipped.push({ dir: devControl, why: "the dev root is inside the OpenBots install, and an install is stamped only when you name it: --stamp-root <its state folder>" });
+  const installControl = controlPaths(installLayout, { home, env: installEnv }).controlDir;
+  const asked = named || (typeof env.OPEN_BOTS_HOME === "string" && env.OPEN_BOTS_HOME !== "");
+  if (exists(installControl) && !dirs.includes(installControl)) {
+    if (asked) dirs.push(installControl);
+    else skipped.push({ dir: installControl, why: "an install is stamped only when you name it: --stamp-root <its state folder>" });
+  }
+  return { dirs, skipped };
+}
+
+/**
  * Stops what a run left behind: a wrapper may start a detached OTel collector per CODEX_HOME or
  * CLAUDE_CONFIG_DIR (e.g. an `otelcol-contrib` child) that outlives the run, and inside a network
  * namespace it keeps that namespace alive.

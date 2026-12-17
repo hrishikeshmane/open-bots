@@ -146,7 +146,7 @@ export const CODEX_NO_VIEW = "This chat isn't loaded here, so this approval can'
 /** "Allow this session" on a command while the installed Codex is not the one the offline suite passed on. */
 // Kept (it and `sessionAllowed` fail closed); re-enabling Allow this session depends on the upstream fix to T3 #19635.
 export const CODEX_SESSION_UNVERIFIED =
-  "Allow once only: Codex changed (or was never checked here) since the offline Codex checks last passed. Run npm run verify:codex-bots-offline to turn Allow this session back on.";
+  "Allow once only: Codex changed (or was never checked here) since the offline Codex checks last passed. Run the offline Codex checks (the Codex row in Settings › Models and usage has the command) to turn Allow this session back on.";
 export const CODEX_ANSWERED = "This request was already answered";
 /** "Allow this session" on any codex-bots command or file change (see CODEX_SESSION_ALLOW_COMMANDS). */
 export const CODEX_SESSION_WIDE =
