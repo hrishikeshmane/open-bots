@@ -26,9 +26,10 @@ vi.mock("./providers", () => ({
     loaded: true,
   }),
 }));
+const records = vi.hoisted(() => ({ value: [] as Array<{ slug: string; spec: { name: string } | null }> }));
 vi.mock("../../lib/bots", () => ({
   LAUNCHER_UNREACHABLE: "unreachable",
-  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: [], taken: new Set<string>() }),
+  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: records.value, taken: new Set<string>() }),
   createBot: async () => ({ ok: true, value: { slug: "notes-helper" } }),
 }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => ({}), useIsPhoneCredential: () => false }));
@@ -69,6 +70,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
   root = null;
   host = null;
+  records.value = [];
 });
 
 async function preview() {
@@ -94,5 +96,17 @@ describe("Import preview and the keyboard", () => {
     other.focus();
     await preview();
     expect(document.activeElement).toBe(other);
+  });
+});
+
+describe("the import preview's name", () => {
+  it("is the file's name, or the next free one when a Bot here already has it: Install never makes a second silently", async () => {
+    await preview();
+    expect(document.querySelector<HTMLInputElement>("[data-testid=import-install-name]")?.value).toBe("Notes Helper");
+    await act(async () => root?.unmount());
+    host?.remove();
+    records.value = [{ slug: "notes-helper", spec: { name: "Notes Helper" } }];
+    await preview();
+    expect(document.querySelector<HTMLInputElement>("[data-testid=import-install-name]")?.value).toBe("Notes Helper 2");
   });
 });
