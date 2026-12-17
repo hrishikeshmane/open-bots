@@ -167,6 +167,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
   const stepCache = new WeakMap<ChatItem, { readonly outcome: string; readonly catalog: ConnectorCatalog | null; readonly step: StepRow | null }>();
   const mergedCache = new WeakMap<ChatItem, { readonly input: ChatToolInput; readonly merged: ChatItem }>();
   const codexCache = new WeakMap<ChatItem, { readonly call: CodexCallResult; readonly merged: ChatItem }>();
+  const refusedCache = new WeakMap<ChatItem, ChatItem>();
   // Permission forms shown without their remembering options (stable identity per request).
   const safeForms = new WeakMap<ChatPendingQuestion, ReturnType<typeof safePermissionForm>>();
   const safeRequests = new WeakMap<ChatPendingQuestion, ChatPendingQuestion>();
@@ -208,7 +209,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           })
         : chat.items;
     const codexCalls = options.codexCalls;
-    const items =
+    const called =
       codexCalls && codexCalls.size > 0
         ? fetched.map((item) => {
             const call = item.nativeId === null ? undefined : codexCalls.get(item.nativeId);
@@ -220,6 +221,19 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
             return merged;
           })
         : fetched;
+    const neverRan = options.neverRan;
+    const items =
+      neverRan && neverRan.size > 0
+        ? called.map((item) => {
+            if ((item.kind !== "command" && item.kind !== "tool") || item.neverRan === true || !neverRan.has(item.id)) return item;
+            let merged = refusedCache.get(item);
+            if (merged === undefined) {
+              merged = { ...item, neverRan: true as const };
+              refusedCache.set(item, merged);
+            }
+            return merged;
+          })
+        : called;
     const runsById = new Map(chat.runs.map((run) => [run.id, run]));
     const itemsByRun = new Map<string, Array<ChatItem>>();
     for (const item of items) {

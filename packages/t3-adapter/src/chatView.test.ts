@@ -247,6 +247,27 @@ describe("toChatItem for real-provider-only items", () => {
     expect(map({ type: "brand_new_item" })).toMatchObject({ kind: "unknown", type: "brand_new_item" });
   });
 
+  it("marks a call Claude Code refused before it started, from its full output, and never one that ran", () => {
+    const failedCommand = (output: string | undefined, extra: Record<string, unknown> = {}) => map({ type: "command_execution", status: "failed", input: "touch x", ...(output === undefined ? {} : { output }), ...extra });
+    // Claude Code's own words for a call it never started (measured with 2.1.351 against a stub model).
+    expect(failedCommand("<tool_use_error>Error: No such tool available: Bash. Bash is disabled for this session, in subagents as well as here.</tool_use_error>")).toMatchObject({ kind: "command", failed: true, neverRan: true });
+    expect(failedCommand("Permission to use Bash with command touch x has been denied.")).toMatchObject({ neverRan: true });
+    expect(failedCommand("PreToolUse:Bash hook error: [guard]: blocked by the guard")).toMatchObject({ neverRan: true });
+    // It ran and failed: its exit code, or Claude's "Exit code N" and its output.
+    expect(failedCommand("Exit code 3\noops")).not.toHaveProperty("neverRan");
+    expect(failedCommand("Exit code 127\n(eval):1: command not found: nope")).not.toHaveProperty("neverRan");
+    expect(failedCommand("<tool_use_error>x</tool_use_error>", { exitCode: 1 })).not.toHaveProperty("neverRan");
+    // A wire item has no output: it can't say, so it says nothing.
+    expect(failedCommand(undefined, { outputOmitted: true })).not.toHaveProperty("neverRan");
+    // A command that succeeded and printed those words ran.
+    expect(map({ type: "command_execution", status: "completed", input: "cat notes", output: "<tool_use_error>quoted</tool_use_error>" })).not.toHaveProperty("neverRan");
+    const tool = (output: unknown, status = "failed") => map({ type: "dynamic_tool", status, toolName: "mcp__t3__schedule_task", input: {}, output });
+    expect(tool([{ type: "text", text: "PreToolUse:mcp__t3__schedule_task hook error: [guard]: denied" }])).toMatchObject({ kind: "tool", neverRan: true });
+    expect(tool({ content: [{ type: "text", text: "<tool_use_error>Error: No such tool available: mcp__t3__schedule_task</tool_use_error>" }], isError: true })).toMatchObject({ neverRan: true });
+    expect(tool("The calendar answered 500")).not.toHaveProperty("neverRan");
+    expect(tool("<tool_use_error>quoted</tool_use_error>", "completed")).not.toHaveProperty("neverRan");
+  });
+
   it("marks a wire-truncated dynamic tool input and keeps T3's tool source", () => {
     const mapped = map({ type: "dynamic_tool", toolName: "gmail_users_messages_send", input: { summary: '{"to":"a"…', truncated: true }, toolSource: { key: "mcp:connectors", name: "connectors", kind: "integration" } });
     expect(mapped).toMatchObject({ kind: "tool", input: { kind: "truncated" }, toolSource: { key: "mcp:connectors" } });

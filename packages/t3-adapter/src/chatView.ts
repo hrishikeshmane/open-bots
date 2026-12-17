@@ -31,6 +31,7 @@ import {
 import { resolveT3McpToolDefinition, resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput, htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 
+import { resultSaysNeverRan, toolOutputText } from "./callOutcome.ts";
 import { createCodexTurnFailureOverlay } from "./codexTurnFailure.ts";
 import { contextWindowView, latestProviderTurnTokenUsage } from "./contextWindow.ts";
 import { serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
@@ -262,6 +263,8 @@ export function toChatItem(row: Row): ChatItem {
         exitCode: item.exitCode ?? null,
         failed: item.status === "failed" || item.outputIndicatesFailure === true || (item.exitCode !== undefined && item.exitCode !== 0),
         outputOmitted: item.outputOmitted === true,
+        // Only a failure with no exit code can be one that never started (a command that ran has one or says "Exit code").
+        ...((item.status === "failed" || item.outputIndicatesFailure === true) && item.exitCode === undefined && typeof item.output === "string" && resultSaysNeverRan(item.output) ? { neverRan: true as const } : {}),
         workspacePreparation: turnItemIsWorkspacePreparation(item),
       };
     case "file_change": {
@@ -299,6 +302,7 @@ export function toChatItem(row: Row): ChatItem {
         input: toToolInput(item.input),
         outputFailed: output?.isError === true || item.status === "failed",
         outputOmitted: item.outputOmitted === true,
+        ...((output?.isError === true || item.status === "failed") && resultSaysNeverRan(toolOutputText(item.output)) ? { neverRan: true as const } : {}),
         outputIds: outputIds(output),
         htmlRender: html
           ? { attachmentId: html.attachmentId, title: html.title, reference: JSON.parse(JSON.stringify(html)) as Record<string, unknown> }

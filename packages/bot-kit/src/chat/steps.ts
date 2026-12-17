@@ -52,6 +52,8 @@ export interface StepRow {
   readonly deferred?: { readonly more: number; readonly anchorId: string };
   /** It never ran: the person declined it, or a Stop cancelled it while it asked (the work summary says so). */
   readonly declined?: "declined" | "stopped";
+  /** It never ran: Claude Code refused it before it started (the item's `neverRan`); "Couldn't …", never "Ran". */
+  readonly refused?: true;
 }
 
 export interface StepOptions {
@@ -104,7 +106,7 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
     }
     return {
       icon: "app",
-      label: live ? capitalize(connectorActionLabel(connector, "present")) : connectorActionLabel(connector, "past"),
+      label: live ? capitalize(connectorActionLabel(connector, "present")) : item.neverRan ? `Couldn't ${connectorActionLabel(connector, "present")}` : connectorActionLabel(connector, "past"),
       mono: null,
       detail: item.input.kind === "object" ? JSON.stringify(item.input.value, null, 2) : item.input.kind === "truncated" ? item.input.preview : null,
       markdown: false,
@@ -123,7 +125,7 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
     const shot = computerShotOf(item);
     return {
       icon: "browser",
-      label: declined ? `${declined === "declined" ? "Declined" : "Not run"}: ${text}` : text,
+      label: declined ? `${declined === "declined" ? "Declined" : "Not run"}: ${text}` : item.neverRan && !live ? "Couldn't use the browser" : text,
       mono: null,
       detail: browser !== "preview_confirm" && typeof input.url === "string" ? input.url : null,
       markdown: false,
@@ -134,9 +136,10 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
   }
   if (item.t3Tool) {
     const routine = item.t3Tool === "schedule_task" ? routineSaveLabel(item, live, declined) : null;
+    const name = item.t3ToolLabel ?? humanizeType(item.t3Tool);
     return {
       icon: "t3",
-      label: routine ?? item.t3ToolLabel ?? humanizeType(item.t3Tool),
+      label: routine ?? (item.neverRan && !live ? `Couldn't use ${name}` : name),
       mono: null,
       detail: item.input.kind === "object" ? JSON.stringify(item.input.value, null, 2) : null,
       markdown: false,
@@ -147,15 +150,15 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
   const path = item.input.kind === "object" && typeof item.input.value.path === "string" ? item.input.value.path : null;
   const filePath = path ?? (item.input.kind === "object" && typeof item.input.value.file_path === "string" ? item.input.value.file_path : null);
   if ((item.toolName === "Read" || item.toolName === "read") && filePath) {
-    return { icon: "read", label: live ? "Reading" : "Read", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
+    return { icon: "read", label: live ? "Reading" : item.neverRan ? "Couldn't read" : "Read", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
   }
   // Claude's built-ins arrive as dynamic tools (fidelity gap 7), often titled just "Tool".
   const pattern = item.input.kind === "object" && typeof item.input.value.pattern === "string" ? item.input.value.pattern : null;
   if ((item.toolName === "Grep" || item.toolName === "Glob") && pattern) {
-    return { icon: "search", label: live ? "Searching for" : "Searched for", mono: pattern, detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
+    return { icon: "search", label: live ? "Searching for" : item.neverRan ? "Couldn't search for" : "Searched for", mono: pattern, detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
   }
   if (item.toolName === "LS" && filePath) {
-    return { icon: "read", label: live ? "Listing" : "Listed", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
+    return { icon: "read", label: live ? "Listing" : item.neverRan ? "Couldn't list" : "Listed", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
   }
   const title = item.title && item.title !== "Tool" ? item.title : (item.toolName ?? "Tool");
   if (declined) {
@@ -164,7 +167,7 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
   }
   return {
     icon: "tool",
-    label: title,
+    label: item.neverRan && !live ? `Couldn't use ${title}` : title,
     mono: null,
     detail: item.input.kind === "object" ? JSON.stringify(item.input.value, null, 2) : item.input.kind === "other" ? item.input.text : null,
     markdown: false,
@@ -187,6 +190,7 @@ function routineSaveLabel(item: ChatItemOf<"tool">, live: boolean, declined: Ste
   const toggle = typeof input.scheduledTaskId === "string" && keys.length === 2 && typeof input.enabled === "boolean" ? input.enabled : null;
   const [verb, doing, done] = typeof input.scheduledTaskId !== "string" ? ["save", "Saving", "Saved"] : toggle === false ? ["pause", "Pausing", "Paused"] : toggle === true ? ["resume", "Resuming", "Resumed"] : ["change", "Changing", "Changed"];
   if (declined) return `${declined === "declined" ? "Declined" : "Not run"}: ${verb} ${name}`;
+  if (item.neverRan && !live) return `Couldn't ${verb} ${name}`;
   return `${live ? doing : done} ${name}`;
 }
 
@@ -233,7 +237,8 @@ export function stepFor(item: ChatItem, options: StepOptions = {}): StepRow | nu
   if (options.waiting && body.status === "running") return { key, itemId: item.id, icon: "approval", label: "Waiting for you", mono: null, detail: body.detail, markdown: body.markdown, status: "neutral", app: null, durationMs: null };
   // A no (or a Stop while it asked) is the user's choice, never a failure: never red.
   const status = options.declined ? "neutral" : body.status;
-  return { key, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}), ...(options.declined ? { declined: options.declined } : {}) };
+  const refused = !options.declined && !isLiveItem(item) && (item.kind === "command" || item.kind === "tool") && item.neverRan === true;
+  return { key, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}), ...(options.declined ? { declined: options.declined } : {}), ...(refused ? { refused: true as const } : {}) };
 }
 
 function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
@@ -252,10 +257,12 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
       const cut = item.status === "interrupted" || item.status === "cancelled";
       // Its run ended and nothing ever said how the command did (t3-adapter itemEndedUnreported, RC3-03).
       const unreported = item.status === UNREPORTED_STATUS;
+      // Refused before it started (a lock-down, a deny rule, the guard): it never ran, so never "Ran".
+      const refused = item.neverRan === true;
       return {
         ...base,
         icon: "command",
-        label: `${declined ? (declined === "declined" ? "Declined" : "Not run") : live ? "Running" : cut ? "Stopped" : unreported ? "No result from" : "Ran"}${command === null ? " a command" : ""}`,
+        label: `${declined ? (declined === "declined" ? "Declined" : "Not run") : live ? "Running" : cut ? "Stopped" : unreported ? "No result from" : refused ? "Couldn't run" : "Ran"}${command === null ? " a command" : ""}`,
         // A declined command never ran, so the program name alone ("Declined rm") hides what was
         // refused once its card resolves: show the command line itself (QA-007).
         mono: command === null ? null : declined ? firstLine(command, 80) : (item.program ?? firstLine(item.command, 60)),
