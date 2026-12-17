@@ -49,6 +49,8 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
   will have used today with it: "Goes to Writer · about 60k of 1M tokens today". While a Bot works it
   says your message sends after it finishes.
 - A message sent while a Bot works waits its turn. The feed says how many wait.
+- What you type stays with its group chat: go to another one and its box has its own words, or
+  none.
 - A Bot with nothing new to add stays quiet.
 - A Bot can pass part of the task to another Bot in the group chat, without a tap. Each message gets
   two rounds. Then the group chat waits for you.
@@ -83,6 +85,7 @@ Open the group chat's panel (its name at the top), then **<its name> settings**.
 
 ## Good to know
 
+- A time stamp ("Today 3:45 PM") says "Yesterday 3:45 PM" once midnight passes, with no reload.
 - The **New** line in a group chat marks what came since you last looked on this device (a Bot's
   chat remembers that across your devices; a group chat, for now, on each one).
 - On a phone you can read and write in a group chat. Rename it, change its Bots or raise its budget on

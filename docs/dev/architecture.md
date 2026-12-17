@@ -106,6 +106,20 @@ entry (`@open-bots/bot-kit/<area>`).
   `setTimeout` keyed on `at` can fire a moment early and never fire again. The chat's typing hold
   and self-answer hold use it (`wakeAt.test.tsx`, `typingHold.test.tsx`,
   `selfAnsweredHold.test.tsx` fail with a single early timer).
+- The composer's field is not React-controlled (`features/chat/Composer.tsx`): typing puts the text
+  there, and the app writes `element.value` only when the text it holds differs (a send, a menu
+  pick, a draft, dictation), as the browser's own edit while you are in the field so undo steps
+  back over it whole. Never add `value={…}` back: React then rewrites the field's text child on
+  every key, which restyles the whole composer (`Composer.render.test.tsx` "typing cost" and "the
+  browser's own undo history").
+- A page split into its own chunk is made with `chunk(load)` (`features/chat/chunk.tsx`), never
+  `lazy` alone: once the router has loaded the chunk, the page draws in the shell's first commit
+  (`chunk.render.test.tsx`; plain `lazy` fails "draws a page whose chunk the router has loaded in
+  the first commit"). The chat pages and the Bot panel (`features/details/lazyPanel.tsx`) use it;
+  what a page load fetches at the start is pinned by `scripts/test/web-entry.test.mjs`.
+- A scroll the app makes for a person travels through bot-ui `scrollTravel()`
+  (`lib/inputModality.ts`): smooth after a pointer press, at once after a key or under reduced
+  motion (`inputModality.test.ts`).
 
 **`apps/openbots`** (the launcher): plain `.mjs`, its own files and Node only
 (`check-layers.mjs`). Shared TypeScript arrives through `src/kit.mjs`, the only file that reaches
@@ -124,12 +138,40 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   `pageChecks.mjs`). The channels code never reaches the rules, grants, handoffs, rooms or
   route-table modules (`test/channels-routes.test.mjs`). Every writer of watched state marks what it wrote, and the
   modules that may write it are listed with their raw writes (`test/changed.test.mjs`).
+  The Slack gateway (`channels/gateway.mjs` `handleMessage`) journals DMs in the order they came:
+  a DM may wait on Slack (who its sender is, its files), but its line is written after the line of
+  the DM before it. Anything that awaits before the journal's `append` keeps that
+  (`test/channels-gateway.test.mjs` "journals DMs in the order they came").
+- **The launcher's one thread:** every Bot's permission check waits on it, so nothing slow runs on
+  it. While it serves, the server's CLI runs on a spawn, not `spawnSync`: the launcher's own session
+  (`limits/t3.mjs` `cachedSession`, its `token()` a promise; only `close()` revokes synchronously,
+  as the launcher stops; `test/launcherSession.test.mjs`), the
+  phones' and browsers' credentials (`remote/deviceSessions.mjs`; `test/deviceSessionsAsync.test.mjs`),
+  and Codex's sandbox trial (`control/codexBotsConfig.mjs` `ensureCodexBotsConfigAsync`;
+  `test/codexTrialAsync.test.mjs`). A pass that writes many guarded files uses `fsguard.mjs`
+  `writeManagedAsync`: the same steps as `writeManaged` (the data fsync'ed before the rename that
+  names it, the folder checks before and after), only the wait for the disk is off the thread, and
+  two writes of one file land in the order they were called (`test/fsguardAsync.test.mjs`; the
+  Codex folder configs use it, `test/codexFolderConfigsAsync.test.mjs`). Never drop the fsync. The
+  synchronous forms stay for the scripts and the offline suites. Log rotation (`logRotate.mjs`
+  `rotateLog`, a promise) copies the live log a chunk at a time off the thread, then one last pass
+  that keeps it and the truncate; only a line written between that last empty read and the
+  truncate is lost (`test/logRotate.test.mjs` checks each lost line against that gap).
+- **Never run `git` to answer what files say:** `paths.mjs` `gitCheckoutAbove` finds a checkout
+  from its `.git` dir or `gitdir:` file. On a Mac without Apple's command line tools `git` is a
+  stand-in that opens an install dialog, and every `openbots` command asks this
+  (`test/paths.test.mjs` "… read from its files with no git on PATH").
 - **The Bots' settings and sandbox:** `control/botsSettings.mjs` writes the Bots' Claude
   settings. Its fixed lists (`botsPolicy.mjs`), rules (`botsRules.mjs`) and merge
   (`botsSettingsMerge.mjs`) are pure; `botsSettingsState.mjs` reads its own files, and
   `botsProviderInfo.mjs` gathers what `GET /v1/bots-provider` shows (reads only). `control/sandbox.mjs` finds and trusts
   the sandbox tools; the Bots' environment names are `sandboxProviderEnv.mjs`, and the verify
   suites' check that a command ran in the sandbox is `sandboxProbe.mjs`.
+  `ensureBotsSettings` runs inside `paths.mjs` `withCanonicalPaths`: each path is resolved once in
+  that synchronous pass and the answers are dropped when it returns, so nothing async may run
+  inside it (it throws on a promise: `test/canonicalPaths.test.mjs`). The settings stay under the
+  2 MiB Claude reads: a lock-down past it, a constant last resort under 8 KiB when even the minimal
+  lock-down does not fit, and a new Bot refused at 400 ([bots.md](bots.md#how-many-bots-the-bound-the-refusal-and-the-lock-down)).
   Every T3 tool is classified (`test/t3Tools.test.mjs`), and what a Bot can reach is proven by
   the offline safety suite (`npm run verify:*`, [verify-suites.md](verify-suites.md)). A change
   here keeps that suite at its full count.
@@ -197,36 +239,35 @@ while doing it.
 4. **Files over 600 lines doing several jobs: mostly split.** Each was split by a pure move,
    along a seam that holds its own state or none and calls one way. A closure that holds one
    tick's state was left whole.
-   Line counts before the split, and after the second round of splits (2026-12-16):
+   Line counts before the split, and today (2026-12-17, `wc -l`):
    - bot-kit `chat/feed.ts`: 3,002 lines, now 1,818, plus `feedRows.ts`, `feedRules.ts`,
      `feedChanges.ts`, `feedParts.ts` (rows built without a cache) and `feedOutcomes.ts`.
    - bot-kit `chat/destination.ts`: 1,227, now 30: it re-exports `destinationInput.ts`,
      `destinationView.ts`, `rawMessage.ts`, `safeText.ts` and `knownDestinations.ts` (the launcher's
      kit loads it by name).
-   - `readiness/index.ts`: 1,327, now 693, plus seven leaves (six from the split, `setAside.ts` since).
-   - `scripts/qa/calm-shots.ts`: 1,602, now 431, plus `calm-shots-seed.ts`, `calm-shots-surfaces.ts` and `calm-shots-audit.ts`.
+   - `readiness/index.ts`: 1,327, now 709, plus seven leaves (six from the split, `setAside.ts` since).
+   - `scripts/qa/calm-shots.ts`: 1,602, now 432 (the flags, the scratch stack, the manifest, the run), plus
+     `calm-shots-seed.ts`, `calm-shots-surfaces.ts` and `calm-shots-audit.ts`.
    - The launcher's `bin/openbots.mjs`: 2,223, now 487, plus `src/cli/<group>.mjs`.
    - `control/server.mjs`: 1,607, now 1,146, plus `<area>Api.mjs` and `httpIo.mjs` (a request's
      body and path, the answer).
-   - `control/botsSettings.mjs`: 1,786, now 377, plus five parts (`botsPolicy`, `botsRules`,
+   - `control/botsSettings.mjs`: 1,786, now 455, plus five parts (`botsPolicy`, `botsRules`,
      `botsSettingsMerge`, `botsSettingsState`, `botsProviderInfo`).
    - `control/sandbox.mjs`: 1,235, now 1,033, plus `sandboxProviderEnv.mjs` and `sandboxProbe.mjs`.
-   - `channels/host.mjs` (now 1,294), `control/handoffWorker.mjs` (1,261) and `computer/host.mjs`
+   - `channels/host.mjs` (now 1,295), `control/handoffWorker.mjs` (1,261) and `computer/host.mjs`
      (1,237) lost only their leaves. Each is one closure over shared state, and its rules depend
      on call order inside it, so cutting it would need one wide context object passed
      everywhere. `control/roomHost.mjs` (1,216) is the same: one closure over its rooms' one writer.
-   - bot-web `features/chat/Composer.tsx`: 1,490, now 1,111, plus `composerTypes.ts`,
+   - bot-web `features/chat/Composer.tsx`: 1,490, now 1,135, plus `composerTypes.ts`,
      `composerSlots.tsx`, `composerTiles.tsx` and the hooks `useComposerMenu`, `useComposerUploads`
      and `useComposerDrop` (each called where its lines stood: the same hooks in the same order).
-   - bot-web `features/chat/Feed.tsx`: 1,261, now 804, plus `FeedRow.tsx` (one row's view; the
+   - bot-web `features/chat/Feed.tsx`: 1,261, now 806, plus `FeedRow.tsx` (one row's view; the
      scroller's anchoring, window, paging and pill share one component's refs and stay).
    - `scripts/verify-bots-offline.mjs`: 4,255, now 224 (its header, the order, the summary),
      plus `scripts/lib/botsOffline/` (setup, the scratch host, the harness, and one file per check
      group under `checks/`, imported in order: [verify-suites.md](verify-suites.md)).
-   - `scripts/qa/calm-shots.ts`: 1,602, now 431, plus `calm-shots-seed.ts`, `calm-shots-surfaces.ts`
-     and `calm-shots-audit.ts`.
 
-   Still large: bot-web `ChatView.tsx` (1,040) and bot-ui `chat/Cards.tsx` (1,203). Cost M each; risk
+   Still large: bot-web `ChatView.tsx` (1,045) and bot-ui `chat/Cards.tsx` (1,203). Cost M each; risk
    medium, because other work changes the chat files most. A line count is not a design, so no
    check fails on size. The seams above are the rule.
 5. **Features reach into each other.** 91 feature-to-feature import edges in bot-web; `chat` and

@@ -158,7 +158,13 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
 - **bot-web code**: colors and durations come from the tokens in
   `packages/bot-ui/src/styles/theme.css`, UI primitives from `@open-bots/bot-ui/components/*`,
   server data from the adapter's atoms (`~/connection/client`, `~/connection/hooks`). Writes
-  outside project roots go through the launcher control API (`~/connection/control`).
+  outside project roots go through the launcher control API (`~/connection/control`). A page in a
+  chunk of its own uses `chunk(load)`, and the composer's field stays uncontrolled (never
+  `value={…}`): [architecture.md](docs/dev/architecture.md#the-seams-to-know-package-by-package).
+- **Launcher code gives its one thread back** (every Bot's permission check waits on it): the
+  server's CLI on a spawn, many guarded writes through `writeManagedAsync` (fsync kept), nothing
+  async inside `withCanonicalPaths`, and never `git` to answer what files say. The details and their
+  tests: [architecture.md](docs/dev/architecture.md#the-seams-to-know-package-by-package).
 - **Shared logic goes to `packages/bot-kit/src/<area>/`**: pure TS with its tests beside it. DOM
   APIs fail there by design.
 - **Every owner-facing failure says a status word** (`apps/openbots/src/statusWords.mjs`).
@@ -197,9 +203,9 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
   throwaway headless Chrome.
 
 Test ids, the fake agent's scripts, phone and remote-access QA, and every e2e script:
-[docs/dev/qa.md](docs/dev/qa.md). The whole e2e suite and the calm audit run every night on GitHub
-(`.github/workflows/e2e-nightly.yml`), never on a pull request: run the scripts that walk what you
-changed yourself.
+[docs/dev/qa.md](docs/dev/qa.md). The whole e2e suite, the calm audit and the offline safety suites
+(on Linux and macOS) run every night on GitHub (`.github/workflows/e2e-nightly.yml`), never on a pull
+request: run the scripts that walk what you changed yourself.
 
 ## Worktrees
 
