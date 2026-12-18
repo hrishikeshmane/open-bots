@@ -1030,6 +1030,14 @@
       font-size: max(16px, 1em) !important;
     }
   }
+  /* A finger has no keys: a shortcut chip on a control (a menu item, the palette's rows, Save's
+     Ctrl+Enter) is not drawn where the main pointer is coarse; a key named in a sentence stays.
+     `!important` for the same reason as above: the chips' own `inline-flex` is in a later layer. */
+  @media (pointer: coarse) {
+    :is(button, a, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [data-slot="command-item"]) kbd {
+      display: none !important;
+    }
+  }
   /* Keyboard focus only (:focus-visible: a pointer press never paints it), in --ring, 2px, drawn
      inside the element like the T3 copies' inset rings (T3 index.css: -2px), so a scroller's edge
      never clips it. It never animates: the copies' ring transitions are dropped under "Primitives". */
