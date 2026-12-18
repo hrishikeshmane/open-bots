@@ -80,11 +80,27 @@ describe("boundedLookup: a lookup on the event loop, with one deadline", () => {
     assert.ok(dns.asked.includes("A catalog.executor.sh"), "it asked the DNS server it was given");
   });
 
-  it("asks the system's lookup (a hosts file entry) only when DNS says the name does not exist", { timeout: 20_000 }, async () => {
+  it("asks the system's lookup (a hosts file entry) when DNS says the name does not exist", { timeout: 20_000 }, async () => {
     const calls = [];
     const lookup = boundedLookup({ servers: [dns.server], systemLookup: (host, options, callback) => (calls.push(host), callback(null, "127.0.0.5", 4)) });
     assert.deepEqual(await lookupOnce(lookup, "gone.test", {}), { error: null, address: "127.0.0.5", family: 4 });
     assert.deepEqual(calls, ["gone.test"]);
+  });
+
+  it("asks the system's lookup when no DNS server listens or none is set (it may reach one another way)", { timeout: 20_000 }, async () => {
+    const closed = await new Promise((resolve) => {
+      const socket = dgram.createSocket("udp4");
+      socket.bind(0, "127.0.0.1", () => {
+        const { port } = socket.address();
+        socket.close(() => resolve(`127.0.0.1:${port}`));
+      });
+    });
+    for (const servers of [[closed], []]) {
+      const calls = [];
+      const lookup = boundedLookup({ servers, systemLookup: (host, options, callback) => (calls.push(host), callback(null, "127.0.0.6", 4)) });
+      assert.deepEqual(await lookupOnce(lookup, "elsewhere.test", {}), { error: null, address: "127.0.0.6", family: 4 }, JSON.stringify(servers));
+      assert.deepEqual(calls, ["elsewhere.test"]);
+    }
   });
 });
 

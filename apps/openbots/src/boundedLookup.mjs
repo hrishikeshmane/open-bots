@@ -7,16 +7,17 @@
 // getaddrinfo lasts until the resolver gives up, 10 to 20 s with glibc's defaults, and so does the
 // exit that follows it. `boundedLookup` asks the DNS servers itself (c-ares, `dns.Resolver`: plain
 // sockets on the event loop, nothing in the thread pool) with one deadline, so a stop is never kept
-// waiting by an answer nobody will read. When DNS answers that the name does not exist, the system
-// lookup is asked once more (a hosts file entry, mDNS): DNS that answers is DNS that answers fast.
+// waiting by an answer nobody will read. When DNS fails fast (the name does not exist, no server
+// listening, no server configured), the system lookup is asked once more (a hosts file entry, mDNS,
+// a resolver the system reaches another way): only a lookup that ran out of time is not retried.
 // For a lookup whose safety depends on its answer (egress rules, pinning) use the caller's own.
 import * as dns from "node:dns";
 import { isIP } from "node:net";
 
 /** How long one lookup may take, both families together. */
 export const LOOKUP_TIMEOUT_MS = 5000;
-/** DNS's answer that the name does not exist: the system's own lookup may still know it. */
-const NO_SUCH_NAME = new Set([dns.NOTFOUND, dns.NODATA]);
+/** DNS's failures that took their time: the system's lookup would wait as long again, so it is not asked. */
+const SLOW = new Set([dns.TIMEOUT]);
 
 const timedOut = (hostname) => Object.assign(new Error(`lookup of ${hostname} timed out`), { code: dns.TIMEOUT, hostname, syscall: "queryA" });
 
@@ -48,7 +49,7 @@ export function boundedLookup({ timeoutMs = LOOKUP_TIMEOUT_MS, servers = null, s
       clearTimeout(timer);
       resolver.cancel();
       if (list && list.length > 0) return answer(list);
-      if (error && !NO_SUCH_NAME.has(error.code)) return callback(error);
+      if (error && SLOW.has(error.code)) return callback(error);
       systemLookup(hostname, opts, callback);
     };
     const timer = setTimeout(() => finish(timedOut(hostname)), timeoutMs);
@@ -60,9 +61,9 @@ export function boundedLookup({ timeoutMs = LOOKUP_TIMEOUT_MS, servers = null, s
         results.set(each, error ? { error } : { list: addresses.map((address) => ({ address, family: each })) });
         if (results.size < families.length) return;
         const list = families.flatMap((one) => results.get(one).list ?? []);
-        // Both failed: a timeout or a server failure wins over "no such name" (no second lookup then).
+        // Both failed: a timeout wins (no second lookup then).
         const errors = families.map((one) => results.get(one).error).filter(Boolean);
-        finish(errors.find((e) => !NO_SUCH_NAME.has(e.code)) ?? errors[0], list);
+        finish(errors.find((e) => SLOW.has(e.code)) ?? errors[0], list);
       });
     }
   };

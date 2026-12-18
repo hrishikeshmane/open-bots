@@ -163,7 +163,7 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   answers one pending lookup kept `openbots stop` waiting 10 s and more. The app icon fetch
   (`control/executorIcons.mjs` `iconFetch`, the one lookup a page starts) resolves through
   `boundedLookup.mjs`: the DNS servers asked on the event loop (c-ares) with one 5 s deadline, the
-  system's lookup only when DNS says the name does not exist (`test/iconLookup.test.mjs`). The
+  system's lookup again when DNS fails fast (no such name, no server), never after the deadline (`test/iconLookup.test.mjs`). The
   egress checks (`notify/egress.mjs`, `computer/proxy.mjs`, `control/executorApps.mjs`) keep their
   own lookups: their answers are checked and pinned.
 - **Never run `git` to answer what files say:** `paths.mjs` `gitCheckoutAbove` finds a checkout
