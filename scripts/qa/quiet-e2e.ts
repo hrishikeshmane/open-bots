@@ -179,6 +179,8 @@ function settingsState() {
     theme: [...(page?.querySelectorAll("[data-testid=theme-select]") ?? [])].length,
     readiness: [...(page?.querySelectorAll("[data-testid=fold-diagnostics], [data-testid=settings-readiness], [data-testid=readiness]") ?? [])].length,
     shortcuts: !!page?.querySelector("[data-testid=shortcut-list], #shortcuts"),
+    // Voice once its list settled: the tiles, or the line that says this browser has none.
+    voice: page?.querySelector("[data-testid=voice-tiles]") ? "tiles" : page?.querySelector("[data-testid=voice-none]") ? "none" : null,
     runtimeRow: !!page?.querySelector("[data-testid=runtime-mode-locked]"),
     safetyLine: vis(document.querySelector("[data-testid=permissions-default-row]")) ? document.querySelector("[data-testid=permissions-default-row]").textContent.trim() : null,
     safetyWarning: vis(document.querySelector("[data-testid=safety-warning]")) ? { check: document.querySelector("[data-testid=safety-warning]").getAttribute("data-check"), text: document.querySelector("[data-testid=safety-warning]").textContent.trim() } : null,
@@ -1344,6 +1346,8 @@ try {
   check("9: at most 10 rows per section before a fold (1440 and 390)", [...sections1440, ...sections390].every((entry) => entry !== null && entry.rows <= 10), rowsTable);
   check("9: the theme appears once in Settings (General), readiness once (Advanced › Diagnostics)", sections1440.reduce((sum, entry) => sum + (entry?.theme ?? 0), 0) === 1 && sections1440[0]?.theme === 1 && sections1440.reduce((sum, entry) => sum + (entry?.readiness ?? 0), 0) === 1 && (sections1440[SECTION_IDS.indexOf("advanced")]?.readiness ?? 0) === 1, sections1440.map((entry) => entry && { theme: entry.theme, readiness: entry.readiness }));
   check("9: no shortcut list and no locked runtime row", sections1440.every((entry) => entry !== null && !entry.shortcuts && !entry.runtimeRow));
+  const voiceSections = [sections1440[SECTION_IDS.indexOf("voice")], sections390[SECTION_IDS.indexOf("voice")]];
+  check("9: Voice is read once its list settled (its tiles, or the line that says this browser has none), at 1440 and 390", voiceSections.every((entry) => entry?.voice === "tiles" || entry?.voice === "none"), voiceSections.map((entry) => entry?.voice ?? null));
   const safetySection = sections1440[SECTION_IDS.indexOf("permissions")];
   // It says what holds when rules exist too (QA v0.4 B13: "always" sat above a rule that sends without asking).
   check("9/S4: Permissions leads with the default level for your Bots", /Default for your Bots/.test(safetySection?.safetyLine ?? ""), safetySection?.safetyLine);
