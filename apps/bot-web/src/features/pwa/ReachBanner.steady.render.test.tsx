@@ -9,13 +9,13 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const page = vi.hoisted(() => ({ health: "connected", reachable: null as boolean | null, now: 1_000 }));
+const page = vi.hoisted(() => ({ health: "connected", reachable: null as boolean | null, now: 1_000, stopping: false }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ pathname: "/bots/chief" }) }));
 vi.mock("../connection/health", () => ({ useActiveServer: () => ({ environment: null, health: { state: page.health } }), useOnline: () => true }));
 vi.mock("../connection/desktopStart", () => ({ onMac: false, startFromDesktop: null }));
 vi.mock("../connection/StartOpenBots", () => ({ StartOpenBots: () => null }));
 // The probe forgets its answer whenever it is not asked (as useAppReach does).
-vi.mock("../../lib/reach", async (load) => ({ ...(await load<typeof import("../../lib/reach")>()), useAppReach: (when: boolean) => (when ? page.reachable : null), useServerRestarting: () => false, useServerStopping: () => false }));
+vi.mock("../../lib/reach", async (load) => ({ ...(await load<typeof import("../../lib/reach")>()), useAppReach: (when: boolean) => (when ? page.reachable : null), useServerRestarting: () => false, useServerStopping: () => page.stopping }));
 
 const { ReachBanner } = await import("./ReachBanner");
 const { NOTICE_HOLD_MS, NOTICE_SETTLE_MS, publishReachCause } = await import("../../lib/reach");
@@ -61,6 +61,21 @@ describe("the reach banner while OpenBots stops", () => {
     expect(seen.slice(2)).toEqual(Array(seen.length - 2).fill("OpenBots isn't running on this computer"));
     // Back: gone at once, held reason or not.
     expect(await step(2_200 + NOTICE_HOLD_MS, "connected", null)).toBeNull();
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("stopped on purpose on this computer: 'isn't running' as soon as the launcher says so, though its page still answers", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    Object.assign(page, { now: 90_000, health: "server-down", reachable: true, stopping: true });
+    await act(async () => root.render(createElement(ReachBanner)));
+    page.now += NOTICE_SETTLE_MS;
+    await act(async () => root.render(createElement(ReachBanner)));
+    expect(host.querySelector("[data-testid=reach-banner] p")?.textContent).toBe("OpenBots isn't running on this computer");
+    Object.assign(page, { health: "connected", stopping: false });
+    await act(async () => root.render(createElement(ReachBanner)));
     act(() => root.unmount());
     host.remove();
   });
