@@ -91,6 +91,8 @@ describe("the create form on a phone", () => {
     expect(hint.textContent).toBe("Role, instructions, what it runs on, sidebar");
     expect(hint.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
     expect(host.querySelector("[data-testid=more-options]")!.className.split(" ")).toContain("min-w-0");
+    // A button is as wide as its content unless held: never wider than the form.
+    expect(host.querySelector("[data-testid=more-options-toggle]")!.className.split(" ")).toContain("max-w-full");
     // The label keeps its line while the hint gives way.
     expect(host.querySelector("[data-testid=more-options-toggle] > span:first-child")!.className.split(" ")).toContain("shrink-0");
   });

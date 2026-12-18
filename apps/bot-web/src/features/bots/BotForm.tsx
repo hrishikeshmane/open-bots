@@ -393,10 +393,11 @@ export function BotForm(props: {
         </FormBlock>
       </FormSection>
       {/* `min-w-0` here and on the hint: the form's one column is as wide as its widest item's min-content, and a hint that
-          can't shrink below its whole text widened it past a phone's screen (a sideways scroll, the fields cut off). */}
+          can't shrink below its whole text widened it, and the button with it, past a phone's screen (a sideways scroll,
+          the fields cut off). */}
       <Collapsible className="min-w-0" data-testid="more-options">
         <CollapsibleTrigger
-          className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
+          className="flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
           data-testid="more-options-toggle"
         >
           <span className="shrink-0">More options</span>
