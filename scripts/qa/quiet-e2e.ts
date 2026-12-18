@@ -1112,8 +1112,12 @@ try {
   const countIn = (label: string, root: string | null, full = false) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, ${full});`);
   // Settings' nine pages in its nav's order (shell-s5 §7: You, Your Bots, This app).
   const SECTION_IDS = ["general", "notifications", "voice", "usage", "permissions", "channels", "computer", "updates", "advanced"];
+  // What a section shows once it has settled, where that takes longer than the pause below: Voice
+  // holds its tiles' place until the browser's voice list has had its chance to load (1.5 s on Linux
+  // Chrome, readAloud.ts useDeviceVoices), then shows the tiles or says it has none.
+  const SECTION_READY: Readonly<Record<string, string>> = { voice: "[data-testid=voice-none], [data-testid=voice-tiles]" };
   const sectionSteps = (width: number) =>
-    SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-app-modal]", true), ...shots(`m5b-settings-${id}-${width}`)]);
+    SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...Object.entries(SECTION_READY).filter(([section]) => section === id).map(([, ready]) => ({ waitFor: ready })), ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-app-modal]", true), ...shots(`m5b-settings-${id}-${width}`)]);
   const m5b = browse("m5b", [
     // 7. Setup: the wizard (here the sandbox is red, so it shows), or straight to a Bot when nothing blocks.
     { goto: `${web}/welcome` },
