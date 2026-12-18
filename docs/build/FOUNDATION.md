@@ -791,7 +791,12 @@ are disabled in dev (Codex would also run thread-title generation).
   Connector rules (F5) are recomputed by every `ensure` from the installed Bots' bundles
   (`<state>/connectors/<bot>/installed.json` + `bundle/manifest.json`, grants.mjs): `ask` for every
   non-read tool, `allow` for read tools by exact name, and any other `mcp__connectors…` allow rule is
-  dropped (a hand-added send or wildcard would skip the card). `PUT /v1/bots-provider/ask-rules`
+  dropped (a hand-added send or wildcard would skip the card). A Bot's grant is written (apply,
+  revoke, refresh) by the launcher and by the CLI (`openbots executor start` after Executor moved
+  refreshes every installed Bot): each write holds `<state>/control/grant-<bot>.lock` from its read
+  of what to apply to its last write, a refresh reads the grant inside it, and one that cannot take
+  it in 60 s writes nothing (409 `grant_busy`). Lock order (lock.mjs): a grant lock, then the
+  settings lock. `PUT /v1/bots-provider/ask-rules`
   still sets extra ask rules. The configured Executor key file and data dir (external mode) are
   read/edit-denied like `<state>/executor` and `~/.executor`; `executor/` is a managed root (keys,
   the fake fixture).

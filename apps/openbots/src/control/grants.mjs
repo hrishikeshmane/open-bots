@@ -62,6 +62,7 @@ import { quarantineViolation, withoutQuarantined } from "./appQuarantine.mjs";
 import { auditChainStatus, moveHeadsToArchive, recordAuditHeads } from "./auditChain.mjs";
 import { backendArgs, CONNECTORS_CLI, readExecutorConfig, runConnectorsCli } from "./executor.mjs";
 import { ensureRoot, GuardError, listManaged, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
+import { withLock } from "../lock.mjs";
 
 /** Provider instances whose Bots may have connectors: the bots instance (Claude); a dev launcher adds the fake agent for QA. */
 export const CONNECTOR_INSTANCES = Object.freeze({ prod: ["claude-bots"], dev: ["claude-bots", "fake"] });
@@ -77,7 +78,7 @@ const FORMATTED = (apps) => apps.map((app) => `${app.slug}${app.account === unde
 const sha256 = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** One apply per Bot at a time (two tabs saving the same Bot run one after the other). */
+/** One task per key at a time in this process (two tabs saving the same Bot run one after the other). */
 const queues = new Map();
 function serialized(botId, task) {
   const previous = queues.get(botId) ?? Promise.resolve();
@@ -89,6 +90,44 @@ function serialized(botId, task) {
   // The caller handles `next`'s rejection; this branch only cleans up.
   next.then(done, done);
   return next;
+}
+
+/**
+ * The lock in the control dir a Bot's grant write holds, from its read of what to apply to its last
+ * write (the `rules` run, the bundle, `.mcp.json`, allowlist, manifest, install record and the
+ * ensure that ends it). More than one process writes a Bot's grant: the launcher (apply, revoke,
+ * refresh) and the CLI beside it (`openbots executor start` after Executor moved refreshes every
+ * installed Bot: executorCli.mjs followAddress). Without it, a refresh that read a grant before it
+ * was narrowed or revoked and wrote after put the wider grant back (test/grantsWriters.test.mjs).
+ * Lock order: lock.mjs.
+ */
+export const grantLockFile = (paths, botId) => path.join(paths.controlDir, `grant-${assertBotId(botId)}.lock`);
+/** How long a grant write waits for another process's write of the same Bot before it gives up, writing nothing. */
+export const GRANT_LOCK_WAIT_MS = 60_000;
+
+/**
+ * Runs `task` as the one grant write of `botId`: after the writes queued before it in this process,
+ * holding grantLockFile against every other process. A lock not taken in time is a 409
+ * `grant_busy`, before anything is read or written.
+ */
+function grantWrite(paths, botId, task, { lockTimeoutMs = GRANT_LOCK_WAIT_MS } = {}) {
+  return serialized(botId, async () => {
+    ensureRoot(paths.controlDir);
+    const file = grantLockFile(paths, botId);
+    let holder = null;
+    let started = false;
+    return withLock(
+      file,
+      () => {
+        started = true;
+        return task();
+      },
+      { timeoutMs: lockTimeoutMs, onWait: (pid) => (holder = pid) },
+    ).catch((error) => {
+      if (started || error?.word !== "TIMEOUT") throw error;
+      throw new GuardError(409, `Another OpenBots command${holder ? ` (pid ${holder})` : ""} is changing this Bot's apps; nothing was changed: try again once it ends`, "grant_busy");
+    });
+  });
 }
 
 /** The grant as v1 allows it: read always, financial never. */
@@ -327,11 +366,11 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
 }
 
 /** PUT /v1/connectors/:botId/grants. An empty grant revokes everything. */
-export function applyGrants(paths, botId, value, { dev = false } = {}) {
+export function applyGrants(paths, botId, value, { dev = false, lockTimeoutMs } = {}) {
   assertBotId(botId);
   const allowlist = validateGrant(value);
   if (allowlist.apps.length === 0) return revokeAll(paths, botId);
-  return serialized(botId, () => applyUnlocked(paths, botId, allowlist, { dev }));
+  return grantWrite(paths, botId, () => applyUnlocked(paths, botId, allowlist, { dev }), { lockTimeoutMs });
 }
 
 /**
@@ -340,7 +379,7 @@ export function applyGrants(paths, botId, value, { dev = false } = {}) {
  */
 export function revokeAll(paths, botId) {
   assertBotId(botId);
-  return serialized(botId, async () => {
+  return grantWrite(paths, botId, async () => {
     let mcpJson = null;
     try {
       mcpJson = writeBotMcpConnectors(paths, botId, null);
@@ -410,22 +449,23 @@ function latestArchive(paths, botId) {
 }
 
 /** POST /v1/connectors/refresh { app? }: regenerate every installed Bot (that has `app`), e.g. after connecting it. */
-export async function refreshGrants(paths, { app } = {}, { dev = false } = {}) {
+export async function refreshGrants(paths, { app } = {}, { dev = false, beforeApply } = {}) {
   const refreshed = [];
   const failed = [];
   for (const botId of connectorBotIds(paths.connectorsDir)) {
-    let allowlist;
     try {
-      if (readInstalled(paths.connectorsDir, botId) === null) continue;
-      allowlist = getAllowlist(paths.connectorsDir, botId);
-    } catch (error) {
-      failed.push({ botId, error: error.message });
-      continue;
-    }
-    if (allowlist === null || (app !== undefined && !allowlist.apps.some((entry) => entry.slug === app))) continue;
-    try {
-      await serialized(botId, () => applyUnlocked(paths, botId, validateGrant(allowlist), { dev }));
-      refreshed.push(botId);
+      // Read inside the Bot's grant write: a grant narrowed or revoked while this refresh waited for
+      // it is re-applied as it is now, never as it was before.
+      const applied = await grantWrite(paths, botId, async () => {
+        if (readInstalled(paths.connectorsDir, botId) === null) return false;
+        const allowlist = getAllowlist(paths.connectorsDir, botId);
+        if (allowlist === null || (app !== undefined && !allowlist.apps.some((entry) => entry.slug === app))) return false;
+        // Tests only: what to apply is read, nothing written yet (test/grantsWriters.test.mjs).
+        await beforeApply?.(botId);
+        await applyUnlocked(paths, botId, validateGrant(allowlist), { dev });
+        return true;
+      });
+      if (applied) refreshed.push(botId);
     } catch (error) {
       failed.push({ botId, error: error.message });
     }
