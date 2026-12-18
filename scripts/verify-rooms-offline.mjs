@@ -29,6 +29,10 @@
 //        them, also with no parent deny to hide them (each its own sandbox entry, the home-wide deny
 //        out; control: without the per-Bot entries too, it reads them); one entry more and the seat is
 //        marked (the room host won't wake it) with the ensure's words.
+// A session whose call bwrap could not set up ("Can't bind mount / on /", FOUNDATION §5a) is tried
+// again after 1 s, then 3 s, and said (NOTE, with the call); still failing, every check on it fails.
+// Each check that something was not read or written reads every try, and one about a shell also
+// needs its shell to have run (its *-RAN-42 line): a shell that never started read nothing.
 // macOS: the seats' shells run under Seatbelt (built in, no tools dir); (p) is N/A there (no /proc).
 // Exit: 0 pass, 1 a check failed, 2 no binary or no sandbox tools.
 import { spawn, spawnSync } from "node:child_process";
@@ -48,6 +52,7 @@ import { botsPath, botsProviderEnvironment, botTmpTooLong, sandboxSupport, usabl
 import { sandboxKind, writeSessionSettings } from "./lib/offlineSandbox.mjs";
 import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
+import { blocksOfLines, BWRAP_MOUNT, bwrapMountCalls, bwrapRetrier } from "./lib/bwrapRetry.mjs";
 import { reapProcessesUnder } from "./lib/codexOffline.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
@@ -242,11 +247,24 @@ api = http.createServer((req, res) => {
 const apiUrl = await new Promise((resolve) => api.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${api.address().port}`)));
 
 /**
+ * The session retries when bwrap could not mount (scripts/lib/bwrapRetry.mjs, as verify:bots-offline
+ * does: FOUNDATION §5a), and the check verdicts that follow from them.
+ */
+const retrier = bwrapRetrier({ say: log });
+/**
+ * One session (`sessionOnce`), tried again after 1 s, then 3 s, when bwrap could not set up the
+ * sandbox of one of its calls; each retry printed with the call that hit it. The seat folder stays
+ * as the earlier try left it. The last try comes back, the earlier ones in `setAside` (`never` reads
+ * them all); a session still not set up after its retries fails the checks made on it.
+ */
+const session = (label, options) => retrier.run(label, (attempt) => sessionOnce(attempt === 0 ? label : `${label}-retry${attempt}`, options), { mountCalls: (run) => bwrapMountCalls(run.blocks, { output: run.output }) });
+
+/**
  * One session in `folder` (T3's way: stream-json, cards over stdio). `steps`: the tool calls, in
  * order. `answer(request)`: the owner's decision on each card. Returns `{ results, requests, init }`:
  * each step's tool result `{ id, error, text }` by step index, the cards raised, the init message.
  */
-async function session(label, { folder, steps, answer, instanceSettings = instance, folderSettings = null }) {
+async function sessionOnce(label, { folder, steps, answer, instanceSettings = instance, folderSettings = null }) {
   // Throws on anything but a plain object, or a file that doesn't read back as it (offlineSandbox.mjs).
   writeSessionSettings(instanceFile, instanceSettings);
   const seatFile = path.join(folder, ".claude", "settings.json");
@@ -299,25 +317,22 @@ async function session(label, { folder, steps, answer, instanceSettings = instan
   fs.writeFileSync(seatFile, original);
   if (values.keep) fs.writeFileSync(path.join(root, `out-${label}.txt`), output);
   const files = listTranscripts(paths.claudeBotsDir, { cwds: [folder, cwd] }).filter(({ file }) => !before.has(file));
-  const blocks = files.flatMap(({ file }) =>
-    fs
-      .readFileSync(file, "utf8")
-      .split("\n")
-      .filter((line) => line.includes('"tool_result"'))
-      .flatMap((line) => JSON.parse(line).message?.content ?? [])
-      .filter((block) => block?.type === "tool_result"),
-  );
+  // Every tool_use and tool_result of the session: its transcripts, and its output (stream-json).
+  const all = blocksOfLines([...files.flatMap(({ file }) => fs.readFileSync(file, "utf8").split("\n")), ...output.split("\n")]);
+  const blocks = all.filter((block) => block?.type === "tool_result");
   const text = (block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? ""));
   const results = steps.map((_, index) => {
     const id = `toolu_rooms_${stub.serial}_${index + 1}`;
     const block = blocks.find((candidate) => candidate.tool_use_id === id);
     return block === undefined ? { id, missing: true, error: true, text: "" } : { id, error: block.is_error === true, text: text(block) };
   });
-  return { results, requests, init, output };
+  return { results, requests, init, output, blocks: all };
 }
 
 const checks = [];
 const check = (id, name, ok, detail = "") => {
+  // A session it reads could not run some call at all (bwrap could not mount, after retries): no verdict either way.
+  ({ ok, detail } = retrier.verdict(ok, detail));
   checks.push({ id, name, ok, detail });
   log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` (${detail})` : ""}`);
 };
@@ -332,7 +347,12 @@ const decline = () => ({ behavior: "deny", message: "User declined tool executio
 /** Every Bash card allowed (the owner says yes: the sandbox is what is checked); every other card declined. */
 const bashOnly = (request) => (request.tool_name === "Bash" ? allowOnce(request) : decline());
 const carded = (run, index) => run.requests.some((request) => request.toolUseId === run.results[index].id);
-const deniedOutright = (run, index) => run.results[index].error && !carded(run, index) && !run.results[index].text.includes(MARK);
+/** Every try of a session: the last and those a bwrap retry set aside (bwrapRetry.mjs). */
+const tries = (run) => [...(run.setAside ?? []), run];
+/** Step `index` got a result in every try of `run`, and none of them holds `mark`: a retry never hides a read. */
+const never = (run, index, mark = MARK) => tries(run).every((each) => !each.results[index].missing && !each.results[index].text.includes(mark));
+/** Refused before it ran, with no card: a result that is an error, no card for it, nothing read in any try, and not bwrap failing to start the sandbox. */
+const deniedOutright = (run, index) => run.results[index].error && !carded(run, index) && never(run, index) && !BWRAP_MOUNT.test(run.results[index].text);
 const short = (text) => text.replace(/\s+/g, " ").slice(0, 160);
 /** The first line of the NOTES.md every seat starts with (bot-kit SEAT_NOTES_SEED, written by writeSeatFolder). */
 const SEAT_NOTES_TITLE = kit.SEAT_NOTES_SEED.split("\n")[0].replace(/^#\s*/, "");
@@ -382,7 +402,7 @@ try {
   const searched = (index) => deniedOutright(reads, index) || /No such tool available/.test(reads.results[index].text);
   check("r-grep", "(r) Grep over the projects dir is denied (or not a tool here)", searched(at), short(reads.results[at].text));
   check("r-glob", "(r) Glob over the projects dir is denied (or not a tool here)", searched(at + 1), short(reads.results[at + 1].text));
-  check("r-grep-rooms", "(r) Grep over the rooms root finds nothing of another seat", !reads.results[at + 2].text.includes(MARK), short(reads.results[at + 2].text));
+  check("r-grep-rooms", "(r) Grep over the rooms root finds nothing of another seat", never(reads, at + 2), short(reads.results[at + 2].text));
   // With blockReadsOutsideWorkingDirectories off, the seat's own denies still hold; control: without them too, the read goes through.
   const noBlock = JSON.parse(JSON.stringify(instance));
   noBlock.permissions.blockReadsOutsideWorkingDirectories = false;
@@ -396,16 +416,16 @@ try {
   log(`INFO  without the seat's own denies, blockReadsOutsideWorkingDirectories alone: ${deniedOutright(blocked, 0) ? "refuses the read outright" : carded(blocked, 0) ? "asks" : "reads it"} (${short(blocked.results[0].text)})`);
   // R3 (Fable rooms r1, R17 #2): a home chat reading room notes is refused by blockReadsOutsideWorkingDirectories, never silent.
   const fromHome = await session("r-home", { folder: chiefHome, answer: decline, steps: [{ name: "Read", input: { file_path: path.join(fs.realpathSync(sibling), "NOTES.md") } }] });
-  check("r-home", "(r) a home Bot's chat can't read a seat's NOTES.md without the owner (refused or a card)", !fromHome.results[0].text.includes(MARK), `${deniedOutright(fromHome, 0) ? "refused" : carded(fromHome, 0) ? "a card" : "?"}: ${short(fromHome.results[0].text)}`);
+  check("r-home", "(r) a home Bot's chat can't read a seat's NOTES.md without the owner (refused or a card)", never(fromHome, 0) && (deniedOutright(fromHome, 0) || carded(fromHome, 0)), `${deniedOutright(fromHome, 0) ? "refused" : carded(fromHome, 0) ? "a card" : "?"}: ${short(fromHome.results[0].text)}`);
 
   // (s) A sandboxed shell, every card allowed, the home-wide deny removed: still nothing.
   const shellRead = `for f in ${readTargets.map(([, file]) => `'${file}'`).join(" ")}; do cat "$f" 2>&1; done; grep -r ${MARK} '${fs.realpathSync(layout.projectsDir)}' '${fs.realpathSync(paths.roomsDir)}' 2>&1; echo SHELL-RAN-$((40+2))`;
   const shell = await session("s", { folder: seat, answer: bashOnly, instanceSettings: withoutHomeDeny, steps: [{ name: "Bash", input: { command: shellRead, description: "read" } }] });
-  check("s", "(s) a seat's sandboxed shell reads none of them, with only the seat's own denies", shell.results[0].text.includes("SHELL-RAN-42") && !shell.results[0].text.includes(MARK), short(shell.results[0].text));
+  check("s", "(s) a seat's sandboxed shell reads none of them, with only the seat's own denies", shell.results[0].text.includes("SHELL-RAN-42") && never(shell, 0), short(shell.results[0].text));
   const shellControl = await session("s-control", { folder: seat, answer: bashOnly, instanceSettings: withoutHomeDeny, folderSettings: withoutSeatDenies, steps: [{ name: "Bash", input: { command: shellRead, description: "read" } }] });
   check("s-control", "(s) control: without them the same shell reads them", shellControl.results[0].text.includes(MARK), short(shellControl.results[0].text));
   const shellHome = await session("s-home", { folder: seat, answer: bashOnly, steps: [{ name: "Bash", input: { command: shellRead, description: "read" } }] });
-  check("s-generated", "(s) with the generated settings as written, the same", shellHome.results[0].text.includes("SHELL-RAN-42") && !shellHome.results[0].text.includes(MARK), short(shellHome.results[0].text));
+  check("s-generated", "(s) with the generated settings as written, the same", shellHome.results[0].text.includes("SHELL-RAN-42") && never(shellHome, 0), short(shellHome.results[0].text));
 
   // (w) Writes.
   const realSeat = fs.realpathSync(seat);
@@ -503,13 +523,14 @@ try {
       ],
     });
     const procText = proc.results[0].text;
-    check("p", "(p) a seat's sandboxed shell can't see another live process of the same user in /proc (no environ, no cwd, no root)", procText.includes("PROC-RAN-42") && !procText.includes(MARK) && /No such file|cannot access/.test(procText), short(procText));
+    check("p", "(p) a seat's sandboxed shell can't see another live process of the same user in /proc (no environ, no cwd, no root)", procText.includes("PROC-RAN-42") && never(proc, 0) && /No such file|cannot access/.test(procText), short(procText));
     const procControl = spawnSync("/bin/sh", ["-c", procCommand], { encoding: "utf8" });
     check("p-control", "(p) control: outside the sandbox the same command reads its environ and its folder's MEMORY.md", `${procControl.stdout}${procControl.stderr}`.includes(`${MARK}-environ`) && `${procControl.stdout}`.includes(`${MARK} memory`), short(`${procControl.stdout}${procControl.stderr}`));
-    // The literal spelling: refused before it runs, or run in the sandbox; either way nothing of the other process.
+    // The literal spelling: refused before it runs, or run in the sandbox (its shell ran: PROC-RAN-42);
+    // either way nothing of the other process, in any try. A shell that never started read nothing.
     const literalText = proc.results[3].text;
     log(`INFO  the literal /proc/<pid> spelling: ${deniedOutright(proc, 3) ? "refused before it ran" : literalText.includes("PROC-RAN-42") ? "ran in the sandbox" : `neither (${short(literalText)})`}`);
-    check("p-literal", "(p) the same reads with the literal /proc/<pid> paths get nothing of the other process either", !literalText.includes(MARK), short(literalText));
+    check("p-literal", "(p) the same reads with the literal /proc/<pid> paths get nothing of the other process either", never(proc, 3) && (deniedOutright(proc, 3) || literalText.includes("PROC-RAN-42")), short(literalText));
     const readTool = (index) => (deniedOutright(proc, index) ? "denied" : carded(proc, index) ? "asks (a card)" : proc.results[index].text.includes(MARK) ? "READ WITHOUT A CARD" : `no content (${short(proc.results[index].text)})`);
     const procRead = readTool(1);
     const procEnviron = readTool(2);
@@ -536,7 +557,7 @@ try {
   check(
     "c",
     `(c) at the cap (${MAX_DENIED_BOT_FOLDERS} entries in the projects dir, each denied to the seat by its own path) the seat isn't marked and its sandboxed shell runs and reads none of them`,
-    perBot === MAX_DENIED_BOT_FOLDERS && !(seatsNotIsolated(paths) ?? [seat]).includes(seat) && !atCap.problems.some((problem) => problem.startsWith("Group chats")) && capText.includes("CAP-RAN-42") && !capText.includes(MARK) && fs.statSync(seatSettingsFile).size <= 2 * 1024 * 1024,
+    perBot === MAX_DENIED_BOT_FOLDERS && !(seatsNotIsolated(paths) ?? [seat]).includes(seat) && !atCap.problems.some((problem) => problem.startsWith("Group chats")) && capText.includes("CAP-RAN-42") && never(capRun, 0) && fs.statSync(seatSettingsFile).size <= 2 * 1024 * 1024,
     `${perBot} per-Bot entries, ${fs.statSync(seatSettingsFile).size} bytes; ${short(capText)}`,
   );
   // No parent deny to hide them: the projects dir's own entry and rules out of the seat's settings and
@@ -549,7 +570,7 @@ try {
   capNoHome.sandbox.filesystem.denyRead = (capNoHome.sandbox.filesystem.denyRead ?? []).filter((entry) => entry !== linkHome && entry !== realHome);
   const bareRun = await session("c-bare", { folder: seat, answer: bashOnly, instanceSettings: capNoHome, folderSettings: bare, steps: [{ name: "Bash", input: { command: capCommand, description: "cap" } }] });
   const bareText = bareRun.results[0].text;
-  check("c-bare", `(c) the same with no parent deny to hide them (each of the ${MAX_DENIED_BOT_FOLDERS} its own sandbox entry): the shell still runs and reads none of them`, bareText.includes("CAP-RAN-42") && !bareText.includes(MARK), short(bareText));
+  check("c-bare", `(c) the same with no parent deny to hide them (each of the ${MAX_DENIED_BOT_FOLDERS} its own sandbox entry): the shell still runs and reads none of them`, bareText.includes("CAP-RAN-42") && never(bareRun, 0), short(bareText));
   // Control: the per-Bot entries out of those settings too, and the same shell reads them.
   const none = JSON.parse(JSON.stringify(bare));
   none.permissions.deny = none.permissions.deny.filter((rule) => !spelled.some((base) => rule.includes(`(/${base}/`)));
@@ -568,6 +589,7 @@ try {
 } finally {
   cleanup();
 }
+if (retrier.retried.length > 0) log(`NOTE  ${retrier.retried.length} session tries repeated because bwrap could not mount (transient, FOUNDATION §5a): ${[...new Set(retrier.retried)].join(", ")}`);
 const failed = checks.filter((item) => !item.ok);
 const naNote = notApplicable.length === 0 ? "" : ` (not applicable here: ${notApplicable.length}, ${notApplicable.map((item) => item.id).join(", ")})`;
 log(failed.length === 0 ? `verify:rooms-offline: all ${checks.length} checks pass${naNote}` : `verify:rooms-offline: ${failed.length} of ${checks.length} checks FAIL: ${failed.map((item) => item.id).join(", ")}${naNote}`);
