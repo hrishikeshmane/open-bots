@@ -502,6 +502,36 @@ describe("buildTasks: a run that failed on the sign-in needs you", () => {
     expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { lastError: "boom", lastVisitedAt: null })], signInNames: names }).waiting).toEqual([expect.objectContaining({ kind: "failed" })]);
   });
 
+  it("knows a sign-in failure by T3's code when its words say nothing of a sign-in", () => {
+    // The shell's own class and code for a 401 (Claude's API refused the login), its message generic.
+    const byCode = failed("home-ana", "p-ana", 5, { lastError: "Claude gave up after its retries.", lastErrorClass: "provider_error", lastErrorCode: "api_error_401" });
+    expect(buildTasks({ now: NOW, bots, chats: [byCode], signInNames: names }).waiting).toEqual([expect.objectContaining({ kind: "signed-out", line: "Sign in to Claude again, then try again.", signInRow: "claude" })]);
+    // The same words with no code are no sign-in.
+    expect(buildTasks({ now: NOW, bots, chats: [{ ...byCode, lastErrorClass: null, lastErrorCode: null }], signInNames: names }).waiting).toEqual([]);
+  });
+
+  it("never makes a network failure a sign-in because its words mention one", () => {
+    const network = failed("home-ana", "p-ana", 5, { lastError: "Connection reset: the gateway answered with its own page, \"You are not signed in\".", lastErrorClass: "transport_error", lastErrorCode: null });
+    expect(buildTasks({ now: NOW, bots, chats: [network], signInNames: names }).waiting).toEqual([]);
+    // The launcher's refusal inside that run does not change it either.
+    expect(buildTasks({ now: NOW, bots, chats: [{ ...network, latestRunStartedAt: iso(6) }], signInNames: names, signInRefused: { at: iso(5.5), instanceId: "claude-bots" } }).waiting).toEqual([]);
+    // Without the class the same words are read as today (a sign-in).
+    expect(buildTasks({ now: NOW, bots, chats: [{ ...network, lastErrorClass: null }], signInNames: names }).waiting).toEqual([expect.objectContaining({ kind: "signed-out" })]);
+  });
+
+  it("takes the launcher's word (Claude's own refusal code) for the Claude Bots' run it was read in", () => {
+    const quiet = failed("home-ana", "p-ana", 5, { lastError: "Claude gave up after its retries.", latestRunStartedAt: iso(6) });
+    const refused = { at: iso(5.5), instanceId: "claude-bots" };
+    expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: refused }).waiting).toEqual([expect.objectContaining({ kind: "signed-out", line: "Sign in to Claude again, then try again.", signInRow: "claude" })]);
+    // No refusal standing, a refusal from another run's time, or another provider's chat: not a sign-in.
+    expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: null }).waiting).toEqual([]);
+    expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: { ...refused, at: iso(30) } }).waiting).toEqual([]);
+    expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: { ...refused, at: iso(2) } }).waiting).toEqual([]);
+    expect(buildTasks({ now: NOW, bots, chats: [{ ...quiet, model: { instanceId: "codex-bots" } }], signInNames: names, signInRefused: refused }).waiting).toEqual([]);
+    // A run with no start time known can't be matched.
+    expect(buildTasks({ now: NOW, bots, chats: [{ ...quiet, latestRunStartedAt: null }], signInNames: names, signInRefused: refused }).waiting).toEqual([]);
+  });
+
   it("a routine that failed on the sign-in waits there instead of under Done today", () => {
     const inbox = routine({ id: "r-inbox", title: "Inbox check", lastRunAt: iso(6), lastRunStatus: "failed" });
     const tasks = buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { latestRunStartedAt: iso(6) })], routines: [inbox], signInNames: names });
