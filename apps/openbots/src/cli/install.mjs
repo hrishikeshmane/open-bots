@@ -12,6 +12,7 @@ import { installServerRuntime } from "../runtime.mjs";
 import { offlineArchive } from "../serverFetch.mjs";
 import { markStopped, serviceProblemText, serviceWords } from "../service.mjs";
 import { installSelf, nodeRefusal, runningFromInstall, runSetup } from "../setup.mjs";
+import { installAndHandOver } from "../setupInterrupt.mjs";
 import { wordOf } from "../statusWords.mjs";
 import { runUninstall, uninstallPlan } from "../uninstall.mjs";
 import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
@@ -39,20 +40,17 @@ export async function runInstall(cli, command) {
       // here on (the server, the service) is the install's, never a cache that can go away. An older
       // copy never replaces a newer install by itself (`openbots update` moves versions).
       if (PACKAGED && !cli.values.check && !runningFromInstall(cli.layout)) {
-        let installed;
-        try {
-          installed = await installSelf({ layout: cli.layout, version: cli.version, binDir, decide: async () => false });
-        } catch (error) {
+        const code = await installAndHandOver({
+          install: () => installSelf({ layout: cli.layout, version: cli.version, binDir, decide: async () => false }),
           // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
-          cli.die(error.message, wordOf(error, "SETUP_FAILED"));
-        }
-        // Ctrl-C reaches the installed copy too, which says how to carry on and exits: this one waits for that line.
-        process.on("SIGINT", () => {});
-        const handed = spawnSync(process.execPath, [appPaths(cli.layout).launcher, ...cli.handedArgs], {
-          stdio: "inherit",
-          env: { ...process.env, OPEN_BOTS_SETUP_CHANGES: JSON.stringify(installed.changes) },
+          die: (error) => cli.die(error.message, wordOf(error, "SETUP_FAILED")),
+          handOver: (installed) =>
+            spawnSync(process.execPath, [appPaths(cli.layout).launcher, ...cli.handedArgs], {
+              stdio: "inherit",
+              env: { ...process.env, OPEN_BOTS_SETUP_CHANGES: JSON.stringify(installed.changes) },
+            }),
         });
-        process.exit(handed.status ?? 1);
+        process.exit(code);
       }
       let inheritedChanges = [];
       try {
