@@ -474,11 +474,11 @@ describe("buildTasks: a run that failed on the sign-in needs you", () => {
 
   it("is a Needs you row with the card's words and its Sign in's row, even after the person saw the chat", () => {
     const tasks = buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5)], signInNames: names });
-    expect(tasks.waiting).toEqual([expect.objectContaining({ key: "signed-out:home-ana", kind: "signed-out", slug: "ana", threadId: null, line: "Sign in to Claude again, then try again.", signInRow: "claude" })]);
+    expect(tasks.waiting).toEqual([expect.objectContaining({ key: "signed-out:home-ana", kind: "signed-out", slug: "ana", threadId: null, line: "Sign in to Claude again.", signInRow: "claude" })]);
     expect(tasks.waitingCount).toBe(1);
     expect(tasks.botsWaiting).toBe(1);
     // A Codex Bot's lands on Codex's row.
-    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { model: { instanceId: "codex-bots" } })], signInNames: names }).waiting[0]).toMatchObject({ kind: "signed-out", signInRow: "codex", line: "Sign in to Codex again, then try again." });
+    expect(buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { model: { instanceId: "codex-bots" } })], signInNames: names }).waiting[0]).toMatchObject({ kind: "signed-out", signInRow: "codex", line: "Sign in to Codex again." });
   });
 
   it("goes once a later run of that Bot answered, in any of its chats", () => {
@@ -505,7 +505,7 @@ describe("buildTasks: a run that failed on the sign-in needs you", () => {
   it("knows a sign-in failure by T3's code when its words say nothing of a sign-in", () => {
     // The shell's own class and code for a 401 (Claude's API refused the login), its message generic.
     const byCode = failed("home-ana", "p-ana", 5, { lastError: "Claude gave up after its retries.", lastErrorClass: "provider_error", lastErrorCode: "api_error_401" });
-    expect(buildTasks({ now: NOW, bots, chats: [byCode], signInNames: names }).waiting).toEqual([expect.objectContaining({ kind: "signed-out", line: "Sign in to Claude again, then try again.", signInRow: "claude" })]);
+    expect(buildTasks({ now: NOW, bots, chats: [byCode], signInNames: names }).waiting).toEqual([expect.objectContaining({ kind: "signed-out", line: "Sign in to Claude again.", signInRow: "claude" })]);
     // The same words with no code are no sign-in.
     expect(buildTasks({ now: NOW, bots, chats: [{ ...byCode, lastErrorClass: null, lastErrorCode: null }], signInNames: names }).waiting).toEqual([]);
   });
@@ -522,7 +522,7 @@ describe("buildTasks: a run that failed on the sign-in needs you", () => {
   it("takes the launcher's word (Claude's own refusal code) for the Claude Bots' run it was read in", () => {
     const quiet = failed("home-ana", "p-ana", 5, { lastError: "Claude gave up after its retries.", latestRunStartedAt: iso(6) });
     const refused = { at: iso(5.5), instanceId: "claude-bots" };
-    expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: refused }).waiting).toEqual([expect.objectContaining({ kind: "signed-out", line: "Sign in to Claude again, then try again.", signInRow: "claude" })]);
+    expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: refused }).waiting).toEqual([expect.objectContaining({ kind: "signed-out", line: "Sign in to Claude again.", signInRow: "claude" })]);
     // No refusal standing, a refusal from another run's time, or another provider's chat: not a sign-in.
     expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: null }).waiting).toEqual([]);
     expect(buildTasks({ now: NOW, bots, chats: [quiet], signInNames: names, signInRefused: { ...refused, at: iso(30) } }).waiting).toEqual([]);
@@ -537,5 +537,17 @@ describe("buildTasks: a run that failed on the sign-in needs you", () => {
     const tasks = buildTasks({ now: NOW, bots, chats: [failed("home-ana", "p-ana", 5, { latestRunStartedAt: iso(6) })], routines: [inbox], signInNames: names });
     expect(tasks.waiting.map((task) => task.kind)).toEqual(["signed-out"]);
     expect(tasks.done).toEqual([]);
+  });
+
+  it("names the routine whose run it was, and never says to try again in words the row can't act on", () => {
+    const inbox = routine({ id: "r-inbox", title: "Inbox check", lastRunAt: iso(6), lastRunStatus: "failed" });
+    const routineRun = failed("home-ana", "p-ana", 5, { latestRunStartedAt: iso(6), latestUserMessageAt: iso(6) });
+    expect(buildTasks({ now: NOW, bots, chats: [routineRun], routines: [inbox], signInNames: names }).waiting[0]?.line).toBe("Inbox check couldn't run: sign in to Claude again.");
+    // The routine fired well before the run began: that run is the person's, not the routine's.
+    const theirs = { ...routineRun, latestRunStartedAt: iso(5.5), latestUserMessageAt: iso(5.5) };
+    expect(buildTasks({ now: NOW, bots, chats: [theirs], routines: [{ ...inbox, lastRunAt: iso(8) }], signInNames: names }).waiting[0]?.line).toBe("Sign in to Claude again.");
+    // A routine that ran fine there, or one of another chat, names nothing.
+    expect(buildTasks({ now: NOW, bots, chats: [routineRun], routines: [{ ...inbox, lastRunStatus: "succeeded" }], signInNames: names }).waiting[0]?.line).toBe("Sign in to Claude again.");
+    expect(buildTasks({ now: NOW, bots, chats: [routineRun], routines: [{ ...inbox, threadId: "side-ana" }], signInNames: names }).waiting[0]?.line).toBe("Sign in to Claude again.");
   });
 });

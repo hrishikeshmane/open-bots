@@ -431,7 +431,7 @@ function TaskRow(props: {
   const time = task.at === null ? null : task.group === "done" ? whenText(task.at, props.now, true) : task.group === "working" ? workingFor(task.at, props.now) : whenText(task.at, props.now, false);
   // A failure says how to fix it: its chat's card has Try again.
   const retry = task.group === "waiting" && task.kind === "failed";
-  // A refused sign-in: the chat card's Sign in, the same Settings row.
+  // A refused sign-in: the chat card's Sign in, the same Settings row, and the way to its Try again.
   const signIn = task.group === "waiting" && task.kind === "signed-out";
   const press = (event: { preventDefault: () => void; stopPropagation: () => void }, action: TaskAction) => {
     event.preventDefault();
@@ -514,9 +514,13 @@ function TaskRow(props: {
             </div>
           ) : null}
           {signIn ? (
-            <div className="col-span-2 col-start-2 mt-2 flex">
+            // Sign in first (the card's own); its Try again is in the chat, which the second chip opens.
+            <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
               <Chip data-testid="task-sign-in" muted onPress={(event) => press(event, { kind: "sign-in" })}>
                 Sign in
+              </Chip>
+              <Chip data-testid="task-retry" muted onPress={(event) => press(event, { kind: "open" })}>
+                Open to try again
               </Chip>
             </div>
           ) : null}

@@ -378,19 +378,32 @@ describe("a row's line (cut at a 20 px text size on a touch tablet)", () => {
 });
 
 describe("Tasks: a run that failed on the sign-in", () => {
-  const signedOut = { slug: "travel-planner", threadId: null, room: null, line: "Sign in to Claude again, then try again.", at, key: "signed-out:t1", kind: "signed-out", requestId: null, other: null, detail: null, signInRow: "claude" };
+  const signedOut = { slug: "travel-planner", threadId: null, room: null, line: "Morning check couldn't run: sign in to Claude again.", at, key: "signed-out:t1", kind: "signed-out", requestId: null, other: null, detail: null, signInRow: "claude" };
 
-  it("waits with the card's words and the card's Sign in, to the same Settings row; the page never says nothing needs you", () => {
+  it("waits with its own line and the card's Sign in, to the same Settings row; the page never says nothing needs you", () => {
     tasks.value = { ...tasks.value, waiting: [signedOut], waitingCount: 1 };
     navigated.length = 0;
     draw();
     const row = host.querySelector<HTMLElement>("[data-testid=task-row]");
     expect(row?.getAttribute("data-kind")).toBe("signed-out");
-    expect(row?.querySelector("[data-testid=task-line]")?.textContent).toBe("Sign in to Claude again, then try again.");
+    expect(row?.querySelector("[data-testid=task-line]")?.textContent).toBe("Morning check couldn't run: sign in to Claude again.");
     expect(host.textContent).not.toContain("Nothing needs you");
     const signIn = host.querySelector<HTMLElement>("[data-testid=task-sign-in]");
     expect(signIn?.textContent).toBe("Sign in");
     act(() => signIn!.click());
     expect(navigated).toEqual([{ to: "/settings", hash: "usage", search: { row: "claude" } }]);
+  });
+
+  it("says where its Try again is: a chip that opens the chat, whose card has it", () => {
+    tasks.value = { ...tasks.value, waiting: [signedOut], waitingCount: 1 };
+    navigated.length = 0;
+    draw();
+    const chips = [...host.querySelectorAll<HTMLElement>("[data-testid=task-row] button")].map((chip) => chip.textContent);
+    expect(chips).toEqual(["Sign in", "Open to try again"]);
+    // The same place the row itself opens (its chat, at the card).
+    act(() => host.querySelector<HTMLElement>("[data-testid=task-row]")!.click());
+    act(() => host.querySelector<HTMLElement>("[data-testid=task-retry]")!.click());
+    expect(navigated).toHaveLength(2);
+    expect(navigated[1]).toEqual(navigated[0]);
   });
 });
