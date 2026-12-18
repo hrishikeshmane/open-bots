@@ -7,6 +7,12 @@
  * Every operation succeeds or fails with `CacheDatabaseError`; `environmentCache.ts` reads any
  * failure as "no cache". A database that will not open (private mode, blocked, too slow) stays
  * off for the page's life.
+ *
+ * A page put away (kept in the back/forward cache, or frozen) lets go of the database: an open
+ * still upgrading it is aborted, a connection is closed (the writes under way still land: a close
+ * waits for its transactions), and the next call after the page comes back opens it again. A
+ * frozen page's upgrade is otherwise held for as long as the page stays frozen, and the browser
+ * serves every later open of the database, in every page, behind it.
  */
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -128,9 +134,17 @@ function transact<A>(database: IDBDatabase, mode: IDBTransactionMode, operation:
   });
 }
 
-function openOnce(factory: IDBFactory) {
+/** An open in flight, for the page's put-away: `leave` gives it up (and aborts its upgrade, if under way). */
+interface Opening {
+  leave: (() => void) | null;
+  /** Given up because the page was put away: a reopen may follow, unlike any other failure. */
+  left: boolean;
+}
+
+function openOnce(factory: IDBFactory, opening: Opening) {
   return Effect.callback<IDBDatabase, CacheDatabaseError>((resume) => {
     let settled = false;
+    let left = false;
     const settle = (effect: Effect.Effect<IDBDatabase, CacheDatabaseError>) => {
       if (settled) return;
       settled = true;
@@ -138,7 +152,22 @@ function openOnce(factory: IDBFactory) {
     };
     try {
       const request = factory.open(CACHE_DATABASE_NAME, CACHE_DATABASE_VERSION);
+      // Its upgrade ends with it (an aborted upgrade leaves the database as it was); one not begun
+      // yet is aborted as it begins, and a connection that comes anyway is closed (`onsuccess`).
+      const abortUpgrade = () => {
+        try {
+          request.transaction?.abort();
+        } catch {
+          // already over
+        }
+      };
+      opening.leave = () => {
+        left = true;
+        abortUpgrade();
+        settle(Effect.fail(new CacheDatabaseError({ detail: "the page was put away" })));
+      };
       request.onupgradeneeded = () => {
+        if (left) return abortUpgrade();
         const database = request.result;
         for (const name of Array.from(database.objectStoreNames)) database.deleteObjectStore(name);
         database.createObjectStore(PAYLOAD_STORE);
@@ -153,6 +182,10 @@ function openOnce(factory: IDBFactory) {
     } catch (cause) {
       settle(Effect.fail(failure("open", cause)));
     }
+    // Given up (the call's time ran out): a connection that comes later is closed, never left open.
+    return Effect.sync(() => {
+      settled = true;
+    });
   });
 }
 
@@ -170,15 +203,37 @@ function deleteDatabase(factory: IDBFactory) {
 }
 
 /** A database a newer build wrote (VersionError) is discarded and opened fresh. */
-const open = (factory: IDBFactory) =>
-  openOnce(factory).pipe(
+const open = (factory: IDBFactory, opening: Opening) =>
+  openOnce(factory, opening).pipe(
     Effect.catchIf(
       (error) => error.detail.includes("VersionError"),
-      () => deleteDatabase(factory).pipe(Effect.andThen(openOnce(factory))),
+      () => deleteDatabase(factory).pipe(Effect.andThen(openOnce(factory, opening))),
     ),
   );
 
-export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLimits = CACHE_LIMITS): CacheDatabase {
+/**
+ * When the page is put away: `listen(putAway)` calls `putAway` as the page is kept in the
+ * back/forward cache (`pagehide` with `persisted`) or frozen (`freeze`), before it stops running.
+ */
+export interface PageLifecycle {
+  readonly listen: (putAway: () => void) => void;
+}
+
+/** The browser's page events (`window`, `document`), or null where there are none (Node, a worker). */
+export function browserPageLifecycle(scope: { readonly addEventListener?: unknown; readonly document?: { readonly addEventListener?: unknown } } = globalThis): PageLifecycle | null {
+  const page = scope as unknown as Partial<Pick<Window, "addEventListener" | "document">>;
+  if (typeof page.addEventListener !== "function" || typeof page.document?.addEventListener !== "function") return null;
+  return {
+    listen: (putAway) => {
+      page.addEventListener!("pagehide", (event) => {
+        if ((event as PageTransitionEvent).persisted) putAway();
+      });
+      page.document!.addEventListener("freeze", putAway);
+    },
+  };
+}
+
+export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLimits = CACHE_LIMITS, page: PageLifecycle | null = null): CacheDatabase {
   const timeout = Duration.millis(limits.operationMs);
   let current: Promise<IDBDatabase> | null = null;
   let disabled = false;
@@ -186,21 +241,39 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
   // Strictly increasing within a tab, so two saves in one millisecond keep their order.
   const usedAt = () => (lastUsedAt = Math.max(Date.now(), lastUsedAt + 1));
 
+  // The open in flight (to give up when the page is put away) and the connection it made.
+  let inFlight: Opening | null = null;
+  let connection: IDBDatabase | null = null;
+  page?.listen(() => {
+    if (inFlight !== null) inFlight.left = true;
+    inFlight?.leave?.();
+    inFlight = null;
+    connection?.close();
+    connection = null;
+    current = null;
+  });
+
   const connect = Effect.suspend(() => {
     if (disabled) return Effect.fail(new CacheDatabaseError({ detail: "the cache database is off" }));
     if (current === null) {
+      const attempt: Opening = { leave: null, left: false };
+      inFlight = attempt;
       const opening = Effect.runPromise(
-        open(factory).pipe(
+        open(factory, attempt).pipe(
           Effect.timeout(timeout),
           Effect.tap((database) =>
             Effect.sync(() => {
+              if (inFlight === attempt) inFlight = null;
+              connection = database;
               database.onversionchange = () => {
                 // Another tab upgrades the layout: let it, and open again on the next call.
                 database.close();
                 if (current === opening) current = null;
+                if (connection === database) connection = null;
               };
               database.onclose = () => {
                 if (current === opening) current = null;
+                if (connection === database) connection = null;
               };
             }),
           ),
@@ -208,8 +281,10 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
       );
       current = opening;
       opening.catch(() => {
-        disabled = true;
-        current = null;
+        if (inFlight === attempt) inFlight = null;
+        // Given up because the page was put away: open again once it is back. Anything else: off.
+        if (!attempt.left) disabled = true;
+        if (current === opening) current = null;
       });
     }
     const pending = current;

@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CACHE_DATABASE_NAME, CACHE_DATABASE_VERSION, CACHE_LIMITS, makeIndexedDbCacheDatabase, planEviction, type CacheLimits } from "./cacheDatabase.ts";
+import { browserPageLifecycle, CACHE_DATABASE_NAME, CACHE_DATABASE_VERSION, CACHE_LIMITS, makeIndexedDbCacheDatabase, planEviction, type CacheLimits, type PageLifecycle } from "./cacheDatabase.ts";
 import { toThreadChatView } from "./chatView.ts";
 import { makeEnvironmentCache } from "./environmentCache.ts";
 import { fakeIndexedDb, type FakeIndexedDb } from "./indexedDbFake.ts";
@@ -82,10 +82,16 @@ const serverConfig: ServerConfig = {
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 /** A cache over `idb` as a page would open it; a second call on the same fake is the next page load. */
-const open = (idb: FakeIndexedDb, limits: Partial<CacheLimits> = {}) => {
+const open = (idb: FakeIndexedDb, limits: Partial<CacheLimits> = {}, page: PageLifecycle | null = null) => {
   const all = { ...CACHE_LIMITS, ...limits };
-  return makeEnvironmentCache(makeIndexedDbCacheDatabase(idb.factory, all), all);
+  return makeEnvironmentCache(makeIndexedDbCacheDatabase(idb.factory, all, page), all);
 };
+/** A page whose put-away (kept in the back/forward cache, or frozen) the test calls. */
+const page = () => {
+  let putAway: (() => void) | null = null;
+  return { lifecycle: { listen: (fn: () => void) => void (putAway = fn) } satisfies PageLifecycle, putAway: () => putAway?.() };
+};
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const committed = (idb: FakeIndexedDb) => idb.databases.get(CACHE_DATABASE_NAME)?.stores.get("payload") ?? new Map<string, unknown>();
 const threadIds = async (store: ReturnType<typeof open>, env: EnvironmentId, ids: ReadonlyArray<string>) => {
   const found: Array<string> = [];
@@ -304,5 +310,107 @@ describe("the IndexedDB orchestration cache", () => {
     older.databases.set(CACHE_DATABASE_NAME, { version: 0, stores: new Map([["old-store", new Map([["k", "v"]])]]) });
     await run(open(older).saveShell(envA, shell));
     expect([...(older.databases.get(CACHE_DATABASE_NAME)?.stores.keys() ?? [])].toSorted()).toEqual(["meta", "payload"]);
+  });
+});
+
+describe("a page put away (back/forward cache, frozen) lets go of the cache database", () => {
+  // A load that waits past this has waited behind the held upgrade (its own bound is 2 s here).
+  const slowLoad = { operationMs: 3_000, loadMs: 2_000 };
+
+  it("an open still upgrading the database is aborted, so the next page's open is not held behind it", async () => {
+    const idb = fakeIndexedDb();
+    idb.fail.holdUpgrade = true;
+    const first = page();
+    const before = open(idb, slowLoad, first.lifecycle);
+    const pending = run(before.loadShell(envA));
+    await tick(5);
+    // Kept in the back/forward cache with its upgrade under way (a frozen page holds it for good).
+    first.putAway();
+    idb.fail.holdUpgrade = false;
+    expect(Option.isNone(await pending)).toBe(true);
+    const next = open(idb, slowLoad);
+    const started = Date.now();
+    await run(next.saveShell(envA, shell));
+    expect(Option.isSome(await run(next.loadShell(envA)))).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(idb.releaseUpgrade()).toBe(false);
+    // The page put away is shown again (Back): its cache was not turned off.
+    expect(Option.isSome(await run(before.loadShell(envA)))).toBe(true);
+  });
+
+  it("an open put away before its upgrade began aborts the upgrade as it begins, and a connection that comes anyway is closed", async () => {
+    const idb = fakeIndexedDb();
+    const first = page();
+    const before = open(idb, slowLoad, first.lifecycle);
+    const pending = run(before.loadShell(envA));
+    // Put away in the same task: the browser has not begun the open yet.
+    first.putAway();
+    expect(Option.isNone(await pending)).toBe(true);
+    await tick(5);
+    expect(idb.open()).toBe(0);
+    expect(idb.databases.has(CACHE_DATABASE_NAME)).toBe(false);
+    // An open that needs no upgrade answers anyway: closed at once.
+    await run(open(idb).saveShell(envA, shell));
+    const again = page();
+    const later = open(idb, slowLoad, again.lifecycle);
+    const opened = idb.open();
+    const answer = run(later.loadShell(envA));
+    again.putAway();
+    await answer;
+    await tick(5);
+    expect(idb.open()).toBe(opened);
+  });
+
+  it("closes its connection, and opens again when the page is back: the cache keeps working", async () => {
+    const idb = fakeIndexedDb();
+    const tab = page();
+    const store = open(idb, {}, tab.lifecycle);
+    await run(store.saveShell(envA, shell));
+    expect(idb.open()).toBe(1);
+    tab.putAway();
+    expect(idb.open()).toBe(0);
+    // Shown again (Back): the next call opens the database again; it was not turned off.
+    expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+    expect(idb.open()).toBe(1);
+  });
+
+  it("a write under way as the page is put away still lands, and the cache reads after", async () => {
+    const idb = fakeIndexedDb();
+    const tab = page();
+    const store = open(idb, {}, tab.lifecycle);
+    await run(store.saveThread(envA, emptyThread("t1", "before")));
+    const writing = run(store.saveThread(envA, emptyThread("t1", "after")));
+    await Promise.resolve();
+    tab.putAway();
+    await writing;
+    expect(Option.getOrNull(await run(open(idb).loadThread(envA, ThreadId.make("t1"))))?.projection.thread.title).toBe("after");
+    // A write cut off (its transaction aborted: the tab discarded, the disk full) leaves the copy before it.
+    idb.fail.put = "AbortError";
+    await run(store.saveThread(envA, emptyThread("t1", "cut off")));
+    idb.fail.put = null;
+    expect(Option.getOrNull(await run(open(idb).loadThread(envA, ThreadId.make("t1"))))?.projection.thread.title).toBe("after");
+  });
+
+  it("an open whose time ran out closes the connection that comes later", async () => {
+    const idb = fakeIndexedDb();
+    idb.fail.holdUpgrade = true;
+    expect(Option.isNone(await run(open(idb, { operationMs: 30, loadMs: 30 }).loadShell(envA)))).toBe(true);
+    expect(idb.releaseUpgrade()).toBe(true);
+    await tick(5);
+    expect(idb.open()).toBe(0);
+  });
+
+  it("reads the browser's page events: kept in the back/forward cache or frozen, never a page that unloads", () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const target = (prefix: string) => ({ addEventListener: (type: string, fn: (event: unknown) => void) => void listeners.set(`${prefix}${type}`, fn) });
+    const lifecycle = browserPageLifecycle({ ...target(""), document: target("document:") });
+    let calls = 0;
+    lifecycle?.listen(() => (calls += 1));
+    listeners.get("pagehide")?.({ persisted: false });
+    expect(calls).toBe(0);
+    listeners.get("pagehide")?.({ persisted: true });
+    listeners.get("document:freeze")?.({});
+    expect(calls).toBe(2);
+    expect(browserPageLifecycle({})).toBeNull();
   });
 });

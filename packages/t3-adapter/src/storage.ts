@@ -42,7 +42,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { makeIndexedDbCacheDatabase } from "./cacheDatabase.ts";
+import { browserPageLifecycle, makeIndexedDbCacheDatabase } from "./cacheDatabase.ts";
 import { makeEnvironmentCache } from "./environmentCache.ts";
 import type { KeyValueStorage } from "./types.ts";
 
@@ -249,7 +249,7 @@ export const layerWithStorage = (storage: KeyValueStorage, indexedDb?: IDBFactor
         Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
         Context.add(
           Persistence.EnvironmentCacheStore,
-          indexedDb === undefined ? memoryEnvironmentCache : makeEnvironmentCache(makeIndexedDbCacheDatabase(indexedDb), undefined, mayKeep),
+          indexedDb === undefined ? memoryEnvironmentCache : makeEnvironmentCache(makeIndexedDbCacheDatabase(indexedDb, undefined, browserPageLifecycle()), undefined, mayKeep),
         ),
       );
     }),
