@@ -784,6 +784,10 @@ are disabled in dev (Codex would also run thread-title generation).
 - Merge-friendly: what the launcher wrote last time is recorded in
   `<state>/control/bots-settings.state.json` and replaced; anything else (user edits, app merges)
   stays; required keys always win. Options live in `<state>/control/bots-options.json`.
+  The launcher and the CLI beside it (`openbots executor setup`, `off`, `start` after Executor
+  moved) both write these files: every `ensure` holds `<state>/control/bots-settings.lock` from its
+  first read to its last write (lock.mjs: a holder that died is taken over), and one that cannot
+  take it in 60 s writes nothing.
   Connector rules (F5) are recomputed by every `ensure` from the installed Bots' bundles
   (`<state>/connectors/<bot>/installed.json` + `bundle/manifest.json`, grants.mjs): `ask` for every
   non-read tool, `allow` for read tools by exact name, and any other `mcp__connectors…` allow rule is
