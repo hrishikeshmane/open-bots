@@ -30,6 +30,15 @@ export const CACHE_LIMITS = {
   shellBytes: 4 * 1024 * 1024,
   /** A call that hangs this long (a stuck upgrade in another tab, a slow disk) reads as no cache. */
   operationMs: 3_000,
+  /**
+   * A load gives up sooner: the page's shell waits on it before it asks the server (the client
+   * runtime reads the cached shell first), so a load that hangs held the whole page. Seen on a page
+   * opened by navigation while the page before, kept in the back/forward cache, still had its own
+   * open of this database pending: the new open waited behind it, and every chat page stayed blank
+   * for the full 3 s before asking the server. A local disk answers in tens of ms; past this the
+   * server is as quick.
+   */
+  loadMs: 500,
 } as const;
 
 export type CacheLimits = { readonly [K in keyof typeof CACHE_LIMITS]: number };
@@ -208,7 +217,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
   });
 
   /** A connection the browser closed without telling us fails with InvalidStateError: open again once. */
-  const withDatabase = <A>(use: (database: IDBDatabase) => Effect.Effect<A, CacheDatabaseError>) => {
+  const withDatabase = <A>(use: (database: IDBDatabase) => Effect.Effect<A, CacheDatabaseError>, within = timeout) => {
     const attempt = Effect.flatMap(connect, (database) =>
       use(database).pipe(
         Effect.tapError((error) =>
@@ -223,7 +232,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
         (error) => error.detail.includes("InvalidStateError"),
         () => attempt,
       ),
-      Effect.timeout(timeout),
+      Effect.timeout(within),
       Effect.mapError((error) => (isCacheDatabaseError(error) ? error : failure("timeout", error))),
     );
   };
@@ -260,6 +269,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
           };
           return () => found;
         }),
+        Duration.millis(Math.min(limits.loadMs, limits.operationMs)),
       ),
     save: (environmentId, kind, key, payload, current = () => true) =>
       withDatabase((database) =>
