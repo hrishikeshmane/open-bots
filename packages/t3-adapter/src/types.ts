@@ -266,6 +266,13 @@ export interface AttentionInput {
   /** `createdAt`: when it was asked (ISO), when the server says. */
   readonly pendingRuntimeRequest: { readonly id: string; readonly kind: string; readonly createdAt?: string | null } | null;
   readonly lastError: string | null;
+  /**
+   * T3's class and code for that failure (the shell's `lastErrorClass`, `lastErrorCode`: "transport_error",
+   * "api_error_401"), when the server sent them; null when the error is only words (a session error).
+   * Optional for older fixtures.
+   */
+  readonly lastErrorClass?: string | null;
+  readonly lastErrorCode?: string | null;
   readonly latestRunCompletedAt: string | null;
   readonly lastVisitedAt: string | null;
   readonly activityRunStatus: string | null;

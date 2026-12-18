@@ -7,13 +7,14 @@ import * as path from "node:path";
 import { findClaudeToolUse } from "../../../apps/openbots/src/control/claudeToolUse.mjs";
 import { listTranscripts } from "../../../apps/openbots/src/control/mcpPolicy.mjs";
 import { offlineEnv } from "../nativeClaude.mjs";
+import { BWRAP_MOUNT, blocksOfLines, bwrapMountCalls as mountCallsIn, bwrapRetrier } from "../bwrapRetry.mjs";
 import { refusesNestedSkills, SANDBOX_WITNESS, sandboxWitness, writeSessionSettings } from "../offlineSandbox.mjs";
 import { values, nextPort, say, native } from "./setup.mjs";
 import { root, write, layout, userTmp, paths, sessionHome, SYSTEM_PATH, instanceTemps, settingsFile } from "./host.mjs";
 
 // ---------------------------------------------------------------- the stub API
-/** bwrap failing to set up a sandbox's mounts: a transient host failure (FOUNDATION §5a), never a check's subject. */
-export const BWRAP_MOUNT = /bwrap: (?:Can't bind mount|Can't mount|Unable to mount)[^\n"\\]*/;
+/** bwrap failing to set up a sandbox's mounts: a transient host failure (FOUNDATION §5a), never a check's subject (scripts/lib/bwrapRetry.mjs). */
+export { BWRAP_MOUNT };
 /**
  * `retryCalls` (a session's option): a call whose result says bwrap could not mount is asked for
  * again, after 1 s, then 3 s, before the script moves on; `superseded` holds the tool_use ids of
@@ -132,42 +133,18 @@ export const api = http.createServer((req, res) => {
 });
 const apiUrl = await new Promise((resolve) => api.listen(nextPort(), "127.0.0.1", () => resolve(`http://127.0.0.1:${api.address().port}`)));
 
+/** The session retries when bwrap could not mount (scripts/lib/bwrapRetry.mjs), and the check verdicts that follow from them. */
+const retrier = bwrapRetrier({ say });
 /** Sessions tried again because bwrap could not mount (the summary counts them). */
-/**
- * Sessions since the last check whose calls bwrap still could not mount after the retries: every
- * check made on them (each check until the next session starts) fails, whatever it saw.
- */
-const unmounted = { labels: [], checked: false };
-export const bwrapRetries = [];
+export const bwrapRetries = retrier.retried;
 /**
  * The calls of a session whose sandbox bwrap could not set up, `{ id, what, error }` each, from its
- * transcripts and its output (a subagent's calls show only there).
+ * transcripts and its output (a subagent's calls show only there). A call the stub already asked
+ * for again (`retryCalls`) is not the session's failure.
  */
 function bwrapMountCalls(run) {
   const lines = [...run.files.flatMap(({ file }) => fs.readFileSync(file, "utf8").split("\n")), ...run.output.split("\n")];
-  const named = new Map();
-  const hit = new Map();
-  let inCalls = false;
-  for (const line of lines) {
-    if (!line.includes('"tool_use"') && !line.includes('"tool_result"')) continue;
-    let content;
-    try {
-      content = JSON.parse(line).message?.content;
-    } catch {
-      continue;
-    }
-    for (const block of Array.isArray(content) ? content : []) {
-      if (block?.type === "tool_use") named.set(block.id, `${block.name} ${String(block.input?.command ?? block.input?.file_path ?? "").slice(0, 60)}`.trim());
-      const error = block?.type === "tool_result" ? BWRAP_MOUNT.exec(JSON.stringify(block.content ?? ""))?.[0] : undefined;
-      if (error === undefined) continue;
-      inCalls = true;
-      // A call the stub already asked for again (`retryCalls`) is not the session's failure.
-      if (!stub.superseded.has(block.tool_use_id)) hit.set(block.tool_use_id, error);
-    }
-  }
-  const calls = [...hit].map(([id, error]) => ({ id, what: named.get(id) ?? "a call", error }));
-  const loose = inCalls ? undefined : BWRAP_MOUNT.exec(run.output)?.[0];
-  return loose === undefined ? calls : [{ id: "?", what: "the session", error: loose }];
+  return mountCallsIn(blocksOfLines(lines), { output: run.output, skip: stub.superseded });
 }
 /**
  * One session (`sessionOnce`), tried again after 1 s, then 3 s, when bwrap could not set up the
@@ -180,26 +157,15 @@ function bwrapMountCalls(run) {
  * stub asks for just the failed call again instead.
  */
 export async function session(label, options) {
-  // A session after a check starts a new group (`unmounted`).
-  if (unmounted.checked) Object.assign(unmounted, { labels: [], checked: false });
   const earlier = new Set();
-  let run = await sessionOnce(label, options, earlier, 0);
-  for (const [index, waitMs] of (options.retryCalls ? [] : [1_000, 3_000]).entries()) {
-    const calls = bwrapMountCalls(run);
-    if (calls.length === 0) break;
-    for (const call of calls) say(`NOTE  ${label}: ${call.what} (${call.id}) could not start its sandbox, a transient bwrap failure and not this check's subject: ${call.error.slice(0, 160)}; the session is tried again in ${waitMs / 1000} s`);
-    bwrapRetries.push(label);
-    for (const file of run.fresh) earlier.add(file);
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
-    if (options.onRetry) await options.onRetry();
-    run = await sessionOnce(label, options, earlier, index + 1);
-  }
-  const left = bwrapMountCalls(run);
-  if (left.length > 0) {
-    say(`NOTE  ${label}: bwrap still could not mount after its retries (${left.map((call) => call.what).join("; ")}): the checks on it fail`);
-    unmounted.labels.push(label);
-  }
-  return run;
+  return retrier.run(label, (attempt) => sessionOnce(label, options, earlier, attempt), {
+    mountCalls: bwrapMountCalls,
+    retry: !options.retryCalls,
+    onRetry: async (run) => {
+      for (const file of run.fresh) earlier.add(file);
+      if (options.onRetry) await options.onRetry();
+    },
+  });
 }
 /**
  * One session in its own Bot folder: `{ files, output, botDir, requests }` (its transcripts).
@@ -398,12 +364,8 @@ export const toolResults = (files) =>
 
 export const checks = [];
 export const check = (id, name, ok, detail = "") => {
-  unmounted.checked = true;
   // A session it reads could not run some call at all (bwrap could not mount, after retries): no verdict either way.
-  if (unmounted.labels.length > 0) {
-    ok = false;
-    detail = `${detail ? `${detail}; ` : ""}bwrap could not mount in ${unmounted.labels.join(", ")} after its retries, so this says nothing`;
-  }
+  ({ ok, detail } = retrier.verdict(ok, detail));
   checks.push({ id, name, ok, detail });
   say(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` (${detail})` : ""}`);
 };

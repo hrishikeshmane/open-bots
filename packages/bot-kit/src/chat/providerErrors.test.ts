@@ -85,6 +85,13 @@ describe("failureAction: the one thing a failed reply asks for (chat-feel item 3
     }
   });
 
+  it("a failure T3 classed as the network's is never a sign-in for its words; its code still is", () => {
+    for (const message of ["Connection reset: the gateway answered \"You are not signed in\".", "Authentication required by the proxy page"]) {
+      expect(failure({ failureClass: "transport_error", message }), message).toBe("check-connection");
+    }
+    expect(failure({ failureClass: "transport_error", code: "api_error_401" })).toBe("sign-in");
+  });
+
   it("the provider couldn't be reached: check the connection, before a plain retry", () => {
     expect(failure({ failureClass: "transport_error" })).toBe("check-connection");
     for (const words of ["API Error: Connection error.", "fetch failed", "getaddrinfo ENOTFOUND api.anthropic.com", "connect ECONNREFUSED 127.0.0.1:443", "socket hang up"]) {

@@ -172,7 +172,9 @@ const statusOf = (failure: ProviderFailure) => apiFailure(failure.code)?.status 
 const FAILURE_ACTIONS: ReadonlyArray<{ readonly action: FailureAction | null; readonly when: (failure: ProviderFailure) => boolean }> = [
   { action: "switch-model", when: (failure) => modelUnavailable(failure.words, failure.message) || statusOf(failure) === 404 },
   { action: "see-usage", when: (failure) => failure.failureClass === "usage_limit" || statusOf(failure) === 429 || said(failure, USAGE_LIMIT) },
-  { action: "sign-in", when: (failure) => signInProblem(failure.code) || failure.code === ACP_AUTH_REQUIRED || signedOutMessage(failure.message) || said(failure, SIGNED_OUT) },
+  // By its code first; by its words only when T3 did not class it as the network's (a dropped
+  // connection's message can quote a page that says "not signed in").
+  { action: "sign-in", when: (failure) => signInProblem(failure.code) || failure.code === ACP_AUTH_REQUIRED || (failure.failureClass !== "transport_error" && (signedOutMessage(failure.message) || said(failure, SIGNED_OUT))) },
   { action: "check-connection", when: (failure) => failure.failureClass === "transport_error" || said(failure, UNREACHABLE) },
   // T3's own refusals (a sign-in command that failed, a compaction with nothing to compact) say
   // what to do in their own words: nothing to press.
