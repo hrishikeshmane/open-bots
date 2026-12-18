@@ -53,7 +53,8 @@ function serverCheck(input: ReadinessInput): ReadinessCheck {
         status: "error",
         summary: `No answer from ${input.serverLabel ?? "the server"}.`,
         hint: "Start it (or check it is running); OpenBots reconnects on its own.",
-        commands: [`${input.cli} status`, `${input.cli} start`],
+        // Start first, as the hint and the app's notice say (`status` says why when it's running).
+        commands: [`${input.cli} start`, `${input.cli} status`],
       });
     case "unauthorized":
       return check({
@@ -297,7 +298,9 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
       ...base,
       status: "error",
       summary: "Your Bots aren't signed in to Claude.",
-      hint: `Sign in to your own Claude Code once: run \`claude\`, then type /login. ${info?.bedrock === true ? "An API key or inherited Amazon Bedrock count too." : "An API key counts too."}`,
+      // Connect Claude first (it installs Claude Code too); the terminal way names the command the
+      // launcher found (`commands`), never a bare `claude` that may not be on PATH.
+      hint: `Use Connect Claude, or sign in to your own Claude Code once in a terminal: run the command below, then type /login. ${info?.bedrock === true ? "An API key or inherited Amazon Bedrock count too." : "An API key counts too."}`,
       commands: login,
       action: "refresh-bots",
     });

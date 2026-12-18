@@ -629,17 +629,18 @@ describe("status words: every failure says one word and its next step, never a s
     assert.match(unknown.stderr, /^\[openbots\] error: unknown command "frobnicate"[^\n]*\n\[openbots\] USAGE: Run `openbots --help`/);
     assert.equal(word(cli(["--bogus"], env).stderr), "USAGE");
     assert.equal(word(cli(["status", "--dev", "--port", "3773"]).stderr), "NOT_ISOLATED");
-    assert.equal(word(cli(["restart"], env).stderr), "NOTHING_TO_RESTART");
+    // An empty state folder is an install setup never finished: what needs OpenBots running says setup.
+    assert.equal(word(cli(["restart"], env).stderr), "SERVER_MISSING");
     // The digest needs this install's launcher API: one word, nothing on stdout.
     const bots = cli(["status", "--bots", "--json"], env);
     assert.equal(bots.status, 1);
     assert.equal(bots.stdout, "");
-    assert.equal(word(bots.stderr), "SERVER_NOT_RUNNING");
+    assert.equal(word(bots.stderr), "SERVER_MISSING");
     // The terminal's answer: allow without the owner's word is refused before anything is read or sent.
     const allow = cli(["answer", "req-1", "--decision", "allow"], env);
     assert.equal(allow.status, 1);
     assert.equal(word(allow.stderr), "NEEDS_USER_APPROVAL");
-    assert.equal(word(cli(["answer", "req-1", "--decision", "decline"], env).stderr), "SERVER_NOT_RUNNING");
+    assert.equal(word(cli(["answer", "req-1", "--decision", "decline"], env).stderr), "SERVER_MISSING");
     // A checkout's pack has no manifest (`npm run pack` writes it): nothing is installed.
     if (!PACKAGED) {
       const skillsTo = path.join(path.dirname(state), "agent-skills");
@@ -654,7 +655,7 @@ describe("status words: every failure says one word and its next step, never a s
     const result = cli(["restart", "--json"], { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "" });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
-    assert.equal(word(result.stderr), "NOTHING_TO_RESTART");
+    assert.equal(word(result.stderr), "SERVER_MISSING");
     fs.rmSync(path.dirname(state), { recursive: true, force: true });
   });
 
@@ -697,14 +698,14 @@ describe("openbots status and logs can be pasted into a public bug report (beta 
 });
 
 describe("openbots token on an install that was never started", () => {
-  it("says to start it first, installs nothing and never shows the server's command line", () => {
+  it("says to set it up first (setup never finished there), installs nothing and never shows the server's command line", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");
     const env = { OPEN_BOTS_HOME: state };
     for (const args of [["token"], ["token", "--json"], ["token", "--ttl", "1h"]]) {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
       assert.equal(result.stdout, "", args.join(" "));
-      assert.match(result.stderr, /error: this install \(.*\) hasn't started yet\n\[openbots\] SERVER_NOT_RUNNING: Start OpenBots: `openbots start`/, args.join(" "));
+      assert.match(result.stderr, /error: OpenBots isn't set up on this computer yet\n\[openbots\] SERVER_MISSING: Run `openbots setup`/, args.join(" "));
       assert.doesNotMatch(result.stderr, /ENOENT|spawnSync|auth session|SERVER_COMMAND_FAILED/, args.join(" "));
     }
     const revoke = cli(["token", "--revoke", "abc"], env);
@@ -739,13 +740,13 @@ describe("openbots token checks --ttl and --scope itself", () => {
 });
 
 describe("openbots restart on an install that was never started (fresh-install re-check NEW-5)", () => {
-  it("refuses and says to use start, instead of starting on the default ports", () => {
+  it("refuses and says to set it up (setup never finished there), instead of starting on the default ports", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");
     const env = { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
     for (const args of [["restart"], ["restart", "--port", "4893", "--web-port", "5293", "--control-port", "4894"]]) {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
-      assert.match(result.stderr, /was never started, so there is nothing to restart: use `openbots start`/);
+      assert.match(result.stderr, /error: OpenBots isn't set up on this computer yet\n\[openbots\] SERVER_MISSING: Run `openbots setup`/);
       assert.equal(fs.existsSync(path.join(state, "run", "supervisor.pid")), false, "nothing started");
       assert.equal(fs.existsSync(path.join(state, "run", "ports.json")), false, "no ports recorded");
     }

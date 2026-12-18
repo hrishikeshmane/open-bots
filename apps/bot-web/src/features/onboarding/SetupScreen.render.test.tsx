@@ -134,6 +134,17 @@ describe("the one setup screen", () => {
     expect(calls).toEqual(["install"]);
   });
 
+  it("Bots turned off, Claude Code signed in: the card turns them on and never says it fetches Claude Code", async () => {
+    const before = status.current;
+    onTestFinished(() => void (status.current = before));
+    status.current = { ...status.current, enabled: false, installed: true, authenticated: true, authStatus: "authenticated" };
+    launcher.current = normalizeClaudeSetup({ installed: true });
+    const screen = await openSetup();
+    expect(screen.querySelector("[data-testid=connect-claude]")?.getAttribute("data-step")).toBe("start");
+    expect(screen.textContent).toContain("OpenBots sets your Bots up, and gets Claude Code if this computer has none.");
+    expect(screen.textContent).not.toContain("OpenBots gets Claude Code for your Bots, then you sign in.");
+  });
+
   it("no Claude Code but Codex here: one quiet line says Codex works too, its steps one tap away (onboarding-2)", async () => {
     status.current = { ...status.current, installed: false };
     launcher.current = normalizeClaudeSetup({ installed: false });

@@ -107,7 +107,7 @@ describe("createBot", () => {
     const { control, log: calls } = fakeControl();
     const { deps, log } = fakeDeps();
     const result = await makeLifecycle(deps).createBot({ environmentId: env, control, plan });
-    expect(result).toEqual({ ok: true, value: { slug: "travel-planner" } });
+    expect(result).toEqual({ ok: true, value: { slug: "travel-planner", homeThreadId: "t1" } });
     expect(calls).toEqual(["createBotFolder travel-planner", "putBotState travel-planner create"]);
     expect(log).toEqual(["createWorkspace /r/travel-planner routines=0", "prime /r/travel-planner", "refresh"]);
   });
@@ -554,7 +554,7 @@ describe("duplicateBot", () => {
   it("copies a Bot whose bot.json this install wrote", async () => {
     const { control, log: calls } = fakeControl();
     const result = await makeLifecycle(fakeDeps().deps).duplicateBot({ environmentId: env, control, record: record(), name: "Travel Planner copy", model, context });
-    expect(result).toEqual({ ok: true, value: { slug: "travel-planner-copy" } });
+    expect(result).toEqual({ ok: true, value: { slug: "travel-planner-copy", homeThreadId: "t1" } });
     expect(calls[0]).toBe("createBotFolder travel-planner-copy");
   });
 
@@ -852,7 +852,7 @@ describe("the creation intro", () => {
 
   it("an older launcher that refuses the field still keeps the Bot, without an intro", async () => {
     const { control, log, intro, first } = setup({ refuseIntro: true });
-    expect(await first.createBot({ environmentId: env, control, plan, intro: true })).toEqual({ ok: true, value: { slug: "travel-planner" } });
+    expect(await first.createBot({ environmentId: env, control, plan, intro: true })).toEqual({ ok: true, value: { slug: "travel-planner", homeThreadId: "t1" } });
     expect(log).toEqual(["put refused", "put no intro"]);
     expect(intro()).toBeUndefined();
   });
@@ -933,7 +933,7 @@ describe("the primary Bot's star (bots/primary.ts)", () => {
   it("OpenBot is made starred, and no other Bot keeps a star beside it", async () => {
     const { control, primary } = store({ ada: stateOf("ada", true) });
     const result = await makeLifecycle(fakeDeps().deps).createBot({ environmentId: env, control, plan, firstRun: true });
-    expect(result).toEqual({ ok: true, value: { slug: "travel-planner" } });
+    expect(result).toEqual({ ok: true, value: { slug: "travel-planner", homeThreadId: "t1" } });
     expect([primary("travel-planner"), primary("ada")]).toEqual([true, false]);
   });
 });

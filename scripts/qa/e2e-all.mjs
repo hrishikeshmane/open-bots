@@ -29,7 +29,8 @@
 // (every script removes its scratch with removeState.mjs): it fails the run, never the script's row. A script that leaves its private stack up is
 // followed by `openbots stop` on the state dirs its own log names; a lane whose ports are still
 // busy after that (or are held by something this run did not start) is retired, never freed by
-// stopping whatever listens there.
+// stopping whatever listens there. A script that never ran because every lane that could take it was
+// retired fails the run too: a run of nothing is never a pass.
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -435,7 +436,10 @@ await new Promise((resolve) => {
   pump();
 });
 
-for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports${SPECIAL[script]?.portRun ? " in a row" : ""}; no lane left had them${lanes.some((lane) => lane.retired) ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
+// A script left in the queue because its lanes were retired (a port held by something else) could
+// have run: the run proved nothing about it, so it fails the run (never a pass by running nothing).
+const retiredAll = lanes.some((lane) => lane.retired !== undefined);
+for (const script of queue) results.push({ script, status: "not run", ...(retiredAll ? { laneRetired: true } : {}), why: `needs ${needs(script)} ports${SPECIAL[script]?.portRun ? " in a row" : ""}; no lane left had them${retiredAll ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
 writeResults();
 const count = (status) => results.filter((row) => row.status === status).length;
 process.stdout.write(`\n${[...results].sort((a, b) => a.script.localeCompare(b.script)).map(rowLine).join("\n")}\n\n`);
@@ -445,4 +449,6 @@ process.stdout.write(`${JSON.stringify({ pass: count("pass"), fail: count("fail"
 if (leftBy.length > 0) process.stdout.write(`scratch left by ${leftBy.length} ${leftBy.length === 1 ? "script" : "scripts"} (their temp folders after they exited and their stacks were stopped):\n${leftBy.map(leftLine).join("\n")}\n`);
 if (count("quarantined") > 0) process.stdout.write(`quarantined (failed only on named checks, e2eQuarantine.mjs): ${results.filter((row) => row.status === "quarantined").map((row) => row.script).join(", ")}\n`);
 if (count("fail") + count("timeout") > 0) process.stdout.write(`re-run the failures: node scripts/qa/e2e-all.mjs --out <new dir> --rerun ${out} <the same lanes>\n`);
-process.exit(count("fail") + count("timeout") + leftBy.length > 0 ? 1 : 0);
+const unrun = results.filter((row) => row.laneRetired === true);
+if (unrun.length > 0) process.stdout.write(`not run because their lanes were retired (the run fails: re-run them on free ports): ${unrun.map((row) => row.script).join(", ")}\n`);
+process.exit(count("fail") + count("timeout") + leftBy.length + unrun.length > 0 ? 1 : 0);
