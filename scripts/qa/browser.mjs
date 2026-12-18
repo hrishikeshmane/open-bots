@@ -315,8 +315,9 @@ async function waitFor(selector) {
 }
 
 async function goto(url) {
+  let waiter;
   const loaded = new Promise((resolve) => {
-    const waiter = (message) => {
+    waiter = (message) => {
       if (message.method === "Page.loadEventFired" && message.sessionId === sessionId) {
         waiters.splice(waiters.indexOf(waiter), 1);
         resolve();
@@ -324,7 +325,13 @@ async function goto(url) {
     };
     waiters.push(waiter);
   });
-  await page("Page.navigate", { url });
+  const { loaderId } = await page("Page.navigate", { url });
+  // No loaderId: a same-document navigation (only the #hash changed). It is done when navigate
+  // answers and fires no load event: waiting for one cost the whole --timeout on every such step.
+  if (loaderId === undefined) {
+    waiters.splice(waiters.indexOf(waiter), 1);
+    return;
+  }
   await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
 }
 
