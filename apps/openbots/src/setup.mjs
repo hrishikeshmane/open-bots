@@ -44,6 +44,7 @@ import { loadScriptClient } from "./limits/kit.mjs";
 import { APP_DIR, REPO_ROOT, canonicalPath } from "./paths.mjs";
 import { installServerRuntime, serverRuntimeStatus } from "./runtime.mjs";
 import { offlineArchive } from "./serverFetch.mjs";
+import { letSignalsIn, releaseSetupInterrupt, SETUP_STOPPED } from "./setupInterrupt.mjs";
 import { pathAdvice } from "./pathAdvice.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
@@ -314,8 +315,7 @@ export function liveLine(write, { columns = () => process.stdout.columns } = {})
  */
 export const cliSpelling = (layout) => (layout.dev ? "npm run openbots --" : "openbots");
 
-/** What setup says when Ctrl-C stops it: every step checks before it changes anything, so the same command carries on. */
-export const SETUP_STOPPED = "Setup stopped. Run the same command again to carry on.";
+export { SETUP_STOPPED };
 
 export async function runSetup(ctx) {
   const out = ctx.out ?? ((line = "") => process.stdout.write(`${line}\n`));
@@ -328,6 +328,8 @@ export async function runSetup(ctx) {
     (ctx.exit ?? process.exit)(130);
   };
   process.on("SIGINT", interrupted);
+  // The launcher's first handler (setupInterrupt.mjs) held Ctrl-C until now: this one says the same line.
+  releaseSetupInterrupt();
   // A step that ends the process with its own failure (the CLI's die: a start that finds no web app)
   // clears the live row first, so the error starts on a line of its own (`ctx.beforeDie`: the CLI's hooks).
   const clearBeforeDie = () => void liveRow?.clear();
@@ -342,14 +344,6 @@ export async function runSetup(ctx) {
   }
 }
 
-/**
- * Two turns of the event loop, so a Ctrl-C that came during a synchronous step (unpacking the
- * server, the sandbox trials) is handled now: Node runs a signal's handler only from the loop, and
- * setup's awaits on finished work never return to it (a walk started the server after a Ctrl-C).
- */
-const letSignalsIn = async () => {
-  for (let turn = 0; turn < 2; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-};
 
 async function setupSteps(ctx, { out, liveRow }) {
   const { layout, values, version } = ctx;
