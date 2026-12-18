@@ -1,5 +1,6 @@
 // The guard's check again after one that failed (t3Guard/recheck.mjs), and the control API that runs it.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -9,7 +10,7 @@ import { after, describe, it } from "node:test";
 
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
-import { STATE_FILE } from "../src/control/botsSettingsState.mjs";
+import { BOTS_SETTINGS_LOCK, STATE_FILE } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { writeEndpoints } from "../src/control/endpoints.mjs";
 import { startControlServer } from "../src/control/server.mjs";
@@ -377,6 +378,64 @@ describe("the launcher's control API checks the guard again", () => {
       assert.equal(checks, 1);
     } finally {
       await close();
+    }
+  });
+});
+
+describe("the guard's check again while another process holds the Bots' settings", () => {
+  it("a check that passes writes nothing, throws nothing, keeps the tools as they were and comes again; once the holder ends the next one opens them", async () => {
+    const port = await freePort();
+    const host = machine(`http://127.0.0.1:${port}`);
+    const timers = handTimers();
+    const errors = [];
+    let pass = false;
+    const checks = [];
+    const guardCheck = async (hook) => {
+      const result = pass ? { ok: true, command: hook.hooks[0].command, at: new Date().toISOString(), detail: "exit 2" } : { ok: false, command: hook?.hooks?.[0]?.command ?? null, at: new Date().toISOString(), detail: LATE };
+      checks.push(result.ok);
+      return result;
+    };
+    const server = await startControlServer({ port, paths: host.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, t3StartupMs: 60_000, guardCheck, guardRecheckTimers: { setTimer: timers.setTimer, clearTimer: timers.clearTimer }, onError: (error) => errors.push(error) });
+    const lock = path.join(host.paths.controlDir, BOTS_SETTINGS_LOCK);
+    let holder = null;
+    try {
+      // The start's check failed: the guarded tools are denied and a check again waits.
+      await waitFor(() => checks.length >= 1 && timers.waits.length >= 1, "the start's failed check and its recheck");
+      assert.deepEqual(guardedDenied(host), [...T3_GUARDED_TOOLS]);
+      // Another process, alive but paused, holds the Bots' settings.
+      holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+      fs.writeFileSync(lock, `${holder.pid} held ${new Date().toISOString()}\n`);
+      process.kill(holder.pid, "SIGSTOP");
+      const before = digest(host);
+      pass = true;
+      const waitsBefore = timers.waits.length;
+      const started = Date.now();
+      assert.equal(timers.fire(), true);
+      await waitFor(() => timers.waits.length > waitsBefore, "the check scheduled again", 5_000);
+      assert.ok(Date.now() - started < 2_000, `the launcher's thread went on (${Date.now() - started} ms)`);
+      assert.equal(checks.at(-1), true, "that check passed");
+      assert.equal(digest(host), before, "nothing was written without the lock");
+      assert.deepEqual(guardedDenied(host), [...T3_GUARDED_TOOLS], "the guarded tools stay as they were");
+      assert.ok(errors.some((error) => /bots-settings\.lock/.test(String(error?.message))), "the busy lock was reported, not thrown");
+      // The holder ends: the next check opens them.
+      process.kill(holder.pid, "SIGCONT");
+      holder.kill();
+      await new Promise((resolve) => holder.once("exit", resolve));
+      fs.rmSync(lock, { force: true });
+      assert.equal(timers.fire(), true);
+      await waitFor(() => guardedDenied(host).length === 0, "the guarded tools open", 5_000);
+      assert.equal(botsProviderInfo(host.paths).t3Guard, "ok");
+    } finally {
+      if (holder !== null && holder.exitCode === null && holder.signalCode === null) {
+        try {
+          process.kill(holder.pid, "SIGCONT");
+        } catch {
+          // gone
+        }
+        holder.kill();
+      }
+      fs.rmSync(lock, { force: true });
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 });

@@ -270,6 +270,8 @@ export async function startControlServer({
   guardRecheckAfterMs = RECHECK_AFTER_MS,
   /** The tool guard's check (t3Guard/api.mjs probeT3Guard); tests pass one that fails first. */
   guardCheck = probeT3Guard,
+  /** The recheck's timers (`{ setTimer, clearTimer }`, t3Guard/recheck.mjs); tests run them by hand. */
+  guardRecheckTimers = {},
   extraOrigins = [],
   onError = () => {},
   notifier = null,
@@ -478,6 +480,7 @@ export async function startControlServer({
         },
         afterMs: guardRecheckAfterMs,
         onError,
+        ...guardRecheckTimers,
       })
     : null;
   /**
