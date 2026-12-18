@@ -502,13 +502,15 @@ export async function probeSelfCheck(): Promise<Array<string>> {
   <button class="grown" data-testid="edge-under-bar" style="left: 20px; top: 330px; width: 24px; height: 24px">g</button>
   <div style="position: fixed; left: 0; right: 0; top: 300px; height: 26px; background: #eee"></div>
   <button class="grown" data-testid="under-sheet" style="left: 20px; top: 560px; width: 24px; height: 24px">h</button>
-  <div role="dialog" style="position: fixed; left: 0; right: 0; bottom: 0; height: 300px; background: #fff"></div>`;
+  <div role="dialog" style="position: fixed; left: 0; right: 0; bottom: 0; height: 300px; background: #fff"></div>
+  <button data-testid="with-key" style="left: 300px; top: 20px; width: 80px; height: 44px">Save<kbd>Ctrl+S</kbd></button>
+  <p style="position: absolute; left: 310px; top: 240px; margin: 0; width: 80px">Press <kbd>Ctrl+K</kbd> to search</p>`;
   const browser = (await launchChrome()) as { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
   try {
     const page = await browser.newPage({ width: 390, height: 844, mobile: true });
     // A phone's layout viewport (390 px wide), as the app's own meta tag gives it.
     await page.evaluate(`(document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1">', document.body.innerHTML = ${JSON.stringify(html)}, document.querySelectorAll("[data-scrolled]").forEach((node) => (node.scrollTop = Number(node.dataset.scrolled))), "noop")`);
-    const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }> };
+    const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }>; keyHints: Array<string> };
     const named = found.hitTargets.map((target) => target.testid).toSorted();
     const skipped = found.notTargets.map((target) => `${target.testid} (${target.why})`).toSorted();
     const problems: Array<string> = [];
@@ -516,6 +518,9 @@ export async function probeSelfCheck(): Promise<Array<string>> {
     const wantSkipped = ["under-sheet (covered)"];
     if (named.join() !== wantNamed.join()) problems.push(`named ${JSON.stringify(named)}, want ${JSON.stringify(wantNamed)}`);
     if (skipped.join() !== wantSkipped.join()) problems.push(`not targets ${JSON.stringify(skipped)}, want ${JSON.stringify(wantSkipped)}`);
+    // The key hints finder at a coarse pointer: the chip on a button is found, a key named in a sentence is not.
+    const wantKeys = ["SaveCtrl+S [Ctrl+S]"];
+    if ((found.keyHints ?? []).join() !== wantKeys.join()) problems.push(`key hints ${JSON.stringify(found.keyHints ?? null)}, want ${JSON.stringify(wantKeys)}`);
     return problems;
   } catch (error) {
     return [`the check could not run: ${error instanceof Error ? error.message : String(error)}`];
