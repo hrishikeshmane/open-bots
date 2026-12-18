@@ -30,7 +30,7 @@ fail](#checks-that-sometimes-fail).
 | `channels-telegram-e2e.ts` | `--only channels-telegram` | A Bot in Telegram and the router, stub Telegram | the suite | 2 min (load 5-5, suite) |
 | `chat-claude-fixes-e2e.ts` | `--only chat-claude-fixes` | Cards, Stop and Deny in the shapes real Claude sends, on the fake agent: a file-change card with no content, Stop while a card waits, Deny outside the fold, a request left pending on a finished run, "Writing", line breaks, an image upload, a Retry replayed once | the suite | 2 min (load 4-6, suite) |
 | `chat-feel-e2e.ts` | `--only chat-feel` | Paced replies, arrivals, the typing hold | the suite | 2 min (load 5-6, suite) |
-| `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll; typed lines keep the newest row above the composer, and move nothing while you have scrolled up | the suite | 2 min (load 5-7, suite) |
+| `chat-polish-e2e.ts` | `--only chat-polish` | Chat polish: your messages, links, scroll; typed lines keep the newest row above the composer, and move nothing while you have scrolled up | the suite | 1.5 min (93-96 s, load 11-16, suite) |
 | `claude-locked-down-e2e.ts` | `--only claude-locked-down` | A locked-down Claude Bot asked to run a command: before, the card and the sandbox; locked, no card, no tool offered, the witness never runs (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3.5 min (load 3-20), 12 checks |
 | `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, what `openbots status`, the setup row and Settings' Claude row say while it is refused and after signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 4 min (load 4-67), 23 checks |
 | `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 16 checks |
@@ -77,7 +77,7 @@ fail](#checks-that-sometimes-fail).
 | `proactive-e2e.ts` | `--only proactive` | The proactive loop and morning brief | the suite | 74 s (load 6-3, suite) |
 | `push-e2e.ts` | `--only push` | Push notifications | the suite | 73 s (load 5-4, suite) |
 | `queue-order-e2e.ts` | `--only queue-order` | Messages answered in the order sent, around a failed reply; no browser ([H8](#messages-answered-in-the-order-sent-around-a-failed-reply-h8)) | the suite | 31 s (load 22-17) |
-| `quiet-e2e.ts` | `--only quiet` | Quiet at rest | the suite | 22 min (load 3-3, suite) |
+| `quiet-e2e.ts` | `--only quiet` | Quiet at rest | the suite | 5 min (288-303 s, load 1-29, suite) |
 | `quiet-hours-e2e.ts` | `--only quiet-hours` | Settings › Notifications and quiet hours | the suite | 69 s (load 4-4, suite) |
 | `redirect-e2e.ts` | `--only redirect` | Deny and send | the suite | 48 s (load 4-4, suite) |
 | `reading-e2e.ts` | `--only reading` | A chat printed (whole, no sidebar or composer, dark ink), in forced colours (bubbles edged) and copied (who said what) | the suite | about 3 min (load ~30, alone) |
