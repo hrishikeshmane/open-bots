@@ -52,6 +52,10 @@ describe("the context ring", () => {
     for (const percent of [0, 0.0075, 2, 4.8, null]) expect(draw(at(percent))).toBeNull();
   });
 
+  it("shows once the chat was summarised, however small it is now (right after a Tidy up)", () => {
+    expect(draw({ ...at(4), compactions: 1, lastCompactedAt: "2026-12-18T04:59:00.000Z" })?.getAttribute("data-percent")).toBe("4");
+  });
+
   it("shows from the point it draws an arc", () => {
     expect(draw(at(5))?.getAttribute("data-percent")).toBe("5");
     expect(draw(at(62))?.getAttribute("data-percent")).toBe("62");

@@ -4,11 +4,11 @@
  * is ("62% · 124k/200k"), what loads every turn (who the Bot is, its memory, the chat: bot-kit
  * `gaugeLines`, estimates marked "~"), how often it was summarised, and offers Tidy up (T3's own
  * `/compact`, a turn of its own) and Start fresh. Nothing shows until the provider reports usage and
- * the ring has an arc to draw (bot-ui `meterShowsArc`, about 5%): below that it is a dot on a faint
- * track, which reads as a loading spinner (after a refused turn the chat is near 0%). Start fresh and
- * Tidy up stay in the `/` menu meanwhile. When it comes into view in an open chat it fades in
- * (opacity only: nothing travels, so reduced motion has nothing to drop); a chat opened past it
- * shows it at once.
+ * the ring has an arc to draw (bot-ui `meterShowsArc`, about 5%) or the chat was summarised: below
+ * that it is a dot on a faint track, which reads as a loading spinner (after a refused turn the chat
+ * is near 0%). Start fresh and Tidy up stay in the `/` menu meanwhile. When it comes into view in
+ * an open chat it fades in (opacity only: nothing travels, so reduced motion has nothing to drop);
+ * a chat opened past it shows it at once.
  */
 import { gaugeLines, summarisedLine } from "@open-bots/bot-kit/chat";
 import { renderPersonaFiles, SESSION_START_FILES } from "@open-bots/bot-kit/bots";
@@ -59,7 +59,8 @@ function personaBytes(spec: BotSpec | null): number | null {
 type ContextRingProps = Omit<Parameters<typeof ShownRing>[0], "entering">;
 
 export const ContextRing = memo(function ContextRing(props: ContextRingProps) {
-  const shows = meterShowsArc(props.context.usedPercentage);
+  // Or once the chat was summarised: right after a Tidy up it is small again, and the ring is where it says so.
+  const shows = meterShowsArc(props.context.usedPercentage) || props.context.compactions > 0;
   // It fades in only when it comes into view in an open chat; a chat that opens past it shows it at once.
   const wasHidden = useRef(!shows);
   if (!shows) wasHidden.current = true;
