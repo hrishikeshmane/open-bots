@@ -19,6 +19,7 @@ import { CheckIcon, CopyIcon, SparkleIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
+import { providerSignIn } from "../../lib/desktop";
 import { recheck, setUpBots } from "../connection/launcher";
 import { CommandLine, PHONE_TAP } from "../connection/ui";
 import { ClaudeSignInAction, useSignInProbe } from "./ClaudeSignIn";
@@ -60,6 +61,16 @@ export const openSignInTab = (): Window | null => window.open("", "_blank");
 
 const RUNNING_SIGN_IN = ["starting", "waiting", "checking"];
 const running = (state: ClaudeSetupState | null) => state !== null && (["downloading", "checking"].includes(state.install.phase) || RUNNING_SIGN_IN.includes(state.signIn.phase));
+
+/**
+ * The line under the button, by what it does first. "set-up" is also the Bots turned off, or not set
+ * up, on a computer whose Claude Code is installed and signed in: it never says Claude Code is fetched.
+ */
+const START_LINES = {
+  "set-up": "OpenBots sets your Bots up, and gets Claude Code if this computer has none.",
+  install: "OpenBots gets Claude Code for your Bots, then you sign in.",
+  "sign-in": "You'll sign in to your Claude account in your browser.",
+} as const;
 
 export function ConnectClaude(props: {
   readonly environmentId: EnvironmentId | null;
@@ -255,7 +266,7 @@ function StepBody(props: {
             {props.busy ? <Spinner className="size-4" /> : null}
             {props.again ? "Sign in again" : "Connect Claude"}
           </Button>
-          <p className="text-13 text-balance text-muted-foreground max-md:text-14">{step.then === "sign-in" ? "You'll sign in to your Claude account in your browser." : "OpenBots gets Claude Code for your Bots, then you sign in."}</p>
+          <p className="text-13 text-balance text-muted-foreground max-md:text-14">{START_LINES[step.then]}</p>
           {errorLine}
           {/* The card asks the server again only once a sign-in runs: here the other way does it itself while open. */}
           {props.unsupported || props.error || (props.otherWayAtOnce && step.then === "sign-in") ? <OtherWay environmentId={props.environmentId} loginCommand={props.loginCommand} probes url={null} /> : null}
@@ -427,7 +438,8 @@ function OtherWay(props: { readonly url: string | null; readonly loginCommand: s
   const command = props.loginCommand || "claude";
   return (
     <div className="grid w-full gap-2 rounded-xl bg-control/50 p-3 text-start enter-drop" data-testid="connect-claude-other">
-      <p className="text-13 text-muted-foreground max-md:text-14">On the computer OpenBots runs on, open a terminal, run this, then type /login. This page moves on by itself.</p>
+      {/* The desktop app opens Terminal with Claude Code's own sign-in (ClaudeSignInAction): nothing to run or type there. */}
+      <p className="text-13 text-muted-foreground max-md:text-14">{providerSignIn("claude").kind === "copy" ? "On the computer OpenBots runs on, open a terminal, run this, then type /login. This page moves on by itself." : "Sign in to Claude Code in a Terminal window instead. This page moves on by itself."}</p>
       <ClaudeSignInAction environmentId={props.environmentId} fallback={<CommandLine command={command} />} probes={props.probes !== true} provider="claude" />
     </div>
   );
