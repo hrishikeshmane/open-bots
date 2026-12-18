@@ -476,7 +476,7 @@ function ItsBrowser(props: { readonly bot: DetailsBot; readonly live: ComputerLi
               >
                 <span className="min-w-0 flex-1 truncate">{row.label}</span>
                 <span className="shrink-0 text-13 text-muted-foreground tabular-nums">{row.count}</span>
-                <ChevronRightIcon aria-hidden="true" className={cn("size-3.5 shrink-0 text-faint transition-transform duration-(--duration-color)", expanded && "rotate-90")} />
+                <ChevronRightIcon aria-hidden="true" className={cn("size-3.5 shrink-0 text-faint transition-transform duration-(--duration-color) motion-reduce:transition-none", expanded && "rotate-90")} />
               </button>
               {expanded ? <div className="enter-fade px-3 pt-1 pb-3">{row.body}</div> : null}
             </div>

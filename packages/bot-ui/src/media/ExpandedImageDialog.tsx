@@ -32,8 +32,16 @@ export interface ExpandedImageDialogProps {
   readonly onClose: () => void;
 }
 
-const OPEN_MS = 280;
-const CLOSE_MS = 240;
+/** A CSS time token in ms (`280ms`, or `.28s` as the minified CSS spells it). */
+const readMs = (token: string, fallback: number) => {
+  const text = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  const number = Number.parseFloat(text);
+  if (!Number.isFinite(number)) return fallback;
+  return text.endsWith("ms") ? number : text.endsWith("s") ? number * 1000 : fallback;
+};
+/** The open and close morphs' times (theme.css), read when each starts. */
+const openMs = () => readMs("--duration-lightbox", 280);
+const closeMs = () => readMs("--duration-lightbox-exit", 240);
 /** The chat thumbnail's corner (rounded-xl), which the morph starts from. */
 const THUMBNAIL_RADIUS = 12;
 /** One pixel past the image's own corner, so its ring survives the clip. */
@@ -97,7 +105,7 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
   const attachPopup = useCallback((popup: HTMLDivElement | null) => {
     popupRef.current = popup;
     if (popup === null || !lastInputWasPointer()) return;
-    for (const layer of fadeLayers()) layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: OPEN_MS, easing: ease("--ease-out") });
+    for (const layer of fadeLayers()) layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: openMs(), easing: ease("--ease-out") });
   }, []);
 
   // The image stays hidden until the first one (or its failure) has its laid-out box, then grows in.
@@ -111,9 +119,9 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
     if (reveal === null || stage === null || !lastInputWasPointer()) return;
     if (reveal === "morph" && origin !== null && !reducedMotion() && isOnScreen(origin, viewport())) {
       const morph = morphFrom(origin, stage.getBoundingClientRect(), THUMBNAIL_RADIUS);
-      stage.animate([{ transform: morphTransform(morph), clipPath: morphClip(morph) }, { transform: "none", clipPath: OPEN_CLIP }], { duration: OPEN_MS, easing: ease("--ease-drawer") });
+      stage.animate([{ transform: morphTransform(morph), clipPath: morphClip(morph) }, { transform: "none", clipPath: OPEN_CLIP }], { duration: openMs(), easing: ease("--ease-drawer") });
     } else {
-      stage.animate([{ opacity: 0, transform: reducedMotion() ? "none" : "scale(0.96)" }, { opacity: 1, transform: "none" }], { duration: OPEN_MS, easing: ease("--ease-out") });
+      stage.animate([{ opacity: 0, transform: reducedMotion() ? "none" : "scale(0.96)" }, { opacity: 1, transform: "none" }], { duration: openMs(), easing: ease("--ease-out") });
     }
   }, [reveal]);
 
@@ -149,7 +157,7 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
     const reduce = reducedMotion();
     const box: Box = stage.getBoundingClientRect();
     const morph = !reduce && reveal === "morph" && morphing && !failed && origin !== null && isOnScreen(origin, viewport()) ? morphFrom(origin, box, THUMBNAIL_RADIUS) : null;
-    const options = { duration: CLOSE_MS, fill: "forwards" } as const;
+    const options = { duration: closeMs(), fill: "forwards" } as const;
     const animations = [
       morph
         ? stage.animate([{ ...from, clipPath: from.clipPath === "none" ? OPEN_CLIP : from.clipPath }, { transform: morphTransform(morph), clipPath: morphClip(morph), opacity: 1 }], { ...options, easing: ease("--ease-drawer") })
