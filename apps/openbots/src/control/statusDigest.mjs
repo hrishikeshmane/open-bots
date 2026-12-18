@@ -89,6 +89,24 @@ const epoch = (iso) => {
   return Number.isFinite(value) ? value : 0;
 };
 
+/**
+ * Each Bot's limits status for one digest: the limits service's reader reads its files and the Bot
+ * list once for every Bot (asking botStatus per Bot read every Bot's files once per Bot). A reader
+ * that fails leaves every Bot's count unknown, as each botStatus would have; a service without
+ * one (a test's) is asked per Bot.
+ */
+async function limitsReader(limits) {
+  if (typeof limits.botStatusReader !== "function") return (slug) => limits.botStatus(slug);
+  try {
+    const read = await limits.botStatusReader();
+    return async (slug) => read(slug);
+  } catch {
+    return async () => {
+      throw new Error("limits unreadable");
+    };
+  }
+}
+
 /** The digest now: every Bot with a project on the server. */
 export async function collectStatus({ paths, connect, limits = null, now = Date.now }) {
   if (connect === null) throw new GuardError(503, "The server isn't connected to the launcher yet.");
@@ -107,6 +125,7 @@ export async function collectStatus({ paths, connect, limits = null, now = Date.
     // no ledger, or one that can't be read: nothing waits there
   }
   const clock = await readClock(paths).catch(() => null);
+  const limitsOf = limits === null ? null : await limitsReader(limits);
   const bots = await connect(async (session) => {
     const [projects, threads, routines] = await Promise.all([session.listProjects(), session.listThreads(), session.listRoutines()]);
     const records = kits.directory.joinBotRecords({ listing, projects, threads, specs });
@@ -127,9 +146,9 @@ export async function collectStatus({ paths, connect, limits = null, now = Date.
         chats.push({ ...digestChatRow(thread, view, kits.script), title: home ? name : thread.title, home, lastMessage, pendingDetail, pendingTarget });
       }
       let runsToday = null;
-      if (limits !== null) {
+      if (limitsOf !== null) {
         try {
-          const status = await limits.botStatus(record.slug);
+          const status = await limitsOf(record.slug);
           runsToday = { count: status.today.automaticRuns, cap: status.limits.runsPerDay, paused: status.pause !== null };
         } catch {
           runsToday = null;

@@ -98,6 +98,8 @@ export function createHandoffWorker({
    * behavior): into the home chat.
    */
   connect = null,
+  /** The Bots a handoff can name (handoffBots.mjs); tests count its calls. */
+  listHandoffBots = handoffBots,
 }) {
   let stopping = false;
   let controller = null;
@@ -197,7 +199,7 @@ export function createHandoffWorker({
   };
 
   const titles = () => new Map([...projects.values()].map((project) => [project.id, project.title]));
-  const botsNow = () => handoffBots(paths, titles());
+  const botsNow = () => listHandoffBots(paths, titles());
 
   /** Why `bot` receives nothing now (its cap on automatic work), or null. */
   async function pausedReason(bot) {
@@ -751,14 +753,17 @@ export function createHandoffWorker({
   async function sweep() {
     const { kit, delivery: d } = await kits();
     const nowMs = now();
-    const bots = botsNow();
+    // The Bots are listed when an open record is looked at, once per sweep: with none open (an
+    // idle install) the sweep reads no Bot's files (a listing reads every Bot's state).
+    let listed = null;
+    const bots = () => (listed ??= botsNow());
     await update((records) => {
       let changed = false;
       const next = records.map((record) => {
         let result = kit.expire(record, nowMs);
         if (kit.OPEN_HANDOFF_STATES.has(result.state) && !inflight.has(result.id)) {
-          const source = bots.find((bot) => bot.botId === result.source.botId);
-          const target = bots.find((bot) => bot.botId === result.target.botId);
+          const source = bots().find((bot) => bot.botId === result.source.botId);
+          const target = bots().find((bot) => bot.botId === result.target.botId);
           const goneSource = source === undefined || source.identity !== result.source.identity;
           const goneTarget = target === undefined || target.identity !== result.target.identity;
           if ((goneSource || goneTarget) && result.state !== "working") result = { ...result, state: result.answer !== null ? "kept" : "refused", reason: `${goneSource ? "The sending Bot" : "The receiving Bot"} was deleted.`, updatedAt: nowIso(nowMs) };

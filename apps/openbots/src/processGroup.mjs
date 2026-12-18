@@ -56,9 +56,9 @@ export function groupMembers(pgid, run = spawnSync) {
  * id means our group emptied and that id now belongs to a new process, which may lead a group of its
  * own (someone's editor, a build) under the same number. So before every look that could lead to a
  * signal, and again right before each signal: a live process with pid `pgid` means nothing of ours is
- * left, and nothing is signalled.
+ * left, and nothing is signalled. `onSignal(name)` is told each signal it sent (stop's timings).
  */
-export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = TERM_GRACE_MS, killMs = KILL_GRACE_MS, kill = process.kill, members = groupMembers, sleep = nap, step = 100 } = {}) {
+export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = TERM_GRACE_MS, killMs = KILL_GRACE_MS, kill = process.kill, members = groupMembers, sleep = nap, step = 100, onSignal = () => {} } = {}) {
   if (!Number.isInteger(pgid) || pgid <= 1) return [];
   // "gone": no process of ours is in the group (it emptied, or its id is someone else's now).
   const gone = () => alive(pgid, kill) || !groupAlive(pgid, kill);
@@ -78,6 +78,7 @@ export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = T
       // EPERM: what is there now is someone else's, never signalled again.
       return error?.code === "EPERM" ? members(pgid) : [];
     }
+    onSignal(signal);
     if (await until(grace)) return [];
   }
   return members(pgid);

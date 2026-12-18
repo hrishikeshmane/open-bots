@@ -126,7 +126,10 @@ entry (`@open-bots/bot-kit/<area>`).
 into the checkout's packages (`test/kit.test.mjs`; its exceptions name single dev-only files).
 - **The command:** `bin/openbots.mjs` reads the options and picks a group. Each group in
   `src/cli/<group>.mjs` takes the one `cli` object from `src/cli/context.mjs`. What every
-  command prints is pinned byte for byte (`test/cliOutput.test.mjs`).
+  command prints is pinned byte for byte (`test/cliOutput.test.mjs`). Its one static import is
+  `src/setupInterrupt.mjs` (a setup's Ctrl-C from the first moment: a static import list is all
+  read before any of it runs); the rest is loaded after it with `await import`, and so is anything
+  added (`test/setupInterrupt.test.mjs`).
 - **The control API:** `control/server.mjs` holds the route table and the checks every request
   passes (loopback, Host, Origin, bearer, scope). Handlers live in `control/<area>Api.mjs` as
   `<area>Routes(deps)`, and scopes in `control/scopes.mjs`. Every route of every area refuses a

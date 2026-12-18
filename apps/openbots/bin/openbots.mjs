@@ -11,28 +11,35 @@
 // `start` records its ports (run/ports.json); every later command uses them by default.
 // This file reads the options, prints the help and picks the command; the commands themselves are
 // in src/cli/ (context.mjs: the state they share; lifecycle, pairing, install, delegations).
-import { spawnSync } from "node:child_process";
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { parseArgs } from "node:util";
 
-import { bareCommand } from "../src/cli/bareCommand.mjs";
-import { createCliContext, diskFullWords, runFiles } from "../src/cli/context.mjs";
-import { runDelegations } from "../src/cli/delegations.mjs";
-import { runInstall } from "../src/cli/install.mjs";
-import { runLifecycle } from "../src/cli/lifecycle.mjs";
-import { runPairing } from "../src/cli/pairing.mjs";
-import { runStatus } from "../src/cli/status.mjs";
-import { appPaths, linkRuntime, writeNodeShim } from "../src/install.mjs";
-import { PACKAGED } from "../src/kit.mjs";
-import { keepLoopbackOffProxy } from "../src/loopbackProxy.mjs";
-import { APP_DIR, assertIsolated, canonicalPath, resolveLayout } from "../src/paths.mjs";
-import { readRecordedPorts, resolvePorts } from "../src/ports.mjs";
-import { terminalQr } from "../src/remote/qr.mjs";
-import { applyHostEnv, applyServiceEnv, HOST_LAYOUT_VARIABLES } from "../src/serviceEnv.mjs";
-import { handOffArgs } from "../src/setup.mjs";
-import { wordOf } from "../src/statusWords.mjs";
-import { RELEASE_REPO } from "../src/update.mjs";
+// Ctrl-C from the first moment of a setup (setupInterrupt.mjs): this one is read and run before the
+// rest of the launcher, which the lines below load only then (a static import list is all read first).
+import { letSignalsIn } from "../src/setupInterrupt.mjs";
+
+const { spawnSync } = await import("node:child_process");
+const fs = await import("node:fs");
+const path = await import("node:path");
+const { parseArgs } = await import("node:util");
+
+const { bareCommand } = await import("../src/cli/bareCommand.mjs");
+const { createCliContext, diskFullWords, runFiles } = await import("../src/cli/context.mjs");
+const { runDelegations } = await import("../src/cli/delegations.mjs");
+const { runInstall } = await import("../src/cli/install.mjs");
+const { runLifecycle } = await import("../src/cli/lifecycle.mjs");
+const { runPairing } = await import("../src/cli/pairing.mjs");
+const { runStatus } = await import("../src/cli/status.mjs");
+const { appPaths, linkRuntime, writeNodeShim } = await import("../src/install.mjs");
+const { PACKAGED } = await import("../src/kit.mjs");
+const { keepLoopbackOffProxy } = await import("../src/loopbackProxy.mjs");
+const { APP_DIR, assertIsolated, canonicalPath, resolveLayout } = await import("../src/paths.mjs");
+const { readRecordedPorts, resolvePorts } = await import("../src/ports.mjs");
+const { terminalQr } = await import("../src/remote/qr.mjs");
+const { applyHostEnv, applyServiceEnv, HOST_LAYOUT_VARIABLES } = await import("../src/serviceEnv.mjs");
+const { handOffArgs } = await import("../src/setup.mjs");
+const { wordOf } = await import("../src/statusWords.mjs");
+const { RELEASE_REPO } = await import("../src/update.mjs");
+// A Ctrl-C while it loaded ends a setup here, before anything runs (Node runs a handler only from its loop).
+await letSignalsIn();
 
 // Everything the launcher and the T3 it starts write is owner-only (fresh-install QA FI-15).
 process.umask(0o077);

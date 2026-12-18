@@ -137,6 +137,26 @@ async function until(page: Page, expression: string, timeout = 15_000): Promise<
   }
   return false;
 }
+/**
+ * The launcher's own logs, last lines of each, for a failure whose cause is behind a request the
+ * page is still waiting on (a Bot's folder made, an app added): the runner keeps only this output.
+ */
+function launcherTail(why: string, lines = 30) {
+  try {
+    launcherTailOf(why, lines);
+  } catch (error) {
+    process.stdout.write(`--- the launcher's logs (${why}): unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+function launcherTailOf(why: string, lines: number) {
+  const dir = layout.logDir;
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith(".log")).sort() : [];
+  process.stdout.write(`--- the launcher's logs (${why}): ${files.length === 0 ? "none" : files.join(", ")}\n`);
+  for (const name of files) {
+    const tail = fs.readFileSync(path.join(dir, name), "utf8").trimEnd().split("\n").slice(-lines);
+    process.stdout.write(`--- ${name} (last ${tail.length} lines)\n${tail.map((line) => `    ${line.slice(0, 400)}`).join("\n")}\n`);
+  }
+}
 const text = (page: Page, selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
 /** The popup the click opened: the page target at the fake service's sign-in page. */
 async function popupAt(fragment: string, timeoutMs = 15_000) {
@@ -368,7 +388,10 @@ try {
   }
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await press(page, "[data-testid=url-add]");
-  await page.waitFor("[data-testid=app-added]");
+  await page.waitFor("[data-testid=app-added]").catch((error: Error) => {
+    launcherTail("no app-added line");
+    throw error;
+  });
   check("url: an app with no sign-in is added and said so", ((await text(page, "[data-testid=app-added]")) ?? "").startsWith("Added Tools. It needs no sign-in."), await text(page, "[data-testid=app-added]"));
 
   // ---- the dialog from the sidebar pill
@@ -405,6 +428,10 @@ try {
   await page.goto(`${web}/bots/openbot`);
   const cardShown = await until(page, `document.querySelector("[data-testid=first-run][data-bubble=jobs]")`, 30_000);
   check("first run: the card of starter jobs", cardShown);
+  if (!cardShown) {
+    process.stdout.write(`     the page: ${((await page.evaluate(`location.pathname + " | " + document.body.innerText.replace(/\\s+/g, " ").slice(0, 400)`)) as string)}; requests open: ${page.openRequests().join("; ") || "none"}\n`);
+    launcherTail("no first-run card");
+  }
   if (cardShown) {
     const noticed = (await text(page, "[data-testid=first-run][data-bubble=noticed]")) ?? "";
     check("first run: what it sees names Gmail as connected", /I can already use [^.]*Gmail/.test(noticed), noticed);

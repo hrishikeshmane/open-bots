@@ -670,6 +670,35 @@ describe("the answerer", () => {
     assert.deepEqual(botsProviderInfo(m.paths, { env: { PATH: "/usr/bin:/bin" } }).savedRules.broken.map((entry) => [entry.botId, /audit is altered/.test(entry.reason)]), [["scout", true]]);
   });
 
+  it("the readiness report reads a Bot's state only when the Bot has a rules store, and still names a broken one", async () => {
+    const m = machine();
+    const { botsProviderInfo } = await import("../src/control/botsProviderInfo.mjs");
+    const env = { env: { PATH: "/usr/bin:/bin" } };
+    const stateFile = path.join(m.paths.botsStateDir, "scout", "state.json");
+    let reads = 0;
+    const open = fsDefault.openSync;
+    fsDefault.openSync = (file, ...rest) => {
+      if (String(file) === stateFile) reads += 1;
+      return open(file, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(botsProviderInfo(m.paths, env).savedRules.broken, []);
+      assert.equal(reads, 0, "no rules store: nothing to check, the Bot's state is not read");
+      const target = path.join(m.folder, "notes", "a.md");
+      addRule(m.paths, "scout", { identity: m.identity, kind: "edit", match: { path: target }, origin: { threadId: "thread-0", requestId: "req-0" } });
+      assert.deepEqual(botsProviderInfo(m.paths, env).savedRules.broken, []);
+      assert.ok(reads > 0, "a store: checked against the Bot's identity");
+      const store = path.join(m.paths.rulesDir, "scout.json");
+      fs.rmSync(store);
+      fs.mkdirSync(store);
+      assert.deepEqual(botsProviderInfo(m.paths, env).savedRules.broken.map((entry) => [entry.botId, /not a regular file/.test(entry.reason)]), [["scout", true]], "something else at the store's path is still a broken store");
+    } finally {
+      fsDefault.openSync = open;
+      syncBuiltinESMExports();
+    }
+  });
+
   it("never answers with a rule suspended while it read the card (the few-second wait for the projection)", async () => {
     const m = machine();
     const target = path.join(m.folder, "notes", "a.md");
