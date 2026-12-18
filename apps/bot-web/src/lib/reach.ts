@@ -40,10 +40,12 @@ export const RESTART_CAP_MS = 30_000;
  * answering, and, on this computer only, the app's own address too (the launcher serves both and
  * restarts both; a phone that can't reach the computer can't tell a restart from sleep).
  */
-export function reachState(input: { readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean; readonly restarting?: boolean; readonly local?: boolean }): ReachState {
+export function reachState(input: { readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean; readonly restarting?: boolean; readonly stopping?: boolean; readonly local?: boolean }): ReachState {
   if (!input.online) return "phone-offline";
   if (input.restarting === true && (input.appReachable === false ? input.local === true : input.serverDown)) return "restarting";
   if (input.appReachable === false) return "computer-unreachable";
+  // Stopped on purpose, on this computer: it isn't running, though its page still answers a moment.
+  if (input.stopping === true && input.local === true && input.serverDown) return "computer-unreachable";
   if (input.serverDown) return "server-down";
   return "live";
 }
@@ -69,6 +71,13 @@ export function launcherRestarting(word: LauncherWord | null, now: number, capMs
   if (stopping.for !== "restart") return false;
   const at = Date.parse(stopping.at);
   return Number.isFinite(at) && now - at < capMs;
+}
+
+/** Whether the launcher's last word is that it stops on purpose (`openbots stop`): OpenBots won't be running, whatever still answers for a moment. */
+export function useServerStopping(down: boolean): boolean {
+  const health = useLauncherTopic(healthTopic, true);
+  const stopping = health.status === "ready" || (health.status === "error" && health.value !== null) ? (health.value?.stopping ?? null) : null;
+  return down && stopping?.for === "stop";
 }
 
 /** `launcherRestarting` that turns false by itself once a restart's cap has passed, or once the server has been down that long. */
@@ -114,46 +123,52 @@ export const NOTICE_HOLD_MS = 4_000;
  */
 export const PROBE_WAIT_MS = 1_500;
 
-/** The reason a notice shows, when it started showing, and since when the next one is not known yet. */
+/**
+ * How long a reason must last before a notice says it: shorter is a passing state on the way to
+ * the real one (while OpenBots stops, "restarting" lasted 32 ms before the launcher's word "stop"
+ * was heard), not something to read.
+ */
+export const NOTICE_SETTLE_MS = 300;
+
+/** The reason a notice shows and since when, and the next one waiting to settle and since when. */
 export interface SteadyReason<T> {
   readonly shown: T | null;
   readonly since: number;
-  readonly unknownSince: number | null;
+  readonly next: T | null;
+  readonly nextSince: number;
 }
 
+export const NO_REASON: SteadyReason<never> = Object.freeze({ shown: null, since: 0, next: null, nextSince: 0 });
+
 /**
- * The reason a notice shows next (pure). `value` null: the state is over, said at once. `known`
- * false: the reason can't be told yet (the probe hasn't answered): whatever shows stays, and with
- * nothing showing `value` shows only after `waitMs`. A known reason replaces another only after the
- * one showing has held for `holdMs`. `wakeAt`: when to look again (null: nothing waits).
+ * The reason a notice shows next (pure). `value` null: the state is over, said at once. A reason
+ * shows once it has lasted `settleMs`, or `waitMs` when it can't be told yet (`known` false: the
+ * probe hasn't answered), and replaces another only once that one has shown for `holdMs`. While
+ * a reason shows, one that can't be told yet changes nothing. `wakeAt`: when to look again.
  */
 export function steadyReason<T>(
   prev: SteadyReason<T>,
   value: T | null,
   known: boolean,
   now: number,
-  holdMs = NOTICE_HOLD_MS,
-  waitMs = PROBE_WAIT_MS,
-): { readonly next: SteadyReason<T>; readonly wakeAt: number | null } {
-  if (value === null) return { next: prev.shown === null && prev.unknownSince === null ? prev : { shown: null, since: now, unknownSince: null }, wakeAt: null };
-  if (!known) {
-    const unknownSince = prev.unknownSince ?? now;
-    if (prev.shown !== null) return { next: prev.unknownSince === null ? { ...prev, unknownSince } : prev, wakeAt: null };
-    if (now - unknownSince >= waitMs) return { next: { shown: value, since: now, unknownSince: null }, wakeAt: null };
-    return { next: prev.unknownSince === null ? { ...prev, unknownSince } : prev, wakeAt: unknownSince + waitMs };
-  }
-  if (prev.shown === value) return { next: prev.unknownSince === null ? prev : { ...prev, unknownSince: null }, wakeAt: null };
-  if (prev.shown === null || now - prev.since >= holdMs) return { next: { shown: value, since: now, unknownSince: null }, wakeAt: null };
-  return { next: prev.unknownSince === null ? prev : { ...prev, unknownSince: null }, wakeAt: prev.since + holdMs };
+  timing: { readonly holdMs?: number; readonly settleMs?: number; readonly waitMs?: number } = {},
+): { readonly state: SteadyReason<T>; readonly wakeAt: number | null } {
+  const { holdMs = NOTICE_HOLD_MS, settleMs = NOTICE_SETTLE_MS, waitMs = PROBE_WAIT_MS } = timing;
+  if (value === null) return { state: prev.shown === null && prev.next === null ? prev : { shown: null, since: now, next: null, nextSince: now }, wakeAt: null };
+  if (value === prev.shown || (!known && prev.shown !== null)) return { state: prev.next === null ? prev : { ...prev, next: null }, wakeAt: null };
+  const nextSince = value === prev.next ? prev.nextSince : now;
+  const readyAt = Math.max(nextSince + (known ? settleMs : waitMs), prev.shown === null ? 0 : prev.since + holdMs);
+  if (now >= readyAt) return { state: { shown: value, since: now, next: null, nextSince: now }, wakeAt: null };
+  return { state: { ...prev, next: value, nextSince }, wakeAt: readyAt };
 }
 
 /** `steadyReason` held across renders, waking itself when a held reason may change. */
 export function useSteadyReason<T>(value: T | null, known = true): T | null {
-  const ref = useRef<SteadyReason<T>>({ shown: null, since: 0, unknownSince: null });
-  const { next, wakeAt } = steadyReason(ref.current, value, known, performance.now());
-  ref.current = next;
+  const ref = useRef<SteadyReason<T>>(NO_REASON);
+  const { state, wakeAt } = steadyReason(ref.current, value, known, performance.now());
+  ref.current = state;
   useWakeAt(wakeAt);
-  return next.shown;
+  return state.shown;
 }
 
 /**

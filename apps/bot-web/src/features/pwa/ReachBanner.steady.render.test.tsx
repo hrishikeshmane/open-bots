@@ -15,10 +15,10 @@ vi.mock("../connection/health", () => ({ useActiveServer: () => ({ environment: 
 vi.mock("../connection/desktopStart", () => ({ onMac: false, startFromDesktop: null }));
 vi.mock("../connection/StartOpenBots", () => ({ StartOpenBots: () => null }));
 // The probe forgets its answer whenever it is not asked (as useAppReach does).
-vi.mock("../../lib/reach", async (load) => ({ ...(await load<typeof import("../../lib/reach")>()), useAppReach: (when: boolean) => (when ? page.reachable : null), useServerRestarting: () => false }));
+vi.mock("../../lib/reach", async (load) => ({ ...(await load<typeof import("../../lib/reach")>()), useAppReach: (when: boolean) => (when ? page.reachable : null), useServerRestarting: () => false, useServerStopping: () => false }));
 
 const { ReachBanner } = await import("./ReachBanner");
-const { NOTICE_HOLD_MS, publishReachCause } = await import("../../lib/reach");
+const { NOTICE_HOLD_MS, NOTICE_SETTLE_MS, publishReachCause } = await import("../../lib/reach");
 vi.spyOn(performance, "now").mockImplementation(() => page.now);
 
 class Observer {
@@ -48,6 +48,7 @@ describe("the reach banner while OpenBots stops", () => {
       await step(0, "server-down", null),
       await step(60, "server-down", false),
       // A reconnect attempt, then it fails again; the probe answers again a moment later.
+      await step(60 + NOTICE_SETTLE_MS, "server-down", false),
       await step(400, "connecting", null),
       await step(700, "server-down", null),
       await step(900, "server-down", false),
@@ -55,8 +56,9 @@ describe("the reach banner while OpenBots stops", () => {
       await step(2_100, "server-down", false),
       await step(2_100 + NOTICE_HOLD_MS, "server-down", false),
     ];
-    expect(seen[0]).toBeNull();
-    expect(seen.slice(1)).toEqual(Array(seen.length - 1).fill("OpenBots isn't running on this computer"));
+    // Nothing until the probe's answer has lasted NOTICE_SETTLE_MS, then that one through every try.
+    expect(seen.slice(0, 2)).toEqual([null, null]);
+    expect(seen.slice(2)).toEqual(Array(seen.length - 2).fill("OpenBots isn't running on this computer"));
     // Back: gone at once, held reason or not.
     expect(await step(2_200 + NOTICE_HOLD_MS, "connected", null)).toBeNull();
     act(() => root.unmount());
@@ -72,6 +74,8 @@ describe("the reach banner while OpenBots stops", () => {
     await act(async () => root.render(createElement(ReachBanner)));
     expect(host.querySelector("[data-testid=reach-banner]")).toBeNull();
     page.now += PROBE_WAIT_MS;
+    await act(async () => root.render(createElement(ReachBanner)));
+    page.now += 1;
     await act(async () => root.render(createElement(ReachBanner)));
     expect(host.querySelector("[data-testid=reach-banner] p")?.textContent).toBe("OpenBots' server isn't answering");
     page.health = "connected";

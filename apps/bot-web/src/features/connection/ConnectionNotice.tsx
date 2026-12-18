@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
-import { appSavedHere, reachCopy, useAppReach, useOutageHealth, useServerRestarting, useSteadyReason } from "../../lib/reach";
+import { appSavedHere, reachCopy, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { useSignedOutShown } from "./signedOut";
@@ -43,12 +43,14 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
   // The launcher says it brings the server back: "Restarting…", and no command (qa-fresh Q-05).
   const restarting = useServerRestarting(health.state === "server-down", current.state === "connected" || current.state === "syncing");
   const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+  // Stopped on purpose, on this computer: it isn't running, though its page still answers a moment.
+  const stopped = useServerStopping(health.state === "server-down") && loopback;
   const quiet = health.state === "connected" || health.state === "connecting" || health.state === "syncing" || (health.state === "none" && !props.showNone);
   const now = quiet
     ? null
     : health.state === "server-down" && restarting && (appReachable !== false || loopback)
       ? "restarting"
-      : health.state === "server-down" && appReachable === false
+      : health.state === "server-down" && (appReachable === false || stopped)
         ? "computer-unreachable"
         : health.state;
   // One reason at a time, held long enough to read; "unreachable" waits for the probe that can tell

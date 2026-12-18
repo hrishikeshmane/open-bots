@@ -14,7 +14,7 @@ import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
 import { StartOpenBots } from "../connection/StartOpenBots";
 import { CodeText, CommandLine, launcherCli } from "../connection/ui";
-import { appSavedHere, publishReachCause, reachCause, reachCopy, reachState, readLastOpen, useAppReach, useOutageHealth, useServerRestarting, useSteadyReason, type LastOpen } from "../../lib/reach";
+import { appSavedHere, publishReachCause, reachCause, reachCopy, reachState, readLastOpen, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason, type LastOpen } from "../../lib/reach";
 import { useShell } from "../../app/shell/ShellContext";
 
 const CHAT_ROUTE = /^\/(bots\/[a-z0-9][a-z0-9-]*|threads\/[^/]+\/[^/]+)\/?$/;
@@ -107,7 +107,8 @@ export function ReachBanner() {
   // word was "restart"), never a command to run then; a stop on purpose says so at once (Q-05).
   const restarting = useServerRestarting(serverDown, current.state === "connected" || current.state === "syncing");
   const local = isLoopback(window.location.hostname);
-  const now = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, local });
+  const stopping = useServerStopping(health.state === "server-down");
+  const now = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, stopping, local });
   // One reason at a time, held long enough to read; "the server isn't answering" waits for the probe
   // that can tell it from "the computer doesn't answer" (calm-ui §6).
   const state = useSteadyReason(now === "live" ? null : now, !(now === "server-down" && appReachable === null)) ?? "live";

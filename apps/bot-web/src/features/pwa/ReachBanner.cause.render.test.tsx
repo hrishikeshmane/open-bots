@@ -12,10 +12,10 @@ vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ pathname: pa
 vi.mock("../connection/health", () => ({ useActiveServer: () => ({ environment: null, health: { state: page.health } }), useOnline: () => true }));
 vi.mock("../connection/desktopStart", () => ({ onMac: false, startFromDesktop: null }));
 vi.mock("../connection/StartOpenBots", () => ({ StartOpenBots: () => null }));
-vi.mock("../../lib/reach", async (load) => ({ ...(await load<typeof import("../../lib/reach")>()), useAppReach: (when: boolean) => (when ? page.reachable : null), useServerRestarting: () => false }));
+vi.mock("../../lib/reach", async (load) => ({ ...(await load<typeof import("../../lib/reach")>()), useAppReach: (when: boolean) => (when ? page.reachable : null), useServerRestarting: () => false, useServerStopping: () => false }));
 
 const { ReachBanner } = await import("./ReachBanner");
-const { currentReachCause, NOTICE_HOLD_MS, publishReachCause } = await import("../../lib/reach");
+const { currentReachCause, NOTICE_HOLD_MS, NOTICE_SETTLE_MS, publishReachCause } = await import("../../lib/reach");
 const clock = { now: 1_000 };
 vi.spyOn(performance, "now").mockImplementation(() => clock.now);
 
@@ -37,12 +37,16 @@ describe("the reach banner's cause", () => {
     // jsdom's page is on localhost: OpenBots isn't running on this computer.
     await act(async () => root.render(createElement(ReachBanner)));
     expect(host.textContent).toBe("");
+    clock.now += NOTICE_SETTLE_MS;
+    await act(async () => root.render(createElement(ReachBanner)));
     expect(currentReachCause()).toBe("OpenBots isn't running on this computer");
     // Another reason is said once the one shown has held long enough to read (calm-ui §6).
     page.reachable = true;
     await act(async () => root.render(createElement(ReachBanner)));
     expect(currentReachCause()).toBe("OpenBots isn't running on this computer");
     clock.now += NOTICE_HOLD_MS;
+    await act(async () => root.render(createElement(ReachBanner)));
+    clock.now += NOTICE_SETTLE_MS;
     await act(async () => root.render(createElement(ReachBanner)));
     expect(currentReachCause()).toBe("OpenBots' server isn't answering");
     page.health = "connected";
