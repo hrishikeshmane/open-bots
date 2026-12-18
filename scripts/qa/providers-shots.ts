@@ -29,6 +29,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { installFakeFixture, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -61,7 +62,7 @@ const teardown = () => {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratchState, { recursive: true, force: true });
+  if (!values.keep) removeState(scratchState);
 };
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: unknown) => {
@@ -81,7 +82,7 @@ function browse(steps: ReadonlyArray<Record<string, unknown>>) {
       error?: string;
     };
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeState(scratch);
   }
 }
 const pairLink = () => {
@@ -118,7 +119,7 @@ try {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-fixture-"));
   fs.writeFileSync(path.join(scratch, "fixture.json"), JSON.stringify(fixture), { mode: 0o600 });
   writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(scratch, "fixture.json")) }, { dev: true });
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
 
   const accountMenu = (width: number) =>
     width > 500

@@ -27,7 +27,7 @@ import { nextStep } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
-import { fakeAgentPath } from "./devFakeAgent.mjs";
+import { fakeAgentEnv, fakeAgentPath } from "./devFakeAgent.mjs";
 import { deliverPairing, printPairing, verifyPairTargets } from "./pairing.mjs";
 
 export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
@@ -254,7 +254,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     t3Version: t3.version,
     command: t3.command,
     args: ["serve", "--host", "127.0.0.1", "--port", String(cli.t3Port), "--base-dir", cli.layout.t3Home],
-    extraEnv: { ...t3.env, T3CODE_TELEMETRY_ENABLED: "false", T3CODE_NO_BROWSER: "1" },
+    extraEnv: { ...t3.env, ...(cli.layout.dev ? fakeAgentEnv(cli.layout.root) : {}), T3CODE_TELEMETRY_ENABLED: "false", T3CODE_NO_BROWSER: "1" },
     logFile: cli.serverLog,
     webRoot,
     webHost: "127.0.0.1",

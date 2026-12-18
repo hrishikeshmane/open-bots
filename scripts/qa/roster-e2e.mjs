@@ -23,6 +23,7 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { browser, loadManifest, mockupLayout, repo, seedExpression } from "./roster-lib.mjs";
+import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -324,7 +325,7 @@ try {
     // already stopped
   }
   if (values.keep) process.stdout.write(`scratch kept: ${scratch}\n`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 
 const results = (report.evals ?? []).flatMap((value) => {

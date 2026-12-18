@@ -29,6 +29,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-expect-error plain JS helper
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -36,7 +37,8 @@ const { values } = parseArgs({
     "web-port": { type: "string", default: "5593" },
     "t3-port": { type: "string", default: "5591" },
     "control-port": { type: "string", default: "5592" },
-    state: { type: "string", default: path.join(os.tmpdir(), "unread-line-e2e-state") },
+    // A state folder of its own (removed at the end) unless one is given (kept).
+    state: { type: "string" },
     out: { type: "string", default: path.join(os.tmpdir(), "unread-line-e2e") },
     only: { type: "string", default: "chat,room" },
   },
@@ -46,7 +48,7 @@ for (const port of Object.values(ports)) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
 }
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
-const state = path.resolve(values.state!);
+const state = values.state ? path.resolve(values.state) : fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "unread-line-e2e-state-")));
 if (/[\\/]\.t3([\\/]|$)/.test(state)) throw new Error("never under ~/.t3");
 fs.mkdirSync(state, { recursive: true, mode: 0o700 });
 const out = path.resolve(values.out!);
@@ -348,6 +350,7 @@ try {
   } catch {
     // already stopped
   }
+  if (!values.state) removeState(state);
 }
 const failed = checks.filter((entry) => !entry.ok).length;
 say(JSON.stringify({ checks: checks.length, failed }));

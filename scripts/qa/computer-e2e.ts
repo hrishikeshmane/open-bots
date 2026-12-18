@@ -66,6 +66,7 @@ import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -978,7 +979,7 @@ try {
     }
     let removeError: unknown = null;
     try {
-      fs.rmSync(scratch, { recursive: true, force: true });
+      removeState(scratch);
     } catch (error) {
       removeError = error;
     }

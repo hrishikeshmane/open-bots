@@ -36,6 +36,7 @@ import { testSigningKey } from "../../apps/openbots/test/releaseSigning.mjs";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -337,8 +338,8 @@ try {
   gate?.open();
   release.close();
   release.closeAllConnections();
-  fs.rmSync(home, { recursive: true, force: true });
-  fs.rmSync(keyDir, { recursive: true, force: true });
+  removeState(home);
+  removeState(keyDir);
   if (scratchState) {
     // The launcher leaves parts of its runtime read-only: make them writable before removing them.
     try {
@@ -346,7 +347,7 @@ try {
     } catch {
       // nothing left to make writable
     }
-    fs.rmSync(state, { recursive: true, force: true });
+    removeState(state);
   }
 }
 process.stdout.write(`${failed === 0 ? "PASS" : `FAIL (${failed})`}\n`);

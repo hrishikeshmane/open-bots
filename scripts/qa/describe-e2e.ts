@@ -27,6 +27,7 @@ import { parseArgs } from "node:util";
 import { DRAFT_NOTICE } from "../../packages/bot-kit/src/bots/describe.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -258,7 +259,7 @@ try {
     // already stopped
   }
   fs.rmSync(stepsFile, { force: true });
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 }
 process.stdout.write(failures === 0 ? "all checks passed\n" : `${failures} check(s) failed\n`);
 process.exit(failures === 0 ? 0 : 1);

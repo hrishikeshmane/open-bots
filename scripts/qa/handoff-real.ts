@@ -24,6 +24,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
 import { botsProviderInstanceConfig, cheapestClaudeModel } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // `--home-turn fake`: B's earlier home-chat turn runs on the fake agent (no model call), then B's home chat
@@ -197,7 +198,7 @@ try {
     // already stopped
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 say(JSON.stringify({ realTurns: turns, failures, exit }));
 process.exit(exit);

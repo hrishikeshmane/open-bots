@@ -26,6 +26,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helper
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -179,7 +180,7 @@ try {
       // already stopped
     }
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 }
 const failed = checks.filter((entry) => !entry.ok).length;
 say(failed === 0 ? `away-roster: all ${checks.length} checks passed` : `away-roster: ${failed} of ${checks.length} failed`);

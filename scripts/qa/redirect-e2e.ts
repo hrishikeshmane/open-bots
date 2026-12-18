@@ -33,6 +33,7 @@ import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helper
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -157,7 +158,7 @@ function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 90_000): 
     fs.writeFileSync(path.join(out, `seen-${label.replace(/\W+/g, "-")}.json`), JSON.stringify(Object.fromEntries(seen), null, 2));
     return seen;
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
 }
 type Composer = { phoneHint: string | null; placeholder: string | null; placeholderFits: boolean | null; sendLabel: string | null; dispatch: string | null; hint: string | null; overflow: number | null; right: number | null; width: number; dock: { count: number; cards: Array<string> } | null; note: string | null; outcomes: Array<string>; lines: Array<string>; bubbles: Array<string>; toast: string | null };
@@ -442,7 +443,7 @@ try {
   await sleep(1000);
   const reaped = reapProcessesUnder(scratch) as Array<number>;
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   else say(`kept ${scratch}`);
 }
 say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);

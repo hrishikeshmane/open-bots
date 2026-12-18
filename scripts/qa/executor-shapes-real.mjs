@@ -21,6 +21,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { repoRoot } from "../lib/common.mjs";
+import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({ options: { data: { type: "string" }, port: { type: "string" }, keep: { type: "boolean", default: false } } });
 const { readExecutorPin } = await import("../../apps/openbots/src/executorFetch.mjs");
@@ -162,7 +163,7 @@ try {
     });
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 if (failures.length > 0) {
   say(`${failures.length} check(s) failed`);

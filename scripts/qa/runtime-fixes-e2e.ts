@@ -40,6 +40,7 @@ import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -593,7 +594,7 @@ try {
   }
   stub.close();
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 say(`stub model requests: ${requests} (models asked: ${[...new Set(modelsAsked)].join(", ")})`);
 say(failures === 0 ? "runtime fixes e2e: all checks passed" : failures < 0 ? "runtime fixes e2e: not ready (no model call)" : `runtime fixes e2e: ${failures} failed`);

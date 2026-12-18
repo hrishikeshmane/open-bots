@@ -58,7 +58,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
-import { QUIET_CHROME_ARGS, seedQuietProfile } from "./chromeProfile.mjs";
+import { QUIET_CHROME_ARGS, removeChromeProfile, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
 
@@ -156,11 +156,8 @@ function cleanup() {
     chrome.kill("SIGKILL");
   }
   reapLaunchDaemons(launchMarker, launchedAt);
-  try {
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  } catch {
-    // a stray file; the OS tmp cleaner takes it
-  }
+  // What cannot be removed is said on stderr by name (stdout is the report).
+  removeChromeProfile(profile);
 }
 process.on("exit", cleanup);
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(128 + os.constants.signals[signal]));

@@ -44,6 +44,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { executorDirs, holdFakeExecutor, installFakeFixture, removeExecutorConfig, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -76,7 +77,7 @@ const teardown = () => {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 };
 const controlUrl = `http://127.0.0.1:${values["control-port"]}`;
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
@@ -119,7 +120,7 @@ function browse(steps: ReadonlyArray<Record<string, unknown>>) {
     const stdout = (error as { stdout?: string }).stdout;
     return stdout ? (JSON.parse(stdout) as { pageErrors: Array<unknown>; evals: Array<unknown>; error?: string }) : { pageErrors: [], evals: [], error: String(error) };
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeState(scratch);
   }
 }
 /** A wait: up to `ms` for `expression` to be truthy. Its result is marked, and `results` leaves it out. */
@@ -280,7 +281,7 @@ try {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-fixture-"));
   fs.writeFileSync(path.join(scratch, "fixture.json"), JSON.stringify(fixture));
   writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(scratch, "fixture.json")) }, { dev: true });
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
   ownExecutor = fs.readFileSync(path.join(paths.controlDir, "executor.json"), "utf8");
   const catalog = await control.executorCatalog({ fresh: true });
   check("the fake Executor lists Gmail and Slack, connected", catalog.ok && ["gmail", "slack"].every((app) => catalog.value.apps.find((entry) => entry.slug === app)?.state === "connected"), catalog.ok ? catalog.value.apps.map((app) => `${app.slug}:${app.state}`) : catalog.error);

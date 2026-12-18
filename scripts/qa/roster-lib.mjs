@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { makePairing } from "./pairing.mjs";
+import { removeState } from "./removeState.mjs";
 
 export const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -43,7 +44,7 @@ export function browser(steps, extra = []) {
     const result = spawnSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "30000", ...extra], { encoding: "utf8", maxBuffer: 1 << 24 });
     return JSON.parse(result.stdout || "{}");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
 }
 

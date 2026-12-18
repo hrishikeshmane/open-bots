@@ -42,6 +42,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { FAKE, makeImportHomes } from "../lib/importFixtures.mjs";
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -473,8 +474,8 @@ try {
     // already stopped
   }
   if (!values.keep) {
-    fs.rmSync(state, { recursive: true, force: true });
-    fs.rmSync(homesDir, { recursive: true, force: true });
+    removeState(state);
+    removeState(homesDir);
   }
 }
 say(failures === 0 ? `all ${checks} checks passed` : `${failures} of ${checks} check(s) failed`);

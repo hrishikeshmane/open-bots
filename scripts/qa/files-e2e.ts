@@ -48,6 +48,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { formatFileSize } from "../../packages/bot-kit/src/files/index.ts";
 import { stripBudgetLine } from "../../packages/bot-kit/src/limits/budgetLine.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -906,7 +907,7 @@ try {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 }
 const failed = checks.filter((entry) => !entry.ok).length;
 say(JSON.stringify({ checks: checks.length, failed }));

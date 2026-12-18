@@ -31,6 +31,7 @@ import { linkApprovalTool } from "../../packages/t3-adapter/src/policy.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkApprovalDecision } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatPendingApproval, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -309,7 +310,7 @@ try {
     // not running
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 say(`real turns: ${turns}`);
 say(failures === 0 ? "session-allow measurement: all checks passed" : `session-allow measurement: ${failures} failed`);

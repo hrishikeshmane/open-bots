@@ -40,6 +40,7 @@ import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
 import { HOST_SECRET_DIRS, HOST_SECRET_FILES } from "../../apps/openbots/src/control/config.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -516,7 +517,7 @@ if (others.length > 0) {
 if (values.keep) say(`kept ${root}`);
 else {
   for (const s of servers) if (fs.existsSync(path.join(s.state, "tools", "bin"))) fs.chmodSync(path.join(s.state, "tools", "bin"), 0o755);
-  fs.rmSync(root, { recursive: true, force: true });
+  removeState(root);
 }
 const failed = checks.filter((entry) => !entry.ok);
 say(`\n${checks.length - failed.length}/${checks.length} checks passed`);

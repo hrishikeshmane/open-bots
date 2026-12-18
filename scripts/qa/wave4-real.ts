@@ -36,6 +36,7 @@ import { botsProviderInstanceConfig, cheapestClaudeModel } from "../../packages/
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { editDockedDraft, editedOnce, editState, fakeFixture, startRecorder, until } from "./edited-draft-e2e.ts";
 import { githubIssue, startEventsStack } from "./routine-events-e2e.ts";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -215,7 +216,7 @@ async function editedDraft() {
     const fixtureDir = fs.mkdtempSync(path.join(scratch, "fixture-"));
     fs.writeFileSync(path.join(fixtureDir, "fixture.json"), JSON.stringify(fakeFixture(recorder.url)), { mode: 0o600 });
     writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(fixtureDir, "fixture.json")) }, { dev: true });
-    fs.rmSync(fixtureDir, { recursive: true, force: true });
+    removeState(fixtureDir);
 
     // One Claude Bot, as the create flow makes one, granted Gmail (read always comes with a grant).
     const slug = "courier";
@@ -296,7 +297,7 @@ async function editedDraft() {
       // already stopped
     }
     if (values.keep) say(`kept ${scratch}`);
-    else fs.rmSync(scratch, { recursive: true, force: true });
+    else removeState(scratch);
   }
 }
 

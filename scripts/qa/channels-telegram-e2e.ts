@@ -52,6 +52,7 @@ import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 // @ts-ignore
 import { launchChrome } from "./cdp.mjs";
 import { startTelegramStub } from "./stubs/telegram.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RESERVED = new Set(["3773", "3774", "4773", "4779", "5174", "4883", "4889", "5284", "4983", "4989", "5384", "5083", "5089", "5484", "4412"]);
@@ -525,7 +526,7 @@ try {
     process.stdout.write(`stop: ${(error as Error).message}\n`);
   }
   await tg.close();
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   else process.stdout.write(`kept ${scratch}\n`);
 }
 process.stdout.write(`\n${count - failures}/${count} checks passed\n`);

@@ -43,6 +43,7 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { makePairing } from "./pairing.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values: parsed } = parseArgs({
@@ -578,7 +579,7 @@ try {
       process.stdout.write(`cleaned up ${leftover}\n`);
     }
   }
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
   if (vite?.pid !== undefined) {
     try {
       process.kill(-vite.pid, "SIGTERM");
@@ -592,7 +593,7 @@ try {
     } catch {
       // already stopped
     }
-    if (!values.keep) fs.rmSync(privateState, { recursive: true, force: true });
+    if (!values.keep) removeState(privateState);
   }
   process.stdout.write(`\n${passes.length} passed, ${failures.length} failed, ${sessions} browser sessions\n`);
   process.exitCode = failures.length === 0 ? 0 : 1;

@@ -35,6 +35,7 @@ import { rerunWithoutCallerProxy } from "../lib/callerProxy.mjs";
 import { hostFreeEnv } from "../lib/privateStack.mjs";
 // @ts-ignore: plain JS helpers
 import { ensureWebPreview } from "../lib/webPreview.mjs";
+import { removeState } from "./removeState.mjs";
 
 const rerun = rerunWithoutCallerProxy();
 if (rerun !== null) process.exit(rerun);
@@ -119,7 +120,7 @@ function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs: number): M
     check(`${label}: no page errors`, report.pageErrors.length === 0, report.pageErrors);
     return seen;
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
 }
 
@@ -231,10 +232,10 @@ try {
   }
   await sleep(500);
   if (!values.keep) {
-    fs.rmSync(scratch, { recursive: true, force: true });
-    fs.rmSync(target, { recursive: true, force: true });
-    fs.rmSync(isolated.home, { recursive: true, force: true });
-    fs.rmSync(isolated.bin, { recursive: true, force: true });
+    removeState(scratch);
+    removeState(target);
+    removeState(isolated.home);
+    removeState(isolated.bin);
     fs.rmSync(`${scratch}-preview.log`, { force: true });
   }
   say(`${failures === 0 ? "ALL PASS" : `${failures} FAILED`}: ${passes} passed, ${failures} failed${values.keep ? ` (kept ${scratch})` : ""}`);

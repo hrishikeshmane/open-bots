@@ -41,6 +41,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { holdFakeExecutor, installFakeFixture, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -240,7 +241,7 @@ const main = async () => {
       const stdout = (error as { stdout?: string }).stdout;
       report = stdout ? JSON.parse(stdout) : { error: String(error) };
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeState(dir);
     }
     const timeouts = (report.evals ?? []).filter((value) => typeof value === "string" && value.startsWith("timeout:"));
     check(`${label}: the browser run finished, every wait met, no page errors`, !report.error && timeouts.length === 0 && (report.pageErrors ?? []).length === 0, { error: report.error, timeouts, pageErrors: report.pageErrors });
@@ -290,7 +291,7 @@ const main = async () => {
     const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-fixture-"));
     fs.writeFileSync(path.join(fixtureDir, "fixture.json"), JSON.stringify(fakeFixture(recorder.url)));
     writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(fixtureDir, "fixture.json")) }, { dev: true });
-    fs.rmSync(fixtureDir, { recursive: true, force: true });
+    removeState(fixtureDir);
 
     // The QA Bot, as the create flow makes one.
     const made = await control.createBotFolder(slug);
@@ -400,7 +401,7 @@ const main = async () => {
     } catch {
       // already stopped
     }
-    if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+    if (!values.keep) removeState(scratch);
   }
   const failedChecks = results.filter((result) => !result.ok);
   process.stdout.write(`\n${results.length - failedChecks.length}/${results.length} checks passed\n`);

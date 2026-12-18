@@ -36,6 +36,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -145,7 +146,7 @@ async function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 30_
     check(`${label}: browser run finished`, report.error === undefined, report.error);
     check(`${label}: no page errors`, report.pageErrors.length === 0, report.pageErrors);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
   await sleep(300);
   return seen;
@@ -407,7 +408,7 @@ try {
   const reaped = reapProcessesUnder(scratch) as Array<number>;
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   await stub.close();
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
   else say(`kept ${scratch}`);
 }
 if (hostGap !== null) {

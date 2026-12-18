@@ -32,6 +32,7 @@ import { INTRO_HELLO_END, INTRO_MARKER, introIds } from "../../packages/bot-kit/
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -123,7 +124,7 @@ function browse(steps: ReadonlyArray<Step>): Map<string, unknown> {
     check("no page errors", report.pageErrors.length === 0, report.pageErrors);
     return seen;
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeState(dir);
   }
 }
 const pairing = () => {
@@ -363,7 +364,7 @@ try {
     } catch {
       // nothing left to make writable
     }
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeState(scratch);
   } else say(`kept ${scratch}`);
 }
 say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);

@@ -24,6 +24,7 @@ import { parseArgs } from "node:util";
 import { busyLocalPorts } from "../../apps/openbots/src/connect.mjs";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -98,7 +99,7 @@ function cleanup() {
     // gone
   }
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 
 /** `connect` as a child: its output, a promise of its exit, and waiting for a line. */

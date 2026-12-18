@@ -28,6 +28,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
 import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, requestTools, startResponsesStub } from "../lib/codexOffline.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -164,7 +165,7 @@ try {
   const reaped = reapProcessesUnder(scratch) as Array<number>;
   if (reaped.length > 0) say(`stopped ${reaped.length} leftover process(es) of this run`);
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 if (hostGap !== null) {
   // This host's Codex can't run codex-bots at all: the checks above say nothing about OpenBots.

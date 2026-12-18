@@ -29,6 +29,7 @@ import { browserLauncher } from "../../apps/openbots/src/browser.mjs";
 import { cachedArchive, serverArchivePin } from "../../apps/openbots/src/serverFetch.mjs";
 import { wslInfo } from "../../apps/openbots/src/wsl.mjs";
 import { repoRoot } from "../lib/common.mjs";
+import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -228,6 +229,6 @@ if (failed) {
 }
 if (!values.keep) {
   spawnSync("chmod", ["-R", "u+w", scratch]);
-  fs.rmSync(scratch, { recursive: true, force: true });
+  removeState(scratch);
 }
 say("all checks passed");

@@ -38,6 +38,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { hostFreeEnv } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -306,7 +307,7 @@ try {
       // already stopped
     }
   }
-  if (!values.keep) for (const dir of [scratch, isolated.home, isolated.bin]) fs.rmSync(dir, { recursive: true, force: true });
+  if (!values.keep) for (const dir of [scratch, isolated.home, isolated.bin]) removeState(dir);
 }
 const failedCount = checks.filter((entry) => !entry.ok).length;
 say(JSON.stringify({ checks: checks.length, failed: failedCount }));

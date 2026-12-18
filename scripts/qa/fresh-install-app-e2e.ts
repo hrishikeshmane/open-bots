@@ -44,6 +44,7 @@ import { BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig } from "../../pac
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -428,8 +429,8 @@ try {
     } catch {
       // nothing left to make writable
     }
-    fs.rmSync(scratch, { recursive: true, force: true });
-    fs.rmSync(home, { recursive: true, force: true });
+    removeState(scratch);
+    removeState(home);
   }
 }
 const failedCount = checks.filter((entry) => !entry.ok).length;

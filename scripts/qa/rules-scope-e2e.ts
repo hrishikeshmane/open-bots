@@ -28,6 +28,7 @@ import { resolveT3 } from "../../apps/openbots/src/runtime.mjs";
 // @ts-ignore: plain JS helpers
 import { parseIssuedSession } from "../../apps/openbots/src/scriptToken.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -130,13 +131,13 @@ try {
       // expired anyway in 10 minutes
     }
   }
-  fs.rmSync(workspaceRoot, { recursive: true, force: true });
+  removeState(workspaceRoot);
   try {
     openbots("stop");
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 }
 say(failures === 0 ? "sr-scope: all checks passed" : `sr-scope: ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

@@ -31,6 +31,7 @@ import { fallbackRetryCommandId, fallbackRetryId } from "../../packages/bot-kit/
 import { withRoutinesSession, withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -391,7 +392,7 @@ try {
       // already down
     }
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) removeState(scratch);
 }
 say(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(exitCode !== 0 || results.some((ok) => !ok) ? 1 : 0);

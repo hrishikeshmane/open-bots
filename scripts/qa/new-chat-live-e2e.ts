@@ -27,6 +27,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { codexOlderThan, findNativeCodex, freePort, reapProcessesUnder, SERVER_CODEX_VERSION, startResponsesStub } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -228,7 +229,7 @@ try {
     say(`stub model requests: ${stub?.modelRequests().length ?? 0}`);
   }
   if (values.keep) say(`state kept: ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else removeState(scratch);
 }
 say(failures === 0 && exitCode === 0 ? "new-chat-live-e2e: all passed" : `new-chat-live-e2e: ${failures} failed`);
 process.exit(failures === 0 && exitCode === 0 ? 0 : 1);

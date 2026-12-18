@@ -38,6 +38,7 @@ import { readExecutorConfig } from "../../apps/openbots/src/control/executor.mjs
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 // @ts-ignore
 import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -365,7 +366,7 @@ try {
   api.close();
   mcp.close();
   squatter.close();
-  if (!values.keep) fs.rmSync(scratchState, { recursive: true, force: true });
+  if (!values.keep) removeState(scratchState);
 }
 process.stdout.write(failures === 0 ? "all checks passed\n" : `${failures} check(s) failed\n`);
 if (failures > 0) process.exit(1);
