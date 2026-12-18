@@ -106,7 +106,8 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
     }
     return {
       icon: "app",
-      label: live ? capitalize(connectorActionLabel(connector, "present")) : item.neverRan ? `Couldn't ${connectorActionLabel(connector, "present")}` : connectorActionLabel(connector, "past"),
+      // A Stop cut it short: it may have done its work in part, so never "Sent email" as if it finished.
+      label: live ? capitalize(connectorActionLabel(connector, "present")) : item.status === "interrupted" || item.status === "cancelled" ? `Stopped: ${connectorActionLabel(connector, "present")}` : item.neverRan ? `Couldn't ${connectorActionLabel(connector, "present")}` : connectorActionLabel(connector, "past"),
       mono: null,
       detail: item.input.kind === "object" ? JSON.stringify(item.input.value, null, 2) : item.input.kind === "truncated" ? item.input.preview : null,
       markdown: false,

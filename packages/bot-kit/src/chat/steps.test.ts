@@ -151,6 +151,11 @@ describe("a call's words follow what happened to it: never \"Ran\" for one that 
     expect(line(stepFor(tool({ ...stopped, neverRan: true })))).toBe("Stopped: read notes.md");
     expect(line(stepFor(tool({ ...stopped, toolName: "Grep", input: { kind: "object", value: { pattern: "TODO" } } })))).toBe("Stopped: search for TODO");
     expect(line(stepFor(tool({ ...stopped, toolName: "LS", input: { kind: "object", value: { path: "/w/notes" } } })))).toBe("Stopped: list notes");
+    // A connected app's call: the same Stop (T3 settles every tool so), never "Sent message" as if it finished.
+    const post = { toolName: "mcp__connectors__slack_chat_post_message", input: { kind: "object", value: { channel: "C07TEAM01", text: "Hi" } } };
+    expect(stepFor(tool({ ...stopped, ...post }))!.label).toBe("Stopped: post message");
+    expect(stepFor(tool({ ...stopped, ...post, status: "cancelled" }))!.label).toBe("Stopped: post message");
+    expect(stepFor(tool({ ...post, status: "completed", outputFailed: false }))!.label).toMatch(/^Posted/);
     expect(line(stepFor(tool({ status: "completed", outputFailed: false })))).toBe("Read notes.md");
     expect(line(stepFor(tool({ status: "running", outputFailed: false })))).toBe("Reading notes.md");
   });
