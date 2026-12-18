@@ -43,7 +43,7 @@ export async function runInstall(cli, command) {
         const code = await installAndHandOver({
           install: () => installSelf({ layout: cli.layout, version: cli.version, binDir, decide: async () => false }),
           // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
-          die: (error) => cli.die(error.message, wordOf(error, "SETUP_FAILED")),
+          failed: (error) => cli.die(error.message, wordOf(error, "SETUP_FAILED")),
           handOver: (installed) =>
             spawnSync(process.execPath, [appPaths(cli.layout).launcher, ...cli.handedArgs], {
               stdio: "inherit",

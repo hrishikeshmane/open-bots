@@ -70,7 +70,7 @@ const code = await installAndHandOver({
     if (kind === "fails") throw new Error("can't put the openbots command in /x");
     return { changes: [] };
   },
-  die: (error) => { process.stdout.write("DIED " + error.message + "\\n"); process.exit(1); },
+  failed: (error) => { process.stdout.write("DIED " + error.message + "\\n"); process.exit(1); },
   handOver: () => {
     process.stdout.write("HANDED\\n");
     if (kind === "copy-died") { process.kill(process.pid, "SIGINT"); sync(30); return { status: null, signal: "SIGINT" }; }

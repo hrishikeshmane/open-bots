@@ -53,20 +53,20 @@ export function handedExit(result, write = (text) => process.stdout.write(text))
 
 /**
  * npx's (or a download's) copy installs itself, then hands the command to the installed copy:
- * `install()` (synchronous work), `die(error)` for its failure, `handOver(installed)` (spawnSync's
+ * `install()` (synchronous work), `failed(error)` says its failure, `handOver(installed)` (spawnSync's
  * result). A Ctrl-C while it installed stops here with setup's line: the copy whole (or its staging
  * removed by its own failure), and a failure its trial run died of is that stop, not "the installed
  * launcher does not run". Then the installed copy has Ctrl-C (it says the line); this one waits:
  * its handler, still set, keeps it from dying of the signal and never runs (spawnSync holds the
  * loop, and the exit follows at once). Returns the exit code.
  */
-export async function installAndHandOver({ install, die, handOver, write }) {
+export async function installAndHandOver({ install, failed, handOver, write }) {
   let installed;
   try {
     installed = await install();
   } catch (error) {
     await letSignalsIn();
-    return die(error);
+    return failed(error);
   }
   await letSignalsIn();
   return handedExit(handOver(installed), write);
