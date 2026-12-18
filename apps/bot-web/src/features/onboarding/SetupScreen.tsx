@@ -243,7 +243,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
           What this changes, and how to undo it
         </a>
       ) : toDelete !== null ? (
-        <DeleteUnusedBotLink slug={toDelete} testId="setup-fix-delete" />
+        <DeleteUnusedBotLink look="button" slug={toDelete} testId="setup-fix-delete" />
       ) : check.id === "sandbox" && check.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={STATE_DIR_GUIDE} rel="noreferrer" target="_blank">
           How to give it another folder

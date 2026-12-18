@@ -69,8 +69,8 @@ vi.mock("@tanstack/react-router", async () => {
   const { createElement } = await import("react");
   return {
     useNavigate: () => async (to: unknown) => void panelRequests.push({ navigate: to }),
-    Link: (props: { readonly to: string; readonly children?: unknown; readonly "data-testid"?: string; readonly onClick?: (event: unknown) => void }) =>
-      createElement("a", { href: props.to, "data-testid": props["data-testid"], onClick: props.onClick }, props.children as never),
+    // An anchor with every prop the caller gave it (a Button renders through it: its data-slot and classes).
+    Link: ({ to, hash: _hash, children, ...rest }: { readonly to: string; readonly hash?: string; readonly children?: unknown } & Record<string, unknown>) => createElement("a", { href: to, ...rest }, children as never),
   };
 });
 
@@ -245,6 +245,9 @@ describe("the one setup screen", () => {
     const link = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-delete]");
     expect(link?.textContent).toBe("Delete a Bot you don't use");
     expect(link?.getAttribute("href")).toBe("/bots/old-helper");
+    // The screen's one way on is its one primary, the pill (bot-ui Button), not a quiet text link.
+    expect(link?.getAttribute("data-slot")).toBe("button");
+    expect(screen.querySelectorAll("[data-testid=setup-fix] [data-slot=button]")).toHaveLength(1);
     // Its chat, with the panel's Delete open over it (what `/bots/<slug>/delete` asks for, which from here would close back to this page).
     panelRequests.length = 0;
     await act(async () => link?.click());
