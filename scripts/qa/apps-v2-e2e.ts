@@ -22,7 +22,7 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/apps-v2-e2e.ts [--t3-port 4957 --control-port 4958 --web-port 5357] [--shots DIR] [--keep]
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -78,7 +78,13 @@ for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER
 const layout = resolveLayout({ dev: true, env });
 const paths = controlPaths(layout, { env });
 const openbotsBin = path.join(repo, "apps/openbots/bin/openbots.mjs");
-const openbots = (...args: Array<string>) => execFileSync(process.execPath, [openbotsBin, "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+// Never a synchronous call: the fake Executor answers from this process, and the launcher probes it
+// while `start` runs (one 3 s look at "apps: getting them ready"); a blocked loop can't answer it, and
+// apps then stay off until the next start (twice in 40 runner runs, both "app added").
+const openbots = (...args: Array<string>) =>
+  new Promise<string>((resolve, reject) => {
+    execFile(process.execPath, [openbotsBin, "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => (error ? reject(Object.assign(error, { stdout, stderr })) : resolve(stdout)));
+  });
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: unknown) => {
@@ -89,13 +95,21 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 process.stdout.write(`private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]}; fake Executor ${fake.url} (state ${scratchState})\n`);
 writeExecutorConfig(paths, { version: 1, mode: "external", url: fake.url, keyFile, dataDir: path.join(scratchState, "fake-executor-data") }, { dev: true });
-openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+await openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+{
+  // The launcher's own word on its first look at the fake (supervisor.log): "apps: on", never "not started".
+  const supervisorLog = path.join(layout.logDir, "supervisor.log");
+  const appsLines = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").split("\n").filter((line) => / apps: (on|not started|not installed)/.test(line)) : []);
+  for (const asked = Date.now(); Date.now() - asked < 30_000 && appsLines().length === 0; ) await sleep(250);
+  const said = appsLines()[0] ?? "nothing in 30 s";
+  check("start: the launcher's first look at Executor answered (apps on, never \"not started\")", / apps: on/.test(said), said);
+}
 const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(paths.controlDir, "token"), "utf8").trim() });
-const manage = { url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read")) as { token: string }).token };
+const manage = { url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(await openbots("token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read")) as { token: string }).token };
 await withT3Script(manage, (client) => client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }));
 await control.ensureBotsProvider();
-const pairLink = () => {
-  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+const pairLink = async () => {
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(await openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
   return link;
 };
@@ -211,7 +225,7 @@ async function shoot(name: string, open: (page: Page) => Promise<void>) {
   for (const dark of [false, true]) {
     for (const [label, width, height] of SIZES) {
       const page = await chrome.newPage({ width, height, dark });
-      await page.goto(pairLink());
+      await page.goto(await pairLink());
       await page.waitFor("[data-testid=app-shell]");
       await page.evaluate(`localStorage.setItem("openbots:theme", ${JSON.stringify(dark ? "dark" : "light")}), document.documentElement.classList.toggle("dark", ${dark}), true`);
       try {
@@ -228,7 +242,7 @@ async function shoot(name: string, open: (page: Page) => Promise<void>) {
 
 try {
   const page = await chrome.newPage({ width: 1440, height: 900 });
-  await page.goto(pairLink());
+  await page.goto(await pairLink());
   await page.waitFor("[data-testid=app-shell]");
   await sleep(1500);
 
@@ -520,7 +534,7 @@ try {
 } finally {
   chrome.close();
   try {
-    openbots("stop");
+    await openbots("stop");
   } catch {
     // already stopped
   }
