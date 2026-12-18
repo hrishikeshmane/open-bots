@@ -20,6 +20,7 @@ import { useOpenHandoffs } from "../../lib/handoffs";
 import { useRooms } from "../../lib/rooms";
 import { useChannels } from "../channels/store";
 import { useComputerUnreachable } from "../connection/health";
+import { launcherInfo, useLauncher } from "../connection/launcher";
 import { browserZone } from "../details/ui";
 import { cachedPreview, previewVersion, requestPreview, subscribePreviews } from "../roster/previews";
 
@@ -140,6 +141,9 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
   const providers = useServerInfo(environmentId)?.providers;
   // As a string: every reader's build input is then the same value (`shared` compares by identity).
   const signInKey = useMemo(() => JSON.stringify((providers ?? []).map((provider) => [provider.instanceId, signInName(provider)] as const)), [providers]);
+  // A refused sign-in the launcher read by Claude's own code (a second source beside T3's code), as a string for `shared`.
+  const botsInfo = launcherInfo(useLauncher());
+  const refusedKey = botsInfo?.signInRefused ? JSON.stringify({ at: botsInfo.signInRefused.at, instanceId: botsInfo.instanceId }) : "";
   // The zone is read once a minute, not on every render (each read builds an Intl formatter).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const zone = useMemo(() => browserZone(), [now]);
@@ -161,7 +165,7 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
   // The page, the sidebar's Tasks row and the tab's badge each read this hook: with the same inputs
   // they share one build (`shared`), so a preview arriving costs one pass over every chat, not three.
   const heldKey = [...hold.held].sort().join("\n");
-  const inputs = [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, heldKey, unreachable, signInKey] as const;
+  const inputs = [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, heldKey, unreachable, signInKey, refusedKey] as const;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const tasks = useMemo(() => shared(inputs, () => {
     const held = new Map<string, number>();
@@ -183,6 +187,7 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
       heldCards: hold.held,
       unreachable,
       signInNames: Object.fromEntries(JSON.parse(signInKey) as Array<[string, string]>),
+      signInRefused: refusedKey === "" ? null : (JSON.parse(refusedKey) as { at: string; instanceId: string }),
     });
     // `previews`: a preview arrived; `now`: the minute moved (today, a hand-back's day).
   }), inputs);

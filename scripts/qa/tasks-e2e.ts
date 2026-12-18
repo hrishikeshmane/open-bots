@@ -329,9 +329,15 @@ try {
     until("allowed", `${gone("approval", "ana")} && !document.querySelector('[data-testid=roster-row][data-slug=ana][data-status=needs-you]')`, 20_000),
     { eval: `JSON.stringify({ label: "allowed-at", clicked: window.__allowed })` },
     // ---- Allow once on a row, the page gone at once: the chat's card says so, nothing is allowed by itself ----
+    // Ana's row leaving moves Ben's up as it goes, and a tap on a row that moved within ACT_SETTLE_MS
+    // (400 ms) does nothing, by design (keys.ts mayAct): wait until no row is leaving, then longer
+    // than that. A fixed wait after the Allow tapped too soon on a loaded runner (no press, no card).
+    until("settled", "!document.querySelector('[data-testid=task-row][data-leaving]')", 20_000),
     { sleep: 900 },
     { eval: "(window.__muteSocket = true, 'noop')" },
     { click: "[data-testid=task-row][data-kind=approval][data-slug=ben] [data-testid=task-allow]" },
+    // The tap took: its press is remembered for the chat's card (pressedAnswers.ts) before the page goes.
+    { eval: `JSON.stringify({ label: "pressed", stored: localStorage.getItem("openbots:pressed:v1") ?? "" })` },
     { goto: `${web}/tasks` },
     { waitFor: "[data-testid=task-row][data-kind=approval][data-slug=ben]" },
     { sleep: 1_200 },
@@ -424,6 +430,7 @@ try {
   }, 30_000).catch(() => null);
   check("allowed: the server took the Allow and the Bot went on (its next words arrived)", after !== null);
   const sideChats = await Promise.all(["ben", "cy"].map((slug) => withT3Script(t3(), (client) => client.threadChat(sides[slug]!))));
+  check("lost press: the tap on Ben's Allow took once its row had settled, its press remembered before the page went", seen.get("settled")?.ok === true && /"requestId"/.test(String(seen.get("pressed")?.stored ?? "")), { settled: seen.get("settled"), pressed: seen.get("pressed") });
   const lost = seen.get("lost");
   check("lost press: Allow once on a row, the page gone at once, reopened: the chat's card says it didn't reach your computer", lost?.ok === true, lost);
   check("lost press: the card still says so 3 s later, in Ben's side chat", typeof seen.get("lost-after")?.note === "string" && String(seen.get("lost-after")?.path).includes("/chats/"), seen.get("lost-after"));

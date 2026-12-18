@@ -82,6 +82,13 @@ describe("shell mapping", () => {
     expect(toThreadSummary({ ...(threadShell as object), pendingBackgroundTasks: [{ taskId: "b1", kind: "command" }, { taskId: "b2", kind: "subagent" }] } as never).backgroundTasks).toBe(2);
   });
 
+  it("keeps T3's class and code for the latest failure, so a sign-in is known by its code", () => {
+    const failed = toThreadSummary({ ...(threadShell as object), status: "failed", lastError: "Claude gave up after its retries.", lastErrorClass: "provider_error", lastErrorCode: "api_error_401" } as never);
+    expect(failed).toMatchObject({ lastError: "Claude gave up after its retries.", lastErrorClass: "provider_error", lastErrorCode: "api_error_401" });
+    // An older server that sends neither: null, never undefined.
+    expect(toThreadSummary(threadShell)).toMatchObject({ lastErrorClass: null, lastErrorCode: null });
+  });
+
   it("names a helper's parent chat (a T3 subagent), never a fork's or a top-level chat's", () => {
     const lineage = (relationshipToParent: string | null, parentThreadId: string | null) => ({ ...(threadShell as object), lineage: { parentThreadId, relationshipToParent, rootThreadId: "t0" } }) as never;
     expect(toThreadSummary(lineage("subagent", "t0")).helperOf).toBe("t0");
