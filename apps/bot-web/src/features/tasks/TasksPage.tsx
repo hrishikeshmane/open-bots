@@ -189,6 +189,9 @@ function TaskList(props: {
     return () => {
       view.removeEventListener("scroll", scrolled);
       window.removeEventListener("resize", place);
+      // A settle still to come would set state on a page that is gone.
+      if (moving.current !== null) clearTimeout(moving.current);
+      moving.current = null;
     };
   }, [many, place, props.scroller]);
   const focusIndex = focusKey === null ? -1 : shown.findIndex((entry) => entry.task.key === focusKey);
