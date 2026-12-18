@@ -88,7 +88,10 @@ failed. It would also need a lock between clients. Its one advantage is speed: i
 failure on the stream at once. The built worker looks every 5 s instead (one session per look,
 like the limits worker), and only while some Bot has a fallback picked or a switch is open: no
 server call otherwise. A shell watch would answer faster; 5 s on top of the provider's own retries
-was judged small enough. The worker is `.mjs` loading this module through `kit.mjs`, and it reads
+was judged small enough. Which Bots have a fallback is read from their states again only when the
+launcher changed a Bot (`botsChangeCount` in `control/bots.mjs`) or a minute passed (a state edited
+by hand): a listing reads every Bot's state, and at 200 Bots one every 5 s was most of an idle
+launcher's CPU. The worker is `.mjs` loading this module through `kit.mjs`, and it reads
 the server's providers and the chat (`threadChat`) itself.
 
 Model changes still go through T3's thread metadata (`thread.model-selection.set`, the script

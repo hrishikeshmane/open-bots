@@ -702,6 +702,16 @@ describe("text generation warning", () => {
     expect(titled("unresolved")).toBe("Chat titles run on a model this computer doesn't have");
     for (const reason of ["falls-back", "unhardened", "project-overrides", null]) expect(titled(reason), String(reason)).toBe("Chat titles may run outside your Bots' Claude");
   });
+
+  it("with the Bots turned off, says the one step that fixes titles too, never the server's instance words", () => {
+    const launcherWords = 'The server\'s text generation instance "claude-bots" is disabled, and the server has no other instance to fall back to, so it still runs a requested title there (the server does not check that the instance is on).';
+    const detail = (reason: string) =>
+      settingsWarnings(devInfo({ textGeneration: { instanceId: "claude-bots", model: "claude-haiku-5-5", botsInstance: true, pinned: true, projectOverrides: [], warning: launcherWords, reason: reason as never } })).find((entry) => entry.id === "text-generation")?.detail;
+    expect(detail("disabled")).toBe("Set up fixes this too.");
+    expect(detail("missing")).toBe("Set up fixes this too.");
+    // Where titles really go somewhere else, the launcher's sentence names where: kept.
+    expect(detail("falls-back")).toBe(launcherWords);
+  });
 });
 
 describe("more Bots than OpenBots can keep apart", () => {

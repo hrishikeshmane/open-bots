@@ -192,8 +192,9 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
       id: "text-generation",
       severity: "warning",
       title: textGenerationTitle(info.textGeneration?.reason ?? null),
-      // Before setup the plain consequence; the launcher's wording (names, fallbacks) otherwise.
-      detail: info.textGeneration?.reason === "missing" ? "Set up fixes this too." : textWarning,
+      // Before setup, or with the Bots turned off, the one step (Set up) fixes titles too; the
+      // launcher's wording (names, fallbacks) otherwise, where it says where titles go instead.
+      detail: info.textGeneration?.reason === "missing" || info.textGeneration?.reason === "disabled" ? "Set up fixes this too." : textWarning,
       items: [...new Set([info.textGeneration?.instanceId ?? "", ...(info.textGeneration?.projectOverrides ?? []).map((entry) => entry.instanceId)].filter((name) => name !== ""))],
       permanent: false,
     });
