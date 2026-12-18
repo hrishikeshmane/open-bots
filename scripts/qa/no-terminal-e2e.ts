@@ -16,7 +16,8 @@
 //            row says Tailscale is missing with Get Tailscale and Check again; Add a phone says why
 //            and takes you to the switch; the launcher refuses turning it on from a request without
 //            its token;
-//   stopped  `openbots stop`: the chat says OpenBots isn't running, with the start command to copy;
+//   stopped  `openbots stop`: the chat says OpenBots isn't running, with the start command to copy,
+//            as its one reason from the stop on (never another first, never gone and back);
 //            in the OpenBots app's window (a stand-in bridge) Start calls the app; `openbots start`
 //            again: the page reconnects by itself.
 import { execFileSync } from "node:child_process";
@@ -203,9 +204,15 @@ try {
   await app.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.openbotsDesktop = { version: 1, platform: "darwin", role: "main", report() {}, notify() {}, popOut() {}, onNavigate() { return () => {}; }, onSend() { return () => {}; }, retry() { window.__startedFromApp = (window.__startedFromApp ?? 0) + 1; } };` });
   await app.goto(`${web}/bots/${slug}`);
   await app.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  // What the chat's banner says from the stop on, every 50 ms: one reason, never gone and back (calm-ui §6).
+  await desk.evaluate(`(() => { const log = (window.__reachLog = []); let last; const look = () => { const banner = document.querySelector("[data-testid=reach-banner]"); const now = banner === null ? null : (banner.dataset.state ?? "") + ": " + (banner.querySelector("p")?.textContent ?? ""); if (now !== last) { last = now; log.push({ at: Math.round(performance.now()), now }); } }; look(); window.__reachTimer = setInterval(look, 50); })()`);
   openbots("stop");
   stackUp = false;
   await desk.waitFor("[data-testid=reach-banner][data-state=computer-unreachable]", { timeout: 40_000 });
+  await sleep(3_000);
+  const said = (await desk.evaluate("(clearInterval(window.__reachTimer), window.__reachLog)")) as Array<{ at: number; now: string | null }>;
+  const reasons = said.map((entry) => entry.now).filter((now, index) => index > 0 || now !== null);
+  check("stopping: the banner says one reason, and never goes and comes back", reasons.length === 1 && reasons[0] !== null, said);
   const banner = await text(desk, "[data-testid=reach-banner]");
   const startCommand = await text(desk, "[data-testid=reach-banner] [data-testid=command-line] code");
   check("stopped: the chat says OpenBots isn't running, that it reconnects by itself, and the command to copy", /isn't running on this computer/.test(banner) && /reconnects by itself/.test(banner) && startCommand === "npm run openbots -- start", { banner, startCommand });
