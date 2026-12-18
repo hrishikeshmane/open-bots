@@ -176,6 +176,26 @@ describe("GET /v1/status/bots", () => {
     assert.ok(calls.some(([kind, , id]) => kind === "preview" && id === REAL_ID), "the card's detail is read through the session");
   });
 
+  it("reads the limits once for every Bot, not once per Bot", async () => {
+    const asked = { readers: 0, one: 0 };
+    const batched = { botStatus: async () => ((asked.one += 1), { today: { automaticRuns: 1 }, limits: { runsPerDay: 9 }, pause: null }), botStatusReader: async () => ((asked.readers += 1), () => ({ today: { automaticRuns: 2 }, limits: { runsPerDay: 9 }, pause: null })) };
+    const own = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, resweepMs: [], t3Connect: connect, limits: batched });
+    try {
+      const answer = await request(own.address().port, { url: "/v1/status/bots", token });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+      assert.deepEqual(answer.json.bots[0].runsToday, { count: 2, cap: 9, paused: false });
+      assert.deepEqual(asked, { readers: 1, one: 0 });
+      // A reader that fails leaves the count unknown, as a failed botStatus did.
+      batched.botStatusReader = async () => {
+        throw new Error("damaged");
+      };
+      const unread = await request(own.address().port, { url: "/v1/status/bots", token });
+      assert.equal(unread.json.bots[0].runsToday, null);
+    } finally {
+      own.close();
+    }
+  });
+
   it("is a 503 with its word when the launcher has no server session", async () => {
     const bare = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, resweepMs: [] });
     try {

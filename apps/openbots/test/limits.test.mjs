@@ -125,6 +125,18 @@ describe("the limits worker", () => {
     assert.equal(events.length, 1);
   });
 
+  it("answers many Bots' status from one Bot list, each equal to botStatus", async () => {
+    let listed = 0;
+    const counted = createLimitsService({ paths: state.paths, connect: t3.connect, listBots: () => ((listed += 1), bots), now: time.now, timeZone: LA });
+    await counted.cycle();
+    const expected = { ada: await counted.botStatus("ada"), bea: await counted.botStatus("bea"), cyd: await counted.botStatus("cyd") };
+    listed = 0;
+    const read = await counted.botStatusReader();
+    assert.deepEqual({ ada: read("ada"), bea: read("bea"), cyd: read("cyd") }, expected, "the same answer as asking each Bot, an unknown one too");
+    assert.equal(expected.ada.pause.count, 3, "a paused Bot reads as paused");
+    assert.equal(listed, 1, "the Bot list is read once for every Bot, not once per Bot");
+  });
+
   it("counts a routine the Bot made itself (T3 schedule_task) and pauses it at the cap like the owner's", async () => {
     const made = routine({ id: "a9", projectId: "project-a", title: "Bot's own check", createdBy: "agent", creationSource: "mcp", runCount: 2, lastRunAt: "2026-10-14T15:40:00.000Z" });
     const mixed = fakeT3(time, [made, routine({ id: "a2", projectId: "project-a", title: "Inbox sweep" })], new Map([["thread-a", [fire("a9", "2026-10-14T15:10:00.000Z"), fire("a9", "2026-10-14T15:40:00.000Z"), fire("a2", "2026-10-14T15:20:00.000Z")]]]));
