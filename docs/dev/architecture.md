@@ -157,6 +157,15 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   `rotateLog`, a promise) copies the live log a chunk at a time off the thread, then one last pass
   that keeps it and the truncate; only a line written between that last empty read and the
   truncate is lost (`test/logRotate.test.mjs` checks each lost line against that gap).
+- **A lookup the launcher starts on its own never holds its exit:** Node's `dns.lookup` is
+  getaddrinfo in libuv's thread pool, and a process's exit waits for every thread pool job in
+  flight (an aborted request or an unref'd socket included), so on a network whose DNS never
+  answers one pending lookup kept `openbots stop` waiting 10 s and more. The app icon fetch
+  (`control/executorIcons.mjs` `iconFetch`, the one lookup a page starts) resolves through
+  `boundedLookup.mjs`: the DNS servers asked on the event loop (c-ares) with one 5 s deadline, the
+  system's lookup only when DNS says the name does not exist (`test/iconLookup.test.mjs`). The
+  egress checks (`notify/egress.mjs`, `computer/proxy.mjs`, `control/executorApps.mjs`) keep their
+  own lookups: their answers are checked and pinned.
 - **Never run `git` to answer what files say:** `paths.mjs` `gitCheckoutAbove` finds a checkout
   from its `.git` dir or `gitdir:` file. On a Mac without Apple's command line tools `git` is a
   stand-in that opens an install dialog, and every `openbots` command asks this
