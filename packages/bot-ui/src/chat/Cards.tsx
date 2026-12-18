@@ -975,7 +975,7 @@ export function QuestionFields(props: {
                     >
                       {/* Letters, not digits (digits are the composer's). Hidden from a screen reader: it reads the option, not "Tea A". */}
                       <span aria-hidden="true" className="-my-0.5 flex size-[26px] items-center justify-center" data-testid="question-mark">
-                        <Kbd className={cn(QUESTION_KEY, selected ? QUESTION_KEY_PICKED : QUESTION_KEY_IDLE)} data-testid="question-key">
+                        <Kbd className={cn(QUESTION_KEY, selected ? QUESTION_KEY_PICKED : QUESTION_KEY_IDLE)} data-mark="" data-testid="question-key">
                           {index < 26 ? optionLetter(index) : "·"}
                         </Kbd>
                       </span>
@@ -1011,7 +1011,7 @@ export function QuestionFields(props: {
                     type="button"
                   >
                     <span aria-hidden="true" className="-my-0.5 flex size-[26px] items-center justify-center">
-                      <Kbd className={cn(QUESTION_KEY, QUESTION_KEY_IDLE)} data-testid="question-key">
+                      <Kbd className={cn(QUESTION_KEY, QUESTION_KEY_IDLE)} data-mark="" data-testid="question-key">
                         {question.options.length < 26 ? optionLetter(question.options.length) : "·"}
                       </Kbd>
                     </span>
