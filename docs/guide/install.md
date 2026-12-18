@@ -276,7 +276,8 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
   keeps npm's own "new version of npm" notice from coming after OpenBots' last line, for this one
   run; from a script, or with its output piped to a file, add `setup` at the end). That needs Node
   24.13.1 or newer. Stopped halfway (Ctrl-C), it says "Setup stopped. Run the same command again
-  to carry on.", and the same command carries on. Or build the same
+  to carry on.", and the same command carries on (once setup has started OpenBots, it says OpenBots
+  keeps running and `openbots stop` stops it). Or build the same
   package from a checkout with `npm run setup && npm run build`, then `npm run pack`, which prints
   the tarball's path and sha256. Either way it installs OpenBots into `~/.openbots/app` and runs
   setup; from then on use `openbots`.
