@@ -23,7 +23,8 @@ import { APP_DIR } from "../paths.mjs";
 import { cleanEnv } from "../env.mjs";
 import { withLock } from "../lock.mjs";
 import { ourLivePid, readPidFile, writeWhole } from "../pidFile.mjs";
-import { DEFAULT_CATALOG_URL, executorDirs, probeExecutor, readExecutorConfig, removeExecutorConfig, validateLocalOrigin, writeAppsOff } from "./executor.mjs";
+import { DEFAULT_CATALOG_URL, executorDirs, probeExecutor, readAppsOff, readExecutorConfig, removeExecutorConfig, validateLocalOrigin, writeAppsOff, writeExecutorConfig } from "./executor.mjs";
+import { GuardError } from "./fsguard.mjs";
 import { readAllowedOrigins } from "./token.mjs";
 
 /**
@@ -311,6 +312,37 @@ export async function restartSidecar(paths, { runtime, probe, timeoutMs = 60_000
     log,
   );
   return answered(paths, begun, probe, timeoutMs);
+}
+
+/**
+ * Changes a managed Executor's executor.json under run/sidecar.lock, from the config as it is NOW
+ * (`change(config)` returns the next value, or the same one for no write). Another process may have
+ * turned apps off since the caller read it (`openbots executor off`: executor.json removed and the
+ * owner's off recorded, in the same hold): then nothing is written (writeExecutorConfig would put the
+ * config back and remove the off) and it is a 409 `executor_off`. Resolves the config now on disk.
+ */
+export async function updateManagedConfig(paths, change) {
+  return withSidecar(paths, () => {
+    const dev = paths.dev === true;
+    const { config } = readExecutorConfig(paths, { dev });
+    if (config?.mode !== "managed") throw new GuardError(409, "Apps were turned off meanwhile: turn them on again, then try again", "executor_off");
+    const next = change(config);
+    return next === config ? config : writeExecutorConfig(paths, next, { dev });
+  });
+}
+
+/**
+ * `setUp()` (executorCli.mjs setUpExecutor) under run/sidecar.lock, unless the owner turned apps off
+ * since `offBefore` (readAppsOff's answer when this turn-on began): then nothing is set up and it
+ * resolves null. A turn-on asked for while apps were off still sets them up (that is what it is for);
+ * an `openbots executor off` that lands while it checked ports is never undone by it.
+ */
+export async function setUpUnlessTurnedOff(paths, offBefore, setUp) {
+  return withSidecar(paths, () => {
+    const off = readAppsOff(paths);
+    if (off !== null && (offBefore === null || off.at !== offBefore.at || off.by !== offBefore.by)) return null;
+    return setUp();
+  });
 }
 
 /**

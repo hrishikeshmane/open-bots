@@ -40,7 +40,7 @@ import {
   readExecutorConfig,
   writeExecutorConfig,
 } from "./control/executor.mjs";
-import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar, turnOffExecutor } from "./control/executorSidecar.mjs";
+import { allowedHttpOrigins, setUpUnlessTurnedOff, sidecarStatus, startSidecar, stopSidecar, turnOffExecutor } from "./control/executorSidecar.mjs";
 import { refreshGrants } from "./control/grants.mjs";
 import { compatTools } from "./executorCompat.mjs";
 import { ensureExecutorRuntime } from "./executorFetch.mjs";
@@ -261,15 +261,21 @@ export async function turnOnExecutor(
   if (hostProblem && !fake && (read.config === null || read.config.mode === "managed")) throw Object.assign(new Error(hostProblem), { reason: "host" });
   let config = read.config;
   const setUp = config === null;
+  // The owner's off as this began: one written while the ports are checked is never undone below.
+  const offBefore = readAppsOff(paths);
+  const declinedOff = () => ({ mode: null, setUp: false, started: false, reachable: false, error: null, declined: "off" });
   if (config === null && !fake) {
     const fromEnv = port === undefined ? envExecutorPort(env) : undefined;
     const asked = port !== undefined ? askedExecutorPort(paths, port) : fromEnv !== undefined ? askedExecutorPort(paths, fromEnv, { name: EXECUTOR_PORT_ENV }) : null;
     const refusal = asked === null ? null : await portRefusal(paths, asked, { bindError });
     if (refusal) throw refusal;
-    config = setUpExecutor(paths, { dev, port: asked ?? (await freeExecutorPort(paths, { dev, bindError })), deferReapply: true }).config;
+    const chosen = asked ?? (await freeExecutorPort(paths, { dev, bindError }));
+    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, port: chosen, deferReapply: true }).config);
+    if (config === null) return declinedOff();
     await reapplyWhenFree(paths);
   } else if (config === null) {
-    config = setUpExecutor(paths, { dev, mode: "fake", deferReapply: true }).config;
+    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, mode: "fake", deferReapply: true }).config);
+    if (config === null) return declinedOff();
     await reapplyWhenFree(paths);
   }
   let started = false;
