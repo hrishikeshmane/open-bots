@@ -166,6 +166,43 @@ function launcherTail(why: string, lines = 30) {
     process.stdout.write(`--- the launcher's logs (${why}): unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
   }
 }
+/**
+ * The launcher's processes and everything under them (Linux /proc), each with its age: what a
+ * request the launcher never answered may be waiting on (a child that never exited).
+ */
+function launcherProcesses(): ReadonlyArray<string> {
+  if (process.platform !== "linux") return ["(a process list needs /proc)"];
+  const all = fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name));
+  const facts = new Map<number, { ppid: number; args: string; started: number }>();
+  const ticks = 100;
+  const uptime = Number(fs.readFileSync("/proc/uptime", "utf8").split(" ")[0]);
+  for (const pid of all) {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      const args = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
+      facts.set(Number(pid), { ppid: Number(rest[1]), args, started: Number(rest[19]) / ticks });
+    } catch {
+      // gone, or not ours
+    }
+  }
+  const roots = [...facts].filter(([pid]) => {
+    try {
+      return fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`OPEN_BOTS_DEV_DIR=${scratchState}`) && /apps\/openbots\/(bin\/openbots|src\/supervisor)\.mjs/.test(facts.get(pid)!.args);
+    } catch {
+      return false;
+    }
+  }).map(([pid]) => pid);
+  const out: Array<string> = [];
+  const walk = (pid: number, depth: number) => {
+    const fact = facts.get(pid);
+    if (!fact || out.length > 60) return;
+    out.push(`${"  ".repeat(depth)}${pid} ${Math.round(uptime - fact.started)}s ${fact.args.slice(0, 200)}`);
+    for (const [child, other] of facts) if (other.ppid === pid) walk(child, depth + 1);
+  };
+  for (const root of roots) if (!roots.includes(facts.get(root)!.ppid)) walk(root, 0);
+  return out.length === 0 ? ["(no launcher process found)"] : out;
+}
 function launcherTailOf(why: string, lines: number) {
   const dir = layout.logDir;
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith(".log")).sort() : [];
@@ -174,6 +211,7 @@ function launcherTailOf(why: string, lines: number) {
     const tail = fs.readFileSync(path.join(dir, name), "utf8").trimEnd().split("\n").slice(-lines);
     process.stdout.write(`--- ${name} (last ${tail.length} lines)\n${tail.map((line) => `    ${line.slice(0, 400)}`).join("\n")}\n`);
   }
+  process.stdout.write(`--- the launcher's processes (pid, age, command)\n${launcherProcesses().map((line) => `    ${line}`).join("\n")}\n`);
 }
 const text = (page: Page, selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
 /** The popup the click opened: the page target at the fake service's sign-in page. */
