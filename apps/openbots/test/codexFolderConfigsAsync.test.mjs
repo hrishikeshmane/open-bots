@@ -94,7 +94,7 @@ describe("every Bot folder's Codex config, written off the launcher's thread", (
         assert.match(fs.readFileSync(path.join(others[0], ".codex", "config.toml"), "utf8"), /x2" = "deny"/);
         assert.doesNotMatch(fs.readFileSync(path.join(others[0], ".codex", "config.toml"), "utf8"), /bot-0/);
         assert.match(fs.readFileSync(path.join(m.folders[0], ".codex", "config.toml"), "utf8"), /bot-05" = "deny"/);
-        assert.doesNotMatch(fs.readFileSync(path.join(m.folders[0], ".codex", "config.toml"), "utf8"), /x2/);
+        assert.doesNotMatch(fs.readFileSync(path.join(m.folders[0], ".codex", "config.toml"), "utf8"), /x2" = "deny"/, "no entry for the other Bots folder's x2 (a temp path may hold the letters x2 itself)");
       }
     } finally {
       cjsFs.readdirSync = original;

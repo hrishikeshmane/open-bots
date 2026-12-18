@@ -4,9 +4,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
+import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { FALLBACK_LEDGER_FILE, readFallbackLedger, recordFallbackSwitch } from "../src/limits/fallbackLedger.mjs";
-import { createFallbackWorker, FRESH_FAILURE_MS, PENDING_GIVE_UP_MS, providerReady } from "../src/limits/fallbackWorker.mjs";
+import { createFallbackWorker, FALLBACK_RELIST_MS, FRESH_FAILURE_MS, PENDING_GIVE_UP_MS, providerReady } from "../src/limits/fallbackWorker.mjs";
 import { LIMITS_DIR } from "../src/limits/store.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
@@ -75,6 +76,53 @@ describe("fallback worker", () => {
       await w.tick();
       assert.equal(server.sessions(), 0);
       assert.deepEqual(server.did, []);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("lists the Bots again when the launcher changed one, and at least once a minute, not on every look", async () => {
+    const { paths, cleanup } = tempState();
+    try {
+      const server = fakeServer({ t1: { model: OWN, runs: [], items: [] } });
+      let listed = 0;
+      let changes = 0;
+      const kept = [{ botId: "scout", threads: ["t1"], fallback: { kind: "list", models: [BACKUP] } }];
+      const { worker: w, at } = worker(paths, server, { listBots: () => ((listed += 1), kept), changeCount: () => changes });
+      // An open switch in another chat of the Bot: that look adds the chat to its own copy only.
+      recordFallbackSwitch(paths, { botId: "scout", threadId: "t9", messageId: "m9", retryMessageId: "fallback:m9", retryCommandId: "fallback-command:m9", from: OWN, to: BACKUP, reason: "usage-limit", cause: "usage-limit", at: NOW - 1_000, until: null, backAt: null }, { now: NOW - 1_000 });
+      await w.tick();
+      await w.tick();
+      await w.tick();
+      assert.equal(listed, 1, "nothing changed: one listing for three looks");
+      assert.deepEqual(kept[0].threads, ["t1"], "the kept listing is never changed by a look");
+      assert.equal(server.sessions(), 3, "every look still asks the server");
+      changes += 1;
+      await w.tick();
+      assert.equal(listed, 2, "a Bot the launcher changed is read at the next look");
+      at(NOW + FALLBACK_RELIST_MS);
+      await w.tick();
+      assert.equal(listed, 3, "a state edited by hand is read within a minute");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("sees a fallback the launcher just saved at the next look (the real listing)", async () => {
+    const { paths, cleanup } = tempState();
+    try {
+      fs.mkdirSync(paths.botsStateDir, { recursive: true });
+      const folder = path.join(paths.projectsDir, "scout");
+      fs.mkdirSync(folder, { recursive: true });
+      const state = { stateVersion: 1, slug: "scout", environmentId: "env-1", projectId: "project-scout", workspaceRoot: folder, homeThreadId: "t1", previousThreadIds: [], placement: { section: null, pinned: true, hidden: false, label: "scout" }, primary: false, providerInstanceId: OWN.instanceId, model: OWN.model, install: { source: { kind: "authored" }, specId: "scout", version: "1.0.0", installedAt: "2026-10-01T00:00:00.000Z", baseFiles: {} }, trust: { origin: "authored" }, routines: {}, grants: [], generated: {}, memory: { audiences: {} }, rooms: [], usage: { windowStartedAt: "2026-10-01T00:00:00.000Z", runs: 0 }, createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z" };
+      Bots.putBotState(paths, "scout", state);
+      const server = fakeServer({ t1: { model: OWN, runs: [], items: [] } });
+      const { worker: w } = worker(paths, server, { listBots: undefined });
+      await w.tick();
+      assert.equal(server.sessions(), 0, "no fallback picked: no server call");
+      Bots.putBotState(paths, "scout", { ...state, fallback: { kind: "list", models: [BACKUP] } }, { ifMatch: Bots.getBotState(paths, "scout").headers.etag });
+      await w.tick();
+      assert.equal(server.sessions(), 1, "picked a moment ago: this look reads the Bot's chats");
     } finally {
       cleanup();
     }

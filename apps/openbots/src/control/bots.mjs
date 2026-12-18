@@ -33,9 +33,31 @@ import { setAsideCut } from "../pidFile.mjs";
 import { botFolderTempDirs, projectsTempDir } from "./botTempDirs.mjs";
 import { ensureGitStandIn, holdsOnlyEmpty, removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
-import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged as removeManagedFile, writeManaged as writeManagedFile } from "./fsguard.mjs";
 import { markOpenBotMade } from "./ownerApi.mjs";
 import { planBotTranscripts, removeBotTranscripts, storedThreadIds, summarizeTranscripts } from "./transcripts.mjs";
+
+// Every write and removal this module makes (a Bot's stored state, its markers, its folder) is
+// counted, so a reader that keeps a listing between looks (limits/fallbackWorker.mjs) can tell that
+// the launcher changed a Bot since. A change made outside the launcher (by hand) is not counted: such
+// a reader still lists again after a while by itself.
+let changeCount = 0;
+/** How many times this launcher wrote or removed a Bot's files through this module (see above). */
+export const botsChangeCount = () => changeCount;
+const writeManaged = (...args) => {
+  try {
+    return writeManagedFile(...args);
+  } finally {
+    changeCount += 1;
+  }
+};
+const removeManaged = (...args) => {
+  try {
+    return removeManagedFile(...args);
+  } finally {
+    changeCount += 1;
+  }
+};
 
 export { botFolderTempDirs, projectsTempDir };
 
