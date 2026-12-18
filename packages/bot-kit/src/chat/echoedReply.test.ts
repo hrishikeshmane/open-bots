@@ -20,7 +20,7 @@ function item(kind: ChatItem["kind"], runId: string | null, fields: Record<strin
 }
 const user = (runId: string, text: string) => item("user", runId, { messageId: `m-${runId}`, text, attachments: [], inputIntent: "turn_start", createdBy: "user", creationSource: "web", scheduledTaskId: null, senderThreadId: null });
 const say = (runId: string, text: string, streaming = false) => item("assistant", runId, { messageId: `a-${position}`, text, streaming, attachments: [] });
-const tool = (runId: string) => item("command_execution", runId, { command: "ls", output: "a.txt", exitCode: 0, toolName: "Bash", input: { command: "ls" } });
+const tool = (runId: string) => item("command", runId, { command: "ls", program: "ls", exitCode: 0, failed: false, outputOmitted: false, workspacePreparation: false });
 const failure = (runId: string, message: string) => item("error", runId, { status: "failed", failureClass: "provider_error", code: "api_error", message, retryable: null, resetAt: null, retry: null });
 const run = (id: string, status: string) => ({ id, ordinal: 1, status, userMessageId: `m-${id}`, requestedAt: T0, startedAt: T0, completedAt: status === "running" ? null : at(50), workStartedAt: T0, queueHeld: false, instanceId: "claude-bots", model: "claude-sonnet-5-5" });
 function chat(runs: ReadonlyArray<ReturnType<typeof run>>, items: ReadonlyArray<ChatItem>, working = false): ThreadChatView {
