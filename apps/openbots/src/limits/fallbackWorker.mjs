@@ -22,6 +22,13 @@ import { FallbackLedgerError, markFallbackBack, readFallbackLedger, recordFallba
 import { loadFallbackKit } from "./kit.mjs";
 
 export const FALLBACK_INTERVAL_MS = 5_000;
+/**
+ * The Bots are listed again at least this often even when the launcher changed none (a listing
+ * reads every Bot's state: at 200 Bots about 25 to 45 ms on the launcher's thread, which every
+ * look repeated). A change the launcher makes (bots.mjs botsChangeCount) is seen at the next look;
+ * a state file edited by hand within this long.
+ */
+export const FALLBACK_RELIST_MS = 60_000;
 /** A failure older than this is never retried (a launcher that starts after a long stop doesn't answer last week's message). */
 export const FRESH_FAILURE_MS = 10 * 60_000;
 /** A switch whose retry never showed up within this long is given up: the chat goes back. */
@@ -57,8 +64,17 @@ export function botsWithFallback(paths, kit) {
  * The worker. `connect(body)`: one server session per look (limits/t3.mjs `t3Connector`), whose
  * session has `providers`, `threadChat`, `setThreadModel` and `resend`. `kit` (tests): bot-kit/fallback.
  */
-export function createFallbackWorker({ paths, connect, log = () => {}, now = Date.now, intervalMs = FALLBACK_INTERVAL_MS, kit = null, listBots = botsWithFallback }) {
+export function createFallbackWorker({ paths, connect, log = () => {}, now = Date.now, intervalMs = FALLBACK_INTERVAL_MS, relistMs = FALLBACK_RELIST_MS, kit = null, listBots = botsWithFallback, changeCount = Bots.botsChangeCount }) {
   let timer = null;
+  /** The last listing: what botsWithFallback answered, when, and at which launcher change count. */
+  let listing = null;
+  const botsNow = (helpers) => {
+    const count = changeCount();
+    if (listing !== null && listing.count === count && now() - listing.at < relistMs) return listing.bots;
+    const bots = listBots(paths, helpers);
+    listing = { bots, at: now(), count };
+    return bots;
+  };
   let busy = false;
   let switched = 0;
   let back = 0;
@@ -156,7 +172,7 @@ export function createFallbackWorker({ paths, connect, log = () => {}, now = Dat
     busy = true;
     try {
       const helpers = kit ?? (await loadFallbackKit());
-      const bots = listBots(paths, helpers);
+      const bots = botsNow(helpers);
       let ledger;
       try {
         ledger = readFallbackLedger(paths);
@@ -176,7 +192,8 @@ export function createFallbackWorker({ paths, connect, log = () => {}, now = Dat
           .filter((provider) => providerReady(provider, paths.dev === true))
           .map((provider) => ({ instanceId: provider.instanceId, driver: provider.driver, signInKey: helpers.signInKeyOf(provider), models: (provider.models ?? []).map((model) => ({ slug: model.slug, isDefault: model.isDefault === true })) }));
         // A Bot whose fallback was turned off still finishes and ends the switches it has open.
-        const byBot = new Map(bots.map((bot) => [bot.botId, bot]));
+        // Copies: the listing is kept between looks, and the open switches' chats are added below.
+        const byBot = new Map(bots.map((bot) => [bot.botId, { ...bot }]));
         for (const entry of ledger.switches.filter((record) => record.backAt === null)) {
           if (!byBot.has(entry.botId)) byBot.set(entry.botId, { botId: entry.botId, threads: [], fallback: { kind: "none" } });
           const bot = byBot.get(entry.botId);

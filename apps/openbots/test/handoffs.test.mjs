@@ -16,7 +16,7 @@ import * as Bots from "../src/control/bots.mjs";
 import { ensureCodexBotsConfig } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { onHandoffEvent } from "../src/control/handoffEvents.mjs";
-import { pairRule } from "../src/control/handoffBots.mjs";
+import { handoffBots, pairRule } from "../src/control/handoffBots.mjs";
 import { createHandoffWorker, usedApps } from "../src/control/handoffWorker.mjs";
 import { ledgerAttribution, ledgerNearLimit, loadHandoffsKit, MAX_NAMED_CHATS, readLedger, WARN_NAMED_CHATS, writeHandoffSettings, writeLedger } from "../src/control/handoffs.mjs";
 import { handoffsRoutes } from "../src/control/handoffsApi.mjs";
@@ -280,7 +280,7 @@ const TASK = { to: "inbox-concierge", task: "Draft an email to Ana with the plan
 async function workerOn(m, t3, options = {}) {
   // Handoffs enabled an hour ago (the backfill bound).
   writeHandoffSettings(m.paths, { settings: kit.normalizeHandoffSettings(options.settings ?? {}), enabledAt: options.enabledAt ?? new Date(Date.now() - 3_600_000).toISOString() });
-  const worker = createHandoffWorker({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, watch: t3.watch, tickMs: 1e9, sweepMs: options.sweepMs ?? 1e9, timeZone: "UTC", reservationTimeoutMs: options.reservationTimeoutMs ?? 2000, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), limits: options.limits ?? null, readModels: () => options.models ?? { restricted: false, available: [] }, ...(options.connect ? { connect: options.connect } : {}) });
+  const worker = createHandoffWorker({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, watch: t3.watch, tickMs: 1e9, sweepMs: options.sweepMs ?? 1e9, timeZone: "UTC", reservationTimeoutMs: options.reservationTimeoutMs ?? 2000, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), limits: options.limits ?? null, readModels: () => options.models ?? { restricted: false, available: [] }, ...(options.connect ? { connect: options.connect } : {}), ...(options.listHandoffBots ? { listHandoffBots: options.listHandoffBots } : {}) });
   worker.start();
   await new Promise((resolve) => setTimeout(resolve, 20));
   return worker;
@@ -1091,6 +1091,33 @@ describe("the worker", () => {
       assert.equal(after.delivery.attempt, 2);
     } finally {
       secondB.stop();
+    }
+  });
+
+  it("a sweep reads the Bots only for an open handoff, and still closes one whose receiving Bot was deleted", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    let listed = 0;
+    const worker = await workerOn(m, t3, { sweepMs: 0, listHandoffBots: (...args) => ((listed += 1), handoffBots(...args)) });
+    try {
+      // The first look reads each chat the shell names once (their scans); then nothing changes.
+      await worker.tick();
+      listed = 0;
+      await worker.tick();
+      await worker.tick();
+      assert.equal(listed, 0, "nothing open: the sweeps read no Bot's files");
+      t3.ownerRun("thread-a", { reply: block(TASK) });
+      await worker.tick();
+      assert.equal(records(m)[0].state, "awaiting-owner");
+      await worker.tick();
+      assert.equal(records(m)[0].state, "awaiting-owner", "both Bots there: it stays open");
+      assert.ok(listed > 0, "an open handoff: the Bots are read");
+      fs.rmSync(path.join(m.paths.botsStateDir, "inbox-concierge"), { recursive: true });
+      await worker.tick();
+      assert.equal(records(m)[0].state, "refused");
+      assert.equal(records(m)[0].reason, "The receiving Bot was deleted.");
+    } finally {
+      worker.stop();
     }
   });
 
