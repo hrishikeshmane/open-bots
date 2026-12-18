@@ -98,8 +98,10 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
     try {
       // Its SIGTERM handler is in place before the wait runs out.
       await nap(300);
-      assert.deepEqual(await settleGroup(pgid, { settleMs: 100, termMs: 300, killMs: 5000, kill }), []);
+      const told = [];
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 100, termMs: 300, killMs: 5000, kill, onSignal: (signal) => told.push(signal) }), []);
       assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
+      assert.deepEqual(told, ["SIGTERM", "SIGKILL"], "stop's timings are told each signal it sent");
     } finally {
       await stop(member);
     }
