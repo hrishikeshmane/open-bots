@@ -158,7 +158,8 @@ While the disk is full, OpenBots says so once in `openbots logs` and waits longe
 The app says "Your computer's disk is full" (or "almost full", under 64 MB left) in a note at the
 top that stays until there is room. Making a Bot, or any other change in the app, says "The disk on
 the computer OpenBots runs on is full", and `openbots` commands (`start`, `stop`, `pair` too) say "the disk holding … is full" with
-`DISK_FULL`: nothing is broken, so free up some space and do it again. A reply that was under way
+`DISK_FULL`: nothing is broken, so free up some space and do it again. `openbots status` says how
+much room is left, also when the full disk keeps OpenBots from starting. A reply that was under way
 when the disk filled can show Working until there is room: press Stop, and it stops once there is
 room again; the next message goes through. The Bots' settings are only ever replaced whole,
 so a full disk leaves the last good ones in place.

@@ -219,7 +219,7 @@ export function createRemoteCli(ctx) {
   const cli = layout.dev ? "npm run openbots --" : "openbots";
 
   // The master token and this install's launcher API, after its proof (controlCall.mjs).
-  const call = createControlCall({ layout, port: ports.control, die, running: ctx.running });
+  const call = createControlCall({ layout, port: ports.control, die, running: ctx.running, notRunning: ctx.notRunning });
   const { api } = call;
   const token = ctx.token ?? call.token;
   const listenerStatus = ctx.listeners ?? (() => api("GET", "/v1/remote"));
@@ -336,7 +336,10 @@ export function createRemoteCli(ctx) {
    * before those three (the web app's switch passes the last record's, so a phone's address stays).
    */
   async function enable({ httpsPort = values["https-port"], apply = values["no-apply"] !== true, gatePort: gateOverride, routerPort: routerOverride, preferredPort = null } = {}) {
-    if (!ctx.running()) die(`this install isn't running: \`${cli} start\` first, then \`${cli} url\``, "SERVER_NOT_RUNNING");
+    if (!ctx.running()) {
+      const [message, word] = (ctx.notRunning ?? ((line) => [line, "SERVER_NOT_RUNNING"]))(`this install isn't running: \`${cli} start\` first, then \`${cli} url\``);
+      die(message, word);
+    }
     const threeOrigins = values.ports !== undefined;
     const previous = readRemote(controlDir);
     let remotePorts = null;
