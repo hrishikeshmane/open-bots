@@ -590,6 +590,16 @@ describe("a deleted Bot's caps and counts (R3-015)", () => {
     assert.equal((await service.botStatus("ada")).pause.count, 3);
   });
 
+  it("answers each Bot from the batch reader by its identity, as botStatus does: the old Bot's pause is its own, never a new Bot's on the slug", async () => {
+    const before = await service.botStatusReader();
+    assert.deepEqual(before("ada"), await service.botStatus("ada"));
+    assert.equal(before("ada").pause.count, 3, "the Bot the ledger was kept for: its pause");
+    bots = [{ botId: "ada", projectId: "project-a2", homeThreadId: "thread-a2", identity: NEW }];
+    const after = await service.botStatusReader();
+    assert.deepEqual(after("ada"), await service.botStatus("ada"));
+    assert.deepEqual([after("ada").limits.runsPerDay, after("ada").override, after("ada").pause, after("ada").today.automaticRuns], [48, null, null, 0], "a new Bot on the slug: none of the old Bot's cap, pause or counts");
+  });
+
   it("refuses caps for a slug no Bot has (404), and keeps nothing for it", async () => {
     await assert.rejects(service.putBot("ghost", { runsPerDay: 2 }), (error) => error.status === 404 && error.message === "no such Bot");
     assert.equal("ghost" in files().config.bots, false);
