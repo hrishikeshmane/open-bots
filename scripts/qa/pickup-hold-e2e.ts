@@ -5,10 +5,15 @@
 // 4773/4779/5174). The server ends every turn of an instance it rewrites, and the pickup
 // (apps/openbots/src/control/providerPickup.mjs) rewrites the Bots' instance when what it reads
 // changes, every 30 s. The owner's Claude Code settings are a file in the scratch state
-// (OPEN_BOTS_CLAUDE_SETTINGS), never the real one:
+// (OPEN_BOTS_CLAUDE_SETTINGS), never the real one. It runs inside the stub stack's sealed namespace
+// (loopback only, the person's agent files covered: fixtures/offline-namespace.mjs) with a scratch HOME.
+// What the app owes, read from the server's own settings file (every write of the instance, timed):
 //   hold     a reply the stub holds for 45 s; the owner's settings GAIN a provider variable while
-//            it runs: the pickup holds the update, the reply finishes, and the update lands once
-//            the reply is done (once, with the variable);
+//            it runs: nothing is written to the instance while the reply runs, the reply finishes,
+//            and the update lands once after it, with the variable. The launcher's first look
+//            (which registers claude-bots) is waited for before the reply, so the pickup's next look
+//            (every 30 s) falls inside the reply; whether one did is read from the file that look
+//            writes (control/owner-provider-env.json), and then it must have said it is holding;
 //   removal  a second held reply; the owner's settings LOSE it: the pickup writes that at once,
 //            while the reply runs (a new turn must never keep an old value), which ends the reply;
 //            its card reads in plain words with Try again.
@@ -17,6 +22,7 @@
 //
 // About 3 minutes.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
@@ -33,11 +39,13 @@ import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsIn
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
-import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
+import { nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
+import { enterStubStack } from "./fixtures/claude-stub-stack.ts";
 import { removeState } from "./removeState.mjs";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const self = fileURLToPath(import.meta.url);
+const repo = path.resolve(path.dirname(self), "../..");
 const { values } = parseArgs({
   options: {
     "t3-port": { type: "string", default: "4895" },
@@ -49,11 +57,8 @@ const { values } = parseArgs({
 for (const port of [values["t3-port"], values["control-port"]]) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared stack)`);
 }
-const native = findNativeClaude(values.claude) as { path?: string; version?: string; error?: string };
-if (!native.path) {
-  console.log(`no native Claude here (${native.error}): nothing to check`);
-  process.exit(2);
-}
+// Outside: runs this script again inside the sealed namespace and exits with its code (SKIP, exit 2, where a host can't make one).
+const { sealed, native } = enterStubStack(self, values.claude);
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
@@ -164,9 +169,15 @@ fs.chmodSync(scratch, 0o700);
 // The sandbox tools (a host without a system bwrap), writable as the launcher keeps them, so the
 // scratch dir can be removed after (a plain copy kept the read-only modes: rm failed with EACCES).
 seedSandboxTools(scratch);
+// A scratch HOME beside the state (the launcher refuses a state folder that holds a server's home).
+const scratchHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pickup-hold-home-")));
+fs.chmodSync(scratchHome, 0o700);
+// The host's own provider variables never reach the launcher (only the stub's below).
+const hostEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|ANTHROPIC|AWS)_/.test(name)));
 const env: Record<string, string | undefined> = {
-  ...process.env,
+  ...hostEnv,
   ...STUB_ENV,
+  HOME: scratchHome,
   // Real: the server's own `claude` (the host's wrapper, its routing), as an install runs it.
   // `claude` is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper on PATH.
   PATH: `${nativeClaudeBin(native.path!, path.join(scratch, "claude-bin"), process.env.PATH ?? "")}${path.delimiter}${process.env.PATH ?? ""}`,
@@ -187,8 +198,19 @@ const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openb
 const rowsOf = (chat: ThreadChatView): ReadonlyArray<BotFeedRow> => createBotFeedDeriver()(chat, { expandedRunIds: new Set(), now: Date.now(), locale: "en-US", timeZone: "UTC" });
 
 try {
-  say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]}, stub model ${stubUrl}, Claude ${native.version} (${native.path}); state ${scratch}`);
+  say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]}, stub model ${stubUrl}, Claude ${native.version} (${native.path}); namespace: loopback only, resolvers masked ${JSON.stringify(sealed.resolvers)}, covered ${JSON.stringify(sealed.covered)}; state ${scratch}`);
+  const supervisorLog = path.join(scratch, "logs", "supervisor.log");
+  const providerLines = (from = 0) => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(from).split("\n").filter((line) => /providers: .*claude-bots/.test(line)) : []);
+  const startedAt = Date.now();
   openbots("start", "--with-claude", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+  say(`      looks: the launcher started ${new Date(startedAt).toISOString()}, up ${new Date().toISOString()}`);
+  // The launcher's first look registers claude-bots itself (its CLI is on the launcher's PATH). Waited
+  // for, so the script's own registration below is never overwritten by it mid-reply, and the
+  // pickup's next look is a short one that falls inside the reply.
+  for (let waited = 0; waited < 120_000 && !providerLines().some((line) => /registered claude-bots/.test(line)); waited += 250) await sleep(250);
+  const registered = providerLines().find((line) => /registered claude-bots/.test(line));
+  say(`      looks: the launcher's first look: ${JSON.stringify(registered ?? null)}`);
+  check("setup: the launcher's first look registered claude-bots", registered !== undefined, providerLines());
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
   const ensured = await control.ensureBotsProvider();
   if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
@@ -206,10 +228,10 @@ try {
   // The launcher's own environment (its pickup would rewrite any other), plus the stub's.
   const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
   // The launcher's log from our registration on: what its pickup holds and writes.
-  const supervisorLog = path.join(scratch, "logs", "supervisor.log");
   const pickupFrom = fs.existsSync(supervisorLog) ? fs.statSync(supervisorLog).size : 0;
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
+  say(`      looks: the script registered its own claude-bots (the launcher's environment and the stub's) ${new Date().toISOString()}`);
   const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
@@ -244,10 +266,36 @@ try {
 
   const ownerFile = path.join(scratch, "owner-claude-settings.json");
   const owner = (vars: Record<string, string>) => fs.writeFileSync(ownerFile, JSON.stringify({ env: vars }), { mode: 0o600 });
-  const launcherLines = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(pickupFrom).split("\n").filter((line) => /providers: .*claude-bots/.test(line)) : []);
+  const launcherLines = () => providerLines(pickupFrom);
   const stampOf = (line: string) => Date.parse(/^\[([^\]]+)\]/.exec(line)?.[1] ?? "");
-  const instanceValue = (name: string) =>
-    ((JSON.parse(fs.readFileSync(path.join(scratch, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value?: string }> }> }).providerInstances?.["claude-bots"]?.environment ?? []).find((entry) => entry.name === name)?.value ?? null;
+  const t3Settings = path.join(scratch, "t3home", "userdata", "settings.json");
+  const instanceNow = () => {
+    try {
+      return (JSON.parse(fs.readFileSync(t3Settings, "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value?: string }> }> }).providerInstances?.["claude-bots"] ?? null;
+    } catch {
+      return undefined; // mid-write: read again next time
+    }
+  };
+  const instanceValue = (name: string) => (instanceNow()?.environment ?? []).find((entry) => entry.name === name)?.value ?? null;
+  // Every write of the instance as the server's settings file shows it (read every 100 ms): when, and what it named.
+  const writes: Array<{ at: number; names: Array<string> }> = [];
+  let lastDigest = createHash("sha256").update(JSON.stringify(instanceNow() ?? null)).digest("hex");
+  const watcher = setInterval(() => {
+    const instance = instanceNow();
+    if (instance === undefined) return;
+    const digest = createHash("sha256").update(JSON.stringify(instance)).digest("hex");
+    if (digest === lastDigest) return;
+    lastDigest = digest;
+    writes.push({ at: Date.now(), names: (instance?.environment ?? []).map((entry) => entry.name).toSorted() });
+  }, 100);
+  watcher.unref();
+  const writesIn = (from: number, to: number) => writes.filter((write) => write.at >= from && write.at <= to);
+  const iso = (ms: number) => (Number.isFinite(ms) ? new Date(ms).toISOString() : String(ms));
+  // A look that reads the owner's settings records their provider names here when they changed
+  // (sandboxProviderEnv.mjs writeOwnerProviderNames, at the end of every look): its time is when the
+  // first look after the change finished, held or not.
+  const ownerNamesFile = path.join(scratch, "control", "owner-provider-env.json");
+  const ownerNamesAt = () => (fs.existsSync(ownerNamesFile) ? fs.statSync(ownerNamesFile).mtimeMs : null);
   /** Sends `prompt` (a reply the stub holds 45 s) and resolves once its run is running. */
   const slowReply = async (threadId: string, prompt: string) => {
     await withT3Script(t3(), (client) => client.send(threadId, prompt));
@@ -262,16 +310,24 @@ try {
   say(`      hold: the owner's settings gained AWS_REGION while the reply runs (${new Date(gainedAt).toISOString()})`);
   const first = await settled(bot.homeThreadId, 1, 120_000);
   const firstRun = first.runs.at(-1);
+  const firstStart = Date.parse(firstRun?.startedAt ?? "");
   const firstEnd = Date.parse(firstRun?.completedAt ?? "");
+  const lookAt = ownerNamesAt();
   check("hold: the reply finished (the owner's change did not cut it off)", firstRun?.status === "completed", firstRun);
   // The pickup writes a held update at its first look after the reply (every 30 s); it says so once its sync is done.
   for (let waited = 0; waited < 60_000 && !launcherLines().some((line) => /updated claude-bots/.test(line)); waited += 500) await sleep(500);
   const held = launcherLines();
   say(`      hold: the launcher said: ${JSON.stringify(held)}`);
+  say(`      looks: the reply ran ${iso(firstStart)} to ${iso(firstEnd)}; the first look after the owner's change ended ${lookAt === null ? "never" : iso(lookAt)}; the instance was written at ${JSON.stringify(writes.map((write) => iso(write.at)))}`);
   const holding = held.find((line) => /holding the update of claude-bots/.test(line));
   const written = held.filter((line) => /updated claude-bots/.test(line));
-  check("hold: the launcher held the update while the reply ran", holding !== undefined && stampOf(holding) < firstEnd, held);
-  check("hold: it wrote the update once, after the reply, with the new variable", written.length === 1 && stampOf(written[0]!) >= firstEnd && instanceValue("AWS_REGION") === "eu-west-1", { written, region: instanceValue("AWS_REGION") });
+  // What the app owes: the instance untouched while the reply runs (a write ends the reply's turn) ...
+  check("hold: nothing was written to the instance while the reply ran", writesIn(firstStart, firstEnd).length === 0, writesIn(firstStart, firstEnd).map((write) => ({ at: iso(write.at), names: write.names })));
+  // ... and a look provably ran inside it (the first look after the change ended before the reply did), so the hold was exercised and said so.
+  const looked = lookAt !== null && lookAt >= gainedAt && lookAt < firstEnd;
+  check("hold: a look ran while the reply ran, and said it was holding the update", looked && holding !== undefined && stampOf(holding) < firstEnd, { lookEnded: lookAt === null ? null : iso(lookAt), replyEnded: iso(firstEnd), held });
+  const after = writes.filter((write) => write.at > firstEnd);
+  check("hold: it wrote the update once, after the reply, with the new variable", written.length === 1 && stampOf(written[0]!) >= firstEnd && after.length === 1 && after[0]!.names.includes("AWS_REGION") && instanceValue("AWS_REGION") === "eu-west-1", { written, after: after.map((write) => ({ at: iso(write.at), names: write.names })), region: instanceValue("AWS_REGION") });
 
   // ---- removal: the owner's settings lose it while a reply runs: written at once ----------------
   const before = launcherLines().length;
@@ -283,7 +339,7 @@ try {
   const secondEnd = Date.parse(secondRun?.completedAt ?? "");
   for (let waited = 0; waited < 30_000 && !launcherLines().slice(before).some((line) => /updated claude-bots/.test(line)); waited += 500) await sleep(500);
   const removal = launcherLines().slice(before);
-  say(`      removal: the launcher said: ${JSON.stringify(removal)}; the reply's run ${JSON.stringify({ status: secondRun?.status, startedAt: secondRun?.startedAt, completedAt: secondRun?.completedAt })}`);
+  say(`      removal: the launcher said: ${JSON.stringify(removal)}; the instance was written at ${JSON.stringify(writes.filter((write) => write.at > firstEnd).map((write) => iso(write.at)))}; the reply's run ${JSON.stringify({ status: secondRun?.status, startedAt: secondRun?.startedAt, completedAt: secondRun?.completedAt })}`);
   const removedAt = removal.find((line) => /updated claude-bots/.test(line));
   // The reply ends early only because the instance was written under it (its 45 s hold was not up);
   // the launcher logs the write once its sync (the write, then a probe) is done, a moment later.
@@ -307,8 +363,11 @@ try {
     // not running
   }
   stub.close();
-  if (values.keep) say(`kept ${scratch}`);
-  else removeState(scratch);
+  if (values.keep) say(`kept ${scratch} and ${scratchHome}`);
+  else {
+    removeState(scratch);
+    removeState(scratchHome);
+  }
 }
 say(`stub model requests: ${requests} (models asked: ${[...new Set(modelsAsked)].join(", ")})`);
 say(failures === 0 ? "pickup hold e2e: all checks passed" : failures < 0 ? "pickup hold e2e: not ready" : `pickup hold e2e: ${failures} failed`);
