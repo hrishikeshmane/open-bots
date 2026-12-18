@@ -171,6 +171,11 @@ try {
     waitFor("document.querySelector('[data-testid=accent-select]')"),
     { eval: "location.assign(localStorage.getItem('e2e-message-link')), 'noop'" },
     waitFor("document.querySelector('[data-linked]')", 15_000),
+    // The row is marked the moment it renders; while the chat settles (rows above it measuring, the
+    // feed keeping to the bottom) the app puts it back in view in its first second (lib/cards.ts
+    // scrollToLinkedMessage, at 300 and 900 ms). Waited for by name, up to 2 s: a link the app
+    // missed never comes into view, and the read below says so.
+    waitFor(`(() => { const r = document.querySelector('[data-linked]'); const f = document.querySelector('[data-testid=chat-feed]'); if (!r || !f) return false; const b = r.getBoundingClientRect(); const v = f.getBoundingClientRect(); return b.top < v.bottom && b.bottom > v.top; })()`, 2_000),
     ...theme(dark),
     { sleep: 250 },
   ];
