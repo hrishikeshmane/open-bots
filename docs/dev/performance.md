@@ -32,6 +32,7 @@ node scripts/qa/perf-vs-t3.ts --runs 3 --only memory                    # 3 x 10
 node scripts/qa/perf-vs-t3.ts --runs 3 --only load,routes --net 20,40   # over an emulated 20 Mbps / 40 ms link
 node scripts/qa/perf-vs-t3.ts --runs 3 --only typing --typing-trace DIR  # and a style-invalidation trace per app
                                        # (also --typing-mutations, --cpu-profile DIR, --reduced-motion)
+node scripts/qa/perf-vs-t3.ts --runs 2 --only load --load-profile DIR    # a CPU profile of each chat load (read with perf-profile.mjs)
 ```
 
 `--web label=DIR` (repeatable) measures other bot-web builds beside the reference, for example
@@ -331,6 +332,31 @@ the entry and was left in. The markdown's raw-HTML path (parse5, entities, hast-
 165 kB) and DOMPurify (29 kB, the Mermaid diagram's static import) are in bot-ui files copied from
 T3 by `sync-ui`, so they are not edited here. The code highlighter (`@pierre/diffs` 525 kB and its
 highlights 432 kB) already loads only when a message has a code block.
+
+### At 300 Bots: the kept bot.json copies (2026-12-18)
+
+A page load starts from the directory the last one kept (`lib/bots/directorySnapshot.ts`), and
+each kept bot.json is read again once the server's connection is up. At 300 Bots that was 300
+file reads sent in the one task the connection came up in, beside the open chat's own first load
+(`perf-vs-t3 --load-profile`: 113 to 205 ms of main thread issuing them, cold and warm). perf-vs-t3's
+cold load clears IndexedDB, Cache Storage and the service worker but not the kept directory, so
+both loads restore it. Now they are read 20 at a time, each batch at an idle moment
+(`revalidateInSteps` in `lib/bots/directory.ts`), none in the connection's own task.
+
+perf-vs-t3 `--only load`, 300 Bots, interleaved with the reference; time to typeable, median
+(range), before → after:
+
+| session | warm | cold | reference warm / cold |
+| --- | --- | --- | --- |
+| 5 runs, load 10 to 12 | 1,891 (1,830–1,990) → 1,697 (1,662–1,922) | 1,941 (1,863–2,610) → 1,814 (1,633–1,932) | 1,647 / 2,128 |
+| 5 runs, load 11 to 14 | 2,087 (1,697–2,263) → 1,815 (1,720–2,061) | 1,969 (1,778–2,376) → 1,923 (1,825–2,149) | 1,813 / 2,141 |
+| 8 runs, load 12 to 18 | 2,080 (1,927–2,404) → 1,921 (1,685–2,227) | 2,037 (1,923–2,113) → 2,002 (1,759–2,171) | 1,825 / 2,139 |
+
+The median is lower in all six, by 160 to 270 ms warm and 35 to 130 ms cold, but the ranges
+overlap in every session, so the timing win is not proven at this host's load. At 30 Bots (5 runs,
+load 13 to 16) nothing moved: warm 1,008 → 933, cold 1,070 → 1,059, ranges overlapping. Before the
+change a warm load at 300 Bots took typing about 1.15 times as long as the reference's; after, 1.0
+to 1.05 times.
 
 ### Memory over an hour (2026-12-16, `scripts/qa/soak.mjs`, 65 min)
 

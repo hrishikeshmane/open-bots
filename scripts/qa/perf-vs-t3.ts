@@ -14,6 +14,9 @@
 //     e.g. --net 20,40; loopback otherwise, where bytes cost only parse time.
 //   --reduced-motion: every page as a person with "reduce motion" on sees it (no avatar players).
 //   --cpu-profile DIR: a V8 CPU profile of each app's typing pass (`<label>-typing-<run>.cpuprofile`).
+//   --load-profile DIR: a V8 CPU profile of each cold and warm chat load, from the page's first script
+//     to the typeable mark (`<label>-load-<cold|warm>-<run>.cpuprofile`; scripts/qa/perf-profile.mjs reads
+//     it). The profiler costs time: the load rows of that run are not results.
 //
 // The seed is perf.ts's (`<state>/perf-seed.json`: chats of 6, 200 and 2,000 messages, 30 Bots with
 // `--bots 30`); this script reads it and never writes a turn, so both apps see the same chats.
@@ -77,6 +80,7 @@ const { values } = parseArgs({
     net: { type: "string" },
     "reduced-motion": { type: "boolean", default: false },
     "cpu-profile": { type: "string" },
+    "load-profile": { type: "string" },
     "typing-mutations": { type: "boolean", default: false },
     "typing-trace": { type: "string" },
     "no-reference": { type: "boolean", default: false },
@@ -223,6 +227,7 @@ const jsFetched = (by = Infinity) =>
 const JS_FETCHED = jsFetched();
 
 const link = values.net === undefined ? null : (([mbps, rtt]) => ({ mbps: Number(mbps), rtt: Number(rtt ?? 0) }))(values.net.split(","));
+const loadRuns = new Map<string, number>();
 /** A load of `pathname` that waits for `marks`; `cold` clears everything but the pairing first. */
 async function load(page: Page, app: App, pathname: string, marks: Record<string, string>, cold: boolean, quietMs = 1000) {
   await page.goto("about:blank");
@@ -234,7 +239,21 @@ async function load(page: Page, app: App, pathname: string, marks: Record<string
   const before = await metrics(page);
   if (link !== null) await page.send("Network.emulateNetworkConditions", { offline: false, latency: link.rtt, downloadThroughput: (link.mbps * 1e6) / 8, uploadThroughput: (link.mbps * 1e6) / 8 });
   await navigate(page, `${app.origin}${pathname}`);
+  const profiling = values["load-profile"] !== undefined && pathname === app.chatPath(seed.bots.mid);
+  if (profiling) {
+    await page.send("Profiler.enable");
+    await page.send("Profiler.setSamplingInterval", { interval: 200 });
+    await page.send("Profiler.start");
+  }
   const seen = JSON.parse(await page.evaluate(`window.__perf.watch(${JSON.stringify(marks)}, { quietMs: ${quietMs}, timeoutMs: 60000, since: 0 })`)) as Watched;
+  if (profiling) {
+    const { profile } = (await page.send("Profiler.stop")) as { profile: unknown };
+    const dir = path.resolve(values["load-profile"]!);
+    fs.mkdirSync(dir, { recursive: true });
+    const key = `${app.label}-load-${cold ? "cold" : "warm"}`;
+    loadRuns.set(key, (loadRuns.get(key) ?? 0) + 1);
+    fs.writeFileSync(path.join(dir, `${key}-${loadRuns.get(key)}.cpuprofile`), JSON.stringify(profile));
+  }
   if (seen.timedOut) await evidence(page, app, Object.keys(marks).filter((name) => !(name in seen.marks)).join(", ") || "quiet");
   if (link !== null) await page.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   const after = await metrics(page);
