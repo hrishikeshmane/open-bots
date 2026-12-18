@@ -198,7 +198,9 @@ function closeAll(exitCode) {
   } catch (error) {
     note(`could not revoke the limits session: ${error?.message ?? error}`);
   }
-  notifier?.stop();
+  // The notifier's session revoke is a run of the server's CLI that writes the server's database:
+  // waited for (below), so it is never cut off by a service manager or left running past a stop.
+  const revoked = notifier?.stop();
   rulesAnswerer?.stop();
   handoffWorker?.stop();
   void channels?.stop();
@@ -215,13 +217,15 @@ function closeAll(exitCode) {
       process.exit(exitCode);
     }
   };
-  if (child === null) return done();
-  child.once("exit", done);
-  child.kill("SIGTERM");
+  // Once the server is gone and the revoke has finished; 10 s at most for both.
+  const finish = () => void Promise.resolve(revoked).finally(done);
   setTimeout(() => {
     child?.kill("SIGKILL");
     done();
   }, 10_000).unref();
+  if (child === null) return finish();
+  child.once("exit", finish);
+  child.kill("SIGTERM");
 }
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));

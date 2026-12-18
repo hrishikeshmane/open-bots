@@ -21,6 +21,7 @@ import { clearRestartIntent, markRestartIntent } from "../restartIntent.mjs";
 import { pruneRuntimes } from "../runtime.mjs";
 import { createServerGuard } from "../serverGuard.mjs";
 import { markStopped, stopMarked } from "../service.mjs";
+import { leftWords, settleGroup } from "../processGroup.mjs";
 import { createServiceCli } from "../serviceCli.mjs";
 import { nextStep } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
@@ -443,8 +444,13 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
       // gone
     }
   }
+  // What the supervisor started stays in its group after it exits (a run of the server's CLI it
+  // began as it stopped writes the server's database): stopped means that is gone too. Only once
+  // this stop has seen the supervisor exit: its group's id is that pid (processGroup.mjs).
+  const left = supervisorAlive(cli, pid) ? [] : await settleGroup(pid);
   clearRunFiles(cli);
   cli.say("OpenBots stopped");
+  if (left === null || left.length > 0) cli.say(leftWords(left, pid));
   cli.saidStopped = pid;
 }
 

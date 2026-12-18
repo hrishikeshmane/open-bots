@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { describe, it } from "node:test";
+
+import { groupAlive, groupMembers, leftWords, settleGroup } from "../src/processGroup.mjs";
+
+const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const gone = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === "ESRCH";
+  }
+};
+const until = async (test, ms = 5000) => {
+  for (const at = Date.now(); Date.now() - at < ms; await nap(20)) if (test()) return true;
+  return test();
+};
+
+/**
+ * What `stop` meets: a group whose leader (the supervisor) has exited and left one member running
+ * `code`, as the notifier's revoke outlived it. `{ pgid, member }`: the group id is the leader's pid.
+ */
+const leftover = async (code) => {
+  const start = `const child = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(code)}], { stdio: "ignore" }); child.unref(); process.stdout.write(String(child.pid), () => process.exit(0));`;
+  const leader = spawn(process.execPath, ["-e", start], { stdio: ["ignore", "pipe", "ignore"], detached: true });
+  let out = "";
+  leader.stdout.on("data", (chunk) => (out += chunk));
+  await new Promise((resolve) => leader.once("close", resolve));
+  const member = Number(out);
+  assert.ok(Number.isInteger(member) && member > 1, `the member's pid (${out})`);
+  assert.ok(await until(() => gone(leader.pid)), "the leader has exited");
+  return { pgid: leader.pid, member };
+};
+const stop = async (pid) => {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // gone already
+  }
+  await until(() => gone(pid));
+};
+
+/** process.kill, recording every signal it sends (0 is a look, not a signal). */
+const recording = () => {
+  const sent = [];
+  const kill = (pid, signal) => {
+    if (signal !== 0) sent.push(signal);
+    return process.kill(pid, signal);
+  };
+  return { sent, kill };
+};
+const esrch = () => Object.assign(new Error("no such process"), { code: "ESRCH" });
+
+describe("settleGroup: what is left of a group once its leader exited", () => {
+  it("answers at once for a group that is gone, and signals nothing", async () => {
+    const sent = [];
+    const left = await settleGroup(424242, {
+      kill: (pid, signal) => {
+        if (signal !== 0) sent.push(signal);
+        throw esrch();
+      },
+    });
+    assert.deepEqual(left, []);
+    assert.deepEqual(sent, []);
+  });
+
+  it("waits for a member that ends by itself, and signals nothing", async () => {
+    const { pgid, member } = await leftover("setTimeout(() => {}, 1000)");
+    const { sent, kill } = recording();
+    try {
+      assert.equal(groupAlive(pgid), true, "the member is there to wait for");
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 10_000, kill }), []);
+      assert.deepEqual(sent, []);
+      assert.ok(gone(member), "it returned once the member was gone");
+      assert.equal(groupAlive(pgid), false);
+    } finally {
+      await stop(member);
+    }
+  });
+
+  it("past its wait, ends a member that stays with SIGTERM", async () => {
+    const { pgid, member } = await leftover("setInterval(() => {}, 1000)");
+    const { sent, kill } = recording();
+    try {
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 200, termMs: 5000, kill }), []);
+      assert.deepEqual(sent, ["SIGTERM"]);
+      assert.ok(await until(() => gone(member)));
+    } finally {
+      await stop(member);
+    }
+  });
+
+  it("then with SIGKILL when SIGTERM is not enough", async () => {
+    const { pgid, member } = await leftover("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)");
+    const { sent, kill } = recording();
+    try {
+      // Its SIGTERM handler is in place before the wait runs out.
+      await nap(300);
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 100, termMs: 300, killMs: 5000, kill }), []);
+      assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
+    } finally {
+      await stop(member);
+    }
+  });
+
+  it("never signals a group whose leader pid is alive: that id is someone else's now", async () => {
+    // A process that got the pid and leads a group of its own (an editor, a build).
+    const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", detached: true });
+    await new Promise((resolve) => stranger.once("spawn", resolve));
+    const { sent, kill } = recording();
+    try {
+      assert.deepEqual(await settleGroup(stranger.pid, { settleMs: 100, termMs: 100, killMs: 100, kill }), []);
+      assert.deepEqual(sent, []);
+      assert.equal(gone(stranger.pid), false, "the stranger still runs");
+    } finally {
+      await stop(stranger.pid);
+    }
+  });
+
+  it("never signals when the id is reused between two looks, even after its wait ran out", async () => {
+    // Our group's last member exits and a stranger takes the id as the wait runs out: the look just
+    // before the signal sees a live process with that pid.
+    let looks = 0;
+    const sent = [];
+    const kill = (pid, signal) => {
+      if (signal !== 0) return void sent.push(signal);
+      if (pid === -5150) return; // a group 5150 has members (first ours, then the stranger's)
+      looks += 1;
+      if (looks <= 3) throw esrch(); // our leader is gone
+    };
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => [5151] }), []);
+    assert.deepEqual(sent, []);
+  });
+
+  it("names what is still there when nothing removes it, and says when it can't tell", async () => {
+    const sent = [];
+    const kill = (pid, signal) => {
+      if (signal !== 0) return void sent.push(signal);
+      if (pid > 0) throw esrch(); // the leader is gone; the group answers
+    };
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => [5151, 5152] }), [5151, 5152]);
+    assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
+    assert.equal(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => null }), null);
+  });
+
+  it("signals nothing more once what is there is someone else's (EPERM), and names it", async () => {
+    const sent = [];
+    const kill = (pid, signal) => {
+      if (signal === 0 && pid > 0) throw esrch();
+      if (signal !== 0) sent.push(signal);
+      throw Object.assign(new Error("not permitted"), { code: "EPERM" });
+    };
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, step: 10, members: () => [5151], kill }), [5151]);
+    assert.deepEqual(sent, ["SIGTERM"]);
+  });
+});
+
+describe("groupMembers", () => {
+  it("reads the pids of one group from ps", () => {
+    const run = () => ({ status: 0, stdout: "  101   100\n  102   100\n  200   200\n  7   1\n" });
+    assert.deepEqual(groupMembers(100, run), [101, 102]);
+  });
+
+  it("can't tell (null) when ps can't be run or fails, never an empty list", () => {
+    assert.equal(groupMembers(100, () => ({ error: new Error("ENOENT") })), null);
+    assert.equal(groupMembers(100, () => ({ status: 1, stdout: "" })), null);
+  });
+
+  it("finds a real group's member", async () => {
+    const { pgid, member } = await leftover("setInterval(() => {}, 1000)");
+    try {
+      assert.deepEqual(groupMembers(pgid), [member]);
+    } finally {
+      await stop(member);
+    }
+  });
+});
+
+describe("leftWords", () => {
+  it("says what did not stop and the command that stops it", () => {
+    assert.equal(leftWords([4321], 4000), "One of its processes did not stop (pid 4321): `kill 4321` stops it.");
+    assert.equal(leftWords([4321, 4322], 4000), "2 of its processes did not stop (pid 4321, 4322): `kill 4321 4322` stops them.");
+  });
+
+  it("says it couldn't tell, and how to look, when ps would not list them", () => {
+    assert.equal(leftWords(null, 4000), "Some of its processes may still be running, and this computer would not list them: `ps -ax -o pid,pgid,command` shows them as group 4000.");
+  });
+});
