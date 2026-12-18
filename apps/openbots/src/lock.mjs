@@ -162,9 +162,7 @@ export async function acquireLock(file, { timeoutMs = 120_000, onWait = () => {}
   let release = tryAcquireLock(file);
   let waited = false;
   while (release === null) {
-    if (Date.now() > deadline) {
-      throw new StatusError("TIMEOUT", `timed out waiting for ${file} (held by pid ${inspect(file)?.pid ?? "?"})`);
-    }
+    if (Date.now() > deadline) throw lockTimeout(file);
     if (!waited) {
       onWait(inspect(file)?.pid ?? null);
       waited = true;
@@ -181,15 +179,57 @@ export async function acquireLock(file, { timeoutMs = 120_000, onWait = () => {}
 }
 
 /**
+ * Who holds `file` now, as `{ pid, at, ours }` (`at`: when it was taken, ms; `ours`: this process),
+ * or null when nobody does, or only a holder that is provably gone (the next take steals it). An
+ * unreadable lock counts as held (by pid null) until lock.mjs would steal it.
+ */
+export function lockHolder(file) {
+  const holder = inspect(file);
+  if (holder === null || isStale(holder)) return null;
+  return { pid: holder.pid, at: holder.at, ours: holder.pid === process.pid };
+}
+
+/** The error a lock not taken in time throws (StatusError TIMEOUT); `lock` names the file and its holder. */
+function lockTimeout(file) {
+  const holder = inspect(file);
+  return Object.assign(new StatusError("TIMEOUT", `timed out waiting for ${file} (held by pid ${holder?.pid ?? "?"})`), { lock: { file: path.resolve(file), pid: holder?.pid ?? null, at: holder?.at ?? null } });
+}
+
+/** Whether `error` is a lock of `file` not taken in time (withLockSync, waitForLockFree). */
+export const isLockTimeout = (error, file) => error?.lock?.file === path.resolve(file);
+
+/**
+ * Waits, off this thread (timers, never Atomics.wait), until nobody else holds `file`, up to
+ * `timeoutMs`; then throws a lock timeout. Takes nothing: a caller that must hold it tries once
+ * (withLockSync with `timeoutMs: 0`) right after, and comes back here if another took it first.
+ * `onWait(holder)` once, if it has to wait.
+ */
+export async function waitForLockFree(file, { timeoutMs = 60_000, onWait = () => {}, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let waited = false;
+  for (;;) {
+    const holder = lockHolder(file);
+    if (holder === null || holder.ours) return;
+    if (Date.now() >= deadline) throw lockTimeout(file);
+    if (!waited) {
+      onWait(holder);
+      waited = true;
+    }
+    await sleep(100 + Math.floor(Math.random() * 150));
+  }
+}
+
+/**
  * `withLock` for short synchronous critical sections (a read-modify-write of one small file):
- * waits up to `timeoutMs`, sleeping without spinning (Atomics.wait), then throws.
+ * waits up to `timeoutMs`, sleeping without spinning (Atomics.wait), then throws (isLockTimeout).
+ * `timeoutMs: 0` tries once and never sleeps: for a thread that must not stop (waitForLockFree).
  */
 export function withLockSync(file, fn, { timeoutMs = 10_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   const nap = new Int32Array(new SharedArrayBuffer(4));
   let release = tryAcquireLock(file);
   while (release === null) {
-    if (Date.now() > deadline) throw new StatusError("TIMEOUT", `timed out waiting for ${file} (held by pid ${inspect(file)?.pid ?? "?"})`);
+    if (Date.now() >= deadline) throw lockTimeout(file);
     Atomics.wait(nap, 0, 0, 20 + Math.floor(Math.random() * 30));
     release = tryAcquireLock(file);
   }
