@@ -27,7 +27,9 @@ vi.mock("../../connection/control", () => ({
   }),
 }));
 vi.mock("../connection/launcher", () => ({ recheck: (...args: Array<unknown>) => recheck(...(args as [])), setUpBots: vi.fn(async () => ({ ok: true })) }));
-vi.mock("../../lib/desktop", () => ({ providerSignIn: () => ({ kind: "copy" }) }));
+/** How this page signs in to Claude Code: a command to copy, or the desktop app's Terminal. */
+const signInWay = vi.hoisted(() => ({ current: { kind: "copy" } as { kind: "copy" } | { kind: "terminal"; open: () => void } }));
+vi.mock("../../lib/desktop", () => ({ providerSignIn: () => signInWay.current }));
 
 const { ConnectClaude } = await import("./ConnectClaude");
 
@@ -43,6 +45,7 @@ beforeEach(() => {
   calls.length = 0;
   recheck.mockClear();
   launcher.current = normalizeClaudeSetup({ installed: true });
+  signInWay.current = { kind: "copy" };
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -73,6 +76,15 @@ describe("Connect Claude's other way, in Settings", () => {
     recheck.mockClear();
     await act(async () => void vi.advanceTimersByTime(12_500));
     expect(recheck).toHaveBeenCalled();
+  });
+
+  it("in the desktop app, says the Terminal window its button opens, not a command to run and /login to type", async () => {
+    signInWay.current = { kind: "terminal", open: vi.fn() };
+    await draw({ otherWayAtOnce: true });
+    await act(async () => q("connect-claude-other-way")!.click());
+    expect(q("connect-claude-other")?.textContent).toContain("Sign in to Claude Code in a Terminal window instead.");
+    expect(q("connect-claude-other")?.textContent).not.toContain("type /login");
+    expect(q("claude-sign-in")?.textContent).toBe("Sign in to Claude");
   });
 
   it("is there at once on the sign-in page in Settings (setup waits a while first)", async () => {
@@ -130,5 +142,26 @@ describe("Sign in again, while the server still says signed in", () => {
     await act(async () => q("connect-claude-cancel")!.click());
     expect(calls).toContain("cancel");
     expect(onDone).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("the code field, once the sign-in page is open", () => {
+  it("takes the focus the pressed button took with it, so the code can be pasted at once", async () => {
+    launcher.current = waiting;
+    (document.activeElement as HTMLElement | null)?.blur();
+    await draw({ need: "ready", again: { tab: null, onDone: vi.fn() } });
+    expect(step()).toBe("browser");
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("connect-claude-code");
+  });
+
+  it("never takes it from something that holds it", async () => {
+    const other = document.createElement("button");
+    document.body.append(other);
+    other.focus();
+    launcher.current = waiting;
+    await draw({ need: "ready", again: { tab: null, onDone: vi.fn() } });
+    expect(step()).toBe("browser");
+    expect(document.activeElement).toBe(other);
+    other.remove();
   });
 });

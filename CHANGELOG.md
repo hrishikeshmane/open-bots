@@ -69,6 +69,24 @@ version with rough edges.
   when there is room again.
 - **Windows through WSL 2.** Install it inside WSL 2 and use it in your Windows browser
   ([On Windows](docs/guide/windows.md)).
+- **`openbots --help` starts with the five commands you use most** (setup, start, open, status,
+  stop), and a failing command says its next step once, on the line with its status word.
+- **`openbots stop` says "OpenBots stopped" once**, and only once nothing it started still runs.
+- **Before setup has finished, `openbots status` says one sentence**: "OpenBots isn't set up on this
+  computer yet: `openbots setup` sets it up and opens it". On a stopped install, a missing sign-in
+  says `openbots start`, which opens the first screen, not `openbots open`, which needs it running.
+- **`npm run setup` on a Node that is too old** says which Node to install, instead of a stack.
+  `install.sh --no-setup` names `openbots setup` after the PATH line, so the command it names is found.
+- **The desktop app without a network**: when it can't download the chat server, it says to check
+  the connection (and a proxy, if you use one), with **Try again**, and shows the one-line installer
+  as the other way in.
+- **A state folder too deep for the sandbox** is said as that, with the fix: set `OPEN_BOTS_HOME` to
+  a shorter folder and run `openbots setup` again. Before, the app offered a tool install that
+  couldn't help.
+- **A full disk is said everywhere you look.** The app shows "Your computer's disk is full" (or
+  "almost full") in a note that stays until there is room; making a Bot says the disk is full instead
+  of "something went wrong"; `openbots start`, `stop` and `pair` say "the disk holding … is full" with
+  `DISK_FULL`, never a stack.
 
 ### Your first Bot
 
@@ -80,6 +98,18 @@ version with rough edges.
   Offers are quiet, so the one filled button on screen is the thing that waits on you.
 - **Nothing beside Connect Claude.** While the Connect Claude screen is up, the sidebar shows no
   Connect apps button.
+- **One way to sign in.** Settings › Models and usage shows the Connect Claude card while Claude
+  needs you, with the terminal way behind **Try another way**. A signed-in Claude.ai row has a quiet
+  **Sign in again**.
+- **A sign-in that ended gets its button back.** If the Bots' Claude sign-in goes away while
+  OpenBots runs, the first screen shows **Connect Claude** again, instead of "Checking your
+  sign-in…" for good, and its terminal way names a `claude` that exists.
+- **A sign-in Claude refuses is said, not only in the chat.** Settings' Claude row reads
+  **Sign-in refused**, the sidebar says **Finish setting up**, and `openbots status` says "the Bots'
+  Claude sign-in has ended", until a reply works again or you sign in again. **Sign in** on the
+  failed reply opens that row with **Sign in again** ready.
+- **When the Bots are turned off on your computer**, a message you send says so ("Your Bots are
+  turned off on the computer they run on") and what turns them on, instead of a server error.
 - **Bring in your Claude Code and Codex agents.** On a tap, with counts shown first, your agents
   become Bots and your instructions and memories come along. No credential comes over.
 - **New Bots start on Claude Sonnet 5.5 at Medium effort.** Your own choice in Settings or on a Bot
@@ -136,6 +166,20 @@ version with rough edges.
 - **While a fallback model takes over**, the failure card never flashes Try again first.
 - **A link to a chat that isn't the Bot's** says so as soon as the app knows ("This chat isn't one
   of …"), not two seconds later.
+- **A step that never ran never reads "Ran".** A command or tool something refused before it
+  started (a deny rule, OpenBots' guard, a lock-down) reads **Couldn't run** (or Couldn't read,
+  Couldn't edit, Couldn't use an app). One that ran and failed still reads **Ran**.
+- **Try again on a routine's failed reply runs that routine**, not your last message.
+- **An old failure card drops its buttons** once a later reply of the same Bot went through.
+- **A delete that fails says so**, with **Retry**, instead of looking done.
+- **No "Switched to" line** when nothing switched (it could show two and three times after a restart).
+- **A reply is no longer cut off** when OpenBots picks up a new provider setting (such as a new
+  folder at the end of your PATH) while the Bot is answering: the change waits for the reply, at most
+  10 minutes. A change that takes something away still applies at once.
+- **The Bot panel left open shows at once** when the page loads, and its code is fetched as soon as
+  the chat is in, not 5 seconds later.
+- **A chat page never waits 3 seconds** on the browser's own saved copy: it gives up on it after half
+  a second and asks your computer instead.
 - **Dates and times are written in the app's language.** An English browser keeps its own clock
   and date order; any other gets plain English, so a time never mixes another language's digits
   with English words. "Yesterday" and "tomorrow" follow the calendar across a clock change, and a
@@ -160,6 +204,8 @@ version with rough edges.
   arrives while you look still rises in.
 - **Offline, Tasks says so.** While your computer can't be reached, an empty Tasks page says
   "Offline · showing what was saved", not that you're all caught up.
+- **A routine that failed on the sign-in waits in Tasks** under what needs you, until a later reply
+  of that Bot works.
 
 ### Routines
 
@@ -206,6 +252,16 @@ version with rough edges.
   Bots as OpenBots can keep safely apart on this computer. Delete a Bot you no longer use, then
   try again." Near the limit, the app warns "No room for another Bot". Bots you already have are
   never removed.
+- **The refusal has a way out.** Under those words in New Bot, a template's preview and Import,
+  **Delete a Bot you don't use** opens the Delete dialog of the Bot you used least (never your
+  primary Bot). The lock-down screen has the same link, and the sidebar says "Too many Bots · Delete
+  one".
+- **A lock-down lifts by itself** within about 15 seconds after Bot folders are removed by hand
+  outside the app, as it already did after a delete in the app.
+- **A Bot's app tools work after a restart** with many Bots: when the check that turns them on
+  ran out of time at start, it is tried again, instead of leaving them off until the next restart.
+- **The Computer tab: Give back** pressed while the Bot's screen is still connecting is no longer
+  undone by its first picture.
 - **Importing a Bot you already have** starts its name at the next free one ("Travel Planner 2"),
   which you can still change.
 - **Git works in a Bot's own folder on a current git** (2.56 and later refused every command
@@ -253,6 +309,7 @@ version with rough edges.
   filled button when neither Claude nor Codex is set up: Claude's Connect.
 - **Manage devices tells two browsers apart**: one line each, with when each was paired when two
   share a name, and details one tap away.
+- **A button that is busy keeps the keyboard's focus** and takes no second press.
 - **Plainer words** on Settings' pages, for a Bot that isn't saved yet, and when pairing, a phone
   code or a Bot change fails.
 - **Reduced motion is honoured in more places.** With Settings › Motion › Reduced (or your
