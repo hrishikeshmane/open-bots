@@ -103,14 +103,26 @@ const pairLink = () => {
 const chrome = await launchChrome();
 type Page = Awaited<ReturnType<typeof chrome.newPage>>;
 /** A real click (a user gesture: a popup may open), at the element's centre. */
+/** What has the focus, for a failure's words: its test id, else its tag. */
+const FOCUSED = `(document.activeElement?.dataset?.testid ?? document.activeElement?.tagName ?? "nothing")`;
+/**
+ * A pointer press at the element's middle. What is at that point must be the element (or inside it):
+ * else the press says what covers it, rather than landing on something else and leaving the next
+ * wait to time out without saying why ("app-added", the key form's error: 3 of 80 on runners).
+ */
 async function press(page: Page, selector: string) {
-  const box = (await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`)) as { x: number; y: number } | null;
+  const box = (await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, hits: hit !== null && (hit === el || el.contains(hit)), top: hit ? (hit.dataset?.testid ?? hit.tagName) + (hit.closest("[data-testid]") ? " in " + hit.closest("[data-testid]").dataset.testid : "") : "nothing" }; })()`)) as { x: number; y: number; hits: boolean; top: string } | null;
   if (box === null) throw new Error(`no element ${selector}`);
+  if (!box.hits) throw new Error(`a press on ${selector} would land on ${box.top} (at ${Math.round(box.x)},${Math.round(box.y)})`);
   for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
 }
+/** Types `text` into the field as the keyboard does; the field must then hold it (else: where the focus went). */
 async function typeInto(page: Page, selector: string, text: string) {
   await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ""); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await page.send("Input.insertText", { text });
+  const held = (await page.evaluate(`JSON.stringify({ value: document.querySelector(${JSON.stringify(selector)})?.value ?? null, focused: ${FOCUSED} })`)) as string;
+  const { value, focused } = JSON.parse(held) as { value: string | null; focused: string };
+  if (value !== text) throw new Error(`typed ${JSON.stringify(text)} into ${selector}, which holds ${JSON.stringify(value)} (the focus is on ${focused})`);
 }
 /** Polls an expression in the page until it is truthy. */
 async function until(page: Page, expression: string, timeout = 15_000): Promise<boolean> {
