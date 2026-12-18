@@ -391,6 +391,27 @@ export function orphanedT3(cli) {
   }
 }
 
+const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`;
+
+/**
+ * `stop --verbose`'s last line: how long each of stop's waits took, so a slow stop says where it sat.
+ * `stopped`: stopUnlocked's `cli.stopTimes` (null when it found nothing running: the supervisor's
+ * exit after SIGTERM, then how long its group took to empty, and the TERM and KILL steps when it
+ * did not). Beside it the whole stop (`totalMs`), the phone URL's release (`remoteMs`), the apps
+ * vault (`vaultMs`) and, through a service manager, that manager's own stop (`serviceMs`).
+ */
+export function stopTimesLine({ totalMs, remoteMs, vaultMs, serviceMs = null, stopped = null }) {
+  const parts = [];
+  if (serviceMs !== null) parts.push(`the service manager's stop ${seconds(serviceMs)}`);
+  if (stopped !== null) {
+    parts.push(stopped.supervisorKilled ? `the supervisor didn't exit and was killed after ${seconds(stopped.supervisorMs)}` : `the supervisor exited in ${seconds(stopped.supervisorMs)}`);
+    if (stopped.termMs === null) parts.push(`what it started was gone ${seconds(stopped.groupMs)} after`);
+    else parts.push(`what it started still ran ${seconds(stopped.groupMs)} after, then stopped ${stopped.killMs === null ? seconds(stopped.termMs) : `only ${seconds(stopped.termMs + stopped.killMs)}`} after SIGTERM${stopped.killMs === null ? "" : ` and SIGKILL (${seconds(stopped.killMs)} after it)`}`);
+  } else if (serviceMs === null) parts.push("nothing was running");
+  parts.push(`the phone URL ${seconds(remoteMs)}`, `the apps vault ${seconds(vaultMs)}`);
+  return `stop took ${seconds(totalMs)}: ${parts.join(", ")}`;
+}
+
 /** `quietIfStopped`: say nothing when nothing runs (`stop` through a service manager says it itself). */
 export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   const pid = readPid(cli);
@@ -428,13 +449,16 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
       }
     }
   };
+  const began = Date.now();
   signal("SIGTERM");
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline && supervisorAlive(cli, pid)) await sleep(250);
-  if (supervisorAlive(cli, pid)) {
+  const supervisorKilled = supervisorAlive(cli, pid);
+  if (supervisorKilled) {
     signal("SIGKILL");
     await sleep(500);
   }
+  const exited = Date.now();
   // The group signal reaches T3 too; check anyway in case it left the group.
   const orphan = orphanedT3(cli);
   if (orphan) {
@@ -451,7 +475,17 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   // process holds that pid), and processGroup.test.mjs holds it, which is why taking this look out
   // fails no test. They differ only when the supervisor exits between the two looks; then this one
   // settles nothing, and neither signals.
-  const left = supervisorAlive(cli, pid) ? [] : await settleGroup(pid);
+  const settling = Date.now();
+  const signalled = {};
+  const left = supervisorAlive(cli, pid) ? [] : await settleGroup(pid, { onSignal: (name) => (signalled[name] = Date.now()) });
+  const settled = Date.now();
+  cli.stopTimes = {
+    supervisorMs: exited - began,
+    supervisorKilled,
+    groupMs: (signalled.SIGTERM ?? settled) - settling,
+    termMs: signalled.SIGTERM === undefined ? null : (signalled.SIGKILL ?? settled) - signalled.SIGTERM,
+    killMs: signalled.SIGKILL === undefined ? null : settled - signalled.SIGKILL,
+  };
   clearRunFiles(cli);
   cli.say("OpenBots stopped");
   if (left === null || left.length > 0) cli.say(leftWords(left, pid));
@@ -534,14 +568,20 @@ export async function runLifecycle(cli, command) {
     case "run":
       await runForeground(cli);
       break;
-    case "stop":
+    case "stop": {
+      const began = Date.now();
+      let serviceMs = null;
       // The Serve mapping this install made goes first: nothing of ours holds its port while stopped.
       await remoteCli(cli).releaseForStop();
+      const remoteMs = Date.now() - began;
+      cli.stopTimes = null;
       // Through the service manager when there is one, so the stop sticks (systemd and launchd would
       // restart a supervisor that just exited); with cron, a marker the watchdog obeys until a start.
       if (managedService(cli)) {
         const before = supervisorAlive(cli, readPid(cli)) ? readPid(cli) : null;
+        const through = Date.now();
         await serviceCli(cli).through("stop");
+        serviceMs = Date.now() - through;
         // systemd or launchd stopped it: said once, as a stop of our own says it (it used to read "not running").
         const stopped = before !== null && !supervisorAlive(cli, before);
         if (stopped && cli.saidStopped !== before) cli.say("OpenBots stopped");
@@ -551,8 +591,11 @@ export async function runLifecycle(cli, command) {
         await locked(cli, () => stopUnlocked(cli));
       }
       // The connected-apps vault goes with it: "OpenBots stopped" said it (--verbose names it).
+      const vaultFrom = Date.now();
       await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
+      if (cli.verbose) cli.say(stopTimesLine({ totalMs: Date.now() - began, remoteMs, vaultMs: Date.now() - vaultFrom, serviceMs, stopped: cli.stopTimes }));
       break;
+    }
     case "restart":
       // An install that was never started (no recorded ports, nothing running) has nothing to restart,
       // and would come up on the default ports, where a dev stack may be (fresh-install re-check NEW-5).

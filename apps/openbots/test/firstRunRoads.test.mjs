@@ -12,6 +12,7 @@ import { channelsLine } from "../src/cli/status.mjs";
 import { openHttps } from "../src/compatFetch.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { fitWidth, liveLine, nodeRefusal, pairingLinkLines, runSetup, SETUP_STOPPED, writeCommand } from "../src/setup.mjs";
+import { holdSetupInterrupt, releaseSetupInterrupt, setupInterruptHeld } from "../src/setupInterrupt.mjs";
 import { STATUS_WORDS } from "../src/statusWords.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -353,6 +354,22 @@ describe("Ctrl-C during setup", () => {
       startServer: async () => (order.push("start"), bringUp(), true),
     }));
     assert.deepEqual(order.slice(0, 2), ["unpacked", "exit 130"], order.join(", "));
+  });
+
+  it("setup's own handler takes Ctrl-C over from the launcher's first one (one line, the live row cleared first)", async () => {
+    holdSetupInterrupt();
+    let held;
+    try {
+      await setupOnStandIns(() => ({
+        installServer: async () => {
+          held = setupInterruptHeld();
+          return { installed: false, version: "1.0.0", dir: "/nowhere" };
+        },
+      }));
+    } finally {
+      releaseSetupInterrupt();
+    }
+    assert.equal(held, false);
   });
 
   it("a Ctrl-C that a step's child died of reads as a stop, not as that step's failure", async () => {

@@ -48,7 +48,7 @@ vi.mock("../../connection/hooks", async (importOriginal) => ({
 const { Atom } = await import("effect/reactivity");
 const { appAtomRegistry } = await import("../atomRegistry");
 const { setLauncherControl } = await vi.importActual<typeof import("../../connection/control")>("../../connection/control");
-const { botSpecState, refreshBotDirectory, useBotDirectory, useCreatesInProgress } = await import("./directory");
+const { botSpecState, KEPT_READS_PER_STEP, refreshBotDirectory, useBotDirectory, useCreatesInProgress } = await import("./directory");
 const { readDirectorySnapshot, writeDirectorySnapshot, SNAPSHOT_MAX_CHARS } = await import("./directorySnapshot");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -162,6 +162,34 @@ describe("the Bot directory an earlier page load kept", () => {
     expect(fileReads()).toBe(1);
     expect(view.now()).toEqual({ status: "ready", confirmed: true, bots: ["Marlowe"], spec: "ready" });
     view.unmount();
+  });
+
+  it("reads many kept bot.json files again a step at a time, at idle moments, never all at once as the connection comes up", async () => {
+    const stack = server({ kept: "bot", connected: false, shell: "cached" });
+    const kept = 2 * KEPT_READS_PER_STEP + 5;
+    const others = Array.from({ length: kept - 1 }, (_, index) => ({ workspaceRoot: `${ROOT}/bot-${index}`, projectId: `p-many-${index}`, expected: null, contents: specText(`Bot ${index}`) }));
+    writeDirectorySnapshot(stack.environmentId, { listing: LISTING as never, specs: [...readDirectorySnapshot(stack.environmentId)!.specs, ...others] });
+    const idle: Array<() => void> = [];
+    const runIdle = () => act(() => idle.shift()?.());
+    vi.stubGlobal("requestIdleCallback", (task: () => void) => idle.push(task));
+    try {
+      const view = mount();
+      await settle();
+      expect(fileReads()).toBe(0);
+      act(() => stack.connect());
+      // The connection's own task reads none of them: the open chat's load goes first.
+      expect(fileReads()).toBe(0);
+      runIdle();
+      expect(fileReads()).toBe(KEPT_READS_PER_STEP);
+      runIdle();
+      expect(fileReads()).toBe(2 * KEPT_READS_PER_STEP);
+      runIdle();
+      expect(fileReads()).toBe(kept);
+      expect(idle).toHaveLength(0);
+      view.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the launcher's listing and each bot.json it read, without the install's salt", async () => {

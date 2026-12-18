@@ -517,6 +517,21 @@ export function createLimitsService({
     return { ...kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone, weekTimeZone }, identity), timeZone, worker: status, problem };
   };
 
+  /**
+   * botStatus for many Bots in one answer (the status digest asks for every Bot): the limits
+   * files, the Bot list and the week's zone read once, not once per Bot (each Bot list reads every
+   * Bot's files: N Bots asked one by one read them N times). Resolves to `(botId) => status`,
+   * equal to what botStatus(botId, nowMs) answers at that moment.
+   */
+  const botStatusReader = async (nowMs = now()) => {
+    const kit = await loadLimitsKit();
+    const { config, ledger, problem } = readForStatus(kit);
+    const identities = new Map();
+    for (const bot of await listBots()) if (!identities.has(bot.botId)) identities.set(bot.botId, bot.identity ?? null);
+    const weekTimeZone = await weekZone();
+    return (botId) => ({ ...kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone, weekTimeZone }, identities.get(botId) ?? null), timeZone, worker: status, problem });
+  };
+
   const overview = async () => {
     const kit = await loadLimitsKit();
     const nowMs = now();
@@ -570,6 +585,7 @@ export function createLimitsService({
     overview,
     /** GET /v1/bots/:botId/limits. */
     botStatus,
+    botStatusReader,
 
     /** PUT /v1/limits { defaults }. */
     putDefaults(body) {
