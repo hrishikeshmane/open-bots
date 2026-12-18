@@ -7,7 +7,7 @@
  * comes, after the earlier one.
  */
 
-type PlacedRow = { readonly key: string; readonly kind: string; readonly runId?: string | null };
+type PlacedRow = { readonly key: string; readonly kind: string; readonly runId?: string | null; readonly offer?: string };
 
 export interface OfferAnchor {
   /** The rows there when the offer first showed (but the transient "Working" row). */
@@ -22,6 +22,23 @@ const runOf = (row: PlacedRow): string | null => ("runId" in row && typeof row.r
 export function offerAnchor(feed: ReadonlyArray<PlacedRow>, activeRuns: ReadonlyArray<string> = []): OfferAnchor {
   const rows = feed.filter((row) => row.kind !== "pending");
   return { keys: new Set(rows.map((row) => row.key)), runs: new Set([...rows.flatMap((row) => runOf(row) ?? []), ...activeRuns]) };
+}
+
+const ROUTINES_CREATED = /^event:routines?-created:/u;
+
+/**
+ * Where a template Bot's starter offer first showed, read from the chat itself so it is the same
+ * on every visit: after the "Created routines" chip the Bot was made with and the turn under it
+ * (the intro's reply), before the first message of yours. Null without that chip in the feed.
+ * Anchored by the page alone, an offer still unanswered came back under the newest message each
+ * time the chat was opened, between a question or an approval and the composer.
+ */
+export function starterHome(feed: ReadonlyArray<PlacedRow>): OfferAnchor | null {
+  const chip = feed.findIndex((row) => row.kind === "chip" && ROUTINES_CREATED.test(row.key));
+  if (chip === -1) return null;
+  let end = chip + 1;
+  while (end < feed.length && feed[end]!.kind !== "user" && feed[end]!.kind !== "pending" && feed[end]!.kind !== "offer") end += 1;
+  return offerAnchor(feed.slice(0, end));
 }
 
 /**
@@ -50,7 +67,10 @@ export function offerAnchors<Row extends PlacedRow>(
   const anchors = new Map(known);
   let placed: ReadonlyArray<Row> = feed;
   for (const offer of offers) {
-    if (!anchors.has(offer.key)) anchors.set(offer.key, offerAnchor(placed, activeRuns));
+    // A starter offer alone has a place of its own in the chat; one that waited for another offer
+    // comes where the chat is when it comes (offerQueue.ts), never above the first.
+    const home = offers.length === 1 && offer.offer === "starter" ? starterHome(feed) : null;
+    if (!anchors.has(offer.key)) anchors.set(offer.key, home ?? offerAnchor(placed, activeRuns));
     placed = placeOffers(placed, [offer], anchors.get(offer.key)!);
   }
   return anchors;
