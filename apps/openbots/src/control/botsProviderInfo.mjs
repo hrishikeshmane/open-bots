@@ -9,7 +9,7 @@ import { homeShort } from "../paths.mjs";
 import { setAsideFiles } from "../setAside.mjs";
 import { MAX_DENIED_TEMP_DIRS } from "./botFolderSettings.mjs";
 import { botFolderPaths, botIdentity } from "./bots.mjs";
-import { usableRules } from "./rules.mjs";
+import { rulesDir, usableRules } from "./rules.mjs";
 import { BOTS_INSTANCE_ID } from "./config.mjs";
 import { ensureRoot } from "./fsguard.mjs";
 import { VALIDATED_KEYS } from "./settingsShape.mjs";
@@ -22,12 +22,26 @@ import { currentSignInRefusal } from "./signInRefusal.mjs";
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** Whether something is at the Bot's rules store path (any type: a link or a folder there is a broken store, still looked at). */
+function ruleStoreThere(paths, botId) {
+  try {
+    fs.lstatSync(path.join(rulesDir(paths), `${botId}.json`));
+    return true;
+  } catch (error) {
+    return error?.code !== "ENOENT";
+  }
+}
+
 /** Every Bot whose saved rules answer nothing now, and why: `[{ botId, reason }]`. */
 function brokenRuleStores(paths) {
   if (typeof paths.rulesDir !== "string") return [];
   const broken = [];
   for (const folder of botFolderPaths(paths)) {
     const botId = path.basename(folder);
+    // No store at all is a usable one (rules.mjs usableRules: "none" answers with no rules): the
+    // Bot's state (its identity) is read only for a Bot that has a store, so a report at 200 Bots
+    // does not read 200 states for none.
+    if (!ruleStoreThere(paths, botId)) continue;
     let identity = null;
     try {
       identity = botIdentity(paths, botId);
