@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
 import { Button } from "../components/button";
 import { Dialog, DialogBackdrop, DialogPortal, DialogTitle, DialogViewport } from "../components/dialog";
 import { lastInputWasPointer } from "../lib/inputModality";
+import { closeMs, openMs } from "./lightboxTiming";
 import { prefersReducedMotion } from "../lib/reducedMotion";
 import { dragFrame, dragProgress, isOnScreen, morphClip, morphFrom, morphTransform, releaseVelocity, shouldDismiss, springPath, type Box, type Sample } from "./lightboxMotion";
 import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
@@ -32,16 +33,6 @@ export interface ExpandedImageDialogProps {
   readonly onClose: () => void;
 }
 
-/** A CSS time token in ms (`280ms`, or `.28s` as the minified CSS spells it). */
-const readMs = (token: string, fallback: number) => {
-  const text = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
-  const number = Number.parseFloat(text);
-  if (!Number.isFinite(number)) return fallback;
-  return text.endsWith("ms") ? number : text.endsWith("s") ? number * 1000 : fallback;
-};
-/** The open and close morphs' times (theme.css), read when each starts. */
-const openMs = () => readMs("--duration-lightbox", 280);
-const closeMs = () => readMs("--duration-lightbox-exit", 240);
 /** The chat thumbnail's corner (rounded-xl), which the morph starts from. */
 const THUMBNAIL_RADIUS = 12;
 /** One pixel past the image's own corner, so its ring survives the clip. */
