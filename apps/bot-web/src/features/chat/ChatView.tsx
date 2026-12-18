@@ -32,7 +32,7 @@ import { appAtomRegistry } from "../../lib/atomRegistry";
 import { useConnectionStatus, useServerInfo } from "../../connection/hooks";
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
 import { decodeBotFallback, fallbackTryAgainIds } from "@open-bots/bot-kit/fallback";
-import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, startBotChat, switchBotModel, canTidyUp, tidyUpUnavailable, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
+import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, startBotChat, switchBotModel, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
 import { uploadToInbox } from "../../lib/files";
 import { usePrefs } from "../../lib/prefs";
 import { useReachCause } from "../../lib/reach";
@@ -88,6 +88,7 @@ import { useChat, type ChatController } from "./useChat";
 import { ContextRing } from "./ContextRing";
 import { armFresh } from "./freshArms";
 import { useBotPermissionLevel } from "../../lib/permissions";
+import { chatActions } from "./chatActions";
 import { useComposerExtras } from "./composerExtras";
 
 function useDelayed(flag: boolean, ms: number): boolean {
@@ -913,15 +914,13 @@ export function ChatView(props: {
 
   // The context ring (research 25 §6.2): Tidy up sends T3's own `/compact` through the same send;
   // Start fresh arms this chat, so the next message starts a new conversation in it (T3's freshContext).
-  const canStartFresh = info?.freshContext === true && !archived && (chat?.items.some((item) => item.kind === "user") ?? false);
   const armStartFresh = useCallback(() => {
     armFresh(threadId);
     requestComposerFocus(draftKey(environmentId, threadId));
   }, [environmentId, threadId]);
-  const tidyUp = canTidyUp(listed, launcherInfo(useLauncher())?.devCompactInstances);
-  const tidyUpReason = offline ? "Offline" : tidyUpUnavailable(chat, tidyUp);
   const onTidyUp = useCallback(() => void send(TIDY_UP_COMMAND, { dispatch: "start" }), [send]);
-  const composerExtras = useComposerExtras({ environmentId, botSlug: props.isBot ? slugOfBot : null, provider, onStartFresh: canStartFresh ? armStartFresh : null, onTidyUp: tidyUp && !archived && tidyUpReason === null ? onTidyUp : null, offers: { startFresh: info?.freshContext === true, tidyUp } });
+  const chatMenu = chatActions({ freshContext: info?.freshContext === true, archived, offline, chat, provider: listed, devCompactInstances: launcherInfo(useLauncher())?.devCompactInstances, startFresh: armStartFresh, tidyUp: onTidyUp });
+  const composerExtras = useComposerExtras({ environmentId, botSlug: props.isBot ? slugOfBot : null, provider, ...chatMenu });
   const context = chat?.context ?? null;
   const ring =
     context === null ? null : (
@@ -929,10 +928,10 @@ export function ChatView(props: {
         botSlug={props.isBot ? slugOfBot : null}
         context={context}
         modelName={modelName && modelName !== "default" ? modelName : (provider?.displayName ?? null)}
-        onStartFresh={canStartFresh ? armStartFresh : undefined}
-        onTidyUp={tidyUp && !archived ? onTidyUp : undefined}
+        onStartFresh={chatMenu.onStartFresh ?? undefined}
+        onTidyUp={chatMenu.ringTidyUp ?? undefined}
         spec={props.isBot ? (botRecord?.spec ?? null) : null}
-        tidyUpReason={tidyUpReason}
+        tidyUpReason={chatMenu.tidyUpReason}
       />
     );
   // A home chat after Start fresh opens empty: one quiet line says where the earlier one went.

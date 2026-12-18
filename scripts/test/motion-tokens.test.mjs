@@ -130,10 +130,13 @@ export function unreducedTransformsIn(root) {
 export function handTypedAnimateDurations(text) {
   if (!text.includes(".animate(")) return [];
   const numbers = new Set([...text.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\d[\d_.]*\s*;/g)].map((match) => match[1]));
+  // A function that only returns a typed number (`const openMs = () => 280;`) is the same number.
+  const typedCalls = new Set([...text.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\(\s*\)\s*(?::\s*number\s*)?=>\s*\d[\d_.]*\s*;/g)].map((match) => match[1]));
   const found = [];
-  for (const match of text.matchAll(/\bduration\s*:\s*([A-Za-z_$][\w$]*|\d[\d_.]*)\s*[,}]/g)) {
+  for (const match of text.matchAll(/\bduration\s*:\s*([A-Za-z_$][\w$]*(?:\(\s*\))?|\d[\d_.]*)\s*[,}]/g)) {
     const value = match[1];
-    if (/^\d/.test(value) ? Number.parseFloat(value.replaceAll("_", "")) !== 0 : numbers.has(value)) found.push(match[0].replace(/\s*[,}]$/, ""));
+    const typed = /^\d/.test(value) ? Number.parseFloat(value.replaceAll("_", "")) !== 0 : value.endsWith(")") ? typedCalls.has(value.replace(/\(\s*\)$/, "")) : numbers.has(value);
+    if (typed) found.push(match[0].replace(/\s*[,}]$/, ""));
   }
   return found;
 }
@@ -208,6 +211,10 @@ describe("motion comes from theme.css's tokens", () => {
     assert.deepEqual(handTypedAnimateDurations("el.animate(k, { duration: ((frames - 1) * 1000) / 60 });"), []);
     assert.deepEqual(handTypedAnimateDurations("el.animate(k, { duration: 0 });"), []);
     assert.deepEqual(handTypedAnimateDurations("const OPEN_MS = 280;\nsetTimeout(go, OPEN_MS);"), []);
+    // A function that only returns a typed number is that number; one that reads a token is not.
+    assert.deepEqual(handTypedAnimateDurations("const openMs = () => 280;\nel.animate(k, { duration: openMs(), easing });"), ["duration: openMs()"]);
+    assert.deepEqual(handTypedAnimateDurations("const openMs = (): number => 280;\nel.animate(k, { duration: openMs() });"), ["duration: openMs()"]);
+    assert.deepEqual(handTypedAnimateDurations("import { openMs } from \"./lightboxTiming\";\nel.animate(k, { duration: openMs() });"), []);
   });
 
   it("reads the token set from theme.css", () => {
