@@ -90,8 +90,9 @@ and how to check each claim yourself.
   sooner where folder paths are long enough that the settings would pass 1.75 MiB, and says to
   delete a Bot first. If the settings would ever pass 2 MiB anyway (Bots made by hand, a very long
   path), OpenBots never writes a file Claude would ignore: it writes a lock-down instead. Every Bot
-  still answers but can't use any tool or app, and Set up and each chat say **Too many Bots to keep
-  apart** until you delete Bots or group chats you no longer use; then they work again by themselves.
+  still answers but can't use any tool or app: the setup screen says **Too many Bots to keep apart**,
+  the sidebar **Too many Bots · Delete one**, and in a chat a step the Bot tried reads **Couldn't run**,
+  until you delete Bots or group chats you no longer use; then they work again by themselves.
   Keeping every Bot apart by name has a cost: each time a Bot is made or deleted, or a setting
   changes, OpenBots works out every Bot's safety settings again, and nothing else on the launcher runs
   meanwhile, so a Bot's next tool call can wait that long: about 0.7 seconds with 50 Bots, 1.3 with

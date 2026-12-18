@@ -36,7 +36,7 @@ vi.mock("../../lib/bots", () => ({
   createBot: async () => {
     if (state.refuse !== null) return { ok: false, ...state.refuse };
     state.created += 1;
-    return { ok: true, value: { slug: "draft-name" } };
+    return { ok: true, value: { slug: "draft-name", homeThreadId: "draft-home" } };
   },
 }));
 vi.mock("../../lib/prefs", () => ({ usePrefs: () => ({ newBotIntro: true }) }));
@@ -103,6 +103,17 @@ describe("New Bot › Blank keeps what you typed", () => {
     expect(state.created).toBe(1);
     await open();
     expect(field("bot-name").value).toBe("");
+  });
+
+  it("hands the new Bot's chat the typing once it is made (the closing form took the focus with it)", async () => {
+    const { draftKey, takeComposerFocus } = await import("../chat/composerDraft");
+    // The test above made a Bot too: its request is used up first.
+    takeComposerFocus(draftKey("env", "draft-home"));
+    await open();
+    type("bot-name", "Draft Name");
+    expect(takeComposerFocus(draftKey("env", "draft-home"))).toBe(false);
+    await act(async () => host!.querySelector<HTMLFormElement>("[data-testid=new-bot-form]")!.requestSubmit());
+    expect(takeComposerFocus(draftKey("env", "draft-home"))).toBe(true);
   });
 
   it("keeps nothing for a form nobody touched", async () => {

@@ -132,6 +132,12 @@ last row, opens a field for your own answer.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
   apps) at every level, and whatever else the Bot's level runs. Every command shows in the work log
   ("Worked for 12s ›"), and a request its level allowed says so in the chat.
+- **"Couldn't run".** A step in the work log that reads **Couldn't run** (or **Couldn't read**,
+  **Couldn't edit**, **Couldn't use** an app) never started: something refused it before it ran, such
+  as a deny rule, OpenBots' own guard, or a lock-down when there are more Bots than OpenBots can keep
+  apart ([Troubleshooting](troubleshooting.md#common-problems)). A card you denied reads **Declined**.
+  A command that ran and failed reads **Ran**, with what it printed. Nothing is retried by itself:
+  tell the Bot what to do instead.
 - **Saved rules:** see and revoke them in **Settings › Permissions › Allow without asking**, or in the Bot's panel › Advanced › Saved rules.
 - How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
 
