@@ -31,6 +31,7 @@ import { useBotProviderChoices, type BotProviderChoices, type ProviderChoice } f
 import { errorSentence } from "../../lib/errorSentence";
 import type { PreviewStep } from "./previewStep";
 import { RoomRefusalLink } from "./DeleteUnusedBotLink";
+import { handNewBotTheTyping } from "./newBotChat";
 
 /** A touch screen: focusing a field there opens the keyboard over what it filters. */
 const coarsePointer = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
@@ -100,6 +101,7 @@ export function useOneTapCreate() {
       const slug = result.value.slug;
       const environmentId = directory.environmentId;
       options.onCreated?.(slug);
+      handNewBotTheTyping(environmentId, result.value);
       // Straight into its chat: a Bot that needs an app asks there (the connect-app card), no Apps detour.
       void navigate({ to: botPath(slug), replace: options.replace === true });
       toast({ title: `Created ${name}`, actionProps: { children: "Undo", onClick: () => void undoCreate(slug, name, environmentId) } });

@@ -29,6 +29,7 @@ import { Field, FormSection } from "./BotForm";
 import { RoomRefusalLink } from "./DeleteUnusedBotLink";
 import { ActionBar, ChordHint, ConnectorList, isSubmitChord, Revealed, RoutineList, RunsOnField, sameNameHint } from "./parts";
 import { useBotProviderChoices } from "./providers";
+import { handNewBotTheTyping } from "./newBotChat";
 
 export function DraftPreview(props: { readonly draft: DescribedDraft }) {
   const { parsed, notes } = props.draft;
@@ -73,6 +74,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
         setRefusal(result.code ?? null);
         return;
       }
+      handNewBotTheTyping(directory.environmentId, result.value);
       void navigate({ to: botPath(result.value.slug) });
     } catch (cause) {
       setError(errorSentence(cause));

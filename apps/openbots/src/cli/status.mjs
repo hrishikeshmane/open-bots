@@ -19,15 +19,21 @@ import { readRemote, remoteState, remoteUrls } from "../remote/config.mjs";
 import { serviceProblemText, serviceWords } from "../service.mjs";
 import { hostEnvFile } from "../serviceEnv.mjs";
 import { SIGN_IN_BLOCKER, SIGN_IN_ENDED_BLOCKER, statusBlockers } from "../statusBlockers.mjs";
-import { currentServerLog, descriptor, fileSize, neverStarted, NOT_SET_UP, notSetUp, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
+import { currentServerLog, descriptor, fileSize, neverStarted, NOT_SET_UP, notRunningWords, notSetUp, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
 import { serviceCli } from "./lifecycle.mjs";
 
 /**
  * `status --bots`: the status and waiting digest (research 28 §5 item 1) from this install's
  * launcher API (control/statusDigest.mjs), never the server's database; `--json` is the digest itself.
  */
+/** While OpenBots isn't running: a full disk under its state folder, which keeps it from starting (DISK_FULL's step says `status` tells how much is left). */
+function stoppedDiskLine(cli, show) {
+  const disk = diskProblem(cli.layout.root, { shown: homeShort(cli.layout.root) });
+  if (disk !== null) show(`! ${disk.text}: OpenBots can't start or save anything until you free up some space on it`);
+}
+
 export async function statusBots(cli) {
-  const { api } = createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)) });
+  const { api } = createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line) });
   const digest = await api("GET", "/v1/status/bots");
   if (cli.values.json) {
     process.stdout.write(`${JSON.stringify(digest, null, 2)}\n`);
@@ -132,6 +138,7 @@ export async function status(cli) {
   } else {
     if (unset) show(`${NOT_SET_UP} (${cli.values.verbose === true ? `it will use ${portsLine}; ` : ""}state ${homeShort(cli.layout.root)})`);
     else show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; state ${cli.layout.root})`);
+    stoppedDiskLine(cli, show);
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): said plainly.
   const appsLine = managedAppsLine(cli.layout);

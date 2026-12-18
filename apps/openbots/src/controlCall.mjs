@@ -10,8 +10,11 @@ import { freshFetch } from "./control/freshFetch.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { httpWord, StatusError } from "./statusWords.mjs";
 
-/** `{ token, api }` for one CLI command. `running()`: this install's supervisor is up. */
-export function createControlCall({ layout, port, die, running, fetch: doFetch = freshFetch }) {
+/**
+ * `{ token, api }` for one CLI command. `running()`: this install's supervisor is up. `notRunning(line)`:
+ * `[message, word]` while it isn't (cli/context.mjs notRunningWords: setup first where it never finished).
+ */
+export function createControlCall({ layout, port, die, running, notRunning = (line) => [line, "SERVER_NOT_RUNNING"], fetch: doFetch = freshFetch }) {
   const controlDir = controlPaths(layout).controlDir;
   const cli = layout.dev ? "npm run openbots --" : "openbots";
 
@@ -34,7 +37,10 @@ export function createControlCall({ layout, port, die, running, fetch: doFetch =
   }
 
   async function call(method, route, body, die) {
-    if (!running()) die(`this install isn't running: \`${cli} start\` first`, "SERVER_NOT_RUNNING");
+    if (!running()) {
+      const [message, word] = notRunning(`this install isn't running: \`${cli} start\` first`);
+      die(message, word);
+    }
     const secret = token();
     const proof = await challengeControl(port, secret, { attempts: 3 });
     if (proof.answer !== "ours") die(`the launcher API at ${controlUrl(port)} didn't prove it is this install's (${proof.answer === "none" ? "no answer" : `HTTP ${proof.status}`}); nothing was sent to it`, "NOT_THIS_INSTALL");

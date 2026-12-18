@@ -71,6 +71,7 @@ import { useBotProviderChoices } from "./providers";
 import { TaskModal } from "./TaskModal";
 import { RoomRefusalLink } from "./DeleteUnusedBotLink";
 import { errorSentence } from "../../lib/errorSentence";
+import { handNewBotTheTyping } from "./newBotChat";
 
 export function ImportPage() {
   const directory = useBotDirectory();
@@ -362,7 +363,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
     try {
       // Every member is its own import through the same plan and consent; one at a time, so each
       // sees the slugs the ones before it took. A failure stops there and says what was installed.
-      const made: Array<{ readonly slug: string; readonly lead: boolean }> = [];
+      const made: Array<{ readonly slug: string; readonly homeThreadId: string; readonly lead: boolean }> = [];
       const taken = new Set(directory.taken);
       for (const entry of props.items) {
         const plan = planImport({
@@ -378,10 +379,13 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
           return;
         }
         taken.add(result.value.slug);
-        made.push({ slug: result.value.slug, lead: entry.lead });
+        made.push({ ...result.value, lead: entry.lead });
       }
       const open = made.find((entry) => entry.lead) ?? made[0];
-      if (open !== undefined) void navigate({ to: botPath(open.slug) });
+      if (open !== undefined) {
+        handNewBotTheTyping(directory.environmentId, open);
+        void navigate({ to: botPath(open.slug) });
+      }
     } catch (cause) {
       setError(errorSentence(cause));
     } finally {

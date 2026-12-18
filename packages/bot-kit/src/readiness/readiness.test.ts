@@ -361,6 +361,9 @@ describe("readinessReport", () => {
     // One sign-in: the owner's Claude Code (T3's own), never a second one in a folder of the Bots'.
     expect(byId(loggedOut, "bots-login")?.hint).toMatch(/your own Claude Code/);
     expect(byId(loggedOut, "bots-login")?.hint).not.toMatch(/Bots' own Claude folder|CLAUDE_CONFIG_DIR/);
+    // The way in the app first; the terminal way is the command shown (the found path), never a bare `claude` in the words.
+    expect(byId(loggedOut, "bots-login")?.hint).toMatch(/^Use Connect Claude, /);
+    expect(byId(loggedOut, "bots-login")?.hint).not.toMatch(/`claude`/);
     const unverified = readinessReport(
       input({ bots: bots({ authenticated: false, authStatus: "unknown", authType: null, message: "Could not verify Claude authentication status from initialization result." }) }),
     );
@@ -461,7 +464,8 @@ describe("readinessReport", () => {
 
   it("reports server-down, unauthorized and no server with fix-its", () => {
     const down = readinessReport(input({ connection: { state: "server-down", label: "Server unreachable", detail: "ECONNREFUSED", rawDetail: "ECONNREFUSED", retryAt: null } }));
-    expect(byId(down, "server")).toMatchObject({ status: "error", commands: ["npm run t3 -- status", "npm run t3 -- start"] });
+    // Start first: the setup screen shows the first command, and the app's notice says start too.
+    expect(byId(down, "server")).toMatchObject({ status: "error", commands: ["npm run t3 -- start", "npm run t3 -- status"] });
     expect(byId(down, "bots-instance")?.status).toBe("off");
     expect(down.ready).toBe(false);
     const unauthorized = readinessReport(input({ connection: { state: "unauthorized", label: "Not authorized", detail: null, rawDetail: null, retryAt: null } }));

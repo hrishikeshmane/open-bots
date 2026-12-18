@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { notSetUp } from "../src/cli/context.mjs";
+import { NOT_SET_UP, notRunningWords, notSetUp } from "../src/cli/context.mjs";
 import { blockerWords } from "../src/cli/status.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -74,6 +75,20 @@ describe("an install setup never finished", () => {
     assert.equal(notSetUp(cli(), { serverStatus: installed(true) }), false);
     assert.equal(notSetUp(cli({ recordedPorts: { t3: 1, web: 2, control: 3 } }), { serverStatus: installed(false) }), false);
     assert.equal(notSetUp(cli({ layout: { dev: true } }), { serverStatus: installed(false) }), false);
+  });
+
+  it("sends a command that needs OpenBots running to setup only there; once it started, to its own `start` line", () => {
+    const line = "this install isn't running: `openbots start` first";
+    // An empty state folder of a release-like layout: no server installed, no recorded ports.
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-not-set-up-"));
+    try {
+      const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(base, "state") }, home: base });
+      assert.deepEqual(notRunningWords({ layout, recordedPorts: null }, line), [NOT_SET_UP, "SERVER_MISSING"]);
+      assert.deepEqual(notRunningWords({ layout, recordedPorts: { t3: 1, web: 2, control: 3 } }, line), [line, "SERVER_NOT_RUNNING"]);
+      assert.deepEqual(notRunningWords({ layout: { ...layout, dev: true }, recordedPorts: null }, line), [line, "SERVER_NOT_RUNNING"]);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it("keeps the old words when the server's pin can't be read", () => {
