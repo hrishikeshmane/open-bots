@@ -167,6 +167,9 @@ describe("the docked question", () => {
     expect(snacks.querySelector("[data-testid=question-other]")!.textContent).toBe("DSomething else");
     // A screen reader reads the option, not its key ("Tea", never "Tea A").
     expect(snacks.querySelector("[data-testid=question-key]")!.closest("[aria-hidden=true]")).not.toBeNull();
+    // Each letter is the option's mark (and the picked one's fill), not a shortcut chip: bot-ui's
+    // theme.css draws a marked kbd under a finger too, where an unmarked chip is hidden.
+    expect([...snacks.querySelectorAll("[data-testid=question-key]")].every((key) => key.hasAttribute("data-mark"))).toBe(true);
     // The key leads the row, the label follows, the checkbox ends it.
     const option = snacks.querySelector("[data-testid=question-option]")!;
     expect(option.firstElementChild!.querySelector("kbd")?.textContent).toBe("A");

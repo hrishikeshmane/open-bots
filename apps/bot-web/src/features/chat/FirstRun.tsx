@@ -411,7 +411,7 @@ function JobsCard(props: { readonly bubble: Extract<FirstRunBubble, { id: "jobs"
             >
               {/* The key is a hint, not the name: a screen reader reads the job. */}
               <span aria-hidden="true" className="-my-0.5 flex size-[26px] items-center justify-center">
-                <Kbd className={cn(QUESTION_KEY, "bg-border text-muted-foreground dark:bg-control")}>{optionLetter(index)}</Kbd>
+                <Kbd className={cn(QUESTION_KEY, "bg-border text-muted-foreground dark:bg-control")} data-mark="">{optionLetter(index)}</Kbd>
               </span>
               <span className="min-w-0 [overflow-wrap:anywhere]" dir="auto">
                 {job?.label ?? bubble.other}
