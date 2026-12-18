@@ -236,7 +236,7 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
             type="button"
           >
             Usage
-            <ChevronRightIcon className={cn("size-3.5 transition-transform duration-(--duration-color) ease-out", usage && "rotate-90")} />
+            <ChevronRightIcon className={cn("size-3.5 transition-transform duration-(--duration-color) ease-out motion-reduce:transition-none", usage && "rotate-90")} />
           </button>
           {usage ? (
             <label className="enter-fade grid gap-1.5 pt-1 text-13.5 text-muted-foreground">
