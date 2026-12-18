@@ -100,6 +100,57 @@ export function rawMotionIn(root) {
   return found;
 }
 
+/** A Tailwind `transform` transition with no variant in front (`motion-safe:transition-transform` runs only when motion is allowed). */
+const TRANSFORM_TRANSITION = /(?<![\w:-])transition-transform(?![\w-])/;
+
+/**
+ * Lines where a `transition-transform` (a chevron's turn, a bar's fill) has no `motion-reduce:` beside
+ * it: under reduced motion the state still changes, but the turn or the slide would still run.
+ */
+export function unreducedTransformsIn(root) {
+  const skip = copies(root);
+  const found = [];
+  for (const top of ROOTS) {
+    for (const file of sources(path.join(root, top))) {
+      const rel = path.relative(root, file);
+      if (skip.has(rel) || file.endsWith(".css")) continue;
+      fs.readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+        if (!isComment(line) && TRANSFORM_TRANSITION.test(line) && !line.includes("motion-reduce:")) found.push(`${rel}:${index + 1}`);
+      });
+    }
+  }
+  return found;
+}
+
+/**
+ * Durations handed to `Element.animate()` as a number typed in the file (`duration: 280`, or
+ * `duration: OPEN_MS` with `const OPEN_MS = 280`): those never follow theme.css. A duration worked
+ * out from something else (a spring's frame count, a token read with a fallback) is not flagged.
+ */
+export function handTypedAnimateDurations(text) {
+  if (!text.includes(".animate(")) return [];
+  const numbers = new Set([...text.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\d[\d_.]*\s*;/g)].map((match) => match[1]));
+  const found = [];
+  for (const match of text.matchAll(/\bduration\s*:\s*([A-Za-z_$][\w$]*|\d[\d_.]*)\s*[,}]/g)) {
+    const value = match[1];
+    if (/^\d/.test(value) ? Number.parseFloat(value.replaceAll("_", "")) !== 0 : numbers.has(value)) found.push(match[0].replace(/\s*[,}]$/, ""));
+  }
+  return found;
+}
+
+export function handTypedAnimateDurationsIn(root) {
+  const skip = copies(root);
+  const found = [];
+  for (const top of ROOTS) {
+    for (const file of sources(path.join(root, top))) {
+      const rel = path.relative(root, file);
+      if (skip.has(rel) || file.endsWith(".css")) continue;
+      for (const value of handTypedAnimateDurations(fs.readFileSync(file, "utf8"))) found.push(`${rel}: ${value}`);
+    }
+  }
+  return found;
+}
+
 describe("motion comes from theme.css's tokens", () => {
   it("no duration, delay or curve in the app's sources is set by hand", () => {
     assert.deepEqual(rawMotionIn(repo), []);
@@ -144,12 +195,27 @@ describe("motion comes from theme.css's tokens", () => {
     for (const [line, css] of good) assert.deepEqual(rawMotion(line, { css, curves }), [], line);
   });
 
+  it("every transform transition drops its travel under reduced motion", () => {
+    assert.deepEqual(unreducedTransformsIn(repo), []);
+  });
+
+  it("no Element.animate() duration is a number typed in the file", () => {
+    assert.deepEqual(handTypedAnimateDurationsIn(repo), []);
+    // The rule itself: a typed number, directly or through a constant, is named; a token read or a worked-out duration is not.
+    assert.deepEqual(handTypedAnimateDurations("const OPEN_MS = 280;\nel.animate(k, { duration: OPEN_MS, easing });"), ["duration: OPEN_MS"]);
+    assert.deepEqual(handTypedAnimateDurations("el.animate(k, { duration: 200 });"), ["duration: 200"]);
+    assert.deepEqual(handTypedAnimateDurations("const open = readMs(styles.getPropertyValue(\"--duration-enter\"), 200);\nel.animate(k, { duration: open });"), []);
+    assert.deepEqual(handTypedAnimateDurations("el.animate(k, { duration: ((frames - 1) * 1000) / 60 });"), []);
+    assert.deepEqual(handTypedAnimateDurations("el.animate(k, { duration: 0 });"), []);
+    assert.deepEqual(handTypedAnimateDurations("const OPEN_MS = 280;\nsetTimeout(go, OPEN_MS);"), []);
+  });
+
   it("reads the token set from theme.css", () => {
     const set = tokens(repo);
     for (const name of ["duration-enter", "duration-exit", "duration-color", "ease-out", "ease-in-out", "ease-drawer"]) assert.ok(set.has(name), name);
     // An exit is never slower than its enter.
     const ms = (name) => Number.parseFloat(set.get(name));
-    for (const [enter, exit] of [["duration-enter", "duration-exit"], ["duration-sheet", "duration-sheet-exit"], ["duration-panel", "duration-panel-exit"], ["duration-toast", "duration-toast-exit"]]) {
+    for (const [enter, exit] of [["duration-enter", "duration-exit"], ["duration-sheet", "duration-sheet-exit"], ["duration-panel", "duration-panel-exit"], ["duration-toast", "duration-toast-exit"], ["duration-lightbox", "duration-lightbox-exit"]]) {
       assert.ok(ms(exit) <= ms(enter), `${exit} (${ms(exit)} ms) is slower than ${enter} (${ms(enter)} ms)`);
     }
   });

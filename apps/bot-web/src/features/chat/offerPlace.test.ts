@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { offerAnchor, offerAnchors, placeEachOffer, placeOffers } from "./offerPlace";
+import { offerAnchor, offerAnchors, placeEachOffer, placeOffers, starterHome } from "./offerPlace";
 
 const row = (key: string, kind = "assistant", runId: string | null = null) => ({ key, kind, runId });
 const keys = (rows: ReadonlyArray<{ readonly key: string }>) => rows.map((entry) => entry.key);
@@ -53,5 +53,31 @@ describe("offerPlace", () => {
     const feed = [row("a", "user")];
     const known = offerAnchors(feed, [offer], new Map());
     expect(offerAnchors([...feed, row("b", "user")], [offer], known)).toBe(known);
+  });
+
+  describe("a template Bot's starter offer", () => {
+    const starter = { ...row("offer:starter:morning", "offer"), offer: "starter" };
+    const made = [row("event:routines-created:r1", "chip"), row("worked:intro", "worked", "intro"), row("hello", "assistant", "intro")];
+
+    it("keeps its place on every visit: under the Created routines chip and the intro's reply, not under the newest message", () => {
+      // A visit long after: a question waits at the end. Anchored by the visit, the offer sat under it.
+      const visit = [...made, row("u", "user"), row("r", "assistant", "r2"), row("q", "question", "r3")];
+      const anchors = offerAnchors(visit, [starter], new Map());
+      expect(keys(placeEachOffer(visit, [starter], anchors))).toEqual(["event:routines-created:r1", "worked:intro", "hello", "offer:starter:morning", "u", "r", "q"]);
+    });
+
+    it("when the Bot was just made, the same place as before: after the intro's reply, and later messages after it", () => {
+      const anchors = offerAnchors(made, [starter], new Map(), ["intro"]);
+      const later = [...made, row("hello-2", "assistant", "intro"), row("u", "user")];
+      expect(keys(placeEachOffer(later, [starter], anchors))).toEqual(["event:routines-created:r1", "worked:intro", "hello", "hello-2", "offer:starter:morning", "u"]);
+    });
+
+    it("a chat with no Created routines chip in view, or another offer before it, keeps the visit's place", () => {
+      const feed = [row("u", "user"), row("r", "assistant", "r1")];
+      expect(starterHome(feed)).toBeNull();
+      expect(keys(placeEachOffer(feed, [starter], offerAnchors(feed, [starter], new Map())))).toEqual(["u", "r", "offer:starter:morning"]);
+      const both = offerAnchors([...made, row("u", "user")], [starter, offer], new Map());
+      expect(keys(placeEachOffer([...made, row("u", "user")], [starter, offer], both))).toEqual(["event:routines-created:r1", "worked:intro", "hello", "u", "offer:starter:morning", "offer:look-ahead"]);
+    });
   });
 });

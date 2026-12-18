@@ -200,6 +200,10 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   hit area on those wider touch screens without moving what a phone's width shows.
   `scripts/test/touch-sizes.test.mjs` fails on a 44px size, hit area or inline 44px padding keyed
   on `max-md:` alone (an inline link in Hidden Bots hit 22px tall that way).
+- **No keys for a finger.** Where the main pointer is coarse (a phone, a touch tablet) a shortcut
+  chip on a control (the palette's Ctrl+1, a menu's Ctrl+, Save's Ctrl+Enter) is not drawn
+  (bot-ui theme.css); a key named inside a sentence stays. calm-shots holds it ("no key hints on
+  touch").
 - **A dialog on a short screen** (390px tall, a phone on its side) is at most the screen's height
   and scrolls, its footer stays at the bottom, and on a touch screen it keeps clear of the notch on
   either side.
@@ -211,3 +215,37 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   reach; one finding is excused by name with its reason (the composer's one-line field:
   `PHONE_TARGET_EXCEPTIONS`). CI runs the four shapes with the dialogs every night (`calm-audit` in e2e-nightly.yml; about 25 minutes on a runner, too long for
   every push).
+
+## 6. Notices: one at a time, the most actionable first, no flicker (2026-12-18)
+
+The app has notices about the computer and the Bots, each true alone: signed out, the disk full or
+nearly, can't reach (this device offline, OpenBots not running, restarting, its server not
+answering), and setup's one thing (the commands' safety check and the lock-down, Claude's sign-in
+refused or ended, Bots turned off, too many Bots). When two are true at once a person reads one.
+
+- **One notice in a place, chosen by what a person can do.** The window's first: signed out covers
+  everything (connecting again is the one thing to do), and every other notice waits until it is
+  gone (the disk-full toast; the computer's own `openbots status` still says the disk). Then the
+  disk full (it is the reason most else fails). Then can't reach. Then setup's one thing, in
+  `setupScreen`'s order (bot-kit readiness/setupScreen.ts): reaching the computer, connecting this
+  browser, the safety check (a lock-down comes before a refused sign-in: without the safety check no
+  Bot runs whatever its sign-in), Claude, then anything else. A chat's own card says only what that
+  turn met.
+- **A passing state is not a reason.** A reason shows once it has lasted `NOTICE_SETTLE_MS` (300 ms):
+  while OpenBots stops, the page reads "restarting" for about 30 ms before the launcher's word
+  "stop" arrives, and that never shows. A stop on purpose, on this computer, says "OpenBots isn't
+  running" at once, though its page still answers for a few seconds.
+- **A reason holds long enough to read.** A notice that changes its reason keeps the one it shows
+  for at least `NOTICE_HOLD_MS` (4 s: a title and a first sentence, about 20 words) before it says
+  another. The state being over (connected again, room on the disk) ends it at once.
+- **No guess first.** Where the right reason needs an answer the app is still waiting for (the probe
+  that tells "the computer doesn't answer" from "its server doesn't"), nothing new shows until it
+  answers, for at most `PROBE_WAIT_MS` (1.5 s); then the best reason known.
+- **An outage is one outage.** A reconnect attempt inside an outage ("connecting") keeps the
+  outage's notice; a page that has never connected says nothing while it connects
+  (`useOutageHealth`, bot-web lib/reach.ts).
+- **The checks:** `lib/reachSteady.test.ts` (the rule on a timeline), `ReachBanner.steady.render.test.tsx`
+  and `ConnectionNotice.steady.render.test.tsx` (stopping: one reason through the attempts),
+  `DiskFullNotice.render.test.tsx` (signed out and the disk full), `setupScreen.test.ts` (a lock-down
+  and a refused sign-in), and `no-terminal-e2e.ts` (a real stop: the chat's banner, sampled every
+  50 ms, says one reason and never goes and comes back).

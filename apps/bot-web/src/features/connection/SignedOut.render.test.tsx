@@ -44,7 +44,7 @@ vi.mock("./ConnectBrowser", () => ({
   withdrawOwnRequest: async () => undefined,
 }));
 vi.mock("../../connection/client", () => ({ t3: { servers: {} } }));
-vi.mock("../../lib/reach", () => ({ appSavedHere: () => false, reachCopy: () => ({ title: "", body: "", command: null }), useAppReach: () => null, useServerRestarting: () => false }));
+vi.mock("../../lib/reach", () => ({ appSavedHere: () => false, reachCopy: () => ({ title: "", body: "", command: null }), useAppReach: () => null, useOutageHealth: (health: unknown) => health, useServerRestarting: () => false, useServerStopping: () => false, useSteadyReason: (value: unknown) => value }));
 vi.mock("../../connection/control", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useLauncherControl: () => ({ environmentId: "env", url: "http://127.0.0.1:4779", token: "t", device: false }),

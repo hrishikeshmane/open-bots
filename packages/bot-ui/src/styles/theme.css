@@ -265,6 +265,7 @@
        color    150  colour riding a change; a switch    panel    300 / 220 out  tablet sheet, drawer
        reveal   150  a small reveal under its trigger    sheet    420 / 280 out  phone sheet
        toast    400 / 200 out                            spring   440  --ease-spring's settle
+       lightbox 280 / 240 out  an image growing out of its thumbnail and back
        highlight 1200, attention 1600: one-shot "here it is" fades
 
      Curves (@theme static below): --ease-out enters, exits and presses (the default for every
@@ -292,6 +293,8 @@
   --duration-panel-exit: 220ms;
   --duration-toast: 400ms;
   --duration-toast-exit: 200ms;
+  --duration-lightbox: 280ms;
+  --duration-lightbox-exit: 240ms;
   --duration-spring: 440ms;
   --duration-highlight: 1200ms;
   /* The amber ring on a card you jumped to: held, then faded ([data-attention]). */
@@ -1028,6 +1031,14 @@
     textarea,
     select {
       font-size: max(16px, 1em) !important;
+    }
+  }
+  /* A finger has no keys: a shortcut chip on a control (a menu item, the palette's rows, Save's
+     Ctrl+Enter) is not drawn where the main pointer is coarse; a key named in a sentence stays.
+     `!important` for the same reason as above: the chips' own `inline-flex` is in a later layer. */
+  @media (pointer: coarse) {
+    :is(button, a, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [data-slot="command-item"]) kbd {
+      display: none !important;
     }
   }
   /* Keyboard focus only (:focus-visible: a pointer press never paints it), in --ring, 2px, drawn
