@@ -15,7 +15,8 @@
 //     `[otel] log_user_prompt = true` on every start; the env filters and the instance's launch
 //     args (`-c otel.log_user_prompt=false`) win.
 import { holdsOnlyEmpty } from "./botFolderSettings.mjs";
-import { spawn, spawnSync } from "node:child_process";
+import { childAnswer } from "./childAnswer.mjs";
+import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -711,26 +712,7 @@ const sleepAsync = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * spawnSync's `{ status, signal, stderr, error }` for the trial's run, without holding the
  * launcher's thread (the same file, args, environment, timeout and stdio).
  */
-function spawnAnswer(file, args, { timeout, env, stdio }) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(file, args, { timeout, env, stdio });
-    } catch (error) {
-      resolve({ status: null, signal: null, stderr: "", error });
-      return;
-    }
-    const err = [];
-    let failed;
-    child.stderr?.on("data", (chunk) => err.push(chunk));
-    child.on("error", (error) => {
-      failed = error;
-      // It never started (no such file, no permission): there is no exit to wait for.
-      if (child.pid === undefined) resolve({ status: null, signal: null, stderr: "", error });
-    });
-    child.on("close", (status, signal) => resolve({ status, signal, stderr: Buffer.concat(err).toString("utf8"), ...(failed === undefined ? {} : { error: failed }) }));
-  });
-}
+const spawnAnswer = (file, args, options) => childAnswer(file, args, options);
 
 /** The trial's cache key and the answer it may reuse (`{ key }`, plus `problem` when one stands), or `{ problem }` when there is no binary to try. */
 function trialLookup({ codex, configHash, fresh, now, policy }) {
