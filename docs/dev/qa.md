@@ -833,7 +833,9 @@ never a bubble), T3's resume question in our words and answered Keep everything 
 run (the launcher's rulesAnswerer.mjs), Start fresh (T3's `freshContext`: the armed line, the
 same home chat, "Started fresh" over the message, a clean `/recall`, routines and memory
 untouched); 26 checks. Tidy up shows only
-where T3 can compact (adapter `supportsCompact`: never an ACP-registry agent). Test ids
+where T3 can compact (adapter `supportsCompact`: never an ACP-registry agent). The ring shows once its
+arc is longer than it is thick (bot-ui `meterShowsArc`: from about 4.9%) or once the chat was
+summarised (the 4% after the provider's summary here); below that, as after a refused turn, it isn't drawn. Test ids
 `context-ring` (has `data-percent`), `context-popover`, `context-label`, `context-line` (has
 `data-key`), `context-summarised`, `context-tidy-up`, `context-start-fresh`, `context-boundary`
 (`data-next` while armed), `context-boundary-undo`, `fresh-start-hint`, `home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`; a Tidy up chip is an `event-chip`

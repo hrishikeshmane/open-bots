@@ -4,7 +4,7 @@
 // the snapshot is our plain ContextWindowView (the adapter's port of T3's math); the title is "Chat
 // context"; the button says "Tidy up" (OpenBots' word for compact) with a hint under it; a `lines`
 // slot (what loads each turn) sits under the bar and a `footer` slot (Start fresh…) under the button;
-// test ids, an optional controlled open state. Dropped: composerFloatingLayerProps (T3's composer focus scope, not in bot-web).
+// test ids, an optional controlled open state, a className on the button, `meterShowsArc` (when the ring has an arc to draw). Dropped: composerFloatingLayerProps (T3's composer focus scope, not in bot-web).
 import type { ContextWindowView } from "@open-bots/t3-adapter/types";
 import { Minimize2Icon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -60,6 +60,19 @@ function formatContextWindowCost(cost: { readonly amount: number; readonly curre
  * are this drawing and not a second one. `strokeWidth` is in the 24-unit box (3: the meter's);
  * `animate` keeps the meter's dash transition (a plan ring is a number you read: off).
  */
+/** The ring's radius for a stroke (in the 24-unit box): the stroke stays 0.75 inside it. */
+const ringRadius = (strokeWidth: number) => 12 - strokeWidth / 2 - 0.75;
+
+/**
+ * Whether the ring at `percent` draws an arc (OpenBots). Below it the arc is shorter than the ring
+ * is thick (about 4.9% at the meter's 3-unit stroke: 2π·9.75·p/100 < 3), so only its round caps
+ * show, a dot on the faint track that reads as a loading spinner, not as how full anything is.
+ */
+export function meterShowsArc(percent: number | null, strokeWidth = 3): boolean {
+  if (percent === null || !Number.isFinite(percent)) return false;
+  return (2 * Math.PI * ringRadius(strokeWidth) * Math.min(100, percent)) / 100 >= strokeWidth;
+}
+
 export function MeterRing(props: {
   readonly percent: number;
   readonly color: string;
@@ -69,8 +82,8 @@ export function MeterRing(props: {
   readonly animate?: boolean;
 }) {
   const strokeWidth = props.strokeWidth ?? 3;
-  // The meter's radius (9.75 at a 3-unit stroke): the stroke stays 0.75 inside the box.
-  const radius = 12 - strokeWidth / 2 - 0.75;
+  // The meter's radius (9.75 at a 3-unit stroke).
+  const radius = ringRadius(strokeWidth);
   const circumference = 2 * Math.PI * radius;
   const percent = Math.max(0, Math.min(100, Number.isFinite(props.percent) ? props.percent : 0));
   return (
@@ -108,6 +121,8 @@ export function ContextWindowMeter(props: {
   /** Controlled open state (a footer action that opens a dialog closes the popover first). */
   open?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
+  /** On the ring's button (OpenBots: its entrance). */
+  className?: string | undefined;
 }) {
   const { usage, modelDisplayName, onCompact, compactDisabled, compactDisabledReason } = props;
   const usedPercentage = formatPercentage(usage.usedPercentage);
@@ -133,7 +148,7 @@ export function ContextWindowMeter(props: {
           <Button
             size="icon-sm"
             variant="ghost-muted"
-            className="size-7"
+            className={props.className ? `size-7 ${props.className}` : "size-7"}
             data-testid="context-ring"
             data-percent={usage.usedPercentage === null ? undefined : Math.round(normalizedPercentage)}
             aria-label={
