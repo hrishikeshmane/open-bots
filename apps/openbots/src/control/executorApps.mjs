@@ -35,9 +35,9 @@ import { connectorBotIds, getAllowlist, installedApps, readInstalled } from "./c
 import { appFiles, blockedName, checkRemoteUrl, CUSTOM_KINDS, customAppOf, fetchSpec, forgetCustomApp, HIDDEN, KEY_METHOD, MAX_SOURCE_URL, parseKey, recordCustomApp, REQUIREMENT, scrubKey, specFacts, specOperations } from "./customApps.mjs";
 import { applyGrants, refreshGrants } from "./grants.mjs";
 import { launcherPorts } from "./endpoints.mjs";
-import { ExecutorError, executorRequest, invalidateCatalog, probeExecutor, readFakeFixture, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
+import { ExecutorError, executorRequest, invalidateCatalog, probeExecutor, readFakeFixture, writeFakeFixture } from "./executor.mjs";
 import { catalogIcons } from "./executorIcons.mjs";
-import { restartSidecar } from "./executorSidecar.mjs";
+import { restartSidecar, updateManagedConfig } from "./executorSidecar.mjs";
 import { GuardError, removeManaged } from "./fsguard.mjs";
 
 export { localAppsAllowed, MAX_SOURCE_URL } from "./customApps.mjs";
@@ -374,10 +374,12 @@ export async function addCatalogApp(paths, config, body) {
  * `EXECUTOR_URL_ALLOW_HTTP_ORIGINS`), restarting it when the list changed. An external Executor's
  * environment is its owner's; the fake has none.
  */
-async function allowLocalOrigin(paths, config, origin) {
+export async function allowLocalOrigin(paths, config, origin, { restart = (next) => restartSidecar(paths, { probe: () => probeExecutor(next), timeoutMs: 60_000 }) } = {}) {
   if (config.mode !== "managed" || (config.localOrigins ?? []).includes(origin)) return config;
-  const next = writeExecutorConfig(paths, { ...config, localOrigins: [...(config.localOrigins ?? []), origin] }, { dev: paths.dev === true });
-  await restartSidecar(paths, { probe: () => probeExecutor(next), timeoutMs: 60_000 });
+  // From executor.json as it is now, never the copy read when the request came in: apps turned off
+  // since then stay off (409 executor_off), and another origin added meanwhile is kept.
+  const next = await updateManagedConfig(paths, (now) => ((now.localOrigins ?? []).includes(origin) ? now : { ...now, localOrigins: [...(now.localOrigins ?? []), origin] }));
+  await restart(next);
   return next;
 }
 
