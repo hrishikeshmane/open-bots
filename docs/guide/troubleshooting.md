@@ -100,7 +100,8 @@ when OpenBots runs as a service (`SETTINGS_SET_ASIDE`).
 
 **A message says "Your Bots are turned off on the computer they run on."**
 The server has the Bots turned off, so it refused the message; nothing was sent. `openbots status`
-says so too. Run `openbots setup` on that computer to turn them on, then press
+says so too ("the Bots are turned off on the server"). Run `openbots setup` on that computer to
+turn them on (or **Connect Claude** on the app's first screen, which does the same), then press
 Retry under the message.
 
 **`openbots status` says "the server keeps exiting".**
@@ -233,15 +234,16 @@ same computer, or use **Try another way**: run the command it shows in a termina
 (`claude`, or `~/.openbots/cli/bin/claude` when Connect Claude installed it and it isn't on your
 `PATH`) and type `/login`. The screen moves on by itself once Claude answers.
 
-**"Bots login" isn't green, or says Claude Code isn't installed.**
+**Settings says Claude isn't installed, or isn't signed in.**
 OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from, in the usual
 install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun, and the Node version
 managers Volta, nvm, fnm, asdf and mise), and last in its
 own folder (`~/.openbots/cli/bin`, where **Connect Claude** installs it). Install Claude Code, or
 use **Connect Claude** in the app: OpenBots picks it up within a minute, with no restart and no
 setup again. A `claude` somewhere else needs its folder on that `PATH`, then `openbots restart`. If
-it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
-running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
+it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once in a
+terminal (its **Try another way** shows the command, which is `~/.openbots/cli/bin/claude` when
+Connect Claude installed it), then type `/login`: your Bots use that sign-in. Set up notices on its own.
 In **Settings › Models and usage**, while Claude needs you, the Connect Claude card is the way to
 sign in there, with **Try another way** (the terminal command) under it from the start.
 
@@ -266,8 +268,11 @@ checked it. A sign-in made in a terminal (`claude`, then `/login`) works too.
 **The desktop app says "OpenBots couldn't start".**
 Under it is what went wrong, then **Try again**. Another program holding a port OpenBots needs: the
 message names it, with "Close the program it names, then Try again." A full disk: "Free some space
-on this computer, then Try again." Anything else: read `openbots logs` in a terminal, or open an
-issue with the message.
+on this computer, then Try again." No answer from the download (a build without the chat server
+inside, offline or behind a proxy): "Check that this computer is online, and its proxy settings if
+you use a proxy, then Try again. Or install OpenBots from a terminal instead:", with the one-line
+installer under it to copy. Anything else: read `openbots logs` in a terminal, or open an issue
+with the message.
 
 **`openbots setup` or `openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
 Another program holds that port: the message names it, and nothing was started (setup checks before
