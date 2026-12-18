@@ -282,6 +282,24 @@ describe("toChatItem for real-provider-only items", () => {
     expect(tool("<tool_use_error>quoted</tool_use_error>", "completed")).not.toHaveProperty("neverRan");
   });
 
+  it("reads a tool's own refusal of its input or its file, as T3 keeps it and as the model is told it, and never a tool that ran", () => {
+    const failedCommand = (output: string) => map({ type: "command_execution", status: "failed", input: 'Bash: {"description":"no command"}', output });
+    const failedTool = (toolName: string, output: unknown) => map({ type: "dynamic_tool", status: "failed", toolName, input: {}, output });
+    // A Bash call with no `command` (nothing started): T3's kept text, then the model's (measured, a scratch stack's database and the stream).
+    expect(failedCommand('InputValidationError: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "command"\n    ]\n  }\n]')).toMatchObject({ neverRan: true });
+    expect(failedCommand("<tool_use_error>InputValidationError: Bash failed due to the following issue:\nThe required parameter `command` is missing</tool_use_error>")).toMatchObject({ neverRan: true });
+    // A Read of a file that isn't there (nothing read).
+    expect(failedTool("Read", "Error: File does not exist. Note: your current working directory is /w.")).toMatchObject({ neverRan: true });
+    // An Edit of a file not read yet, or whose old text isn't in it (nothing on disk changed).
+    expect(failedTool("MultiEdit", "Error: File has not been read yet. Read it first before writing to it.")).toMatchObject({ neverRan: true });
+    expect(failedTool("MultiEdit", "<tool_use_error>String to replace not found in file.\nString: not in the file</tool_use_error>")).toMatchObject({ neverRan: true });
+    // An MCP tool that was called and failed in its own words ran: as today.
+    expect(failedTool("mcp__probe__fail", "Error: The calendar answered 500")).not.toHaveProperty("neverRan");
+    // The tag alone says nothing: only the measured words do.
+    expect(failedTool("mcp__probe__fail", "<tool_use_error>The calendar answered 500</tool_use_error>")).not.toHaveProperty("neverRan");
+    expect(failedCommand("<tool_use_error>Command timed out after 2m</tool_use_error>")).not.toHaveProperty("neverRan");
+  });
+
   it("marks a wire-truncated dynamic tool input and keeps T3's tool source", () => {
     const mapped = map({ type: "dynamic_tool", toolName: "gmail_users_messages_send", input: { summary: '{"to":"a"…', truncated: true }, toolSource: { key: "mcp:connectors", name: "connectors", kind: "integration" } });
     expect(mapped).toMatchObject({ kind: "tool", input: { kind: "truncated" }, toolSource: { key: "mcp:connectors" } });
