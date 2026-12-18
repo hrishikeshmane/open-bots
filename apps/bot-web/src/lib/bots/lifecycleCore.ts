@@ -71,6 +71,12 @@ import { BOTS_PROVIDER_INSTANCE_ID, sendFailure, type BotWorkspace, type ChatSen
 import { errorSentence } from "../errorSentence";
 
 /** `code`: a create the launcher refused for room (its words then carry the way to delete a Bot). */
+/** A Bot just made: its slug, and its home chat (so the page that made it can hand that chat the typing). */
+export interface CreatedBot {
+  readonly slug: string;
+  readonly homeThreadId: string;
+}
+
 export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string; readonly code?: CreateRefusalCode };
 
 /** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server". */
@@ -167,7 +173,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     readonly intro?: boolean;
     /** OpenBot: its scripted first run (bot-kit `bots/firstRun.ts`) instead of an intro turn. */
     readonly firstRun?: boolean;
-  }): Promise<ActionResult<{ readonly slug: string }>> {
+  }): Promise<ActionResult<CreatedBot>> {
     // Noted before anything is made, ended however it ends: a reload in between is undone later.
     const projectId = deps.newId();
     const end = deps.beginCreate({ environmentId: input.environmentId, slug: input.plan.slug, name: input.plan.spec.name, projectId });
@@ -179,7 +185,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     }
   }
 
-  async function createBotSteps(input: Parameters<typeof createBot>[0], projectId: string, outcome: { projectMayAppear: boolean; leftBehind: boolean }): Promise<ActionResult<{ readonly slug: string }>> {
+  async function createBotSteps(input: Parameters<typeof createBot>[0], projectId: string, outcome: { projectMayAppear: boolean; leftBehind: boolean }): Promise<ActionResult<CreatedBot>> {
     const { environmentId, control, plan } = input;
     const folder = await control.createBotFolder(plan.slug);
     if (!folder.ok) {
@@ -268,7 +274,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     // OpenBot comes starred (bots/primary.ts): no other Bot keeps a star beside it. Not a stop.
     if (state.primary) await clearOtherStars(control, plan.slug).catch(() => undefined);
     await deps.refresh(control);
-    return { ok: true, value: { slug: plan.slug } };
+    return { ok: true, value: { slug: plan.slug, homeThreadId: made.value.homeThreadId } };
   }
 
   /**
@@ -282,7 +288,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     readonly name: string;
     readonly model: ModelRef;
     readonly context: PlanContext;
-  }): Promise<ActionResult<{ readonly slug: string }>> {
+  }): Promise<ActionResult<CreatedBot>> {
     const refused = specGate(input.record, "duplicate");
     if (refused !== null) return failed(refused);
     let plan: NewBotPlan;

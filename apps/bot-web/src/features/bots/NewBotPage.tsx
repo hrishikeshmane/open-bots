@@ -65,6 +65,7 @@ import { templateStartsLine } from "./templateCopy";
 import { RoomRefusalLink } from "./DeleteUnusedBotLink";
 import { errorSentence } from "../../lib/errorSentence";
 import { clearNewBotDraft, newBotDraftKey, readNewBotDraft, writeNewBotDraft } from "./newBotDraft";
+import { handNewBotTheTyping } from "./newBotChat";
 
 /** The step's quiet crumb after "New Bot": none over the gallery. */
 function stepCrumb(start: string | undefined): string | undefined {
@@ -317,6 +318,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
       edited.current = false;
       clearNewBotDraft(keptKey);
       // Straight into its chat (simplify-v04 change 8): a Bot that needs an app asks there, with the connect-app card.
+      handNewBotTheTyping(directory.environmentId, result.value);
       void navigate({ to: botPath(result.value.slug) });
     } catch (cause) {
       setError(errorSentence(cause));
