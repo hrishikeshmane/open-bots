@@ -102,7 +102,7 @@ const webLock = () => {
       };
       if (!holder) return grant();
       queue.push(grant);
-      signal.addEventListener("abort", () => {
+      signal?.addEventListener("abort", () => {
         const at = queue.indexOf(grant);
         if (at >= 0) queue.splice(at, 1);
         reject(signal.reason);
