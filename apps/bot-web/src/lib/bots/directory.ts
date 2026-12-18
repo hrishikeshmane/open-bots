@@ -329,7 +329,8 @@ const KEPT_STEP_FALLBACK_MS = 16;
 /**
  * Reads `reads` again (copies shown already) a step at a time, each step at an idle moment. All at
  * once, as the connection came up, they were 300 reads on the socket and the main thread beside the
- * open chat's own first load at 300 Bots, which then took typing about 150 to 450 ms later.
+ * open chat's own first load at 300 Bots (a median 35 to 270 ms later to take typing:
+ * docs/dev/performance.md, "At 300 Bots: the kept bot.json copies").
  */
 function revalidateInSteps(environmentId: EnvironmentId, reads: ReadonlyArray<SpecRead>): void {
   let next = 0;
