@@ -3,16 +3,21 @@
  * adapted copy) over the adapter's port of T3's snapshot math. Its popover says how full the chat
  * is ("62% · 124k/200k"), what loads every turn (who the Bot is, its memory, the chat: bot-kit
  * `gaugeLines`, estimates marked "~"), how often it was summarised, and offers Tidy up (T3's own
- * `/compact`, a turn of its own) and Start fresh. Nothing shows until the provider reports usage.
+ * `/compact`, a turn of its own) and Start fresh. Nothing shows until the provider reports usage and
+ * the ring has an arc to draw (bot-ui `meterShowsArc`, about 5%) or the chat was summarised: below
+ * that it is a dot on a faint track, which reads as a loading spinner (after a refused turn the chat
+ * is near 0%). Start fresh and Tidy up stay in the `/` menu meanwhile. When it comes into view in
+ * an open chat it fades in (opacity only: nothing travels, so reduced motion has nothing to drop);
+ * a chat opened past it shows it at once.
  */
 import { gaugeLines, summarisedLine } from "@open-bots/bot-kit/chat";
 import { renderPersonaFiles, SESSION_START_FILES } from "@open-bots/bot-kit/bots";
 import { MEMORY_FILE, USER_FILE, type BotSpec } from "@open-bots/bot-kit/domain";
-import { ContextWindowMeter } from "@open-bots/bot-ui/chat/ContextWindowMeter";
+import { ContextWindowMeter, meterShowsArc } from "@open-bots/bot-ui/chat/ContextWindowMeter";
 import { Button } from "@open-bots/bot-ui/components/button";
 import type { ContextWindowView } from "@open-bots/t3-adapter";
 import { RotateCcwIcon } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { launcherControlClient } from "../../connection/control";
 
@@ -51,7 +56,18 @@ function personaBytes(spec: BotSpec | null): number | null {
   }
 }
 
-export const ContextRing = memo(function ContextRing(props: {
+type ContextRingProps = Omit<Parameters<typeof ShownRing>[0], "entering">;
+
+export const ContextRing = memo(function ContextRing(props: ContextRingProps) {
+  // Or once the chat was summarised: right after a Tidy up it is small again, and the ring is where it says so.
+  const shows = meterShowsArc(props.context.usedPercentage) || props.context.compactions > 0;
+  // It fades in only when it comes into view in an open chat; a chat that opens past it shows it at once.
+  const wasHidden = useRef(!shows);
+  if (!shows) wasHidden.current = true;
+  return shows ? <ShownRing {...props} entering={wasHidden.current} /> : null;
+});
+
+function ShownRing(props: {
   readonly context: ContextWindowView;
   readonly botSlug: string | null;
   readonly spec: BotSpec | null;
@@ -61,6 +77,8 @@ export const ContextRing = memo(function ContextRing(props: {
   readonly tidyUpReason: string | null;
   /** Start fresh (the next message starts a new conversation): absent when the server can't, or the chat is empty. */
   readonly onStartFresh?: (() => void) | undefined;
+  /** It just came into view: it fades in. */
+  readonly entering: boolean;
 }) {
   const { context } = props;
   const memoryBytes = useMemoryBytes(props.botSlug, context.compactions);
@@ -78,6 +96,7 @@ export const ContextRing = memo(function ContextRing(props: {
     : undefined;
   return (
     <ContextWindowMeter
+      className={props.entering ? "enter-fade" : undefined}
       onOpenChange={setOpen}
       open={open}
       compactDisabled={props.tidyUpReason !== null}
@@ -111,4 +130,4 @@ export const ContextRing = memo(function ContextRing(props: {
       usage={context}
     />
   );
-});
+}

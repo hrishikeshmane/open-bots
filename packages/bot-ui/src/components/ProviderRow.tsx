@@ -79,7 +79,7 @@ export function ProviderRow(props: {
         </div>
         <span className="flex shrink-0 items-center gap-1">
           {props.action}
-          {expandable ? <ChevronRightIcon aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform", props.open && "rotate-90")} /> : null}
+          {expandable ? <ChevronRightIcon aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none", props.open && "rotate-90")} /> : null}
         </span>
       </div>
       {expandable && props.open ? <div className="grid min-w-0 gap-3 px-3 pb-3.5 sm:px-4">{props.children}</div> : null}

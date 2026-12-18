@@ -431,7 +431,9 @@ where the code holds it today.
   whole composer on every key, and a plain `value` write is not on the browser's undo history.
 - **Every duration, delay and curve is a token from bot-ui's `theme.css`.** No exit is slower than
   its enter, a key's action never animates, and reduced motion keeps the state change and drops the
-  travel (`scripts/test/motion-tokens.test.mjs`).
+  travel (`scripts/test/motion-tokens.test.mjs`): a `transition-transform` carries a
+  `motion-reduce:` beside it, and an `Element.animate()` duration is read from a token, never a
+  number typed in the file.
 - **A chat page that is already loaded renders without `React.lazy`:** a new lazy page uses
   `chunk(load)` (`features/chat/chunk.tsx`).
 

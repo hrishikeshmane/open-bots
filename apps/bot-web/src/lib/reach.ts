@@ -13,10 +13,11 @@
  * what you no longer mean.
  */
 import { NOT_CONNECTED_ERROR } from "@open-bots/t3-adapter";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useLauncherTopic } from "../connection/launcherEvents";
 import { healthTopic } from "../connection/launcherTopics";
+import { useWakeAt } from "./wakeAt";
 
 // The worker's names (src/sw/routes.ts; reach.test.ts checks they agree). Not imported from there:
 // a module the app and the worker both import becomes a shared chunk, and the worker must stay one file.
@@ -39,10 +40,12 @@ export const RESTART_CAP_MS = 30_000;
  * answering, and, on this computer only, the app's own address too (the launcher serves both and
  * restarts both; a phone that can't reach the computer can't tell a restart from sleep).
  */
-export function reachState(input: { readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean; readonly restarting?: boolean; readonly local?: boolean }): ReachState {
+export function reachState(input: { readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean; readonly restarting?: boolean; readonly stopping?: boolean; readonly local?: boolean }): ReachState {
   if (!input.online) return "phone-offline";
   if (input.restarting === true && (input.appReachable === false ? input.local === true : input.serverDown)) return "restarting";
   if (input.appReachable === false) return "computer-unreachable";
+  // Stopped on purpose, on this computer: it isn't running, though its page still answers a moment.
+  if (input.stopping === true && input.local === true && input.serverDown) return "computer-unreachable";
   if (input.serverDown) return "server-down";
   return "live";
 }
@@ -68,6 +71,13 @@ export function launcherRestarting(word: LauncherWord | null, now: number, capMs
   if (stopping.for !== "restart") return false;
   const at = Date.parse(stopping.at);
   return Number.isFinite(at) && now - at < capMs;
+}
+
+/** Whether the launcher's last word is that it stops on purpose (`openbots stop`): OpenBots won't be running, whatever still answers for a moment. */
+export function useServerStopping(down: boolean): boolean {
+  const health = useLauncherTopic(healthTopic, true);
+  const stopping = health.status === "ready" || (health.status === "error" && health.value !== null) ? (health.value?.stopping ?? null) : null;
+  return down && stopping?.for === "stop";
 }
 
 /** `launcherRestarting` that turns false by itself once a restart's cap has passed, or once the server has been down that long. */
@@ -98,6 +108,79 @@ export function useServerRestarting(down: boolean, connected = !down): boolean {
   const word: LauncherWord | null =
     health.status === "ready" ? { live: true, stopping: health.value.stopping ?? null } : health.status === "error" && health.value !== null ? { live: false, stopping: health.value.stopping ?? null } : null;
   return useLauncherRestarting(word, down, RESTART_CAP_MS, connected);
+}
+
+/**
+ * How long a connection notice keeps its reason before it says another (docs/design/calm-ui.md
+ * §6): its title and first sentence, about 20 words, take a person about 4 s to read. The state
+ * being over (connected again) ends it at once.
+ */
+export const NOTICE_HOLD_MS = 4_000;
+/**
+ * How long an outage's first reason waits for the probe that tells "the computer doesn't answer"
+ * from "its server doesn't" (a failed fetch of this page's own origin answers in milliseconds on
+ * this computer; a phone whose computer sleeps may wait on the network far longer).
+ */
+export const PROBE_WAIT_MS = 1_500;
+
+/**
+ * How long a reason must last before a notice says it: shorter is a passing state on the way to
+ * the real one (while OpenBots stops, "restarting" lasted 32 ms before the launcher's word "stop"
+ * was heard), not something to read.
+ */
+export const NOTICE_SETTLE_MS = 300;
+
+/** The reason a notice shows and since when, and the next one waiting to settle and since when. */
+export interface SteadyReason<T> {
+  readonly shown: T | null;
+  readonly since: number;
+  readonly next: T | null;
+  readonly nextSince: number;
+}
+
+export const NO_REASON: SteadyReason<never> = Object.freeze({ shown: null, since: 0, next: null, nextSince: 0 });
+
+/**
+ * The reason a notice shows next (pure). `value` null: the state is over, said at once. A reason
+ * shows once it has lasted `settleMs`, or `waitMs` when it can't be told yet (`known` false: the
+ * probe hasn't answered), and replaces another only once that one has shown for `holdMs`. While
+ * a reason shows, one that can't be told yet changes nothing. `wakeAt`: when to look again.
+ */
+export function steadyReason<T>(
+  prev: SteadyReason<T>,
+  value: T | null,
+  known: boolean,
+  now: number,
+  timing: { readonly holdMs?: number; readonly settleMs?: number; readonly waitMs?: number } = {},
+): { readonly state: SteadyReason<T>; readonly wakeAt: number | null } {
+  const { holdMs = NOTICE_HOLD_MS, settleMs = NOTICE_SETTLE_MS, waitMs = PROBE_WAIT_MS } = timing;
+  if (value === null) return { state: prev.shown === null && prev.next === null ? prev : { shown: null, since: now, next: null, nextSince: now }, wakeAt: null };
+  if (value === prev.shown || (!known && prev.shown !== null)) return { state: prev.next === null ? prev : { ...prev, next: null }, wakeAt: null };
+  const nextSince = value === prev.next ? prev.nextSince : now;
+  const readyAt = Math.max(nextSince + (known ? settleMs : waitMs), prev.shown === null ? 0 : prev.since + holdMs);
+  if (now >= readyAt) return { state: { shown: value, since: now, next: null, nextSince: now }, wakeAt: null };
+  return { state: { ...prev, next: value, nextSince }, wakeAt: readyAt };
+}
+
+/** `steadyReason` held across renders, waking itself when a held reason may change. */
+export function useSteadyReason<T>(value: T | null, known = true): T | null {
+  const ref = useRef<SteadyReason<T>>(NO_REASON);
+  const { state, wakeAt } = steadyReason(ref.current, value, known, performance.now());
+  ref.current = state;
+  useWakeAt(wakeAt);
+  return state.shown;
+}
+
+/**
+ * The connection as a notice reads it: from the first failure until it is connected again, a
+ * reconnect attempt ("connecting") keeps the outage's last state, so the notice does not go and
+ * come back with every try. A page that has not connected yet still reads "connecting".
+ */
+export function useOutageHealth<H extends { readonly state: string }>(health: H): H {
+  const held = useRef<H | null>(null);
+  if (health.state === "connecting") return held.current ?? health;
+  held.current = health.state === "connected" || health.state === "syncing" || health.state === "none" ? null : health;
+  return health;
 }
 
 /** This origin answers (its /openbots.json, past the worker's cache), probed while `when`. Null until known. */

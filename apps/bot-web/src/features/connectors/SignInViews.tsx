@@ -229,7 +229,7 @@ export function SignInKeyView(props: { readonly family: "google" | "microsoft"; 
           </div>
           <Collapsible>
             <CollapsibleTrigger className="group/how inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" data-testid="sign-in-key-how">
-              <ChevronRightIcon className="size-3.5 transition-transform group-data-[panel-open]/how:rotate-90" /> Show me how
+              <ChevronRightIcon className="size-3.5 transition-transform group-data-[panel-open]/how:rotate-90 motion-reduce:transition-none" /> Show me how
             </CollapsibleTrigger>
             <CollapsiblePanel>
               <ol className="mt-1.5 grid list-decimal gap-1 ps-5 text-xs text-muted-foreground">

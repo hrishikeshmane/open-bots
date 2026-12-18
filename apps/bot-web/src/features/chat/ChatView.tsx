@@ -921,7 +921,7 @@ export function ChatView(props: {
   const tidyUp = canTidyUp(listed, launcherInfo(useLauncher())?.devCompactInstances);
   const tidyUpReason = offline ? "Offline" : tidyUpUnavailable(chat, tidyUp);
   const onTidyUp = useCallback(() => void send(TIDY_UP_COMMAND, { dispatch: "start" }), [send]);
-  const composerExtras = useComposerExtras({ environmentId, botSlug: props.isBot ? slugOfBot : null, provider, onStartFresh: canStartFresh ? armStartFresh : null, onTidyUp: tidyUp && !archived && tidyUpReason === null ? onTidyUp : null });
+  const composerExtras = useComposerExtras({ environmentId, botSlug: props.isBot ? slugOfBot : null, provider, onStartFresh: canStartFresh ? armStartFresh : null, onTidyUp: tidyUp && !archived && tidyUpReason === null ? onTidyUp : null, offers: { startFresh: info?.freshContext === true, tidyUp } });
   const context = chat?.context ?? null;
   const ring =
     context === null ? null : (
