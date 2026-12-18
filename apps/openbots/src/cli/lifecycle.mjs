@@ -26,7 +26,7 @@ import { createServiceCli } from "../serviceCli.mjs";
 import { nextStep } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
-import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
+import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, NOT_SET_UP, notSetUp, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
 import { fakeAgentEnv, fakeAgentPath } from "./devFakeAgent.mjs";
 import { deliverPairing, printPairing, verifyPairTargets } from "./pairing.mjs";
 
@@ -553,6 +553,8 @@ export async function runLifecycle(cli, command) {
       // An install that was never started (no recorded ports, nothing running) has nothing to restart,
       // and would come up on the default ports, where a dev stack may be (fresh-install re-check NEW-5).
       if (cli.recordedPorts === null && !supervisorAlive(cli, readPid(cli))) {
+        // Setup never finished: `start` would stop with SERVER_MISSING, so it says setup (as status does).
+        if (notSetUp(cli)) cli.die(NOT_SET_UP, "SERVER_MISSING");
         cli.die(`this install (${homeShort(cli.layout.root)}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`, "NOTHING_TO_RESTART");
       }
       // It comes back on the ports it had: a port variable in the shell never moves it (a flag does, and says so).

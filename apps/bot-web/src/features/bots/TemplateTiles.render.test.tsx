@@ -15,7 +15,7 @@ const ROOM_RECORDS = [
   { slug: "notes", project: {}, spec: null, state: null, homeThread: at("2026-03-01T00:00:00Z") },
   { slug: "old-helper", project: {}, spec: null, state: null, homeThread: at("2026-02-01T00:00:00Z") },
 ];
-const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new", control: false, plans: [] as unknown[], records: [] as Array<{ slug: string; spec: { name: string; avatar: { color: string } } | null }>, refuse: null as null | { error: string; code?: string } };
+const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new", control: false, plans: [] as unknown[], records: [] as Array<{ slug: string; spec: { name: string; avatar: { color: string } } | null }>, refuse: null as null | { error: string; code?: string }, made: null as null | { slug: string; homeThreadId: string } };
 const MODELS = [
   { slug: "claude-sonnet-5-5", name: "Sonnet 5.5", isDefault: true },
   { slug: "claude-haiku-5-5", name: "Haiku 5.5", isDefault: false },
@@ -40,7 +40,7 @@ vi.mock("../../lib/bots", () => ({
   useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: state.records, taken: state.records.map((record) => record.slug) }),
   createBot: async (input: { readonly plan: unknown }) => {
     state.plans.push(input.plan);
-    return { ok: false, error: "no", ...state.refuse };
+    return state.made !== null ? { ok: true, value: state.made } : { ok: false, error: "no", ...state.refuse };
   },
   primarySlugOf: (list: ReadonlyArray<{ slug: string; state: { primary?: boolean } | null }>) => list.find((record) => record.state?.primary === true)?.slug ?? null,
   deleteBot: async () => ({ ok: true }),
@@ -367,6 +367,26 @@ describe("a template preview's Create refused for room", () => {
       state.control = false;
       state.records = [];
       state.refuse = null;
+    }
+  });
+});
+
+describe("a template preview's Create, made", () => {
+  it("hands the new Bot's chat the typing: its composer takes the focus the closing form took with it", async () => {
+    const { draftKey, takeComposerFocus } = await import("../chat/composerDraft");
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    state.path = "/bots/new";
+    state.control = true;
+    state.made = { slug: "inbox-triage", homeThreadId: "thread-1" };
+    try {
+      const view = await render();
+      expect(takeComposerFocus(draftKey("env", "thread-1"))).toBe(false);
+      await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=template-create-inbox-triage]")!.click());
+      await act(async () => document.querySelector<HTMLButtonElement>("[data-testid=template-preview-create]")!.click());
+      await vi.waitFor(() => expect(takeComposerFocus(draftKey("env", "thread-1"))).toBe(true));
+    } finally {
+      state.control = false;
+      state.made = null;
     }
   });
 });

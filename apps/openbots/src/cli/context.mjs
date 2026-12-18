@@ -289,6 +289,13 @@ export function notSetUp(cli, { serverStatus = serverRuntimeStatus } = {}) {
 /** What a command that needs a running install says on one setup never finished (notSetUp). */
 export const NOT_SET_UP = "OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it";
 
+/**
+ * `[message, word]` for a command that needs OpenBots running while nothing runs: where setup never
+ * finished (notSetUp) it says setup (NOT_SET_UP), as status, open, pair and logs do, since `start`
+ * would stop with SERVER_MISSING; else `line` (its own `start` sentence).
+ */
+export const notRunningWords = (cli, line) => (notSetUp(cli) ? [NOT_SET_UP, "SERVER_MISSING"] : [line, "SERVER_NOT_RUNNING"]);
+
 export const NEVER_STARTED = (cli) => `this install (${homeShort(cli.layout.root)}) hasn't started yet; start it first (\`openbots start\`)`;
 
 /**
@@ -307,8 +314,9 @@ export function t3Cli(cli, args, { throws = false } = {}) {
   // Its CLI runs in the server's home: before a first start there is none (spawn ENOENT), so say so
   // first, before installing the server's runtime for a command that can't work.
   if (neverStarted(cli)) {
-    if (throws) throw new Error(NEVER_STARTED(cli));
-    cli.die(NEVER_STARTED(cli), "SERVER_NOT_RUNNING");
+    const [message, word] = notRunningWords(cli, NEVER_STARTED(cli));
+    if (throws) throw Object.assign(new Error(message), { word });
+    cli.die(message, word);
   }
   const t3 = serverCommand(cli);
   const result = spawnSync(t3.command, [...args, "--base-dir", cli.layout.t3Home], {
@@ -435,7 +443,7 @@ export async function askYes(question, defaultYes = true) {
 }
 
 export const remoteCli = (cli) =>
-  createRemoteCli({ layout: cli.layout, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort }, values: cli.values, say: cli.say, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), ownEnvironmentId: (...args) => ownEnvironmentId(cli, ...args) });
+  createRemoteCli({ layout: cli.layout, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort }, values: cli.values, say: cli.say, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line), ownEnvironmentId: (...args) => ownEnvironmentId(cli, ...args) });
 
 /** This install is up: its supervisor alive and its server answering as this install's. */
 export async function runningNow(cli) {

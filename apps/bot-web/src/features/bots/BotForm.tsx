@@ -392,13 +392,16 @@ export function BotForm(props: {
           {modelNotes}
         </FormBlock>
       </FormSection>
-      <Collapsible data-testid="more-options">
+      {/* `min-w-0` here and on the hint: the form's one column is as wide as its widest item's min-content, and a hint that
+          can't shrink below its whole text widened it, and the button with it, past a phone's screen (a sideways scroll,
+          the fields cut off). */}
+      <Collapsible className="min-w-0" data-testid="more-options">
         <CollapsibleTrigger
-          className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
+          className="flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
           data-testid="more-options-toggle"
         >
-          More options
-          <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", what it runs on" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
+          <span className="shrink-0">More options</span>
+          <span className="min-w-0 truncate text-xs font-normal text-faint" data-testid="more-options-hint">Role, instructions{showProvider ? ", what it runs on" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
           {/* Chevrons last, as every disclosure and row in the app. */}
           <ChevronRightIcon className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
         </CollapsibleTrigger>

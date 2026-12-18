@@ -9,6 +9,8 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { diskFullWords } from "../src/cli/context.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+import { freePort } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
@@ -25,6 +27,15 @@ fs.writeFileSync = (target, data, options) => {
 syncBuiltinESMExports();
 `;
 
+/** A preload that makes the disk under FULL_UNDER read as full (statfs: no blocks free). */
+const STATFS_FULL = `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const root = process.env.FULL_UNDER;
+const real = fs.statfsSync;
+fs.statfsSync = (target, options) => (typeof target === "string" && target.startsWith(root) ? { ...real(target, options), bavail: 0 } : real(target, options));
+syncBuiltinESMExports();
+`;
+
 describe("a full disk in the openbots command", () => {
   it("diskFullWords names the disk and the step for ENOSPC and EDQUOT, and nothing for other errors", () => {
     const cli = { layout: { root: path.join(path.sep, "nowhere", "state") } };
@@ -32,6 +43,31 @@ describe("a full disk in the openbots command", () => {
     assert.equal(diskFullWords(cli, { code: "EACCES" }, "x"), null);
     assert.equal(diskFullWords(cli, new Error("boom"), "x"), null);
     assert.match(diskFullWords({}, { code: "ENOSPC" }, "x"), /^the disk holding OpenBots' state folder is full, so x:/, "before the layout is known");
+  });
+
+  // DISK_FULL's next step says `openbots status` tells how much is left: also when the full disk
+  // keeps OpenBots from starting, so nothing runs.
+  it("`openbots status` on a stopped install names the full disk", async () => {
+    const dir = scratchDir("openbots-cli-full-");
+    try {
+      const preload = path.join(dir, "statfs.mjs");
+      fs.writeFileSync(preload, STATFS_FULL);
+      const state = path.join(dir, "state");
+      const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
+      // Started once and stopped since (its ports are recorded), as after setup and `openbots stop`.
+      fs.mkdirSync(layout.runDir, { recursive: true });
+      fs.writeFileSync(path.join(layout.runDir, "ports.json"), JSON.stringify({ t3: await freePort(), web: await freePort(), control: await freePort() }));
+      fs.mkdirSync(path.join(dir, "home"));
+      const env = { HOME: path.join(dir, "home"), PATH: process.env.PATH, OPEN_BOTS_HOME: state, FULL_UNDER: state };
+      const run = spawnSync(process.execPath, ["--import", preload, BIN, "status"], { env, encoding: "utf8", timeout: 30_000 });
+      assert.match(run.stdout, /\[openbots\] not running/, run.stdout + run.stderr);
+      assert.match(run.stdout, /\[openbots\] ! the disk holding .*state is full \(no room left\): OpenBots can't start or save anything until you free up some space on it\n/, run.stdout + run.stderr);
+      // With room, nothing about the disk.
+      const roomy = spawnSync(process.execPath, [BIN, "status"], { env, encoding: "utf8", timeout: 30_000 });
+      assert.doesNotMatch(roomy.stdout, /the disk holding/, roomy.stdout);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("`openbots stop` whose lock can't be written says DISK_FULL, not INTERNAL", () => {

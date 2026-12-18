@@ -14,7 +14,7 @@ import { clearCachedSession } from "../scriptToken.mjs";
 import { signCommand } from "../signCli.mjs";
 import { skillsCommand } from "../skillsCli.mjs";
 import { toolsCommand } from "../toolsCli.mjs";
-import { ask, locked, readPid, refuseConflictingPorts, remoteCli, supervisorAlive, t3Cli, t3Listener } from "./context.mjs";
+import { ask, locked, notRunningWords, readPid, refuseConflictingPorts, remoteCli, supervisorAlive, t3Cli, t3Listener } from "./context.mjs";
 import { stopUnlocked } from "./lifecycle.mjs";
 
 /** One fresh server session per action, revoked at once (operateSession.mjs): `answer`, `routines run`. */
@@ -29,7 +29,7 @@ export const withOperateSession = (cli, body) =>
   })(body);
 
 /** The launcher's verdict on a codex-bots call (POST /v1/codex-bots/approval-check), for the gate in `answer`'s session. */
-export const codexApprovalCheckOverApi = (cli, input) => createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)) }).apiTry("POST", "/v1/codex-bots/approval-check", input);
+export const codexApprovalCheckOverApi = (cli, input) => createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line) }).apiTry("POST", "/v1/codex-bots/approval-check", input);
 
 /** `answer`, `routines`, `receipts` (botsCli.mjs): the launcher API for reads, a fresh session for changes. */
 export const botsCli = (cli) =>
@@ -38,7 +38,7 @@ export const botsCli = (cli) =>
     positionals: cli.positionals,
     say: cli.say,
     die: cli.die,
-    api: createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)) }).api,
+    api: createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line) }).api,
     withSession: (...args) => withOperateSession(cli, ...args),
     recordAnswer: (answer) => recordTerminalAnswer(controlPaths(cli.layout), answer),
     forgetAnswer: (answer) => forgetTerminalAnswer(controlPaths(cli.layout), answer),
