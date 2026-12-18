@@ -581,7 +581,7 @@ after that (an open sheet) is listed as "covered" with what covers it (`by`), an
 without that layer measures it. Every run with a touch size first checks the probe on a planted page
 (named: a 24 px button in view, one in a scroller, one scrolled away in it, one scrolled under its
 scroller's sticky bar, one whose hit area a fixed bar cuts; not named: a 44 px button half scrolled
-out over another; covered: one under an open sheet; the key hints finder: a key chip on a button found, a key named in a sentence and an option's letter not; and the empty room finder: a box whose only child is not drawn found, a placeholder kept with `visibility: hidden` and a box with its own fill not) and stops if it names the wrong ones; `--self-check`
+out over another; covered: one under an open sheet; the key hints finder: a key chip on a button found, a key named in a sentence and an option's letter not; and the empty room finder: a box whose only child is not drawn found, a placeholder kept with `visibility: hidden` and a box with its own fill not; and the app's own coarse-pointer key-hint rule from bot-ui's theme.css on a question-card-shaped page: the chip hidden, the option's letter drawn, no empty room) and stops if it names the wrong ones; `--self-check`
 runs only that (seconds, no stack, no build). Each finding names where
 a reach stopped (`stops`). No control is left out by name for being out of reach. One finding is
 excused by name on purpose (`PHONE_TARGET_EXCEPTIONS` in `calm-shots-audit.ts`, with its reason): the
