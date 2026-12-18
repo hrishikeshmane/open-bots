@@ -143,6 +143,17 @@ describe("a call's words follow what happened to it: never \"Ran\" for one that 
     expect(stepFor(command({ neverRan: true, status: "interrupted" }))!.label).toBe("Stopped");
     expect(stepFor(command({ neverRan: true, status: "running" }))!.label).toBe("Running");
   });
+  it("a read, search or listing a Stop cut short says so: never \"Read\" for one that didn't finish", () => {
+    // Measured: a Read of a pipe stopped while it waited is `interrupted` with the kind "user-rejected" (Claude's "stopped during run").
+    const stopped = { status: "interrupted", toolNonExecutionKind: "user-rejected", outputFailed: false };
+    expect(line(stepFor(tool(stopped)))).toBe("Stopped: read notes.md");
+    expect(line(stepFor(tool({ ...stopped, status: "cancelled" })))).toBe("Stopped: read notes.md");
+    expect(line(stepFor(tool({ ...stopped, neverRan: true })))).toBe("Stopped: read notes.md");
+    expect(line(stepFor(tool({ ...stopped, toolName: "Grep", input: { kind: "object", value: { pattern: "TODO" } } })))).toBe("Stopped: search for TODO");
+    expect(line(stepFor(tool({ ...stopped, toolName: "LS", input: { kind: "object", value: { path: "/w/notes" } } })))).toBe("Stopped: list notes");
+    expect(line(stepFor(tool({ status: "completed", outputFailed: false })))).toBe("Read notes.md");
+    expect(line(stepFor(tool({ status: "running", outputFailed: false })))).toBe("Reading notes.md");
+  });
   it("tools say they couldn't, in their own verb", () => {
     expect(line(stepFor(tool({ neverRan: true })))).toBe("Couldn't read notes.md");
     expect(line(stepFor(tool()))).toBe("Read notes.md");

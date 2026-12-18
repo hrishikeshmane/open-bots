@@ -149,16 +149,19 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
   }
   const path = item.input.kind === "object" && typeof item.input.value.path === "string" ? item.input.value.path : null;
   const filePath = path ?? (item.input.kind === "object" && typeof item.input.value.file_path === "string" ? item.input.value.file_path : null);
+  // A Stop ends a call that was still going `interrupted` (T3 keeps Claude's "stopped during run"
+  // as that): it didn't finish, so never "Read" (as an edit is "Stopped: edit to").
+  const cut = item.status === "interrupted" || item.status === "cancelled";
   if ((item.toolName === "Read" || item.toolName === "read") && filePath) {
-    return { icon: "read", label: live ? "Reading" : item.neverRan ? "Couldn't read" : "Read", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
+    return { icon: "read", label: live ? "Reading" : cut ? "Stopped: read" : item.neverRan ? "Couldn't read" : "Read", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
   }
   // Claude's built-ins arrive as dynamic tools (fidelity gap 7), often titled just "Tool".
   const pattern = item.input.kind === "object" && typeof item.input.value.pattern === "string" ? item.input.value.pattern : null;
   if ((item.toolName === "Grep" || item.toolName === "Glob") && pattern) {
-    return { icon: "search", label: live ? "Searching for" : item.neverRan ? "Couldn't search for" : "Searched for", mono: pattern, detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
+    return { icon: "search", label: live ? "Searching for" : cut ? "Stopped: search for" : item.neverRan ? "Couldn't search for" : "Searched for", mono: pattern, detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
   }
   if (item.toolName === "LS" && filePath) {
-    return { icon: "read", label: live ? "Listing" : item.neverRan ? "Couldn't list" : "Listed", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
+    return { icon: "read", label: live ? "Listing" : cut ? "Stopped: list" : item.neverRan ? "Couldn't list" : "Listed", mono: baseName(filePath), detail: filePath, markdown: false, status: stepStatus(item, item.outputFailed), app: null };
   }
   const title = item.title && item.title !== "Tool" ? item.title : (item.toolName ?? "Tool");
   if (declined) {
