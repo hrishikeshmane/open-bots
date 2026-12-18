@@ -3,14 +3,14 @@
 // copy's first moments. Each case sends a REAL SIGINT to a child Node and reads what it printed and
 // how it ended.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { firstWord, handedExit, SETUP_STOPPED } from "../src/setupInterrupt.mjs";
+import { firstWord, handedExit, SETUP_STOPPED, setupStoppedLine } from "../src/setupInterrupt.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ob-setup-interrupt-"));
@@ -120,5 +120,48 @@ describe("Ctrl-C while a downloaded copy installs itself and hands over", () => 
     assert.equal(handedExit({ status: 2, signal: null }, (text) => said.push(text)), 2);
     assert.equal(handedExit({ status: null, signal: "SIGTERM" }, (text) => said.push(text)), 1);
     assert.deepEqual(said, []);
+  });
+});
+
+// Setup's own handler, in the real CLI: a real Ctrl-C right after setup's first line, with and
+// without a live supervisor of this install (a stand-in process whose command line names the
+// install's supervisor.json, as the launcher's own check reads it).
+const onHeader = path.join(scratch, "sigint-on-header.mjs");
+fs.writeFileSync(
+  onHeader,
+  `const write = process.stdout.write.bind(process.stdout);
+let sent = false;
+process.stdout.write = (chunk, ...rest) => {
+  if (!sent && String(chunk).startsWith("OpenBots ")) { sent = true; process.kill(process.pid, "SIGINT"); }
+  return write(chunk, ...rest);
+};
+`,
+);
+
+describe("Ctrl-C in setup once OpenBots is running", () => {
+  const setupStopped = (home) =>
+    spawnSync(process.execPath, ["--import", pathToFileURL(onHeader).href, path.join(app, "bin", "openbots.mjs"), "setup", "--check"], { encoding: "utf8", env: { ...env, OPEN_BOTS_HOME: home }, timeout: 30_000 });
+
+  it("says OpenBots keeps running when this install's supervisor is alive, and the plain line when it isn't", async () => {
+    const home = path.join(scratch, "running");
+    const runDir = path.join(home, "run");
+    fs.mkdirSync(runDir, { recursive: true });
+    const before = setupStopped(home);
+    assert.equal(before.status, 130, before.stdout + before.stderr);
+    assert.match(before.stdout, new RegExp(`^${SETUP_STOPPED.replace(/[.]/g, "\\.")}$`, "m"));
+    assert.doesNotMatch(before.stdout, /keeps running/);
+
+    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
+    const gone = new Promise((resolve) => supervisor.once("exit", resolve));
+    try {
+      fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${supervisor.pid}\n`);
+      const after = setupStopped(home);
+      assert.equal(after.status, 130, after.stdout + after.stderr);
+      assert.ok(after.stdout.split("\n").includes(setupStoppedLine({ running: true })), after.stdout);
+      assert.ok(fs.existsSync(`/proc/${supervisor.pid}`) || process.platform !== "linux", "the Ctrl-C stopped setup only");
+    } finally {
+      supervisor.kill();
+      await gone;
+    }
   });
 });

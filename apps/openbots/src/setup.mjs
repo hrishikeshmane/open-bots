@@ -44,7 +44,7 @@ import { loadScriptClient } from "./limits/kit.mjs";
 import { APP_DIR, REPO_ROOT, canonicalPath } from "./paths.mjs";
 import { installServerRuntime, serverRuntimeStatus } from "./runtime.mjs";
 import { offlineArchive } from "./serverFetch.mjs";
-import { letSignalsIn, releaseSetupInterrupt, SETUP_STOPPED } from "./setupInterrupt.mjs";
+import { letSignalsIn, releaseSetupInterrupt, SETUP_STOPPED, setupStoppedLine } from "./setupInterrupt.mjs";
 import { pathAdvice } from "./pathAdvice.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
@@ -298,7 +298,7 @@ export function liveLine(write, { columns = () => process.stdout.columns } = {})
 /**
  * `ctx` (from the launcher's CLI): `layout`, `version`, `values` (the flags), `interactive` (stdin
  * and stdout are a terminal), `askYes(question, yes)`, `ports`, `webUrl`, `t3Url`, `running()`,
- * `portsProblem()`, `startServer()`, `verifyTargets()` (before the launcher's token goes anywhere),
+ * `openBotsUp()` (synchronous, for a Ctrl-C's line: this install's supervisor is alive), `portsProblem()`, `startServer()`, `verifyTargets()` (before the launcher's token goes anywhere),
  * `t3Cli(args)`, `pairing()` (`{ opened: true }` or `{ opened: false, link, reason }`), `service` (serviceCli),
  * `out(line)`. Returns `{ ok, changes }`, or `{ ok: false, failure: { message, word } }` for what
  * stops it: the CLI says that as every failure (statusWords.mjs: one sentence, one next step).
@@ -322,9 +322,17 @@ export async function runSetup(ctx) {
   // One line redrawn in place while something takes time (a terminal only): the next row replaces it.
   const liveRow = ctx.liveRow ?? (ctx.out === undefined && process.stdout.isTTY ? liveLine((text) => process.stdout.write(text)) : null);
   // Ctrl-C: the live row goes and one line says how to carry on, instead of a half-drawn row and nothing.
+  // Read from the computer at that moment (`ctx.openBotsUp`: this install's supervisor is alive): once
+  // setup has started OpenBots, the Ctrl-C stops setup only, and the line says OpenBots keeps running.
   const interrupted = () => {
     liveRow?.clear();
-    out(SETUP_STOPPED);
+    let running = false;
+    try {
+      running = ctx.openBotsUp?.() === true;
+    } catch {
+      // Unknown: the plain line, which is true either way.
+    }
+    out(setupStoppedLine({ running, cli: cliSpelling(ctx.layout) }));
     (ctx.exit ?? process.exit)(130);
   };
   process.on("SIGINT", interrupted);
