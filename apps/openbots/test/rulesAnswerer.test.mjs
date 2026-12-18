@@ -693,6 +693,26 @@ describe("the answerer", () => {
       fs.rmSync(store);
       fs.mkdirSync(store);
       assert.deepEqual(botsProviderInfo(m.paths, env).savedRules.broken.map((entry) => [entry.botId, /not a regular file/.test(entry.reason)]), [["scout", true]], "something else at the store's path is still a broken store");
+      // A link there, to nothing or to a store: a link is never a store (readRules: not a regular file).
+      fs.rmSync(store, { recursive: true });
+      fs.symlinkSync(path.join(m.paths.rulesDir, "nothing-here.json"), store);
+      assert.deepEqual(botsProviderInfo(m.paths, env).savedRules.broken.map((entry) => [entry.botId, /not a regular file/.test(entry.reason)]), [["scout", true]], "a dangling link at the store's path is a broken store");
+      const elsewhere = path.join(m.paths.rulesDir, "elsewhere.json");
+      fs.writeFileSync(elsewhere, "{}", { mode: 0o600 });
+      fs.rmSync(store);
+      fs.symlinkSync(elsewhere, store);
+      assert.deepEqual(botsProviderInfo(m.paths, env).savedRules.broken.map((entry) => [entry.botId, /not a regular file/.test(entry.reason)]), [["scout", true]], "a link to a file at the store's path is a broken store");
+      // A store path that cannot be looked at (here a rules folder that is a link to itself: ELOOP, as
+      // EACCES would be) is broken, never "no store".
+      const rules = m.paths.rulesDir;
+      fs.renameSync(rules, `${rules}.aside`);
+      fs.symlinkSync(rules, rules);
+      try {
+        assert.deepEqual(botsProviderInfo(m.paths, env).savedRules.broken.map((entry) => [entry.botId, /cannot stat/.test(entry.reason)]), [["scout", true]], "a store that cannot be stat'ed is named");
+      } finally {
+        fs.rmSync(rules);
+        fs.renameSync(`${rules}.aside`, rules);
+      }
     } finally {
       fsDefault.openSync = open;
       syncBuiltinESMExports();
