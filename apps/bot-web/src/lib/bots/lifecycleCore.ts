@@ -70,13 +70,13 @@ import { BOTS_PROVIDER_INSTANCE_ID, sendFailure, type BotWorkspace, type ChatSen
 
 import { errorSentence } from "../errorSentence";
 
-/** `code`: a create the launcher refused for room (its words then carry the way to delete a Bot). */
 /** A Bot just made: its slug, and its home chat (so the page that made it can hand that chat the typing). */
 export interface CreatedBot {
   readonly slug: string;
   readonly homeThreadId: string;
 }
 
+/** `code`: a create the launcher refused for room (its words then carry the way to delete a Bot). */
 export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string; readonly code?: CreateRefusalCode };
 
 /** A Bot whose folder is listed but that OpenBots' server no longer knows (it reads as missing elsewhere): no "project", no "server". */
