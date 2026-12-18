@@ -13,10 +13,11 @@
  * what you no longer mean.
  */
 import { NOT_CONNECTED_ERROR } from "@open-bots/t3-adapter";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useLauncherTopic } from "../connection/launcherEvents";
 import { healthTopic } from "../connection/launcherTopics";
+import { useWakeAt } from "./wakeAt";
 
 // The worker's names (src/sw/routes.ts; reach.test.ts checks they agree). Not imported from there:
 // a module the app and the worker both import becomes a shared chunk, and the worker must stay one file.
@@ -98,6 +99,73 @@ export function useServerRestarting(down: boolean, connected = !down): boolean {
   const word: LauncherWord | null =
     health.status === "ready" ? { live: true, stopping: health.value.stopping ?? null } : health.status === "error" && health.value !== null ? { live: false, stopping: health.value.stopping ?? null } : null;
   return useLauncherRestarting(word, down, RESTART_CAP_MS, connected);
+}
+
+/**
+ * How long a connection notice keeps its reason before it says another (docs/design/calm-ui.md
+ * §6): its title and first sentence, about 20 words, take a person about 4 s to read. The state
+ * being over (connected again) ends it at once.
+ */
+export const NOTICE_HOLD_MS = 4_000;
+/**
+ * How long an outage's first reason waits for the probe that tells "the computer doesn't answer"
+ * from "its server doesn't" (a failed fetch of this page's own origin answers in milliseconds on
+ * this computer; a phone whose computer sleeps may wait on the network far longer).
+ */
+export const PROBE_WAIT_MS = 1_500;
+
+/** The reason a notice shows, when it started showing, and since when the next one is not known yet. */
+export interface SteadyReason<T> {
+  readonly shown: T | null;
+  readonly since: number;
+  readonly unknownSince: number | null;
+}
+
+/**
+ * The reason a notice shows next (pure). `value` null: the state is over, said at once. `known`
+ * false: the reason can't be told yet (the probe hasn't answered): whatever shows stays, and with
+ * nothing showing `value` shows only after `waitMs`. A known reason replaces another only after the
+ * one showing has held for `holdMs`. `wakeAt`: when to look again (null: nothing waits).
+ */
+export function steadyReason<T>(
+  prev: SteadyReason<T>,
+  value: T | null,
+  known: boolean,
+  now: number,
+  holdMs = NOTICE_HOLD_MS,
+  waitMs = PROBE_WAIT_MS,
+): { readonly next: SteadyReason<T>; readonly wakeAt: number | null } {
+  if (value === null) return { next: prev.shown === null && prev.unknownSince === null ? prev : { shown: null, since: now, unknownSince: null }, wakeAt: null };
+  if (!known) {
+    const unknownSince = prev.unknownSince ?? now;
+    if (prev.shown !== null) return { next: prev.unknownSince === null ? { ...prev, unknownSince } : prev, wakeAt: null };
+    if (now - unknownSince >= waitMs) return { next: { shown: value, since: now, unknownSince: null }, wakeAt: null };
+    return { next: prev.unknownSince === null ? { ...prev, unknownSince } : prev, wakeAt: unknownSince + waitMs };
+  }
+  if (prev.shown === value) return { next: prev.unknownSince === null ? prev : { ...prev, unknownSince: null }, wakeAt: null };
+  if (prev.shown === null || now - prev.since >= holdMs) return { next: { shown: value, since: now, unknownSince: null }, wakeAt: null };
+  return { next: prev.unknownSince === null ? prev : { ...prev, unknownSince: null }, wakeAt: prev.since + holdMs };
+}
+
+/** `steadyReason` held across renders, waking itself when a held reason may change. */
+export function useSteadyReason<T>(value: T | null, known = true): T | null {
+  const ref = useRef<SteadyReason<T>>({ shown: null, since: 0, unknownSince: null });
+  const { next, wakeAt } = steadyReason(ref.current, value, known, performance.now());
+  ref.current = next;
+  useWakeAt(wakeAt);
+  return next.shown;
+}
+
+/**
+ * The connection as a notice reads it: from the first failure until it is connected again, a
+ * reconnect attempt ("connecting") keeps the outage's last state, so the notice does not go and
+ * come back with every try. A page that has not connected yet still reads "connecting".
+ */
+export function useOutageHealth<H extends { readonly state: string }>(health: H): H {
+  const held = useRef<H | null>(null);
+  if (health.state === "connecting") return held.current ?? health;
+  held.current = health.state === "connected" || health.state === "syncing" || health.state === "none" ? null : health;
+  return health;
 }
 
 /** This origin answers (its /openbots.json, past the worker's cache), probed while `when`. Null until known. */

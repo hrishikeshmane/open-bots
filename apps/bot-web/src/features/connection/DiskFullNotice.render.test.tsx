@@ -24,6 +24,8 @@ vi.mock("../../connection/launcherEvents", () => ({
   },
 }));
 vi.mock("../../connection/launcherTopics", () => ({ healthTopic: {} }));
+const signedOut = { shown: false };
+vi.mock("./signedOut", () => ({ useSignedOutShown: () => signedOut.shown }));
 const open = new Map<string, { type?: string; title?: string; description?: string; timeout?: number }>();
 let next = 0;
 vi.mock("../../lib/toast", () => ({
@@ -43,6 +45,7 @@ const { DISK_WORDS, DiskFullNotice } = await import("./DiskFullNotice");
 let root: Root;
 beforeEach(async () => {
   Object.assign(state, { status: "ready", disk: null });
+  signedOut.shown = false;
   open.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => root.render(createElement(DiskFullNotice)));
@@ -67,6 +70,21 @@ describe("the disk-full notice", () => {
     expect([...open.values()]).toEqual([expect.objectContaining({ type: "warning", title: "Your computer's disk is almost full", timeout: 0 })]);
     await act(async () => set({ disk: null }));
     expect(open.size).toBe(0);
+  });
+
+  it("waits while the signed-out screen covers the window, and comes back once this browser is connected again", async () => {
+    await act(async () => set({ disk: "full" }));
+    expect(open.size).toBe(1);
+    signedOut.shown = true;
+    await act(async () => root.render(createElement(DiskFullNotice)));
+    expect(open.size).toBe(0);
+    // Signed out while the disk fills: still only the one screen.
+    await act(async () => set({ disk: "almost-full" }));
+    expect(open.size).toBe(0);
+    signedOut.shown = false;
+    await act(async () => set({ disk: "full" }));
+    await act(async () => root.render(createElement(DiskFullNotice)));
+    expect([...open.values()]).toEqual([expect.objectContaining({ title: "Your computer's disk is full" })]);
   });
 
   it("goes with the page", async () => {

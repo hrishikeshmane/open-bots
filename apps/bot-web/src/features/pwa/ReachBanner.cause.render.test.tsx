@@ -15,7 +15,9 @@ vi.mock("../connection/StartOpenBots", () => ({ StartOpenBots: () => null }));
 vi.mock("../../lib/reach", async (load) => ({ ...(await load<typeof import("../../lib/reach")>()), useAppReach: (when: boolean) => (when ? page.reachable : null), useServerRestarting: () => false }));
 
 const { ReachBanner } = await import("./ReachBanner");
-const { currentReachCause, publishReachCause } = await import("../../lib/reach");
+const { currentReachCause, NOTICE_HOLD_MS, publishReachCause } = await import("../../lib/reach");
+const clock = { now: 1_000 };
+vi.spyOn(performance, "now").mockImplementation(() => clock.now);
 
 class Observer {
   observe() {}
@@ -36,7 +38,11 @@ describe("the reach banner's cause", () => {
     await act(async () => root.render(createElement(ReachBanner)));
     expect(host.textContent).toBe("");
     expect(currentReachCause()).toBe("OpenBots isn't running on this computer");
+    // Another reason is said once the one shown has held long enough to read (calm-ui §6).
     page.reachable = true;
+    await act(async () => root.render(createElement(ReachBanner)));
+    expect(currentReachCause()).toBe("OpenBots isn't running on this computer");
+    clock.now += NOTICE_HOLD_MS;
     await act(async () => root.render(createElement(ReachBanner)));
     expect(currentReachCause()).toBe("OpenBots' server isn't answering");
     page.health = "connected";
