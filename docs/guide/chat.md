@@ -8,6 +8,10 @@
   **Routines**, **Memory**, **Connect apps…**), then the Bot's own commands and skills (not its
   `/clear` and `/compact`: **Start fresh** and **Tidy up** are those, said in the chat). Typed out
   in full (`/new routine`, `/start fresh`) and **Enter**, an action runs; nothing is sent to the Bot.
+- The menu leaves out the Bot's own developer commands that write files outside the chat, show
+  folder paths on your computer, or change the Bot's own instructions or settings (such as
+  `/heapdump`, `/context`, `/init` and `/config`). Typed out in full, they still go to the Bot as
+  before.
 - **Ctrl+Z** (⌘Z on a Mac) undoes in the box as in any text field, also over a name or command you
   picked from a menu. Right after a send it brings the sent words back into the box; nothing is
   sent again.
