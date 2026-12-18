@@ -96,12 +96,16 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 process.stdout.write(`private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]}; fake Executor ${fake.url} (state ${scratchState})\n`);
 writeExecutorConfig(paths, { version: 1, mode: "external", url: fake.url, keyFile, dataDir: path.join(scratchState, "fake-executor-data") }, { dev: true });
 await openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+const startedAt = new Date().toISOString();
 {
   // The launcher's own word on its first look at the fake (supervisor.log): "apps: on", never "not started".
   const supervisorLog = path.join(layout.logDir, "supervisor.log");
   const appsLines = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").split("\n").filter((line) => / apps: (on|not started|not installed)/.test(line)) : []);
   for (const asked = Date.now(); Date.now() - asked < 30_000 && appsLines().length === 0; ) await sleep(250);
   const said = appsLines()[0] ?? "nothing in 30 s";
+  // When the look began against when `start` came back: a look inside `start` needed this process free.
+  const began = fs.existsSync(supervisorLog) ? /^\[([^\]]+)\] supervisor: apps: getting them ready/m.exec(fs.readFileSync(supervisorLog, "utf8"))?.[1] : undefined;
+  process.stdout.write(`     apps: the look began ${began ?? "?"}, start returned ${startedAt}; ${said.replace(/^\[[^\]]+\] supervisor: /, "")}\n`);
   check("start: the launcher's first look at Executor answered (apps on, never \"not started\")", / apps: on/.test(said), said);
 }
 const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(paths.controlDir, "token"), "utf8").trim() });
