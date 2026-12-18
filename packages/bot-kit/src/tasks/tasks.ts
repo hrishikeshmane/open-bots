@@ -12,7 +12,6 @@
 import type { AttentionInput, ChatQuestion, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 
 import { dayKey, epochOf } from "../chat/format.ts";
-import { failureWords } from "../chat/providerErrors.ts";
 import { CODEX_BOTS_INSTANCE_ID } from "../control/index.ts";
 import type { HandoffRecord } from "../handoffs/record.ts";
 import { replyMarker } from "../routines/outcome.ts";
@@ -226,6 +225,16 @@ function signedOut(thread: RosterThread & Pick<TaskChat, "latestRunStartedAt" | 
   return at !== null && started !== null && ended !== null && at >= started - REFUSED_BEFORE_START_MS && at <= ended + REFUSED_AFTER_END_MS;
 }
 
+/**
+ * A signed-out row's one line: the routine whose run it was (the row's name is the Bot's), and who
+ * to sign in to. Not the chat card's "then try again": the row's own Try again is its chip that
+ * opens the chat, where the card's Try again is (TasksPage).
+ */
+export function signedOutLine(routine: string | null, provider: string | null): string {
+  const who = provider ?? "your provider";
+  return routine === null ? `Sign in to ${who} again.` : `${routine} couldn't run: sign in to ${who} again.`;
+}
+
 export function buildTasks(input: TasksInput): Tasks {
   const { now } = input;
   const today = dayKey(now, input.timeZone);
@@ -245,6 +254,18 @@ export function buildTasks(input: TasksInput): Tasks {
     return chats.some((other) => other !== failed && byProject.get(other.projectId) === bot && ANSWERED.has(other.status) && (epochOf(other.latestRunCompletedAt) ?? -Infinity) > at);
   };
   const routines = input.routines ?? [];
+  // The routine whose run failed in a chat: one that failed after firing there when that run began.
+  const failedRoutineIn = (chat: TaskChat) => {
+    const started = epochOf(chat.latestRunStartedAt);
+    if (started === null) return null;
+    const home = byProject.get(chat.projectId)?.homeThreadId;
+    return (
+      routines.find((routine) => {
+        const at = epochOf(routine.lastRunAt);
+        return routine.lastRunStatus === "failed" && (routine.threadId === chat.id || (routine.threadId === null && chat.id === home)) && at !== null && at >= started - 60_000;
+      }) ?? null
+    );
+  };
 
   const waiting: Array<WaitingTask> = [];
   const busy = new Set<string>();
@@ -267,9 +288,8 @@ export function buildTasks(input: TasksInput): Tasks {
     // or not: its line is the chat card's own words, and it lands where the card's Sign in does.
     if (chat.status === "failed" && signedOut(thread, input.signInRefused) && !answeredSince(chat, bot)) {
       const instanceId = chat.model?.instanceId ?? "";
-      const signInTo = input.signInNames?.[instanceId] ?? null;
-      // The launcher's reading alone (T3's words and code name no sign-in): the card's sign-in words.
-      const line = threadFailureAction(thread) === "sign-in" ? statusLine(thread, attention, null, signInTo) : failureWords("sign-in", { provider: signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false }).message;
+      // The sign-in is read by T3's class and code or by the launcher's reading (signedOut); the row says it in its own words.
+      const line = signedOutLine(failedRoutineIn(chat)?.title ?? null, input.signInNames?.[instanceId] ?? null);
       waiting.push({ key: `signed-out:${chat.id}`, kind: "signed-out", slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at: epochOf(chat.latestRunCompletedAt), requestId: null, other: null, detail: null, signInRow: instanceId === CODEX_BOTS_INSTANCE_ID ? "codex" : "claude" });
       busy.add(chat.id);
       continue;

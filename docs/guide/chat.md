@@ -5,7 +5,8 @@
 - Type and press **Enter**. **Shift+Enter** adds a new line. **↑** in an empty box brings back
   your last message. What you type is kept per chat, also across a reload.
 - **/** opens the chat's menu: its actions first (**Start fresh**, **Tidy up**, **New routine…**,
-  **Routines**, **Memory**, **Connect apps…**), then the Bot's own commands and skills. Typed out
+  **Routines**, **Memory**, **Connect apps…**), then the Bot's own commands and skills (not its
+  `/clear` and `/compact`: **Start fresh** and **Tidy up** are those, said in the chat). Typed out
   in full (`/new routine`, `/start fresh`) and **Enter**, an action runs; nothing is sent to the Bot.
 - **Ctrl+Z** (⌘Z on a Mac) undoes in the box as in any text field, also over a name or command you
   picked from a menu. Right after a send it brings the sent words back into the box; nothing is

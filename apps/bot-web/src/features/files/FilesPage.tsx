@@ -45,6 +45,14 @@ function Days(props: { readonly slug: string; readonly area: "inbox" | "out"; re
   );
 }
 
+/** An area's count beside its title; none while it loads, fails or is empty (its sentence says "Nothing yet"). */
+export function areaCount(list: FilesList, matching: number, searching: boolean): string | null {
+  if (list.status !== "ready" || list.files.length === 0) return null;
+  if (searching) return `${matching} of ${list.files.length}`;
+  if (list.truncated) return `${list.files.length}+ files`;
+  return list.files.length === 1 ? "1 file" : `${list.files.length} files`;
+}
+
 function Area(props: {
   readonly slug: string;
   readonly area: "inbox" | "out";
@@ -59,15 +67,14 @@ function Area(props: {
   const searching = props.query.trim() !== "";
   // While searching, an area with no match hides (the page says when nothing matches anywhere).
   if (searching && files.length === 0) return null;
+  const count = areaCount(list, files.length, searching);
   return (
     <section aria-labelledby={`files-${props.area}`} className="grid gap-2" data-testid={`files-${props.area}`}>
       <div className="flex items-baseline gap-2">
         <h2 className="text-13 font-semibold text-strong max-md:text-15" id={`files-${props.area}`}>
           {props.title}
         </h2>
-        {list.status === "ready" ? (
-          <span className="ms-auto text-xs text-faint">{searching ? `${files.length} of ${list.files.length}` : list.truncated ? `${list.files.length}+ files` : list.files.length === 1 ? "1 file" : `${list.files.length} files`}</span>
-        ) : null}
+        {count === null ? null : <span className="ms-auto text-xs text-faint">{count}</span>}
       </div>
       {list.status === "loading" ? (
         <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">

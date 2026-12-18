@@ -72,7 +72,7 @@ export function ConsentSheet(props: { readonly kind: ConsentKind | "server-setup
       {serverSetup && setupCopy.progress !== null ? (
         <div aria-label="Speech model download" aria-valuemax={100} aria-valuemin={0} aria-valuenow={setupCopy.progress} className="h-1 overflow-hidden rounded-full bg-muted" role="progressbar">
           {/* scaleX, not width: the bar's fill moves on the compositor. */}
-          <div className="h-full origin-left bg-primary transition-transform duration-(--duration-enter) ease-(--ease-out)" style={{ transform: `scaleX(${setupCopy.progress / 100})` }} />
+          <div className="h-full origin-left bg-primary transition-transform duration-(--duration-enter) ease-(--ease-out) motion-reduce:transition-none" style={{ transform: `scaleX(${setupCopy.progress / 100})` }} />
         </div>
       ) : null}
       {serverSetup && setupCopy.error ? (

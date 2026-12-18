@@ -6,12 +6,12 @@ import { CloudOffIcon, KeyRoundIcon, PlugZapIcon, RotateCwIcon, WifiOffIcon } fr
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
-import { appSavedHere, reachCopy, useAppReach, useServerRestarting } from "../../lib/reach";
+import { appSavedHere, reachCopy, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
+import { useSignedOutShown } from "./signedOut";
 import { StartOpenBots } from "./StartOpenBots";
 import { shortHostLabel, useActiveServer } from "./health";
 import { CodeText, CommandLine, CONNECT_THIS_BROWSER, launcherCli, PASTE_A_LINK, PHONE_TAP } from "./ui";
@@ -34,29 +34,43 @@ interface Notice {
  * `variant="page"`: Home's calm full page (bot-ui EmptyState), else a card above a page.
  */
 export function ConnectionNotice(props: { readonly className?: string; readonly showNone?: boolean; readonly variant?: "card" | "page" }) {
-  const { environment, health } = useActiveServer();
+  const { environment, health: current } = useActiveServer();
+  // An outage reads as one, through the reconnect attempts inside it (calm-ui §6).
+  const health = useOutageHealth(current);
   const { cli, pairCommand } = launcherCli();
   // The server is down: is the computer answering at all? (No: the service worker opened a saved copy.)
   const appReachable = useAppReach(health.state === "server-down");
   // The launcher says it brings the server back: "Restarting…", and no command (qa-fresh Q-05).
-  const restarting = useServerRestarting(health.state === "server-down", health.state === "connected" || health.state === "syncing");
-  if (health.state === "connected" || health.state === "connecting" || health.state === "syncing") return null;
-  if (health.state === "none" && !props.showNone) return null;
+  const restarting = useServerRestarting(health.state === "server-down", current.state === "connected" || current.state === "syncing");
+  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+  // Stopped on purpose, on this computer: it isn't running, though its page still answers a moment.
+  const stopped = useServerStopping(health.state === "server-down") && loopback;
+  const quiet = health.state === "connected" || health.state === "connecting" || health.state === "syncing" || (health.state === "none" && !props.showNone);
+  const now = quiet
+    ? null
+    : health.state === "server-down" && restarting && (appReachable !== false || loopback)
+      ? "restarting"
+      : health.state === "server-down" && (appReachable === false || stopped)
+        ? "computer-unreachable"
+        : health.state;
+  // One reason at a time, held long enough to read; "unreachable" waits for the probe that can tell
+  // it from "OpenBots isn't running" (calm-ui §6).
+  const reason = useSteadyReason(now, !(now === "server-down" && appReachable === null));
+  if (reason === null) return null;
   const pill = props.variant === "page" ? "rounded-full px-4" : "";
   const notice = ((): Notice | null => {
-    const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
-    if (health.state === "server-down" && restarting && (appReachable !== false || loopback)) {
+    if (reason === "restarting") {
       const copy = reachCopy("restarting", { local: loopback, waiting: null });
       return { state: "restarting", icon: <RotateCwIcon />, title: copy.title, body: copy.body, line: copy.body, action: null };
     }
-    if (health.state === "server-down" && appReachable === false) {
+    if (reason === "computer-unreachable") {
       const copy = reachCopy("computer-unreachable", { local: loopback, waiting: null, saved: appSavedHere(), cli, startable: startFromDesktop !== null, mac: onMac });
       const text = <CodeText text={copy.body} />;
       // Start in the OpenBots app; else the command, with Copy. Either way the page reconnects by itself.
       const action = loopback && startFromDesktop !== null ? <StartOpenBots /> : copy.command ? <CommandLine className="w-full max-w-md" command={copy.command} /> : null;
       return { state: "computer-unreachable", icon: <CloudOffIcon />, title: copy.title, body: text, line: text, action };
     }
-    switch (health.state) {
+    switch (reason) {
       case "none":
         return props.variant === "page"
           ? {
@@ -196,9 +210,7 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
  * can be picked; gone by itself once the browser is connected again.
  */
 export function SignedOutScreen() {
-  const { health } = useActiveServer();
-  const onConnectPage = useShell().pathname === "/connect";
-  const shown = health.state === "unauthorized" && !onConnectPage;
+  const shown = useSignedOutShown();
   useEffect(() => {
     if (!shown) return;
     const app = document.getElementById("root");

@@ -543,7 +543,7 @@ destructive fill) whose corners are less than half its height ("filled buttons a
 D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Settings group whose
 rows disagree about the icon tile (their titles start at two places), a line of words between a
 card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
-or a page wider than its window. `--strict` exits 1 when any is broken; with no `--widths` it shoots
+a page wider than its window, or a shortcut chip (a `kbd` on a button, a menu item or a palette row) where the main pointer is coarse ("no key hints on touch"). `--strict` exits 1 when any is broken; with no `--widths` it shoots
 1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
 insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
 The nightly workflow's `calm-audit` job runs `--strict --audit --dialogs` at the four shapes on a
@@ -833,7 +833,9 @@ never a bubble), T3's resume question in our words and answered Keep everything 
 run (the launcher's rulesAnswerer.mjs), Start fresh (T3's `freshContext`: the armed line, the
 same home chat, "Started fresh" over the message, a clean `/recall`, routines and memory
 untouched); 26 checks. Tidy up shows only
-where T3 can compact (adapter `supportsCompact`: never an ACP-registry agent). Test ids
+where T3 can compact (adapter `supportsCompact`: never an ACP-registry agent). The ring shows once its
+arc is longer than it is thick (bot-ui `meterShowsArc`: from about 4.9%) or once the chat was
+summarised (the 4% after the provider's summary here); below that, as after a refused turn, it isn't drawn. Test ids
 `context-ring` (has `data-percent`), `context-popover`, `context-label`, `context-line` (has
 `data-key`), `context-summarised`, `context-tidy-up`, `context-start-fresh`, `context-boundary`
 (`data-next` while armed), `context-boundary-undo`, `fresh-start-hint`, `home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`; a Tidy up chip is an `event-chip`

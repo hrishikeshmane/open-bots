@@ -446,9 +446,21 @@ export function auditPage(minTarget) {
       unreachable.push(`${(button.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 32) || button.getAttribute("aria-label") || "a button"}${whole ? " (covered)" : ` (off screen: ${Math.round(box.top)}..${Math.round(box.bottom)} of ${innerHeight})`}`);
     }
   }
+  // A finger has no keys: no shortcut chip on a control where the main pointer is coarse (a phone, a
+  // touch tablet). A key named inside a sentence stays (it is part of what the sentence says).
+  const keyHints = [];
+  if (matchMedia("(pointer: coarse)").matches) {
+    const seenControl = new Set();
+    for (const kbd of document.querySelectorAll("kbd")) {
+      const control = kbd.closest("button,a,[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[data-slot=command-item]");
+      if (control === null || seenControl.has(control) || !inView(kbd.getBoundingClientRect()) || !kbd.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      seenControl.add(control);
+      keyHints.push(`${words(control).slice(0, 40)} [${words(kbd)}]`);
+    }
+  }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, hitTargets, notTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable };
+  return { smallTargets: small, hitTargets, notTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable, keyHints };
 }
 
 /**
@@ -517,7 +529,7 @@ export function tasteRules(counts: Record<string, unknown>, baseline: Record<str
   // The taste rules, from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string> } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string>; keyHints?: Array<string> } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
     for (const text of found.squareFilled ?? []) broken.push({ shot, rule: "filled buttons are pills", what: text });
@@ -530,6 +542,7 @@ export function tasteRules(counts: Record<string, unknown>, baseline: Record<str
     for (const text of found.wrapped ?? []) broken.push({ shot, rule: "labels on one line", what: `a short button label wraps: ${text}` });
     if ((found.sideways ?? 0) > 0) broken.push({ shot, rule: "no sideways scroll", what: `${found.sideways} px wider than the window` });
     for (const text of found.unreachable ?? []) broken.push({ shot, rule: "dialog actions", what: `a dialog's button out of reach: ${text}` });
+    for (const text of found.keyHints ?? []) broken.push({ shot, rule: "no key hints on touch", what: `a shortcut chip a finger can't press: ${text}` });
     if (baseline !== null) {
       const before = baseline[shot]?.audit;
       if (before === undefined) broken.push({ shot, rule: "no clipped words", what: "the baseline has no such shot" });
