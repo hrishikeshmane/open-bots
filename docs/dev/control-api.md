@@ -300,7 +300,7 @@ A sign-in's connection (a stream topic while the popup is open; a completed one 
 
 ### `GET /v1/executor/icons/:file`
 
-An app icon from our origin: `<16 hex>.(svg|png|webp)` from catalog.executor.sh, fetched once into `<state>/executor/icon-cache` (0600), served with its type and `default-src 'none'`; bot-web reads it with the bearer and shows it from a blob (`~/lib/connectors/icons`). A DEV launcher's QA points it at a stand-in (`OPEN_BOTS_DEV_APP_ICONS_URL`)
+An app icon from our origin: `<16 hex>.(svg|png|webp)` from catalog.executor.sh, fetched once into `<state>/executor/icon-cache` (0600; its name looked up by `boundedLookup.mjs`, so a lookup DNS never answers cannot hold a stop), served with its type and `default-src 'none'`; bot-web reads it with the bearer and shows it from a blob (`~/lib/connectors/icons`). A DEV launcher's QA points it at a stand-in (`OPEN_BOTS_DEV_APP_ICONS_URL`)
 
 ### `GET /v1/executor/live`
 

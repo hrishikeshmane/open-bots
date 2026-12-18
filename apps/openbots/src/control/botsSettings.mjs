@@ -60,6 +60,7 @@ import { ASK_RULE, RESERVED_MCP_SERVERS } from "./botsPolicy.mjs";
 import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
 import { withCanonicalPaths } from "../paths.mjs";
+import { withLockSync } from "../lock.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
@@ -157,11 +158,38 @@ function unexpectedEvents(previous, sessions, allowed, at) {
  * `askRules` replaces the managed connector ask rules; `options` patches the super-user options.
  */
 export function ensureBotsSettings(paths, options) {
-  // One pass: each path it names is resolved once (it resolved the same dirs for every Bot folder's plan).
-  return withCanonicalPaths(() => ensureOnce(paths, options));
+  // Never inside itself: the lock below would wait for its own holder until it timed out.
+  if (ensuring) throw new Error("an ensure of the Bots' settings is already under way in this process; it does not run inside itself");
+  ensureRoot(paths.controlDir);
+  ensuring = true;
+  try {
+    // One writer at a time across processes, from its first read to its last write (BOTS_SETTINGS_LOCK).
+    // A lock it cannot take in time throws before anything is read or written: the files stay as the
+    // last ensure left them. One pass: each path it names is resolved once.
+    return withLockSync(path.join(paths.controlDir, BOTS_SETTINGS_LOCK), () => withCanonicalPaths(() => ensureOnce(paths, options)), {
+      timeoutMs: options?.lockTimeoutMs ?? BOTS_SETTINGS_LOCK_WAIT_MS,
+    });
+  } finally {
+    ensuring = false;
+  }
 }
 
-function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe, maxSettingsBytes = CLAUDE_SETTINGS_MAX_BYTES, maxBotFolders, platform = process.platform, devTools = macDeveloperTools } = {}) {
+/**
+ * The lock in the control dir that every ensure holds while it reads, computes and writes the Bots'
+ * settings, their state file and the Bot folders' settings. More than one process writes them: the
+ * launcher, and the CLI beside it (`openbots executor setup` and `executor off` re-apply them,
+ * executorCli.mjs `reapply`; `executor start` after Executor moved, through grants.mjs). Without it, an
+ * ensure that read before another process's change and wrote after that process's ensure put back what
+ * was true before: a Bot just made lost its literal write denies, a deleted Bot's or a revoked app's
+ * rules came back (test/botsSettingsWriters.test.mjs). lock.mjs: a holder that died is taken over (its
+ * pid is gone, or it was taken before this boot), so a crash in the middle never stops the next ensure.
+ */
+export const BOTS_SETTINGS_LOCK = "bots-settings.lock";
+/** How long an ensure waits for another process's to finish before it gives up, writing nothing. */
+export const BOTS_SETTINGS_LOCK_WAIT_MS = 60_000;
+let ensuring = false;
+
+function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe, maxSettingsBytes = CLAUDE_SETTINGS_MAX_BYTES, maxBotFolders, platform = process.platform, devTools = macDeveloperTools, beforeWrite } = {}) {
   ensureRoot(paths.claudeBotsDir);
   // The saved rules' store and the handoff ledger's dir exist before any deny names them (an absent path binds no mount).
   if (typeof paths.rulesDir === "string") ensureRoot(paths.rulesDir);
@@ -381,6 +409,8 @@ function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env,
     }
     problems.push(scan.truncated ? `Every Bot is stopped from using tools: there are more than ${scan.folders.length} Bot folders, more than OpenBots can keep apart. Delete Bots you no longer use, and they work again.` : lockdownProblem(fullBytes, maxSettingsBytes));
   }
+  // Tests only: everything is read and computed, nothing written yet (test/botsSettingsWriters.test.mjs).
+  beforeWrite?.();
   // Written fresh, so 0600 again even if a wrapper rewrote it 0644.
   writeManaged(paths.claudeBotsDir, [SETTINGS_FILE], written.text, { mode: 0o600 });
   const lastScrub = { removed: scrubbed.removed, at: now };
