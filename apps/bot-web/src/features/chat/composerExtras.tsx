@@ -4,7 +4,8 @@
  * `/` (T3's slash command menu, bot-ui ComposerCommandMenu): this chat's actions first (Start
  * fresh…, Tidy up, New routine…, the Bot's routines and memory, Connect apps…), then what the
  * model takes as a slash prompt, its own commands and skills as the server lists them (`/name `
- * goes into the field). Tidy up stands for the provider's `/compact`, so that one is not listed twice.
+ * goes into the field). Where OpenBots names one of the provider's own commands it lists only its
+ * own (`providerMenuCommands`): Start fresh for `/clear`, Tidy up for `/compact`.
  *
  * Files (T3's file attachments, `t3.attachments.upload`): where the server keeps them, the
  * composer uploads a file as soon as it is attached and the message names it by id.
@@ -30,6 +31,19 @@ export interface ComposerExtras {
   readonly attachFiles?: { readonly maxBytes: number; readonly upload: AttachFile; readonly discard: (id: string) => void } | undefined;
 }
 
+/**
+ * The provider's commands for the `/` menu, without the ones OpenBots names itself, as T3's own
+ * composer drops the provider's `/clear` where it offers its fresh session. Measured in a Claude
+ * Bot's chat: `/clear` starts a new conversation as Start fresh does, but with no line in the chat
+ * and no Undo, in Claude Code's words ("loops", "/resume": not OpenBots'); `/compact` in a chat with
+ * nothing to tidy says "You tidied up this chat" and then fails. So each is hidden wherever this
+ * chat can offer its own (`startFresh`: the server starts fresh contexts; `tidyUp`: the model can
+ * tidy up), whether or not that one can run this moment: an empty chat has nothing to clear or tidy.
+ */
+export function providerMenuCommands<C extends { readonly name: string }>(commands: ReadonlyArray<C>, own: { readonly startFresh: boolean; readonly tidyUp: boolean }): ReadonlyArray<C> {
+  return commands.filter((command) => !(own.startFresh && command.name === "clear") && !(own.tidyUp && command.name === "compact"));
+}
+
 export function useComposerExtras(input: {
   readonly environmentId: EnvironmentId;
   /** A Bot's chat (its slug): routines, memory and apps are the Bot's. */
@@ -37,8 +51,11 @@ export function useComposerExtras(input: {
   readonly provider: ProviderView | null;
   readonly onStartFresh: (() => void) | null;
   readonly onTidyUp: (() => void) | null;
+  /** This chat offers its own Start fresh and Tidy up (now or once there is something to act on). */
+  readonly offers: { readonly startFresh: boolean; readonly tidyUp: boolean };
 }): ComposerExtras {
-  const { environmentId, botSlug, provider, onStartFresh, onTidyUp } = input;
+  const { environmentId, botSlug, provider, onStartFresh, onTidyUp, offers } = input;
+  const { startFresh: offersStartFresh, tidyUp: offersTidyUp } = offers;
   const shell = useShell();
   const info = useServerInfo(environmentId);
   const maxBytes = info?.fileAttachments?.maxUploadBytes ?? null;
@@ -72,13 +89,11 @@ export function useComposerExtras(input: {
       );
     }
     const prompts: Array<ComposerMenuItem> = [
-      ...(provider?.slashCommands ?? [])
-        .filter((command) => !(onTidyUp && command.name === "compact"))
-        .map((command): ComposerMenuItem => ({ id: `prompt:command:${command.name}`, type: "prompt", kind: "command", name: command.name, label: `/${command.name}`, description: command.description ?? "", icon: <TerminalIcon /> })),
+      ...providerMenuCommands(provider?.slashCommands ?? [], { startFresh: offersStartFresh, tidyUp: offersTidyUp }).map((command): ComposerMenuItem => ({ id: `prompt:command:${command.name}`, type: "prompt", kind: "command", name: command.name, label: `/${command.name}`, description: command.description ?? "", icon: <TerminalIcon /> })),
       ...(provider?.skills ?? []).map((skill): ComposerMenuItem => ({ id: `prompt:skill:${skill.name}`, type: "prompt", kind: "skill", name: skill.name, label: `/${skill.name}`, description: skill.description ?? "Skill", icon: <SparklesIcon /> })),
     ];
     return [...actions, ...prompts];
-  }, [onStartFresh, onTidyUp, botSlug, provider, setDetailsOpen, commandContext]);
+  }, [onStartFresh, onTidyUp, offersStartFresh, offersTidyUp, botSlug, provider, setDetailsOpen, commandContext]);
 
   return { commands, attachFiles };
 }
