@@ -13,7 +13,9 @@
 // init script.
 //   - B-00 the first page was kept in the back/forward cache inside its upgrade, every run;
 //   - B-01 each later page's open answers within 1 s;
-//   - B-03 the page kept in the back/forward cache is shown again (Back) with its cache readable.
+//   - B-03 the page kept in the back/forward cache is shown again (Back) with its cache readable;
+//   - B-04 the same when the first page left before the browser had even begun its open (it waited
+//     behind another tab's upgrade, which then gave up): nothing in the page can abort that one.
 // The first page's upgrade is held open for --hold-ms (a slow disk: its own reads, each asked when
 // the one before answered), so the page leaves inside it every run; --hold-ms 0 leaves it to chance
 // (B-00 then only asks that the page was kept).
@@ -216,6 +218,44 @@ try {
       await chrome.close();
     }
   }
+  // B-04: the first page leaves before the browser even began its open (queued behind another tab's
+  // upgrade, which then gives up), so it is kept frozen with the open outstanding and no upgrade to
+  // abort; the browser then begins that page's upgrade and waits for the frozen page.
+  const queued: Array<{ run: number; first: string; answer: string | null; ms: number | null }> = [];
+  for (let run = 1; run <= runs; run += 1) {
+    const chrome = await launchChrome();
+    try {
+      // The other tab: a page of the same origin that is not the app (no open of its own).
+      const other = await chrome.newPage();
+      await other.goto(`${web}/openbots-build.json`);
+      await other.evaluate(
+        `new Promise((resolve) => { const request = indexedDB.open("openbots:orchestration-cache", 1); request.onupgradeneeded = () => { const store = request.result.createObjectStore("hold"); const tx = request.transaction; window.__abortHold = () => { window.__held = false; tx.abort(); }; window.__held = true; const again = () => { if (window.__held) store.get("k").onsuccess = again; }; again(); resolve("noop"); }; request.onerror = () => undefined; })`,
+      );
+      const page = await chrome.newPage();
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: TRACE });
+      await page.goto(pairLink());
+      await page.waitFor("[data-testid=app-shell]");
+      await page.waitFor(() => JSON.parse(sessionStorage.getItem("__cacheTrace") || "[]").some((entry: { event: string }) => entry.event === "open"));
+      await page.evaluate(`location.assign(${JSON.stringify(`${web}/settings`)}), 'noop'`).catch(() => "noop");
+      await page.waitFor(() => location.pathname === "/settings");
+      // The other tab gives up its upgrade: the browser begins the first page's, which is frozen.
+      await other.evaluate("window.__abortHold(), 'noop'");
+      await page.waitFor("[data-testid=app-shell]");
+      await sleep(2_500);
+      const trace = JSON.parse((await page.evaluate("sessionStorage.getItem('__cacheTrace') || '[]'")) as string) as Array<Entry>;
+      const all = opens(trace);
+      const first = all.find((open) => open.page === 1);
+      const second = all.find((open) => open.page === 2);
+      const kept = trace.some((entry) => entry.page === 1 && entry.event === "pagehide" && entry.persisted === true);
+      queued.push({ run, first: first === undefined ? "none" : `${kept ? "" : "not kept, "}${first.upgraded ? "upgrade " : ""}${first.answer ?? "outstanding"}`, answer: second?.answer ?? null, ms: second?.ms ?? null });
+      say(`B-04 run ${run}: ${JSON.stringify(queued.at(-1))}`);
+    } finally {
+      await chrome.close();
+    }
+  }
+  const queuedSlow = queued.filter((open) => open.answer !== "success" || (open.ms ?? Infinity) > ANSWER_MS);
+  check("B-04 the first page was kept in the back/forward cache with its open outstanding and its upgrade not begun (the case this checks)", queued.every((open) => open.first === "outstanding"), queued);
+  check(`B-04 …and the next page's open answers within ${ANSWER_MS / 1000} s`, queuedSlow.length === 0, queuedSlow.slice(0, 6));
   const slow = later.filter((open) => open.answer !== "success" || (open.ms ?? Infinity) > ANSWER_MS);
   const times = later.map((open) => open.ms ?? Infinity).sort((a, b) => a - b);
   say(`B-01 timing: ${JSON.stringify({ runs, kept, firstUpgradeLeft, opens: later.length, slow: slow.length, p50: times[Math.floor(times.length / 2)] ?? null, max: times.at(-1) ?? null })}`);
