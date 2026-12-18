@@ -44,6 +44,16 @@ test("a failure or a timeout exits 1 with the re-run line; a quarantined script 
   assert.equal(quarantined.lines.at(-1), "quarantined (failed only on named checks, e2eQuarantine.mjs): apps-v2-e2e.ts");
 });
 
+test("a script its retired lanes never ran fails the run and is named; one not run for want of ports alone does not", () => {
+  const { code, lines } = suiteEnd([passed("dock-e2e.ts"), { script: "ftux-e2e.ts", status: "not run", laneRetired: true, why: "needs 6 ports; no lane left had them (retired: port 5100 is in use)" }], { out: "/runs/3" });
+  assert.equal(code, 1);
+  assert.deepEqual(JSON.parse(lines[0]), { pass: 1, fail: 0, timeout: 0, skip: 0, notRun: 1, quarantined: 0, scratchLeft: 0 });
+  assert.equal(lines.at(-1), "not run because their lanes were retired (the run fails: re-run them on free ports): ftux-e2e.ts");
+  const noLanes = suiteEnd([passed("dock-e2e.ts"), { script: "ftux-e2e.ts", status: "not run", why: "needs 6 ports in a row; no lane left had them" }], { out: "/runs/3" });
+  assert.equal(noLanes.code, 0, "not run with no lane retired: as before");
+  assert.ok(!noLanes.lines.some((line) => line.startsWith("not run because")));
+});
+
 test("e2e-all ends with suiteEnd's lines and code, nothing of its own", () => {
   const source = fs.readFileSync(path.join(here, "..", "qa", "e2e-all.mjs"), "utf8").trimEnd().split("\n");
   assert.deepEqual(source.slice(-3), ["const end = suiteEnd(results, { out });", 'process.stdout.write(`${end.lines.join("\\n")}\\n`);', "process.exit(end.code);"]);

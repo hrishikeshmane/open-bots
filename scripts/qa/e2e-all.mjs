@@ -29,7 +29,8 @@
 // (every script removes its scratch with removeState.mjs): it fails the run, never the script's row. A script that leaves its private stack up is
 // followed by `openbots stop` on the state dirs its own log names; a lane whose ports are still
 // busy after that (or are held by something this run did not start) is retired, never freed by
-// stopping whatever listens there.
+// stopping whatever listens there. A script that never ran because every lane that could take it was
+// retired fails the run too: a run of nothing is never a pass.
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -436,10 +437,13 @@ await new Promise((resolve) => {
   pump();
 });
 
-for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports${SPECIAL[script]?.portRun ? " in a row" : ""}; no lane left had them${lanes.some((lane) => lane.retired) ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
+// A script left in the queue because its lanes were retired (a port held by something else) could
+// have run: the run proved nothing about it, so it fails the run (never a pass by running nothing).
+const retiredAll = lanes.some((lane) => lane.retired !== undefined);
+for (const script of queue) results.push({ script, status: "not run", ...(retiredAll ? { laneRetired: true } : {}), why: `needs ${needs(script)} ports${SPECIAL[script]?.portRun ? " in a row" : ""}; no lane left had them${retiredAll ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
 writeResults();
 process.stdout.write(`\n${[...results].sort((a, b) => a.script.localeCompare(b.script)).map(rowLine).join("\n")}\n\n`);
-// How the run ends (e2eEnd.mjs): the counts, what was left and by whom, the re-run line, the code.
+// How the run ends (e2eEnd.mjs): the counts, what was left and by whom, the re-run line, the scripts its retired lanes left unrun, the code.
 const end = suiteEnd(results, { out });
 process.stdout.write(`${end.lines.join("\n")}\n`);
 process.exit(end.code);
