@@ -286,9 +286,9 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
     inFlight?.leave?.();
     inFlight?.stopWaiting();
     inFlight = null;
+    // The next call after the page is back finds the connection closed and opens again (InvalidStateError).
     connection?.close();
     connection = null;
-    current = null;
   });
 
   const connect = Effect.suspend(() => {

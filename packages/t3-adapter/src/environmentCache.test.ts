@@ -492,6 +492,17 @@ describe("a page put away (back/forward cache, frozen) lets go of the cache data
     expect(shared.held()).toBe(false);
   });
 
+  it("a blocked open is no answer: the lock stays while the request is still queued", async () => {
+    // Another tab holds an older layout open: the browser says blocked and keeps the request.
+    const request: { onblocked: (() => void) | null; onsuccess: unknown; onerror: unknown; onupgradeneeded: unknown; transaction: null } = { onblocked: null, onsuccess: null, onerror: null, onupgradeneeded: null, transaction: null };
+    const factory = { open: () => (setTimeout(() => request.onblocked?.(), 0), request), deleteDatabase: () => ({}) } as unknown as IDBFactory;
+    const shared = webLock();
+    const cache = makeEnvironmentCache(makeIndexedDbCacheDatabase(factory, { ...CACHE_LIMITS, ...slowLoad }, null, shared.lock));
+    expect(Option.isNone(await run(cache.loadShell(envA)))).toBe(true);
+    await tick(5);
+    expect(shared.held()).toBe(true);
+  });
+
   it("names the browser's Web Locks, or none where there are none", async () => {
     const asked: Array<string> = [];
     const lock = browserOpenLock({ navigator: { locks: { request: (name: string, _options: unknown, task: () => Promise<void>) => (asked.push(name), task()) } } });
