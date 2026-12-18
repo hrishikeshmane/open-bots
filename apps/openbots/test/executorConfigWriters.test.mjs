@@ -17,6 +17,7 @@ import { controlPaths } from "../src/control/config.mjs";
 import { readAppsOff, readExecutorConfig, writeExecutorConfig } from "../src/control/executor.mjs";
 import { allowLocalOrigin } from "../src/control/executorApps.mjs";
 import { allowReturnOrigin } from "../src/control/executorSignIn.mjs";
+import { turnOnExecutor } from "../src/executorCli.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
@@ -89,5 +90,51 @@ describe("an origin added to a managed Executor while the CLI turns apps off", (
     const now = readExecutorConfig(m.paths, { dev: true }).config;
     assert.deepEqual(now.localOrigins, ["http://127.0.0.1:5400", "http://127.0.0.1:5401"]);
     assert.deepEqual(now.callbackOrigins, ["http://localhost:5402", "http://localhost:5403"]);
+  });
+});
+
+describe("the launcher turning apps on while the CLI turns them off", () => {
+  it("an off that lands while the turn-on checks its port is never undone: nothing is set up (declined off)", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "oe-")));
+    try {
+      const state = path.join(root, "state");
+      const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+      fs.mkdirSync(layout.root, { recursive: true });
+      const paths = controlPaths(layout, { home: root });
+      const m = { root, state, paths };
+      let offs = 0;
+      // The port check is where the turn-on awaits: the CLI's off lands there, once.
+      const bindError = async () => {
+        if (offs++ === 0) {
+          const off = await cliOff(m);
+          assert.equal(off.exitCode, 0, off.stderr);
+        }
+        return null;
+      };
+      const result = await turnOnExecutor(paths, { port: 45999, hostProblem: null, bindError, ensureRuntime: async () => assert.fail("nothing is installed or started after the off") }).catch((error) => error);
+      assert.equal(result?.declined, "off", String(result?.stack ?? JSON.stringify(result)));
+      assert.equal(readExecutorConfig(paths, { dev: false }).config, null, "no executor.json was written");
+      assert.notEqual(readAppsOff(paths), null, "the owner's off stays recorded");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("a turn-on asked for while apps were off still sets them up (the off it began with is not a later one)", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "oe-")));
+    try {
+      const state = path.join(root, "state");
+      const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+      fs.mkdirSync(layout.root, { recursive: true });
+      const paths = controlPaths(layout, { home: root });
+      const off = await cliOff({ root, state, paths });
+      assert.equal(off.exitCode, 0, off.stderr);
+      const result = await turnOnExecutor(paths, { port: 45999, hostProblem: null, bindError: async () => null, ensureRuntime: async () => Promise.reject(new Error("stops here in this test")) }).catch((error) => error);
+      assert.equal(result?.reason, "install", "it went on to install Executor");
+      assert.equal(readExecutorConfig(paths, { dev: false }).config?.mode, "managed");
+      assert.equal(readAppsOff(paths), null, "the off went with the setup");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
