@@ -1,6 +1,10 @@
 // What calm-shots.ts measures in each page it shoots: the counter, the design audit (targets, contrast,
 // one primary, pills, clipped words, a dialog's reach), the phone-target probe's check on a planted page,
 // and the taste rules read from every shot's audit. The page functions run in the page (toString).
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 
@@ -447,20 +451,41 @@ export function auditPage(minTarget) {
     }
   }
   // A finger has no keys: no shortcut chip on a control where the main pointer is coarse (a phone, a
-  // touch tablet). A key named inside a sentence stays (it is part of what the sentence says).
+  // touch tablet). A key named inside a sentence stays (it is part of what the sentence says), and so
+  // does an option's letter (`data-mark`: a question card's A, B, C, also the picked option's fill).
   const keyHints = [];
   if (matchMedia("(pointer: coarse)").matches) {
     const seenControl = new Set();
-    for (const kbd of document.querySelectorAll("kbd")) {
+    for (const kbd of document.querySelectorAll("kbd:not([data-mark])")) {
       const control = kbd.closest("button,a,[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[data-slot=command-item]");
       if (control === null || seenControl.has(control) || !inView(kbd.getBoundingClientRect()) || !kbd.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       seenControl.add(control);
       keyHints.push(`${words(control).slice(0, 40)} [${words(kbd)}]`);
     }
   }
+  // No empty room: a box inside a control that takes room and draws nothing because everything it
+  // held is hidden (a mark or chip a coarse pointer hides while its column stays, so the words sit
+  // behind a gap). A box drawn on purpose (its own fill, border or image), one with words of its own,
+  // and a placeholder kept with `visibility: hidden` (its child still renders) are not empty.
+  const emptyRoom = [];
+  for (const control of document.querySelectorAll(CONTROL)) {
+    if (!control.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(control.getBoundingClientRect())) continue;
+    for (const box of control.querySelectorAll("*")) {
+      if (box.childElementCount === 0 || box.closest("svg")) continue;
+      const rect = box.getBoundingClientRect();
+      if (rect.width < 12 || rect.height < 12 || !box.checkVisibility()) continue;
+      if ([...box.children].some((child) => child.checkVisibility())) continue;
+      if ([...box.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.nodeValue ?? "").trim() !== "")) continue;
+      const style = getComputedStyle(box);
+      const fill = !["transparent", "rgba(0, 0, 0, 0)"].includes(style.backgroundColor);
+      if (style.backgroundImage !== "none" || fill || parseFloat(style.borderTopWidth) + parseFloat(style.borderLeftWidth) > 0 || style.boxShadow !== "none") continue;
+      emptyRoom.push(`${(control.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 40)} [${Math.round(rect.width)}x${Math.round(rect.height)} empty]`);
+      break;
+    }
+  }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, hitTargets, notTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable, keyHints };
+  return { smallTargets: small, hitTargets, notTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable, keyHints, emptyRoom };
 }
 
 /**
@@ -472,8 +497,37 @@ export function auditPage(minTarget) {
  * buttons (one of them half scrolled out of its scroller, above another button: whole once scrolled),
  * a 24 px button whose ::after makes 44 px, a 160 px tile with a play button 12 px right of its centre
  * (as a voice tile has). Not a target now: a 24 px button with a 44 px ::after
- * under an open fixed sheet. Returns what came out wrong (empty: ok).
+ * under an open fixed sheet. The key hints and empty room finders: a key chip on a button found, a key
+ * in a sentence and an option's letter (`data-mark`) not; a box whose only child is not drawn found, a
+ * placeholder kept with visibility: hidden and a box with its own fill not. Then the app's own key-hint
+ * rule (theme.css) on a question card's shape at a coarse pointer: the chip hidden, the option's letter
+ * (`kbd[data-mark]`) drawn, no empty room. Returns what came out wrong (empty: ok).
  */
+/**
+ * The app's own coarse-pointer rule that hides a shortcut chip (bot-ui theme.css): every
+ * `@media (pointer: coarse)` rule that sets a `kbd` to display: none, as CSS text, or null if none.
+ */
+export function appKeyHintRules(css = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../packages/bot-ui/src/styles/theme.css"), "utf8")): string | null {
+  const rules: Array<string> = [];
+  for (const media of css.matchAll(/@media \(pointer: coarse\) \{/g)) {
+    const open = css.indexOf("{", media.index);
+    let depth = 0;
+    let end = open;
+    for (let index = open; index < css.length; index += 1) {
+      if (css[index] === "{") depth += 1;
+      if (css[index] === "}" && --depth === 0) {
+        end = index;
+        break;
+      }
+    }
+    for (const rule of css.slice(open + 1, end).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = rule[1]!.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+      if (/\bkbd\b/.test(selector) && /display:\s*none/.test(rule[2]!)) rules.push(`${selector} {${rule[2]}}`);
+    }
+  }
+  return rules.length === 0 ? null : `@media (pointer: coarse) { ${rules.join(" ")} }`;
+}
+
 export async function probeSelfCheck(): Promise<Array<string>> {
   const html = `<style>
     body { margin: 0; font: 16px sans-serif; }
@@ -504,13 +558,17 @@ export async function probeSelfCheck(): Promise<Array<string>> {
   <button class="grown" data-testid="under-sheet" style="left: 20px; top: 560px; width: 24px; height: 24px">h</button>
   <div role="dialog" style="position: fixed; left: 0; right: 0; bottom: 0; height: 300px; background: #fff"></div>
   <button data-testid="with-key" style="left: 300px; top: 20px; width: 80px; height: 44px">Save<kbd>Ctrl+S</kbd></button>
-  <p style="position: absolute; left: 310px; top: 240px; margin: 0; width: 80px">Press <kbd>Ctrl+K</kbd> to search</p>`;
+  <p style="position: absolute; left: 310px; top: 240px; margin: 0; width: 80px">Press <kbd>Ctrl+K</kbd> to search</p>
+  <button data-testid="with-mark" style="left: 295px; top: 330px; width: 90px; height: 44px"><kbd data-mark>A</kbd>Lisbon</button>
+  <button data-testid="hollow" style="left: 295px; top: 380px; width: 90px; height: 44px; display: grid; grid-template-columns: 26px 1fr"><span style="width: 26px; height: 26px"><b style="display: none">B</b></span>Porto</button>
+  <button data-testid="kept" style="left: 295px; top: 430px; width: 90px; height: 44px; display: grid; grid-template-columns: 26px 1fr"><span style="width: 26px; height: 26px"><b style="visibility: hidden">C</b></span>Faro</button>
+  <button data-testid="dot" style="left: 295px; top: 480px; width: 90px; height: 44px; display: grid; grid-template-columns: 26px 1fr"><span style="width: 26px; height: 26px; background: #888; border-radius: 13px"><b style="display: none">D</b></span>Remote</button>`;
   const browser = (await launchChrome()) as { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
   try {
     const page = await browser.newPage({ width: 390, height: 844, mobile: true });
     // A phone's layout viewport (390 px wide), as the app's own meta tag gives it.
     await page.evaluate(`(document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1">', document.body.innerHTML = ${JSON.stringify(html)}, document.querySelectorAll("[data-scrolled]").forEach((node) => (node.scrollTop = Number(node.dataset.scrolled))), "noop")`);
-    const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }>; keyHints: Array<string> };
+    const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }>; keyHints: Array<string>; emptyRoom: Array<string> };
     const named = found.hitTargets.map((target) => target.testid).toSorted();
     const skipped = found.notTargets.map((target) => `${target.testid} (${target.why})`).toSorted();
     const problems: Array<string> = [];
@@ -521,6 +579,25 @@ export async function probeSelfCheck(): Promise<Array<string>> {
     // The key hints finder at a coarse pointer: the chip on a button is found, a key named in a sentence is not.
     const wantKeys = ["SaveCtrl+S [Ctrl+S]"];
     if ((found.keyHints ?? []).join() !== wantKeys.join()) problems.push(`key hints ${JSON.stringify(found.keyHints ?? null)}, want ${JSON.stringify(wantKeys)}`);
+    // The empty room finder: a box whose only child is not drawn is found; an option's letter, a
+    // placeholder kept with visibility: hidden and a box with its own fill are not.
+    const wantEmpty = ["Porto [26x26 empty]"];
+    if ((found.emptyRoom ?? []).join() !== wantEmpty.join()) problems.push(`empty room ${JSON.stringify(found.emptyRoom ?? null)}, want ${JSON.stringify(wantEmpty)}`);
+    // The app's own rule on a page shaped like a question card at a coarse pointer: the chip goes and
+    // the option's letter stays drawn in its column (hidden, it left the empty column this finds).
+    const appRule = appKeyHintRules();
+    if (appRule === null) problems.push("theme.css has no coarse-pointer rule that hides a kbd (the app's key-hint rule moved?)");
+    else {
+      const cardHtml = `<style>body { margin: 0; font: 16px sans-serif; } button { all: unset; box-sizing: border-box; position: absolute; display: grid; grid-template-columns: 26px 1fr; align-items: center; background: #ccc; } kbd { display: inline-flex; } ${appRule}</style>
+      <button data-testid="card-option" style="left: 20px; top: 20px; width: 160px; height: 44px"><span style="display: flex; width: 26px; height: 26px; align-items: center; justify-content: center"><kbd data-mark>A</kbd></span>Lisbon</button>
+      <button data-testid="card-chip" style="left: 20px; top: 80px; width: 160px; height: 44px">Save<kbd>Ctrl+S</kbd></button>`;
+      await page.evaluate(`(document.body.innerHTML = ${JSON.stringify(cardHtml)}, "noop")`);
+      const card = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { keyHints: Array<string>; emptyRoom: Array<string> };
+      const letterDrawn = (await page.evaluate(`document.querySelector("[data-mark]").checkVisibility()`)) as boolean;
+      if (!letterDrawn) problems.push("the app's key-hint rule hides an option's letter (kbd[data-mark]) at a coarse pointer");
+      if ((card.emptyRoom ?? []).length > 0) problems.push(`with the app's key-hint rule: empty room ${JSON.stringify(card.emptyRoom)}, want none`);
+      if ((card.keyHints ?? []).length > 0) problems.push(`with the app's key-hint rule a shortcut chip is still drawn: ${JSON.stringify(card.keyHints)}`);
+    }
     return problems;
   } catch (error) {
     return [`the check could not run: ${error instanceof Error ? error.message : String(error)}`];
@@ -534,7 +611,7 @@ export function tasteRules(counts: Record<string, unknown>, baseline: Record<str
   // The taste rules, from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string>; keyHints?: Array<string> } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string>; keyHints?: Array<string>; emptyRoom?: Array<string> } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
     for (const text of found.squareFilled ?? []) broken.push({ shot, rule: "filled buttons are pills", what: text });
@@ -548,6 +625,7 @@ export function tasteRules(counts: Record<string, unknown>, baseline: Record<str
     if ((found.sideways ?? 0) > 0) broken.push({ shot, rule: "no sideways scroll", what: `${found.sideways} px wider than the window` });
     for (const text of found.unreachable ?? []) broken.push({ shot, rule: "dialog actions", what: `a dialog's button out of reach: ${text}` });
     for (const text of found.keyHints ?? []) broken.push({ shot, rule: "no key hints on touch", what: `a shortcut chip a finger can't press: ${text}` });
+    for (const text of found.emptyRoom ?? []) broken.push({ shot, rule: "no empty room", what: `a control keeps room for something it does not draw: ${text}` });
     if (baseline !== null) {
       const before = baseline[shot]?.audit;
       if (before === undefined) broken.push({ shot, rule: "no clipped words", what: "the baseline has no such shot" });

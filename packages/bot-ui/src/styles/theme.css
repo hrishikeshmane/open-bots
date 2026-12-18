@@ -1034,10 +1034,12 @@
     }
   }
   /* A finger has no keys: a shortcut chip on a control (a menu item, the palette's rows, Save's
-     Ctrl+Enter) is not drawn where the main pointer is coarse; a key named in a sentence stays.
+     Ctrl+Enter) is not drawn where the main pointer is coarse; a key named in a sentence stays, and
+     so does an option's letter (`data-mark`: a question card's A, B, C, which is also the picked
+     option's fill; hidden, it left an empty column and a pick nobody could see).
      `!important` for the same reason as above: the chips' own `inline-flex` is in a later layer. */
   @media (pointer: coarse) {
-    :is(button, a, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [data-slot="command-item"]) kbd {
+    :is(button, a, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [data-slot="command-item"]) kbd:not([data-mark]) {
       display: none !important;
     }
   }
