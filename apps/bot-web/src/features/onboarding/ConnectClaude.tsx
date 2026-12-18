@@ -19,6 +19,7 @@ import { CheckIcon, CopyIcon, SparkleIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
+import { providerSignIn } from "../../lib/desktop";
 import { recheck, setUpBots } from "../connection/launcher";
 import { CommandLine, PHONE_TAP } from "../connection/ui";
 import { ClaudeSignInAction, useSignInProbe } from "./ClaudeSignIn";
@@ -437,7 +438,8 @@ function OtherWay(props: { readonly url: string | null; readonly loginCommand: s
   const command = props.loginCommand || "claude";
   return (
     <div className="grid w-full gap-2 rounded-xl bg-control/50 p-3 text-start enter-drop" data-testid="connect-claude-other">
-      <p className="text-13 text-muted-foreground max-md:text-14">On the computer OpenBots runs on, open a terminal, run this, then type /login. This page moves on by itself.</p>
+      {/* The desktop app opens Terminal with Claude Code's own sign-in (ClaudeSignInAction): nothing to run or type there. */}
+      <p className="text-13 text-muted-foreground max-md:text-14">{providerSignIn("claude").kind === "copy" ? "On the computer OpenBots runs on, open a terminal, run this, then type /login. This page moves on by itself." : "Sign in to Claude Code in a Terminal window instead. This page moves on by itself."}</p>
       <ClaudeSignInAction environmentId={props.environmentId} fallback={<CommandLine command={command} />} probes={props.probes !== true} provider="claude" />
     </div>
   );
