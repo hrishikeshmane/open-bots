@@ -1033,6 +1033,17 @@
       font-size: max(16px, 1em) !important;
     }
   }
+  /* A toast's close is T3's 24px corner orb on the toast's top-right corner (components/toast.tsx);
+     under a finger it takes 44px each way (24 + 14 + 6) through an invisible ::after, so its look
+     stays. The reach goes up and out, past the toast's corner, and only 6px in: the toast's own
+     action (Undo) beside it keeps all of its own area. Its wrapper is the positioned box. */
+  @media (max-width: 767px), (pointer: coarse) {
+    [data-slot="toast-close"]::after {
+      content: "";
+      position: absolute;
+      inset: -14px -14px -6px -6px;
+    }
+  }
   /* A finger has no keys: a shortcut chip on a control (a menu item, the palette's rows, Save's
      Ctrl+Enter) is not drawn where the main pointer is coarse; a key named in a sentence stays.
      `!important` for the same reason as above: the chips' own `inline-flex` is in a later layer. */
