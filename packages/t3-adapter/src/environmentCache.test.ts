@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CACHE_DATABASE_NAME, CACHE_DATABASE_VERSION, CACHE_LIMITS, makeIndexedDbCacheDatabase, planEviction, type CacheLimits } from "./cacheDatabase.ts";
+import { browserOpenLock, browserPageLifecycle, CACHE_DATABASE_NAME, OPEN_LOCK, type OpenLock, CACHE_DATABASE_VERSION, CACHE_LIMITS, makeIndexedDbCacheDatabase, planEviction, type CacheLimits, type PageLifecycle } from "./cacheDatabase.ts";
 import { toThreadChatView } from "./chatView.ts";
 import { makeEnvironmentCache } from "./environmentCache.ts";
 import { fakeIndexedDb, type FakeIndexedDb } from "./indexedDbFake.ts";
@@ -82,10 +82,40 @@ const serverConfig: ServerConfig = {
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 /** A cache over `idb` as a page would open it; a second call on the same fake is the next page load. */
-const open = (idb: FakeIndexedDb, limits: Partial<CacheLimits> = {}) => {
+const open = (idb: FakeIndexedDb, limits: Partial<CacheLimits> = {}, page: PageLifecycle | null = null, lock: OpenLock | null = null) => {
   const all = { ...CACHE_LIMITS, ...limits };
-  return makeEnvironmentCache(makeIndexedDbCacheDatabase(idb.factory, all), all);
+  return makeEnvironmentCache(makeIndexedDbCacheDatabase(idb.factory, all, page, lock), all);
 };
+/** One origin's Web Lock, as the browser grants it: one holder at a time, the rest in order. */
+const webLock = () => {
+  let holder = false;
+  const queue: Array<() => void> = [];
+  const lock: OpenLock = (task, signal) =>
+    new Promise<void>((resolve, reject) => {
+      const grant = () => {
+        holder = true;
+        void task().finally(() => {
+          holder = false;
+          resolve();
+          queue.shift()?.();
+        });
+      };
+      if (!holder) return grant();
+      queue.push(grant);
+      signal?.addEventListener("abort", () => {
+        const at = queue.indexOf(grant);
+        if (at >= 0) queue.splice(at, 1);
+        reject(signal.reason);
+      });
+    });
+  return { lock, held: () => holder };
+};
+/** A page whose put-away (kept in the back/forward cache, or frozen) the test calls. */
+const page = () => {
+  let putAway: (() => void) | null = null;
+  return { lifecycle: { listen: (fn: () => void) => void (putAway = fn) } satisfies PageLifecycle, putAway: () => putAway?.() };
+};
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const committed = (idb: FakeIndexedDb) => idb.databases.get(CACHE_DATABASE_NAME)?.stores.get("payload") ?? new Map<string, unknown>();
 const threadIds = async (store: ReturnType<typeof open>, env: EnvironmentId, ids: ReadonlyArray<string>) => {
   const found: Array<string> = [];
@@ -304,5 +334,250 @@ describe("the IndexedDB orchestration cache", () => {
     older.databases.set(CACHE_DATABASE_NAME, { version: 0, stores: new Map([["old-store", new Map([["k", "v"]])]]) });
     await run(open(older).saveShell(envA, shell));
     expect([...(older.databases.get(CACHE_DATABASE_NAME)?.stores.keys() ?? [])].toSorted()).toEqual(["meta", "payload"]);
+  });
+});
+
+describe("a page put away (back/forward cache, frozen) lets go of the cache database", () => {
+  // A load that waits past this has waited behind the held upgrade (its own bound is 2 s here).
+  const slowLoad = { operationMs: 3_000, loadMs: 2_000 };
+
+  it("an open still upgrading the database is aborted, so the next page's open is not held behind it", async () => {
+    const idb = fakeIndexedDb();
+    idb.fail.holdUpgrade = true;
+    const first = page();
+    const before = open(idb, slowLoad, first.lifecycle);
+    const pending = run(before.loadShell(envA));
+    await tick(5);
+    // Kept in the back/forward cache with its upgrade under way (a frozen page holds it for good).
+    first.putAway();
+    idb.fail.holdUpgrade = false;
+    expect(Option.isNone(await pending)).toBe(true);
+    const next = open(idb, slowLoad);
+    const started = Date.now();
+    await run(next.saveShell(envA, shell));
+    expect(Option.isSome(await run(next.loadShell(envA)))).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(idb.releaseUpgrade()).toBe(false);
+    // The page put away is shown again (Back): its cache was not turned off.
+    expect(Option.isSome(await run(before.loadShell(envA)))).toBe(true);
+  });
+
+  it("an open put away before its upgrade began aborts the upgrade as it begins, and a connection that comes anyway is closed", async () => {
+    const idb = fakeIndexedDb();
+    const first = page();
+    const before = open(idb, slowLoad, first.lifecycle);
+    const pending = run(before.loadShell(envA));
+    // Put away in the same task: the browser has not begun the open yet.
+    first.putAway();
+    expect(Option.isNone(await pending)).toBe(true);
+    await tick(5);
+    expect(idb.open()).toBe(0);
+    expect(idb.databases.has(CACHE_DATABASE_NAME)).toBe(false);
+    // An open that needs no upgrade answers anyway: closed at once.
+    await run(open(idb).saveShell(envA, shell));
+    const again = page();
+    const later = open(idb, slowLoad, again.lifecycle);
+    const opened = idb.open();
+    const answer = run(later.loadShell(envA));
+    again.putAway();
+    await answer;
+    await tick(5);
+    expect(idb.open()).toBe(opened);
+  });
+
+  it("closes its connection, and opens again when the page is back: the cache keeps working", async () => {
+    const idb = fakeIndexedDb();
+    const tab = page();
+    const store = open(idb, {}, tab.lifecycle);
+    await run(store.saveShell(envA, shell));
+    expect(idb.open()).toBe(1);
+    tab.putAway();
+    expect(idb.open()).toBe(0);
+    // Shown again (Back): the next call opens the database again; it was not turned off.
+    expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+    expect(idb.open()).toBe(1);
+  });
+
+  it("a write under way as the page is put away still lands, and the cache reads after", async () => {
+    const idb = fakeIndexedDb();
+    const tab = page();
+    const store = open(idb, {}, tab.lifecycle);
+    await run(store.saveThread(envA, emptyThread("t1", "before")));
+    const writing = run(store.saveThread(envA, emptyThread("t1", "after")));
+    await Promise.resolve();
+    tab.putAway();
+    await writing;
+    expect(Option.getOrNull(await run(open(idb).loadThread(envA, ThreadId.make("t1"))))?.projection.thread.title).toBe("after");
+    // A write cut off (its transaction aborted: the tab discarded, the disk full) leaves the copy before it.
+    idb.fail.put = "AbortError";
+    await run(store.saveThread(envA, emptyThread("t1", "cut off")));
+    idb.fail.put = null;
+    expect(Option.getOrNull(await run(open(idb).loadThread(envA, ThreadId.make("t1"))))?.projection.thread.title).toBe("after");
+  });
+
+  it("an open whose time ran out closes the connection that comes later", async () => {
+    const idb = fakeIndexedDb();
+    idb.fail.holdUpgrade = true;
+    expect(Option.isNone(await run(open(idb, { operationMs: 30, loadMs: 30 }).loadShell(envA)))).toBe(true);
+    expect(idb.releaseUpgrade()).toBe(true);
+    await tick(5);
+    expect(idb.open()).toBe(0);
+  });
+
+  it("reads the browser's page events: kept in the back/forward cache or frozen, never a page that unloads", () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const target = (prefix: string) => ({ addEventListener: (type: string, fn: (event: unknown) => void) => void listeners.set(`${prefix}${type}`, fn) });
+    const lifecycle = browserPageLifecycle({ ...target(""), document: target("document:") });
+    let calls = 0;
+    lifecycle?.listen(() => (calls += 1));
+    listeners.get("pagehide")?.({ persisted: false });
+    expect(calls).toBe(0);
+    listeners.get("pagehide")?.({ persisted: true });
+    listeners.get("document:freeze")?.({});
+    expect(calls).toBe(2);
+    expect(browserPageLifecycle({})).toBeNull();
+  });
+
+  it("asks an open only under the lock, and keeps the lock until the browser answered it, even once the page gave up", async () => {
+    // Chrome evicts a page kept in the back/forward cache that holds a lock another page waits for;
+    // the lock is what lets the next page past an open the browser never answered.
+    const idb = fakeIndexedDb();
+    idb.fail.holdUpgrade = true;
+    const shared = webLock();
+    const first = page();
+    const pending = run(open(idb, slowLoad, first.lifecycle, shared.lock).loadShell(envA));
+    await tick(5);
+    expect(shared.held()).toBe(true);
+    first.putAway();
+    expect(Option.isNone(await pending)).toBe(true);
+    // Aborted: the browser answers it, and the lock goes.
+    await tick(5);
+    expect(shared.held()).toBe(false);
+
+    // An open the browser has not answered (a page frozen before its upgrade began) keeps it.
+    const stuck = fakeIndexedDb();
+    stuck.fail.hang = true;
+    const other = webLock();
+    const frozen = page();
+    const waiting = run(open(stuck, slowLoad, frozen.lifecycle, other.lock).loadShell(envA));
+    await tick(5);
+    frozen.putAway();
+    expect(Option.isNone(await waiting)).toBe(true);
+    await tick(5);
+    expect(other.held()).toBe(true);
+    // The next page asks nothing of the database before the lock is its: its wait is bounded.
+    let asked = 0;
+    const counted = { ...stuck, factory: { open: (...args: [string, number]) => ((asked += 1), stuck.factory.open(...args)), deleteDatabase: stuck.factory.deleteDatabase } as unknown as IDBFactory };
+    const started = Date.now();
+    expect(Option.isNone(await run(open(counted, { operationMs: 50, loadMs: 2_000 }, null, other.lock).loadShell(envA)))).toBe(true);
+    expect(asked).toBe(0);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("a page put away while it waits for the lock stops waiting, and asks nothing of the database", async () => {
+    const idb = fakeIndexedDb();
+    const shared = webLock();
+    let free = () => {};
+    void shared.lock(() => new Promise<void>((resolve) => (free = resolve)), new AbortController().signal);
+    let asked = 0;
+    const counted = { ...idb, factory: { open: (...args: [string, number]) => ((asked += 1), idb.factory.open(...args)), deleteDatabase: idb.factory.deleteDatabase } as unknown as IDBFactory };
+    const tab = page();
+    const waiting = run(open(counted, slowLoad, tab.lifecycle, shared.lock).loadShell(envA));
+    await tick(5);
+    tab.putAway();
+    expect(Option.isNone(await waiting)).toBe(true);
+    free();
+    await tick(5);
+    expect(asked).toBe(0);
+    expect(shared.held()).toBe(false);
+  });
+
+  it("a blocked open is no answer: the lock stays while the request is still queued", async () => {
+    // Another tab holds an older layout open: the browser says blocked and keeps the request.
+    const request: { onblocked: (() => void) | null; onsuccess: unknown; onerror: unknown; onupgradeneeded: unknown; transaction: null } = { onblocked: null, onsuccess: null, onerror: null, onupgradeneeded: null, transaction: null };
+    const factory = { open: () => (setTimeout(() => request.onblocked?.(), 0), request), deleteDatabase: () => ({}) } as unknown as IDBFactory;
+    const shared = webLock();
+    const cache = makeEnvironmentCache(makeIndexedDbCacheDatabase(factory, { ...CACHE_LIMITS, ...slowLoad }, null, shared.lock));
+    expect(Option.isNone(await run(cache.loadShell(envA)))).toBe(true);
+    await tick(5);
+    expect(shared.held()).toBe(true);
+  });
+
+  it("needs nothing newer than the lock: with Web Locks but no AbortSignal.any or AbortSignal.timeout (Safari 15.4 to 17.3) the cache opens and reads", async () => {
+    const signal = AbortSignal as unknown as Record<string, unknown>;
+    const saved = { any: signal.any, timeout: signal.timeout };
+    delete signal.any;
+    delete signal.timeout;
+    try {
+      const asked: Array<string> = [];
+      const locks = webLock();
+      const navigator = { locks: { request: (name: string, ...rest: Array<unknown>) => (asked.push(name), locks.lock(rest.at(-1) as () => Promise<void>, (rest.length > 1 ? (rest[0] as { signal: AbortSignal }).signal : null) ?? new AbortController().signal)) } };
+      const idb = fakeIndexedDb();
+      const store = open(idb, {}, null, browserOpenLock({ navigator }));
+      await run(store.saveShell(envA, shell));
+      expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+      expect(asked).toEqual([OPEN_LOCK]);
+    } finally {
+      Object.assign(signal, saved);
+    }
+  });
+
+  it("anything that goes wrong asking for the lock opens without it, never turning the cache off", async () => {
+    const throwing: OpenLock = () => {
+      throw new TypeError("locks.request is not supported here");
+    };
+    const refusing: OpenLock = () => Promise.reject(new DOMException("the lock manager is gone", "InvalidStateError"));
+    for (const lock of [throwing, refusing]) {
+      const idb = fakeIndexedDb();
+      const store = open(idb, {}, null, lock);
+      await run(store.saveShell(envA, shell));
+      expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+    }
+  });
+
+  it("without AbortController the wait still ends at operationMs, and a grant that comes after opens nothing", async () => {
+    const saved = globalThis.AbortController;
+    const shared = webLock();
+    let free = () => {};
+    void shared.lock(() => new Promise<void>((resolve) => (free = resolve)), new AbortController().signal);
+    // The browser's lock without a signal: it waits until granted.
+    const never = new AbortController().signal;
+    const unsignalled: OpenLock = (task) => shared.lock(task, never);
+    let asked = 0;
+    const idb = fakeIndexedDb();
+    const counted = { ...idb, factory: { open: (...args: [string, number]) => ((asked += 1), idb.factory.open(...args)), deleteDatabase: idb.factory.deleteDatabase } as unknown as IDBFactory };
+    (globalThis as { AbortController?: unknown }).AbortController = undefined;
+    try {
+      const started = Date.now();
+      expect(Option.isNone(await run(open(counted, { operationMs: 50, loadMs: 2_000 }, null, unsignalled).loadShell(envA)))).toBe(true);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      // A lock that is free is granted, and the cache works, with no AbortController at all.
+      const free_ = webLock();
+      const store = open(fakeIndexedDb(), {}, null, (task) => free_.lock(task, never));
+      await run(store.saveShell(envA, shell));
+      expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+    } finally {
+      globalThis.AbortController = saved;
+    }
+    free();
+    await tick(5);
+    expect(asked).toBe(0);
+    expect(shared.held()).toBe(false);
+  });
+
+  it("names the browser's Web Locks, or none where there are none", async () => {
+    const asked: Array<string> = [];
+    // As a browser does: an options object whose signal is not an AbortSignal is a TypeError.
+    const request = (name: string, ...rest: Array<unknown>) => {
+      if (rest.length > 1 && !((rest[0] as { signal?: unknown }).signal instanceof AbortSignal)) throw new TypeError("signal is not an AbortSignal");
+      asked.push(name);
+      return (rest.at(-1) as () => Promise<void>)();
+    };
+    const lock = browserOpenLock({ navigator: { locks: { request } } });
+    await lock?.(async () => {}, new AbortController().signal);
+    await lock?.(async () => {}, null);
+    expect(asked).toEqual([OPEN_LOCK, OPEN_LOCK]);
+    expect(browserOpenLock({ navigator: {} })).toBeNull();
+    expect(browserOpenLock({})).toBeNull();
   });
 });
