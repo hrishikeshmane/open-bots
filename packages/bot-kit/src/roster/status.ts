@@ -17,7 +17,7 @@ import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
 import { dayKey, epochOf, previousDayKey } from "../chat/format.ts";
 import { replyBlocks } from "../chat/fenced.ts";
 import { withoutQuote } from "../chat/messageActions.ts";
-import { failureAction, failureWords, modelUnavailable, providerErrorReply } from "../chat/providerErrors.ts";
+import { failureAction, failureWords, modelUnavailable, providerErrorReply, type FailureAction } from "../chat/providerErrors.ts";
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
 
@@ -221,6 +221,18 @@ function previewText(text: string, fromUser: boolean): string {
   return card === undefined ? text : CARD_PREVIEW[card.kind as keyof typeof CARD_PREVIEW];
 }
 
+/**
+ * What a failed chat's card asks for (chat `failureAction`), read from its shell row the way the
+ * card reads its error item: by T3's class and code when the server sent them (an `api_error_401`
+ * is a sign-in whatever it says; a `transport_error` is the network's), with T3's message and
+ * Claude's error reply as the words, the only thing to go by when no class or code came. The
+ * sidebar's line and Tasks both decide by it.
+ */
+export function threadFailureAction(thread: RosterThread): FailureAction | null {
+  const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;
+  return failureAction({ failureClass: thread.lastErrorClass ?? "unknown", code: thread.lastErrorCode ?? null, message: thread.lastError ?? null, retryable: null, words: errorReply });
+}
+
 /** The row's one-line status (mockup `.prev`): what needs you, what failed, else the latest message. */
 export function statusLine(
   thread: RosterThread | null,
@@ -248,7 +260,7 @@ export function statusLine(
     // Anything else in the chat card's plain words (chat providerErrors `failureWords`), never the
     // provider's or the server's own ("Fake agent: scripted failure", "check the server logs", or
     // `claude auth login` whatever the Bots sign in with): QA Q-08. A sign-in names who to sign in to.
-    const action = failureAction({ failureClass: "unknown", code: null, message: thread.lastError ?? null, retryable: null, words: errorReply });
+    const action = threadFailureAction(thread);
     if (action === null) return "Couldn't reply";
     const says = failureWords(action, { provider: signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false });
     return action === "sign-in" ? says.message : says.title;
