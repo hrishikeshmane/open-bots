@@ -4,8 +4,9 @@
 // finally; an IP literal never reaches a name lookup.
 //
 // Which of these readIcon's own checks would also catch:
-//   - a redirect: readIcon refuses any answer that is not ok (a 3xx too), but only iconFetch makes
-//     sure the Location is never asked and that nothing of a 3xx body is read as an icon;
+//   - a redirect: readIcon refuses any answer that is not ok (a 3xx too); iconFetch refuses it
+//     itself, so no caller gets a 3xx body as an answer. The Location is never asked either way
+//     (http.request follows nothing); the test shows it;
 //   - the size: readIcon refuses more than MAX_ICON_BYTES after the fact; only iconFetch stops
 //     reading at the cap, so an answer that never ends cannot fill the launcher's memory;
 //   - a cut-off answer: only iconFetch says it, and twice: Node 26 emits the response's own
