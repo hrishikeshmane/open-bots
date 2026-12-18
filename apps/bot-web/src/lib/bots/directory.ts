@@ -68,7 +68,8 @@ const previousListing = (state: ListingState): BotsListing | null => (state.stat
 // out of reach). A restored listing shows its Bots and settles nothing: the directory stays
 // `loading` and unconfirmed until the launcher answers in this page load, so nothing made or
 // deleted elsewhere since reads as missing, and nothing acts on a count that may be old. Each
-// restored bot.json is read again once the server's connection is up.
+// restored bot.json is read again once the server's connection is up, a few at a time at idle
+// moments (`revalidateInSteps`).
 
 /** The listings that came from the kept copy, not from the launcher in this page load. */
 const restoredListings = new WeakSet<BotsListing>();
@@ -315,8 +316,33 @@ function readWhenConnected(environmentId: EnvironmentId): void {
   const restored = restoredSpecs.get(environmentId);
   if (restored !== undefined) {
     restoredSpecs.delete(environmentId);
-    for (const read of restored) loadBotJson(environmentId, read, { revalidate: true });
+    revalidateInSteps(environmentId, restored);
   }
+}
+
+/** Kept copies read again in one step: the rest wait for the page's next idle moment. */
+export const KEPT_READS_PER_STEP = 20;
+/** The longest a step waits for an idle moment; a browser with no idle callbacks (Safari) waits KEPT_STEP_FALLBACK_MS. */
+const KEPT_STEP_TIMEOUT_MS = 1_000;
+const KEPT_STEP_FALLBACK_MS = 16;
+
+/**
+ * Reads `reads` again (copies shown already) a step at a time, each step at an idle moment. All at
+ * once, as the connection came up, they were 300 reads on the socket and the main thread beside the
+ * open chat's own first load at 300 Bots, which then took typing about 150 to 450 ms later.
+ */
+function revalidateInSteps(environmentId: EnvironmentId, reads: ReadonlyArray<SpecRead>): void {
+  let next = 0;
+  const step = () => {
+    for (const read of reads.slice(next, next + KEPT_READS_PER_STEP)) loadBotJson(environmentId, read, { revalidate: true });
+    next += KEPT_READS_PER_STEP;
+    if (next < reads.length) later(step);
+  };
+  const later = (task: () => void) => {
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(task, { timeout: KEPT_STEP_TIMEOUT_MS });
+    else window.setTimeout(task, KEPT_STEP_FALLBACK_MS);
+  };
+  later(step);
 }
 
 /** Tries every failed bot.json read of a server again now (the chat's Retry; a reconnect). */

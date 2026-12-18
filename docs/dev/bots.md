@@ -156,7 +156,9 @@ first render, before the launcher and the server answer or while they are out of
 A kept listing shows its Bots and settles nothing. Until the launcher answers in this page load
 the directory stays `loading` and `confirmed` stays false, so no Bot reads as `missing`, and
 nothing that acts on "the directory is ready" (OpenBot's first run, Bring in) runs on a count that
-may be old. Each kept bot.json is read again once when the server's connection is up. A folder the
+may be old. Each kept bot.json is read again once after the server's connection is up, twenty
+at a time, each batch at an idle moment of the page (`revalidateInSteps`): all at once, as the
+connection came up, they were 300 reads beside the open chat's own first load at 300 Bots. A folder the
 server said has no bot.json is never kept: "none" always comes from this page load. The copy goes
 with the launcher token (`setLauncherControl(environmentId, null)`: Forget, Disconnect this
 browser, a phone's Sign out), when the launcher refuses the token, when the server signs this
