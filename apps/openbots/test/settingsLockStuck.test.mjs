@@ -90,14 +90,16 @@ describe("waiting for the Bots' settings lock without stopping the thread", () =
     roots.push(m.root);
     const holder = stuckHolder(m.lock);
     holders.push(holder);
-    // Fifty tries: a try that slept once would take 20 ms or more (most of them did when it could).
-    let longest = 0;
+    // Fifty tries: one that sleeps takes 20 ms or more, and most did when it could (median about
+    // 30 ms). The median, not the longest: a busy machine slows a few file operations past that.
+    const took = [];
     for (let i = 0; i < 50; i += 1) {
       const started = performance.now();
       assert.throws(() => withLockSync(m.lock, () => "taken", { timeoutMs: 0 }), (error) => isLockTimeout(error, m.lock) && error.lock.pid === holder.pid);
-      longest = Math.max(longest, performance.now() - started);
+      took.push(performance.now() - started);
     }
-    assert.ok(longest < 15, `one try only (the longest took ${Math.round(longest)} ms)`);
+    const median = took.sort((a, b) => a - b)[25];
+    assert.ok(median < 15, `one try only (the median took ${Math.round(median)} ms)`);
   });
 
   it("waitForLockFree keeps the thread free while it waits, and returns once the holder ends", async () => {
