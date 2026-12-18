@@ -591,11 +591,22 @@ try {
     const ELSEWHERE = new Set(["slack-messages", "slack-pairing", "telegram-messages", "telegram-pairing", "launcher"]);
     const missing: Array<string> = [];
     // What the first missing row's page showed, and the requests still open then.
-    let firstMissing: { row: string; shown: unknown; open: Array<string>; sockets: Array<string> } | null = null;
+    let firstMissing: { row: string; loaded: boolean; shown: unknown; open: Array<string>; sockets: Array<string> } | null = null;
+    // A section's rows that say it is still waiting for the launcher (PushSettings, ProactiveSettings).
+    const LOADING_ROWS = "[data-testid=settings] [data-testid=push-loading], [data-testid=settings] [data-testid=brief-loading]";
     for (const entry of SETTINGS_ROWS) {
       if (ELSEWHERE.has(entry.id)) continue;
       await page.goto(`${web}/settings?row=${entry.id}#${entry.section}`);
       await page.waitFor("[data-testid=settings]", { timeout: 30_000 }).catch(() => undefined);
+      // Some rows are drawn only once the launcher answered (Notifications' Quiet hours group, its
+      // brief and check-ins, waits for the push settings and the brief's): the page's own loading
+      // rows go first, waited for by name, so a slow answer is told apart from a missing row.
+      const loaded = await until(
+        `${entry.section} answered`,
+        () => page.evaluate(`document.querySelector(${JSON.stringify(LOADING_ROWS)}) === null`) as Promise<boolean>,
+        (value) => value === true,
+        30_000,
+      ).catch(() => false);
       const found = await until(
         `row ${entry.id}`,
         () => page.evaluate(`document.querySelector("[data-testid=settings][data-section=${entry.section}]") !== null && document.getElementById(${JSON.stringify(entry.id)}) !== null`) as Promise<boolean>,
@@ -605,7 +616,7 @@ try {
       if (!found) missing.push(`${entry.section}#${entry.id}`);
       if (!found && firstMissing === null) {
         const shown = await page.evaluate(`(() => { const el = document.querySelector("[data-testid=settings]"); return { section: el?.getAttribute("data-section") ?? null, text: (el?.innerText ?? "").slice(0, 300) }; })()`).catch(() => null);
-        firstMissing = { row: `${entry.section}#${entry.id}`, shown, open: page.openRequests(), sockets: socketCensus() };
+        firstMissing = { row: `${entry.section}#${entry.id}`, loaded, shown, open: page.openRequests(), sockets: socketCensus() };
       }
       // Limits with no plan windows here (the fake provider): the link lands on the Usage card, which says why.
       if (entry.id === "plan-limits") await shots(page, "plan-limits-1440");
