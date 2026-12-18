@@ -9,7 +9,8 @@
 //     [--width 1440 --height 900] [--dark] [--wait-for "[data-testid=home]"] \
 //     [--eval "document.title"] [--screenshot /tmp/home.png] [--steps steps.json]
 //
-// --steps runs a JSON array of actions in order:
+// --steps runs a JSON array of actions in order ("goto" waits for the page's load event, up to
+// --timeout; a goto that changes only the #hash fires none and returns once it is made):
 //   {"goto": url} | {"waitFor": selector} | {"click": selector} | {"type": [selector, text]}
 //   {"press": key} | {"eval": expression} | {"screenshot": path} | {"sleep": ms}
 //   ("press" takes "modifiers": ["Alt", "Control", "Meta", "Shift", "Mod"]; Mod is ⌘ on macOS and
