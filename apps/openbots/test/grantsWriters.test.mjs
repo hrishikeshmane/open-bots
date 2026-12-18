@@ -127,10 +127,12 @@ function other(m, kind, signals, holdMs = HOLD_MS) {
     paths.sandboxTrials = { macTrial: () => "turned off by this test" };
     const ready = ${JSON.stringify(signals.ready)};
     const go = ${JSON.stringify(signals.go)};
-    const until = Date.now() + ${holdMs};
+    // From the hold itself, not the script's start: a slow import must not use up the hold.
+    const holdMs = ${holdMs};
     if (${JSON.stringify(kind)} === "refresh") {
       const { refreshGrants } = await import(${JSON.stringify(pathToFileURL(path.join(SRC, "control/grants.mjs")).href)});
       const hold = async () => {
+        const until = Date.now() + holdMs;
         fs.writeFileSync(ready, String(process.pid));
         while (!fs.existsSync(go) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 20));
       };
@@ -140,6 +142,7 @@ function other(m, kind, signals, holdMs = HOLD_MS) {
       const { ensureBotsSettings } = await import(${JSON.stringify(pathToFileURL(path.join(SRC, "control/botsSettings.mjs")).href)});
       const nap = new Int32Array(new SharedArrayBuffer(4));
       const hold = () => {
+        const until = Date.now() + holdMs;
         fs.writeFileSync(ready, String(process.pid));
         while (!fs.existsSync(go) && Date.now() < until) Atomics.wait(nap, 0, 0, 20);
       };
@@ -230,7 +233,7 @@ describe("a Bot's grant written by two processes", () => {
 
   it("lock order: a grant whose ensure finds another process's ensure under way waits for it, then writes", async () => {
     // Held for a fixed time: this process's ensure waits for it on this thread.
-    const { m, folder, exited } = await held("ensure", 1_500);
+    const { m, folder, exited } = await held("ensure", 3_000);
     assert.ok(fs.existsSync(path.join(m.paths.controlDir, BOTS_SETTINGS_LOCK)), "the other process holds the settings lock");
     await applyGrants(m.paths, "mail", NARROW, { dev: true });
     const result = await exited;
