@@ -203,7 +203,7 @@ export function CheckRow(props: {
           <span className="block text-13.5 font-medium text-strong max-md:text-15.5">{item.title}</span>
           <span className="block text-12.5 break-words text-muted-foreground max-md:text-14">{item.summary}</span>
         </span>
-        {expandable ? <ChevronRightIcon className={cn("mt-1 size-3.5 text-muted-foreground transition-transform", open && "rotate-90")} /> : <span />}
+        {expandable ? <ChevronRightIcon className={cn("mt-1 size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")} /> : <span />}
       </button>
       {expandable && open ? (
         <div className="grid gap-2.5 ps-[42px] pe-3.5 pb-3.5 max-md:ps-3.5" data-testid={`check-${item.id}-detail`}>
