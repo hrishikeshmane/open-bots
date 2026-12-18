@@ -41,6 +41,7 @@ import { parseArgs } from "node:util";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 import { QUARANTINE, applyQuarantine, quarantineProblems } from "./e2eQuarantine.mjs";
+import { suiteEnd } from "./e2eEnd.mjs";
 import { scratchLeftOf, suiteLeftLine } from "./removeState.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -437,12 +438,8 @@ await new Promise((resolve) => {
 
 for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports${SPECIAL[script]?.portRun ? " in a row" : ""}; no lane left had them${lanes.some((lane) => lane.retired) ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
 writeResults();
-const count = (status) => results.filter((row) => row.status === status).length;
 process.stdout.write(`\n${[...results].sort((a, b) => a.script.localeCompare(b.script)).map(rowLine).join("\n")}\n\n`);
-const leftBy = results.filter((row) => row.scratchLeft);
-process.stdout.write(`${JSON.stringify({ pass: count("pass"), fail: count("fail"), timeout: count("timeout"), skip: count("skip"), notRun: count("not run"), quarantined: count("quarantined"), scratchLeft: leftBy.length })}\n`);
-// A leftover fails the run, never the script's own result: its checks passed, what it left is said by name.
-if (leftBy.length > 0) process.stdout.write(`scratch left by ${leftBy.length} ${leftBy.length === 1 ? "script" : "scripts"} (their temp folders after they exited and their stacks were stopped):\n${leftBy.map(leftLine).join("\n")}\n`);
-if (count("quarantined") > 0) process.stdout.write(`quarantined (failed only on named checks, e2eQuarantine.mjs): ${results.filter((row) => row.status === "quarantined").map((row) => row.script).join(", ")}\n`);
-if (count("fail") + count("timeout") > 0) process.stdout.write(`re-run the failures: node scripts/qa/e2e-all.mjs --out <new dir> --rerun ${out} <the same lanes>\n`);
-process.exit(count("fail") + count("timeout") + leftBy.length > 0 ? 1 : 0);
+// How the run ends (e2eEnd.mjs): the counts, what was left and by whom, the re-run line, the code.
+const end = suiteEnd(results, { out });
+process.stdout.write(`${end.lines.join("\n")}\n`);
+process.exit(end.code);
