@@ -2,5 +2,5 @@ $ openbots routines
 exit 1
 --- stdout
 --- stderr
-[openbots] error: this install isn't running
-[openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).
+[openbots] error: OpenBots isn't set up on this computer yet
+[openbots] SERVER_MISSING: Run `openbots setup` (on the dev stack: `npm run setup`).
