@@ -503,11 +503,80 @@ describe("a page put away (back/forward cache, frozen) lets go of the cache data
     expect(shared.held()).toBe(true);
   });
 
+  it("needs nothing newer than the lock: with Web Locks but no AbortSignal.any or AbortSignal.timeout (Safari 15.4 to 17.3) the cache opens and reads", async () => {
+    const signal = AbortSignal as unknown as Record<string, unknown>;
+    const saved = { any: signal.any, timeout: signal.timeout };
+    delete signal.any;
+    delete signal.timeout;
+    try {
+      const asked: Array<string> = [];
+      const locks = webLock();
+      const navigator = { locks: { request: (name: string, ...rest: Array<unknown>) => (asked.push(name), locks.lock(rest.at(-1) as () => Promise<void>, (rest.length > 1 ? (rest[0] as { signal: AbortSignal }).signal : null) ?? new AbortController().signal)) } };
+      const idb = fakeIndexedDb();
+      const store = open(idb, {}, null, browserOpenLock({ navigator }));
+      await run(store.saveShell(envA, shell));
+      expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+      expect(asked).toEqual([OPEN_LOCK]);
+    } finally {
+      Object.assign(signal, saved);
+    }
+  });
+
+  it("anything that goes wrong asking for the lock opens without it, never turning the cache off", async () => {
+    const throwing: OpenLock = () => {
+      throw new TypeError("locks.request is not supported here");
+    };
+    const refusing: OpenLock = () => Promise.reject(new DOMException("the lock manager is gone", "InvalidStateError"));
+    for (const lock of [throwing, refusing]) {
+      const idb = fakeIndexedDb();
+      const store = open(idb, {}, null, lock);
+      await run(store.saveShell(envA, shell));
+      expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+    }
+  });
+
+  it("without AbortController the wait still ends at operationMs, and a grant that comes after opens nothing", async () => {
+    const saved = globalThis.AbortController;
+    const shared = webLock();
+    let free = () => {};
+    void shared.lock(() => new Promise<void>((resolve) => (free = resolve)), new AbortController().signal);
+    // The browser's lock without a signal: it waits until granted.
+    const never = new AbortController().signal;
+    const unsignalled: OpenLock = (task) => shared.lock(task, never);
+    let asked = 0;
+    const idb = fakeIndexedDb();
+    const counted = { ...idb, factory: { open: (...args: [string, number]) => ((asked += 1), idb.factory.open(...args)), deleteDatabase: idb.factory.deleteDatabase } as unknown as IDBFactory };
+    (globalThis as { AbortController?: unknown }).AbortController = undefined;
+    try {
+      const started = Date.now();
+      expect(Option.isNone(await run(open(counted, { operationMs: 50, loadMs: 2_000 }, null, unsignalled).loadShell(envA)))).toBe(true);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      // A lock that is free is granted, and the cache works, with no AbortController at all.
+      const free_ = webLock();
+      const store = open(fakeIndexedDb(), {}, null, (task) => free_.lock(task, never));
+      await run(store.saveShell(envA, shell));
+      expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+    } finally {
+      globalThis.AbortController = saved;
+    }
+    free();
+    await tick(5);
+    expect(asked).toBe(0);
+    expect(shared.held()).toBe(false);
+  });
+
   it("names the browser's Web Locks, or none where there are none", async () => {
     const asked: Array<string> = [];
-    const lock = browserOpenLock({ navigator: { locks: { request: (name: string, _options: unknown, task: () => Promise<void>) => (asked.push(name), task()) } } });
+    // As a browser does: an options object whose signal is not an AbortSignal is a TypeError.
+    const request = (name: string, ...rest: Array<unknown>) => {
+      if (rest.length > 1 && !((rest[0] as { signal?: unknown }).signal instanceof AbortSignal)) throw new TypeError("signal is not an AbortSignal");
+      asked.push(name);
+      return (rest.at(-1) as () => Promise<void>)();
+    };
+    const lock = browserOpenLock({ navigator: { locks: { request } } });
     await lock?.(async () => {}, new AbortController().signal);
-    expect(asked).toEqual([OPEN_LOCK]);
+    await lock?.(async () => {}, null);
+    expect(asked).toEqual([OPEN_LOCK, OPEN_LOCK]);
     expect(browserOpenLock({ navigator: {} })).toBeNull();
     expect(browserOpenLock({})).toBeNull();
   });

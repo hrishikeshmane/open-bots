@@ -245,15 +245,20 @@ export const OPEN_LOCK = "openbots:orchestration-cache:open";
 
 /**
  * Runs `task` holding `OPEN_LOCK`, the lock released when its promise settles; rejects if the lock
- * is not granted before `signal` aborts.
+ * is not granted before `signal` aborts (null: a browser without AbortController; the wait then
+ * ends only when the lock is granted, and the caller ignores a grant that comes too late).
  */
-export type OpenLock = (task: () => Promise<void>, signal: AbortSignal) => Promise<void>;
+export type OpenLock = (task: () => Promise<void>, signal: AbortSignal | null) => Promise<void>;
 
-/** The browser's Web Locks (`navigator.locks`), or null where there are none. */
+/**
+ * The browser's Web Locks (`navigator.locks`: Chrome 69, Firefox 96, Safari 15.4), or null where
+ * there are none (the open is then asked without it, as before the lock). Nothing newer than the
+ * lock itself is needed: no `AbortSignal.any` or `AbortSignal.timeout` (Safari 17.4 and 16).
+ */
 export function browserOpenLock(scope: { readonly navigator?: unknown } = globalThis): OpenLock | null {
   const locks = (scope.navigator as { readonly locks?: Pick<LockManager, "request"> } | undefined)?.locks;
   if (typeof locks?.request !== "function") return null;
-  return (task, signal) => locks.request(OPEN_LOCK, { signal }, task);
+  return (task, signal) => (signal === null ? locks.request(OPEN_LOCK, task) : locks.request(OPEN_LOCK, { signal }, task));
 }
 
 /** The browser's page events (`window`, `document`), or null where there are none (Node, a worker). */
@@ -268,6 +273,47 @@ export function browserPageLifecycle(scope: { readonly addEventListener?: unknow
       page.document!.addEventListener("freeze", putAway);
     },
   };
+}
+
+/**
+ * `run` (the open) asked holding the lock, which stays held until `held` settles. The wait for the
+ * lock gives up after `waitMs` or when `onStop`'s function is called (the page put away): a failed
+ * open, as any open that took too long. Anything else that goes wrong ASKING for the lock (a throw,
+ * a refusal) asks the open without it, as before the lock: never a cache turned off for the lock.
+ */
+function underLock(lock: OpenLock, run: () => Promise<IDBDatabase>, held: Promise<void>, waitMs: number, onStop: (stop: () => void) => void): Promise<IDBDatabase> {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    let state: "waiting" | "granted" | "given up" | "without" = "waiting";
+    const waiting = typeof AbortController === "function" ? new AbortController() : null;
+    const giveUp = (detail: string) => {
+      if (state !== "waiting") return;
+      state = "given up";
+      clearTimeout(timer);
+      waiting?.abort();
+      reject(new CacheDatabaseError({ detail }));
+    };
+    const timer = setTimeout(() => giveUp(`open: the cache's lock was not granted within ${waitMs} ms`), waitMs);
+    onStop(() => giveUp("the page was put away"));
+    const without = () => {
+      if (state !== "waiting") return;
+      state = "without";
+      clearTimeout(timer);
+      run().then(resolve, reject);
+    };
+    const task = () => {
+      // Granted after the wait was given up (no signal to cancel it): hold nothing, open nothing.
+      if (state !== "waiting") return Promise.resolve();
+      state = "granted";
+      clearTimeout(timer);
+      run().then(resolve, reject);
+      return held;
+    };
+    try {
+      lock(task, waiting?.signal ?? null).catch(without);
+    } catch {
+      without();
+    }
+  });
 }
 
 export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLimits = CACHE_LIMITS, page: PageLifecycle | null = null, lock: OpenLock | null = null): CacheDatabase {
@@ -300,7 +346,8 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
       let finished = false;
       let release = () => {};
       const held = new Promise<void>((resolve) => (release = resolve));
-      const waiting = new AbortController();
+      // While the lock is not granted yet: given up when the page is put away or the wait ran out.
+      let stopWaiting = () => {};
       const attempt: Opening & { readonly stopWaiting: () => void } = {
         leave: null,
         left: false,
@@ -308,7 +355,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
         answered: () => {
           if (finished && attempt.outstanding === 0) release();
         },
-        stopWaiting: () => waiting.abort(),
+        stopWaiting: () => stopWaiting(),
       };
       inFlight = attempt;
       const run = () =>
@@ -336,16 +383,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
           finished = true;
           attempt.answered();
         });
-      const opening: Promise<IDBDatabase> =
-        lock === null
-          ? run()
-          : new Promise<IDBDatabase>((resolve, reject) => {
-              const signal = AbortSignal.any([waiting.signal, AbortSignal.timeout(limits.operationMs)]);
-              lock(() => {
-                run().then(resolve, reject);
-                return held;
-              }, signal).catch((cause: unknown) => reject(failure("open", cause)));
-            });
+      const opening: Promise<IDBDatabase> = lock === null ? run() : underLock(lock, run, held, limits.operationMs, (stop) => (stopWaiting = stop));
       current = opening;
       opening.catch(() => {
         if (inFlight === attempt) inFlight = null;

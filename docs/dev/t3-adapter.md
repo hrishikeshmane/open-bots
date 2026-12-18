@@ -108,6 +108,14 @@ tests) the store keeps nothing and every load resynchronizes from zero.
   closes its connection (a write whose transaction began still lands; one still waiting for the
   database is skipped, as any failed save is); the next call after the page is back opens again
   (`scripts/qa/cache-bfcache-e2e.ts`).
+- Which browsers get the lock: those with Web Locks (`navigator.locks`: Chrome and Edge 69, Firefox
+  96, Safari 15.4). The lock code needs nothing newer than the lock itself (no `AbortSignal.any` or
+  `AbortSignal.timeout`); without `AbortController` the wait still ends at 3 s and a late grant opens
+  nothing. A browser without Web Locks, or one whose lock request throws or refuses, opens without the
+  lock, as before it; only a real open failure turns the cache off. That Safari and Firefox evict a
+  page in the back/forward cache on lock contention, as Chrome does, is not proven: if they don't,
+  a load gives up at 0.5 s as before, and the lock wait ends at 3 s (the cache is then off for that
+  page, as after any open that slow).
 - It clears with the server: T3's registry calls `clear` when a server is removed, which is what
   Forget, Disconnect this browser and a phone's Sign out do. Deleted chats go by `removeThread`.
 - It asks the host before every read and write: `T3Host.mayKeep(environmentId)`. While that says
