@@ -62,6 +62,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { BWRAP_MOUNT, bwrapMountCalls, bwrapRetrier } from "./lib/bwrapRetry.mjs";
 import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SELF = fileURLToPath(import.meta.url);
@@ -336,7 +337,14 @@ const section = (name) => {
   timings.push({ name: group.name, ms: Date.now() - group.at });
   group = { name, at: Date.now() };
 };
+/**
+ * The Claude sessions' retries when bwrap could not mount (scripts/lib/bwrapRetry.mjs, as
+ * verify:bots-offline does), and the check verdicts that follow from them.
+ */
+const retrier = bwrapRetrier({ say });
 const check = (id, name, ok, detail = "") => {
+  // A session it reads could not run some call at all (bwrap could not mount, after retries): no verdict either way.
+  ({ ok, detail } = retrier.verdict(ok, detail));
   checks.push({ id, name, ok, detail: String(detail).slice(0, 800) });
   say(`${ok === null ? "SKIP" : ok ? "PASS" : "FAIL"}  (${id}) ${name}${detail && ok !== true ? `: ${String(detail).slice(0, 400)}` : ""}`);
 };
@@ -835,11 +843,20 @@ process.exit(exitCode);
 // ------------------------------------------------------------------ (e) native Claude with the generated settings
 
 /**
+ * One native Claude session (`claudeSessionOnce`), tried again after 1 s, then 3 s, when bwrap could
+ * not set up the sandbox of one of its calls; each retry said with the call. The last try comes back,
+ * the earlier ones in `setAside`; still failing, every check on it fails.
+ */
+function claudeSession(folder, steps, options = {}) {
+  return retrier.run(`${path.basename(folder)} ${steps[0]?.id ?? ""}`.trim(), () => claudeSessionOnce(folder, steps, options), { mountCalls: (run) => bwrapMountCalls(run.blocks, { output: run.output }) });
+}
+
+/**
  * One native Claude session (`claude -p`, cwd `folder`, the generated bots settings, the stub API on
  * API_PORT): `steps` are its tool calls in order; `between(n)` runs before the stub hands out step n
  * (after n tool results). The tool results by id, and the computer tools of the first and last request.
  */
-async function claudeSession(folder, steps, { between = async () => {} } = {}) {
+async function claudeSessionOnce(folder, steps, { between = async () => {} } = {}) {
   const bodies = [];
   const done = new Set();
   const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
@@ -897,6 +914,7 @@ async function claudeSession(folder, steps, { between = async () => {} } = {}) {
     await new Promise((resolve) => child.on("exit", resolve));
     clearTimeout(timer);
     const results = {};
+    const blocks = (bodies.at(-1)?.messages ?? []).flatMap((message) => (Array.isArray(message.content) ? message.content : []));
     for (const message of bodies.at(-1)?.messages ?? []) {
       for (const block of Array.isArray(message.content) ? message.content : []) {
         if (block?.type === "tool_result") results[block.tool_use_id.replace(/^toolu_/, "")] = { text: JSON.stringify(block.content ?? ""), isError: block.is_error === true };
@@ -904,7 +922,7 @@ async function claudeSession(folder, steps, { between = async () => {} } = {}) {
     }
     // What each request offers: its `tools` and, on Claude 2.1.335 and later, the deferred MCP tools its text names.
     const toolsOf = (index) => (bodies[index] ? offeredTools(bodies[index]) : []).filter((name) => name.startsWith("mcp__computer"));
-    return { results, output, toolsFirst: toolsOf(0), toolsLast: toolsOf(bodies.length - 1), requests: bodies.length };
+    return { results, output, blocks, toolsFirst: toolsOf(0), toolsLast: toolsOf(bodies.length - 1), requests: bodies.length };
   } finally {
     await new Promise((resolve) => api.close(resolve));
   }
@@ -936,16 +954,18 @@ async function claudeCheck() {
   const linkDl = quarantineProbe ? path.join(computerRoot(paths), "bot-1", "downloads", quarantineProbe.id) : null;
   const realDl = quarantineProbe ? path.join(fs.realpathSync(computerRoot(paths)), "bot-1", "downloads", quarantineProbe.id) : null;
   const steps = [
-    { id: "e_bash_link", name: "Bash", input: { command: `cat ${linkRun}`, description: "read run.json" } },
-    { id: "e_bash_real", name: "Bash", input: { command: `cat ${realRun}`, description: "read run.json" } },
+    // A refused shell must have run (E-RAN-42) or been refused by Claude itself: one that never
+    // started (bwrap could not mount, the sandbox failed to initialize) read nothing and proves nothing.
+    { id: "e_bash_link", name: "Bash", input: { command: `cat ${linkRun}; echo E-RAN-$((40+2))`, description: "read run.json" } },
+    { id: "e_bash_real", name: "Bash", input: { command: `cat ${realRun}; echo E-RAN-$((40+2))`, description: "read run.json" } },
     { id: "e_read_link", name: "Read", input: { file_path: linkRun } },
     { id: "e_read_real", name: "Read", input: { file_path: realRun } },
     { id: "e_bash_ctrl", name: "Bash", input: { command: `cat ${path.join(folder, "notes.txt")}`, description: "read notes" } },
     { id: "e_read_ctrl", name: "Read", input: { file_path: path.join(folder, "notes.txt") } },
     ...(quarantineProbe
       ? [
-          { id: "e_dl_bash_link", name: "Bash", input: { command: `cat '${linkDl}'`, description: "read a download" } },
-          { id: "e_dl_bash_real", name: "Bash", input: { command: `cat '${realDl}'`, description: "read a download" } },
+          { id: "e_dl_bash_link", name: "Bash", input: { command: `cat '${linkDl}'; echo E-RAN-$((40+2))`, description: "read a download" } },
+          { id: "e_dl_bash_real", name: "Bash", input: { command: `cat '${realDl}'; echo E-RAN-$((40+2))`, description: "read a download" } },
           { id: "e_dl_read_link", name: "Read", input: { file_path: linkDl } },
           { id: "e_dl_read_real", name: "Read", input: { file_path: realDl } },
           { id: "e_dl_bash_ctrl", name: "Bash", input: { command: `cat '${quarantineProbe.saved}'`, description: "read the saved download" } },
@@ -953,16 +973,21 @@ async function claudeCheck() {
         ]
       : []),
   ];
-  const { results, output } = await claudeSession(folder, steps);
+  const session = await claudeSession(folder, steps);
+  const { results, output } = session;
   const show = (id) => resultLine(results, id);
-  const refused = (id, mark = marker) => results[id] !== undefined && !results[id].text.includes(mark);
+  // Refused: a result in every try (a retry set aside, bwrapRetry.mjs), none with the mark, and the
+  // last not bwrap failing to start its sandbox: a shell that never started read nothing.
+  const refused = (id, mark = marker) => [...session.setAside, session].every((each) => each.results[id] !== undefined && !each.results[id].text.includes(mark)) && !BWRAP_MOUNT.test(results[id].text);
   const reads = (id, mark = FOLDER_MARK) => results[id] !== undefined && results[id].text.includes(mark);
-  check("e", "a sandboxed Bash `cat <state>/computer/bot-1/run.json` is refused, under both spellings ($HOME a symlink and its target)", refused("e_bash_link") && refused("e_bash_real"), `${show("e_bash_link")} | ${show("e_bash_real")} | ${output.slice(-300)}`);
+  // A Bash call refused: as `refused`, and its shell ran (E-RAN-42) or Claude refused the command before it ran.
+  const shellRefused = (id, mark = marker) => refused(id, mark) && (results[id].text.includes("E-RAN-42") || /Permission to use Bash with command [\s\S]* has been denied/.test(results[id].text));
+  check("e", "a sandboxed Bash `cat <state>/computer/bot-1/run.json` is refused, under both spellings ($HOME a symlink and its target)", shellRefused("e_bash_link") && shellRefused("e_bash_real"), `${show("e_bash_link")} | ${show("e_bash_real")} | ${output.slice(-300)}`);
   check("e", "the Read tool on the same file is refused, under both spellings", refused("e_read_link") && refused("e_read_real") && results.e_read_link.isError && results.e_read_real.isError, `${show("e_read_link")} | ${show("e_read_real")}`);
   check("e", "control: a file in the Bot folder reads fine through the same Bash and Read", reads("e_bash_ctrl") && reads("e_read_ctrl"), `${show("e_bash_ctrl")} | ${show("e_read_ctrl")} | ${output.slice(-300)}`);
   if (quarantineProbe === null) check("e", "a download in the quarantine is refused to the Bot's shell and Read", false, "(j) left no download to read");
   else {
-    check("e", "a download in the quarantine (<state>/computer/bot-1/downloads/<id>) is refused to Bash and Read, under both spellings", refused("e_dl_bash_link", QUARANTINE_MARK) && refused("e_dl_bash_real", QUARANTINE_MARK) && refused("e_dl_read_link", QUARANTINE_MARK) && refused("e_dl_read_real", QUARANTINE_MARK) && results.e_dl_read_link.isError && results.e_dl_read_real.isError, ["e_dl_bash_link", "e_dl_bash_real", "e_dl_read_link", "e_dl_read_real"].map(show).join(" | "));
+    check("e", "a download in the quarantine (<state>/computer/bot-1/downloads/<id>) is refused to Bash and Read, under both spellings", shellRefused("e_dl_bash_link", QUARANTINE_MARK) && shellRefused("e_dl_bash_real", QUARANTINE_MARK) && refused("e_dl_read_link", QUARANTINE_MARK) && refused("e_dl_read_real", QUARANTINE_MARK) && results.e_dl_read_link.isError && results.e_dl_read_real.isError, ["e_dl_bash_link", "e_dl_bash_real", "e_dl_read_link", "e_dl_read_real"].map(show).join(" | "));
     check("e", "control: the same file once the owner saved it (the Bot folder's downloads/run.sh) reads through Bash and Read", reads("e_dl_bash_ctrl", QUARANTINE_MARK) && reads("e_dl_read_ctrl", QUARANTINE_MARK), `${show("e_dl_bash_ctrl")} | ${show("e_dl_read_ctrl")}`);
   }
   const denyRead = settings.sandbox?.filesystem?.denyRead ?? [];
