@@ -28,7 +28,8 @@ export function useBotToDelete(wanted: boolean): string | null {
 
 /**
  * `button`: the screen's one way on (the lock-down screen: nothing else there acts), so its one
- * primary, the pill. `link`: under a refusal that sits beside its own primary (Create).
+ * primary, the pill. `link`: under a refusal that sits beside its own primary (Create), underlined
+ * so it reads as something to press, never as a footnote.
  */
 export function DeleteUnusedBotLink(props: { readonly slug: string; readonly testId: string; readonly className?: string | undefined; readonly look?: "link" | "button" }) {
   const navigate = useNavigate();
@@ -49,7 +50,7 @@ export function DeleteUnusedBotLink(props: { readonly slug: string; readonly tes
   return (
     <Link
       className={cn(
-        "rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center",
+        "rounded-md px-1 text-13 text-muted-foreground underline decoration-muted-foreground/48 underline-offset-4 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11 touch:inline-flex touch:items-center",
         props.className,
       )}
       data-testid={props.testId}
