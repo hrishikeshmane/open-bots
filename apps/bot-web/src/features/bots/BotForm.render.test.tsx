@@ -73,3 +73,25 @@ describe("the Bot form's limits", () => {
     expect(over.textContent).not.toContain("Expected a value");
   });
 });
+
+describe("the create form on a phone", () => {
+  // The form is a one-column grid: the column is as wide as its widest item's min-content. jsdom has
+  // no layout, so what holds the width is the classes that let the More options row shrink.
+  it("lets the More options hint shrink, so the form never grows past a phone's screen", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const value = draft({});
+    const two = [
+      { instanceId: "claude-bots", label: "Claude", driver: "claudeAgent", ready: true, note: null, models: [] },
+      { instanceId: "codex-bots", label: "Codex", driver: "codex", ready: true, note: null, models: [] },
+    ];
+    await act(async () => root!.render(<BotForm creating draft={value} fold issues={validateDraft(value)} onChange={() => {}} providers={two as never} sections={[]} />));
+    const hint = host.querySelector("[data-testid=more-options-hint]")!;
+    expect(hint.textContent).toBe("Role, instructions, what it runs on, sidebar");
+    expect(hint.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    expect(host.querySelector("[data-testid=more-options]")!.className.split(" ")).toContain("min-w-0");
+    // The label keeps its line while the hint gives way.
+    expect(host.querySelector("[data-testid=more-options-toggle] > span:first-child")!.className.split(" ")).toContain("shrink-0");
+  });
+});
