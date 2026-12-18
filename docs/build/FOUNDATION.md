@@ -357,7 +357,9 @@ setuid. Installed with no sudo and no system package, under `~/opne-bots-dev/too
     1 s, then 3 s (`session()`; the Bot folder stays as the try left it, so a protected write still
     fails), and for (w)'s independent writes just the failed call (`retryCalls`, the stub asks for it
     again). A third failure stays, and every check made on that session fails whatever it saw; the
-    summary counts the retries. Cause, measured 2026-12-16: a root service on that host that
+    summary counts the retries. `verify:rooms-offline` and the Claude part of
+    `verify:computer-offline` retry the same way, from the same helper (`scripts/lib/bwrapRetry.mjs`,
+    2026-12-18), and their checks that something was refused read every try. Cause, measured 2026-12-16: a root service on that host that
     patches every running JVM mounts a folder under `/tmp` **unbindable** in the host's own mount
     namespace, for about 0.2 s each, a few in a row, about every 30 minutes. An unprivileged bwrap
     copies the host's mounts into a namespace of its own, where they are locked, and the kernel

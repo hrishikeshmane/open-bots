@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const calls = vi.hoisted(() => ({ builds: 0, zones: 0 }));
+const calls = vi.hoisted(() => ({ builds: 0, zones: 0, refused: [] as Array<unknown> }));
 const previews = vi.hoisted(() => ({ version: 0, listeners: new Set<() => void>() }));
 const state = vi.hoisted(() => {
   const at = "2026-12-13T10:20:00Z";
@@ -23,6 +23,7 @@ const state = vi.hoisted(() => {
     rooms: { rooms: [] },
     channels: { list: null },
     routines: { routines: [] },
+    launcher: null as { instanceId: string; signInRefused: { at: string } | null } | null,
   };
 });
 
@@ -32,6 +33,7 @@ vi.mock("@open-bots/bot-kit/tasks", async (actual) => {
     ...real,
     buildTasks: (input: Parameters<typeof real.buildTasks>[0]) => {
       calls.builds += 1;
+      calls.refused.push(input.signInRefused);
       return real.buildTasks(input);
     },
   };
@@ -44,6 +46,7 @@ vi.mock("../../lib/handoffs", () => ({ useOpenHandoffs: () => state.open }));
 vi.mock("../../lib/rooms", () => ({ useRooms: () => state.rooms }));
 vi.mock("../channels/store", () => ({ useChannels: () => state.channels }));
 vi.mock("../connection/health", () => ({ useComputerUnreachable: () => false }));
+vi.mock("../connection/launcher", () => ({ useLauncher: () => state.launcher, launcherInfo: (probe: unknown) => probe }));
 vi.mock("../details/ui", () => ({
   browserZone: () => {
     calls.zones += 1;
@@ -82,6 +85,8 @@ beforeEach(() => {
   root = createRoot(host);
   calls.builds = 0;
   calls.zones = 0;
+  calls.refused = [];
+  state.launcher = null;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -160,5 +165,16 @@ describe("useTasks' shared build keeps every input it is made from", () => {
     wait(PREVIEW_BATCH_MS);
     arrive();
     expect(calls.builds).toBe(built + 1);
+  });
+});
+
+describe("useTasks and the launcher", () => {
+  it("hands Tasks the refused sign-in the launcher read (Claude's own code), with the Bots' instance", () => {
+    three();
+    expect(calls.refused.at(-1)).toBeNull();
+    state.launcher = { instanceId: "claude-bots", signInRefused: { at: "2026-12-13T10:25:00.000Z" } };
+    wait(60_000);
+    three();
+    expect(calls.refused.at(-1)).toEqual({ at: "2026-12-13T10:25:00.000Z", instanceId: "claude-bots" });
   });
 });

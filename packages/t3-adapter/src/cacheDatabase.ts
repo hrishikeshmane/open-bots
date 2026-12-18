@@ -7,6 +7,16 @@
  * Every operation succeeds or fails with `CacheDatabaseError`; `environmentCache.ts` reads any
  * failure as "no cache". A database that will not open (private mode, blocked, too slow) stays
  * off for the page's life.
+ *
+ * A page kept in the back/forward cache (or frozen) while its open of the database was still
+ * outstanding held that open, and an upgrade it had begun, for as long as it stayed there: the
+ * browser serves every later open of the database, in every page, behind it. So:
+ *   - an open is asked only while holding a Web Lock (`OPEN_LOCK`), kept until the browser has
+ *     answered it in this page; the next page asks for the lock first, and Chrome evicts a page in
+ *     the back/forward cache that holds a lock another page waits for, which drops its open;
+ *   - a page put away lets go: an open still upgrading is aborted (one whose upgrade has not
+ *     begun is aborted as it begins), its connection is closed (a write whose transaction began
+ *     still lands: a close waits for it), and the next call after the page is back opens again.
  */
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -128,9 +138,21 @@ function transact<A>(database: IDBDatabase, mode: IDBTransactionMode, operation:
   });
 }
 
-function openOnce(factory: IDBFactory) {
+/** An open in flight, for the page's put-away: `leave` gives it up (and aborts its upgrade, if under way). */
+interface Opening {
+  leave: (() => void) | null;
+  /** Given up because the page was put away: a reopen may follow, unlike any other failure. */
+  left: boolean;
+  /** Called once the browser has answered each open this attempt asked (success or error). */
+  readonly answered: () => void;
+  /** Opens asked and not answered yet. */
+  outstanding: number;
+}
+
+function openOnce(factory: IDBFactory, opening: Opening) {
   return Effect.callback<IDBDatabase, CacheDatabaseError>((resume) => {
     let settled = false;
+    let left = false;
     const settle = (effect: Effect.Effect<IDBDatabase, CacheDatabaseError>) => {
       if (settled) return;
       settled = true;
@@ -138,21 +160,53 @@ function openOnce(factory: IDBFactory) {
     };
     try {
       const request = factory.open(CACHE_DATABASE_NAME, CACHE_DATABASE_VERSION);
+      opening.outstanding += 1;
+      let heard = false;
+      const hear = () => {
+        if (heard) return;
+        heard = true;
+        opening.outstanding -= 1;
+        opening.answered();
+      };
+      // Its upgrade ends with it (an aborted upgrade leaves the database as it was); one not begun
+      // yet is aborted as it begins, and a connection that comes anyway is closed (`onsuccess`).
+      const abortUpgrade = () => {
+        try {
+          request.transaction?.abort();
+        } catch {
+          // already over
+        }
+      };
+      opening.leave = () => {
+        left = true;
+        abortUpgrade();
+        settle(Effect.fail(new CacheDatabaseError({ detail: "the page was put away" })));
+      };
       request.onupgradeneeded = () => {
+        if (left) return abortUpgrade();
         const database = request.result;
         for (const name of Array.from(database.objectStoreNames)) database.deleteObjectStore(name);
         database.createObjectStore(PAYLOAD_STORE);
         database.createObjectStore(META_STORE);
       };
       request.onsuccess = () => {
+        hear();
         if (settled) request.result.close();
         else settle(Effect.succeed(request.result));
       };
-      request.onerror = () => settle(Effect.fail(failure("open", request.error ?? "unknown error")));
+      request.onerror = () => {
+        hear();
+        settle(Effect.fail(failure("open", request.error ?? "unknown error")));
+      };
+      // Blocked is no answer: the request stays queued, and may still upgrade and succeed later.
       request.onblocked = () => settle(Effect.fail(failure("open", "blocked by another tab")));
     } catch (cause) {
       settle(Effect.fail(failure("open", cause)));
     }
+    // Given up (the call's time ran out): a connection that comes later is closed, never left open.
+    return Effect.sync(() => {
+      settled = true;
+    });
   });
 }
 
@@ -170,15 +224,99 @@ function deleteDatabase(factory: IDBFactory) {
 }
 
 /** A database a newer build wrote (VersionError) is discarded and opened fresh. */
-const open = (factory: IDBFactory) =>
-  openOnce(factory).pipe(
+const open = (factory: IDBFactory, opening: Opening) =>
+  openOnce(factory, opening).pipe(
     Effect.catchIf(
       (error) => error.detail.includes("VersionError"),
-      () => deleteDatabase(factory).pipe(Effect.andThen(openOnce(factory))),
+      () => deleteDatabase(factory).pipe(Effect.andThen(openOnce(factory, opening))),
     ),
   );
 
-export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLimits = CACHE_LIMITS): CacheDatabase {
+/**
+ * When the page is put away: `listen(putAway)` calls `putAway` as the page is kept in the
+ * back/forward cache (`pagehide` with `persisted`) or frozen (`freeze`), before it stops running.
+ */
+export interface PageLifecycle {
+  readonly listen: (putAway: () => void) => void;
+}
+
+/** The Web Lock an open of the cache database is asked under (one origin's pages share it). */
+export const OPEN_LOCK = "openbots:orchestration-cache:open";
+
+/**
+ * Runs `task` holding `OPEN_LOCK`, the lock released when its promise settles; rejects if the lock
+ * is not granted before `signal` aborts (null: a browser without AbortController; the wait then
+ * ends only when the lock is granted, and the caller ignores a grant that comes too late).
+ */
+export type OpenLock = (task: () => Promise<void>, signal: AbortSignal | null) => Promise<void>;
+
+/**
+ * The browser's Web Locks (`navigator.locks`: Chrome 69, Firefox 96, Safari 15.4), or null where
+ * there are none (the open is then asked without it, as before the lock). Nothing newer than the
+ * lock itself is needed: no `AbortSignal.any` or `AbortSignal.timeout` (Safari 17.4 and 16).
+ */
+export function browserOpenLock(scope: { readonly navigator?: unknown } = globalThis): OpenLock | null {
+  const locks = (scope.navigator as { readonly locks?: Pick<LockManager, "request"> } | undefined)?.locks;
+  if (typeof locks?.request !== "function") return null;
+  return (task, signal) => (signal === null ? locks.request(OPEN_LOCK, task) : locks.request(OPEN_LOCK, { signal }, task));
+}
+
+/** The browser's page events (`window`, `document`), or null where there are none (Node, a worker). */
+export function browserPageLifecycle(scope: { readonly addEventListener?: unknown; readonly document?: { readonly addEventListener?: unknown } } = globalThis): PageLifecycle | null {
+  const page = scope as unknown as Partial<Pick<Window, "addEventListener" | "document">>;
+  if (typeof page.addEventListener !== "function" || typeof page.document?.addEventListener !== "function") return null;
+  return {
+    listen: (putAway) => {
+      page.addEventListener!("pagehide", (event) => {
+        if ((event as PageTransitionEvent).persisted) putAway();
+      });
+      page.document!.addEventListener("freeze", putAway);
+    },
+  };
+}
+
+/**
+ * `run` (the open) asked holding the lock, which stays held until `held` settles. The wait for the
+ * lock gives up after `waitMs` or when `onStop`'s function is called (the page put away): a failed
+ * open, as any open that took too long. Anything else that goes wrong ASKING for the lock (a throw,
+ * a refusal) asks the open without it, as before the lock: never a cache turned off for the lock.
+ */
+function underLock(lock: OpenLock, run: () => Promise<IDBDatabase>, held: Promise<void>, waitMs: number, onStop: (stop: () => void) => void): Promise<IDBDatabase> {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    let state: "waiting" | "granted" | "given up" | "without" = "waiting";
+    const waiting = typeof AbortController === "function" ? new AbortController() : null;
+    const giveUp = (detail: string) => {
+      if (state !== "waiting") return;
+      state = "given up";
+      clearTimeout(timer);
+      waiting?.abort();
+      reject(new CacheDatabaseError({ detail }));
+    };
+    const timer = setTimeout(() => giveUp(`open: the cache's lock was not granted within ${waitMs} ms`), waitMs);
+    onStop(() => giveUp("the page was put away"));
+    const without = () => {
+      if (state !== "waiting") return;
+      state = "without";
+      clearTimeout(timer);
+      run().then(resolve, reject);
+    };
+    const task = () => {
+      // Granted after the wait was given up (no signal to cancel it): hold nothing, open nothing.
+      if (state !== "waiting") return Promise.resolve();
+      state = "granted";
+      clearTimeout(timer);
+      run().then(resolve, reject);
+      return held;
+    };
+    try {
+      lock(task, waiting?.signal ?? null).catch(without);
+    } catch {
+      without();
+    }
+  });
+}
+
+export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLimits = CACHE_LIMITS, page: PageLifecycle | null = null, lock: OpenLock | null = null): CacheDatabase {
   const timeout = Duration.millis(limits.operationMs);
   let current: Promise<IDBDatabase> | null = null;
   let disabled = false;
@@ -186,30 +324,72 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
   // Strictly increasing within a tab, so two saves in one millisecond keep their order.
   const usedAt = () => (lastUsedAt = Math.max(Date.now(), lastUsedAt + 1));
 
+  // The open in flight (to give up when the page is put away) and the connection it made.
+  let inFlight: (Opening & { readonly stopWaiting: () => void }) | null = null;
+  let connection: IDBDatabase | null = null;
+  page?.listen(() => {
+    if (inFlight !== null) inFlight.left = true;
+    inFlight?.leave?.();
+    inFlight?.stopWaiting();
+    inFlight = null;
+    // The next call after the page is back finds the connection closed and opens again (InvalidStateError).
+    connection?.close();
+    connection = null;
+  });
+
   const connect = Effect.suspend(() => {
     if (disabled) return Effect.fail(new CacheDatabaseError({ detail: "the cache database is off" }));
     if (current === null) {
-      const opening = Effect.runPromise(
-        open(factory).pipe(
-          Effect.timeout(timeout),
-          Effect.tap((database) =>
-            Effect.sync(() => {
-              database.onversionchange = () => {
-                // Another tab upgrades the layout: let it, and open again on the next call.
-                database.close();
-                if (current === opening) current = null;
-              };
-              database.onclose = () => {
-                if (current === opening) current = null;
-              };
-            }),
+      // The lock is held from before the open is asked until the browser answered every open it
+      // asked, not only until this page gave up on it: a page put away with its open outstanding
+      // keeps the lock, so the next page's wait for it has Chrome evict this one, open and all.
+      let finished = false;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      // While the lock is not granted yet: given up when the page is put away or the wait ran out.
+      let stopWaiting = () => {};
+      const attempt: Opening & { readonly stopWaiting: () => void } = {
+        leave: null,
+        left: false,
+        outstanding: 0,
+        answered: () => {
+          if (finished && attempt.outstanding === 0) release();
+        },
+        stopWaiting: () => stopWaiting(),
+      };
+      inFlight = attempt;
+      const run = () =>
+        Effect.runPromise(
+          open(factory, attempt).pipe(
+            Effect.timeout(timeout),
+            Effect.tap((database) =>
+              Effect.sync(() => {
+                if (inFlight === attempt) inFlight = null;
+                connection = database;
+                database.onversionchange = () => {
+                  // Another tab upgrades the layout: let it, and open again on the next call.
+                  database.close();
+                  if (current === opening) current = null;
+                  if (connection === database) connection = null;
+                };
+                database.onclose = () => {
+                  if (current === opening) current = null;
+                  if (connection === database) connection = null;
+                };
+              }),
+            ),
           ),
-        ),
-      );
+        ).finally(() => {
+          finished = true;
+          attempt.answered();
+        });
+      const opening: Promise<IDBDatabase> = lock === null ? run() : underLock(lock, run, held, limits.operationMs, (stop) => (stopWaiting = stop));
       current = opening;
       opening.catch(() => {
-        disabled = true;
-        current = null;
+        if (inFlight === attempt) inFlight = null;
+        // Given up because the page was put away: open again once it is back. Anything else: off.
+        if (!attempt.left) disabled = true;
+        if (current === opening) current = null;
       });
     }
     const pending = current;

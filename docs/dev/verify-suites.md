@@ -55,10 +55,16 @@ What each one exits (read from the scripts):
 
 The one failure they try again: bubblewrap now and then cannot mount a sandbox's root ("bwrap:
 Can't bind mount / on /: … Operation not permitted"; FOUNDATION §5a: it comes in bursts while other
-sandboxed work runs on the machine). bots-offline and codex-bots-offline run that session again
-after 1 s, then 3 s. computer-offline does the same for a Codex request (a thread's start or resume,
-a turn) that failed with it before the stub model saw anything, prints `NOTE … tried again`, and
-counts the retries in its last line. Any other error, or the same one a third time, stays a failure.
+sandboxed work runs on the machine). bots-offline, rooms-offline and computer-offline's Claude
+sessions run that session again after 1 s, then 3 s, from one helper (`scripts/lib/bwrapRetry.mjs`),
+each retry printed with the call that hit it; a session still not set up after its retries fails
+every check made on it. A check that something was not read reads every try, the ones set aside
+too, and a check about a refused shell also needs that shell to have run (its `*-RAN-42` line) or
+Claude to have refused the command: a shell that never started read nothing. codex-bots-offline,
+and computer-offline for a Codex request (a thread's start or resume, a turn), run it again when it
+failed with that error before the stub model saw anything (`codexOffline.mjs` `retryBwrapMount`),
+print `NOTE … tried again`, and count the retries in the last line. Any other error, or the same one
+a third time, stays a failure.
 
 No Claude session in bots-offline, rooms-offline or mcp-pins starts on settings Claude would
 ignore: a session given anything but its settings object (or `null`, for one with its own config
