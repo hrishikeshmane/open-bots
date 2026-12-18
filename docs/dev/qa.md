@@ -543,7 +543,7 @@ destructive fill) whose corners are less than half its height ("filled buttons a
 D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Settings group whose
 rows disagree about the icon tile (their titles start at two places), a line of words between a
 card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
-or a page wider than its window. `--strict` exits 1 when any is broken; with no `--widths` it shoots
+a page wider than its window, or a shortcut chip (a `kbd` on a button, a menu item or a palette row) where the main pointer is coarse ("no key hints on touch"). `--strict` exits 1 when any is broken; with no `--widths` it shoots
 1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
 insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
 The nightly workflow's `calm-audit` job runs `--strict --audit --dialogs` at the four shapes on a

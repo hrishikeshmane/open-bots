@@ -200,6 +200,10 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   hit area on those wider touch screens without moving what a phone's width shows.
   `scripts/test/touch-sizes.test.mjs` fails on a 44px size, hit area or inline 44px padding keyed
   on `max-md:` alone (an inline link in Hidden Bots hit 22px tall that way).
+- **No keys for a finger.** Where the main pointer is coarse (a phone, a touch tablet) a shortcut
+  chip on a control (the palette's Ctrl+1, a menu's Ctrl+, Save's Ctrl+Enter) is not drawn
+  (bot-ui theme.css); a key named inside a sentence stays. calm-shots holds it ("no key hints on
+  touch").
 - **A dialog on a short screen** (390px tall, a phone on its side) is at most the screen's height
   and scrolls, its footer stays at the bottom, and on a touch screen it keeps clear of the notch on
   either side.
