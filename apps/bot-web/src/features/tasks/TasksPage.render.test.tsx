@@ -324,14 +324,17 @@ describe("Tasks while the list scrolls (59-92 ms frames at 517 rows)", () => {
     }
   });
 
-  it("a scroll just before the page goes leaves no timer to fire after it (it fired into a torn-down page)", () => {
+  it("leaves no settle timer behind when the page closes mid-scroll (it would fire on a page that is gone)", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       tasks.value = { ...tasks.value, done: doneRows((index) => `Done ${index}`) };
       draw();
+      const idle = vi.getTimerCount();
       scrollTo(240);
+      expect(vi.getTimerCount()).toBeGreaterThan(idle);
       act(() => root.unmount());
       expect(vi.getTimerCount()).toBe(0);
+      root = createRoot(host);
     } finally {
       vi.useRealTimers();
     }
