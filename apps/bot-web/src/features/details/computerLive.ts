@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 
 import { t3 } from "../../connection/client";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
-import { useLauncherComputer } from "../../connection/launcherComputer";
+import { postComputerInput, useLauncherComputer } from "../../connection/launcherComputer";
 import { notifyRulesChanged, useBotRules } from "../../lib/savedRules";
 import { toast } from "../../lib/toast";
 import { useComputerCanOperate } from "./canOperate";
@@ -126,7 +126,8 @@ export function useComputerLive(bot: DetailsBot, options: { readonly fps?: numbe
     async (input: ComputerStreamInput | ComputerOwnerInput): Promise<string | null> => {
       const control = launcherControlClient();
       if (control === null) return "Connect this browser again first.";
-      const result = await control.computer.input(bot.slug, input);
+      // Counted for the Bot's stream: a frame poll already out when this was answered can't undo it.
+      const result = await postComputerInput(control, bot.slug, input);
       refresh();
       if (result.ok) return null;
       return result.code === "not_in_control" ? "Take over first." : result.error.replace(/^the computer didn't answer: /, "");

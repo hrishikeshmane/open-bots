@@ -31,6 +31,8 @@ vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 vi.mock("../../connection/client", () => ({ t3: { thread: { chatOutlineAtom: () => null }, computer: { framePainter: () => ({ paint: () => {}, stop: () => {} }) } } }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => control, useIsPhoneCredential: () => false }));
 vi.mock("../../connection/launcherComputer", () => ({
+  // The real one only counts the answer for the Bot's stream (none here).
+  postComputerInput: (client: { computer: { input: (botId: string, input: unknown) => unknown } }, botId: string, input: unknown) => client.computer.input(botId, input),
   useLauncherComputer: () => ({ status: "ready", info, refresh, apply: () => {} }),
   connectLauncherStream: (_client: unknown, _bot: string, handlers: { onConnectedChange: (connected: boolean) => void }) => {
     queueMicrotask(() => handlers.onConnectedChange(true));

@@ -42,6 +42,8 @@ vi.mock("../../connection/client", () => ({ t3: { thread: { chatOutlineAtom: () 
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => control, useIsPhoneCredential: () => phone }));
 vi.mock("../../connection/launcherCli", () => ({ launcherCli: () => ({ pairCommand: "openbots pair" }) }));
 vi.mock("../../connection/launcherComputer", () => ({
+  // The real one only counts the answer for the Bot's stream (none here).
+  postComputerInput: (client: { computer: { input: (botId: string, input: unknown) => unknown } }, botId: string, input: unknown) => client.computer.input(botId, input),
   useLauncherComputer: () =>
     status === "ready" ? { status, info, refresh, apply } : status === "error" ? { status, error: "unreachable", info, refresh, apply } : { status, refresh, apply },
   connectLauncherStream: (_client: unknown, _bot: string, handlers: { onConnectedChange: (connected: boolean) => void; onControl: (control: unknown) => void }) => {
