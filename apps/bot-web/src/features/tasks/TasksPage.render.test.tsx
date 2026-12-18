@@ -324,6 +324,19 @@ describe("Tasks while the list scrolls (59-92 ms frames at 517 rows)", () => {
     }
   });
 
+  it("a scroll just before the page goes leaves no timer to fire after it (it fired into a torn-down page)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      tasks.value = { ...tasks.value, done: doneRows((index) => `Done ${index}`) };
+      draw();
+      scrollTo(240);
+      act(() => root.unmount());
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("moves its window a few rows at a time", () => {
     // Each move draws its new rows in one frame: half a screen of them at once (8 here) and that
     // frame was missed now and then during a wheel. Scrolled 50 px at a time, a move draws a handful.
