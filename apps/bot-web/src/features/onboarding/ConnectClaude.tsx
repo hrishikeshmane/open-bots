@@ -342,6 +342,14 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [otherWay, setOtherWay] = useState(props.otherWayAtOnce);
+  // The button pressed to get here (Connect Claude, Sign in again) is gone, and with it the focus:
+  // the field the person pastes the code into takes it, never taken from anything that holds it.
+  const field = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (!props.needsCode) return;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (lost) field.current?.focus({ preventScroll: true });
+  }, [props.needsCode]);
   useEffect(() => {
     if (otherWay) return;
     const timer = window.setTimeout(() => setOtherWay(true), OTHER_WAY_AFTER_MS);
@@ -380,7 +388,7 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
             If the page shows a code, paste it here.
           </label>
           <div className="flex gap-2">
-            <Input autoComplete="off" className="min-w-0 flex-1" data-testid="connect-claude-code" id="connect-claude-code" nativeInput onChange={(event) => setCode(event.currentTarget.value)} spellCheck={false} value={code} />
+            <Input autoComplete="off" className="min-w-0 flex-1" data-testid="connect-claude-code" id="connect-claude-code" nativeInput ref={field} onChange={(event) => setCode(event.currentTarget.value)} spellCheck={false} value={code} />
             <Button className={PHONE_TAP} busy={sending} data-testid="connect-claude-code-send" disabled={code.trim() === ""} type="submit" variant={codeFirst ? "default" : "outline"}>
               {sending ? <Spinner className="size-4" /> : null}
               Continue

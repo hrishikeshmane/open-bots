@@ -144,3 +144,24 @@ describe("Sign in again, while the server still says signed in", () => {
     expect(onDone).toHaveBeenCalledWith(false);
   });
 });
+
+describe("the code field, once the sign-in page is open", () => {
+  it("takes the focus the pressed button took with it, so the code can be pasted at once", async () => {
+    launcher.current = waiting;
+    (document.activeElement as HTMLElement | null)?.blur();
+    await draw({ need: "ready", again: { tab: null, onDone: vi.fn() } });
+    expect(step()).toBe("browser");
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("connect-claude-code");
+  });
+
+  it("never takes it from something that holds it", async () => {
+    const other = document.createElement("button");
+    document.body.append(other);
+    other.focus();
+    launcher.current = waiting;
+    await draw({ need: "ready", again: { tab: null, onDone: vi.fn() } });
+    expect(step()).toBe("browser");
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+});
