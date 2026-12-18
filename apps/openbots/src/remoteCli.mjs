@@ -336,7 +336,10 @@ export function createRemoteCli(ctx) {
    * before those three (the web app's switch passes the last record's, so a phone's address stays).
    */
   async function enable({ httpsPort = values["https-port"], apply = values["no-apply"] !== true, gatePort: gateOverride, routerPort: routerOverride, preferredPort = null } = {}) {
-    if (!ctx.running()) die(...(ctx.notRunning ?? ((line) => [line, "SERVER_NOT_RUNNING"]))(`this install isn't running: \`${cli} start\` first, then \`${cli} url\``));
+    if (!ctx.running()) {
+      const [message, word] = (ctx.notRunning ?? ((line) => [line, "SERVER_NOT_RUNNING"]))(`this install isn't running: \`${cli} start\` first, then \`${cli} url\``);
+      die(message, word);
+    }
     const threeOrigins = values.ports !== undefined;
     const previous = readRemote(controlDir);
     let remotePorts = null;

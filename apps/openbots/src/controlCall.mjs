@@ -37,7 +37,10 @@ export function createControlCall({ layout, port, die, running, notRunning = (li
   }
 
   async function call(method, route, body, die) {
-    if (!running()) die(...notRunning(`this install isn't running: \`${cli} start\` first`));
+    if (!running()) {
+      const [message, word] = notRunning(`this install isn't running: \`${cli} start\` first`);
+      die(message, word);
+    }
     const secret = token();
     const proof = await challengeControl(port, secret, { attempts: 3 });
     if (proof.answer !== "ours") die(`the launcher API at ${controlUrl(port)} didn't prove it is this install's (${proof.answer === "none" ? "no answer" : `HTTP ${proof.status}`}); nothing was sent to it`, "NOT_THIS_INSTALL");
