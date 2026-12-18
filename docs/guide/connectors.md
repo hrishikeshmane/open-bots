@@ -161,6 +161,10 @@ Executor needs for the catalog and the sign-in window):
 openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/to/key
 ```
 
+If your Executor doesn't answer when OpenBots starts, OpenBots asks it again a few times over about
+a minute (Connect apps says "Getting apps ready…" meanwhile). After that, restarting OpenBots or
+`openbots executor start` asks again.
+
 ## Give a Bot an app
 
 Two ways:
