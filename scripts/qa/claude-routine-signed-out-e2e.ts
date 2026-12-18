@@ -4,7 +4,8 @@
 // signed in through the app's own Connect Claude with a made-up code, never a real account):
 //   due      the routine runs once and fails on the refused sign-in (never skipped silently,
 //            never retried by itself); its chat shows the sign-in card; the sidebar says so, and
-//            Tasks lists it under Needs you in the card's words with the card's Sign in;
+//            Tasks lists it under Needs you, naming the routine, with the card's Sign in and
+//            Open to try again (the chat, where the card's Try again is);
 //   again    signed in again (the launcher's own sign-in, what the app's Connect Claude calls):
 //            nothing runs by itself;
 //   retry    the card's Try again runs the ROUTINE again, once (its own prompt, as the routine),
@@ -99,9 +100,9 @@ try {
   await sleep(3000);
   const tasks = (await textIn(page, "main")).replace(/\n+/g, " | ");
   say(`     Tasks: ${tasks}`);
-  // A run that failed on the sign-in needs the person: under Needs you, in the card's words, with the card's Sign in.
-  const signedOutRow = (await page.evaluate("(() => { const row = document.querySelector('[data-testid=task-row][data-kind=signed-out]'); return row ? { line: row.querySelector('[data-testid=task-line]')?.textContent ?? '', signIn: !!row.querySelector('[data-testid=task-sign-in]') } : null; })()")) as { line: string; signIn: boolean } | null;
-  check("due: Tasks lists the run under Needs you, in the card's words, with its Sign in (never \"Nothing needs you\")", signedOutRow?.line === "Sign in to Claude again, then try again." && signedOutRow.signIn && !tasks.includes("Nothing needs you"), { row: signedOutRow, tasks });
+  // A run that failed on the sign-in needs the person: under Needs you, naming the routine, with the card's Sign in and the way to its Try again.
+  const signedOutRow = (await page.evaluate("(() => { const row = document.querySelector('[data-testid=task-row][data-kind=signed-out]'); return row ? { line: row.querySelector('[data-testid=task-line]')?.textContent ?? '', signIn: !!row.querySelector('[data-testid=task-sign-in]'), retry: row.querySelector('[data-testid=task-retry]')?.textContent ?? null } : null; })()")) as { line: string; signIn: boolean; retry: string | null } | null;
+  check("due: Tasks lists the run under Needs you, naming the routine, with its Sign in and Open to try again (never \"Nothing needs you\")", signedOutRow?.line === "Inbox check couldn't run: sign in to Claude again." && signedOutRow.signIn && signedOutRow.retry === "Open to try again" && !tasks.includes("Nothing needs you"), { row: signedOutRow, tasks });
   await page.screenshot(path.join(shots, "03-tasks-1440-light.png"));
   const phoneTasks = await stack.open(VIEWS.phone);
   await phoneTasks.goto(`${stack.web}/tasks`);

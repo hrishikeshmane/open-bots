@@ -50,7 +50,7 @@ medium muted above each group. Max width is the chat's (46rem).
 | An answer waiting for your Send | "Wrote an answer for {Bot}. Send it back?" (**one row**, on the Bot that wrote it) | | Open |
 | Held channel messages | "{n} messages held from Slack" | | Open |
 | A reply that hands back | its first line | | Open |
-| A run that failed on the sign-in (seen or not, a routine's too), until a later run of that Bot answers | the failure card's own words ("Sign in to Claude again, then try again.") | "Sign in" (the card's own: the provider's row in Settings) | Open |
+| A run that failed on the sign-in (seen or not, a routine's too), until a later run of that Bot answers | who to sign in to, and the routine when it was a routine's run ("Inbox check couldn't run: sign in to Claude again.", else "Sign in to Claude again.") | "Sign in" (the card's own: the provider's row in Settings) and "Open to try again" (the chat's card has Try again; the row can't run it itself) | Open |
 | A failed turn, not yet seen | the failure card's own words ("Couldn't reply", "Model not available") | "Open to try again" (the chat's card has Try again) | Open |
 
 A failure is a sign-in one the way the chat's card decides: by the server's class and code for it
@@ -58,6 +58,11 @@ A failure is a sign-in one the way the chat's card decides: by the server's clas
 signing in), by its words only when the server sent no class or code, and for Claude Bots also when
 the launcher read Claude's own refusal code inside that run (`signInRefused`). The sidebar's row
 reads it the same way.
+
+The row names the routine because the row's name is the Bot's: "OpenBot · Sign in to Claude
+again" said nothing about which of its runs failed. It drops the card's "then try again" because the
+row has no Try again of its own (a retry runs the failed turn or the routine again from the chat's
+card, which knows which); it says where Try again is instead, one tap away.
 
 "Open" is the whole row: Enter or a click opens the chat at the card (`?card=` rings it, the
 push's own path). How long it has waited is "42 min", "3 h", "Yesterday".

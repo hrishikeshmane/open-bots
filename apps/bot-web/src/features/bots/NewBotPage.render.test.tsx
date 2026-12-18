@@ -46,7 +46,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
     ...actual,
-    Link: (props: { readonly children?: unknown; readonly to?: string; readonly "data-testid"?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"] }, props.children as never),
+    Link: (props: { readonly children?: unknown; readonly to?: string; readonly "data-testid"?: string; readonly className?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"], className: props.className }, props.children as never),
     useNavigate: () => () => undefined,
   };
 });
@@ -137,7 +137,13 @@ describe("New Bot › Blank refused for room", () => {
       type("bot-name", "Draft Name");
       await act(async () => host!.querySelector<HTMLFormElement>("[data-testid=new-bot-form]")!.requestSubmit());
       expect(host!.querySelector("[data-testid=action-error]")?.textContent).toBe(refusal.error);
-      expect(host!.querySelector("[data-testid=create-refused-delete]")?.getAttribute("href") ?? null).toBe(link);
+      const refused = host!.querySelector("[data-testid=create-refused-delete]");
+      expect(refused?.getAttribute("href") ?? null).toBe(link);
+      if (refused) {
+        // Under the refusal it stays a link (Create is this form's one primary), underlined so it reads as pressable.
+        expect(refused.getAttribute("data-slot")).toBeNull();
+        expect(refused.classList.contains("underline")).toBe(true);
+      }
       sessionStorage.clear();
     }
   });
