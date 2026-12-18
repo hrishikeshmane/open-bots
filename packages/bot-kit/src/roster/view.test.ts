@@ -95,6 +95,16 @@ describe("attention for the roster", () => {
     expect(statusLine(failed)).toBe("Sign in to your provider again, then try again.");
   });
 
+  it("reads the failure by T3's class and code, as the chat's card does: a 401 asks for a sign-in whatever its words", () => {
+    const byCode = thread({ status: "failed", lastError: "Claude gave up after its retries.", lastErrorClass: "provider_error", lastErrorCode: "api_error_401", latestRunCompletedAt: at("09:00") });
+    expect(statusLine(byCode, deriveAttention(byCode), null, "Claude")).toBe("Sign in to Claude again, then try again.");
+    expect(statusLine({ ...byCode, lastErrorClass: null, lastErrorCode: null })).not.toMatch(/Sign in/);
+    // A network failure whose words mention a sign-in says the network's words.
+    const network = thread({ status: "failed", lastError: "Connection reset: the gateway answered \"You are not signed in\".", lastErrorClass: "transport_error", latestRunCompletedAt: at("09:00") });
+    expect(statusLine(network)).not.toMatch(/Sign in/);
+    expect(statusLine({ ...network, lastErrorClass: null })).toMatch(/Sign in/);
+  });
+
   it("says 'Model not available' for a model this account can't use, as the chat's card does (FI-12)", () => {
     const failed = thread({
       status: "failed",

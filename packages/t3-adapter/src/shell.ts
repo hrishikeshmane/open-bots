@@ -77,6 +77,8 @@ export function toAttentionInput(thread: OrchestrationV2ThreadShell): AttentionI
         ? { id: thread.pendingRuntimeRequest.id, kind: thread.pendingRuntimeRequest.kind, createdAt: isoOrNull(thread.pendingRuntimeRequest.createdAt) }
         : null,
     lastError: thread.lastError ?? null,
+    lastErrorClass: thread.lastErrorClass ?? null,
+    lastErrorCode: thread.lastErrorCode ?? null,
     latestRunCompletedAt: isoOrNull(thread.latestRunCompletedAt),
     lastVisitedAt: isoOrNull(thread.lastVisitedAt),
     activityRunStatus: thread.activityRunStatus ?? null,

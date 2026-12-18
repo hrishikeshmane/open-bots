@@ -12,14 +12,14 @@
 import type { AttentionInput, ChatQuestion, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 
 import { dayKey, epochOf } from "../chat/format.ts";
-import { failureAction, providerErrorReply } from "../chat/providerErrors.ts";
+import { failureWords } from "../chat/providerErrors.ts";
 import { CODEX_BOTS_INSTANCE_ID } from "../control/index.ts";
 import type { HandoffRecord } from "../handoffs/record.ts";
 import { replyMarker } from "../routines/outcome.ts";
 import { deriveAttention } from "../roster/attention.ts";
 import { waitingCards } from "../roster/cards.ts";
 import { freshHandBack } from "../status/needsYou.ts";
-import { pendingRequestLabel, rosterStatus, statusLine, summarizeMessage, type RosterThread } from "../roster/status.ts";
+import { pendingRequestLabel, rosterStatus, statusLine, summarizeMessage, threadFailureAction, type RosterThread } from "../roster/status.ts";
 import { repliesAskYou } from "../roster/view.ts";
 
 /** A chat as T3's shell lists it (an adapter `ThreadSummary` fits). */
@@ -97,6 +97,12 @@ export interface TasksInput {
   readonly unreachable?: boolean;
   /** Who each provider instance signs in with ("Claude", "Codex"; chat `signInName`), by instance id. */
   readonly signInNames?: Readonly<Record<string, string>>;
+  /**
+   * A turn of the Claude Bots that Claude refused for its sign-in, as the launcher read it by Claude
+   * Code's own code (`BotsProviderInfo.signInRefused`): when (ISO) and the Bots' instance. Null or
+   * absent while no refusal stands (it clears on a turn that works or a new sign-in).
+   */
+  readonly signInRefused?: { readonly at: string; readonly instanceId: string } | null;
 }
 
 /**
@@ -201,10 +207,23 @@ function works(chat: TaskChat): boolean {
   return state === "working" || state === "thinking";
 }
 
-/** The chat's failure is the provider refusing the sign-in, as its card says (chat `failureAction`, read as the sidebar reads it). */
-function signedOut(thread: RosterThread): boolean {
-  const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;
-  return failureAction({ failureClass: "unknown", code: null, message: thread.lastError ?? null, retryable: null, words: errorReply }) === "sign-in";
+/** How far the launcher's refused frame may sit outside a run's start and end and still be that run's (its own reading's slack). */
+const REFUSED_BEFORE_START_MS = 1_000;
+const REFUSED_AFTER_END_MS = 60_000;
+
+/**
+ * The chat's failure is the provider refusing the sign-in: as its card says, by T3's class and code
+ * (roster `threadFailureAction`, the sidebar's reading), or because the launcher read Claude's own
+ * refusal code inside this run of the Claude Bots. Never for a failure T3 classed as the network's
+ * unless its code is a sign-in's.
+ */
+function signedOut(thread: RosterThread & Pick<TaskChat, "latestRunStartedAt" | "latestRunCompletedAt">, refused: TasksInput["signInRefused"]): boolean {
+  if (threadFailureAction(thread) === "sign-in") return true;
+  if (!refused || thread.model?.instanceId !== refused.instanceId || thread.lastErrorClass === "transport_error") return false;
+  const at = epochOf(refused.at);
+  const started = epochOf(thread.latestRunStartedAt);
+  const ended = epochOf(thread.latestRunCompletedAt);
+  return at !== null && started !== null && ended !== null && at >= started - REFUSED_BEFORE_START_MS && at <= ended + REFUSED_AFTER_END_MS;
 }
 
 export function buildTasks(input: TasksInput): Tasks {
@@ -246,9 +265,11 @@ export function buildTasks(input: TasksInput): Tasks {
     const thread: RosterThread = { ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } };
     // A run that failed on the sign-in needs the person until a later run of that Bot answers, seen
     // or not: its line is the chat card's own words, and it lands where the card's Sign in does.
-    if (chat.status === "failed" && signedOut(thread) && !answeredSince(chat, bot)) {
+    if (chat.status === "failed" && signedOut(thread, input.signInRefused) && !answeredSince(chat, bot)) {
       const instanceId = chat.model?.instanceId ?? "";
-      const line = statusLine(thread, attention, null, input.signInNames?.[instanceId] ?? null);
+      const signInTo = input.signInNames?.[instanceId] ?? null;
+      // The launcher's reading alone (T3's words and code name no sign-in): the card's sign-in words.
+      const line = threadFailureAction(thread) === "sign-in" ? statusLine(thread, attention, null, signInTo) : failureWords("sign-in", { provider: signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false }).message;
       waiting.push({ key: `signed-out:${chat.id}`, kind: "signed-out", slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at: epochOf(chat.latestRunCompletedAt), requestId: null, other: null, detail: null, signInRow: instanceId === CODEX_BOTS_INSTANCE_ID ? "codex" : "claude" });
       busy.add(chat.id);
       continue;

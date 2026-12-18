@@ -53,6 +53,12 @@ medium muted above each group. Max width is the chat's (46rem).
 | A run that failed on the sign-in (seen or not, a routine's too), until a later run of that Bot answers | the failure card's own words ("Sign in to Claude again, then try again.") | "Sign in" (the card's own: the provider's row in Settings) | Open |
 | A failed turn, not yet seen | the failure card's own words ("Couldn't reply", "Model not available") | "Open to try again" (the chat's card has Try again) | Open |
 
+A failure is a sign-in one the way the chat's card decides: by the server's class and code for it
+(a 401 is a sign-in whatever its words say; a network failure is never one because its words mention
+signing in), by its words only when the server sent no class or code, and for Claude Bots also when
+the launcher read Claude's own refusal code inside that run (`signInRefused`). The sidebar's row
+reads it the same way.
+
 "Open" is the whole row: Enter or a click opens the chat at the card (`?card=` rings it, the
 push's own path). How long it has waited is "42 min", "3 h", "Yesterday".
 
