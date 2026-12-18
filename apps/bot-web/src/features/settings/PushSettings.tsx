@@ -421,7 +421,7 @@ export function PushSettings() {
     const old = push.status === "error" && push.httpStatus === 404;
     return (
       <Section id="push" title="Push to your phone">
-        <Row description={push.status === "error" ? (old ? NEEDS_UPDATE : push.error) : "Checking…"} title="Push" />
+        <Row description={push.status === "error" ? (old ? NEEDS_UPDATE : push.error) : "Checking…"} title="Push" {...(push.status === "error" ? {} : { testId: "push-loading" })} />
       </Section>
     );
   }
