@@ -466,6 +466,70 @@ QA without the lifecycle UI: `node scripts/qa/chat-bot.ts --root <scratch> [--sl
 makes a Bot on :4773 (`--cleanup <projectId>` removes it, `--fill <threadId>` adds history).
 Rendering guide: `docs/research/14-t3-chat-implementation-guide.md`.
 
+### The / menu's provider commands
+
+After the chat's own actions the `/` menu lists the provider's commands (`provider.slashCommands`)
+and the person's skills (`provider.skills`, from disk). `providerMenuCommands` in
+`features/chat/composerExtras.tsx` drops `/clear` and `/compact` where Start fresh and Tidy up are
+offered, and every name in `UNLISTED_PROVIDER_COMMANDS` for that provider's driver: a command that
+(i) writes a file outside the chat, (ii) prints a home or internal path, or (iii) changes the Bot's
+own instructions or settings. Every other command stays, also one OpenBots has no word for. The
+list is a list, not a gate: a command typed out in full still goes to the provider as before.
+
+Matching is by the command's name within the provider's command list, never the skills list, so a
+person's skill of the same name stays. The command list itself carries no source (name,
+description, argument hint only): a command file of the person's own that took a built-in's name
+would be hidden with it.
+
+What each of Claude Code's commands does in a Claude Bot's chat (Claude Code 2.1.351 on the stub
+stack, each picked from the menu and sent, some also with an argument; files compared before and
+after under the launcher's state and the server's home):
+
+| Command | In a Bot's chat | Rule | Menu |
+| --- | --- | --- | --- |
+| `/goal` | "No goal set. Usage: /goal <condition>"; with one, Claude keeps working toward it | | listed |
+| `/usage` | One line about the subscription | | listed |
+| `/code-review` | A reply, through a helper | | listed |
+| `/context` | A context table with the full paths of the Bot's CLAUDE.md, AGENTS.md, SOUL.md and others | ii | hidden |
+| `/loop` | A reply; repeats a prompt on an interval in this conversation | | listed |
+| `/reload-skills` | "Reloaded skills: … available" | | listed |
+| `/dataviz` | A reply (a bundled skill) | | listed |
+| `/update-config` | Asks Claude to change Claude Code's settings (hooks, permissions, env) | iii | hidden |
+| `/verify` | A reply (a bundled skill) | | listed |
+| `/debug` | Starts a debug log in the Bots' Claude home and tells Claude to name its path | i, ii | hidden |
+| `/simplify` | A reply (a bundled skill) | | listed |
+| `/batch` | Asks for an instruction to plan across helpers | | listed |
+| `/fewer-permission-prompts` | Asks Claude to add allow rules to the folder's settings | iii | hidden |
+| `/doctor` | Asks Claude to fix the setup: trim CLAUDE.md, make auto mode the default, pre-approve commands | iii | hidden |
+| `/schedule` | "We're having trouble connecting with your remote claude.ai account…" | | listed |
+| `/claude-api` | A reply (a bundled skill) | | listed |
+| `/run` | A reply (a bundled skill) | | listed |
+| `/run-skill-generator` | Asks Claude to write a skill into the folder's `.claude/skills` | iii | hidden |
+| `/plugin-authoring` | Asks Claude to write a hooks module into the Bots' Claude home | iii | hidden |
+| `/agents` | "The /agents wizard has been removed…" with the path of the Bots' Claude home | ii | hidden |
+| `/auto-mode-setup` | The usage of an apply step that writes rules to user or project settings | iii | hidden |
+| `/autocompact` | The window; with a size, writes it into the Claude settings every Bot shares | i | hidden |
+| `/color` | "Session color set to: …" | | listed |
+| `/config` | The keys; with `key=value`, writes the Claude settings every Bot shares | i | hidden |
+| `/output-style` | The styles; with one, writes the folder's `.claude/settings.local.json` and changes how the Bot writes | i, iii | hidden |
+| `/effort` | Its usage; with a level, this session only | | listed |
+| `/fast` | "Fast mode is not available in the Agent SDK" | | listed |
+| `/focus` | "/focus isn't available here yet" | | listed |
+| `/heapdump` | Writes a heap snapshot and a diagnostics file into the server's home; prints both paths | i, ii | hidden |
+| `/init` | Asks Claude to create or rewrite the folder's CLAUDE.md | iii | hidden |
+| `/mcp` | "1 MCP server: 1 connected … Use /mcp in the terminal for details." | | listed |
+| `/model` | The models; with a name, this session only | | listed |
+| `/__remote-workflow` | An error: only in a remote session | | listed |
+| `/workflow-launch-exec` | "… nothing executed." | | listed |
+| `/reload-plugins` | "Reloaded: 0 plugins …" | | listed |
+| `/rename` | Renames Claude's own record of the session | | listed |
+| `/security-review` | Runs git in the Bot's folder and prints git's error or usage text | | listed |
+| `/insights` | Writes an HTML usage report into the Bots' Claude home; Claude is handed its path | i | hidden |
+| `/recap` | A one-line recap | | listed |
+| `/list-agents` | "This session: … No subagents, teammates or other Claude sessions" | | listed |
+| `/team-onboarding` | A reply | | listed |
+| `/clear`, `/compact` | Start fresh and Tidy up are these, said in the chat | | hidden where offered |
+
 ### The feed's window
 
 A long chat renders only the rows near the view (`features/chat/feedWindow.ts`, the rules, pure;
