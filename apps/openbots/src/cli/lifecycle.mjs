@@ -446,7 +446,11 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   }
   // What the supervisor started stays in its group after it exits (a run of the server's CLI it
   // began as it stopped writes the server's database): stopped means that is gone too. Only once
-  // this stop has seen the supervisor exit: its group's id is that pid (processGroup.mjs).
+  // this stop has seen the supervisor exit: its group's id is that pid (processGroup.mjs). A second
+  // layer: settleGroup's own leader check answers [] wherever this does (supervisorAlive means a
+  // process holds that pid), and processGroup.test.mjs holds it, which is why taking this look out
+  // fails no test. They differ only when the supervisor exits between the two looks; then this one
+  // settles nothing, and neither signals.
   const left = supervisorAlive(cli, pid) ? [] : await settleGroup(pid);
   clearRunFiles(cli);
   cli.say("OpenBots stopped");
