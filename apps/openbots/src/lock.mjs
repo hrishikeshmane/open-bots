@@ -13,6 +13,16 @@
 //
 // `withLock` holds a lock for the async calls `fn` makes: one of them acquiring the same file again
 // throws at once, where it would wait for itself.
+//
+// LOCK ORDER. A process that holds one of these locks and takes another takes them in this order,
+// never the reverse, so two processes can never each hold what the other waits for:
+//   1. `<control>/grant-<botId>.lock` (control/grants.mjs: a Bot's grant apply, revoke or refresh),
+//   2. `<control>/bots-settings.lock` (control/botsSettings.mjs: every ensure of the Bots' settings;
+//      a grant write ends with one).
+// An ensure is synchronous and never starts a grant write, so 2 is never held while 1 is taken
+// (test/grantsWriters.test.mjs runs both orders across two processes). The stores' own locks
+// (devices, browsers, origins, remote, push subscriptions) each guard one small file's
+// read-modify-write and are taken by neither 1 nor 2.
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
