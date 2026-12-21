@@ -19,17 +19,27 @@
 //   - redaction (a deleted Bot's messages, the delete dialog's "this computer's copy"): the host
 //     lists the keys in `redact.json` (it never writes the journal), and the journal's writer cuts
 //     those lines to their keys (`kind: "redacted"`, dedup intact) when it opens and on
-//     `redactPending()`; with no gateway running the service applies it (`applyRedaction`).
+//     `redactPending()`; with no gateway running the service applies it (`applyRedaction`). Both
+//     processes' writes of the list hold its lock, and a clear removes only the keys it applied.
 // Files 0600, dirs 0700, every path through control/fsguard.mjs (no symlink on the way).
 import * as fs from "node:fs";
 
 import { readManaged, resolveManaged, writeManaged } from "../control/fsguard.mjs";
+import { withLockSync } from "../lock.mjs";
 
 export const JOURNAL_DIR = "journal";
 export const SEEN_FILE = "seen.json";
 export const CURSORS_FILE = "cursors.json";
 export const HOST_FILE = "host.json";
 export const REDACT_FILE = "redact.json";
+/**
+ * The launcher adds to a surface's redaction list and the gateway (another process) clears it, each
+ * a read-modify-write: both hold `<list>.lock` across it (a store's own lock: synchronous, a few
+ * milliseconds, no other lock taken while held), so an addition is never written over by a clear
+ * that read before it. Waited for on the launcher's thread, so short.
+ */
+const REDACT_LOCK_WAIT_MS = 2_000;
+const redactLock = (channelsDir, file) => resolveManaged(channelsDir, [`${file}.lock`], { create: true }).path;
 /**
  * Past this the gateway drops the lines the host has read. The host reads the whole journal every
  * 1 to 2 s on the launcher's one thread (`readJournal`), so this bounds that read: measured in the
@@ -76,20 +86,28 @@ function parseLines(text) {
 const redactedLine = (line) => ({ v: line.v, seq: line.seq, key: line.key, eventId: line.eventId ?? null, kind: "redacted", receivedAt: line.receivedAt, source: line.source });
 
 /** The host's side: these keys' lines are to be redacted (added to redact.json; applied by the journal's writer). */
-export function requestRedaction(channelsDir, surface, keys) {
+export function requestRedaction(channelsDir, surface, keys, { lockWaitMs = REDACT_LOCK_WAIT_MS } = {}) {
   // One file per surface (`redact-telegram.json`): two gateways never rewrite one file.
   const file = surfaceFile(REDACT_FILE, surface);
-  const stored = readJson(channelsDir, [file]) ?? {};
-  const pending = new Set([...(Array.isArray(stored[surface]) ? stored[surface] : []), ...keys.filter((key) => typeof key === "string")]);
-  writeManaged(channelsDir, [file], `${JSON.stringify({ ...stored, version: 1, [surface]: [...pending] })}\n`, { mode: 0o600 });
+  // Not taken in time: throws (the caller says the journal couldn't be redacted), writing nothing.
+  withLockSync(
+    redactLock(channelsDir, file),
+    () => {
+      const stored = readJson(channelsDir, [file]) ?? {};
+      const pending = new Set([...(Array.isArray(stored[surface]) ? stored[surface] : []), ...keys.filter((key) => typeof key === "string")]);
+      writeManaged(channelsDir, [file], `${JSON.stringify({ ...stored, version: 1, [surface]: [...pending] })}\n`, { mode: 0o600 });
+    },
+    { timeoutMs: lockWaitMs },
+  );
 }
 
 /**
  * Applies redact.json to a surface's journal (an atomic rewrite), then clears it. Only the journal's
  * writer may call it while a gateway runs (its own `redactPending`); otherwise the service does.
- * Returns how many lines were cut.
+ * Returns how many lines were cut. `beforeClear` (after the cut, before the list's lock) and
+ * `beforeClearWrite` (under it, before the write): tests only.
  */
-export function applyRedaction(channelsDir, surface) {
+export function applyRedaction(channelsDir, surface, { lockWaitMs = REDACT_LOCK_WAIT_MS, beforeClear = () => {}, beforeClearWrite = () => {} } = {}) {
   const file = surfaceFile(REDACT_FILE, surface);
   const stored = readJson(channelsDir, [file]);
   const keys = new Set(Array.isArray(stored?.[surface]) ? stored[surface] : []);
@@ -105,8 +123,20 @@ export function applyRedaction(channelsDir, surface) {
     });
     if (cut > 0) writeManaged(channelsDir, segments, lines.map((line) => `${JSON.stringify(line)}\n`).join(""), { mode: 0o600 });
   }
-  const { [surface]: _done, ...rest } = stored;
-  writeManaged(channelsDir, [file], `${JSON.stringify({ ...rest, version: 1 })}\n`, { mode: 0o600 });
+  beforeClear();
+  // Only the keys applied here leave the list: one the launcher added meanwhile stays for the next
+  // apply. Not taken in time: throws, and the applied keys stay listed (applying again cuts nothing more).
+  withLockSync(
+    redactLock(channelsDir, file),
+    () => {
+      const now = readJson(channelsDir, [file]) ?? {};
+      const left = (Array.isArray(now[surface]) ? now[surface] : []).filter((key) => !keys.has(key));
+      const { [surface]: _done, ...rest } = now;
+      beforeClearWrite();
+      writeManaged(channelsDir, [file], `${JSON.stringify({ ...rest, version: 1, ...(left.length > 0 ? { [surface]: left } : {}) })}\n`, { mode: 0o600 });
+    },
+    { timeoutMs: lockWaitMs },
+  );
   return cut;
 }
 

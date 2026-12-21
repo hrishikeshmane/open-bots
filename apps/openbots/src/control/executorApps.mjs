@@ -26,9 +26,9 @@
 // Bot's saved grant already names (an app removed and added back, a look-alike name) is refused
 // before it is made, and removed again if Executor slugged it onto one anyway.
 import * as crypto from "node:crypto";
-import * as dns from "node:dns/promises";
 import * as net from "node:net";
 
+import { LOOKUP_UNANSWERED, systemLookupInChild } from "../childLookup.mjs";
 import { LAUNCHER_DEFAULT_PORTS } from "../notify/egress.mjs";
 import { quarantineSlug, readQuarantine, releaseSlug } from "./appQuarantine.mjs";
 import { connectorBotIds, getAllowlist, installedApps, readInstalled } from "./connectors.mjs";
@@ -112,9 +112,10 @@ const portOf = (url) => Number(url.port || (url.protocol === "https:" ? 443 : 80
  * never a link-local, metadata or unspecified address, and on this computer never one of
  * OpenBots' own ports, the user's other app server (3773/3774) or Executor itself. A name is
  * resolved once (`lookup`) and its addresses held to the same rules; Executor connects by
- * itself later, so this is a check of what the owner typed, not a pin.
+ * itself later, so this is a check of what the owner typed, not a pin: hence the system's own
+ * answer (Executor's resolver), asked in a child process so it never holds the launcher's stop (childLookup.mjs).
  */
-export async function validateSourceUrl(raw, { paths, executorUrl = null, lookup = (host) => dns.lookup(host, { all: true, verbatim: true }) } = {}) {
+export async function validateSourceUrl(raw, { paths, executorUrl = null, lookup = systemLookupInChild() } = {}) {
   if (typeof raw !== "string") throw new GuardError(400, "url must be a string", "bad_url");
   const value = raw.trim();
   if (value.length === 0 || value.length > MAX_SOURCE_URL) throw new GuardError(400, `the URL must be 1-${MAX_SOURCE_URL} characters`, "bad_url");
@@ -136,7 +137,9 @@ export async function validateSourceUrl(raw, { paths, executorUrl = null, lookup
   else {
     try {
       addresses = (await lookup(host)).map((entry) => entry.address);
-    } catch {
+    } catch (error) {
+      // No answer in time is not "no such name": refused, so an address nobody checked never passes.
+      if (error?.code === LOOKUP_UNANSWERED) throw new GuardError(400, `couldn't look up ${host} in time`, "dns_failed");
       // Executor resolves it again; an unknown name is its "can't reach" (the probe), not ours.
       addresses = [];
     }

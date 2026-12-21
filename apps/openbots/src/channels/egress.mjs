@@ -20,6 +20,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import * as net from "node:net";
 
+import { boundedLookupAll } from "../boundedLookup.mjs";
 import { EgressError, LAUNCHER_DEFAULT_PORTS, resolveServer } from "../notify/egress.mjs";
 
 export { EgressError };
@@ -81,7 +82,12 @@ export function checkSlackUrl(value, { testOrigin = null } = {}) {
  * (`url.protocol` https: or http:). Slack's names go through `resolveServer` with no private
  * address allowed; the test origin is loopback by construction.
  */
-export async function resolveSlackTarget(checked, { lookup } = {}) {
+// Slack's and Telegram's names are looked up on the event loop with one deadline (boundedLookup.mjs):
+// a lookup in flight never holds the exit of a gateway or of the launcher (its token check), and
+// every request still goes only to the address resolveServer checked (`once`, wsClient.mjs).
+const CHANNEL_LOOKUP = boundedLookupAll();
+
+export async function resolveSlackTarget(checked, { lookup = CHANNEL_LOOKUP } = {}) {
   if (checked.kind === "test") {
     return { url: new URL(`http://127.0.0.1:${checked.port}`), host: "127.0.0.1", port: checked.port, address: "127.0.0.1", family: 4, private: true };
   }
@@ -228,7 +234,7 @@ export function checkTelegramUrl(value, { testOrigin = null } = {}) {
  * status, headers, body, bytes, url }`. Redirects are refused outright (the Bot API never sends
  * one; a file download is a plain GET). `sink`: stream the body, still capped by `maxBytes`.
  */
-export async function telegramRequest(value, { method = "GET", headers = {}, body, testOrigin = null, lookup, timeoutMs = 15_000, maxBytes = MAX_JSON_BYTES, sink } = {}) {
+export async function telegramRequest(value, { method = "GET", headers = {}, body, testOrigin = null, lookup = CHANNEL_LOOKUP, timeoutMs = 15_000, maxBytes = MAX_JSON_BYTES, sink } = {}) {
   const checked = checkTelegramUrl(value, { testOrigin });
   const target = checked.kind === "test" ? await resolveSlackTarget(checked) : await resolveServer({ url: new URL(`https://${checked.host}`), host: checked.host, port: 443, path: "" }, { allowPrivate: false, ...(lookup ? { lookup } : {}) });
   const result = await once(target, { method, path: checked.path, headers, body, timeoutMs, maxBytes, sink });
