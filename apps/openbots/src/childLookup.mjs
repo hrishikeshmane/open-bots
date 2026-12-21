@@ -12,8 +12,8 @@
 // But getaddrinfo in this process runs in libuv's thread pool, and the process's exit waits for it
 // (`process.exit` included; an AbortSignal or an unref'd socket does not free it): on a network
 // whose DNS never answers one lookup held `openbots stop` until the resolver gave up. So the same
-// call runs in a child process instead: an exit never waits for a child process, the child is
-// unref'd with its pipe, killed at the deadline, and killed when this process exits.
+// call runs in a child process instead: an exit never waits for a child process, and the child is
+// killed at the deadline and when this process exits (so none outlives the launcher).
 //
 // The answer is held to the same rules as before; what changes is only what happens when there is
 // no answer: no answer within the deadline, a child that could not start, crashed or wrote nothing
@@ -87,8 +87,6 @@ export function systemLookupInChild({ timeoutMs = SYSTEM_LOOKUP_TIMEOUT_MS, spaw
         return reject(unanswered(hostname, error?.code ?? "no child"));
       }
       track(child);
-      child.unref();
-      child.stdout?.unref?.();
       let settled = false;
       let text = "";
       const finish = (error, list) => {
@@ -106,8 +104,7 @@ export function systemLookupInChild({ timeoutMs = SYSTEM_LOOKUP_TIMEOUT_MS, spaw
         if (error) reject(error);
         else resolve(list);
       };
-      // The deadline is the one thing that keeps a waiting caller's event loop alive (bounded): the
-      // child and its pipe are unref'd, and `process.exit` waits for neither a timer nor a child.
+      // The bound on a caller's wait; `process.exit` waits for neither this timer nor the child.
       const timer = setTimeout(() => finish(unanswered(hostname, `no answer within ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
       child.on("error", (error) => finish(unanswered(hostname, error?.code ?? "no child")));
       child.stdout?.setEncoding("utf8");
