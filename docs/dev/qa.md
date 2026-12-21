@@ -458,6 +458,16 @@ symlink, no 127.0.0.2, bubblewrap's argument limit and tools dir, a skill Claude
 shell cannot plant there), rooms-offline 32
 with 4 N/A (the `/proc` checks), mcp-pins 12, none skipped (measured on `main` 3cfb2eb6, Claude
 Code 2.1.345, macOS 15.8).
+
+Since Claude Code 2.1.352 (stable from 2026-12-19) the Linux `safety` jobs are red on GitHub's
+`ubuntu-latest` (Ubuntu 26.04): bots-offline about 123 of 163, computer-offline 63 of 65,
+rooms-offline 9 FAIL lines, and in the browser suite `rules-e2e`. All of them fail the same way:
+every sandboxed command fails `apply-seccomp: write /proc/self/setgroups (nested userns is
+capability-restricted …)`. The cause is Claude's, not a tree's. Claude Code 2.1.352 runs the
+runner's `/usr/bin/bwrap`, which is under Ubuntu's `bwrap-userns-restrict` profile, ahead of
+OpenBots' copy, and its seccomp stage is refused there ([sandbox.md](sandbox.md#which-bwrap-claude-code-runs)).
+It fails closed (no command ran). A count that differs from those numbers, or a FAIL line of
+another kind, is a new failure.
 `scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
 run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
 column: the nightly runs one Claude and one Codex, not yours.
