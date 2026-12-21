@@ -123,7 +123,7 @@ export { newerVersion };
  */
 export function sandboxSetupLine({ support, why = null, release = {}, full = false, has }) {
   // Claude Code's own stage is refused inside the sandbox: no package or step of OpenBots' fixes it.
-  if (nestedUsernsRefused(support)) return `can't run here: ${NESTED_USERNS_LINE}${full ? ` (${support.missing.join(", ")})` : ""}`;
+  if (nestedUsernsRefused(support)) return `can't run here: ${NESTED_USERNS_LINE}${full ? ` (${[...support.missing, ...(support.warnings ?? [])].join(", ")})` : ""}`;
   const detail = why ?? support.missing.join(", ");
   if (support.fix) {
     return `can't run safely here yet: this computer's AppArmor blocks their sandbox. Run \`${support.fix.command}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\` again${full ? ` (${support.fix.why}; undo: \`${support.fix.undo}\`; ${detail})` : ""}`;
@@ -501,7 +501,8 @@ async function setupSteps(ctx, { out, liveRow }) {
       }
       support = botsSandboxSupport(paths);
     }
-    if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check${support.binaries?.bwrap ? ` (${short(path.dirname(support.binaries.bwrap))})` : ""}`, false);
+    if (support.available && nestedUsernsRefused(support)) warn(SAFETY, sandboxSetupLine({ support, why, release, full }));
+    else if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check${support.binaries?.bwrap ? ` (${short(path.dirname(support.binaries.bwrap))})` : ""}`, false);
     else {
       sandboxReady = false;
       warn(SAFETY, sandboxSetupLine({ support, why, release, full }));

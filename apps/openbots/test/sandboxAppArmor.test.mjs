@@ -247,6 +247,10 @@ describe("what setup, status and the tools command say", () => {
     const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
     const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: nested, executorTrouble: () => null, serviceEnv: {} });
     assert.deepEqual(first, { id: "sandbox", text: `the sandbox isn't ready: every command a Bot runs would fail here. ${NESTED_USERNS_LINE}` });
+    // As sandboxSupport sends it: the sandbox on (Claude refuses each command itself), the line a warning.
+    const warned = { available: true, missing: [], warnings: [`bwrap (fails the sandbox trial: ${NESTED_USERNS_REFUSED})`], binaries: {}, toolsBin: null, fix: null };
+    assert.equal(sandboxSetupLine({ support: warned, release: { ID: "ubuntu" }, has: () => true }), `can't run here: ${NESTED_USERNS_LINE}`);
+    assert.deepEqual(statusBlockers(layout, { env: {}, platform: "linux", sandbox: warned, executorTrouble: () => null, serviceEnv: {} })[0], first);
     // bot-kit's readiness reads the launcher's line by these words (readiness/runBlocker.ts NESTED_USERNS_MARK).
     assert.ok(NESTED_USERNS_REFUSED.includes("can't make a user namespace of their own with capabilities"));
     fs.rmSync(root, { recursive: true, force: true });

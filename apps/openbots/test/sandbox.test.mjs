@@ -266,9 +266,13 @@ describe("sandbox tools on the bots PATH", () => {
     assert.deepEqual(asked, [[path.join(tools, "bwrap"), sha256(SCRIPT)], [path.join(sys, "bwrap"), null]], "both are tried, the system's with no recorded hash");
 
     // Ubuntu 26.04: /usr/bin/bwrap under its own AppArmor profile, whose commands get no capabilities.
+    // Claude refuses every command itself there, so it is a warning: the Bots still answer and use their apps.
     const refused = sandboxSupport({ ...base, trial: trial({ [path.join(sys, "bwrap")]: NESTED_USERNS_REFUSED }) });
-    assert.equal(refused.available, false);
-    assert.deepEqual(refused.missing, [`bwrap (fails the sandbox trial: ${path.join(sys, "bwrap")}, which Claude Code runs ahead of OpenBots' own: ${NESTED_USERNS_REFUSED})`]);
+    assert.deepEqual([refused.available, refused.missing], [true, []]);
+    assert.ok(refused.warnings.includes(`bwrap (fails the sandbox trial: ${path.join(sys, "bwrap")}, which Claude Code runs ahead of OpenBots' own: ${NESTED_USERNS_REFUSED})`), refused.warnings.join("\n"));
+    // Any other failure of that bwrap still makes the sandbox unavailable.
+    const broken = sandboxSupport({ ...base, trial: trial({ [path.join(sys, "bwrap")]: "a write under the read-only root succeeded from inside it: no mount isolation" }) });
+    assert.deepEqual([broken.available, broken.missing], [false, [`bwrap (fails the sandbox trial: ${path.join(sys, "bwrap")}, which Claude Code runs ahead of OpenBots' own: a write under the read-only root succeeded from inside it: no mount isolation)`]]);
     assert.equal(sandboxFix(refused, { platform: "linux", arch: "x64", restricted: true, pins: { x64: {} }, exists: () => true, rootTools: { dir: null, problems: [] } }), null, "the AppArmor step does not fix it: not offered");
 
     // Older than the floor: said, as for any system bwrap (distributions patch old versions).

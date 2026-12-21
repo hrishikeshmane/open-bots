@@ -28,8 +28,10 @@ The trial also asks the one thing Claude Code's sandbox needs inside bwrap: ever
 starts through Claude's seccomp stage (its `apply-seccomp`, PID 1 of the sandbox), which makes a
 user namespace of its own and needs its capabilities there to set the filter that keeps the command
 from making more. So the trial runs `unshare -U true` and then `unshare -Ur true` inside: a
-namespace made but its capabilities refused fails the trial (`NESTED_USERNS_REFUSED`); none made
-at all passes (Claude's stage goes on without one, measured with a user namespace capped at one);
+namespace made but its capabilities refused is `NESTED_USERNS_REFUSED`, a WARNING (`sandboxSupport`
+keeps the sandbox on: Claude refuses each command itself, so nothing runs unsandboxed, and the Bots
+still answer and use their apps; setup, `openbots status` and the Sandbox row say every command
+fails, and why); none made at all passes (Claude's stage goes on without one, measured with a user namespace capped at one);
 no `unshare` is not judged. Measured on GitHub's runners: refused under Ubuntu 26.04's own profile
 for `/usr/bin/bwrap` (`bwrap-userns-restrict`, children as `unpriv_bwrap`) and under the AppArmor
 step's `openbots-sandboxed`, where every sandboxed command then failed
@@ -78,7 +80,7 @@ check catches the fourth row (follow-up: a trial that does).
 The last row is what the step installs, and it is not enough for Claude Code: the capabilities it
 withholds are the ones Claude's seccomp stage needs inside the sandbox (above), so with the
 restriction on every Bot's command still fails after the step (bots-offline 124 of 164 on stock
-24.04 with Claude Code 2.1.345 and 2.1.352, 123 of 163 on 26.04). The trial now says so. Giving
+24.04 with Claude Code 2.1.345 and 2.1.352, 123 of 163 on 26.04). Setup and status now say so. Giving
 the stage those capabilities means giving them to a program at a path the person can write (the
 `claude` binary), which is the restriction turned off for them: not done.
 

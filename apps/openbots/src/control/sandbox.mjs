@@ -707,8 +707,8 @@ export const NESTED_USERNS_REFUSED =
 /** Where the words for NESTED_USERNS_REFUSED point a person: the troubleshooting section. */
 export const NESTED_USERNS_GUIDE_URL = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/troubleshooting.md#every-command-a-bot-runs-fails";
 
-/** Whether a sandboxSupport answer is unavailable because of NESTED_USERNS_REFUSED (no tool to install fixes it). */
-export const nestedUsernsRefused = (support) => support?.available === false && (support.missing ?? []).some((entry) => entry.includes(NESTED_USERNS_REFUSED));
+/** Whether a sandboxSupport answer says NESTED_USERNS_REFUSED (a warning; no tool to install fixes it). */
+export const nestedUsernsRefused = (support) => [...(support?.missing ?? []), ...(support?.warnings ?? [])].some((entry) => entry.includes(NESTED_USERNS_REFUSED));
 
 /** Why, for setup and status when nestedUsernsRefused, and where to read more. */
 export const NESTED_USERNS_LINE = `Claude Code's sandbox needs a user namespace with capabilities inside bubblewrap, and this computer's AppArmor withholds them. See ${NESTED_USERNS_GUIDE_URL}`;
@@ -972,9 +972,13 @@ export function sandboxSupport({ platform = process.platform, env = process.env,
     warnings.push(`${binaries.bwrap} is ${systemVersion}, older than ${floorText}, which fixed CVE-2026-87766 (your distribution may have patched it): \`openbots tools install\` puts OpenBots' build first`);
   }
   const missing = [...toolsProblems.map((problem) => (problem === outdated ? problem : `sandbox tools changed: ${problem}`)), ...SANDBOX_BINARIES.filter((binary) => binaries[binary] === null)];
+  // Claude Code's own stage refused inside the sandbox (NESTED_USERNS_REFUSED): the sandbox is on and
+  // Claude refuses every command itself, so nothing runs unsandboxed; it is said loudly (setup, status,
+  // the Sandbox row) without stopping the Bots, which still answer and use their apps.
+  const trialProblem = (entry, problem) => (problem === NESTED_USERNS_REFUSED ? warnings : missing).push(entry);
   if (binaries.bwrap) {
     const problem = trial(binaries.bwrap, { sha256: recordedSha256(binaries.bwrap, "bwrap", built.toolsBin) });
-    if (problem) missing.push(`bwrap (fails the sandbox trial: ${problem})`);
+    if (problem) trialProblem(`bwrap (fails the sandbox trial: ${problem})`, problem);
   }
   // Claude Code 2.1.352 and later run the first bwrap in a root-owned folder of their PATH ahead of
   // one in the person's own folders (claudeBwrap). When that is another binary, it is tried too:
@@ -987,7 +991,7 @@ export function sandboxSupport({ platform = process.platform, env = process.env,
       warnings.push(`Claude Code runs ${claude} ahead of OpenBots' own bwrap, and it is ${version}, older than ${floorText}, which fixed CVE-2026-87766 (your distribution may have patched it)`);
     }
     const problem = trial(claude, { sha256: null });
-    if (problem) missing.push(`bwrap (fails the sandbox trial: ${claude}, which Claude Code runs ahead of OpenBots' own: ${problem})`);
+    if (problem) trialProblem(`bwrap (fails the sandbox trial: ${claude}, which Claude Code runs ahead of OpenBots' own: ${problem})`, problem);
   }
   if (binaries.socat) {
     const problem = relayTrial(binaries.socat, { sha256: recordedSha256(binaries.socat, "socat", built.toolsBin) });

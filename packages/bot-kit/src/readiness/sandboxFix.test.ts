@@ -140,6 +140,14 @@ describe("Claude Code's sandbox refused inside bubblewrap on the Sandbox row", (
     expect(row?.hint).toContain("Nothing runs unsandboxed.");
   });
 
+  it("as the launcher sends it (the sandbox on, the line a warning): a warning row, and Bots are not stopped", () => {
+    const row = report(info({ available: true, missing: [], warnings: [NESTED], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(row).toMatchObject({ status: "warning", summary: SANDBOX_NESTED_USERNS_SUMMARY });
+    expect(row?.blocking).not.toBe(true);
+    expect(row?.hint).toContain("Every command a Bot runs fails");
+    expect(botRunBlocker(report(info({ available: true, missing: [], warnings: [NESTED], fix: null })))).toBeNull();
+  });
+
   it("a refused run says the same", () => {
     const blocker = botRunBlocker(report(info({ available: false, missing: [NESTED], fix: null })));
     expect(blocker).toMatchObject({ checkId: "sandbox", title: "Bots can't run commands here", details: null });

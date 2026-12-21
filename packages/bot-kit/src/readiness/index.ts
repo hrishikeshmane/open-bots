@@ -344,7 +344,8 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
   const seatbelt = seatbeltFailed(info);
   // The launcher's botTmpTooLong line (sandbox.mjs): the folder's path is too long for the sandbox's
   // sockets (Linux) or Claude's temp folder (macOS), and it names the setting to change.
-  const nested = (info?.sandbox.missing ?? []).some((entry) => entry.includes(NESTED_USERNS_MARK));
+  const nested = [...(info?.sandbox.missing ?? []), ...warnings].some((entry) => entry.includes(NESTED_USERNS_MARK));
+  const nestedHint = `Claude Code runs each command through a stage of its own inside the sandbox that needs a user namespace with capabilities, and this computer's AppArmor withholds them, so every command fails. Nothing runs unsandboxed. What works and what doesn't: ${NESTED_USERNS_GUIDE}.`;
   const tooLong = (info?.sandbox.missing ?? []).find((entry) => /\bis too long for (?:the sandbox's sockets|Claude's sandbox)\b/u.test(entry)) ?? null;
   switch (sandboxState(info)) {
     case "unknown":
@@ -358,6 +359,10 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         ...(info === null ? {} : { hint: "Update OpenBots on your computer." }),
       });
     case "sandboxed":
+      if (nested) {
+        // Claude Code refuses every command itself here: said, without stopping Bots that still answer and use their apps.
+        return check({ ...base, status: "warning", action: null, summary: SANDBOX_NESTED_USERNS_SUMMARY, hint: `${nestedHint} ${warnings.join(" ")}` });
+      }
       if (warnings.length > 0) {
         // A bwrap older than 0.12.0 (CVE-2026-87766) that still runs: say so, never block.
         return check({ ...base, status: "warning", action: null, summary: "On and required. Bots' commands run in the sandbox.", hint: warnings.join(" ") });
@@ -389,7 +394,7 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           status: "error",
           blocking: true,
           summary: SANDBOX_NESTED_USERNS_SUMMARY,
-          hint: `Claude Code runs each command through a stage of its own inside the sandbox that needs a user namespace with capabilities, and this computer's AppArmor withholds them, so every command would fail. Nothing runs unsandboxed. What works and what doesn't: ${NESTED_USERNS_GUIDE}. ${missing}`,
+          hint: `${nestedHint} ${missing}`,
           commands: [],
         });
       }
