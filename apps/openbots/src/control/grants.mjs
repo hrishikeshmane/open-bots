@@ -40,7 +40,7 @@ import * as path from "node:path";
 
 import { nodeCommand } from "../env.mjs";
 import { botFolder, botIdentity, ceilingViolation, importCeiling, storedBotState, writeBotMcpConnectors } from "./bots.mjs";
-import { ensureBotsSettings } from "./botsSettings.mjs";
+import { ensureBotsSettingsWhenFree } from "./botsSettings.mjs";
 import { connectorEnsureState, connectorSandboxPolicy, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
 import {
   assertBotId,
@@ -218,9 +218,9 @@ function readBundle(paths, botId) {
   return { snapshot: index.snapshot, manifest, mcp: JSON.parse(files["mcp.json"]), claudeSettings: files["claude-settings.json"] ? JSON.parse(files["claude-settings.json"]) : null };
 }
 
-/** Recomputes the managed connector rules (every installed Bot) into the bots settings. */
+/** Recomputes the managed connector rules (every installed Bot) into the bots settings; another process's ensure is waited for off the thread. */
 export function syncConnectorRules(paths) {
-  return ensureBotsSettings(paths);
+  return ensureBotsSettingsWhenFree(paths);
 }
 
 /** What the bundle's own per-Bot rules deny on paths that the bots settings (global) must cover too. */
@@ -273,7 +273,7 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
     assertWithinCeiling(paths, botId, state, allowlist);
   } catch (error) {
     // What is installed may be above the cap too (it was lowered): paused at once, not at the next ensure.
-    if (readInstalled(paths.connectorsDir, botId) !== null) syncConnectorRules(paths);
+    if (readInstalled(paths.connectorsDir, botId) !== null) await syncConnectorRules(paths);
     throw error;
   }
   const { config, problem } = readExecutorConfig(paths, { dev });
@@ -350,7 +350,7 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
   writeManaged(paths.connectorsDir, [botId, "allowlist.json"], `${JSON.stringify(allowlist, null, 2)}\n`);
   writeManaged(paths.connectorsDir, [botId, "manifest.json"], `${JSON.stringify(bundle.manifest, null, 2)}\n`);
   writeInstalled(paths.connectorsDir, botId, { entry, snapshot: bundle.snapshot, mcpJson: installed.path, installedAt: new Date().toISOString() });
-  const info = syncConnectorRules(paths);
+  const info = await syncConnectorRules(paths);
   const tools = bundle.manifest.servers?.connectors?.tools ?? [];
   return {
     botId,
@@ -390,7 +390,7 @@ export function revokeAll(paths, botId) {
     // The audit outlives the grant: what the Bot did with its apps stays readable.
     const archived = archiveAudit(paths, botId);
     const deleted = removeConnectors(paths.connectorsDir, botId);
-    syncConnectorRules(paths);
+    await syncConnectorRules(paths);
     return { deleted, uninstalled: mcpJson?.removed ?? false, mcpJson: mcpJson?.path ?? null, archivedAudit: archived };
   });
 }
@@ -472,7 +472,7 @@ export async function refreshGrants(paths, { app } = {}, { dev = false, beforeAp
   }
   // A refresh refused (e.g. above a lowered cap) must not leave the installed grant running: the
   // ensure pauses what is installed above its cap.
-  if (failed.length > 0) syncConnectorRules(paths);
+  if (failed.length > 0) await syncConnectorRules(paths);
   return { refreshed, failed };
 }
 

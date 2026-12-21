@@ -235,6 +235,11 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
   MCP server name at its cap is 200 KB): 409 `sandbox_limit` (`botsSettings.mjs assertRoomForBot`,
   from the last ensure's full size and the folders it did not list yet). bot-web chooses the words
   by the code (bot-kit `bots/capacity.ts` `createRefusalWords`): delete a Bot first.
+- And a Bot made while another process (a CLI command) holds the Bots' settings lock for more than
+  20 s (`CREATE_LOCK_WAIT_MS`): 409 `settings_busy`, naming its pid, before anything is made, since
+  the new folder's denies could not be written. The launcher waits for that lock off its thread
+  (`ensureBotsSettingsWhenFree`), never takes it from a live holder, and readiness names the holder
+  once it has held it 15 s (`settingsLockProblem`).
 - The ensure knows the bytes before it writes. Past Claude's limit, or with more Bot folders than its
   scan lists (2,000), it writes the lock-down (`botsRules.mjs lockdownRules`): every tool denied
   (`LOCKDOWN_TOOLS`), no MCP server allowed, the sandbox on and required whatever the options say,

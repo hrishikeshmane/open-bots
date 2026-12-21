@@ -13,7 +13,7 @@
 //   GET|PUT /v1/bots/:botId/memory/<path>              a memory file (MEMORY.md, USER.md, memory/**/*.md): never
 //                                                      through a symlink, atomic, If-Match on its revision
 import * as Bots from "./bots.mjs";
-import { assertRoomForBot } from "./botsSettings.mjs";
+import { assertRoomForBot, awaitSettingsWritable, settingsLockBusy } from "./botsSettings.mjs";
 import { uncoveredBotFolders } from "./botsSettingsState.mjs";
 import * as Memory from "./memory.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
@@ -24,6 +24,8 @@ import { assertDeviceStateChange } from "./stateScope.mjs";
  * `computerHost` may be null.
  */
 export function botsRoutes({ paths, readJson, finishBotDelete, removeBotRecord, afterFolderChange, sweepLater, roomHost, computerHost, onError }) {
+  /** The one cover of uncovered folders under way (GET /v1/bots asks for it again on every list). */
+  let covering = null;
   return [
     ["GET", ["v1", "bots"], async () => {
       // A delete cut off after its folder went (the page reloaded or closed between its steps):
@@ -31,7 +33,12 @@ export function botsRoutes({ paths, readJson, finishBotDelete, removeBotRecord, 
       for (const botId of Bots.unfinishedDeletes(paths)) await finishBotDelete(botId);
       const listing = Bots.listBots(paths);
       // A folder the bots settings don't list yet (made through T3 directly, or renamed): cover it now.
-      if (uncoveredBotFolders(paths).length > 0) await afterFolderChange();
+      if (uncoveredBotFolders(paths).length > 0) {
+        covering ??= afterFolderChange().finally(() => (covering = null));
+        // Another process holds the Bots' settings: the list answers now, the cover lands once it
+        // ends (readiness says who holds them).
+        if (!settingsLockBusy(paths)) await covering;
+      }
       return listing;
     }],
     ["GET", ["v1", "bots", ":bot", "state"], (_request, params) => Bots.getBotState(paths, params.bot)],
@@ -51,6 +58,8 @@ export function botsRoutes({ paths, readJson, finishBotDelete, removeBotRecord, 
     ["POST", ["v1", "bots", ":bot", "folder"], async (request, params) => {
       Bots.assertBotId(params.bot);
       await readJson(request);
+      // A Bot whose denies can't be written now (another process holds the settings) is refused before anything is made (409 settings_busy).
+      await awaitSettingsWritable(paths, paths.createLockWaitMs === undefined ? {} : { waitMs: paths.createLockWaitMs });
       // One Bot more than OpenBots can keep apart is refused before anything is made (409 bots_limit, sandbox_limit).
       assertRoomForBot(paths, params.bot);
       return afterFolderChange(Bots.createBotFolder(paths, params.bot));

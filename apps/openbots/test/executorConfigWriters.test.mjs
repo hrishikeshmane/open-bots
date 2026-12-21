@@ -13,6 +13,8 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { STATE_FILE } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { readAppsOff, readExecutorConfig, writeExecutorConfig } from "../src/control/executor.mjs";
 import { allowLocalOrigin } from "../src/control/executorApps.mjs";
@@ -135,6 +137,65 @@ describe("the launcher turning apps on while the CLI turns them off", () => {
       assert.equal(readAppsOff(paths), null, "the off went with the setup");
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a turn-on's setup and the Bots' settings it re-applies", () => {
+  /** A state with the Bots' provider set up (its settings ensured once), as a turn-on finds it. */
+  function botsMachine() {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "oe-")));
+    const state = path.join(root, "state");
+    const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+    fs.mkdirSync(layout.root, { recursive: true });
+    const paths = controlPaths(layout, { home: root });
+    fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
+    ensureBotsSettings(paths, { env: { PATH: "/usr/bin:/bin" } });
+    const settings = path.join(paths.claudeBotsDir, "settings.json");
+    const ensuredAt = () => JSON.parse(fs.readFileSync(path.join(paths.controlDir, STATE_FILE), "utf8")).lastEnsure?.at ?? null;
+    return { root, state, paths, settings, ensuredAt };
+  }
+
+  it("declined because apps were turned off meanwhile: no settings re-applied for a config that was never written", async () => {
+    const m = botsMachine();
+    try {
+      const before = { bytes: fs.readFileSync(m.settings), at: m.ensuredAt() };
+      let offs = 0;
+      const bindError = async () => {
+        if (offs++ === 0) {
+          const off = await cliOff(m);
+          assert.equal(off.exitCode, 0, off.stderr);
+        }
+        return null;
+      };
+      const result = await turnOnExecutor(m.paths, { port: 45999, hostProblem: null, bindError, ensureRuntime: async () => assert.fail("nothing is installed or started after the off") }).catch((error) => error);
+      assert.equal(result?.declined, "off", String(result?.stack ?? JSON.stringify(result)));
+      assert.equal(readExecutorConfig(m.paths, { dev: false }).config, null);
+      assert.equal(m.ensuredAt(), before.at, "no ensure ran for the declined setup");
+      assert.deepEqual(fs.readFileSync(m.settings), before.bytes, "the Bots' settings are as they were");
+    } finally {
+      fs.rmSync(m.root, { recursive: true, force: true });
+    }
+  });
+
+  it("set up: the Bots' settings are re-applied after executor.json is written and before anything uses it", async () => {
+    const m = botsMachine();
+    try {
+      const before = m.ensuredAt();
+      let seen = null;
+      // The first use of the new config: the runtime's install (then Executor's start).
+      const ensureRuntime = async () => {
+        const written = fs.statSync(path.join(m.paths.controlDir, "executor.json")).mtimeMs;
+        seen = { at: m.ensuredAt(), writtenAt: written };
+        throw new Error("stops here in this test");
+      };
+      const result = await turnOnExecutor(m.paths, { port: 45999, hostProblem: null, bindError: async () => null, ensureRuntime }).catch((error) => error);
+      assert.equal(result?.reason, "install", String(result?.stack ?? JSON.stringify(result)));
+      assert.ok(seen !== null, "the runtime step ran");
+      assert.notEqual(seen.at, before, "an ensure ran between the setup and the first use");
+      assert.ok(Date.parse(seen.at) >= Math.floor(seen.writtenAt) - 1, `that ensure ran after executor.json was written (${seen.at} vs ${new Date(seen.writtenAt).toISOString()})`);
+    } finally {
+      fs.rmSync(m.root, { recursive: true, force: true });
     }
   });
 });

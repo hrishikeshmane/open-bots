@@ -112,7 +112,7 @@ import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { ensureBotsSettings } from "./botsSettings.mjs";
+import { ensureBotsSettings, ensureBotsSettingsWhenFree } from "./botsSettings.mjs";
 import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
@@ -271,6 +271,8 @@ export async function startControlServer({
   guardRecheckAfterMs = RECHECK_AFTER_MS,
   /** The tool guard's check (t3Guard/api.mjs probeT3Guard); tests pass one that fails first. */
   guardCheck = probeT3Guard,
+  /** The recheck's timers (`{ setTimer, clearTimer }`, t3Guard/recheck.mjs); tests run them by hand. */
+  guardRecheckTimers = {},
   extraOrigins = [],
   onError = () => {},
   notifier = null,
@@ -442,10 +444,18 @@ export async function startControlServer({
    * An ensure that first checks the recorded T3 origin answers as T3 (the t3-code URL pin depends
    * on it). `probe: null` skips the check (no stale verdict is kept either): T3 is still starting.
    */
+  // Another process's ensure (the CLI's) is waited for off this thread; the probes are taken once
+  // the lock is free, right before the write (botsSettings.mjs ensureBotsSettingsWhenFree).
   const ensure = async (options = {}, { probe } = {}) => {
-    const t3Probe = probe === null ? null : (probe ?? (await probeT3(readEndpoints(paths).t3)));
-    const t3GuardProbe = await guardProbe();
-    const result = ensureBotsSettings(paths, { ...options, t3Probe, t3GuardProbe });
+    let t3GuardProbe;
+    const result = await ensureBotsSettingsWhenFree(paths, {
+      ...options,
+      prepare: async () => {
+        const t3Probe = probe === null ? null : (probe ?? (await probeT3(readEndpoints(paths).t3)));
+        t3GuardProbe = await guardProbe();
+        return { t3Probe, t3GuardProbe };
+      },
+    });
     guardRecheck?.after(t3GuardProbe);
     return result;
   };
@@ -469,10 +479,13 @@ export async function startControlServer({
         check: guardProbe,
         ensure: (verdict) => {
           // Stopped with this API (its close): only a Bots provider still there is written.
-          if (fs.existsSync(paths.claudeBotsDir)) ensureBotsSettings(paths, { t3GuardProbe: verdict });
+          // Tried once, in the turn the check resolved in: a lock another process holds throws, and
+          // the check and this ensure come again later (the guarded tools stay as they are).
+          if (fs.existsSync(paths.claudeBotsDir)) ensureBotsSettings(paths, { t3GuardProbe: verdict, lockTimeoutMs: 0 });
         },
         afterMs: guardRecheckAfterMs,
         onError,
+        ...guardRecheckTimers,
       })
     : null;
   /**
@@ -1265,11 +1278,13 @@ export async function startControlServer({
   if (ensureOnStart && fs.existsSync(paths.claudeBotsDir)) {
     void (async () => {
       try {
-        const verdict = await guardProbe();
-        ensureBotsSettings(paths, { t3GuardProbe: verdict });
+        let verdict;
+        await ensureBotsSettingsWhenFree(paths, { prepare: async () => ({ t3GuardProbe: (verdict = await guardProbe()) }) });
         guardRecheck?.after(verdict);
       } catch (error) {
         onError(error);
+        // Not written (another process held the settings past the wait): the check and its ensure come again.
+        guardRecheck?.after({ ok: false });
       }
     })();
   }
