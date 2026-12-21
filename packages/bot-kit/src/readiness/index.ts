@@ -21,7 +21,7 @@ import { mcpWarnings, planWarning, plural, settingsWarnings } from "./warnings.t
 import { serverLinksCheck } from "./serverLinks.ts";
 import { setAsideCheck } from "./setAside.ts";
 import { mcpServerLabel } from "./mcpOptIns.ts";
-import { NESTED_USERNS_GUIDE, NESTED_USERNS_MARK, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY } from "./runBlocker.ts";
+import { NESTED_USERNS_GUIDE, NESTED_USERNS_MARK, OLD_BWRAP_MARK, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY } from "./runBlocker.ts";
 import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
 // ---------------------------------------------------------------- checklist
@@ -398,6 +398,17 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           commands: [],
         });
       }
+      if ((info?.sandbox.missing ?? []).some((entry) => entry.includes(OLD_BWRAP_MARK))) {
+        // A distribution's bwrap below the floor that Claude Code runs ahead of OpenBots' build: no tool of ours fixes it.
+        return check({
+          ...base,
+          status: "error",
+          blocking: true,
+          summary: SANDBOX_OLD_BWRAP_SUMMARY,
+          hint: `Update this computer's bubblewrap package to 0.12.0 or newer, or remove it so OpenBots' own build runs, then run \`${cli} setup\`. ${missing}`,
+          commands: [],
+        });
+      }
       if (flawed) {
         // The launcher's recorded bwrap is older than 0.12.0 and nothing newer is on the server.
         return check({
@@ -741,7 +752,7 @@ export type { CheckStatus, ExecutorProbe, PushProbe, ReadinessAction, ReadinessC
 export { mcpWarnings, planWarning, settingsWarnings } from "./warnings.ts";
 export { serverLinksHomeNotice, SERVER_LINKS_HOME_AFTER, SERVER_LINKS_PIN_FAILING_HOME_MS } from "./serverLinks.ts";
 export { ALWAYS_ALLOWED_MCP_SERVERS, mcpServerLabel, parseMcpServerNames, reviewOptIns, type OptInReview } from "./mcpOptIns.ts";
-export { botRunBlocker, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_TOOLS_STATUS } from "./runBlocker.ts";
+export { botRunBlocker, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_TOOLS_STATUS } from "./runBlocker.ts";
 export { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";

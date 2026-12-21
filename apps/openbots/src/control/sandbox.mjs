@@ -706,6 +706,16 @@ export const BWRAP_TRIAL_SCRIPT = [
 export const NESTED_USERNS_REFUSED =
   "the commands it starts can't make a user namespace of their own with capabilities, and Claude Code's sandbox needs one to start its command filter: every command a Bot runs would fail (docs/guide/troubleshooting.md, \"Every command a Bot runs fails\")";
 
+/** The words that mark oldClaudeBwrapProblem (bot-kit's readiness reads them too: readiness/runBlocker.ts OLD_BWRAP_MARK). */
+export const OLD_CLAUDE_BWRAP_MARK = "and Claude Code runs it for the Bots' commands";
+
+/** Why the sandbox is not offered when the bwrap Claude Code runs is below the floor, with the one thing that fixes it. */
+export const oldClaudeBwrapProblem = (file, version) =>
+  `bwrap (${file} is ${bwrapVersion(version)?.join(".") ?? version}, older than ${floorText}, which fixed CVE-2026-87766, ${OLD_CLAUDE_BWRAP_MARK} ahead of OpenBots' own build: update this computer's bubblewrap package to ${floorText} or newer, or remove it)`;
+
+/** Whether a sandboxSupport answer says oldClaudeBwrapProblem. */
+export const oldClaudeBwrap = (support) => (support?.missing ?? []).some((entry) => entry.includes(OLD_CLAUDE_BWRAP_MARK));
+
 /** Where the words for NESTED_USERNS_REFUSED point a person: the troubleshooting section. */
 export const NESTED_USERNS_GUIDE_URL = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/troubleshooting.md#every-command-a-bot-runs-fails";
 
@@ -970,9 +980,6 @@ export function sandboxSupport({ platform = process.platform, env = process.env,
   const systemNewEnough = systemVersion !== null && bwrapBelowFloor(systemVersion) === false;
   const toolsProblems = outdated && built.toolsProblems.length === 1 && systemNewEnough ? [] : built.toolsProblems;
   if (outdated && toolsProblems.length === 0) warnings.push(`${outdated}; meanwhile the Bots use this computer's own ${binaries.bwrap} (${systemVersion})`);
-  else if (systemVersion !== null && bwrapBelowFloor(systemVersion) === true) {
-    warnings.push(`${binaries.bwrap} is ${systemVersion}, older than ${floorText}, which fixed CVE-2026-87766 (your distribution may have patched it): \`openbots tools install\` puts OpenBots' build first`);
-  }
   const missing = [...toolsProblems.map((problem) => (problem === outdated ? problem : `sandbox tools changed: ${problem}`)), ...SANDBOX_BINARIES.filter((binary) => binaries[binary] === null)];
   // Claude Code's own stage refused inside the sandbox (NESTED_USERNS_REFUSED): the sandbox is on and
   // Claude refuses every command itself, so nothing runs unsandboxed; it is said loudly (setup, status,
@@ -987,11 +994,13 @@ export function sandboxSupport({ platform = process.platform, env = process.env,
   // it is what the Bots' commands would run in.
   const claude = claudeBwrap(built);
   const ahead = claude !== null && claude !== binaries.bwrap ? claude : null;
+  // The bwrap Claude Code runs for the Bots' commands, when it is not OpenBots' own recorded build:
+  // older than the floor, the sandbox is not offered at all (it used to be a warning, from when
+  // OpenBots' own build was the one that ran; since 2.1.352 a root-owned one runs ahead of it).
+  const runs = ahead ?? binaries.bwrap;
+  const runsVersion = runs === null ? null : runs === binaries.bwrap ? systemVersion : versionOf(runs);
+  if (runs !== null && runsVersion !== null && bwrapBelowFloor(runsVersion) === true) missing.push(oldClaudeBwrapProblem(runs, runsVersion));
   if (ahead !== null) {
-    const version = versionOf(claude);
-    if (bwrapBelowFloor(version) === true) {
-      warnings.push(`Claude Code runs ${claude} ahead of OpenBots' own bwrap, and it is ${version}, older than ${floorText}, which fixed CVE-2026-87766 (your distribution may have patched it)`);
-    }
     const problem = trial(claude, { sha256: null });
     if (problem) trialProblem(`bwrap (fails the sandbox trial: ${claude}, which Claude Code runs ahead of OpenBots' own: ${problem})`, problem);
   }

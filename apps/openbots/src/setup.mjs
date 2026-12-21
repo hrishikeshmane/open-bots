@@ -36,7 +36,7 @@ import * as path from "node:path";
 import { NO_DESKTOP, SSH_SESSION } from "./browser.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
-import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, ownerProviderEnvironment } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, OLD_CLAUDE_BWRAP_MARK, ownerProviderEnvironment } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, newerVersion, onPath, pruneVersions, readInstall, runtimeNode, switchCurrent, writeInstall, writeShim } from "./install.mjs";
 import { importKit, PACKAGED } from "./kit.mjs";
@@ -124,6 +124,9 @@ export { newerVersion };
 export function sandboxSetupLine({ support, why = null, release = {}, full = false, has }) {
   // Claude Code's own stage is refused inside the sandbox: no package or step of OpenBots' fixes it.
   if (nestedUsernsRefused(support)) return `can't run here: ${NESTED_USERNS_LINE}${full ? ` (${[...support.missing, ...(support.warnings ?? [])].join(", ")})` : ""}`;
+  // The bwrap Claude Code runs is a distribution's, below the floor: only updating or removing it helps.
+  const old = (support.missing ?? []).find((entry) => entry.includes(OLD_CLAUDE_BWRAP_MARK));
+  if (old) return `can't run safely here yet: ${old.replace(/^bwrap \((.*)\)$/su, "$1")}, then \`openbots setup\` again`;
   const detail = why ?? support.missing.join(", ");
   if (support.fix) {
     return `can't run safely here yet: this computer's AppArmor blocks their sandbox. Run \`${support.fix.command}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\` again${full ? ` (${support.fix.why}; undo: \`${support.fix.undo}\`; ${detail})` : ""}`;

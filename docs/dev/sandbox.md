@@ -46,14 +46,19 @@ with every bwrap process recorded on GitHub's runners: OpenBots' tools dir first
 `/usr/local/libexec/openbots` first, it ran that; no root-owned bwrap, the tools dir's.
 `claudeBwrap` names that binary for the Bots' PATH, and `sandboxSupport` tries it too when it is
 another one (`openbots tools status`: "Claude Code runs … ahead of it"). It is not OpenBots' pinned
-build, so a version below the floor is a warning, as for any system bwrap.
+build: below the floor, the sandbox is not offered and setup, status and the Sandbox row say to
+update the distribution's package or remove it (nothing OpenBots can install goes ahead of it).
+No setting, variable or PATH shape a Bot's instance can set makes 2.1.352 choose OpenBots' own copy
+in the person's folder: `sandbox.bwrapPath` is read from managed settings only, and the one variable
+that moves them (`CLAUDE_CODE_MANAGED_SETTINGS_PATH`) replaces the machine's own policy folder.
 
 ## The version floor
 
 `BWRAP_MIN_VERSION` is 0.12.0: older bubblewrap has CVE-2026-87766 (files bwrap creates while it
 sets a sandbox up can follow a symlink out of it, and a Bot plants symlinks in its own folder). A
-recorded bwrap below it is refused; a system one is a warning only, because distributions patch
-old versions. Ubuntu 24.04 shows why that warning stays: `bubblewrap 0.9.0-1ubuntu0.2` patched the
+recorded bwrap below it is refused, and so is any other bwrap below it that Claude Code would run
+for the Bots' commands (`oldClaudeBwrapProblem`: since 2.1.352 a root-owned one runs ahead of
+OpenBots' build, so the old "a system one is only a warning" covered the real sandbox). Ubuntu 24.04 shows why that warning stays: `bubblewrap 0.9.0-1ubuntu0.2` patched the
 CVE and `0ubuntu0.3` dropped the patch again (a Flatpak regression, LP: #2167621).
 
 ## AppArmor's user-namespace rule (Ubuntu 23.10 and later)

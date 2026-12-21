@@ -21,6 +21,8 @@ import {
   sandboxSupport,
   NESTED_USERNS_LINE,
   NESTED_USERNS_REFUSED,
+  OLD_CLAUDE_BWRAP_MARK,
+  oldClaudeBwrapProblem,
 } from "../src/control/sandbox.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../src/prebuiltTools.mjs";
 import { sandboxSetupLine } from "../src/setup.mjs";
@@ -253,6 +255,18 @@ describe("what setup, status and the tools command say", () => {
     assert.deepEqual(statusBlockers(layout, { env: {}, platform: "linux", sandbox: warned, executorTrouble: () => null, serviceEnv: {} })[0], first);
     // bot-kit's readiness reads the launcher's line by these words (readiness/runBlocker.ts NESTED_USERNS_MARK).
     assert.ok(NESTED_USERNS_REFUSED.includes("can't make a user namespace of their own with capabilities"));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("when the bwrap Claude Code runs is a distribution's older than the floor: setup and status say to update or remove it, never a step that cannot help", () => {
+    const old = { available: false, missing: [oldClaudeBwrapProblem("/usr/bin/bwrap", "bubblewrap 0.9.0")], warnings: [], binaries: {}, toolsBin: null, fix: null };
+    const line = sandboxSetupLine({ support: old, release: { ID: "ubuntu" }, has: () => true });
+    assert.equal(line, "can't run safely here yet: /usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it, then `openbots setup` again");
+    const root = scratchDir("openbots-old-bwrap-status-");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+    const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: old, executorTrouble: () => null, serviceEnv: {} });
+    assert.equal(first.text, "the sandbox isn't ready: /usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it");
+    assert.ok(OLD_CLAUDE_BWRAP_MARK === "and Claude Code runs it for the Bots' commands", "bot-kit's readiness reads it by these words");
     fs.rmSync(root, { recursive: true, force: true });
   });
 

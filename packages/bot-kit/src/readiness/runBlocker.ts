@@ -22,6 +22,12 @@ export const SANDBOX_FOLDER_TOO_LONG_SUMMARY = "Bots can't start: the folder Ope
  */
 export const SANDBOX_NESTED_USERNS_SUMMARY = "Bots can't run commands on this computer: its AppArmor keeps Claude Code's sandbox from starting them.";
 
+/** The sandbox row's summary when the bwrap Claude Code runs is a distribution's below 0.12.0 (the launcher's oldClaudeBwrapProblem). */
+export const SANDBOX_OLD_BWRAP_SUMMARY = "Bots can't start: the sandbox tool Claude Code runs here has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).";
+
+/** The words of the launcher's oldClaudeBwrapProblem line this side reads it by (sandbox.mjs OLD_CLAUDE_BWRAP_MARK). */
+export const OLD_BWRAP_MARK = "and Claude Code runs it for the Bots' commands";
+
 /** The words of the launcher's NESTED_USERNS_REFUSED line this side reads it by. */
 export const NESTED_USERNS_MARK = "can't make a user namespace of their own with capabilities";
 

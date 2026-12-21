@@ -253,8 +253,9 @@ function sayReport(report, say) {
   if (report.claudeBwrap) say(`Claude Code runs ${report.claudeBwrap} ahead of it; its sandbox trial: ${report.claudeTrial ? `FAILS: ${report.claudeTrial}` : "works"}`);
   say(`relay trial with ${report.socat ?? "no socat"}: ${report.relay ? `FAILS: ${report.relay}` : "works (bytes passed through a Unix socket relay)"}`);
   if (report.own.outdated) say(`${BWRAP_FLAW_MESSAGE}: the recorded bwrap is older than ${FLOOR} (CVE-2026-87766), and Bots don't start on it`);
-  else if (report.bwrap === report.system.bwrap && bwrapBelowFloor(report.systemBwrapVersion) === true) {
-    say(`warning: ${report.systemBwrapVersion} is older than ${FLOOR}, which fixed CVE-2026-87766 (your distribution may have patched it): \`openbots tools install\` puts OpenBots' build first`);
+  else if ((report.bwrap === report.system.bwrap || report.claudeBwrap === report.system.bwrap) && report.system.bwrap && bwrapBelowFloor(report.systemBwrapVersion) === true) {
+    // Claude Code runs this one for the Bots' commands (a root-owned bwrap goes ahead of OpenBots' own build): Bots don't start on it.
+    say(`${report.system.bwrap} is ${report.systemBwrapVersion}, older than ${FLOOR}, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands: Bots don't start on it. Update this computer's bubblewrap package to ${FLOOR} or newer, or remove it`);
   }
 }
 

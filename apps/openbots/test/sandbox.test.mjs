@@ -22,6 +22,7 @@ import {
   BWRAP_TRIAL_SCRIPT,
   claudeBwrap,
   NESTED_USERNS_REFUSED,
+  oldClaudeBwrapProblem,
   bwrapTrial,
   runBwrapTrial,
   checkToolsBin,
@@ -256,32 +257,36 @@ describe("sandbox tools on the bots PATH", () => {
     const asked = [];
     const trial = (answers) => (file, options) => (asked.push([file, options.sha256]), answers[file] ?? null);
     const base = { platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [sys], ownership, relayTrial: () => null, versionOf: () => "bubblewrap 0.11.1" };
+    const current = { ...base, versionOf: () => "bubblewrap 0.13.1" };
     const built = botsPath({ env, toolsBin: tools, nodeBin, systemDirs: [sys], ownership });
     assert.deepEqual(built.entries.slice(0, 2), [{ dir: tools, kind: "tools" }, { dir: sys, kind: "system" }]);
     assert.equal(claudeBwrap(built), path.join(sys, "bwrap"), "the first bwrap in a root-owned folder");
     assert.equal(claudeBwrap(botsPath({ env, toolsBin: tools, nodeBin, systemDirs: [] })), null, "none: Claude runs the first one on the PATH");
 
     const works = sandboxSupport({ ...base, trial: trial({}) });
-    assert.deepEqual([works.available, works.binaries.bwrap, works.claudeBwrap], [true, path.join(tools, "bwrap"), path.join(sys, "bwrap")]);
+    assert.deepEqual([works.binaries.bwrap, works.claudeBwrap], [path.join(tools, "bwrap"), path.join(sys, "bwrap")]);
     assert.deepEqual(asked, [[path.join(tools, "bwrap"), sha256(SCRIPT)], [path.join(sys, "bwrap"), null]], "both are tried, the system's with no recorded hash");
 
     // Ubuntu 26.04: /usr/bin/bwrap under its own AppArmor profile, whose commands get no capabilities.
     // Claude refuses every command itself there, so it is a warning: the Bots still answer and use their apps.
-    const refused = sandboxSupport({ ...base, trial: trial({ [path.join(sys, "bwrap")]: NESTED_USERNS_REFUSED }) });
+    const refused = sandboxSupport({ ...current, trial: trial({ [path.join(sys, "bwrap")]: NESTED_USERNS_REFUSED }) });
     assert.deepEqual([refused.available, refused.missing], [true, []]);
     assert.ok(refused.warnings.includes(`bwrap (fails the sandbox trial: ${path.join(sys, "bwrap")}, which Claude Code runs ahead of OpenBots' own: ${NESTED_USERNS_REFUSED})`), refused.warnings.join("\n"));
     // Any other failure of that bwrap still makes the sandbox unavailable.
-    const broken = sandboxSupport({ ...base, trial: trial({ [path.join(sys, "bwrap")]: "a write under the read-only root succeeded from inside it: no mount isolation" }) });
+    const broken = sandboxSupport({ ...current, trial: trial({ [path.join(sys, "bwrap")]: "a write under the read-only root succeeded from inside it: no mount isolation" }) });
     assert.deepEqual([broken.available, broken.missing], [false, [`bwrap (fails the sandbox trial: ${path.join(sys, "bwrap")}, which Claude Code runs ahead of OpenBots' own: a write under the read-only root succeeded from inside it: no mount isolation)`]]);
     assert.equal(sandboxFix(refused, { platform: "linux", arch: "x64", restricted: true, pins: { x64: {} }, exists: () => true, rootTools: { dir: null, problems: [] } }), null, "the AppArmor step does not fix it: not offered");
 
-    // Older than the floor: said, as for any system bwrap (distributions patch old versions).
-    assert.match(works.warnings.join("\n"), /Claude Code runs .*sys-bin\/bwrap ahead of OpenBots' own bwrap, and it is bubblewrap 0\.11\.1, older than 0\.12\.0, which fixed CVE-2026-87766/);
-    assert.deepEqual(sandboxSupport({ ...base, trial: () => null, versionOf: () => "bubblewrap 0.13.1" }).warnings, []);
+    // Older than the floor: Claude Code would run it for the Bots' commands, so the sandbox is not offered.
+    assert.equal(works.available, false);
+    assert.deepEqual(works.missing, [oldClaudeBwrapProblem(path.join(sys, "bwrap"), "bubblewrap 0.11.1")]);
+    assert.match(works.missing[0], /sys-bin\/bwrap is 0\.11\.1, older than 0\.12\.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0\.12\.0 or newer, or remove it\)$/);
+    const newer = sandboxSupport({ ...base, trial: () => null, versionOf: () => "bubblewrap 0.13.1" });
+    assert.deepEqual([newer.available, newer.warnings], [true, []]);
 
     // The same binary first and in a root-owned folder (the AppArmor step's, or no tools of OpenBots'): tried once.
     asked.length = 0;
-    const alone = sandboxSupport({ ...base, toolsBin: null, trial: trial({}) });
+    const alone = sandboxSupport({ ...current, toolsBin: null, trial: trial({}) });
     assert.deepEqual([alone.available, alone.binaries.bwrap, "claudeBwrap" in alone, asked.length], [true, path.join(sys, "bwrap"), false, 1]);
     fs.rmSync(sys, { recursive: true, force: true });
   });
@@ -326,11 +331,11 @@ describe("sandbox tools on the bots PATH", () => {
     assert.equal(older.available, false);
     assert.equal(older.missing[0], checked.outdated);
 
-    // No recorded tools and an old system bwrap: a warning only (distributions patch old versions).
+    // No recorded tools and an old bwrap of this computer's: Claude Code would run it, so the sandbox is not offered.
     fs.rmSync(tools, { recursive: true, force: true });
     const distro = sandboxSupport({ platform: "linux", env: { PATH: own }, toolsBin: tools, nodeBin, systemDirs: [], trial: pass, relayTrial: pass, versionOf: () => "bubblewrap 0.9.0" });
-    assert.equal(distro.available, true);
-    assert.match(distro.warnings[0], /bwrap is bubblewrap 0\.9\.0, older than 0\.12\.0, which fixed CVE-2026-87766 \(your distribution may have patched it\): `openbots tools install` puts OpenBots' build first/);
+    assert.equal(distro.available, false);
+    assert.deepEqual(distro.missing, [oldClaudeBwrapProblem(path.join(own, "bwrap"), "bubblewrap 0.9.0")]);
 
     // 0.12.0 or newer recorded: used as before, no warning.
     writeTools("bubblewrap 0.13.1");
