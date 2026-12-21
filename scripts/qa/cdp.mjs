@@ -169,11 +169,15 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     };
     on((message) => {
       if (message.method === "Network.requestWillBeSent") {
-        const { requestId, request, type } = message.params;
+        const { requestId, request, type, loaderId } = message.params;
         // The origin and path only: a query or a fragment can carry a token.
-        if (/^https?:/.test(request.url)) inflight.set(`${sessionId} ${requestId}`, { page: pageNumber, type: type ?? "Other", url: `${request.method} ${request.url.split(/[?#]/)[0]}`, at: Date.now() });
+        if (/^https?:/.test(request.url)) inflight.set(`${sessionId} ${requestId}`, { page: pageNumber, type: type ?? "Other", url: `${request.method} ${request.url.split(/[?#]/)[0]}`, at: Date.now(), loader: loaderId ?? "" });
       } else if (message.method === "Network.webSocketCreated") {
         inflight.set(`${sessionId} ${message.params.requestId}`, { page: pageNumber, type: "WebSocket", url: `WS ${String(message.params.url).split(/[?#]/)[0]}`, at: Date.now(), loader: "" });
+      } else if (message.method === "Page.frameNavigated" && message.params.frame?.parentId === undefined) {
+        // A new document in the page: Chrome reports no end for what the old one left open (its
+        // streams, a request cut off), so those leave the list rather than read as still waiting.
+        for (const [key, entry] of inflight) if (key.startsWith(`${sessionId} `) && entry.loader !== message.params.frame.loaderId) inflight.delete(key);
       } else if (message.method === "Network.webSocketClosed") {
         inflight.delete(`${sessionId} ${message.params.requestId}`);
       } else if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") {
