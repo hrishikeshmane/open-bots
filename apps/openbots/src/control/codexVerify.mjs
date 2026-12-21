@@ -6,12 +6,13 @@
 // run with no request at all. Codex can update on its own, so the launcher allows the
 // session option only while the installed binary is the one `npm run verify:codex-bots-offline`
 // last passed on: the suite writes `<state>/control/codex-verified.json`, the launcher compares.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { childAnswer } from "./childAnswer.mjs";
 import { codexTooOld, codexVersionNumber } from "./codexFloor.mjs";
 import { nativeBinaryProblem, nativeResolveNote, resolveNativeBinary, wrappedNativeBinary } from "../paths.mjs";
 import { SYSTEM_PATH_DIRS } from "./sandbox.mjs";
@@ -239,23 +240,7 @@ function versionAnswer(result) {
 }
 
 /** spawnSync's `{ status, stdout }` for `--version`, awaited (the same file, args, environment, timeout and stdio). */
-function spawnOutput(file, args, { timeout, env, stdio }) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(file, args, { timeout, env, stdio });
-    } catch (error) {
-      resolve({ status: null, stdout: "", error });
-      return;
-    }
-    const out = [];
-    child.stdout?.on("data", (chunk) => out.push(chunk));
-    child.on("error", (error) => {
-      if (child.pid === undefined) resolve({ status: null, stdout: "", error });
-    });
-    child.on("close", (status) => resolve({ status, stdout: Buffer.concat(out).toString("utf8") }));
-  });
-}
+const spawnOutput = (file, args, options) => childAnswer(file, args, options);
 
 const VERSION_TTL_MS = 30_000;
 const versions = new Map();
