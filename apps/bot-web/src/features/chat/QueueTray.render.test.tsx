@@ -50,6 +50,16 @@ describe("QueueTray", () => {
     expect(behindWork).toContain("runs next, after the current reply");
   });
 
+  it("says a routine queued behind a paused queue runs once you resume, never 'after the current reply'", () => {
+    // Two routines due together while signed out: the first fails, the second waits in a queue
+    // T3 holds after the failure, and no reply is working.
+    const paused = renderToStaticMarkup(<QueueTray heldAfter="error" onCancel={() => {}} onResume={() => {}} onSteer={() => {}} queue={{ messages: [{ runId: "r0", messageId: "m0", text: "Brief me", scheduledTaskId: "task-1" }] as never, held: true, canPromoteToSteer: false }} routineTitles={new Map([["task-1", "Morning brief"]])} />);
+    const [routine] = rows(paused);
+    expect(routine).toContain("Morning brief");
+    expect(routine).toContain("runs once you resume");
+    expect(routine).not.toContain("current reply");
+  });
+
   // H8: T3 holds the queue after a reply fails too, not only after Stop; the tray says which.
   it("shows a queued message's files by name, never the [file] lines the Bot reads", () => {
     const [one, two, only] = rows(
