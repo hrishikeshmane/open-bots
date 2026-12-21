@@ -213,6 +213,51 @@ function launcherTailOf(why: string, lines: number) {
   }
   process.stdout.write(`--- the launcher's processes (pid, age, command)\n${launcherProcesses().map((line) => `    ${line}`).join("\n")}\n`);
 }
+/**
+ * The page's requests to the launcher that began after `since` (epoch ms), from Chrome's own events:
+ * when each began, whether Chrome put it on a connection ("sent": its extra-info event came; a request
+ * with none is still queued inside Chrome), when its answer came and with what status, and when it
+ * ended. Says whether a request the page waits on is the launcher's to answer or Chrome's to send.
+ */
+function launcherRequests(page: Page, since: number, only: RegExp = /./): ReadonlyArray<string> {
+  type Row = { url: string; began: number; ts: number; sent: boolean; answered: number | null; status: number | null; ended: number | null; failed: string | null };
+  const rows = new Map<string, Row>();
+  const port = `:${values["control-port"]}/`;
+  const events = page.events as Array<{ method: string; params: Record<string, any> }>;
+  // Chrome may send a request's extra info before the request itself.
+  const sent = new Set(events.filter((message) => message.method === "Network.requestWillBeSentExtraInfo").map((message) => message.params?.requestId));
+  for (const message of events) {
+    const params = message.params ?? {};
+    const row = rows.get(params.requestId);
+    if (message.method === "Network.requestWillBeSent" && typeof params.request?.url === "string" && params.request.url.includes(port)) {
+      const began = Math.round(params.wallTime * 1000);
+      if (began >= since) rows.set(params.requestId, { url: `${params.request.method} ${params.request.url.split(/[?#]/)[0].replace(/^http:\/\/127\.0\.0\.1:\d+/, "")}`, began, ts: params.timestamp, sent: false, answered: null, status: null, ended: null, failed: null });
+    } else if (row && message.method === "Network.responseReceived") {
+      row.answered = params.timestamp;
+      row.status = params.response?.status ?? null;
+    } else if (row && (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed")) {
+      row.ended = params.timestamp;
+      if (message.method === "Network.loadingFailed") row.failed = String(params.errorText ?? "failed");
+    }
+  }
+  const at = (row: Row, ts: number | null) => (ts === null ? "-" : `+${Math.round((ts - row.ts) * 1000)}ms`);
+  for (const [id, row] of rows) row.sent = sent.has(id);
+  // Icons and preflights left out: dozens a page, never what a press waits on.
+  return [...rows.values()].filter((row) => only.test(row.url) && !/^OPTIONS |\/v1\/executor\/icons\//.test(row.url)).slice(-40).map((row) => `${new Date(row.began).toISOString().slice(11, 23)} ${row.url} sent:${row.sent ? "yes" : "NO"} answered:${at(row, row.answered)}${row.status === null ? "" : ` ${row.status}`} ended:${at(row, row.ended)}${row.failed ? ` (${row.failed})` : ""}`);
+}
+/** What a press that should have said "Added" left: the page's state, its requests, the launcher asked directly. */
+async function addLeft(page: Page, pressedAt: number) {
+  const state = await page
+    .evaluate(`JSON.stringify({ form: !!document.querySelector("[data-testid=add-from-url]"), busy: document.querySelector("[data-testid=url-add]")?.getAttribute("aria-busy") ?? document.querySelector("[data-testid=url-add]")?.dataset?.busy ?? null, disabled: document.querySelector("[data-testid=url-add]")?.disabled ?? null, error: document.querySelector("[data-testid=url-field-error]")?.innerText ?? null, path: location.pathname, words: (document.querySelector("[data-testid=connect-apps-dialog]") ?? document.querySelector("[data-testid=main-pane]") ?? document.body).innerText.replace(/\\s+/g, " ").slice(0, 300) })`)
+    .catch((error: Error) => `unreadable: ${error.message}`);
+  process.stdout.write(`--- the page after Add (pressed ${new Date(pressedAt).toISOString()}): ${state}\n`);
+  process.stdout.write(`--- its requests to the launcher since 30 s before the press\n${launcherRequests(page, pressedAt - 30_000).map((line) => `    ${line}`).join("\n") || "    none"}\n`);
+  for (const [route, ask] of [["GET /v1/executor", () => control.executor()], ["GET /v1/executor/available", () => control.availableApps()]] as const) {
+    const asked = Date.now();
+    const answer = await Promise.race([ask().then((result) => (result.ok ? "ok" : `refused ${result.status}`)), sleep(20_000).then(() => "no answer in 20 s")]);
+    process.stdout.write(`--- asked the launcher ${route} from this script: ${answer} in ${Date.now() - asked} ms\n`);
+  }
+}
 const text = (page: Page, selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
 /** The popup the click opened: the page target at the fake service's sign-in page. */
 async function popupAt(fragment: string, timeoutMs = 15_000) {
@@ -284,9 +329,13 @@ async function shoot(name: string, open: (page: Page) => Promise<void>) {
 
 try {
   const page = await chrome.newPage({ width: 1440, height: 900 });
+  const pairedAt = Date.now();
   await page.goto(await pairLink());
   await page.waitFor("[data-testid=app-shell]");
+  const shellAt = Date.now();
   await sleep(1500);
+  // What the landing asked the launcher toward OpenBot before this page goes on (its first run makes it here).
+  process.stdout.write(`     first run: the shell after ${shellAt - pairedAt} ms; OpenBot's requests by then: ${launcherRequests(page, pairedAt, /^(POST \/v1\/bots\/|GET \/v1\/owner)/).join("; ") || "none"}\n`);
 
   // ---- grid (a card's name is the text of its first button, which opens the app: AppCard.tsx)
   await page.goto(`${web}/apps`);
@@ -443,8 +492,10 @@ try {
     await page.screenshot(path.join(shots, `add-url-${label}-light.png`));
   }
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const addPressedAt = Date.now();
   await press(page, "[data-testid=url-add]");
-  await page.waitFor("[data-testid=app-added]").catch((error: Error) => {
+  await page.waitFor("[data-testid=app-added]").catch(async (error: Error) => {
+    await addLeft(page, addPressedAt);
     launcherTail("no app-added line");
     throw error;
   });
@@ -486,6 +537,7 @@ try {
   check("first run: the card of starter jobs", cardShown);
   if (!cardShown) {
     process.stdout.write(`     the page: ${((await page.evaluate(`location.pathname + " | " + document.body.innerText.replace(/\\s+/g, " ").slice(0, 400)`)) as string)}; requests open: ${page.openRequests().join("; ") || "none"}\n`);
+    process.stdout.write(`     OpenBot's requests since pairing: ${launcherRequests(page, pairedAt, /^(POST \/v1\/bots\/|GET \/v1\/owner)/).join("; ") || "none (or no longer in the page's event log)"}\n`);
     launcherTail("no first-run card");
   }
   if (cardShown) {
