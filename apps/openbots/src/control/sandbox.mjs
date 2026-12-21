@@ -371,7 +371,7 @@ const realOr = (dir) => {
  * as a `system` entry, when it holds this release's pinned tools: AppArmor lets only that bwrap
  * set up a sandbox where the step was needed. `rootTools`: `{ dir, owner }` for tests, null for none.
  */
-export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude", home = os.homedir(), installDirs = cliInstallDirs(), rootTools = { dir: ROOT_TOOLS_DIR } } = {}) {
+export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude", home = os.homedir(), installDirs = cliInstallDirs(), rootTools = { dir: ROOT_TOOLS_DIR }, ownership = ownershipProblem } = {}) {
   const entries = [];
   const problems = [];
   const seen = new Set();
@@ -383,10 +383,10 @@ export function botsPath({ env = process.env, toolsBin = null, nodeBin = default
   if (root.dir) add(root.dir, "system");
   const tools = checkToolsBin(toolsBin);
   if (tools.dir) add(tools.dir, "tools");
-  for (const dir of systemDirs) if (!seen.has(realOr(dir)) && ownershipProblem(dir, { owner: "root" }) === null) add(dir, "system");
+  for (const dir of systemDirs) if (!seen.has(realOr(dir)) && ownership(dir, { owner: "root" }) === null) add(dir, "system");
   const user = (dir, kind) => {
     if (!dir || seen.has(realOr(dir))) return;
-    const problem = ownershipProblem(dir, { owner: "user" });
+    const problem = ownership(dir, { owner: "user" });
     if (problem) problems.push(`${kind} dir ${dir} left off the Bots' PATH: ${problem}`);
     else add(dir, kind);
   };
@@ -682,10 +682,27 @@ export const BWRAP_TRIAL_SCRIPT = [
   'if [ -e "$4" ]; then echo bound-path-visible; else echo bound-path-missing; fi',
   'if (: > "$3"); then echo outside-write-allowed; else echo outside-write-refused; fi',
   'if (: > "$5"); then echo tmpfs-write-allowed; else echo tmpfs-write-refused; fi',
+  // Claude Code's sandbox starts every command through a stage of its own that makes a user
+  // namespace inside bwrap and needs its capabilities there (to set up the filter that keeps the
+  // command from making more). Where the namespace is made but its capabilities are refused, every
+  // sandboxed command fails; where none can be made at all, that stage goes on without one.
+  'if ! command -v unshare >&2; then echo nested-userns-unknown; elif ! unshare -U true >&2; then echo nested-userns-unavailable; elif unshare -Ur true >&2; then echo nested-userns-works; else echo nested-userns-refused; fi',
   // Then it waits (the runner releases it at once) while the host reads its namespace links.
   `printf "%s\\n" "${TRIAL_READY}"`,
   "read -r _ || :",
 ].join("\n");
+
+/**
+ * Why a bwrap whose commands can't make a capable user namespace of their own fails the trial
+ * (BWRAP_TRIAL_SCRIPT's last question). Claude Code's sandbox needs one for the seccomp stage it
+ * starts every command through ("apply-seccomp: write /proc/self/setgroups (nested userns is
+ * capability-restricted …)"): measured on GitHub's Ubuntu runners, under Ubuntu's own profile for
+ * /usr/bin/bwrap (bwrap-userns-restrict: its children run as unpriv_bwrap) and under OpenBots'
+ * AppArmor step (openbots-sandboxed), both of which deny every capability. No word here may match
+ * USERNS_REFUSED: the AppArmor step does not fix this.
+ */
+export const NESTED_USERNS_REFUSED =
+  "the commands it starts can't make a user namespace of their own with capabilities, and Claude Code's sandbox needs one to start its command filter: every command a Bot runs would fail (docs/guide/troubleshooting.md, \"Every command a Bot runs fails\")";
 
 /** The arguments of the bwrap trial: `--ro-bind / /` first, so the --dev, --proc and --tmpfs mounts sit on top of it. */
 export function bwrapTrialArgs({ hidden, nonce: value, marker, outside, visible, tmpfsFile }) {
@@ -758,6 +775,7 @@ export function bwrapTrial(file, { runTrial = runBwrapTrial, sha256 = null, tmpd
       if (!lines.includes("tmpfs-write-allowed")) return "the trial could not write in its own tmpfs (so a refused write proves nothing): not a working bubblewrap";
       if (!lines.includes("outside-write-refused") || fs.existsSync(outside)) return "a write under the read-only root succeeded from inside it: no mount isolation";
       if (fs.existsSync(tmpfsFile)) return "a write in the sandbox's tmpfs reached the host: no mount isolation";
+      if (lines.includes("nested-userns-refused")) return NESTED_USERNS_REFUSED;
       return null;
     } catch (error) {
       return `the trial could not run: ${error.message}`;
@@ -926,13 +944,13 @@ export function recordedSha256(file, binary, toolsBin) {
  * macOS: the system's sandbox-exec, available when it passes `seatbeltTrial` (`macTrial`), else
  * `sandbox-exec (fails the sandbox trial: …)`; there is nothing to install.
  */
-export function sandboxSupport({ platform = process.platform, env = process.env, toolsBin = null, trial = bwrapTrial, relayTrial = socatTrial, nodeBin, systemDirs, rootTools, versionOf = bwrapVersionText, macTrial = seatbeltTrial } = {}) {
+export function sandboxSupport({ platform = process.platform, env = process.env, toolsBin = null, trial = bwrapTrial, relayTrial = socatTrial, nodeBin, systemDirs, rootTools, ownership, versionOf = bwrapVersionText, macTrial = seatbeltTrial } = {}) {
   if (platform === "darwin") {
     const problem = macTrial(SEATBELT_BINARY);
     return { available: problem === null, missing: problem === null ? [] : [`sandbox-exec (fails the sandbox trial: ${problem})`], warnings: [], binaries: { "sandbox-exec": SEATBELT_BINARY }, toolsBin: null };
   }
   if (platform !== "linux") return { available: false, missing: [`no sandbox support on ${platform}`], warnings: [], binaries: {}, toolsBin: null };
-  const built = botsPath({ env, toolsBin, ...(nodeBin === undefined ? {} : { nodeBin }), ...(systemDirs === undefined ? {} : { systemDirs }), ...(rootTools === undefined ? {} : { rootTools }) });
+  const built = botsPath({ env, toolsBin, ...(nodeBin === undefined ? {} : { nodeBin }), ...(systemDirs === undefined ? {} : { systemDirs }), ...(rootTools === undefined ? {} : { rootTools }), ...(ownership === undefined ? {} : { ownership }) });
   const binaries = Object.fromEntries(SANDBOX_BINARIES.map((binary) => [binary, findOnPath(binary, built.value)]));
   const warnings = [];
   // A bwrap not from the launcher's tools dir: what it says it is.
@@ -949,11 +967,38 @@ export function sandboxSupport({ platform = process.platform, env = process.env,
     const problem = trial(binaries.bwrap, { sha256: recordedSha256(binaries.bwrap, "bwrap", built.toolsBin) });
     if (problem) missing.push(`bwrap (fails the sandbox trial: ${problem})`);
   }
+  // Claude Code 2.1.352 and later run the first bwrap in a root-owned folder of their PATH ahead of
+  // one in the person's own folders (claudeBwrap). When that is another binary, it is tried too:
+  // it is what the Bots' commands would run in.
+  const claude = claudeBwrap(built);
+  const ahead = claude !== null && claude !== binaries.bwrap ? claude : null;
+  if (ahead !== null) {
+    const version = versionOf(claude);
+    if (bwrapBelowFloor(version) === true) {
+      warnings.push(`Claude Code runs ${claude} ahead of OpenBots' own bwrap, and it is ${version}, older than ${floorText}, which fixed CVE-2026-87766 (your distribution may have patched it)`);
+    }
+    const problem = trial(claude, { sha256: null });
+    if (problem) missing.push(`bwrap (fails the sandbox trial: ${claude}, which Claude Code runs ahead of OpenBots' own: ${problem})`);
+  }
   if (binaries.socat) {
     const problem = relayTrial(binaries.socat, { sha256: recordedSha256(binaries.socat, "socat", built.toolsBin) });
     if (problem) missing.push(`socat (fails the relay trial: ${problem})`);
   }
-  return { available: missing.length === 0, missing, warnings, binaries, toolsBin: built.toolsBin };
+  return { available: missing.length === 0, missing, warnings, binaries, toolsBin: built.toolsBin, ...(ahead === null ? {} : { claudeBwrap: ahead }) };
+}
+
+/**
+ * The bwrap Claude Code 2.1.352 and later run for a Bot's commands, given the Bots' PATH (`built`,
+ * botsPath): the first one in a folder botsPath took as root's (the AppArmor step's folder and the
+ * system dirs), else null (then Claude runs the first one on the PATH, as before). Measured on
+ * GitHub's runners with every bwrap process recorded: with OpenBots' tools dir (the person's) first
+ * and /usr/bin/bwrap after it, 2.1.345 ran OpenBots' copy and 2.1.352 ran /usr/bin/bwrap; with the
+ * AppArmor step's root-owned folder first, 2.1.352 ran that one; with no root-owned bwrap at all,
+ * the tools dir's.
+ */
+export function claudeBwrap(built) {
+  const rootDirs = (built?.entries ?? []).filter((entry) => entry.kind === "system").map((entry) => entry.dir);
+  return findOnPath("bwrap", rootDirs.join(path.delimiter));
 }
 
 /**

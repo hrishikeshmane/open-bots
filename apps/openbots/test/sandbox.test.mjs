@@ -20,6 +20,8 @@ import {
   botsProviderEnvironment,
   homePointers,
   BWRAP_TRIAL_SCRIPT,
+  claudeBwrap,
+  NESTED_USERNS_REFUSED,
   bwrapTrial,
   runBwrapTrial,
   checkToolsBin,
@@ -32,6 +34,7 @@ import {
   seatbeltTrialProfile,
   findOnPath,
   ownershipProblem,
+  sandboxFix,
   sandboxSupport,
   sandboxToolsBin,
   SOCAT_TRIAL_SCRIPT,
@@ -224,15 +227,16 @@ describe("sandbox tools on the bots PATH", () => {
     const env = { PATH: serverPath() };
     const asked = [];
     const record = (answer) => (file, options) => (asked.push([path.basename(file), options.sha256]), answer);
-    const ok = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: SYSTEM, trial: record(null), relayTrial: record(null) });
+    // No real system dir here: a /usr/bin/bwrap of this host would be tried too (the next test).
+    const ok = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: record(null), relayTrial: record(null) });
     assert.deepEqual(ok, { available: true, missing: [], binaries: { bwrap: path.join(tools, "bwrap"), socat: path.join(tools, "socat") }, toolsBin: tools, warnings: [] });
     assert.deepEqual(asked, [["bwrap", sha256(SCRIPT)], ["socat", sha256(SCRIPT)]], "each trial gets the hash sandbox-tools.json records");
-    const broken = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: SYSTEM, trial: () => "setting up uid map: Permission denied", relayTrial: () => null });
+    const broken = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: () => "setting up uid map: Permission denied", relayTrial: () => null });
     assert.deepEqual(broken.missing, ["bwrap (fails the sandbox trial: setting up uid map: Permission denied)"]);
-    const noRelay = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: SYSTEM, trial: () => null, relayTrial: () => "nothing arrived" });
+    const noRelay = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: () => null, relayTrial: () => "nothing arrived" });
     assert.deepEqual(noRelay.missing, ["socat (fails the relay trial: nothing arrived)"]);
     install(["bwrap", "socat"], { bwrap: "0".repeat(64) });
-    const changed = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: SYSTEM, trial: () => null, relayTrial: () => null });
+    const changed = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: () => null, relayTrial: () => null });
     assert.equal(changed.available, false);
     assert.match(changed.missing[0], /^sandbox tools changed: bwrap sha256/);
     const none = sandboxSupport({ platform: "linux", env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], trial: () => null, relayTrial: () => null });
@@ -240,6 +244,42 @@ describe("sandbox tools on the bots PATH", () => {
     assert.deepEqual(sandboxSupport({ platform: "darwin", env, macTrial: () => null }), { available: true, missing: [], warnings: [], binaries: { "sandbox-exec": SEATBELT_BINARY }, toolsBin: null });
     assert.deepEqual(sandboxSupport({ platform: "darwin", env, macTrial: () => "sandbox_apply: Operation not permitted" }).missing, ["sandbox-exec (fails the sandbox trial: sandbox_apply: Operation not permitted)"]);
     assert.equal(sandboxSupport({ platform: "win32", env }).available, false);
+  });
+
+  it("also tries the bwrap in a root-owned folder that Claude Code runs ahead of OpenBots' own, and fails closed when it can't sandbox a Bot's commands", () => {
+    install();
+    // A folder taken as root's (as /usr/bin is), after the tools dir on the Bots' PATH.
+    const sys = path.join(root, "sys-bin");
+    for (const name of ["bwrap", "socat"]) executable(path.join(sys, name));
+    const ownership = (dir, options) => (dir === sys && options.owner === "root" ? null : ownershipProblem(dir, options));
+    const env = { PATH: serverPath() };
+    const asked = [];
+    const trial = (answers) => (file, options) => (asked.push([file, options.sha256]), answers[file] ?? null);
+    const base = { platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [sys], ownership, relayTrial: () => null, versionOf: () => "bubblewrap 0.11.1" };
+    const built = botsPath({ env, toolsBin: tools, nodeBin, systemDirs: [sys], ownership });
+    assert.deepEqual(built.entries.slice(0, 2), [{ dir: tools, kind: "tools" }, { dir: sys, kind: "system" }]);
+    assert.equal(claudeBwrap(built), path.join(sys, "bwrap"), "the first bwrap in a root-owned folder");
+    assert.equal(claudeBwrap(botsPath({ env, toolsBin: tools, nodeBin, systemDirs: [] })), null, "none: Claude runs the first one on the PATH");
+
+    const works = sandboxSupport({ ...base, trial: trial({}) });
+    assert.deepEqual([works.available, works.binaries.bwrap, works.claudeBwrap], [true, path.join(tools, "bwrap"), path.join(sys, "bwrap")]);
+    assert.deepEqual(asked, [[path.join(tools, "bwrap"), sha256(SCRIPT)], [path.join(sys, "bwrap"), null]], "both are tried, the system's with no recorded hash");
+
+    // Ubuntu 26.04: /usr/bin/bwrap under its own AppArmor profile, whose commands get no capabilities.
+    const refused = sandboxSupport({ ...base, trial: trial({ [path.join(sys, "bwrap")]: NESTED_USERNS_REFUSED }) });
+    assert.equal(refused.available, false);
+    assert.deepEqual(refused.missing, [`bwrap (fails the sandbox trial: ${path.join(sys, "bwrap")}, which Claude Code runs ahead of OpenBots' own: ${NESTED_USERNS_REFUSED})`]);
+    assert.equal(sandboxFix(refused, { platform: "linux", arch: "x64", restricted: true, pins: { x64: {} }, exists: () => true, rootTools: { dir: null, problems: [] } }), null, "the AppArmor step does not fix it: not offered");
+
+    // Older than the floor: said, as for any system bwrap (distributions patch old versions).
+    assert.match(works.warnings.join("\n"), /Claude Code runs .*sys-bin\/bwrap ahead of OpenBots' own bwrap, and it is bubblewrap 0\.11\.1, older than 0\.12\.0, which fixed CVE-2026-87766/);
+    assert.deepEqual(sandboxSupport({ ...base, trial: () => null, versionOf: () => "bubblewrap 0.13.1" }).warnings, []);
+
+    // The same binary first and in a root-owned folder (the AppArmor step's, or no tools of OpenBots'): tried once.
+    asked.length = 0;
+    const alone = sandboxSupport({ ...base, toolsBin: null, trial: trial({}) });
+    assert.deepEqual([alone.available, alone.binaries.bwrap, "claudeBwrap" in alone, asked.length], [true, path.join(sys, "bwrap"), false, 1]);
+    fs.rmSync(sys, { recursive: true, force: true });
   });
 
   it("reads bubblewrap's version, and puts the floor at 0.12.0 (CVE-2026-87766)", () => {
@@ -384,6 +424,13 @@ describe("sandbox tools on the bots PATH", () => {
     assert.match(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(swap("tmpfs-write-allowed", "tmpfs-write-refused")) }), /could not write in its own tmpfs/);
     assert.match(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(undefined, ({ outside }) => fs.writeFileSync(outside, "x")) }), /under the read-only root succeeded/, "what reached the host counts, whatever it printed");
     assert.match(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(undefined, ({ tmpfsFile }) => fs.writeFileSync(tmpfsFile, "x")) }), /tmpfs reached the host/);
+    // Claude Code's sandbox makes a capable user namespace inside bwrap for every command: refused there, every command fails.
+    const withNested = (answer) => (lines) => [...lines.slice(0, -1), answer, lines.at(-1)];
+    assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-refused")) }), NESTED_USERNS_REFUSED);
+    assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-works")) }), null);
+    assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-unknown")) }), null, "no unshare to ask with: not judged");
+    assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-unavailable")) }), null, "no user namespace can be made at all: Claude's stage goes on without one");
+    assert.doesNotMatch(NESTED_USERNS_REFUSED, /uid map: Permission denied|RTM_NEWADDR|Operation not permitted|Permission denied|user namespaces are unavailable/i, "never read as the AppArmor step's case");
     // What the host saw, whatever was printed: the process that answered must be in namespaces of its own.
     const all = ["pid", "mnt", "net", "user"];
     const seen = (over) => ({ ...{ pipes: { stdin: "socket:[11]", stdout: "socket:[12]" }, walked: 3, holders: 2, pid: 4242, depth: 2, same: [], unreadable: [] }, ...over });
@@ -413,6 +460,21 @@ describe("sandbox tools on the bots PATH", () => {
     assert.equal(ran, false);
     assert.deepEqual(fs.readdirSync(tmpdir), [], "every trial dir is removed");
     fs.rmdirSync(tmpdir);
+  });
+
+  it("the trial's command asks for a user namespace, then for its capabilities, as Claude Code's seccomp stage needs", () => {
+    // Its four answers, from an `unshare` that makes namespaces (-U) and grants their capabilities (-Ur) or not.
+    const answer = (fake) => {
+      const bin = path.join(root, "unshare-fakes", String((n += 1)));
+      if (fake !== null) executable(path.join(bin, "unshare"), fake);
+      const out = spawnSync("/bin/sh", ["-c", BWRAP_TRIAL_SCRIPT, "sh", "nonce", "/nonexistent/a", "/nonexistent/b", "/nonexistent/c", "/nonexistent/d"], { env: { PATH: fake === null ? bin : `${bin}:/usr/bin:/bin` }, input: "", encoding: "utf8" });
+      return out.stdout.split("\n").filter((line) => line.startsWith("nested-userns-"));
+    };
+    let n = 0;
+    assert.deepEqual(answer('#!/bin/sh\nexit 0\n'), ["nested-userns-works"]);
+    assert.deepEqual(answer('#!/bin/sh\n[ "$1" = -U ] && exit 0\nexit 1\n'), ["nested-userns-refused"], "made, but its capabilities refused (AppArmor)");
+    assert.deepEqual(answer('#!/bin/sh\nexit 1\n'), ["nested-userns-unavailable"], "none made at all");
+    assert.deepEqual(answer(null), ["nested-userns-unknown"], "no unshare");
   });
 
   it("refuses /bin/true, a bwrap that runs the command without namespaces, and one that only prints the right answers (seen from the host)", { skip: PROC_NS }, () => {

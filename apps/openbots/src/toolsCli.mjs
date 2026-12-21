@@ -136,20 +136,25 @@ function restoreTools(toolsDir, from, saved) {
  * bytes, `socatTrial`), each null when it does, else why not. A recorded binary is tried only with
  * the sha256 sandbox-tools.json records. `systemBwrapVersion`: what the system's bwrap says it is.
  */
-export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS, versionOf = bwrapVersionText, rootTools = { dir: ROOT_TOOLS_DIR } } = {}) {
+export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS, versionOf = bwrapVersionText, rootTools = { dir: ROOT_TOOLS_DIR }, systemPath = SYSTEM_TOOLS_PATH } = {}) {
   const paths = controlPaths(layout);
   const bin = sandboxToolsBin(paths);
   const own = checkToolsBin(bin);
   // The AppArmor step's root-owned copies come first on the Bots' PATH (sandbox.mjs botsPath).
   const root = rootTools === null ? { dir: null, problems: [] } : checkRootToolsDir(rootTools.dir, rootTools);
-  const system = Object.fromEntries(SANDBOX_BINARIES.map((name) => [name, findOnPath(name, SYSTEM_TOOLS_PATH)]));
+  const system = Object.fromEntries(SANDBOX_BINARIES.map((name) => [name, findOnPath(name, systemPath)]));
   const pick = (name) => (root.dir ? findOnPath(name, root.dir) : null) ?? (own.dir ? findOnPath(name, own.dir) : null) ?? system[name];
   const bwrap = pick("bwrap");
   const socat = pick("socat");
   const trial = bwrap ? trials.bwrap(bwrap, { sha256: recordedSha256(bwrap, "bwrap", own.dir) }) : "no bwrap";
   const relay = socat ? trials.socat(socat, { sha256: recordedSha256(socat, "socat", own.dir) }) : "no socat";
   const systemBwrapVersion = system.bwrap ? versionOf(system.bwrap) : null;
-  return { toolsDir: paths.toolsDir, bin, own, root, system, systemBwrapVersion, bwrap, socat, trial, relay, userNamespaces: spawnSync("unshare", ["-Urn", "true"], { timeout: 5000, env }).status === 0 };
+  // Claude Code 2.1.352 and later run a bwrap in a root-owned folder ahead of one in the person's
+  // own (sandbox.mjs claudeBwrap): when that is another binary, it is what the Bots' commands run in.
+  const claudeRuns = (root.dir ? findOnPath("bwrap", root.dir) : null) ?? system.bwrap;
+  const claudeBwrap = claudeRuns && claudeRuns !== bwrap ? claudeRuns : null;
+  const claudeTrial = claudeBwrap ? trials.bwrap(claudeBwrap, { sha256: null }) : null;
+  return { toolsDir: paths.toolsDir, bin, own, root, system, systemBwrapVersion, bwrap, socat, trial, relay, claudeBwrap, claudeTrial, userNamespaces: spawnSync("unshare", ["-Urn", "true"], { timeout: 5000, env }).status === 0 };
 }
 
 /**
@@ -245,6 +250,7 @@ function sayReport(report, say) {
   say(`system tools: bwrap ${report.system.bwrap ? `${report.system.bwrap}${report.systemBwrapVersion ? ` (${report.systemBwrapVersion})` : ""}` : "missing"}, socat ${report.system.socat ?? "missing"}`);
   say(`unprivileged user namespaces (unshare -Urn true): ${report.userNamespaces ? "yes" : "no"}`);
   say(`sandbox trial with ${report.bwrap ?? "no bwrap"}: ${report.trial ? `FAILS: ${report.trial}` : "works (a command ran in pid, mnt, net and user namespaces of its own, seen from the host; a hidden path stayed hidden; the read-only root refused a write)"}`);
+  if (report.claudeBwrap) say(`Claude Code runs ${report.claudeBwrap} ahead of it; its sandbox trial: ${report.claudeTrial ? `FAILS: ${report.claudeTrial}` : "works"}`);
   say(`relay trial with ${report.socat ?? "no socat"}: ${report.relay ? `FAILS: ${report.relay}` : "works (bytes passed through a Unix socket relay)"}`);
   if (report.own.outdated) say(`${BWRAP_FLAW_MESSAGE}: the recorded bwrap is older than ${FLOOR} (CVE-2026-87766), and Bots don't start on it`);
   else if (report.bwrap === report.system.bwrap && bwrapBelowFloor(report.systemBwrapVersion) === true) {

@@ -24,6 +24,28 @@ Whatever is found is then tried (`bwrapTrial`, `socatTrial`): the trial must see
 a command in pid, mount, net and user namespaces of its own, a hidden path hidden and a write to
 the read-only root refused. A tool that only prints the right answers fails.
 
+The trial also asks the one thing Claude Code's sandbox needs inside bwrap: every Bash command
+starts through Claude's seccomp stage (its `apply-seccomp`, PID 1 of the sandbox), which makes a
+user namespace of its own and needs its capabilities there to set the filter that keeps the command
+from making more. So the trial runs `unshare -U true` and then `unshare -Ur true` inside: a
+namespace made but its capabilities refused fails the trial (`NESTED_USERNS_REFUSED`); none made
+at all passes (Claude's stage goes on without one, measured with a user namespace capped at one);
+no `unshare` is not judged. Measured on GitHub's runners: refused under Ubuntu 26.04's own profile
+for `/usr/bin/bwrap` (`bwrap-userns-restrict`, children as `unpriv_bwrap`) and under the AppArmor
+step's `openbots-sandboxed`, where every sandboxed command then failed
+"apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted …)".
+
+## Which bwrap Claude Code runs
+
+Claude Code 2.1.352 and later run the first `bwrap` in a folder root owns on their PATH ahead of
+the first one on it when that one is in the person's folders (2.1.345 ran the first one). Measured
+with every bwrap process recorded on GitHub's runners: OpenBots' tools dir first and
+`/usr/bin/bwrap` after it, 2.1.352 ran `/usr/bin/bwrap`; the AppArmor step's
+`/usr/local/libexec/openbots` first, it ran that; no root-owned bwrap, the tools dir's.
+`claudeBwrap` names that binary for the Bots' PATH, and `sandboxSupport` tries it too when it is
+another one (`openbots tools status`: "Claude Code runs … ahead of it"). It is not OpenBots' pinned
+build, so a version below the floor is a warning, as for any system bwrap.
+
 ## The version floor
 
 `BWRAP_MIN_VERSION` is 0.12.0: older bubblewrap has CVE-2026-87766 (files bwrap creates while it
@@ -52,6 +74,13 @@ denies every capability. bwrap then fails with "setting up uid map: Permission d
 
 The launcher's own trial does not connect to a socket from inside, so only the workflow's relay
 check catches the fourth row (follow-up: a trial that does).
+
+The last row is what the step installs, and it is not enough for Claude Code: the capabilities it
+withholds are the ones Claude's seccomp stage needs inside the sandbox (above), so with the
+restriction on every Bot's command still fails after the step (bots-offline 124 of 164 on stock
+24.04 with Claude Code 2.1.345 and 2.1.352, 123 of 163 on 26.04). The trial now says so. Giving
+the stage those capabilities means giving them to a program at a path the person can write (the
+`claude` binary), which is the restriction turned off for them: not done.
 
 So the step (`src/control/apparmor/apparmor-setup.sh`, run by the person with `sudo`) installs the
 profile of the second-to-last row, for OpenBots' pinned bwrap copied into the root-owned `ROOT_TOOLS_DIR`. Rules it
