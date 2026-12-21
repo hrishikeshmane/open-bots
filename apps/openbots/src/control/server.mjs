@@ -127,6 +127,7 @@ import { createExecutorLive, EventStream } from "./executorLive.mjs";
 import { onChanged } from "./changed.mjs";
 import { createEventHub, DEADLINES, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
 import { appsStartPlan, turnOnExecutor } from "../executorCli.mjs";
+import { LOOK_ONLY, lookAgain, START_LOOK_AGAIN_MS, waitUnlessAborted } from "./executorLookAgain.mjs";
 import { diskProblem } from "../diskSpace.mjs";
 import * as Grants from "./grants.mjs";
 import { connectorsRoutes } from "./connectorsApi.mjs";
@@ -298,6 +299,10 @@ export async function startControlServer({
   executorTurnOn = turnOnExecutor,
   /** Get apps ready as this API starts (executorCli.mjs `appsStartPlan`): the supervisor's; off for tests and other servers. */
   appsOnStart = false,
+  /** The waits before each look again at an external Executor that didn't answer the start's look (executorLookAgain.mjs). */
+  executorLookAgainMs = START_LOOK_AGAIN_MS,
+  /** Its wait (`(ms, signal) => Promise<boolean>`, false when aborted); tests pass their own clock. */
+  executorLookAgainWait = waitUnlessAborted,
   resweepMs = RESWEEP_MS,
   scheduleSweep = (run, ms) => void setTimeout(run, ms).unref(),
   /**
@@ -701,8 +706,51 @@ export async function startControlServer({
   const devExecutor = () => (paths.dev === true ? (process.env.OPEN_BOTS_DEV_EXECUTOR ?? null) : null);
   const fakeTurnOn = () => devExecutor() === "fake";
   const devHostProblem = () => (devExecutor() === "fake" ? { hostProblem: null } : devExecutor() === "unsupported" ? { hostProblem: Executor.executorHostProblem({ glibc: "2.26", compat: false }) } : {});
-  const startTurnOn = () => {
-    if (turnOn.state === "starting") return turnOn;
+  // One turn-on at a time; `run` counts them, so a turn-on a person started while the start's look
+  // again waited is the only one that writes `turnOn` and logs from then on.
+  let run = 0;
+  // While the start's look again waits between looks: its controller (a person's turn-on aborts it).
+  let lookAgainWait = null;
+  const failedLine = () => `${turnOn.reason === "install" ? "not installed" : "not started"} (${turnOn.error}); the next start, Connect apps or \`openbots executor start\` tries again`;
+  /**
+   * The start's look found an external Executor not answering (a 3 s bound): look again a few times
+   * over about a minute (executorLookAgain.mjs) while `turnOn` stays "starting" (the page reads
+   * "Getting apps ready…"), then as before. Only looks: never sets up or starts an Executor.
+   */
+  const lookAgainAtStart = async (mine, error) => {
+    const { config } = Executor.readExecutorConfig(paths, { dev: paths.dev === true });
+    const url = config?.mode === "external" ? config.url : null;
+    if (url === null || executorLookAgainMs.length === 0) return { outcome: "failed", error };
+    log(`apps: Executor didn't answer yet (${error}); looking again for about a minute`);
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, closing.signal]);
+    return lookAgain({
+      delays: executorLookAgainMs,
+      signal,
+      error,
+      wait: async (ms, waitSignal) => {
+        lookAgainWait = controller;
+        try {
+          return await executorLookAgainWait(ms, waitSignal);
+        } finally {
+          if (lookAgainWait === controller) lookAgainWait = null;
+        }
+      },
+      same: () => {
+        if (run !== mine) return false;
+        const now = Executor.readExecutorConfig(paths, { dev: paths.dev === true }).config;
+        return now?.mode === "external" && now.url === url;
+      },
+      look: () => executorTurnOn(paths, { dev: paths.dev === true, fake: false, hostProblem: LOOK_ONLY }),
+    });
+  };
+  const startTurnOn = ({ atStart = false } = {}) => {
+    // A turn-on under way is joined; the start's look again, waiting between looks, gives way to a person's.
+    if (turnOn.state === "starting" && lookAgainWait === null) return turnOn;
+    lookAgainWait?.abort();
+    lookAgainWait = null;
+    run += 1;
+    const mine = run;
     const fake = fakeTurnOn();
     const at = new Date().toISOString();
     turnOn = { state: "starting", error: null, at, progress: 0, reason: null };
@@ -722,19 +770,32 @@ export async function startControlServer({
       .then(() => (fake ? fakeSetup() : null))
       .then(() => executorTurnOn(paths, { dev: paths.dev === true, fake, onProgress, ...(hostProblem === undefined ? {} : { hostProblem }) }))
       .then(
-        (result) => {
+        async (first) => {
+          let result = first;
+          // An external Executor that didn't answer the start's look gets a few more looks first.
+          if (atStart && result.declined !== "off" && !result.reachable && result.mode === "external") {
+            const again = await lookAgainAtStart(mine, result.error ?? "Executor isn't answering yet");
+            if (again.outcome === "stopped" || run !== mine) return false;
+            result = again.outcome === "on" ? again.result : { ...result, error: again.error };
+          }
+          if (run !== mine) return false;
           Executor.invalidateCatalog();
           // `off`: apps were turned off while this got Executor ready, so it started nothing.
           if (result.declined === "off") turnOn = { state: "idle", error: null, at: new Date().toISOString(), progress: null, reason: null };
           else turnOn = { state: result.reachable ? "on" : "failed", error: result.reachable ? null : (result.error ?? "Executor isn't answering yet"), at: new Date().toISOString(), progress: result.reachable ? 100 : null, reason: result.reachable ? null : "start" };
+          return true;
         },
         (error) => {
+          if (run !== mine) return false;
           // `host`: this computer can't run Executor; `install`: its download or check failed.
           const reason = error?.reason ?? "start";
           turnOn = { state: "failed", error: String(error?.message ?? error).slice(0, 500), at: new Date().toISOString(), progress: null, reason };
+          return true;
         },
       )
-      .then(() => log(`apps: ${turnOn.state === "on" ? "on" : turnOn.state === "idle" ? "not started: they were turned off meanwhile (`openbots executor setup` turns them on)" : `${turnOn.reason === "install" ? "not installed" : "not started"} (${turnOn.error}); the next start, Connect apps or \`openbots executor start\` tries again`}`));
+      .then((said) => {
+        if (said) log(`apps: ${turnOn.state === "on" ? "on" : turnOn.state === "idle" ? "not started: they were turned off meanwhile (`openbots executor setup` turns them on)" : failedLine()}`);
+      });
     return turnOn;
   };
   // Apps are on by default: a launcher that starts gets them ready in the background, unless the
@@ -742,7 +803,7 @@ export async function startControlServer({
   if (appsOnStart) {
     const plan = appsStartPlan(paths, { dev: paths.dev === true, ...devHostProblem() });
     log(plan.ensure ? "apps: getting them ready" : `apps: not started: ${plan.why}`);
-    if (plan.ensure) startTurnOn();
+    if (plan.ensure) startTurnOn({ atStart: true });
   }
   const query = (request) => new URL(String(request.url ?? "/"), "http://control.invalid").searchParams;
   // The room host rewrites the bots settings after it makes or changes a seat (its denies come first).
