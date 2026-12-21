@@ -117,7 +117,9 @@ changed nothing. Until the first release, run OpenBots from a clone
 
 **Setup says "Setup stopped. Run the same command again to carry on."** (or the installer says "Install stopped. …")
 Setup or the one-line installer was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
-download that had finished comes from its cache. Two setups started at the same time both finish:
+download that had finished comes from its cache. A Ctrl-C after setup started OpenBots stops only
+setup, and the line says so: "Setup stopped; OpenBots keeps running. Run the same command again to
+finish setting it up, or `openbots stop` to stop it." Two setups started at the same time both finish:
 the later one finds OpenBots already up and says Running.
 
 **`openbots status` in a checkout says channels "can't be read until this checkout is set up".**
