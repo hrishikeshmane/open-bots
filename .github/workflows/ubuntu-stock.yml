@@ -1,10 +1,11 @@
-# Proof, on Ubuntu 24.04 as it ships: a person who follows what `openbots setup` says gets a working
-# sandbox for the Bots' commands. Its AppArmor refuses every bwrap it has no profile for
+# Proof, on Ubuntu 24.04 as it ships, of what a person who follows `openbots setup` gets for the Bots'
+# commands. Its AppArmor refuses every bwrap it has no profile for
 # (kernel.apparmor_restrict_unprivileged_userns = 1); setup names one step the person runs with sudo
 # (apps/openbots/src/control/apparmor/apparmor-setup.sh). This runs that step exactly as printed,
 # then checks setup, status and the tools report agree, that the restriction is still on, that what
-# the sandbox starts is held to Ubuntu's own rule, that a Bot's plain Bash command runs through real
-# Claude Code in that sandbox, and that the undo puts everything back.
+# the sandbox starts is held to Ubuntu's own rule, what happens to a Bot's plain Bash command through
+# real Claude Code in that sandbox (today: refused, every one, and setup and status say so), and that
+# the undo puts everything back. It fails the day any of that changes, in either direction.
 # docs/dev/sandbox.md says why it is shaped this way (the facts this was decided from).
 name: ubuntu-stock
 
@@ -101,12 +102,20 @@ jobs:
 
           echo "--- 3. setup again"
           ob setup --yes --no-service --no-apps | tee "$dir/after.txt"
-          grep -E "✓ Sandbox +bubblewrap and socat passed the sandbox check" "$dir/after.txt" || fails "the sandbox still fails"
-          ! grep -q "Bots' commands" "$dir/after.txt" || fails "setup still warns about Bots' commands"
-          ob tools status | tee "$dir/tools.txt" || fails "tools status says the sandbox fails"
+          # TODAY'S TRUE STATE (docs/guide/troubleshooting.md "Every command a Bot runs fails"): the step
+          # lets OpenBots' bwrap set up the sandbox, but the commands it starts get no capabilities,
+          # and Claude Code's seccomp stage needs them, so every Bot command is refused. Setup, status
+          # and tools status must say exactly that. If one day setup says the sandbox passes, the
+          # picture changed (a Claude Code or Ubuntu release): this fails so someone looks.
+          changed() { echo "::error::the picture changed: $* (update this workflow, docs/guide/troubleshooting.md and docs/dev/sandbox.md)"; exit 1; }
+          ! grep -qE "✓ Sandbox +bubblewrap and socat passed the sandbox check" "$dir/after.txt" || changed "setup now says the sandbox passes"
+          grep -qF "Bots' commands  can't run here: Claude Code's sandbox needs a user namespace with capabilities inside bubblewrap, and this computer's AppArmor withholds them. See https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/troubleshooting.md#every-command-a-bot-runs-fails" "$dir/after.txt" || fails "setup does not say every Bot command fails here, and why"
+          ob tools status > "$dir/tools.txt" 2>&1 || true
+          cat "$dir/tools.txt"
           grep -q "AppArmor step's tools /usr/local/libexec/openbots: usable" "$dir/tools.txt" || fails "tools status does not use the step's copies"
+          grep -qF "sandbox trial with /usr/local/libexec/openbots/bwrap: FAILS: the commands it starts can't make a user namespace of their own with capabilities, and Claude Code's sandbox needs one to start its command filter" "$dir/tools.txt" || fails "tools status does not say why the commands fail"
           ob status > "$dir/status-after.txt" 2>&1 || true
-          ! grep -q "the sandbox isn't ready" "$dir/status-after.txt" || fails "status still says the sandbox isn't ready"
+          grep -qF "the sandbox isn't ready: every command a Bot runs would fail here. Claude Code's sandbox needs a user namespace with capabilities inside bubblewrap" "$dir/status-after.txt" || fails "status does not say every Bot command fails here"
           ob stop || true
 
           echo "--- 4. what the sandbox starts gets no capabilities, as Ubuntu's own rule gives any program"
@@ -137,12 +146,13 @@ jobs:
           ! "$RUNNER_TEMP/copy-of-bwrap" --unshare-all --ro-bind / / /bin/true 2>/dev/null || fails "a copy outside the root folder got through"
           echo "a copy anywhere else: refused (the profile is for that one root-owned file)"
 
-          echo "--- 5. a Bot's command through Claude Code itself, in that sandbox"
+          echo "--- 5. a Bot's command through Claude Code itself, in that sandbox: refused, and nothing ran"
           # The probes above ask bwrap. Claude Code runs every command a Bot runs through a seccomp
           # stage of its own inside bwrap, which needs a user namespace WITH capabilities there
-          # (docs/dev/sandbox.md): this runs the real thing, Claude Code from the launcher's own
-          # installer and a local stub for the model (no sign-in, no model call), and needs the
-          # offline suite's first check, a plain sandboxed Bash command, to pass.
+          # (docs/dev/sandbox.md). This runs the real thing (Claude Code from the launcher's own
+          # installer, a local stub for the model: no sign-in, no model call) and holds today's state:
+          # the offline suite's first check, a plain sandboxed Bash command, is refused with Claude's
+          # own words, nothing was written, and the bwrap that ran it is the step's copy.
           node scripts/qa/offline-suites.mjs install --into "$RUNNER_TEMP/providers" --only claude
           claude="$RUNNER_TEMP/providers/claude/bin/claude"
           suite=0
@@ -150,8 +160,14 @@ jobs:
             node scripts/verify-bots-offline.mjs --claude "$claude" --tools "$RUNNER_TEMP/ob/tools/bin" --ports 5400-5499 > "$dir/bots-offline.log" 2>&1 || suite=$?
           echo "bots-offline exit $suite"
           grep -E "claude 2\.|sandbox: bubblewrap|checks passed" "$dir/bots-offline.log" | cut -c1-300 || true
-          grep -E '^\[openbots\] (PASS|FAIL)  \(a\) a plain sandboxed Bash command' "$dir/bots-offline.log" | cut -c1-600 || true
-          grep -qE '^\[openbots\] PASS  \(a\) a plain sandboxed Bash command' "$dir/bots-offline.log" || fails "a plain Bash command of a Bot does not run through Claude Code in this sandbox"
+          a="$(grep -E '^\[openbots\] (PASS|FAIL)  \(a\) a plain sandboxed Bash command' "$dir/bots-offline.log" | head -1)"
+          echo "$a" | cut -c1-700
+          ! echo "$a" | grep -q '^\[openbots\] PASS' || changed "a Bot's plain Bash command now runs through Claude Code in the stock sandbox"
+          echo "$a" | grep -qF "apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted" || fails "the refusal is not Claude's seccomp stage's: something else failed (read $dir/bots-offline.log)"
+          echo "$a" | grep -qF "f.txt written: false" || fails "a refused command wrote its file"
+          grep -qF "[openbots] PASS  (e-bwrap) the bwrap that runs a Bot's command is the one the header names (/usr/local/libexec/openbots/bwrap)" "$dir/bots-offline.log" || fails "the bwrap that ran a Bot's command is not the step's copy"
+          sudo dmesg | grep 'apparmor="DENIED"' | grep 'profile="openbots-sandboxed"' | grep -q 'capname="sys_admin"' || fails "no sys_admin denial was logged for openbots-sandboxed"
+          echo "refused as today: Claude Code's seccomp stage, inside the step's bwrap, under openbots-sandboxed; nothing written"
 
           echo "--- 6. the undo puts it back"
           eval "$step --remove"
