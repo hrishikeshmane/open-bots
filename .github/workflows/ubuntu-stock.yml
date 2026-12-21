@@ -3,7 +3,8 @@
 # (kernel.apparmor_restrict_unprivileged_userns = 1); setup names one step the person runs with sudo
 # (apps/openbots/src/control/apparmor/apparmor-setup.sh). This runs that step exactly as printed,
 # then checks setup, status and the tools report agree, that the restriction is still on, that what
-# the sandbox starts is held to Ubuntu's own rule, and that the undo puts everything back.
+# the sandbox starts is held to Ubuntu's own rule, that a Bot's plain Bash command runs through real
+# Claude Code in that sandbox, and that the undo puts everything back.
 # docs/dev/sandbox.md says why it is shaped this way (the facts this was decided from).
 name: ubuntu-stock
 
@@ -136,7 +137,23 @@ jobs:
           ! "$RUNNER_TEMP/copy-of-bwrap" --unshare-all --ro-bind / / /bin/true 2>/dev/null || fails "a copy outside the root folder got through"
           echo "a copy anywhere else: refused (the profile is for that one root-owned file)"
 
-          echo "--- 5. the undo puts it back"
+          echo "--- 5. a Bot's command through Claude Code itself, in that sandbox"
+          # The probes above ask bwrap. Claude Code runs every command a Bot runs through a seccomp
+          # stage of its own inside bwrap, which needs a user namespace WITH capabilities there
+          # (docs/dev/sandbox.md): this runs the real thing, Claude Code from the launcher's own
+          # installer and a local stub for the model (no sign-in, no model call), and needs the
+          # offline suite's first check, a plain sandboxed Bash command, to pass.
+          node scripts/qa/offline-suites.mjs install --into "$RUNNER_TEMP/providers" --only claude
+          claude="$RUNNER_TEMP/providers/claude/bin/claude"
+          suite=0
+          OPEN_BOTS_DEV=1 OPEN_BOTS_DEV_DIR="$RUNNER_TEMP/ob" PATH="$(dirname "$claude"):$PATH" timeout 1500 \
+            node scripts/verify-bots-offline.mjs --claude "$claude" --tools "$RUNNER_TEMP/ob/tools/bin" --ports 5400-5499 > "$dir/bots-offline.log" 2>&1 || suite=$?
+          echo "bots-offline exit $suite"
+          grep -E "claude 2\.|sandbox: bubblewrap|checks passed" "$dir/bots-offline.log" | cut -c1-300 || true
+          grep -E '^\[openbots\] (PASS|FAIL)  \(a\) a plain sandboxed Bash command' "$dir/bots-offline.log" | cut -c1-600 || true
+          grep -qE '^\[openbots\] PASS  \(a\) a plain sandboxed Bash command' "$dir/bots-offline.log" || fails "a plain Bash command of a Bot does not run through Claude Code in this sandbox"
+
+          echo "--- 6. the undo puts it back"
           eval "$step --remove"
           ! test -e /usr/local/libexec/openbots || fails "the folder is still there"
           ! test -e /etc/apparmor.d/openbots-bwrap || fails "the profile file is still there"
