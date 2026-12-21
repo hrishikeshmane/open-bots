@@ -430,7 +430,11 @@ describe("sandbox tools on the bots PATH", () => {
     assert.match(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(undefined, ({ tmpfsFile }) => fs.writeFileSync(tmpfsFile, "x")) }), /tmpfs reached the host/);
     // Claude Code's sandbox makes a capable user namespace inside bwrap for every command: refused there, every command fails.
     const withNested = (answer) => (lines) => [...lines.slice(0, -1), answer, lines.at(-1)];
-    assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-refused")) }), NESTED_USERNS_REFUSED);
+    let tries = 0;
+    const counted = (inner) => (input) => ((tries += 1), inner(input));
+    const slept = [];
+    assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: (ms) => slept.push(ms), runTrial: counted(answering(withNested("nested-userns-refused"))) }), NESTED_USERNS_REFUSED);
+    assert.deepEqual([tries, slept], [1, []], "a lasting answer: not tried again in a row (each try holds the launcher's thread)");
     assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-works")) }), null);
     assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-unknown")) }), null, "no unshare to ask with: not judged");
     assert.equal(bwrapTrial(fresh(), { tmpdir, sleep: () => {}, runTrial: answering(withNested("nested-userns-unavailable")) }), null, "no user namespace can be made at all: Claude's stage goes on without one");

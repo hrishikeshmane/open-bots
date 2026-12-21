@@ -629,7 +629,9 @@ function cachedTrial(kind, file, sha256, fn, { now = Date.now, sleep = sleepSync
     for (let attempt = 0; attempt < policy.attempts; attempt += 1) {
       if (attempt > 0) sleep(policy.backoffMs[attempt - 1] ?? 0);
       problem = fn();
-      if (problem === null) break;
+      // A refused stage inside the sandbox is the computer's lasting answer, not a passing hiccup:
+      // tried again only after failureTtlMs, never in a row (each try holds the launcher's thread).
+      if (problem === null || problem === NESTED_USERNS_REFUSED) break;
     }
   }
   if (trials.size >= MAX_TRIALS) trials.clear();
