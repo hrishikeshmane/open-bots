@@ -398,7 +398,7 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           commands: [],
         });
       }
-      if ((info?.sandbox.missing ?? []).some((entry) => entry.includes(OLD_BWRAP_MARK))) {
+      if (!info?.sandbox.fix && (info?.sandbox.missing ?? []).some((entry) => entry.includes(OLD_BWRAP_MARK))) {
         // A distribution's bwrap below the floor that Claude Code runs ahead of OpenBots' build: no tool of ours fixes it.
         return check({
           ...base,

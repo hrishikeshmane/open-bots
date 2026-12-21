@@ -459,15 +459,17 @@ shell cannot plant there), rooms-offline 32
 with 4 N/A (the `/proc` checks), mcp-pins 12, none skipped (measured on `main` 3cfb2eb6, Claude
 Code 2.1.345, macOS 15.8).
 
-Since Claude Code 2.1.352 (stable from 2026-12-19) the Linux `safety` jobs are red on GitHub's
-`ubuntu-latest` (Ubuntu 26.04): bots-offline about 123 of 163, computer-offline 63 of 65,
-rooms-offline 9 FAIL lines, and in the browser suite `rules-e2e`. All of them fail the same way:
-every sandboxed command fails `apply-seccomp: write /proc/self/setgroups (nested userns is
-capability-restricted …)`. The cause is Claude's, not a tree's. Claude Code 2.1.352 runs the
-runner's `/usr/bin/bwrap`, which is under Ubuntu's `bwrap-userns-restrict` profile, ahead of
-OpenBots' copy, and its seccomp stage is refused there ([sandbox.md](sandbox.md#which-bwrap-claude-code-runs)).
-It fails closed (no command ran). A count that differs from those numbers, or a FAIL line of
-another kind, is a new failure.
+From Claude Code 2.1.352 (stable from 2026-12-19) to the change that removed Ubuntu's bubblewrap
+from these jobs, the Linux `safety` jobs were red on GitHub's `ubuntu-latest` (Ubuntu 26.04):
+bots-offline about 123 of 163, computer-offline 63 of 65, rooms-offline 9 FAIL lines, and
+`rules-e2e` in the browser suite. Every one failed the same way: each sandboxed command ended
+with `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted …)`.
+Claude Code 2.1.352 runs the runner's `/usr/bin/bwrap` (0.11.1, under Ubuntu's
+`bwrap-userns-restrict` profile) ahead of OpenBots' copy, and its seccomp stage is refused there
+([sandbox.md](sandbox.md#which-bwrap-claude-code-runs)). That failed closed: no command ran. That
+bwrap is also older than OpenBots' floor, so OpenBots now refuses it, and the suite, safety and
+browser jobs remove Ubuntu's package as setup tells a person to. bots-offline's check (e-bwrap)
+says which bwrap ran a Bot's command, and it fails when that is not the one the header names.
 `scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
 run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
 column: the nightly runs one Claude and one Codex, not yours.

@@ -267,6 +267,10 @@ describe("what setup, status and the tools command say", () => {
     const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: old, executorTrouble: () => null, serviceEnv: {} });
     assert.equal(first.text, "the sandbox isn't ready: /usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it");
     assert.ok(OLD_CLAUDE_BWRAP_MARK === "and Claude Code runs it for the Bots' commands", "bot-kit's readiness reads it by these words");
+    // With the AppArmor step to offer (the restriction on), the step comes first: after it, the step's own copy runs ahead of the old one.
+    const both = { ...old, missing: [REFUSED, ...old.missing], fix };
+    assert.match(sandboxSetupLine({ support: both, release: { ID: "ubuntu" }, has: () => true }), /this computer's AppArmor blocks their sandbox\. Run `sudo sh /);
+    assert.match(statusBlockers(layout, { env: {}, platform: "linux", sandbox: both, executorTrouble: () => null, serviceEnv: {} })[0].text, /this computer's AppArmor blocks it\. Run `sudo sh /);
     fs.rmSync(root, { recursive: true, force: true });
   });
 

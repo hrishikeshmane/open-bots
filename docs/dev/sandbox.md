@@ -48,9 +48,12 @@ with every bwrap process recorded on GitHub's runners: OpenBots' tools dir first
 another one (`openbots tools status`: "Claude Code runs … ahead of it"). It is not OpenBots' pinned
 build: below the floor, the sandbox is not offered and setup, status and the Sandbox row say to
 update the distribution's package or remove it (nothing OpenBots can install goes ahead of it).
-No setting, variable or PATH shape a Bot's instance can set makes 2.1.352 choose OpenBots' own copy
-in the person's folder: `sandbox.bwrapPath` is read from managed settings only, and the one variable
-that moves them (`CLAUDE_CODE_MANAGED_SETTINGS_PATH`) replaces the machine's own policy folder.
+Nothing a Bot's instance can set makes 2.1.352 choose OpenBots' own copy in the person's folder:
+`sandbox.bwrapPath` is read from managed settings only, and with `CLAUDE_CODE_MANAGED_SETTINGS_PATH`
+naming a folder of the person's that sets it, 2.1.352 still ran `/usr/bin/bwrap` (measured on a
+24.04 runner with Ubuntu's 0.9.0; that variable would also replace the machine's own policy folder).
+Only a root-owned copy ahead of it (the AppArmor step's folder) or removing the distribution's
+package does.
 
 ## The version floor
 
