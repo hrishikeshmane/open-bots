@@ -28,6 +28,9 @@ describe("pageTitle (QA Q-14: the tab names the page)", () => {
     expect(pageTitle("/bots/chief/memory", nameOf)).toBe("Memory · Chief of Staff");
     expect(pageTitle("/settings", nameOf)).toBe("Settings");
     expect(pageTitle("/bots/new", nameOf)).toBe("New Bot");
+    // The form, blank or from a template: the page, never a Bot called "new".
+    expect(pageTitle("/bots/new/blank", nameOf)).toBe("New Bot");
+    expect(pageTitle("/bots/new/chief-of-staff", nameOf)).toBe("New Bot");
     expect(pageTitle("/bots/search", nameOf)).toBe("Search");
     expect(pageTitle("/rooms/ops", nameOf)).toBe("Ops room");
     expect(pageTitle("/rooms/gone", nameOf)).toBe("Group chat");

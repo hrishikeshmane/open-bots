@@ -41,6 +41,8 @@ export function pageTitle(pathname: string, nameOf: { readonly bot: (slug: strin
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const fixed = PAGE_NAMES[path];
   if (fixed !== undefined) return fixed;
+  // The New Bot form under its start (`/bots/new/blank`, `/bots/new/<template>`): "new" is never a Bot's slug.
+  if (path.startsWith("/bots/new/")) return "New Bot";
   const bot = /^\/bots\/([^/]+)(?:\/([^/]+))?/.exec(path);
   if (bot) {
     const name = nameOf.bot(decodeURIComponent(bot[1]!));

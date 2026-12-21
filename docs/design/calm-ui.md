@@ -202,8 +202,11 @@ said in words by the row's line and accessible name, on the sidebar, the phone h
   on `max-md:` alone (an inline link in Hidden Bots hit 22px tall that way).
 - **No keys for a finger.** Where the main pointer is coarse (a phone, a touch tablet) a shortcut
   chip on a control (the palette's Ctrl+1, a menu's Ctrl+, Save's Ctrl+Enter) is not drawn
-  (bot-ui theme.css); a key named inside a sentence stays. calm-shots holds it ("no key hints on
-  touch").
+  (bot-ui theme.css); a key named inside a sentence stays, and so does an option's letter (a
+  question card's or the first run's A, B, C, marked `data-mark`): it is the option's mark and the
+  picked option's fill, and hidden it left the words behind an empty column and a pick nobody could
+  see. calm-shots holds both ("no key hints on touch", and "no empty room": a box in a control that
+  takes room and draws nothing).
 - **A dialog on a short screen** (390px tall, a phone on its side) is at most the screen's height
   and scrolls, its footer stays at the bottom, and on a touch screen it keeps clear of the notch on
   either side.
