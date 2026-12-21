@@ -20,7 +20,7 @@ after(() => {
     const pids = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").map(Number).filter((pid) => pid > 0) : [];
     for (const pid of pids) {
       try {
-        process.kill(pid);
+        process.kill(pid, "SIGKILL");
       } catch {
         // already gone
       }
@@ -52,7 +52,7 @@ describe("a short run the launcher awaits always answers", () => {
   });
 
   it("kills a run that ignores the timeout's SIGTERM", async () => {
-    const file = standIn("trap '' TERM\nwhile :; do sleep 0.05; done");
+    const file = standIn("echo $$ > PIDFILE\ntrap '' TERM\nwhile :; do sleep 0.05; done");
     const started = Date.now();
     const answer = await within(childAnswer(file, [], { timeout: 200, env: { PATH: "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"], killAfterMs: 300, pipeGraceMs: 200 }), 5_000);
     assert.notEqual(answer, "never answered");
@@ -68,6 +68,44 @@ describe("a short run the launcher awaits always answers", () => {
     assert.notEqual(answer, "never answered");
     assert.equal(answer.status, 0);
     assert.ok(Date.now() - started < 2_000, `${Date.now() - started} ms`);
+  });
+
+  it("answers a run that never started at once, as spawnSync does: status null and its error", async () => {
+    const notExecutable = path.join(root, "not-executable");
+    fs.writeFileSync(notExecutable, "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+    for (const [file, code] of [[path.join(root, "no-such-codex"), "ENOENT"], [notExecutable, "EACCES"]]) {
+      const started = Date.now();
+      const answer = await within(childAnswer(file, [], { timeout: 5_000, env: { PATH: "/usr/bin:/bin" }, stdio: ["ignore", "pipe", "pipe"], pipeGraceMs: 2_000 }), 3_000);
+      assert.notEqual(answer, "never answered");
+      assert.equal(answer.status, null, `${code}: status`);
+      assert.equal(answer.signal, null);
+      assert.equal(answer.error?.code, code);
+      assert.ok(Date.now() - started < 1_000, `${code}: answered at once, not after the pipe grace (${Date.now() - started} ms)`);
+    }
+  });
+
+  it("answers from the exit with the run's own status and signal, never a pass, when something it started holds its stderr", async () => {
+    const failing = standIn("sleep 4 >&2 &\necho $! > PIDFILE\nexit 3");
+    const failed = await within(childAnswer(failing, [], { timeout: 5_000, env: { PATH: "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"], pipeGraceMs: 200 }), 3_000);
+    assert.notEqual(failed, "never answered");
+    assert.equal(failed.status, 3);
+    assert.equal(failed.signal, null);
+    const killed = standIn("sleep 4 >&2 &\necho $! > PIDFILE\nkill -TERM $$\nsleep 1");
+    const signalled = await within(childAnswer(killed, [], { timeout: 5_000, env: { PATH: "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"], pipeGraceMs: 200 }), 3_000);
+    assert.notEqual(signalled, "never answered");
+    assert.equal(signalled.status, null);
+    assert.equal(signalled.signal, "SIGTERM");
+  });
+
+  it("never turns a failed trial or version read into a pass through a held pipe", async () => {
+    const codex = standIn('[ "$1" = "--version" ] && { sleep 4 & echo $! >> PIDFILE; echo "codex-cli 0.177.4"; exit 1; }\nsleep 4 >&2 &\necho $! >> PIDFILE\necho "bwrap: no permission" >&2\nexit 1');
+    const dir = path.join(root, "home-failing");
+    fs.mkdirSync(dir, { recursive: true });
+    const trial = await within(codexSandboxTrialAsync({ codex: { path: codex, realpath: codex, wrapper: false }, codexHome: dir, pathValue: "/usr/bin:/bin", configHash: "held-failing", sleep: async () => {}, policy: { attempts: 1, backoffMs: [], failureTtlMs: 60_000 } }), 4_000);
+    assert.notEqual(trial, "never answered");
+    assert.equal(trial, "bwrap: no permission", "the trial's problem, never a pass");
+    const version = await within(codexVersionLineAsync(codex, { wrapper: true, env: { PATH: "/usr/bin:/bin" }, home: dir }), 4_000);
+    assert.equal(version, null, "a version read that exited 1 has no version");
   });
 
   it("is what the sandbox trial and the version read run: a held pipe no longer holds them", async () => {

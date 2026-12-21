@@ -36,7 +36,9 @@ export function childAnswer(file, args, { timeout, env, stdio, killAfterMs = KIL
     child.stderr?.on("data", (chunk) => err.push(chunk));
     child.on("error", (error) => {
       failed = error;
-      // It never started (no such file, no permission): there is no exit to wait for.
+      // It never started (no such file, no permission): there is no exit to wait for. Node still
+      // emits "close" after this error, but with the negative errno as the status (-2 for ENOENT,
+      // -13 for EACCES, Node 26); this answers first with spawnSync's shape, status null.
       if (child.pid === undefined) finish({ status: null, signal: null, stdout: "", stderr: "", error });
     });
     if (typeof timeout === "number" && timeout > 0) timers.push(setTimeout(() => child.kill("SIGKILL"), timeout + killAfterMs));
