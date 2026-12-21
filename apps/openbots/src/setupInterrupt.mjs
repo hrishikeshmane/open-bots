@@ -8,6 +8,14 @@
 /** What setup says when Ctrl-C stops it: every step checks before it changes anything, so the same command carries on. */
 export const SETUP_STOPPED = "Setup stopped. Run the same command again to carry on.";
 
+/**
+ * What setup says when Ctrl-C stops it: SETUP_STOPPED, or, when OpenBots is running at that moment
+ * (setup started it, or it already was), that it keeps running, what the same command finishes and
+ * how to stop it. `cli`: how this install spells the command (`openbots`, `npm run openbots --`).
+ */
+export const setupStoppedLine = ({ running = false, cli = "openbots" } = {}) =>
+  running ? `Setup stopped; OpenBots keeps running. Run the same command again to finish setting it up, or \`${cli} stop\` to stop it.` : SETUP_STOPPED;
+
 /** The first word of the command line that isn't an option: the command, for `openbots setup …`. */
 export const firstWord = (argv) => argv.find((arg) => !arg.startsWith("-"));
 

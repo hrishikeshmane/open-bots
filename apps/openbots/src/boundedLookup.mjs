@@ -10,7 +10,8 @@
 // waiting by an answer nobody will read. When DNS fails fast (the name does not exist, no server
 // listening, no server configured), the system lookup is asked once more (a hosts file entry, mDNS,
 // a resolver the system reaches another way): only a lookup that ran out of time is not retried.
-// For a lookup whose safety depends on its answer (egress rules, pinning) use the caller's own.
+// A check that connects only to an address it checked may use it too (boundedLookupAll); a check
+// whose address another program looks up again (Executor) keeps the system's lookup, as that one does.
 import * as dns from "node:dns";
 import { isIP } from "node:net";
 
@@ -67,4 +68,16 @@ export function boundedLookup({ timeoutMs = LOOKUP_TIMEOUT_MS, servers = null, s
       });
     }
   };
+}
+
+/**
+ * `boundedLookup` answering as `dns.promises.lookup(host, { all: true })` does: `[{ address, family }]`.
+ * Only for a caller that checks every address it answers and then connects to one it checked, never
+ * by name (egress.mjs pinnedRequest, computer/proxy.mjs): what is checked is then what is reached,
+ * whichever lookup answered. A check whose address someone else looks up again (Executor reaching
+ * an app's URL) keeps the system's lookup, which is what that someone uses.
+ */
+export function boundedLookupAll(options) {
+  const lookup = boundedLookup(options);
+  return (hostname, options = {}) => new Promise((resolve, reject) => lookup(hostname, { ...(typeof options === "object" && options !== null ? options : {}), all: true }, (error, list) => (error ? reject(error) : resolve(list))));
 }

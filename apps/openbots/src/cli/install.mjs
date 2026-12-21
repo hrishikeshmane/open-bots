@@ -79,6 +79,8 @@ export async function runInstall(cli, command) {
           return cli.t3Url;
         },
         running: (...args) => runningNow(cli, ...args),
+        // At a Ctrl-C (synchronous: setup's handler exits next): whether this install's OpenBots is up.
+        openBotsUp: () => supervisorAlive(cli, readPid(cli)),
         portsProblem: async () => {
           if (supervisorAlive(cli, readPid(cli))) return null;
           await chooseFirstStartPorts(cli);

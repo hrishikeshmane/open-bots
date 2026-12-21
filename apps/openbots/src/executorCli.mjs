@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { ensureBotsSettings } from "./control/botsSettings.mjs";
+import { ensureBotsSettings, ensureBotsSettingsWhenFree } from "./control/botsSettings.mjs";
 import { assertManagedRoots, controlPaths } from "./control/config.mjs";
 import { connectorBotIds, readInstalled } from "./control/connectors.mjs";
 import {
@@ -40,7 +40,7 @@ import {
   readExecutorConfig,
   writeExecutorConfig,
 } from "./control/executor.mjs";
-import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar, turnOffExecutor } from "./control/executorSidecar.mjs";
+import { allowedHttpOrigins, setUpUnlessTurnedOff, sidecarStatus, startSidecar, stopSidecar, turnOffExecutor } from "./control/executorSidecar.mjs";
 import { refreshGrants } from "./control/grants.mjs";
 import { compatTools } from "./executorCompat.mjs";
 import { ensureExecutorRuntime } from "./executorFetch.mjs";
@@ -111,6 +111,13 @@ export async function managedRuntime(paths, { compat = executorCompat(), tools =
 export function reapply(paths) {
   if (!fs.existsSync(paths.claudeBotsDir)) return false;
   ensureBotsSettings(paths);
+  return true;
+}
+
+/** `reapply` for the launcher's thread: another process's ensure is waited for off it. */
+async function reapplyWhenFree(paths) {
+  if (!fs.existsSync(paths.claudeBotsDir)) return false;
+  await ensureBotsSettingsWhenFree(paths);
   return true;
 }
 
@@ -194,7 +201,7 @@ export async function stopManagedExecutor(layout, say) {
  * app added; a first one gets the default port unless `port` says another. `{ config, keys,
  * reapplied }`. Throws on a bad input.
  */
-export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, url, keyFile, dataDir, port, catalogUrl } = {}) {
+export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, url, keyFile, dataDir, port, catalogUrl, deferReapply = false } = {}) {
   let config;
   let keys = null;
   if (mode === "fake") {
@@ -225,7 +232,8 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
       { dev },
     );
   }
-  return { config, keys, reapplied: reapply(paths) };
+  // `deferReapply`: the caller re-applies them itself, before anything uses the new config (turnOnExecutor).
+  return { config, keys, reapplied: deferReapply ? null : reapply(paths) };
 }
 
 /**
@@ -253,13 +261,23 @@ export async function turnOnExecutor(
   if (hostProblem && !fake && (read.config === null || read.config.mode === "managed")) throw Object.assign(new Error(hostProblem), { reason: "host" });
   let config = read.config;
   const setUp = config === null;
+  // The owner's off as this began: one written while the ports are checked is never undone below.
+  const offBefore = readAppsOff(paths);
+  const declinedOff = () => ({ mode: null, setUp: false, started: false, reachable: false, error: null, declined: "off" });
   if (config === null && !fake) {
     const fromEnv = port === undefined ? envExecutorPort(env) : undefined;
     const asked = port !== undefined ? askedExecutorPort(paths, port) : fromEnv !== undefined ? askedExecutorPort(paths, fromEnv, { name: EXECUTOR_PORT_ENV }) : null;
     const refusal = asked === null ? null : await portRefusal(paths, asked, { bindError });
     if (refusal) throw refusal;
-    config = setUpExecutor(paths, { dev, port: asked ?? (await freeExecutorPort(paths, { dev, bindError })) }).config;
-  } else if (config === null) config = setUpExecutor(paths, { dev, mode: "fake" }).config;
+    const chosen = asked ?? (await freeExecutorPort(paths, { dev, bindError }));
+    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, port: chosen, deferReapply: true }).config);
+    if (config === null) return declinedOff();
+    await reapplyWhenFree(paths);
+  } else if (config === null) {
+    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, mode: "fake", deferReapply: true }).config);
+    if (config === null) return declinedOff();
+    await reapplyWhenFree(paths);
+  }
   let started = false;
   if (config.mode === "managed") {
     const refusal = setUp ? null : await portRefusal(paths, portOf(config.url), { config, bindError, settleMs: portSettleMs });

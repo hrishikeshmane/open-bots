@@ -3,7 +3,9 @@
 // settings.json in the bots config dir, each read through the guarded reader (unreadable: reported,
 // never thrown); the models the settings let Bots run; whether connector grants may act.
 import * as fs from "node:fs";
+import * as path from "node:path";
 
+import { lockHolder } from "../lock.mjs";
 import { botFolderPaths } from "./bots.mjs";
 import { roomSeatFolders } from "./roomSeats.mjs";
 import { GuardError, readManaged } from "./fsguard.mjs";
@@ -253,4 +255,28 @@ export function validateOptions(patch, current) {
     next.unsandboxedConnectors = patch.unsandboxedConnectors;
   }
   return next;
+}
+
+/** The lock every ensure of the Bots' settings holds (botsSettings.mjs ensureBotsSettings), in the control dir. */
+export const BOTS_SETTINGS_LOCK = "bots-settings.lock";
+
+/** Another process's ensure has held the lock this long before readiness names it (one at 400 Bots takes about 4 s). */
+export const SETTINGS_LOCK_SLOW_MS = 15_000;
+
+/**
+ * What readiness says while another process holds the Bots' settings lock for longer than
+ * SETTINGS_LOCK_SLOW_MS (a command paused or stuck mid-write: nothing new is written until it
+ * ends), or null. Read from the lock itself, so it goes when the holder does.
+ */
+export function settingsLockProblem(paths, { now = Date.now() } = {}) {
+  const holder = lockHolder(path.join(paths.controlDir, BOTS_SETTINGS_LOCK));
+  if (holder === null || holder.ours || now - holder.at < SETTINGS_LOCK_SLOW_MS) return null;
+  const pid = holder.pid === null ? "" : ` (pid ${holder.pid})`;
+  return `Another OpenBots command${pid} has been changing the Bots' safety settings for ${Math.round((now - holder.at) / 1000)} s, so OpenBots can't update them: new Bots can't be made until it ends. If it is stuck, stop it${pid}.`;
+}
+
+/** Whether another process holds the Bots' settings lock now (an ensure would have to wait for it). */
+export function settingsLockBusy(paths) {
+  const holder = lockHolder(path.join(paths.controlDir, BOTS_SETTINGS_LOCK));
+  return holder !== null && !holder.ours;
 }

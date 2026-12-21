@@ -12,7 +12,7 @@ import { channelsLine } from "../src/cli/status.mjs";
 import { openHttps } from "../src/compatFetch.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { fitWidth, liveLine, nodeRefusal, pairingLinkLines, runSetup, SETUP_STOPPED, writeCommand } from "../src/setup.mjs";
-import { holdSetupInterrupt, releaseSetupInterrupt, setupInterruptHeld } from "../src/setupInterrupt.mjs";
+import { holdSetupInterrupt, releaseSetupInterrupt, setupInterruptHeld, setupStoppedLine } from "../src/setupInterrupt.mjs";
 import { STATUS_WORDS } from "../src/statusWords.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -336,6 +336,49 @@ describe("Ctrl-C during setup", () => {
     assert.deepEqual(exits[0].lines, ["OpenBots 9.9.9", SETUP_STOPPED]);
     assert.equal(SETUP_STOPPED, "Setup stopped. Run the same command again to carry on.");
     assert.equal(process.listenerCount("SIGINT"), before, "the handler goes with the setup");
+  });
+
+  it("a Ctrl-C once setup has started OpenBots says it keeps running and what the same command finishes; before that, the plain line", async () => {
+    // Read at the Ctrl-C from the computer (openBotsUp), never from how far setup got: a Ctrl-C
+    // inside the start before the supervisor exists is still the plain line.
+    const stopped = async (beforeUp) => {
+      const lines = [];
+      const exits = [];
+      let alive = false;
+      await setupOnStandIns((bringUp) => ({
+        out: (line = "") => lines.push(line),
+        exit: (code) => exits.push(code),
+        openBotsUp: () => alive,
+        startServer: async () => {
+          if (beforeUp) process.emit("SIGINT");
+          alive = true;
+          bringUp();
+          if (!beforeUp) process.emit("SIGINT");
+          return true;
+        },
+      }));
+      return { line: lines.find((line) => line.startsWith("Setup stopped")), exits };
+    };
+    const after = await stopped(false);
+    assert.deepEqual(after.exits, [130]);
+    assert.equal(after.line, "Setup stopped; OpenBots keeps running. Run the same command again to finish setting it up, or `openbots stop` to stop it.");
+    assert.equal(after.line, setupStoppedLine({ running: true }));
+    const before = await stopped(true);
+    assert.deepEqual(before.exits, [130]);
+    assert.equal(before.line, SETUP_STOPPED);
+    // The dev stack's spelling of the command.
+    assert.match(setupStoppedLine({ running: true, cli: "npm run openbots --" }), /`npm run openbots -- stop`/);
+    // A check that cannot answer says the plain line (true either way), never a throw out of the handler.
+    const lines = [];
+    await setupOnStandIns(() => ({
+      out: (line = "") => lines.push(line),
+      exit: () => {},
+      openBotsUp: () => {
+        throw new Error("no /proc");
+      },
+      startServer: async () => (process.emit("SIGINT"), true),
+    }));
+    assert.ok(lines.includes(SETUP_STOPPED), lines.join("\n"));
   });
 
   it("a Ctrl-C during a synchronous step (the server's unpack) stops setup before the next step starts anything", async () => {

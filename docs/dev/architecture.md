@@ -166,9 +166,14 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   answers one pending lookup kept `openbots stop` waiting 10 s and more. The app icon fetch
   (`control/executorIcons.mjs` `iconFetch`, the one lookup a page starts) resolves through
   `boundedLookup.mjs`: the DNS servers asked on the event loop (c-ares) with one 5 s deadline, the
-  system's lookup again when DNS fails fast (no such name, no server), never after the deadline (`test/iconLookup.test.mjs`). The
-  egress checks (`notify/egress.mjs`, `computer/proxy.mjs`, `control/executorApps.mjs`) keep their
-  own lookups: their answers are checked and pinned.
+  system's lookup again when DNS fails fast (no such name, no server), never after the deadline (`test/iconLookup.test.mjs`). So
+  do the two safety lookups that connect only to an address they checked (`boundedLookupAll`): the
+  Bot's computer proxy (`computer/proxy.mjs`) and an ntfy push (`notify/ntfy.mjs`, through
+  `notify/egress.mjs` `resolveServer` and `pinnedRequest`): what is checked is what is reached,
+  whichever lookup answered (`test/boundedLookupCallers.test.mjs`). `resolveServer`'s own default
+  and `control/executorApps.mjs` `validateSourceUrl` keep the system's lookup: some of their callers
+  hand the URL to Executor, which looks the name up again with the system's resolver (a hosts-file
+  answer DNS does not give), so a DNS-only answer could pass a check for an address Executor never uses.
 - **Never run `git` to answer what files say:** `paths.mjs` `gitCheckoutAbove` finds a checkout
   from its `.git` dir or `gitdir:` file. On a Mac without Apple's command line tools `git` is a
   stand-in that opens an install dialog, and every `openbots` command asks this

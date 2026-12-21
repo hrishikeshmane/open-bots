@@ -2,6 +2,7 @@
 // root with `{ topic, message, title?, priority, tags, click? }`, the access token as a bearer.
 // JSON keeps non-ASCII Bot names intact (headers would need RFC 2047). Through egress.mjs only:
 // resolved and checked, pinned, no redirects. Never logs or returns the token or the body.
+import { boundedLookupAll } from "../boundedLookup.mjs";
 import { EgressError, pinnedRequest, resolveServer } from "./egress.mjs";
 
 export const MAX_TITLE = 120;
@@ -38,7 +39,11 @@ export function ntfyBody(topic, message) {
  * `loopbackPorts`: the launcher's own loopback ports (config.mjs `launcherLoopbackPorts`).
  * Resolves `{ status }` (2xx); rejects with EgressError (codes from egress.mjs, or `ntfy_status`).
  */
-export async function publishNtfy(config, token, message, { lookup, loopbackPorts, timeoutMs = 10_000 } = {}) {
+// Looked up on the event loop with one deadline (boundedLookup.mjs), so a push in flight never holds
+// the launcher's stop; the request goes only to the address resolveServer checked (pinnedRequest).
+const PUSH_LOOKUP = boundedLookupAll();
+
+export async function publishNtfy(config, token, message, { lookup = PUSH_LOOKUP, loopbackPorts, timeoutMs = 10_000 } = {}) {
   if (typeof config.topic !== "string" || config.topic === "") throw new EgressError("no topic set", "no_topic");
   const target = await resolveServer(config.server, { allowPrivate: config.allowPrivateNetwork === true, ...(lookup ? { lookup } : {}), ...(loopbackPorts ? { loopbackPorts } : {}) });
   const result = await pinnedRequest(target, {

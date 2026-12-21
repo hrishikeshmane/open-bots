@@ -32,8 +32,9 @@ version with rough edges.
   Settings › Appearance › Accent reads Neutral. Your Bots and group chats show on the first visit
   after the update, without a reload.
 - **Setup is harder to knock over.** Ctrl-C during `openbots setup` says "Setup stopped. Run the
-  same command again to carry on.", and the same command carries on. Two setups started at once
-  both finish.
+  same command again to carry on.", and the same command carries on. Once setup has started
+  OpenBots, the Ctrl-C stops only setup, and it says so: OpenBots keeps running, the same command
+  finishes setting it up, and `openbots stop` stops it. Two setups started at once both finish.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
   shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).

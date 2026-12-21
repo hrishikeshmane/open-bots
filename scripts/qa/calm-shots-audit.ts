@@ -1,6 +1,10 @@
 // What calm-shots.ts measures in each page it shoots: the counter, the design audit (targets, contrast,
 // one primary, pills, clipped words, a dialog's reach), the phone-target probe's check on a planted page,
 // and the taste rules read from every shot's audit. The page functions run in the page (toString).
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 
@@ -495,8 +499,35 @@ export function auditPage(minTarget) {
  * (as a voice tile has). Not a target now: a 24 px button with a 44 px ::after
  * under an open fixed sheet. The key hints and empty room finders: a key chip on a button found, a key
  * in a sentence and an option's letter (`data-mark`) not; a box whose only child is not drawn found, a
- * placeholder kept with visibility: hidden and a box with its own fill not. Returns what came out wrong (empty: ok).
+ * placeholder kept with visibility: hidden and a box with its own fill not. Then the app's own key-hint
+ * rule (theme.css) on a question card's shape at a coarse pointer: the chip hidden, the option's letter
+ * (`kbd[data-mark]`) drawn, no empty room. Returns what came out wrong (empty: ok).
  */
+/**
+ * The app's own coarse-pointer rule that hides a shortcut chip (bot-ui theme.css): every
+ * `@media (pointer: coarse)` rule that sets a `kbd` to display: none, as CSS text, or null if none.
+ */
+export function appKeyHintRules(css = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../packages/bot-ui/src/styles/theme.css"), "utf8")): string | null {
+  const rules: Array<string> = [];
+  for (const media of css.matchAll(/@media \(pointer: coarse\) \{/g)) {
+    const open = css.indexOf("{", media.index);
+    let depth = 0;
+    let end = open;
+    for (let index = open; index < css.length; index += 1) {
+      if (css[index] === "{") depth += 1;
+      if (css[index] === "}" && --depth === 0) {
+        end = index;
+        break;
+      }
+    }
+    for (const rule of css.slice(open + 1, end).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = rule[1]!.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+      if (/\bkbd\b/.test(selector) && /display:\s*none/.test(rule[2]!)) rules.push(`${selector} {${rule[2]}}`);
+    }
+  }
+  return rules.length === 0 ? null : `@media (pointer: coarse) { ${rules.join(" ")} }`;
+}
+
 export async function probeSelfCheck(): Promise<Array<string>> {
   const html = `<style>
     body { margin: 0; font: 16px sans-serif; }
@@ -552,6 +583,21 @@ export async function probeSelfCheck(): Promise<Array<string>> {
     // placeholder kept with visibility: hidden and a box with its own fill are not.
     const wantEmpty = ["Porto [26x26 empty]"];
     if ((found.emptyRoom ?? []).join() !== wantEmpty.join()) problems.push(`empty room ${JSON.stringify(found.emptyRoom ?? null)}, want ${JSON.stringify(wantEmpty)}`);
+    // The app's own rule on a page shaped like a question card at a coarse pointer: the chip goes and
+    // the option's letter stays drawn in its column (hidden, it left the empty column this finds).
+    const appRule = appKeyHintRules();
+    if (appRule === null) problems.push("theme.css has no coarse-pointer rule that hides a kbd (the app's key-hint rule moved?)");
+    else {
+      const cardHtml = `<style>body { margin: 0; font: 16px sans-serif; } button { all: unset; box-sizing: border-box; position: absolute; display: grid; grid-template-columns: 26px 1fr; align-items: center; background: #ccc; } kbd { display: inline-flex; } ${appRule}</style>
+      <button data-testid="card-option" style="left: 20px; top: 20px; width: 160px; height: 44px"><span style="display: flex; width: 26px; height: 26px; align-items: center; justify-content: center"><kbd data-mark>A</kbd></span>Lisbon</button>
+      <button data-testid="card-chip" style="left: 20px; top: 80px; width: 160px; height: 44px">Save<kbd>Ctrl+S</kbd></button>`;
+      await page.evaluate(`(document.body.innerHTML = ${JSON.stringify(cardHtml)}, "noop")`);
+      const card = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { keyHints: Array<string>; emptyRoom: Array<string> };
+      const letterDrawn = (await page.evaluate(`document.querySelector("[data-mark]").checkVisibility()`)) as boolean;
+      if (!letterDrawn) problems.push("the app's key-hint rule hides an option's letter (kbd[data-mark]) at a coarse pointer");
+      if ((card.emptyRoom ?? []).length > 0) problems.push(`with the app's key-hint rule: empty room ${JSON.stringify(card.emptyRoom)}, want none`);
+      if ((card.keyHints ?? []).length > 0) problems.push(`with the app's key-hint rule a shortcut chip is still drawn: ${JSON.stringify(card.keyHints)}`);
+    }
     return problems;
   } catch (error) {
     return [`the check could not run: ${error instanceof Error ? error.message : String(error)}`];
