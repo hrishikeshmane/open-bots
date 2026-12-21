@@ -22,7 +22,7 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/apps-v2-e2e.ts [--t3-port 4957 --control-port 4958 --web-port 5357] [--shots DIR] [--keep]
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -78,7 +78,13 @@ for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER
 const layout = resolveLayout({ dev: true, env });
 const paths = controlPaths(layout, { env });
 const openbotsBin = path.join(repo, "apps/openbots/bin/openbots.mjs");
-const openbots = (...args: Array<string>) => execFileSync(process.execPath, [openbotsBin, "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+// Never a synchronous call: the fake Executor answers from this process, and the launcher probes it
+// while `start` runs (one 3 s look at "apps: getting them ready"); a blocked loop can't answer it, and
+// apps then stay off until the next start (twice in 40 runner runs, both "app added").
+const openbots = (...args: Array<string>) =>
+  new Promise<string>((resolve, reject) => {
+    execFile(process.execPath, [openbotsBin, "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => (error ? reject(Object.assign(error, { stdout, stderr })) : resolve(stdout)));
+  });
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: unknown) => {
@@ -89,13 +95,25 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 process.stdout.write(`private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]}; fake Executor ${fake.url} (state ${scratchState})\n`);
 writeExecutorConfig(paths, { version: 1, mode: "external", url: fake.url, keyFile, dataDir: path.join(scratchState, "fake-executor-data") }, { dev: true });
-openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+await openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+const startedAt = new Date().toISOString();
+{
+  // The launcher's own word on its first look at the fake (supervisor.log): "apps: on", never "not started".
+  const supervisorLog = path.join(layout.logDir, "supervisor.log");
+  const appsLines = () => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").split("\n").filter((line) => / apps: (on|not started|not installed)/.test(line)) : []);
+  for (const asked = Date.now(); Date.now() - asked < 30_000 && appsLines().length === 0; ) await sleep(250);
+  const said = appsLines()[0] ?? "nothing in 30 s";
+  // When the look began against when `start` came back: a look inside `start` needed this process free.
+  const began = fs.existsSync(supervisorLog) ? /^\[([^\]]+)\] supervisor: apps: getting them ready/m.exec(fs.readFileSync(supervisorLog, "utf8"))?.[1] : undefined;
+  process.stdout.write(`     apps: the look began ${began ?? "?"}, start returned ${startedAt}; ${said.replace(/^\[[^\]]+\] supervisor: /, "")}\n`);
+  check("start: the launcher's first look at Executor answered (apps on, never \"not started\")", / apps: on/.test(said), said);
+}
 const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(paths.controlDir, "token"), "utf8").trim() });
-const manage = { url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read")) as { token: string }).token };
+const manage = { url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(await openbots("token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read")) as { token: string }).token };
 await withT3Script(manage, (client) => client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }));
 await control.ensureBotsProvider();
-const pairLink = () => {
-  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+const pairLink = async () => {
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(await openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
   return link;
 };
@@ -148,6 +166,43 @@ function launcherTail(why: string, lines = 30) {
     process.stdout.write(`--- the launcher's logs (${why}): unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
   }
 }
+/**
+ * The launcher's processes and everything under them (Linux /proc), each with its age: what a
+ * request the launcher never answered may be waiting on (a child that never exited).
+ */
+function launcherProcesses(): ReadonlyArray<string> {
+  if (process.platform !== "linux") return ["(a process list needs /proc)"];
+  const all = fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name));
+  const facts = new Map<number, { ppid: number; args: string; started: number }>();
+  const ticks = 100;
+  const uptime = Number(fs.readFileSync("/proc/uptime", "utf8").split(" ")[0]);
+  for (const pid of all) {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      const args = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
+      facts.set(Number(pid), { ppid: Number(rest[1]), args, started: Number(rest[19]) / ticks });
+    } catch {
+      // gone, or not ours
+    }
+  }
+  const roots = [...facts].filter(([pid]) => {
+    try {
+      return fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`OPEN_BOTS_DEV_DIR=${scratchState}`) && /apps\/openbots\/(bin\/openbots|src\/supervisor)\.mjs/.test(facts.get(pid)!.args);
+    } catch {
+      return false;
+    }
+  }).map(([pid]) => pid);
+  const out: Array<string> = [];
+  const walk = (pid: number, depth: number) => {
+    const fact = facts.get(pid);
+    if (!fact || out.length > 60) return;
+    out.push(`${"  ".repeat(depth)}${pid} ${Math.round(uptime - fact.started)}s ${fact.args.slice(0, 200)}`);
+    for (const [child, other] of facts) if (other.ppid === pid) walk(child, depth + 1);
+  };
+  for (const root of roots) if (!roots.includes(facts.get(root)!.ppid)) walk(root, 0);
+  return out.length === 0 ? ["(no launcher process found)"] : out;
+}
 function launcherTailOf(why: string, lines: number) {
   const dir = layout.logDir;
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith(".log")).sort() : [];
@@ -156,6 +211,7 @@ function launcherTailOf(why: string, lines: number) {
     const tail = fs.readFileSync(path.join(dir, name), "utf8").trimEnd().split("\n").slice(-lines);
     process.stdout.write(`--- ${name} (last ${tail.length} lines)\n${tail.map((line) => `    ${line.slice(0, 400)}`).join("\n")}\n`);
   }
+  process.stdout.write(`--- the launcher's processes (pid, age, command)\n${launcherProcesses().map((line) => `    ${line}`).join("\n")}\n`);
 }
 const text = (page: Page, selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
 /** The popup the click opened: the page target at the fake service's sign-in page. */
@@ -211,7 +267,7 @@ async function shoot(name: string, open: (page: Page) => Promise<void>) {
   for (const dark of [false, true]) {
     for (const [label, width, height] of SIZES) {
       const page = await chrome.newPage({ width, height, dark });
-      await page.goto(pairLink());
+      await page.goto(await pairLink());
       await page.waitFor("[data-testid=app-shell]");
       await page.evaluate(`localStorage.setItem("openbots:theme", ${JSON.stringify(dark ? "dark" : "light")}), document.documentElement.classList.toggle("dark", ${dark}), true`);
       try {
@@ -228,7 +284,7 @@ async function shoot(name: string, open: (page: Page) => Promise<void>) {
 
 try {
   const page = await chrome.newPage({ width: 1440, height: 900 });
-  await page.goto(pairLink());
+  await page.goto(await pairLink());
   await page.waitFor("[data-testid=app-shell]");
   await sleep(1500);
 
@@ -520,7 +576,7 @@ try {
 } finally {
   chrome.close();
   try {
-    openbots("stop");
+    await openbots("stop");
   } catch {
     // already stopped
   }
