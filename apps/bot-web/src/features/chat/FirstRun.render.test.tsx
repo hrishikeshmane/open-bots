@@ -111,6 +111,9 @@ describe("the card of starter jobs", () => {
     expect(buttons.at(-1)!.textContent).toContain(FIRST_RUN_COPY.other);
     // The keys are hints: a screen reader reads the job, not "A".
     expect(buttons.map((button) => button.querySelector("[aria-hidden=true]")?.textContent)).toEqual(["A", "B", "C", "D"]);
+    // Each letter is the row's mark, drawn under a finger too (theme.css hides only an unmarked kbd):
+    // hidden, it left the jobs behind an empty column.
+    expect(buttons.map((button) => button.querySelector("kbd")?.hasAttribute("data-mark"))).toEqual([true, true, true, true]);
   });
 
   it("a tap picks a job; the last choice hands over the composer", () => {
