@@ -10,6 +10,8 @@ import * as http from "node:http";
 import * as net from "node:net";
 import * as os from "node:os";
 
+import { boundedLookupAll } from "../boundedLookup.mjs";
+
 // The deny table is T3's, copied from vendor/t3code/apps/server/src/htmlRender/publicProxy.ts
 // (LOCAL_ADDRESSES, NAT64, SIX_TO_FOUR, embeddedIPv4, ownAddresses): this network, RFC1918, CGNAT,
 // loopback, link-local (and so the cloud metadata address), benchmarking, multicast and 240/4 (the
@@ -180,7 +182,9 @@ const PROXY_LOG_MAX_BYTES = 2 * 1024 * 1024;
  * up, down}` (bytes from and to the box); with `logFile` it is also appended there (0600, kept
  * under 2 MB by starting over).
  */
-export function createProxy({ sockPath, logFile = null, log = () => {}, dev = false, env = process.env, testAllow = [], lookup = dns.lookup, interfaces } = {}) {
+// Its own lookup, on the event loop with one deadline (boundedLookup.mjs): one in flight never holds
+// the launcher's stop, and every connection goes to the address checkHost checked, whoever answered.
+export function createProxy({ sockPath, logFile = null, log = () => {}, dev = false, env = process.env, testAllow = [], lookup = boundedLookupAll(), interfaces } = {}) {
   const allow = effectiveTestAllow({ testAllow, dev, env });
   const sockets = new Set();
   const stats = { allowed: 0, refused: 0, up: 0, down: 0 };
