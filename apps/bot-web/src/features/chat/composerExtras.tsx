@@ -5,7 +5,8 @@
  * fresh…, Tidy up, New routine…, the Bot's routines and memory, Connect apps…), then what the
  * model takes as a slash prompt, its own commands and skills as the server lists them (`/name `
  * goes into the field). Where OpenBots names one of the provider's own commands it lists only its
- * own (`providerMenuCommands`): Start fresh for `/clear`, Tidy up for `/compact`.
+ * own (`providerMenuCommands`): Start fresh for `/clear`, Tidy up for `/compact`; and it never lists
+ * the provider's commands in `UNLISTED_PROVIDER_COMMANDS`.
  *
  * Files (T3's file attachments, `t3.attachments.upload`): where the server keeps them, the
  * composer uploads a file as soon as it is attached and the message names it by id.
@@ -40,9 +41,46 @@ export interface ComposerExtras {
  * chat can offer its own (`startFresh`: the server starts fresh contexts; `tidyUp`: the model can
  * tidy up), whether or not that one can run this moment: an empty chat has nothing to clear or tidy.
  */
-export function providerMenuCommands<C extends { readonly name: string }>(commands: ReadonlyArray<C>, own: { readonly startFresh: boolean; readonly tidyUp: boolean }): ReadonlyArray<C> {
-  return commands.filter((command) => !(own.startFresh && command.name === "clear") && !(own.tidyUp && command.name === "compact"));
+export function providerMenuCommands<C extends { readonly name: string }>(commands: ReadonlyArray<C>, own: { readonly startFresh: boolean; readonly tidyUp: boolean }, driver: string | null): ReadonlyArray<C> {
+  const unlisted = (driver === null ? undefined : UNLISTED_PROVIDER_COMMANDS[driver]) ?? NONE;
+  return commands.filter((command) => !(own.startFresh && command.name === "clear") && !(own.tidyUp && command.name === "compact") && !unlisted.has(command.name));
 }
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The provider's own commands a Bot's chat never lists, by driver (a person's skills come in the
+ * provider's skills, never here). Measured in a Claude Bot's chat, each picked and sent: these
+ * (i) write a file outside the chat, (ii) print a home or internal path, or (iii) change the
+ * Bot's own instructions or settings. Typed out in full, each still goes to the provider as before:
+ * the menu is a list, not a gate. Every other command stays listed.
+ */
+export const UNLISTED_PROVIDER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  claudeAgent: new Set([
+    // (i) a heap snapshot in the server's home, its path printed in the chat (ii)
+    "heapdump",
+    // (i) a debug log in the Bots' Claude home, and Claude is told to name its path (ii)
+    "debug",
+    // (i) an HTML usage report in the Bots' Claude home
+    "insights",
+    // (i) a key in the Claude settings every Bot shares
+    "config",
+    "autocompact",
+    // (i) the Bot folder's .claude/settings.local.json; (iii) how the Bot writes
+    "output-style",
+    // (ii) the full paths of the Bot's own files, or of the Bots' Claude home
+    "context",
+    "agents",
+    // (iii) asks Claude to write or rewrite the Bot's CLAUDE.md, settings, permissions, skills or hooks
+    "init",
+    "doctor",
+    "update-config",
+    "fewer-permission-prompts",
+    "auto-mode-setup",
+    "run-skill-generator",
+    "plugin-authoring",
+  ]),
+};
 
 export function useComposerExtras(input: {
   readonly environmentId: EnvironmentId;
@@ -89,7 +127,7 @@ export function useComposerExtras(input: {
       );
     }
     const prompts: Array<ComposerMenuItem> = [
-      ...providerMenuCommands(provider?.slashCommands ?? [], { startFresh: offersStartFresh, tidyUp: offersTidyUp }).map((command): ComposerMenuItem => ({ id: `prompt:command:${command.name}`, type: "prompt", kind: "command", name: command.name, label: `/${command.name}`, description: command.description ?? "", icon: <TerminalIcon /> })),
+      ...providerMenuCommands(provider?.slashCommands ?? [], { startFresh: offersStartFresh, tidyUp: offersTidyUp }, provider?.driver ?? null).map((command): ComposerMenuItem => ({ id: `prompt:command:${command.name}`, type: "prompt", kind: "command", name: command.name, label: `/${command.name}`, description: command.description ?? "", icon: <TerminalIcon /> })),
       ...(provider?.skills ?? []).map((skill): ComposerMenuItem => ({ id: `prompt:skill:${skill.name}`, type: "prompt", kind: "skill", name: skill.name, label: `/${skill.name}`, description: skill.description ?? "Skill", icon: <SparklesIcon /> })),
     ];
     return [...actions, ...prompts];

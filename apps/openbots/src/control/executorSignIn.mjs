@@ -18,9 +18,9 @@
 // "Copy details"). Nothing here grants an app to a Bot.
 import * as crypto from "node:crypto";
 
-import { executorRequest, invalidateCatalog, readFakeFixture, validateLocalOrigin, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
+import { executorRequest, invalidateCatalog, readFakeFixture, validateLocalOrigin, writeFakeFixture } from "./executor.mjs";
 import { GOOGLE_ISSUER, keyFamily, MICROSOFT_ISSUERS, requirementView } from "./executorShape.mjs";
-import { allowedHttpOrigins, restartSidecar } from "./executorSidecar.mjs";
+import { allowedHttpOrigins, restartSidecar, updateManagedConfig } from "./executorSidecar.mjs";
 import { GuardError } from "./fsguard.mjs";
 
 export const CALLBACK_PATH = "/apps/callback";
@@ -74,7 +74,8 @@ export const redirectUriFor = (origin) => `${origin}${CALLBACK_PATH}`;
  */
 export async function allowReturnOrigin(paths, config, origin, { restart = defaultRestart } = {}) {
   if (config.mode !== "managed" || allowedHttpOrigins(paths, config).includes(origin)) return config;
-  const next = writeExecutorConfig(paths, { ...config, callbackOrigins: [...(config.callbackOrigins ?? []), origin] }, { dev: paths.dev === true });
+  // From executor.json as it is now (updateManagedConfig): apps turned off since the request read it stay off.
+  const next = await updateManagedConfig(paths, (now) => (allowedHttpOrigins(paths, now).includes(origin) ? now : { ...now, callbackOrigins: [...(now.callbackOrigins ?? []), origin] }));
   await restart(paths, next);
   return next;
 }
