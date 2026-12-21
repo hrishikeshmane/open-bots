@@ -704,6 +704,15 @@ export const BWRAP_TRIAL_SCRIPT = [
 export const NESTED_USERNS_REFUSED =
   "the commands it starts can't make a user namespace of their own with capabilities, and Claude Code's sandbox needs one to start its command filter: every command a Bot runs would fail (docs/guide/troubleshooting.md, \"Every command a Bot runs fails\")";
 
+/** Where the words for NESTED_USERNS_REFUSED point a person: the troubleshooting section. */
+export const NESTED_USERNS_GUIDE_URL = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/troubleshooting.md#every-command-a-bot-runs-fails";
+
+/** Whether a sandboxSupport answer is unavailable because of NESTED_USERNS_REFUSED (no tool to install fixes it). */
+export const nestedUsernsRefused = (support) => support?.available === false && (support.missing ?? []).some((entry) => entry.includes(NESTED_USERNS_REFUSED));
+
+/** Why, for setup and status when nestedUsernsRefused, and where to read more. */
+export const NESTED_USERNS_LINE = `Claude Code's sandbox needs a user namespace with capabilities inside bubblewrap, and this computer's AppArmor withholds them. See ${NESTED_USERNS_GUIDE_URL}`;
+
 /** The arguments of the bwrap trial: `--ro-bind / /` first, so the --dev, --proc and --tmpfs mounts sit on top of it. */
 export function bwrapTrialArgs({ hidden, nonce: value, marker, outside, visible, tmpfsFile }) {
   return ["--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", hidden, "--", "/bin/sh", "-c", BWRAP_TRIAL_SCRIPT, "sh", value, marker, outside, visible, tmpfsFile];

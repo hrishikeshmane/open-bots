@@ -15,6 +15,19 @@ export const SANDBOX_APPARMOR_SUMMARY = "Bots can't start: this computer's AppAr
  */
 export const SANDBOX_FOLDER_TOO_LONG_SUMMARY = "Bots can't start: the folder OpenBots keeps its data in is too deep for their sandbox.";
 
+/**
+ * The sandbox row's summary when the launcher's trial found that Claude Code's own seccomp stage
+ * can't start inside the sandbox (its NESTED_USERNS_REFUSED line in `missing`): AppArmor gives the
+ * sandbox's commands no capabilities, so every command a Bot runs fails. No tool or step fixes it.
+ */
+export const SANDBOX_NESTED_USERNS_SUMMARY = "Bots can't run commands on this computer: its AppArmor keeps Claude Code's sandbox from starting them.";
+
+/** The words of the launcher's NESTED_USERNS_REFUSED line this side reads it by. */
+export const NESTED_USERNS_MARK = "can't make a user namespace of their own with capabilities";
+
+/** Where the guide explains it. */
+export const NESTED_USERNS_GUIDE = "docs/guide/troubleshooting.md, \"Every command a Bot runs fails\"";
+
 /** The first sentence of a sandbox row's hint: what to do, without the launcher's line after it. */
 export const firstSentence = (text: string | null): string => (text ?? "").split(/(?<=\.) /u)[0] ?? "";
 
@@ -52,6 +65,9 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   }
   if (blocked.id === "sandbox" && blocked.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY) {
     return { checkId: "sandbox", title: "The sandbox isn't ready", message: `${SANDBOX_FOLDER_TOO_LONG_SUMMARY} ${firstSentence(blocked.hint).replaceAll("`", "")}`, details: null, action: blocked.action, since: from };
+  }
+  if (blocked.id === "sandbox" && blocked.summary === SANDBOX_NESTED_USERNS_SUMMARY) {
+    return { checkId: "sandbox", title: "Bots can't run commands here", message: `${SANDBOX_NESTED_USERNS_SUMMARY} See ${NESTED_USERNS_GUIDE}.`, details: null, action: blocked.action, since: from };
   }
   if (blocked.id === "sandbox") {
     // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the

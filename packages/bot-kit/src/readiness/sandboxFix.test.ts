@@ -11,7 +11,7 @@ import type { BotsProviderStatus, ProviderView } from "@open-bots/t3-adapter/typ
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeBotsProviderInfo, sandboxFixOf, type BotsProviderInfo } from "../control/index.ts";
-import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, type ReadinessInput } from "./index.ts";
+import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, type ReadinessInput } from "./index.ts";
 
 const STEP = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
 const fix = { id: "apparmor", command: STEP, undo: `${STEP} --remove`, why: "this computer's AppArmor stops programs it has no profile for from setting up a sandbox: kernel.apparmor_restrict_unprivileged_userns is 1" };
@@ -125,5 +125,24 @@ describe("a folder too deep for the sandbox on the Sandbox row", () => {
     expect(source).toContain("is too long for the sandbox's sockets (");
     expect(source).toContain("is too long for Claude's sandbox (");
     expect(source).toContain("give OpenBots a shorter folder (${dev ? \"OPEN_BOTS_DEV_DIR\" : \"OPEN_BOTS_HOME\"})");
+  });
+});
+
+// The launcher's trial found that Claude Code's own seccomp stage can't start inside the sandbox
+// (apps/openbots/src/control/sandbox.mjs NESTED_USERNS_REFUSED): no tool or step fixes it.
+const NESTED = "bwrap (fails the sandbox trial: /usr/bin/bwrap, which Claude Code runs ahead of OpenBots' own: the commands it starts can't make a user namespace of their own with capabilities, and Claude Code's sandbox needs one to start its command filter: every command a Bot runs would fail (docs/guide/troubleshooting.md, \"Every command a Bot runs fails\"))";
+
+describe("Claude Code's sandbox refused inside bubblewrap on the Sandbox row", () => {
+  it("says Bots can't run commands here and where to read why, never a tool to install or the AppArmor step", () => {
+    const row = report(info({ available: false, missing: [NESTED], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_NESTED_USERNS_SUMMARY, commands: [] });
+    expect(row?.hint).toContain("Every command a Bot runs fails");
+    expect(row?.hint).toContain("Nothing runs unsandboxed.");
+  });
+
+  it("a refused run says the same", () => {
+    const blocker = botRunBlocker(report(info({ available: false, missing: [NESTED], fix: null })));
+    expect(blocker).toMatchObject({ checkId: "sandbox", title: "Bots can't run commands here", details: null });
+    expect(blocker?.message).toBe(`${SANDBOX_NESTED_USERNS_SUMMARY} See docs/guide/troubleshooting.md, "Every command a Bot runs fails".`);
   });
 });

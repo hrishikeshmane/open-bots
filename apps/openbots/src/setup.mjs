@@ -36,7 +36,7 @@ import * as path from "node:path";
 import { NO_DESKTOP, SSH_SESSION } from "./browser.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
-import { botsSandboxSupport, botTmpTooLong, findOnPath, ownerProviderEnvironment } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, ownerProviderEnvironment } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, newerVersion, onPath, pruneVersions, readInstall, runtimeNode, switchCurrent, writeInstall, writeShim } from "./install.mjs";
 import { importKit, PACKAGED } from "./kit.mjs";
@@ -122,6 +122,8 @@ export { newerVersion };
  * fix), else the distro's packages, else the guide. `full`: the reasons too (`--verbose`).
  */
 export function sandboxSetupLine({ support, why = null, release = {}, full = false, has }) {
+  // Claude Code's own stage is refused inside the sandbox: no package or step of OpenBots' fixes it.
+  if (nestedUsernsRefused(support)) return `can't run here: ${NESTED_USERNS_LINE}${full ? ` (${support.missing.join(", ")})` : ""}`;
   const detail = why ?? support.missing.join(", ");
   if (support.fix) {
     return `can't run safely here yet: this computer's AppArmor blocks their sandbox. Run \`${support.fix.command}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\` again${full ? ` (${support.fix.why}; undo: \`${support.fix.undo}\`; ${detail})` : ""}`;
