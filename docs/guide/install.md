@@ -295,7 +295,7 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
 | `~/.openbots/node-runtime/v<version>/` | The Node the installer brought, only when yours was missing or too old. `openbots uninstall` removes it. |
 | `~/.local/bin/openbots` | A small `sh` command that runs `current` with the Node that installed it. Setup never replaces a file it didn't write (a checkout's `npm run install-cli` command stays). `--bin-dir DIR` or `OPEN_BOTS_BIN_DIR` puts it elsewhere. |
 | `~/.openbots/config/install.json` | The installed versions, the command, the service. Owner-only. |
-| `~/.openbots/config/service.env` | What the service runs with, since a service doesn't inherit your shell: a `PATH` with only Node's, Claude Code's, Codex's and Tailscale's dirs, the command's dir and the system dirs, plus the provider variables you said yes to. Owner-only, and denied to Bots. |
+| `~/.openbots/config/service.env` | What the service runs with, since a service doesn't inherit your shell: a `PATH` with only Node's, Claude Code's, Codex's and Tailscale's dirs, the command's dir and the system dirs, plus the provider variables you said yes to. `openbots executor` commands read it too, so the Bots' settings they rewrite match what the service has, whatever shell you type them in. Owner-only, and denied to Bots. |
 | `~/.config/systemd/user/openbots.service` | The always-on service, on Linux with a user service manager ([Always on](#always-on); `--no-service` writes none). |
 | `~/Library/LaunchAgents/dev.openbots.service.plist` | The always-on service on macOS. |
 | two crontab lines ending in `# openbots state=<id>` | The always-on service on Linux without a user service manager (Amazon Linux 2, for example). |

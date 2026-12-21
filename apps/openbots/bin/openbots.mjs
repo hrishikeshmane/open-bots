@@ -440,10 +440,13 @@ if (cli.positionals[0] === undefined) {
 // Another copy this one hands the command to gets it spelled out: it decides nothing again.
 cli.handedArgs = handOffArgs(process.argv.slice(2), cli.command, cli.positionals[0]);
 // A service doesn't inherit a shell: `run` and the cron lines' `--from-service` apply the PATH and
-// the provider variables setup saved (serviceEnv.mjs), before anything resolves a program.
+// the provider variables setup saved (serviceEnv.mjs), before anything resolves a program. So does
+// `executor`, whose setup, off and start rewrite the Bots' settings in this process: they are then
+// computed from what the service's launcher has (where `claude` runs from, so its folder stays
+// write-denied, and any protection kept there), never from whatever shell the command was typed in.
 // This host's own settings (config/host.env) follow, on every command and both layouts, last so they win.
 try {
-  if (!cli.layout.dev && (cli.command === "run" || cli.values["from-service"])) applyServiceEnv(cli.layout);
+  if (!cli.layout.dev && (cli.command === "run" || cli.command === "executor" || cli.values["from-service"])) applyServiceEnv(cli.layout);
   cli.hostSettings = applyHostEnv(cli.layout);
   // host.env may set what shapes the layout under the root (the dedicated $HOME, the server's data): again with it.
   if (cli.hostSettings.some((name) => HOST_LAYOUT_VARIABLES.includes(name))) cli.layout = resolveLayout({ dev: cli.values.dev });
