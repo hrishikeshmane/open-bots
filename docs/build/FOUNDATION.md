@@ -787,7 +787,10 @@ are disabled in dev (Codex would also run thread-title generation).
   The launcher and the CLI beside it (`openbots executor setup`, `off`, `start` after Executor
   moved) both write these files: every `ensure` holds `<state>/control/bots-settings.lock` from its
   first read to its last write (lock.mjs: a holder that died is taken over), and one that cannot
-  take it in 60 s writes nothing.
+  take it in 60 s writes nothing. The launcher waits for it off its one thread
+  (`ensureBotsSettingsWhenFree`; a live holder is never taken over, however long it holds it): a
+  holder that is paused or stuck leaves the app answering, a new Bot is refused (409
+  `settings_busy`) and readiness names the holder's pid and how long it has held the lock.
   Connector rules (F5) are recomputed by every `ensure` from the installed Bots' bundles
   (`<state>/connectors/<bot>/installed.json` + `bundle/manifest.json`, grants.mjs): `ask` for every
   non-read tool, `allow` for read tools by exact name, and any other `mcp__connectors…` allow rule is

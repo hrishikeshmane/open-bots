@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { ensureBotsSettings } from "./control/botsSettings.mjs";
+import { ensureBotsSettings, ensureBotsSettingsWhenFree } from "./control/botsSettings.mjs";
 import { assertManagedRoots, controlPaths } from "./control/config.mjs";
 import { connectorBotIds, readInstalled } from "./control/connectors.mjs";
 import {
@@ -114,6 +114,13 @@ export function reapply(paths) {
   return true;
 }
 
+/** `reapply` for the launcher's thread: another process's ensure is waited for off it. */
+async function reapplyWhenFree(paths) {
+  if (!fs.existsSync(paths.claudeBotsDir)) return false;
+  await ensureBotsSettingsWhenFree(paths);
+  return true;
+}
+
 /**
  * What's wrong with a managed Executor, as one line for `openbots status` and `executor status`,
  * or null: this computer can't run it (executorHostProblem), another program holds its port while
@@ -194,7 +201,7 @@ export async function stopManagedExecutor(layout, say) {
  * app added; a first one gets the default port unless `port` says another. `{ config, keys,
  * reapplied }`. Throws on a bad input.
  */
-export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, url, keyFile, dataDir, port, catalogUrl } = {}) {
+export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, url, keyFile, dataDir, port, catalogUrl, deferReapply = false } = {}) {
   let config;
   let keys = null;
   if (mode === "fake") {
@@ -225,7 +232,8 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
       { dev },
     );
   }
-  return { config, keys, reapplied: reapply(paths) };
+  // `deferReapply`: the caller re-applies them itself, before anything uses the new config (turnOnExecutor).
+  return { config, keys, reapplied: deferReapply ? null : reapply(paths) };
 }
 
 /**
@@ -262,11 +270,13 @@ export async function turnOnExecutor(
     const refusal = asked === null ? null : await portRefusal(paths, asked, { bindError });
     if (refusal) throw refusal;
     const chosen = asked ?? (await freeExecutorPort(paths, { dev, bindError }));
-    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, port: chosen }).config);
+    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, port: chosen, deferReapply: true }).config);
     if (config === null) return declinedOff();
+    await reapplyWhenFree(paths);
   } else if (config === null) {
-    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, mode: "fake" }).config);
+    config = await setUpUnlessTurnedOff(paths, offBefore, () => setUpExecutor(paths, { dev, mode: "fake", deferReapply: true }).config);
     if (config === null) return declinedOff();
+    await reapplyWhenFree(paths);
   }
   let started = false;
   if (config.mode === "managed") {

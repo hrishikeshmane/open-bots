@@ -16,7 +16,7 @@ import { VALIDATED_KEYS } from "./settingsShape.mjs";
 import { botsProviderEnvironment, botsSandboxSupport, cliInstallDirs, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
 import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedOffHistory, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { COMPUTER_ALLOW_RULE, SELF_DRIVING_TOOLS, SKILL_TOOL_DENY } from "./botsPolicy.mjs";
-import { botsModelsInfo, connectorSandboxPolicy, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
+import { botsModelsInfo, connectorSandboxPolicy, readJson, readOptions, readState, SETTINGS_FILE, settingsLockProblem, settingsSizeOf, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames } from "./botsRules.mjs";
 import { currentSignInRefusal } from "./signInRefusal.mjs";
 
@@ -161,6 +161,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
   const present = fs.existsSync(paths.claudeBotsDir);
   if (present) ensureRoot(paths.claudeBotsDir); // refuses a planted symlink
   const state = readState(paths.controlDir);
+  // Another process paused or stuck while it holds the Bots' settings: said first, with who.
+  const settingsLock = settingsLockProblem(paths);
   const options = readOptions(paths.controlDir);
   const settings = present ? readJson(paths.claudeBotsDir, [SETTINGS_FILE]) : { value: null };
   const t3Settings = paths.t3SettingsFile ? readT3Settings(paths.t3SettingsFile) : null;
@@ -345,7 +347,7 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     /** Unmanaged keys whose shape this launcher cannot check (an invalid value there would void the whole file). */
     unvalidatedSettingsKeys: unmanaged.filter((key) => !VALIDATED_KEYS.has(key)),
     /** What the last ensure could not do cleanly (reset state, dropped settings keys, …). */
-    problems: [...(state.problem ? [`launcher state unreadable (${state.problem})`] : []), ...list(state.lastEnsure?.problems)],
+    problems: [...(state.problem ? [`launcher state unreadable (${state.problem})`] : []), ...(settingsLock === null ? [] : [settingsLock]), ...list(state.lastEnsure?.problems)],
     /** Every preserved settings key an ensure dropped (permanent: nothing re-adds them), last 20: `{ key, expected, at }`. */
     droppedSettings: list(state.droppedSettings),
     /** The server's settings a start set aside as cut (`settings.json.cut-<time>`, setAside.mjs), until the person deletes them. */

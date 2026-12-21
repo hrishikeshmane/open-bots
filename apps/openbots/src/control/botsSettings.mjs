@@ -57,10 +57,10 @@ import { COMPUTER_SERVER } from "../computer/tools.mjs";
 import { T3_GUARDED_TOOLS as GUARDED_TOOL_NAMES } from "./t3Guard/index.mjs";
 import { folderHooksProblem, t3GuardInstall } from "./t3Guard/api.mjs";
 import { ASK_RULE, RESERVED_MCP_SERVERS } from "./botsPolicy.mjs";
-import { BOTS_SETTINGS_CREATE_LIMIT, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
+import { BOTS_SETTINGS_CREATE_LIMIT, BOTS_SETTINGS_LOCK, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
 import { withCanonicalPaths } from "../paths.mjs";
-import { withLockSync } from "../lock.mjs";
+import { isLockTimeout, waitForLockFree, withLockSync } from "../lock.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
@@ -68,7 +68,7 @@ import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
 // Names the verify suites (scripts/verify-*.mjs), the T3 guard's late import (t3Guard/helpers.mjs)
 // and the handoff worker still take from here; everything else is imported from its part.
 export { CWD_MOVING_TOOLS, MANAGED_ENV, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
-export { DEFAULT_OPTIONS, readBotsModels, readOptions } from "./botsSettingsState.mjs";
+export { DEFAULT_OPTIONS, readBotsModels, readOptions, settingsLockBusy, settingsLockProblem, SETTINGS_LOCK_SLOW_MS } from "./botsSettingsState.mjs";
 export { hostClaudeTempRules, managedRules, spellings } from "./botsRules.mjs";
 export { buildBotsSettings } from "./botsSettingsMerge.mjs";
 
@@ -175,6 +175,47 @@ export function ensureBotsSettings(paths, options) {
 }
 
 /**
+ * ensureBotsSettings for the launcher, whose one thread answers every request and every Bot's
+ * permission check: another process's ensure is waited for OFF the thread (waitForLockFree), then
+ * the ensure tries the lock once, and waits again if another took it first. `prepare()` runs right
+ * before each try and returns options to merge (the launcher's probes, so what is written is as
+ * fresh as the write). A lock still not taken after `waitMs` throws before anything is read or
+ * written, as ensureBotsSettings does: the files stay as the last ensure left them.
+ */
+export async function ensureBotsSettingsWhenFree(paths, { prepare = async () => ({}), waitMs = BOTS_SETTINGS_LOCK_WAIT_MS, ...options } = {}) {
+  const file = path.join(paths.controlDir, BOTS_SETTINGS_LOCK);
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    await waitForLockFree(file, { timeoutMs: Math.max(0, deadline - Date.now()) });
+    const extra = await prepare();
+    try {
+      return ensureBotsSettings(paths, { ...options, ...extra, lockTimeoutMs: 0 });
+    } catch (error) {
+      if (!isLockTimeout(error, file) || Date.now() >= deadline) throw error;
+    }
+  }
+}
+
+/** How long a new Bot waits for another process's ensure before it is refused (409 settings_busy; a test sets `paths.createLockWaitMs`). */
+export const CREATE_LOCK_WAIT_MS = 20_000;
+
+/**
+ * Before a new Bot is made (POST /v1/bots/:botId/folder): another process's ensure is waited for
+ * off the thread, up to `waitMs`; still held, the Bot is refused before anything is made (409
+ * `settings_busy`), since its own folder's denies could not be written and its shell could write
+ * its persona files until they are.
+ */
+export async function awaitSettingsWritable(paths, { waitMs = CREATE_LOCK_WAIT_MS } = {}) {
+  try {
+    await waitForLockFree(path.join(paths.controlDir, BOTS_SETTINGS_LOCK), { timeoutMs: waitMs });
+  } catch (error) {
+    if (!isLockTimeout(error, path.join(paths.controlDir, BOTS_SETTINGS_LOCK))) throw error;
+    const pid = error.lock.pid === null ? "" : ` (pid ${error.lock.pid})`;
+    throw new GuardError(409, `Another OpenBots command${pid} is changing the Bots' safety settings, so a new Bot can't be kept apart yet: try again once it ends. If it is stuck, stop it${pid}.`, "settings_busy");
+  }
+}
+
+/**
  * The lock in the control dir that every ensure holds while it reads, computes and writes the Bots'
  * settings, their state file and the Bot folders' settings. More than one process writes them: the
  * launcher, and the CLI beside it (`openbots executor setup` and `executor off` re-apply them,
@@ -184,7 +225,7 @@ export function ensureBotsSettings(paths, options) {
  * rules came back (test/botsSettingsWriters.test.mjs). lock.mjs: a holder that died is taken over (its
  * pid is gone, or it was taken before this boot), so a crash in the middle never stops the next ensure.
  */
-export const BOTS_SETTINGS_LOCK = "bots-settings.lock";
+export { BOTS_SETTINGS_LOCK };
 /** How long an ensure waits for another process's to finish before it gives up, writing nothing. */
 export const BOTS_SETTINGS_LOCK_WAIT_MS = 60_000;
 let ensuring = false;
