@@ -395,6 +395,19 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       const lastWords = runsById.get(runId)?.status === "failed" && apiFailure(failure.code) !== null && after.every((item) => item.kind === "error");
       if (lastWords || marker(reply, "provider-error", () => providerErrorReply(reply.text))) errorReplies.set(runId, reply);
     }
+    // A reply cut off by a dropped stream: Claude Code sends the words it had again as a message of
+    // its own, so a settled run holds them twice in a row (measured with the model's connection
+    // closed mid-reply). The earlier copy is not drawn; the later one stays, so the run's last reply
+    // is still the one read above.
+    const repeatedReplies = new Set<string>();
+    for (const [runId, run] of itemsByRun) {
+      if (!runSettled(runId)) continue;
+      for (let index = 1; index < run.length; index += 1) {
+        const before = run[index - 1]!;
+        const next = run[index]!;
+        if (before.kind === "assistant" && next.kind === "assistant" && before.text.trim() !== "" && before.text.trim() === next.text.trim()) repeatedReplies.add(before.id);
+      }
+    }
     const routineTitleOf = (runId: string | null, routineId: string | null) => {
       const title = (runId !== null ? options.runTitles?.[runId] : undefined) ?? (routineId !== null ? options.routineTitles?.get(routineId) : undefined);
       return title === undefined ? null : routineTitle(title);
@@ -815,6 +828,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           if (!item.text.trim()) break;
           const runId = item.runId;
           if (runId !== null && errorReplies.get(runId)?.id === item.id) break;
+          if (repeatedReplies.has(item.id)) break;
           const streaming = item.streaming && !runSettled(runId);
           // A provider's plan-limit notice (Claude sends it as a successful reply): a neutral
           // notice, never the Bot's answer.
