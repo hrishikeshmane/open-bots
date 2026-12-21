@@ -16,6 +16,7 @@
 //     { version: 1, apps: { <appId>: { slug, name, kind, address, provider, keySent, at } } }.
 // The key itself is in memory only: Executor's credential check and submit bodies, nowhere else
 // (`scrubKey` takes it out of any error before it leaves).
+import { systemLookupInChild } from "../childLookup.mjs";
 import { EgressError, pinnedRequest, resolveServer } from "../notify/egress.mjs";
 import { GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 
@@ -117,7 +118,9 @@ function parseAppUrl(raw) {
  * then http too, but never one of `ownPorts` on this computer; ports 3773/3774 on no host.
  * Resolves the pinned target `{ url, host, port, address, family, private }`.
  */
-export async function checkRemoteUrl(raw, { allowLocal = false, ownPorts = new Set(), lookup } = {}) {
+// The system's answer (an app reaches this name by itself later, through the system's resolver),
+// asked in a child process so a lookup in flight never holds the launcher's stop (childLookup.mjs).
+export async function checkRemoteUrl(raw, { allowLocal = false, ownPorts = new Set(), lookup = systemLookupInChild() } = {}) {
   const url = parseAppUrl(raw);
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (blockedName(host)) throw remoteRefusal("blocked_address", "metadata");
