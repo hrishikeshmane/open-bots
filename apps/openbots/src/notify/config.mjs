@@ -15,6 +15,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 
+import { boundedLookupAll } from "../boundedLookup.mjs";
 import { BOT_SLUG } from "../control/botState.mjs";
 import { readEndpoints } from "../control/endpoints.mjs";
 import { denyCoverage, readExecutorConfig } from "../control/executor.mjs";
@@ -297,11 +298,15 @@ export function launcherLoopbackPorts(paths, { extraOrigins = [] } = {}) {
   return ports;
 }
 
+// The lookup every ntfy push uses (ntfy.mjs publishNtfy): this check answers as the send will, and
+// one in flight never holds the launcher's stop (boundedLookup.mjs).
+const SERVER_LOOKUP = boundedLookupAll();
+
 /**
  * Checks the server against the SSRF rules as of now (egress.mjs). A name that does not resolve
  * right now is saved anyway (`warning`); every send checks again.
  */
-export async function checkNotificationsServer(config, { lookup, loopbackPorts } = {}) {
+export async function checkNotificationsServer(config, { lookup = SERVER_LOOKUP, loopbackPorts } = {}) {
   try {
     const target = await resolveServer(config.server, { allowPrivate: config.allowPrivateNetwork, ...(lookup ? { lookup } : {}), ...(loopbackPorts ? { loopbackPorts } : {}) });
     return { host: target.host, private: target.private, warning: null };

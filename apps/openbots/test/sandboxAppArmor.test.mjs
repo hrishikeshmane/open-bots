@@ -19,6 +19,10 @@ import {
   ROOT_TOOLS_DIR,
   sandboxFix,
   sandboxSupport,
+  NESTED_USERNS_LINE,
+  NESTED_USERNS_REFUSED,
+  OLD_CLAUDE_BWRAP_MARK,
+  oldClaudeBwrapProblem,
 } from "../src/control/sandbox.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../src/prebuiltTools.mjs";
 import { sandboxSetupLine } from "../src/setup.mjs";
@@ -233,6 +237,41 @@ describe("what setup, status and the tools command say", () => {
     const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
     const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: support, executorTrouble: () => null, serviceEnv: {} });
     assert.deepEqual(first, { id: "sandbox", text: `the sandbox isn't ready: this computer's AppArmor blocks it. Run \`sudo sh ${script}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\`` });
+  });
+
+  it("when Claude Code's own stage is refused inside the sandbox: setup and status say every command would fail and where to read why, never a package or the step", () => {
+    const nested = { available: false, missing: [`bwrap (fails the sandbox trial: ${NESTED_USERNS_REFUSED})`], warnings: [], binaries: {}, toolsBin: null, fix: null };
+    const line = sandboxSetupLine({ support: nested, why: "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted", release: { ID: "ubuntu" }, has: () => true });
+    assert.equal(line, `can't run here: ${NESTED_USERNS_LINE}`);
+    assert.doesNotMatch(line, /apt-get|apparmor-setup|tools install|RTM_NEWADDR/);
+    assert.match(NESTED_USERNS_LINE, /troubleshooting\.md#every-command-a-bot-runs-fails$/);
+    const root = scratchDir("openbots-nested-status-");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+    const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: nested, executorTrouble: () => null, serviceEnv: {} });
+    assert.deepEqual(first, { id: "sandbox", text: `the sandbox isn't ready: every command a Bot runs would fail here. ${NESTED_USERNS_LINE}` });
+    // As sandboxSupport sends it: the sandbox on (Claude refuses each command itself), the line a warning.
+    const warned = { available: true, missing: [], warnings: [`bwrap (fails the sandbox trial: ${NESTED_USERNS_REFUSED})`], binaries: {}, toolsBin: null, fix: null };
+    assert.equal(sandboxSetupLine({ support: warned, release: { ID: "ubuntu" }, has: () => true }), `can't run here: ${NESTED_USERNS_LINE}`);
+    assert.deepEqual(statusBlockers(layout, { env: {}, platform: "linux", sandbox: warned, executorTrouble: () => null, serviceEnv: {} })[0], first);
+    // bot-kit's readiness reads the launcher's line by these words (readiness/runBlocker.ts NESTED_USERNS_MARK).
+    assert.ok(NESTED_USERNS_REFUSED.includes("can't make a user namespace of their own with capabilities"));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("when the bwrap Claude Code runs is a distribution's older than the floor: setup and status say to update or remove it, never a step that cannot help", () => {
+    const old = { available: false, missing: [oldClaudeBwrapProblem("/usr/bin/bwrap", "bubblewrap 0.9.0")], warnings: [], binaries: {}, toolsBin: null, fix: null };
+    const line = sandboxSetupLine({ support: old, release: { ID: "ubuntu" }, has: () => true });
+    assert.equal(line, "can't run safely here yet: /usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it, then `openbots setup` again");
+    const root = scratchDir("openbots-old-bwrap-status-");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+    const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: old, executorTrouble: () => null, serviceEnv: {} });
+    assert.equal(first.text, "the sandbox isn't ready: /usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it");
+    assert.ok(OLD_CLAUDE_BWRAP_MARK === "and Claude Code runs it for the Bots' commands", "bot-kit's readiness reads it by these words");
+    // With the AppArmor step to offer (the restriction on), the step comes first: after it, the step's own copy runs ahead of the old one.
+    const both = { ...old, missing: [REFUSED, ...old.missing], fix };
+    assert.match(sandboxSetupLine({ support: both, release: { ID: "ubuntu" }, has: () => true }), /this computer's AppArmor blocks their sandbox\. Run `sudo sh /);
+    assert.match(statusBlockers(layout, { env: {}, platform: "linux", sandbox: both, executorTrouble: () => null, serviceEnv: {} })[0].text, /this computer's AppArmor blocks it\. Run `sudo sh /);
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   it("names the script through the install's `current` link, with ~ for the home", () => {

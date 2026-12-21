@@ -188,6 +188,28 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.ok(!tried.includes(path.join(bin, "bwrap")), `tried: ${tried.join(", ")}`);
   });
 
+  it("tries the system's bwrap that Claude Code runs ahead of OpenBots' own, and says what it found", () => {
+    const own = path.join(root, "own-tools");
+    const system = path.join(root, "system-bin");
+    for (const name of ["bwrap", "socat"]) {
+      writeExecutable(path.join(own, name), "#!/bin/sh\nexit 0\n");
+      writeExecutable(path.join(system, name), "#!/bin/sh\nexit 0\n");
+    }
+    const stub = crypto.createHash("sha256").update("#!/bin/sh\nexit 0\n").digest("hex");
+    const tried = [];
+    const trials = { bwrap: (file) => (tried.push(file), file.startsWith(system) ? "the commands it starts can't make a user namespace of their own with capabilities" : null), socat: () => null };
+    const report = toolsReport(layout, { trials, rootTools: { dir: own, owner: "user", pins: { [process.arch]: { tools: { bwrap: { sha256: stub }, socat: { sha256: stub } } } } }, systemPath: system, versionOf: () => "bubblewrap 0.11.1" });
+    assert.equal(report.bwrap, path.join(own, "bwrap"));
+    assert.equal(report.claudeBwrap, null, "the AppArmor step's folder comes first for Claude too: nothing else is tried");
+    // OpenBots' recorded tools in the person's folder, and a root-owned one: Claude Code runs the latter.
+    recordTools(path.join(root, "state", "tools"), { bwrap: path.join(own, "bwrap"), socat: path.join(own, "socat") });
+    const plain = toolsReport(layout, { trials, rootTools: null, systemPath: system, versionOf: () => "bubblewrap 0.11.1" });
+    assert.equal(plain.bwrap, path.join(bin, "bwrap"));
+    assert.deepEqual([plain.claudeBwrap, plain.claudeTrial], [path.join(system, "bwrap"), "the commands it starts can't make a user namespace of their own with capabilities"]);
+    assert.ok(tried.includes(path.join(system, "bwrap")));
+  });
+
+
   // Real tools only where the run names them (never found under $HOME): OPEN_BOTS_TEST_TOOLS_BIN or $OPEN_BOTS_DEV_DIR/tools/bin.
   const devTools = process.env.OPEN_BOTS_TEST_TOOLS_BIN || (process.env.OPEN_BOTS_DEV_DIR ? path.join(process.env.OPEN_BOTS_DEV_DIR, "tools", "bin") : "");
   it("passes the real tools, when this machine has them", { skip: devTools && fs.existsSync(path.join(devTools, "bwrap")) && fs.existsSync(path.join(devTools, "socat")) ? false : "no bwrap and socat in OPEN_BOTS_TEST_TOOLS_BIN or $OPEN_BOTS_DEV_DIR/tools/bin" }, () => {

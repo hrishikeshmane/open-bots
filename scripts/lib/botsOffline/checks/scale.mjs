@@ -7,7 +7,7 @@ import { botClaudeTempDirs, MAX_DENIED_TEMP_DIRS } from "../../../../apps/openbo
 import { findOnPath, ROOT_TOOLS_DIR } from "../../../../apps/openbots/src/control/sandbox.mjs";
 import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../../../../apps/openbots/src/control/sandboxProbe.mjs";
 import { values, say } from "../setup.mjs";
-import { realHome, linkHome, write, layout, paths, linuxTools, SEATBELT, sandboxed, NO_SANDBOX, SYSTEM_PATH, server, settingsFile, generated, botsPathValue, realBuilt } from "../host.mjs";
+import { realHome, linkHome, write, layout, paths, linuxTools, SEATBELT, sandboxed, NO_SANDBOX, SYSTEM_PATH, server, settingsFile, generated, botsPathValue, realBuilt, claudeRunsBwrap } from "../host.mjs";
 import { session, withAllow, allowOnce, toolResults, check, na } from "../harness.mjs";
 
 // (q) The settings scale (security review of fix/real-claude-r2-settings): Claude 2.1.296's Linux
@@ -114,6 +114,50 @@ if (SEATBELT) {
   });
   const e = evaluateSandboxProbe(sandboxed.files);
   check("e", `(e) with ${linuxTools.rootDir ?? botsPathValue.toolsBin} first on PATH, Bash runs in bubblewrap`, e.ok, e.detail);
+
+  // Which bwrap ran it, seen from the host: every bwrap under the session's Claude while a command
+  // waits, by its executable. Claude Code 2.1.352 runs a root-owned one ahead of the tools dir's,
+  // and the header must never name one binary while another runs the Bots' commands.
+  const seenBwraps = new Set();
+  let watch = null;
+  const look = (pid) => {
+    for (const child of childPids(pid)) {
+      try {
+        const exe = fs.realpathSync(`/proc/${child}/exe`);
+        if (path.basename(exe) === "bwrap") seenBwraps.add(exe);
+      } catch {
+        // gone already
+      }
+      look(child);
+    }
+  };
+  const waited = await session("which-bwrap", {
+    settings: withAllow(generated, ["Bash(sleep 3)"]),
+    pathValue: botsPathValue.value,
+    tool: { name: "Bash", input: { command: "sleep 3", description: "Wait" } },
+    onSpawn: (child) => {
+      watch = setInterval(() => look(child.pid), 25);
+    },
+  });
+  clearInterval(watch);
+  const expected = claudeRunsBwrap === null ? null : fs.realpathSync(claudeRunsBwrap);
+  const seen = [...seenBwraps];
+  check("e-bwrap", `(e-bwrap) the bwrap that runs a Bot's command is the one the header names (${claudeRunsBwrap})`, seen.length > 0 && seen.every((exe) => exe === expected), `seen: ${seen.join(", ") || "none"}; result: ${toolResults(waited.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join(" | ").slice(0, 160)}`);
+}
+
+/** The pids whose parent is `pid` (every thread's children list). */
+function childPids(pid) {
+  try {
+    return fs.readdirSync(`/proc/${pid}/task`).flatMap((tid) => {
+      try {
+        return fs.readFileSync(`/proc/${pid}/task/${tid}/children`, "utf8").trim().split(/\s+/).filter(Boolean).map(Number);
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
 }
 if (SEATBELT) {
   // N/A above.

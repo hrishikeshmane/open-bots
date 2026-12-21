@@ -393,3 +393,43 @@ To undo it, add `--remove`: `sudo sh <the same path> --remove`. After an update 
 pinned tools, setup asks for the step again, because the copies in `/usr/local/libexec/openbots`
 are then another version's and OpenBots stops using them. `openbots tools status` shows which
 tools the Bots use. On arm64 there are no pinned tools yet, so setup offers no step there.
+
+## The sandbox tool Claude Code runs has a known flaw
+
+**Setup, `openbots status` or the app says "/usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed
+CVE-2026-87766, and Claude Code runs it for the Bots' commands".** Claude Code 2.1.352 and later run
+a `bwrap` from a folder root owns ahead of OpenBots' own build, so your distribution's bubblewrap is
+the one that would sandbox your Bots, and that version has a known flaw. OpenBots doesn't start Bots
+on it. Update your distribution's `bubblewrap` package to 0.12.0 or newer, or remove it (on Ubuntu
+and Debian: `sudo apt-get remove bubblewrap`; other software that needs it, such as Flatpak, goes
+with it), then run `openbots setup` again: OpenBots' own build is then the one Claude Code runs.
+On Ubuntu with its user-namespace restriction on, the step in
+[Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) puts OpenBots' copy in a
+root-owned folder ahead of it instead (but see the next section: on that road every command still fails today).
+
+## Every command a Bot runs fails
+
+**`openbots status` or `openbots tools status` says the commands the sandbox starts "can't make a
+user namespace of their own with capabilities", or every command in a Bot's chat ends with
+`apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted …)`.** Claude
+Code runs each command a Bot runs through a stage of its own inside bubblewrap that needs those
+capabilities, and this computer's AppArmor gives the programs bubblewrap starts none. The command
+never runs: nothing is let through, and OpenBots never runs a Bot's commands without the sandbox.
+
+Where this happens, measured on GitHub's Ubuntu machines:
+
+- **Ubuntu 26.04.** It ships Ubuntu's own `bubblewrap` with an AppArmor profile for it
+  (`bwrap-userns-restrict`) whose commands get no capabilities. Claude Code 2.1.352 and later run
+  a `bwrap` from a folder root owns (`/usr/bin/bwrap` here) ahead of OpenBots' own copy, so this
+  happens even with `kernel.apparmor_restrict_unprivileged_userns` set to 0. `openbots tools
+  status` shows the line "Claude Code runs /usr/bin/bwrap ahead of it".
+- **Ubuntu 23.10 and later with the restriction on** (the default), after the step in
+  [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox): the step lets
+  OpenBots' copy set up the sandbox, and gives the commands it starts no capabilities, as Ubuntu's
+  rule does for any program. Every Claude Code version tried (2.1.345 and 2.1.352) needs them.
+
+OpenBots can't change this from its side without giving a Bot's commands rights Ubuntu's rule
+withholds, so it doesn't. What works today is a computer where programs may make user namespaces
+with capabilities (most Linux distributions other than Ubuntu, and Ubuntu with the restriction
+off), with no root-owned `bwrap` under a profile like Ubuntu 26.04's ahead of OpenBots' own.
+`openbots tools status` says which `bwrap` Claude Code runs and whether it passes.

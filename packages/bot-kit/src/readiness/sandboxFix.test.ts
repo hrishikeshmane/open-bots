@@ -11,7 +11,7 @@ import type { BotsProviderStatus, ProviderView } from "@open-bots/t3-adapter/typ
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeBotsProviderInfo, sandboxFixOf, type BotsProviderInfo } from "../control/index.ts";
-import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, type ReadinessInput } from "./index.ts";
+import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, type ReadinessInput } from "./index.ts";
 
 const STEP = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
 const fix = { id: "apparmor", command: STEP, undo: `${STEP} --remove`, why: "this computer's AppArmor stops programs it has no profile for from setting up a sandbox: kernel.apparmor_restrict_unprivileged_userns is 1" };
@@ -125,5 +125,43 @@ describe("a folder too deep for the sandbox on the Sandbox row", () => {
     expect(source).toContain("is too long for the sandbox's sockets (");
     expect(source).toContain("is too long for Claude's sandbox (");
     expect(source).toContain("give OpenBots a shorter folder (${dev ? \"OPEN_BOTS_DEV_DIR\" : \"OPEN_BOTS_HOME\"})");
+  });
+});
+
+// The launcher's trial found that Claude Code's own seccomp stage can't start inside the sandbox
+// (apps/openbots/src/control/sandbox.mjs NESTED_USERNS_REFUSED): no tool or step fixes it.
+const NESTED = "bwrap (fails the sandbox trial: /usr/bin/bwrap, which Claude Code runs ahead of OpenBots' own: the commands it starts can't make a user namespace of their own with capabilities, and Claude Code's sandbox needs one to start its command filter: every command a Bot runs would fail (docs/guide/troubleshooting.md, \"Every command a Bot runs fails\"))";
+
+describe("Claude Code's sandbox refused inside bubblewrap on the Sandbox row", () => {
+  it("says Bots can't run commands here and where to read why, never a tool to install or the AppArmor step", () => {
+    const row = report(info({ available: false, missing: [NESTED], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_NESTED_USERNS_SUMMARY, commands: [] });
+    expect(row?.hint).toContain("Every command a Bot runs fails");
+    expect(row?.hint).toContain("Nothing runs unsandboxed.");
+  });
+
+  it("as the launcher sends it (the sandbox on, the line a warning): a warning row, and Bots are not stopped", () => {
+    const row = report(info({ available: true, missing: [], warnings: [NESTED], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(row).toMatchObject({ status: "warning", summary: SANDBOX_NESTED_USERNS_SUMMARY });
+    expect(row?.blocking).not.toBe(true);
+    expect(row?.hint).toContain("Every command a Bot runs fails");
+    expect(botRunBlocker(report(info({ available: true, missing: [], warnings: [NESTED], fix: null })))).toBeNull();
+  });
+
+  it("a refused run says the same", () => {
+    const blocker = botRunBlocker(report(info({ available: false, missing: [NESTED], fix: null })));
+    expect(blocker).toMatchObject({ checkId: "sandbox", title: "Bots can't run commands here", details: null });
+    expect(blocker?.message).toBe(`${SANDBOX_NESTED_USERNS_SUMMARY} See docs/guide/troubleshooting.md, "Every command a Bot runs fails".`);
+  });
+});
+
+// The launcher's oldClaudeBwrapProblem: the bwrap Claude Code runs is a distribution's below 0.12.0.
+const OLD = "bwrap (/usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it)";
+
+describe("an old distribution bwrap that Claude Code runs, on the Sandbox row", () => {
+  it("stops the Bots and says to update or remove it, never to install OpenBots' tools again", () => {
+    const row = report(info({ available: false, missing: [OLD], fix: null })).checks.find((check) => check.id === "sandbox");
+    expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_OLD_BWRAP_SUMMARY, commands: [] });
+    expect(row?.hint).toMatch(/^Update this computer's bubblewrap package to 0\.12\.0 or newer, or remove it so OpenBots' own build runs/);
   });
 });

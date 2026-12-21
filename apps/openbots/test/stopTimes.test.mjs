@@ -51,10 +51,13 @@ describe("stop --verbose says how long each of its waits took", () => {
     const line = result.stdout.split("\n").find((text) => text.includes("stop took"));
     const parts = line?.match(/^\[openbots\] stop took (\d+\.\d\d) s: the supervisor exited in (\d+\.\d\d) s, what it started was gone (\d+\.\d\d) s after, the phone URL \d+\.\d\d s, the apps vault \d+\.\d\d s$/);
     assert.ok(parts, result.stdout);
-    const [total, supervisor, group] = parts.slice(1).map(Number);
-    assert.ok(supervisor >= 0.7, `the supervisor's 0.7 s exit (${line})`);
-    assert.ok(group >= 0.5, `the child's 0.9 s, less what of it the supervisor's last poll took (${line})`);
-    assert.ok(total >= supervisor + group, line);
+    // In whole hundredths, as printed: 0.75 + 0.91 is 1.6600000000000001 in floating point, above a
+    // printed 1.66. Each printed figure is rounded on its own (at most half a hundredth off), so the
+    // sum of two may pass the printed total by one hundredth and no more.
+    const [total, supervisor, group] = parts.slice(1).map((value) => Math.round(Number(value) * 100));
+    assert.ok(supervisor >= 70, `the supervisor's 0.7 s exit (${line})`);
+    assert.ok(group >= 50, `the child's 0.9 s, less what of it the supervisor's last poll took (${line})`);
+    assert.ok(total + 1 >= supervisor + group, line);
   });
 
   it("says nothing of it without --verbose", async () => {
