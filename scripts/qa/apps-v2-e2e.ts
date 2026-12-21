@@ -333,9 +333,17 @@ try {
   await page.goto(await pairLink());
   await page.waitFor("[data-testid=app-shell]");
   const shellAt = Date.now();
-  await sleep(1500);
-  // What the landing asked the launcher toward OpenBot before this page goes on (its first run makes it here).
-  process.stdout.write(`     first run: the shell after ${shellAt - pairedAt} ms; OpenBot's requests by then: ${launcherRequests(page, pairedAt, /^(POST \/v1\/bots\/|GET \/v1\/owner)/).join("; ") || "none"}\n`);
+  // The landing makes OpenBot from this page (its offer lives in the page: a navigation before or
+  // during the create loses it, and no later page makes it by itself). So this page stays until
+  // OpenBot's state is stored, the create's last step, never a fixed sleep.
+  let made = false;
+  for (const asked = Date.now(); !made && Date.now() - asked < 60_000; ) {
+    made = (await control.botState("openbot").catch(() => ({ ok: false }))).ok === true;
+    if (!made) await sleep(200);
+  }
+  const openBotRequests = launcherRequests(page, pairedAt, /^(POST \/v1\/bots\/|PUT \/v1\/bots\/|GET \/v1\/owner)/).join("; ") || "none";
+  process.stdout.write(`     first run: the shell after ${shellAt - pairedAt} ms, OpenBot made ${made ? `${Date.now() - shellAt} ms after it` : "not in 60 s"}; its requests: ${openBotRequests}\n`);
+  check("first run: the landing made OpenBot", made, openBotRequests);
 
   // ---- grid (a card's name is the text of its first button, which opens the app: AppCard.tsx)
   await page.goto(`${web}/apps`);
