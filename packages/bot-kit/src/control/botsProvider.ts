@@ -258,9 +258,13 @@ export interface BotsTextGeneration {
  * The line every surface that offers an acting grant without the sandbox shows (the launcher
  * sends the same text; this is the fallback for an older one).
  */
-/** The launcher's one step for a sandbox AppArmor blocks (sandbox.mjs sandboxFix). */
+/**
+ * The launcher's one step with sudo for the sandbox (sandbox.mjs sandboxFix): "apparmor" lets
+ * OpenBots' own sandbox tool through AppArmor's rule; "root-copy" puts it ahead of a distribution's
+ * that is too old, or doesn't say its version, and changes nothing else.
+ */
 export interface SandboxFix {
-  readonly id: "apparmor";
+  readonly id: "apparmor" | "root-copy";
   /** Run once by the person, on the computer, with sudo (OpenBots never runs sudo). */
   readonly command: string;
   readonly undo: string;
@@ -271,8 +275,8 @@ export interface SandboxFix {
 export function sandboxFixOf(value: unknown): SandboxFix | null {
   if (value === null || typeof value !== "object") return null;
   const fix = value as Record<string, unknown>;
-  if (fix.id !== "apparmor" || typeof fix.command !== "string" || !/^sudo sh \S/.test(fix.command) || /[\n\r]/.test(fix.command)) return null;
-  return { id: "apparmor", command: fix.command, undo: typeof fix.undo === "string" ? fix.undo : "", why: typeof fix.why === "string" ? fix.why : "" };
+  if ((fix.id !== "apparmor" && fix.id !== "root-copy") || typeof fix.command !== "string" || !/^sudo sh \S/.test(fix.command) || /[\n\r]/.test(fix.command)) return null;
+  return { id: fix.id, command: fix.command, undo: typeof fix.undo === "string" ? fix.undo : "", why: typeof fix.why === "string" ? fix.why : "" };
 }
 
 export const UNSANDBOXED_CONNECTORS_WARNING = "Without the sandbox, approving any shell command can give this Bot full access to every connected app.";

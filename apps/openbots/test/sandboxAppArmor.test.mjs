@@ -3,6 +3,7 @@
 // (src/control/apparmor/apparmor-setup.sh). Every input is injected: nothing here depends on this
 // host's AppArmor, its bwrap or its root-owned folders. The runner proof is .github/workflows/ubuntu-stock.yml.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -19,6 +20,10 @@ import {
   ROOT_TOOLS_DIR,
   sandboxFix,
   sandboxSupport,
+  NESTED_USERNS_LINE,
+  NESTED_USERNS_REFUSED,
+  OLD_CLAUDE_BWRAP_MARK,
+  oldClaudeBwrapProblem,
 } from "../src/control/sandbox.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../src/prebuiltTools.mjs";
 import { sandboxSetupLine } from "../src/setup.mjs";
@@ -209,6 +214,48 @@ describe("the AppArmor step's script", () => {
     assert.doesNotMatch(profile, /unconfined/, "an unconfined profile ignores the stacking (runner: nested user namespaces then work)");
   });
 
+  it("--copy-only puts the same checked copies in place, writes no profile and takes out an earlier one; anything else is refused", () => {
+    // Run for real, in a folder of the test's own: only the two absolute paths, the root check and the owner are rewritten.
+    const at = scratchDir("openbots-copy-only-");
+    const [dir, profile, tools] = [path.join(at, "libexec"), path.join(at, "openbots-bwrap"), path.join(at, "pkg", "sandbox-tools", "linux-x64")];
+    fs.mkdirSync(tools, { recursive: true });
+    const here = path.join(at, "pkg", "src", "control", "apparmor");
+    fs.mkdirSync(here, { recursive: true });
+    for (const name of ["bwrap", "socat"]) fs.writeFileSync(path.join(tools, name), `${name}\n`);
+    const calls = path.join(at, "parser-calls");
+    fs.mkdirSync(path.join(at, "fake"));
+    fs.writeFileSync(path.join(at, "fake", "apparmor_parser"), `#!/bin/sh\necho "$1" >> ${calls}\n`, { mode: 0o755 });
+    const mine = path.join(here, "apparmor-setup.sh");
+    const local = text
+      .replace(/^DIR=.*$/m, `DIR=${dir}`)
+      .replace(/^PROFILE=.*$/m, `PROFILE=${profile}`)
+      .replace(/^BWRAP_SHA256=.*$/m, `BWRAP_SHA256=${sha256("bwrap\n")}`)
+      .replace(/^SOCAT_SHA256=.*$/m, `SOCAT_SHA256=${sha256("socat\n")}`)
+      .replace('[ "$(id -u)" -eq 0 ]', "true")
+      .replace('[ "$(uname -s) $(uname -m)" = "Linux x86_64" ]', "true")
+      .replaceAll("-o root -g root ", "");
+    fs.writeFileSync(mine, local);
+    const run = (...args) => spawnSync("sh", [mine, ...args], { encoding: "utf8", env: { PATH: `${path.join(at, "fake")}:/usr/bin:/bin` } });
+    fs.writeFileSync(profile, "an earlier step's\n");
+    const done = run("--copy-only");
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["bwrap", "socat"]);
+    assert.equal(fs.readFileSync(path.join(dir, "bwrap"), "utf8"), "bwrap\n");
+    assert.equal(fs.statSync(path.join(dir, "bwrap")).mode & 0o777, 0o755);
+    assert.equal(fs.existsSync(profile), false, "a profile would hold the copy's commands back");
+    assert.equal(fs.readFileSync(calls, "utf8"), "-R\n", "unloaded, and nothing loaded");
+    // Other bytes in the package: refused, and what is in place stays.
+    fs.writeFileSync(path.join(tools, "bwrap"), "swapped\n");
+    const swapped = run("--copy-only");
+    assert.equal(swapped.status, 1);
+    assert.match(swapped.stderr, /is not OpenBots' pinned bwrap .*: nothing changed/);
+    assert.equal(fs.readFileSync(path.join(dir, "bwrap"), "utf8"), "bwrap\n");
+    for (const args of [["--copy-only", "--remove"], ["--other"], ["--copy-only", "x"]]) assert.match(run(...args).stderr, /usage: /, args.join(" "));
+    assert.equal(run("--remove").status, 0);
+    assert.equal(fs.existsSync(dir), false);
+    fs.rmSync(at, { recursive: true, force: true });
+  });
+
   it("never turns the restriction off, and refuses to run without root", () => {
     assert.doesNotMatch(text, /sysctl|apparmor_restrict_unprivileged_userns\s*=\s*0|\/proc\/sys/);
     assert.match(text, /\[ "\$\(id -u\)" -eq 0 \] \|\| die/);
@@ -233,6 +280,88 @@ describe("what setup, status and the tools command say", () => {
     const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
     const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: support, executorTrouble: () => null, serviceEnv: {} });
     assert.deepEqual(first, { id: "sandbox", text: `the sandbox isn't ready: this computer's AppArmor blocks it. Run \`sudo sh ${script}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\`` });
+  });
+
+  it("when Claude Code's own stage is refused inside the sandbox: setup and status say every command would fail and where to read why, never a package or the step", () => {
+    const nested = { available: false, missing: [`bwrap (fails the sandbox trial: ${NESTED_USERNS_REFUSED})`], warnings: [], binaries: {}, toolsBin: null, fix: null };
+    const line = sandboxSetupLine({ support: nested, why: "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted", release: { ID: "ubuntu" }, has: () => true });
+    assert.equal(line, `can't run here: ${NESTED_USERNS_LINE}`);
+    assert.doesNotMatch(line, /apt-get|apparmor-setup|tools install|RTM_NEWADDR/);
+    assert.match(NESTED_USERNS_LINE, /troubleshooting\.md#every-command-a-bot-runs-fails$/);
+    const root = scratchDir("openbots-nested-status-");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+    const [first] = statusBlockers(layout, { env: {}, platform: "linux", sandbox: nested, executorTrouble: () => null, serviceEnv: {} });
+    assert.deepEqual(first, { id: "sandbox", text: `the sandbox isn't ready: every command a Bot runs would fail here. ${NESTED_USERNS_LINE}` });
+    // As sandboxSupport sends it: the sandbox on (Claude refuses each command itself), the line a warning.
+    const warned = { available: true, missing: [], warnings: [`bwrap (fails the sandbox trial: ${NESTED_USERNS_REFUSED})`], binaries: {}, toolsBin: null, fix: null };
+    assert.equal(sandboxSetupLine({ support: warned, release: { ID: "ubuntu" }, has: () => true }), `can't run here: ${NESTED_USERNS_LINE}`);
+    assert.deepEqual(statusBlockers(layout, { env: {}, platform: "linux", sandbox: warned, executorTrouble: () => null, serviceEnv: {} })[0], first);
+    // bot-kit's readiness reads the launcher's line by these words (readiness/runBlocker.ts NESTED_USERNS_MARK).
+    assert.ok(NESTED_USERNS_REFUSED.includes("can't make a user namespace of their own with capabilities"));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const OLD = oldClaudeBwrapProblem("/usr/bin/bwrap", "bubblewrap 0.11.1");
+  const NESTED = `bwrap (fails the sandbox trial: /usr/bin/bwrap, which Claude Code runs ahead of OpenBots' own: ${NESTED_USERNS_REFUSED})`;
+  const oldSupport = { available: false, missing: [OLD], warnings: [], binaries: {}, toolsBin: null, refusedBwrap: { file: "/usr/bin/bwrap", version: "bubblewrap 0.11.1", recorded: false } };
+  const lines = (sandbox) => {
+    const root = scratchDir("openbots-old-bwrap-status-");
+    const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+    try {
+      return { setup: sandboxSetupLine({ support: sandbox, release: { ID: "ubuntu" }, has: () => true }), status: statusBlockers(layout, { env: {}, platform: "linux", sandbox, executorTrouble: () => null, serviceEnv: {} })[0].text };
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it("when the bwrap Claude Code runs is a distribution's older than the floor and no step is offered (arm64): setup and status say to update or remove it", () => {
+    const { setup, status } = lines({ ...oldSupport, fix: null });
+    assert.equal(setup, "can't run safely here yet: /usr/bin/bwrap is 0.11.1, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it, then `openbots setup` again");
+    assert.equal(status, "Bots can't run commands yet: /usr/bin/bwrap is 0.11.1, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it");
+    assert.ok(OLD_CLAUDE_BWRAP_MARK === "and Claude Code runs it for the Bots' commands", "bot-kit's readiness reads it by these words");
+    // With the AppArmor step to offer (the restriction on), that step comes first, in its own words: after it, its copy runs ahead of the old one.
+    const both = lines({ ...oldSupport, missing: [REFUSED, OLD], fix });
+    assert.match(both.setup, /this computer's AppArmor blocks their sandbox\. Run `sudo sh /);
+    assert.match(both.status, /this computer's AppArmor blocks it\. Run `sudo sh /);
+  });
+
+  it("Ubuntu 26.04 with the restriction off (an old bwrap, and its AppArmor profile refuses the stage): setup and status both name the old bwrap and its step, never the refused stage", () => {
+    const both = { ...oldSupport, warnings: [NESTED] };
+    const step = fixFor(both, { restricted: false });
+    for (const offered of [step, null]) {
+      const { setup, status } = lines({ ...both, fix: offered });
+      for (const text of [setup, status]) {
+        assert.match(text, /\/usr\/bin\/bwrap is 0\.11\.1, older than 0\.12\.0/);
+        assert.ok(!text.includes(NESTED_USERNS_LINE), text);
+        assert.equal(text.includes(`sudo sh ${script} --copy-only`), offered !== null, text);
+      }
+    }
+    // The refused stage is said when it is what is left.
+    const left = lines({ ...both, available: true, missing: [], fix: null });
+    assert.ok(left.setup.includes(NESTED_USERNS_LINE) && left.status.includes(NESTED_USERNS_LINE));
+  });
+
+  it("offers the copy without a profile exactly when an old or unread bwrap is all that is wrong and nothing restricts OpenBots' own", () => {
+    const off = { restricted: false };
+    assert.deepEqual(fixFor(oldSupport, off), {
+      id: "root-copy",
+      command: `sudo sh ${script} --copy-only`,
+      undo: `sudo sh ${script} --remove`,
+      why: "/usr/bin/bwrap is 0.11.1, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands",
+    });
+    const unread = { ...oldSupport, missing: [oldClaudeBwrapProblem("/usr/bin/bwrap", null)], refusedBwrap: { file: "/usr/bin/bwrap", version: null, recorded: false } };
+    assert.match(fixFor(unread, off).why, /^\/usr\/bin\/bwrap doesn't say its version/);
+    // What the copies replace may be wrong too: a missing socat, that bwrap's own trial.
+    assert.equal(fixFor({ ...oldSupport, missing: ["socat", OLD, "bwrap (fails the sandbox trial: /usr/bin/bwrap, which Claude Code runs ahead of OpenBots' own: exit 1)"] }, off)?.id, "root-copy");
+    // OpenBots' own fails too: a copy of it would as well.
+    assert.equal(fixFor({ ...oldSupport, missing: ["bwrap (fails the sandbox trial: user namespaces are unavailable on this computer)", OLD] }, off), null);
+    assert.equal(fixFor(oldSupport), null, "the restriction on: never a copy with no profile, AppArmor would refuse it");
+    assert.equal(fixFor({ ...oldSupport, missing: [REFUSED, OLD] }).id, "apparmor", "and its own step as before");
+    assert.equal(fixFor({ ...oldSupport, refusedBwrap: { ...oldSupport.refusedBwrap, recorded: true } }, off), null, "one the person recorded: `tools install`, without sudo");
+    assert.equal(fixFor(oldSupport, { ...off, arch: "arm64" }), null);
+    assert.equal(fixFor(oldSupport, { ...off, exists: () => false }), null);
+    assert.equal(fixFor({ ...oldSupport, available: true }, off), null);
+    assert.match(fixFor(oldSupport, { ...off, rootTools: { dir: null, problems: ["/x/bwrap is not this release's pinned bwrap"] } }).why, /is not this version's: \/x\/bwrap is not this release's pinned bwrap/);
   });
 
   it("names the script through the install's `current` link, with ~ for the home", () => {

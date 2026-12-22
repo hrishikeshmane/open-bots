@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { ensureBotsSettings } from "../../../apps/openbots/src/control/botsSettings.mjs";
 import { writeEndpoints } from "../../../apps/openbots/src/control/endpoints.mjs";
 import { controlPaths } from "../../../apps/openbots/src/control/config.mjs";
-import { botsPath, botsProviderEnvironment, sandboxSupport, TOOLS_MANIFEST } from "../../../apps/openbots/src/control/sandbox.mjs";
+import { botsPath, botsProviderEnvironment, claudeBwrap, findOnPath, sandboxSupport, TOOLS_MANIFEST } from "../../../apps/openbots/src/control/sandbox.mjs";
 import { resolveLayout } from "../../../apps/openbots/src/paths.mjs";
 import { fail } from "../common.mjs";
 import { scratchBaseOutsideHome, scratchHeader } from "../nativeClaude.mjs";
@@ -110,7 +110,7 @@ export const SANDBOX_REFUSAL = sandboxRefusal(process.platform);
 export const scratchInRealHome = SEATBELT && root.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}`);
 export const IN_HOME_WHY = `on macOS Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, and this run's scratch host is inside it (${os.tmpdir()}): run with TMPDIR outside the home to see it`;
 if (SEATBELT) say(`macOS: the sandboxed checks run under Seatbelt (${sandboxed ? "available" : NO_SANDBOX}); checks that test a Linux mechanism are reported N/A with the reason`);
-else say(sandboxed ? `sandbox: bubblewrap from ${linuxTools.rootDir ?? tools}` : `${NO_SANDBOX}: the checks that need a sandboxed shell are skipped and every session that requires the sandbox fails to start, so this run is not a pass (pass --tools <dir with bwrap and socat>)`);
+else if (!sandboxed) say(`${NO_SANDBOX}: the checks that need a sandboxed shell are skipped and every session that requires the sandbox fails to start, so this run is not a pass (pass --tools <dir with bwrap and socat>)`);
 if (tools) {
   // The launcher's tools and their manifest, as checked (sha256) by botsPath.
   for (const binary of ["bwrap", "socat"]) {
@@ -148,5 +148,11 @@ export const exists = (p) => {
 /** The denied paths (sandbox denyRead and denyWrite, literal ones) that do not exist yet: (z) checks nothing appears there. */
 export const absentDenied = [...new Set([...(generated.sandbox?.filesystem?.denyRead ?? []), ...(generated.sandbox?.filesystem?.denyWrite ?? [])])].filter((p) => typeof p === "string" && p.startsWith("/") && !/[*?[\]{}]/.test(p) && !exists(p));
 export const botsPathValue = botsPath({ env: server.env, toolsBin: path.join(paths.toolsDir, "bin"), rootTools: linuxTools.rootTools });
+/**
+ * The bwrap Claude Code runs for a Bot's commands on the Bots' PATH (sandbox.mjs claudeBwrap: a
+ * root-owned one ahead of the tools dir's), which the header names and check (e-bwrap) holds to.
+ */
+export const claudeRunsBwrap = SEATBELT || !sandboxed ? null : (claudeBwrap(botsPathValue) ?? findOnPath("bwrap", botsPathValue.value));
+if (!SEATBELT && sandboxed) say(`sandbox: bubblewrap ${claudeRunsBwrap ?? "(none on the Bots' PATH)"}, the one Claude Code runs on the Bots' PATH (check (e-bwrap) holds it to that)`);
 // What the real claude-bots instance gets on this host.
 export const realBuilt = botsPath({ env: server.env, toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });

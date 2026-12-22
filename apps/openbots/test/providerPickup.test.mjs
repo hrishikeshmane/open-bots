@@ -8,6 +8,7 @@ import { after, describe, it } from "node:test";
 import { controlPaths } from "../src/control/config.mjs";
 import { codexProviderEnvironment } from "../src/control/codexBotsConfig.mjs";
 import { cliSignature, createProviderPickup, instanceBusy, onlyAdds, PICKUP_EVERY_MS, pickupUpserts } from "../src/control/providerPickup.mjs";
+import { STATE_FILE } from "../src/control/botsSettingsState.mjs";
 import { writeOwnerProviderNames } from "../src/control/sandboxProviderEnv.mjs";
 import { importKit } from "../src/kit.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -131,6 +132,74 @@ describe("provider pickup", () => {
     assert.equal(PICKUP_EVERY_MS, 30_000, "`tools install` says a running OpenBots takes them up within 30 seconds (toolsCli.mjs)");
     for (const dir of [toolsBin, paths.toolsDir]) fs.chmodSync(dir, 0o755);
     fs.rmSync(paths.toolsDir, { recursive: true, force: true });
+  });
+
+  it("shuts the Bots' shell before anything else when the bwrap Claude Code would run is refused, and opens it only once the server has the new PATH", async () => {
+    executable(path.join(installed, "claude"));
+    writeSettings({});
+    let refused = null;
+    let failing = false;
+    // What an ensure records of the settings it wrote (botsSettings.mjs), standing in for it here.
+    const record = (managed) => {
+      fs.mkdirSync(paths.controlDir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(paths.controlDir, STATE_FILE), JSON.stringify({ managed }), { mode: 0o600 });
+    };
+    const calls = [];
+    const pickup = createProviderPickup({
+      paths,
+      env,
+      installDirs: [".local/bin"],
+      everyMs: 0,
+      platform: "linux",
+      refusedBwrap: () => refused,
+      ensureBots: () => {
+        calls.push("ensureBots");
+        record({ shellDenied: refused !== null });
+      },
+      ensureCodex: () => {},
+      sync: async (plan) => {
+        calls.push("sync");
+        if (failing) throw new Error("server restarting");
+        for (const { instanceId, instance } of plan.upserts) if (instanceId === "claude-bots") writeSettings({ "claude-bots": instance });
+      },
+    });
+    await pickup.tick();
+    const drop = () => writeSettings({ "claude-bots": { ...JSON.parse(fs.readFileSync(settingsFile, "utf8")).providerInstances["claude-bots"], environment: [{ name: "PATH", value: "/old" }] } });
+    calls.length = 0;
+    await pickup.tick();
+    assert.deepEqual(calls, [], "nothing changed: nothing written");
+    refused = { file: "/usr/bin/bwrap", version: "bubblewrap 0.9.0", recorded: false };
+    drop();
+    await pickup.tick();
+    assert.deepEqual(calls, ["ensureBots", "sync"], "denied first");
+    calls.length = 0;
+    refused = null;
+    drop();
+    failing = true;
+    assert.equal(await pickup.tick(), null);
+    assert.deepEqual(calls, ["sync"], "the server still has the old PATH: not opened");
+    calls.length = 0;
+    failing = false;
+    await pickup.tick();
+    assert.deepEqual(calls, ["sync", "ensureBots"], "opened after it");
+    calls.length = 0;
+    await pickup.tick();
+    assert.deepEqual(calls, [], "once");
+    // Another ensure (a new Bot's) between two looks wrote what was true for a moment: put right at the next.
+    record({ shellDenied: true });
+    await pickup.tick();
+    assert.deepEqual(calls, ["ensureBots"], "given back");
+    calls.length = 0;
+    refused = { file: "/usr/bin/bwrap", version: null, recorded: false };
+    await pickup.tick();
+    record({ shellDenied: false });
+    calls.length = 0;
+    await pickup.tick();
+    assert.deepEqual(calls, ["ensureBots"], "shut again");
+    calls.length = 0;
+    record({ lockdown: true });
+    await pickup.tick();
+    assert.deepEqual(calls, [], "every Bot locked down: nothing runs anyway");
   });
 
   it("tries again after a failed sync, and a dev launcher registers the Bots instances off", async () => {
