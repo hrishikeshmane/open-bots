@@ -39,7 +39,6 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
 
   /** Whether a command may be running in the folder now. */
   async function commandMayRun(folder) {
-    if (commands.has(folder)) return true;
     const threads = threadsIn(folder);
     if (threads === null) return true;
     for (const thread of threads) {
@@ -51,6 +50,7 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
         return true;
       }
     }
+    // Last: one allowed while the chats were read is known here before any of them shows it.
     return commands.has(folder);
   }
 
