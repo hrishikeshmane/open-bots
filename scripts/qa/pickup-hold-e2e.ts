@@ -16,11 +16,14 @@
 //            writes (control/owner-provider-env.json), and then it must have said it is holding;
 //   removal  a second held reply; the owner's settings LOSE it: the pickup writes that at once,
 //            while the reply runs (a new turn must never keep an old value), which ends the reply;
-//            its card reads in plain words with Try again.
+//            its card reads in plain words with Try again;
+//   setup    a third held reply; the owner's settings gain the variable again and setup's own step
+//            for the Bots (setup.mjs setUpBots, what `openbots setup` runs) runs meanwhile, against
+//            this stack: it writes nothing, the reply finishes, and the pickup writes it after.
 //
 //   node scripts/qa/pickup-hold-e2e.ts [--t3-port 4895 --control-port 4896] [--claude <native binary>] [--keep]
 //
-// About 3 minutes.
+// About 5 minutes.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -38,6 +41,12 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+// @ts-ignore: plain JS modules
+import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
+// @ts-ignore: plain JS modules
+import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+// @ts-ignore: plain JS modules
+import { setUpBots } from "../../apps/openbots/src/setup.mjs";
 // @ts-ignore: plain JS helpers
 import { nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
@@ -348,6 +357,39 @@ try {
   const card = rowsOf(second).filter((row) => row.kind === "error").at(-1);
   say(`      removal: what the chat shows: ${JSON.stringify(card ?? null)}`);
   check("removal: the reply it ended reads in plain words, with Try again", secondRun?.status !== "completed" && card?.kind === "error" && card.title === "Something went wrong" && card.message === "It stopped before it finished. Trying again usually works." && card.canRetry === true, card ?? secondRun);
+
+  // ---- setup: run again while a reply runs, with a variable to add -------------------------------
+  const beforeSetup = launcherLines().length;
+  await slowReply(bot.homeThreadId, "SCRIPT-slow3 please");
+  owner({ AWS_REGION: "eu-west-1" });
+  const layout = resolveLayout({ dev: true, env });
+  const setupChanges: Array<string> = [];
+  // Setup reads the owner's Claude Code settings itself, from its own environment.
+  process.env.OPEN_BOTS_CLAUDE_SETTINGS = ownerFile;
+  const setupFrom = Date.now();
+  const setUp = (await setUpBots(
+    {
+      layout: { ...layout, userHome: scratchHome },
+      ports: { control: Number(values["control-port"]) },
+      t3Url,
+      verifyTargets: async () => {},
+      t3Cli: (args: Array<string>) => (args[2] === "issue" ? openbots("token", "--json", ...args.slice(args.indexOf("--scope"))) : ""),
+    },
+    controlPaths(layout, { env }),
+    { changes: setupChanges },
+  )) as { problem: string | null };
+  const setupTo = Date.now();
+  const third = await settled(bot.homeThreadId, 3, 120_000);
+  const thirdRun = third.runs.at(-1);
+  const thirdStart = Date.parse(thirdRun?.startedAt ?? "");
+  const thirdEnd = Date.parse(thirdRun?.completedAt ?? "");
+  say(`      setup: ran ${iso(setupFrom)} to ${iso(setupTo)}, changed ${JSON.stringify(setupChanges)}, problem ${JSON.stringify(setUp.problem)}; the reply ran ${iso(thirdStart)} to ${iso(thirdEnd)}`);
+  check("setup: its step for the Bots ran while the reply did, and wrote nothing", setUp.problem === null && setupChanges.length === 0 && setupTo < thirdEnd && writesIn(thirdStart, thirdEnd).length === 0, { setUp, setupChanges, writes: writesIn(thirdStart, thirdEnd).map((write) => ({ at: iso(write.at), names: write.names })) });
+  check("setup: the reply finished", thirdRun?.status === "completed", thirdRun);
+  // The write itself as the watcher times it: the value can be there a moment before the watcher's next read.
+  const afterSetup = () => writes.filter((write) => write.at > thirdEnd);
+  for (let waited = 0; waited < 60_000 && afterSetup().length === 0; waited += 500) await sleep(500);
+  check("setup: the launcher wrote the variable once the reply was done", instanceValue("AWS_REGION") === "eu-west-1" && afterSetup()[0]?.names.includes("AWS_REGION") === true, { said: launcherLines().slice(beforeSetup), region: instanceValue("AWS_REGION"), writes: afterSetup().map((write) => ({ at: iso(write.at), names: write.names })) });
 } catch (error) {
   if ((error as { notReady?: boolean }).notReady) {
     say(`NOT READY  ${(error as Error).message}`);
