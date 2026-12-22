@@ -49,9 +49,9 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.mkdtempSync(path.join(scratchRoot, "new-chat-live-"));
+const codex = values.codex === true;
 // OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
 if (codex) recordCarriedTools(path.join(scratch, "tools"));
-const codex = values.codex === true;
 const native = codex ? (findNativeCodex({}) as { bin: string; version: string } | null) : null;
 if (codex && native === null) {
   console.log("no native Codex here: nothing to check");

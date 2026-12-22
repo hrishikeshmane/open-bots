@@ -257,7 +257,7 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     const { text, code } = command("record", { bwrap: old });
     assert.equal(code, 1);
     assert.match(text, /tools dir .*: NOT usable: Your sandbox tool has a known flaw; run `openbots tools install` \(bwrap 0\.11\.0 is older than 0\.12\.0, which fixed CVE-2026-87766\)/);
-    assert.match(text, /Your sandbox tool has a known flaw; run `openbots tools install`: the recorded bwrap is older than 0\.12\.0 \(CVE-2026-87766\), so OpenBots leaves it off the Bots' PATH/);
+    assert.match(text, /Your sandbox tool has a known flaw; run `openbots tools install`: the recorded bwrap is older than 0\.12\.0 \(CVE-2026-87766\), so OpenBots leaves it off the Bots' PATH; there is no other bubblewrap here, so Bots can't start\n/);
     assert.match(text, /recorded, but OpenBots doesn't use a bwrap older than 0\.12\.0: `openbots tools install`/);
     assert.match(command("status", {}).text, /Your sandbox tool has a known flaw/);
   });

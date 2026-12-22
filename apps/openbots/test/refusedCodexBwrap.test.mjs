@@ -128,6 +128,7 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
     assert.match(info.sandbox.problem, /bwrap is 0\.9\.0, older than 0\.12\.0.*: update this computer's bubblewrap package/);
     assert.equal(pathOf(info), codexStopDir(m.paths));
     assert.equal(codexStopped(m.paths), true);
+    assert.equal(ensure({ trial: true, freshTrial: true }).ran.length, 0, "Codex is not run at all, asked for or not");
 
     m.says.version = "bubblewrap 0.12.0";
     const after = ensure({ trial: false });
