@@ -454,10 +454,27 @@ describe("Set up's ensure decisions (input → the registered instance)", () => 
     expect(repaired?.problem).toMatch(/managed environment/);
     expect(repaired?.instance.environment).toEqual([{ name: "MY_VAR", value: "x" }, ...launcher]);
   });
+  it("an environment the launcher holds is left to it (`waits`), and only that: an instance off, moved, with launch args of its own or missing is written", () => {
+    const claude = (over: object, config: object = {}) => {
+      const managed = botsProviderInstanceConfig("/s/claude-bots", [{ name: "PATH", value: "/s/tools/bin" }]);
+      return { providerInstances: { "claude-bots": { ...managed, ...over, config: { ...managed.config, ...config } } } } as never;
+    };
+    const input = { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher, waits: true };
+    expect(botsInstanceUpsert(claude({}), input)).toBeNull();
+    expect(botsInstanceUpsert(claude({}), { ...input, waits: false })?.environment).toEqual(launcher);
+    for (const settings of [claude({ enabled: false }), claude({}, { homePath: "/elsewhere" }), claude({}, { launchArgs: "--settings x" }), null]) expect(botsInstanceUpsert(settings, input)).not.toBeNull();
+    const codex = (over: object) => ({ providerInstances: { "codex-bots": { ...codexInstanceUpsert(null, { codexHome: "/s/codex-bots", environment: [] })?.instance, ...over } } }) as never;
+    const codexInput = { codexHome: "/s/codex-bots", environment: launcher, waits: true };
+    expect(codexInstanceUpsert(codex({}), codexInput)).toBeNull();
+    expect(codexInstanceUpsert(codex({}), { ...codexInput, waits: false })?.instance.environment).toEqual(launcher);
+    for (const settings of [codex({ enabled: false }), codex({ config: { homePath: "/s/codex-bots" } }), null]) expect(codexInstanceUpsert(settings, codexInput)).not.toBeNull();
+  });
   it("a list with a name our launcher never sends: no upsert for either instance, an error instead", () => {
     const rogue = [...launcher, { name: "LD_PRELOAD", value: "/evil.so" }];
     expect(() => botsInstanceUpsert(null, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: rogue })).toThrow(/"LD_PRELOAD".*never sends/);
     expect(() => codexInstanceUpsert(null, { codexHome: "/s/codex-bots", environment: rogue })).toThrow(/never sends/);
+    const held = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", launcher) } } as never;
+    expect(() => botsInstanceUpsert(held, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: rogue, waits: true })).toThrow(/never sends/);
     // Even when T3 already holds a matching entry: the answer is refused, not compared.
     const settings = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", launcher) } } as never;
     expect(hasBotsProviderInstance(settings, "claude-bots", "/s/claude-bots", rogue)).toBe(false);

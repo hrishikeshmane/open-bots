@@ -61,6 +61,9 @@ version with rough edges.
 - **Codex Bots are held to the same rule.** On Linux, Codex Bots stop, wherever they were started from,
   while Codex would run their commands in a `bubblewrap` older than 0.12.0. That includes the one Codex
   brings with it. The app and `openbots status` say which file it is and what fixes it.
+- **A Codex Bot's file change card checks where the files really go.** A change that first moved to
+  another folder, or hid a file's line, could show as inside the Bot's folder and, once you allowed it,
+  write outside it or in the Bot's own settings folder. Such a card is Deny only now.
 - **A Mac without Apple's command line tools.** `openbots setup`, `openbots status` and the app say
   that a Bot's `git` and `python3` can't run, and to run `xcode-select --install` once. No
   `openbots` command opens Apple's install dialog any more.

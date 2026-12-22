@@ -1198,3 +1198,11 @@ check below with a control (42 checks on Codex 0.162.1).
   the adapter asks with `prepare` only after every decision check passed (a protected or answered
   request makes nothing), and must still be allowed after; folders are made only for Add File and
   Move to targets, never for Delete or Update.
+- **A patch is judged by the files Codex writes (2026-12-22).** Codex 0.166 takes a shell script as a
+  patch in two forms, `apply_patch <<EOF` and `cd <folder> && apply_patch <<EOF`, and writes from that
+  folder; it trims a line before it looks for a file header. The gate read neither, and preferred an
+  `input` argument that Codex ignores: such a patch was "allowed" and landed outside the Bot's folder,
+  or in its `.claude/`, once a person allowed the card. `patchOf` now takes a patch only in the forms
+  Codex does (a folder spelled any other way than a plain word or plain quotes is "unknown", Deny only),
+  and every judgement, the working folder's included, uses the folder Codex ends up in. verify `w4`,
+  with a control that shows each of the four landing there without the gate.

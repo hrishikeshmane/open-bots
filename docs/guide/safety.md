@@ -44,9 +44,10 @@ and how to check each claim yourself.
   default, **Asks for important things**, runs reads, web searches and fetches, edits and commands
   in the Bot's folder, and changes in your apps. It asks before sends, deletes, persona edits and
   commands that reach outside the folder. Payments, edits outside the folder and commands outside
-  the sandbox ask at every level ([the levels](chat.md#approvals)). Read-only commands (`ls`,
-  `cat`, `uname`) run inside the sandbox without a card at every level; the work log shows every
-  command. Codex Bots ask for every command and every file change. Handoffs, group chats, and Slack
+  the sandbox ask at every level ([the levels](chat.md#approvals)). A Claude Bot's
+  read-only commands (`ls`, `cat`, `uname`) run inside the sandbox without a card at every level; the
+  work log shows every command. Codex Bots ask for every command, those too, and every file change;
+  looking at a picture doesn't ask, and that runs in the sandbox as well. Handoffs, group chats, and Slack
   or Telegram chats always ask.
 - **A Bot can't approve itself.** The server tool that answers approval cards is denied to Bots, as
   are the tools that message or launch other chats. A Bot runs only when you message it, a routine

@@ -286,6 +286,18 @@ written at the first look after the instance is quiet, planned again from what i
 newest, once), or after `PICKUP_HOLD_MAX_MS` (10 minutes) whatever still runs. The first
 registration and a look while the launcher can't see the server are never held.
 
+The instance has two other writers, Set up in the web app and `openbots setup`, and the rule stays in
+the launcher: both ask for the ensure first, whose answer says `instanceWaits` when a look now would
+hold the update (`waits(id)`, false when no look will come). Then they leave the environment to the
+launcher (`botsInstanceUpsert`, `codexInstanceUpsert`: `waits`); an instance that is off, missing or
+otherwise not the managed one is written at once.
+
+The two safety changes a refused bubblewrap makes (sandbox.md) never wait. The Bots' shell is shut in
+their settings file, before any instance is written. Codex's stop is a PATH of its own folder alone,
+a change and not an addition, so the look writes it whatever runs, and `waits("codex-bots")` is false
+while Codex must be stopped. Coming out of the stop, that PATH only grows at its end; it isn't held
+either, because no Codex can be running on the stop's folder.
+
 Everything else is written at once and STILL ENDS a reply under way (its card reads "Something went
 wrong · It stopped before it finished. Trying again usually works.", with Try again): any variable
 removed, any value changed (a rotated or revoked token), any variable the launcher adds itself (a

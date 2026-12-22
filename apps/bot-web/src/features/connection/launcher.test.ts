@@ -7,6 +7,10 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const log: Array<string> = [];
+/** The ensures' `instanceWaits`: the launcher holds the instance's update until its replies are done. */
+let waits = false;
+/** Whether the adapter wrote the instance. */
+let changed = true;
 let release: (() => void) | null = null;
 const control = {
   // A topic read now (launcherEvents `refreshTopic`): the same GETs.
@@ -22,7 +26,7 @@ const control = {
   }),
   ensureBotsProvider: vi.fn(async () => {
     log.push("ensure");
-    return { ok: true as const, value: { configDir: "/s/claude-bots", providerEnvironment: [] } };
+    return { ok: true as const, value: { configDir: "/s/claude-bots", providerEnvironment: [], instanceWaits: waits } };
   }),
   // GET /v1/codex-bots: the first read is held (a mount read in flight), and predates the stamp.
   codexBots: vi.fn(async () => {
@@ -36,7 +40,7 @@ const control = {
   ensureCodexBots: vi.fn(async (options: { readonly retrySandbox?: boolean } = {}) => {
     log.push(`codex-ensure ${options.retrySandbox === true ? "retry" : "plain"}`);
     sandboxUp = true;
-    return { ok: true as const, value: { configPresent: true, sandbox: codexSandbox() } };
+    return { ok: true as const, value: { configPresent: true, codexHome: "/s/codex-bots", providerEnvironment: [], instanceWaits: waits, sandbox: codexSandbox() } };
   }),
 };
 let sandboxUp = true;
@@ -51,17 +55,18 @@ vi.mock("../../connection/control", () => ({
   upgradeLauncherToken: async () => {},
   useLauncherControl: () => null,
 }));
-vi.mock("../../connection/client", () => ({ t3: { bots: { ensureProviderInstance: "register" }, servers: { refreshProviders: "refresh-providers" } } }));
+vi.mock("../../connection/client", () => ({ t3: { bots: { ensureProviderInstance: "register", ensureCodexProviderInstance: "register-codex" }, servers: { refreshProviders: "refresh-providers" } } }));
 vi.mock("../../connection/hooks", () => ({ useActiveEnvironment: () => null, useSavedEnvironments: () => ({ isReady: false, environments: [] }) }));
 vi.mock("../../lib/commands", () => ({
-  runCommand: vi.fn(async (command: string) => {
+  runCommand: vi.fn(async (command: string, input: { readonly waits?: boolean }) => {
     log.push(command);
-    return { ok: true, value: undefined };
+    if (command.startsWith("register")) expect(input.waits).toBe(waits);
+    return { ok: true, value: command.startsWith("register") ? { changed } : undefined };
   }),
 }));
 
 const { recheck, refreshLauncher, setUpBots } = await import("./launcher");
-const { codexBotsProbe, refreshCodexBots } = await import("../../lib/codexBots");
+const { codexBotsProbe, refreshCodexBots, setUpCodexBots } = await import("../../lib/codexBots");
 
 describe("Set up (claude-bots)", () => {
   beforeEach(() => {
@@ -86,6 +91,37 @@ describe("Set up (claude-bots)", () => {
     expect(log.slice(0, registered + 2)).toEqual(["health", "bots-provider", "ensure", "register", "refresh-providers"]);
     // The read after it: health, then the bots provider report.
     expect(log.slice(registered + 2)).toEqual(["health", "bots-provider"]);
+  });
+});
+
+describe("Set up while the launcher holds the instance's update for a reply", () => {
+  beforeEach(() => {
+    log.length = 0;
+    release = () => {};
+    waits = true;
+    changed = false;
+    return () => {
+      waits = false;
+      changed = true;
+    };
+  });
+
+  it("claude-bots: tells the adapter, and leaves the probe with the write", async () => {
+    expect(await setUpBots("env" as never)).toEqual({ ok: true });
+    expect(log).toContain("register");
+    expect(log).not.toContain("refresh-providers");
+    // Something else about it was wrong, so it was written after all: probed as ever.
+    changed = true;
+    await setUpBots("env" as never);
+    expect(log).toContain("refresh-providers");
+  });
+
+  it("codex-bots: the same, and says why its row stays as it is", async () => {
+    expect(await setUpCodexBots("env" as never)).toEqual({ ok: false, error: expect.stringContaining("once it's done") });
+    expect(log).not.toContain("refresh-providers");
+    changed = true;
+    expect(await setUpCodexBots("env" as never)).toEqual({ ok: true });
+    expect(log).toContain("refresh-providers");
   });
 });
 

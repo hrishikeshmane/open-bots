@@ -164,7 +164,10 @@ The bots `CLAUDE_CONFIG_DIR`, whether settings and a login exist, the login comm
 
 ### `POST /v1/bots-provider/ensure`
 
-Create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.md refresh, above
+Create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.md refresh, above.
+Answers the GET's object and `instanceWaits`: the launcher holds the claude-bots instance's update
+until its replies are done (provider-instances.md, "Picked up while running"), so Set up leaves the
+instance's environment to it. `POST /v1/codex-bots/ensure` answers it for codex-bots
 
 ### `POST /v1/t3-guard`
 
