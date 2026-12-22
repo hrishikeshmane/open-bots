@@ -9,7 +9,11 @@
 // Bot ids and app entries follow packages/connectors-mcp/src/scope.ts.
 import * as fs from "node:fs";
 
+import { markChanged } from "./changed.mjs";
 import { assertSegment, GuardError, listManaged, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+
+/** A Bot's app files changed: what watches its grant, or every Bot's, reads it again (launcherEvents.mjs). */
+const changed = (botId) => markChanged(["v1", "connectors", botId]);
 
 const BOT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const APP_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -108,6 +112,7 @@ export function writeToolsOff(connectorsDir, slug, off) {
   if (tools.length > 0) apps[slug] = tools;
   else delete apps[slug];
   writeManaged(connectorsDir, [TOOLS_OFF_FILE], `${JSON.stringify({ version: 1, apps }, null, 2)}\n`);
+  markChanged(["v1", "connectors"]);
   return tools;
 }
 
@@ -129,6 +134,7 @@ export function grantOverrides(allowlist, toolsOff) {
 export function putAllowlist(connectorsDir, botId, value) {
   const allowlist = validateAllowlist(value);
   writeManaged(connectorsDir, [assertBotId(botId), "allowlist.json"], `${JSON.stringify(allowlist, null, 2)}\n`);
+  changed(botId);
   return allowlist;
 }
 
@@ -139,6 +145,7 @@ export function getAllowlist(connectorsDir, botId) {
 export function putManifest(connectorsDir, botId, value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new GuardError(400, "manifest must be a JSON object");
   writeManaged(connectorsDir, [assertBotId(botId), "manifest.json"], `${JSON.stringify(value, null, 2)}\n`);
+  changed(botId);
   return value;
 }
 
@@ -165,7 +172,9 @@ export function removeBundleFile(connectorsDir, botId, name) {
 }
 
 export function removeConnectors(connectorsDir, botId) {
-  return removeManaged(connectorsDir, [assertBotId(botId)], { recursive: true });
+  const removed = removeManaged(connectorsDir, [assertBotId(botId)], { recursive: true });
+  changed(botId);
+  return removed;
 }
 
 /**
@@ -202,6 +211,7 @@ export function readInstalled(connectorsDir, botId) {
 
 export function writeInstalled(connectorsDir, botId, record) {
   writeManaged(connectorsDir, [assertBotId(botId), INSTALLED_FILE], `${JSON.stringify({ version: 1, botId, ...record }, null, 2)}\n`);
+  changed(botId);
 }
 
 /** Bot ids that have connector state (a directory under connectors/). */

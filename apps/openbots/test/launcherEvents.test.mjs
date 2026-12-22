@@ -7,7 +7,8 @@ import { after, before, describe, it } from "node:test";
 import { readChannelsConfig, writeChannelsConfig } from "../src/channels/config.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { readClock, writeClock } from "../src/limits/clock.mjs";
-import { markChanged } from "../src/control/changed.mjs";
+import { markChanged, onChanged } from "../src/control/changed.mjs";
+import * as Connectors from "../src/control/connectors.mjs";
 import { createEventHub, DEADLINES, parseTopics, RELATED, touches, UNEXPECTED_TOPIC_FAILURE, WATCHABLE } from "../src/control/launcherEvents.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
@@ -137,7 +138,7 @@ describe("the launcher's event hub", () => {
   it("still reads a topic only the launcher writes once a minute, for a file edited by hand (the backstop)", () => {
     // No mark reaches the stream when a person edits one of these files themselves: without a slow
     // read the page would show the old state until the next write.
-    const backstopped = ["GET /v1/routines/clock", "GET /v1/channels", "GET /v1/channels/:surface/messages", "GET /v1/bots/:bot/limits", "GET /v1/handoffs", "GET /v1/handoffs/settings", "GET /v1/rooms"];
+    const backstopped = ["GET /v1/routines/clock", "GET /v1/channels", "GET /v1/channels/:surface/messages", "GET /v1/bots/:bot/limits", "GET /v1/handoffs", "GET /v1/handoffs/settings", "GET /v1/rooms", "GET /v1/connectors", "GET /v1/connectors/:bot"];
     for (const key of backstopped) assert.equal(WATCHABLE[key], 60_000, `${key} keeps its one-minute read`);
   });
 
@@ -229,8 +230,31 @@ describe("the launcher's event hub", () => {
     assert.ok(also(["v1", "bots", "scout", "folder"]).some((path) => touches(path, "/v1/rooms")), "a Bot deleted: rooms");
     assert.deepEqual(also(["v1", "bots", "scout", "computer", "input"]), [], "a pointer move re-reads nothing else");
     assert.ok(also(["v1", "routines", "clock"]).some((path) => touches(path, "/v1/bots/scout/limits")), "the zone: each Bot's limits");
+    assert.ok(also(["v1", "bots-provider"]).some((path) => touches(path, "/v1/connectors")), "the sandbox and the opt-in: which apps may act");
     assert.ok(touches(["v1", "bots", "*", "limits"], "/v1/bots/scout/limits"), "a mark's * stands for any Bot");
     assert.equal(touches(["v1", "bots", "*", "limits"], "/v1/bots/scout/computer"), false);
+  });
+
+  it("each of a Bot's app files marks the topics that read it, whatever wrote it", () => {
+    const root = fs.realpathSync(scratchDir("openbots-app-files-"));
+    const marks = [];
+    const stop = onChanged((segments) => marks.push(segments));
+    const marked = (write) => {
+      marks.length = 0;
+      write();
+      return ["/v1/connectors", "/v1/connectors/scout", "/v1/connectors/writer"].filter((topic) => marks.some((segments) => touches(segments, topic)));
+    };
+    try {
+      const scout = ["/v1/connectors", "/v1/connectors/scout"];
+      assert.deepEqual(marked(() => Connectors.putAllowlist(root, "scout", { version: 1, apps: [{ slug: "gmail", classes: ["read"] }] })), scout);
+      assert.deepEqual(marked(() => Connectors.putManifest(root, "scout", {})), scout);
+      assert.deepEqual(marked(() => Connectors.writeInstalled(root, "scout", { snapshot: "s", entry: {} })), scout);
+      assert.deepEqual(marked(() => Connectors.removeConnectors(root, "scout")), scout);
+      assert.ok(marked(() => Connectors.writeToolsOff(root, "gmail", ["users_messages_send"])).includes("/v1/connectors"));
+    } finally {
+      stop();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("a stream that fell behind skips changes, then gets a fresh snapshot when it drains", async () => {

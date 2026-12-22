@@ -77,7 +77,8 @@ Many tabs on the same topic share one group, so a topic is read once however man
 
 Writes whose path is not the topic's but change it are listed in `RELATED` (a Bot's state or
 folder written: the channels' Bot list, a room's names and the handoffs' names; the routine clock:
-handoffs, rooms and every Bot's limits; `/v1/limits`: every Bot's limits). Nothing goes on the wire
+handoffs, rooms and every Bot's limits; the Bots' settings: which apps may act; `/v1/limits`: every
+Bot's limits). Nothing goes on the wire
 unless the value changed.
 
 The chat page's topics used to be re-read about 2.5 times a second by their intervals; the
@@ -117,7 +118,8 @@ computer, a Bot's limits, its event triggers and the event sources, and a sign-i
 Stores with their own shape follow a topic with `followTopic(topic, onResult, fallback)` instead
 of an atom: the handoff ledger (`/v1/handoffs?bot=…`, `/v1/handoffs?open=1`,
 `/v1/handoffs/settings`, `lib/handoffs`), the rooms list (`/v1/rooms`, `lib/rooms`) and
-Executor's status (`/v1/executor`, `lib/connectors`; its own changes re-read it at once). An
+Executor's status (`/v1/executor`, `lib/connectors`; its own changes re-read it at once), and which
+apps each Bot has (`/v1/connectors`, `/v1/connectors/:bot`, `lib/connectors`). An
 older launcher answers `not_watchable` for a topic its table lacks; the store then reads it on its
 old beat. An idle tab then sends only its presence report (`PUT /v1/presence`, every 30 s) besides
 the stream (measured with `scripts/qa/frame-budget.mjs --only idle`: 34 requests a minute before, 2 after).
