@@ -39,7 +39,7 @@ import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { postSigned, SIGNATURE_HEADER } from "../../apps/openbots/src/events/service.mjs";
 import { execCall, findNativeCodex, startResponsesStub } from "../lib/codexOffline.mjs";
 import { serverEnvironment } from "./fixtures/claude-stub-stack.ts";
-import { enterOfflineNamespace, sealOfflineNamespace } from "./fixtures/offline-namespace.mjs";
+import { AGENT_DIRS, enterOfflineNamespace, sealOfflineNamespace } from "./fixtures/offline-namespace.mjs";
 import { removeState } from "./removeState.mjs";
 import { startTelegramStub } from "./stubs/telegram.mjs";
 
@@ -65,7 +65,13 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 
 if (process.env.OPEN_BOTS_QA_OFFLINE_INSIDE !== "1") {
   const native = findNativeCodex({ explicit: values.codex }) as { bin: string } | null;
-  const entered = native === null ? { skip: "no native Codex to run: pass --codex <a native Codex binary>" } : (enterOfflineNamespace(self, { env: { OPEN_BOTS_QA_NATIVE_CODEX: native.bin, ...serverEnvironment() } }) as { skip: string });
+  // The namespace covers the person's own agent folders: a Codex kept in one is not there to run.
+  const covered = native !== null && AGENT_DIRS.some((name) => native.bin.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}${name}${path.sep}`));
+  const skip = native === null ? "no native Codex to run" : covered ? "the native Codex found is in the person's own .codex, which this run covers" : null;
+  const entered =
+    native === null || skip !== null
+      ? { skip: `${skip}: pass --codex <a native Codex binary>, or name it in OPEN_BOTS_CODEX_NATIVE` }
+      : (enterOfflineNamespace(self, { env: { OPEN_BOTS_QA_NATIVE_CODEX: native.bin, ...serverEnvironment() } }) as { skip: string });
   say(`SKIP ${entered.skip}`);
   process.exit(2);
 }
