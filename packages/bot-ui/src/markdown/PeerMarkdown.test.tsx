@@ -21,10 +21,10 @@ const seen = (html: string) =>
       .replace(/<\/?(?:strong|em|code|span)\b[^>]*>/g, " ")
       .replace(/<[^>]+>/g, " "),
   );
-/** The answer's tokens missing from the page, in order (empty: all shown, in order). */
-const missing = (answer: string): ReadonlyArray<string> => {
+/** The answer's tokens missing from the page (`html`: its drawing, when the caller has it), in order (empty: all shown, in order). */
+const missing = (answer: string, html = render(answer)): ReadonlyArray<string> => {
   const source = peerTokens(answerText(answer).text);
-  const shown = peerTokens(seen(render(answer)));
+  const shown = peerTokens(seen(html));
   let at = 0;
   const out: Array<string> = [];
   for (const token of source) {
@@ -167,9 +167,10 @@ describe("PeerMarkdown: the safe subset", () => {
     expect(render("- a\n\t- b")).toMatch(/<ul[^>]*>.*<ul/s);
     expect(render("> one\ntwo")).toMatch(/<blockquote[^>]*>.*two/s);
     expect(render("- one\ntwo")).toMatch(/<li[^>]*>.*two.*<\/li>/s);
-    for (const deep of [">".repeat(2000) + " deep", Array.from({ length: 2000 }, (_, level) => `${"  ".repeat(level)}- ${level}`).join("\n"), "**a ".repeat(2000) + "b" + "** ".repeat(2000), Array.from({ length: 300 }, (_, level) => `${"> ".repeat(level)}- x`).join("\n")]) {
-      expect(() => render(deep)).not.toThrow();
-      expect(missing(deep)).toEqual([]);
+    // 100 levels of list are 10,000 characters: an answer is cut at 4,000, so more levels (2,000 are
+    // 4 million characters of indentation) draw the same page and only take longer to cut.
+    for (const deep of [">".repeat(2000) + " deep", Array.from({ length: 100 }, (_, level) => `${"  ".repeat(level)}- ${level}`).join("\n"), "**a ".repeat(2000) + "b" + "** ".repeat(2000), Array.from({ length: 300 }, (_, level) => `${"> ".repeat(level)}- x`).join("\n")]) {
+      expect(missing(deep, render(deep))).toEqual([]);
     }
     // Mongolian free variation selectors are chips.
     expect(render("ᠠ᠋ᠡ")).toContain("data-peer-mark");
@@ -259,10 +260,11 @@ describe("PeerMarkdown: the safe subset", () => {
       const chosen = Array.from({ length: 1 + Math.floor(next() * 4) }, () => Math.floor(next() * CONSTRUCTS.length));
       const answer = chosen.map((index) => CONSTRUCTS[index]!()).join("\n\n");
       const html = render(answer);
-      expect(missing(answer), JSON.stringify(answer)).toEqual([]);
+      expect(missing(answer, html), JSON.stringify(answer)).toEqual([]);
       expect(strayInvisibles(html), JSON.stringify(answer)).toEqual([]);
       expect(strayGaps(html), JSON.stringify(answer)).toEqual([]);
       if (chosen.every((index) => everyday.has(index))) expect(html, JSON.stringify(answer)).not.toContain("data-peer-plain");
     }
-  });
+    // 2,400 short answers, under 1 ms each: about 2 s of work, which a loaded machine stretches past the default 5 s.
+  }, 30_000);
 });

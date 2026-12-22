@@ -30,8 +30,11 @@ export const ENVELOPE_TAGS: ReadonlyArray<string> = ["handoff", "task", "context
 /** What a removed tag-shaped sequence reads as, on the card and in the envelope. */
 export const REMOVED_TAG_TEXT = "⟦removed: tag-like text⟧";
 
-/** `<handoff-`, `</ task -`, …, and the rest of the tag through its `>` when it closes on the line (nothing like `00000000>` is left over). */
-const TAG_LIKE = new RegExp(`<\\s*/?\\s*(?:${ENVELOPE_TAGS.join("|")})\\s*-(?:[^<>\\n]{0,200}>)?`, "giu");
+/**
+ * `<handoff-`, `</ task -`, …, and the rest of the tag through its `>` when it closes on the line (nothing like `00000000>` is left over).
+ * The spaces after `<` are matched one way only: `\s*\/?\s*` tries every split of a long gap (1.7 s for 32,000 spaces).
+ */
+const TAG_LIKE = new RegExp(`<\\s*(?:/\\s*)?(?:${ENVELOPE_TAGS.join("|")})\\s*-(?:[^<>\\n]{0,200}>)?`, "giu");
 const NONCE = /^[0-9a-f]{8}$/u;
 
 /** `text` with every tag-shaped sequence replaced by the visible placeholder, and how many there were. */
@@ -53,8 +56,9 @@ const JOINING_LETTER = /^(?=[\p{L}\p{M}])[\p{Script=Arabic}\p{Script=Devanagari}
 export function isScriptJoiner(text: string, index: number): boolean {
   const code = text.codePointAt(index);
   if (code === undefined || !JOINERS.has(code)) return false;
-  const prev = Array.from(text.slice(0, index)).at(-1);
-  const next = Array.from(text.slice(index + 1))[0];
+  // Two units hold the code point on either side: never the whole text, asked once per joiner.
+  const prev = Array.from(text.slice(Math.max(0, index - 2), index)).at(-1);
+  const next = Array.from(text.slice(index + 1, index + 3))[0];
   return prev !== undefined && next !== undefined && JOINING_LETTER.test(prev) && JOINING_LETTER.test(next);
 }
 

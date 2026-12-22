@@ -32,8 +32,10 @@ const overlayIds = async () => {
   return registry.overlays.map((overlay) => overlay.id).toSorted();
 };
 
-// Each case imports every feature (about 2 s alone; much longer beside a whole package run).
-const IMPORT_ALL = { timeout: 60_000 };
+// Each case imports every feature, which is what it checks: 3 s alone. The first run after a change
+// that empties the compiled modules' cache compiles all of them too, beside the rest of the package:
+// 66 to 90 s on a 48-core computer, 29 s of it with nothing else running.
+const IMPORT_ALL = { timeout: 180_000 };
 
 describe("the app's overlays", () => {
   it("mounts every overlay a person depends on, in a browser (and nothing unnamed)", IMPORT_ALL, async () => {

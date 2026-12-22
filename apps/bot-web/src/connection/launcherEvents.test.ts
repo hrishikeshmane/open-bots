@@ -197,16 +197,21 @@ describe("a resource atom", () => {
     off();
   });
 
-  it("closes the stream once nothing reads its topics", async () => {
+  it("closes the stream once nothing has read its topics for two seconds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const stub = launcher();
     const { computerTopic } = await import("./launcherTopics");
     const registry = AtomRegistry.make();
     const record = control();
     const off = registry.subscribe(computerTopic.atom(record, "scout"), () => {}, { immediate: true });
+    await vi.advanceTimersByTimeAsync(100);
     await vi.waitFor(() => expect(stub.streams).toHaveLength(1));
     const signal = (stub.fetchStub.mock.calls[0]![1] as RequestInit).signal!;
     off();
-    await vi.waitFor(() => expect(signal.aborted).toBe(true), { timeout: 4_000 });
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(signal.aborted, "a page that comes back at once finds it open").toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal.aborted).toBe(true);
   });
 });
 
