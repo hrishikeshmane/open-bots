@@ -62,6 +62,13 @@ export const SELF_DRIVING_TOOLS = Object.freeze([
   "Workflow",
 ]);
 /**
+ * The tools that start a shell command. Denied while the bwrap Claude Code would run the Bots'
+ * commands in is one OpenBots does not take (sandbox.mjs refusedBwrap: older than 0.12.0, or of
+ * unknown version) and the sandbox is required: Claude's own check finds such a bwrap usable, so
+ * only this keeps a command out of it. `Monitor` is denied always (SELF_DRIVING_TOOLS).
+ */
+export const SHELL_TOOLS = Object.freeze(["Bash", "PowerShell"]);
+/**
  * Tools that move a session's working directory (saved rules, security review of step 1): an
  * EnterWorktree puts later commands in a git worktree, so a saved command rule's relative paths
  * would no longer mean the Bot folder they were approved in. A Bot folder is no git checkout of

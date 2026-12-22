@@ -238,6 +238,7 @@ function sandboxRemedy(policy: SandboxPolicy): string {
   const escapes = policy.escapes ?? [];
   if (escapes.length > 0) return `${escapes.join(", ")} ${escapes.length === 1 ? "is" : "are"} removed from the bots settings.json (they run commands outside the sandbox)`;
   if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Computer › Sandbox and tools)";
+  if ((policy.missing ?? []).some((entry) => entry !== "bwrap" && entry !== "socat")) return "the sandbox is ready (Settings › Computer › Sandbox and tools)";
   const missing = policy.missing && policy.missing.length > 0 ? policy.missing.join(" and ") : "bubblewrap and socat";
   return `${missing} ${policy.missing?.length === 1 ? "is" : "are"} on the computer your Bots live on`;
 }
@@ -267,7 +268,7 @@ export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly 
               ? "Apps may act without the sandbox"
               : props.paused
                 ? "Apps are paused: the sandbox is off"
-                : `Apps are read-only here: ${(policy.escapes?.length ?? 0) > 0 ? "the sandbox has exceptions" : optionalOnly(policy) ? "the sandbox is not required" : "Bash runs without the sandbox"}`}
+                : `Apps are read-only here: ${(policy.escapes?.length ?? 0) > 0 ? "the sandbox has exceptions" : optionalOnly(policy) ? "the sandbox is not required" : policy.required === true ? "the sandbox isn't ready" : "Bash runs without the sandbox"}`}
           </span>
           <span data-testid="sandbox-warning">{policy.warning}</span>
           <span className="text-12.5 opacity-90" data-testid="sandbox-remedy">

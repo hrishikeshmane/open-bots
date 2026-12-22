@@ -162,7 +162,7 @@ function BotApps(props: { readonly slug: string }) {
           {paused !== null && grants.length > 0 ? (
             <Link className="bg-warning-surface px-3 py-3 text-xs text-warning-foreground sm:px-4" data-testid="apps-details-paused" params={{ slug: props.slug }} to="/bots/$slug/apps">
               {paused === "sandbox"
-                ? `Paused: its grant can act, and ${policy?.available === true && policy.required === false ? "the sandbox is not required" : "Bash runs without the sandbox"}. Nothing runs, reads included.`
+                ? `Paused: its grant can act, and ${policy?.available === true && policy.required === false ? "the sandbox is not required" : policy?.required === true ? "the sandbox isn't ready" : "Bash runs without the sandbox"}. Nothing runs, reads included.`
                 : paused === "above_ceiling"
                   ? "Paused: above this Bot's allowed apps. Nothing runs, reads included."
                   : paused === "app_held"

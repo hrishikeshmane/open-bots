@@ -30,7 +30,9 @@ function machine() {
   const linkHome = path.join(root, "link-home");
   fs.symlinkSync(realHome, linkHome);
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } });
-  const paths = controlPaths(layout, { home: linkHome, env: {} });
+  // A new enough bwrap whatever this host has: with an old one of its own (a CI runner's Ubuntu) the
+  // full settings rightly deny the shell too (refusedBwrap.test.mjs), and the lock-down could not be told apart.
+  const paths = { ...controlPaths(layout, { home: linkHome, env: {} }), sandboxTrials: { versionOf: () => "bubblewrap 0.13.1" } };
   const bot = (slug) => {
     const dir = path.join(layout.projectsDir, slug);
     fs.mkdirSync(dir, { recursive: true });
