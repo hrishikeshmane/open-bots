@@ -174,7 +174,8 @@ folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
-**Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details): Bot sessions refuse to start.**
+**Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details).** Your Bots run no
+commands until it is fixed; with `bwrap` or `socat` missing altogether they don't start either.
 On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand in
 (they are Linux x64 only). Setup's line names the command for your distro when it knows your package
 manager (`openbots setup --verbose` adds the reason). Install them
@@ -393,3 +394,71 @@ To undo it, add `--remove`: `sudo sh <the same path> --remove`. After an update 
 pinned tools, setup asks for the step again, because the copies in `/usr/local/libexec/openbots`
 are then another version's and OpenBots stops using them. `openbots tools status` shows which
 tools the Bots use. On arm64 there are no pinned tools yet, so setup offers no step there.
+
+## The sandbox tool Claude Code runs has a known flaw
+
+**Setup, `openbots status` or the app says "/usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed
+CVE-2026-87766, and Claude Code runs it for the Bots' commands", or that it "doesn't say its
+version".** Claude Code 2.1.352 and later run a `bwrap` from a folder root owns ahead of OpenBots'
+own build, so your distribution's bubblewrap is the one that would sandbox your Bots. That version
+has a known flaw, or OpenBots can't tell that it hasn't, so your Bots' settings refuse every command
+until it is fixed. They still answer you. Debian 12 and Ubuntu 20.04 to 26.04 ship a version this old.
+
+On Linux x64 setup prints one command that fixes it. It looks like this (the path is your install's):
+
+```sh
+sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh --copy-only
+```
+
+OpenBots never runs `sudo` itself. What the step does:
+
+- It copies OpenBots' own pinned `bwrap` and `socat` into `/usr/local/libexec/openbots`, owned by
+  root, and checks each copy's sha256 against the one this release pins. A mismatch installs nothing.
+- Your Bots' commands then run in that copy. A running OpenBots takes it up within a minute, and
+  ends a reply that is under way when it does.
+- It changes no setting and nothing about your distribution's own `bubblewrap`: other programs that
+  use it, such as Flatpak and Chrome, keep it. If this script added its AppArmor file before, it
+  takes that out, because the file would keep the copy's commands from starting.
+
+To undo it, run the same command with `--remove` in place of `--copy-only`. After an update that
+changes the pinned tools, setup asks for the step again.
+
+You can instead update your distribution's `bubblewrap` to 0.12.0 or newer where there is one, or
+remove the package. Read what removing it takes with it first
+(`sudo apt-get remove --simulate bubblewrap`): on Ubuntu 26.04 it also removes Google Chrome and
+GNOME's image loaders (`glycin-loaders`), and on most desktops Flatpak. On arm64 there are no pinned
+tools yet, so those two are the ways there.
+
+On Ubuntu with its user-namespace restriction on (the default), setup prints the step in
+[Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) instead, which puts the
+same copies in the same folder (but see the next section: on that road every command still fails today).
+
+## Every command a Bot runs fails
+
+**`openbots status` or `openbots tools status` says the commands the sandbox starts "can't make a
+user namespace of their own with capabilities", or every command in a Bot's chat ends with
+`apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted …)`.** Claude
+Code runs each command a Bot runs through a stage of its own inside bubblewrap that needs those
+capabilities, and this computer's AppArmor gives the programs bubblewrap starts none. The command
+never runs: nothing is let through, and OpenBots never runs a Bot's commands without the sandbox.
+
+Where this happens, measured on GitHub's Ubuntu machines:
+
+- **Ubuntu 26.04.** It ships Ubuntu's own `bubblewrap` with an AppArmor profile for it
+  (`bwrap-userns-restrict`) whose commands get no capabilities. Claude Code 2.1.352 and later run
+  a `bwrap` from a folder root owns (`/usr/bin/bwrap` here) ahead of OpenBots' own copy, so this
+  happens even with `kernel.apparmor_restrict_unprivileged_userns` set to 0. `openbots tools
+  status` shows the line "Claude Code runs /usr/bin/bwrap ahead of it". That bubblewrap is also too
+  old, so OpenBots says that first, and with the restriction off
+  [the step for it](#the-sandbox-tool-claude-code-runs-has-a-known-flaw) fixes both: Ubuntu's
+  profile is for its own `/usr/bin/bwrap` only.
+- **Ubuntu 23.10 and later with the restriction on** (the default), after the step in
+  [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox): the step lets
+  OpenBots' copy set up the sandbox, and gives the commands it starts no capabilities, as Ubuntu's
+  rule does for any program. Every Claude Code version tried (2.1.345 and 2.1.352) needs them.
+
+OpenBots can't change this from its side without giving a Bot's commands rights Ubuntu's rule
+withholds, so it doesn't. What works today is a computer where programs may make user namespaces
+with capabilities (most Linux distributions other than Ubuntu, and Ubuntu with the restriction
+off), with no root-owned `bwrap` under a profile like Ubuntu 26.04's ahead of OpenBots' own.
+`openbots tools status` says which `bwrap` Claude Code runs and whether it passes.

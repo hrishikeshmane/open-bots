@@ -51,7 +51,8 @@ import { chmodManaged, ensureRoot, GuardError, removeManaged, writeManaged } fro
 import { ADMITTED_SIGNALS, auditSessions, configuredOptInServers, discoverConfiguredMcpServers } from "./mcpPolicy.mjs";
 import { dropInvalidPreservedSettings } from "./settingsShape.mjs";
 import { discoverHostAgents, discoverHostSkills, discoverNestedBotSkills, hostMemoryExcludes } from "./hostContext.mjs";
-import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsSandboxSupport, sandboxToolsBin } from "./sandbox.mjs";
+import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsSandboxSupport, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
+import { readT3Settings } from "../t3Settings.mjs";
 import { claudeComputerRules, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
 import { T3_GUARDED_TOOLS as GUARDED_TOOL_NAMES } from "./t3Guard/index.mjs";
@@ -291,7 +292,10 @@ function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env,
   );
   if (seenAll.length > MAX_SEEN_MCP_SERVERS) problems.push(`${seenAll.length - MAX_SEEN_MCP_SERVERS} learned MCP server names over the cap of ${MAX_SEEN_MCP_SERVERS} not kept`);
   const seenMcpServers = seenAll.slice(0, MAX_SEEN_MCP_SERVERS);
-  const sandbox = botsSandboxSupport(paths, { env });
+  const support = botsSandboxSupport(paths, { env });
+  // The bwrap a session would really get counts too: the server may still hold the PATH of before.
+  const serverRefused = support.refusedBwrap || platform !== "linux" ? null : refusedOnServerPath(readT3Settings(paths.t3SettingsFile), { toolsBin: support.toolsBin, versionOf: paths.sandboxTrials?.versionOf });
+  const sandbox = serverRefused === null ? support : { ...support, refusedBwrap: serverRefused };
   const policy = connectorSandboxPolicy(paths, { env, options });
   // The connectors audit's chain heads, as of now (auditChain.mjs): a later edit shows as altered.
   try {

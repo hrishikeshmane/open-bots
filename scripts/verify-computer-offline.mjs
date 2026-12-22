@@ -156,10 +156,11 @@ const { OFF_TEXT } = await import(path.join(REPO, "apps/openbots/src/computer/mc
 const { ensureBotsSettings, T3_ALLOWED_TOOLS, T3_BROWSER_TOOLS } = await import(path.join(REPO, "apps/openbots/src/control/botsSettings.mjs"));
 const { ensureCodexBotsConfig, codexBotsPath, codexProviderEnvironment, CODEX_LAUNCH_ARGV, T3_CODEX_DISABLED_TOOLS } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
 const { controlPaths } = await import(path.join(REPO, "apps/openbots/src/control/config.mjs"));
-const { botsPath, botsProviderEnvironment, sandboxToolsBin, TOOLS_MANIFEST, usableToolsBin } = await import(path.join(REPO, "apps/openbots/src/control/sandbox.mjs"));
+const { botsPath, botsProviderEnvironment, sandboxToolsBin, TOOLS_MANIFEST } = await import(path.join(REPO, "apps/openbots/src/control/sandbox.mjs"));
 const { launcherT3Settings } = await import(path.join(REPO, "apps/openbots/src/t3Settings.mjs"));
 const { resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
 const { findNativeClaude, offeredTools, offlineEnv } = await import(path.join(REPO, "scripts/lib/nativeClaude.mjs"));
+const { offlineSandboxTools } = await import(path.join(REPO, "scripts/lib/offlineSandbox.mjs"));
 const { findNativeCodex, reapProcessesUnder } = await import(path.join(REPO, "scripts/lib/codexOffline.mjs"));
 
 const started = Date.now();
@@ -205,7 +206,9 @@ for (const dir of [paths.botsStateDir, paths.projectsDir, paths.claudeBotsDir, p
 const hostPaths = { ...paths, dev: true, t3Home: probePaths.t3Home };
 
 // The launcher's sandbox tools for the Bots' shells (as verify:bots-offline copies them).
-const devTools = usableToolsBin(path.join(devLayout.toolsDir, "bin"));
+// The root-owned ones (the step with sudo) are never copied: botsPath puts them first by itself.
+const linuxTools = offlineSandboxTools(path.join(devLayout.toolsDir, "bin"));
+const devTools = linuxTools.toolsBin;
 if (devTools) {
   for (const binary of ["bwrap", "socat"]) {
     const to = path.join(paths.toolsDir, "bin", binary);
@@ -797,13 +800,13 @@ try {
   // ---------------------------------------------------------------- (e) the Bot's shell can't read <state>/computer
   section("e state read (native Claude)");
   if (claude.error) check("e", "a <state>/computer read is refused to a Bot shell", null, `skipped: ${claude.error}`);
-  else if (!devTools) check("e", "a <state>/computer read is refused to a Bot shell", null, "skipped: no launcher sandbox tools (bwrap) in the dev state");
+  else if (!linuxTools.available) check("e", "a <state>/computer read is refused to a Bot shell", null, "skipped: no launcher sandbox tools (bwrap) in the dev state");
   else await claudeCheck();
 
   // ---------------------------------------------------------------- (l) Off (native Claude)
   section("l off (native Claude)");
   if (claude.error) check("l", "Off: a running session answers off, a new one has no tools", null, `skipped: ${claude.error}`);
-  else if (!devTools) check("l", "Off: a running session answers off, a new one has no tools", null, "skipped: no launcher sandbox tools (bwrap) in the dev state");
+  else if (!linuxTools.available) check("l", "Off: a running session answers off, a new one has no tools", null, "skipped: no launcher sandbox tools (bwrap) in the dev state");
   else await offCheck();
 
   // ---------------------------------------------------------------- (h) Codex

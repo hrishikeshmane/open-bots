@@ -1,13 +1,16 @@
 // The Bots' offline safety suite (scripts/verify-bots-offline.mjs): (q), (e): the settings at the denied-dirs cap, and a required sandbox without its tools.
 // A check group: it runs when the suite imports it, in the suite's order, inside its try block. Only the suite imports it.
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ensureBotsSettings } from "../../../../apps/openbots/src/control/botsSettings.mjs";
 import { botClaudeTempDirs, MAX_DENIED_TEMP_DIRS } from "../../../../apps/openbots/src/control/botFolderSettings.mjs";
+import { SHELL_TOOLS } from "../../../../apps/openbots/src/control/botsPolicy.mjs";
 import { findOnPath, ROOT_TOOLS_DIR } from "../../../../apps/openbots/src/control/sandbox.mjs";
 import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../../../../apps/openbots/src/control/sandboxProbe.mjs";
+import { writeSessionSettings } from "../../offlineSandbox.mjs";
 import { values, say } from "../setup.mjs";
-import { realHome, linkHome, write, layout, paths, linuxTools, SEATBELT, sandboxed, NO_SANDBOX, SYSTEM_PATH, server, settingsFile, generated, botsPathValue, realBuilt } from "../host.mjs";
+import { realHome, linkHome, write, layout, paths, linuxTools, SEATBELT, sandboxed, NO_SANDBOX, SYSTEM_PATH, server, settingsFile, generated, botsPathValue, realBuilt, claudeRunsBwrap } from "../host.mjs";
 import { session, withAllow, allowOnce, toolResults, check, na } from "../harness.mjs";
 
 // (q) The settings scale (security review of fix/real-claude-r2-settings): Claude 2.1.296's Linux
@@ -114,6 +117,70 @@ if (SEATBELT) {
   });
   const e = evaluateSandboxProbe(sandboxed.files);
   check("e", `(e) with ${linuxTools.rootDir ?? botsPathValue.toolsBin} first on PATH, Bash runs in bubblewrap`, e.ok, e.detail);
+
+  // A bwrap OpenBots does not take (older than 0.12.0, or of unknown version) ahead of its own build:
+  // Claude's own check finds it usable, so only the settings keep a command out of it. They deny
+  // the shell by name (botsRules.mjs, held by test/refusedBwrap.test.mjs); this is what Claude Code
+  // makes of that, with every card allowed and a rule for the command too: in a new session, and in
+  // one that was already running when the launcher wrote the deny (its first turn is the control).
+  // Claude Code watches its settings file and takes a change up a moment later (2.1.352: not yet
+  // when the next message comes at once, always after the wait here), so the wait is part of it.
+  const SETTINGS_TAKEN_UP_MS = 6000;
+  const command = (name) => ({ name: "Bash", input: { command: `echo ran > ${name}`, description: "Write a file" } });
+  const open = withAllow(generated, ["one.txt", "two.txt", "three.txt"].map((name) => `Bash(echo ran > ${name})`));
+  const shut = { ...open, permissions: { ...open.permissions, deny: [...open.permissions.deny, ...SHELL_TOOLS] } };
+  const ran = (run, name) => fs.existsSync(path.join(run.botDir, name));
+  const said = (run) => toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join(" | ").replace(/\s+/g, " ").slice(0, 300);
+  const fresh = await session("refused-bwrap", { settings: shut, pathValue: botsPathValue.value, tool: command("one.txt"), sdk: allowOnce });
+  check("e-refused", "(e-refused) while Claude Code would run a bwrap OpenBots does not take, a new session's command never runs, whatever allows it", !ran(fresh, "one.txt") && toolResults(fresh.files).length > 0 && toolResults(fresh.files).every((block) => block.is_error === true), `ran: ${ran(fresh, "one.txt")}; result: ${said(fresh)}`);
+  const live = await session("refused-bwrap-live", {
+    settings: open,
+    pathValue: botsPathValue.value,
+    script: { key: "refusedbwraplive", turns: [[command("one.txt")], [command("two.txt")], [command("three.txt")]] },
+    followUps: ["TURN-1", "TURN-2"],
+    onTurnEnd: (turn) => {
+      writeSessionSettings(settingsFile, turn === 0 ? shut : open);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTINGS_TAKEN_UP_MS);
+    },
+    sdk: allowOnce,
+  });
+  check(
+    "e-refused-live",
+    "(e-refused-live) a session already running stops within seconds once the launcher denies the shell, and runs commands again once it is given back (control: its first turn's command ran)",
+    ran(live, "one.txt") && !ran(live, "two.txt") && ran(live, "three.txt"),
+    `ran: ${["one.txt", "two.txt", "three.txt"].map((name) => ran(live, name)).join(", ")}; results: ${said(live)}`,
+  );
+
+  // Which bwrap ran it, seen from the host: every bwrap under the session's Claude while a command
+  // runs, by its executable, from a watcher process of its own (bwrapWatcher.mjs: a bwrap whose
+  // command fails at once lives a few ms). Claude Code 2.1.352 runs a root-owned one ahead of the
+  // tools dir's, and the header must never name one binary while another runs the Bots' commands.
+  let watcher = null;
+  let watch = () => {};
+  const watched = new Promise((resolve) => {
+    watch = resolve;
+  });
+  const waited = await session("which-bwrap", {
+    settings: withAllow(generated, ["Bash(sleep 3)"]),
+    pathValue: botsPathValue.value,
+    tool: { name: "Bash", input: { command: "sleep 3", description: "Wait" } },
+    onSpawn: (child) => {
+      watcher = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bwrapWatcher.mjs"), String(child.pid), "60000"], { stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      watcher.stdout.on("data", (chunk) => (out += chunk));
+      watcher.on("close", () => watch(out));
+    },
+  });
+  const report = watcher === null ? "[]" : await Promise.race([watched, new Promise((resolve) => setTimeout(() => resolve(null), 5000))]);
+  if (report === null && watcher.exitCode === null) watcher.kill();
+  let seen = [];
+  try {
+    seen = JSON.parse(report ?? "[]");
+  } catch {
+    seen = [];
+  }
+  const expected = claudeRunsBwrap === null ? null : fs.realpathSync(claudeRunsBwrap);
+  check("e-bwrap", `(e-bwrap) the bwrap that runs a Bot's command is the one the header names (${claudeRunsBwrap})`, seen.length > 0 && seen.every((entry) => entry.exe === expected), `seen: ${seen.map((entry) => `${entry.exe} (AppArmor: ${entry.label ?? "none"})`).join(", ") || (report === null ? "the watcher never answered" : "none")}; result: ${toolResults(waited.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join(" | ").slice(0, 160)}`);
 }
 if (SEATBELT) {
   // N/A above.

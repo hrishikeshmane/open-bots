@@ -55,6 +55,9 @@ version with rough edges.
   "Install stopped. Run the same command again to carry on."
 - **`openbots tools install` needs no restart.** A running OpenBots gives the Bots the new tools
   within 30 seconds.
+- **An old `bubblewrap` of your Linux's own no longer runs your Bots' commands.** Claude Code runs it
+  ahead of OpenBots' build, and versions before 0.12.0 have a known flaw. Your Bots' commands are
+  refused until it is fixed, and setup prints the one `sudo` step that puts OpenBots' own copy first.
 - **A Mac without Apple's command line tools.** `openbots setup`, `openbots status` and the app say
   that a Bot's `git` and `python3` can't run, and to run `xcode-select --install` once. No
   `openbots` command opens Apple's install dialog any more.

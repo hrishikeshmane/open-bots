@@ -139,7 +139,7 @@ describe("prebuilt sandbox tools: when setup and `tools install` use them (ensur
   it("counts the system's own pair only when both pass their trials and its bwrap is 0.12.0 or newer", () => {
     const report = { system: { bwrap: "/usr/bin/bwrap", socat: "/usr/bin/socat" }, systemBwrapVersion: "bubblewrap 0.12.0" };
     assert.equal(systemToolsWork(report, PASS), true);
-    assert.equal(systemToolsWork({ ...report, systemBwrapVersion: null }, PASS), true, "a version it can't read is left to the trial");
+    assert.equal(systemToolsWork({ ...report, systemBwrapVersion: null }, PASS), false, "a version it can't read is not new enough");
     assert.equal(systemToolsWork({ ...report, systemBwrapVersion: "bubblewrap 0.9.0" }, PASS), false);
     assert.equal(systemToolsWork(report, { ...PASS, bwrap: () => "fails" }), false);
     assert.equal(systemToolsWork({ system: { bwrap: null, socat: "/usr/bin/socat" } }, PASS), false);

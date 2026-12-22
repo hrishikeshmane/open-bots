@@ -74,6 +74,7 @@ fail](#checks-that-sometimes-fail).
 | `persona-refresh-e2e.ts` | `--only persona-refresh` | A persona or memory edit reaches the next turn | the suite | 2 min (load 5-6, suite) |
 | `phone-loop-e2e.ts` | `--only phone-loop` | The installable app and Web Push | the suite | 5 min (load 5-5, suite) |
 | `pickup-hold-e2e.ts` | `--only pickup-hold` | The launcher's provider pickup and a Bot's reply, through the native Claude binary (stub model) inside the stub stack's sealed namespace with a scratch HOME: once the launcher's first look has registered the Bots' instance, the owner's settings (a scratch file) gain a provider variable mid-reply: nothing is written to the instance while the reply runs (every write timed from the server's settings file), a look inside the reply says it is holding, and the update lands once after it; they lose it mid-reply, the update is written at once and the reply's card says to try again | the suite | 2.3 min (a stub reply held 45 s, twice; 135 s here) |
+| `refused-bwrap-e2e.ts` | `--only refused-bwrap` | Bots that already exist, and a conversation already open, when the computer's own bubblewrap becomes one OpenBots does not take: through the real server and the native Claude binary (stub model) inside the stub stack's sealed namespace, a turn asks for a command and it does not run (no file, no bwrap with a command in it seen from the host), also in a Bot made meanwhile; the launcher's copy step, its undo and a package update each take effect with nothing else done; the shell is never open while the server's PATH still leads to the old one. Skips (exit 2) without a namespace | the suite; the `ubuntu-stock` workflow with Ubuntu's own 0.9.0 and 0.11.1 | 175 s (load 3) |
 | `primary-e2e.ts` | `--only primary` | The primary Bot | the suite | 51 s (load 4-5, suite) |
 | `proactive-e2e.ts` | `--only proactive` | The proactive loop and morning brief | the suite | 74 s (load 6-3, suite) |
 | `push-e2e.ts` | `--only push` | Push notifications | the suite | 73 s (load 5-4, suite) |
@@ -429,6 +430,7 @@ ignore (`writeSessionSettings`): [verify-suites.md](verify-suites.md#before-you-
 | Suite | Needs | Checks | Time here | Nightly on | Run it |
 | --- | --- | --- | --- | --- | --- |
 | `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | Linux and macOS | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
+| `node scripts/verify-bot-command.mjs --expect refused \| runs:<bwrap> --claude <path> --tools <dir>` | native Claude, bwrap and socat in `<dir>` or the root-owned folder | 1 | 10 s | the `ubuntu-stock` workflow (weekly, and on a change to the sandbox) | to see what one plain command of a Bot does on this computer, with the settings the launcher writes here |
 | `npm run verify:codex-bots-offline -- --no-stamp --codex <path> --scratch <dir>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | Linux (it tests Codex's Linux sandbox: on a Mac it stops before any Codex runs) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` a passing run stamps `control/codex-verified.json` in the dev root and in the installed root, each where its `control/` folder exists; the Codex Bots e2e read the dev root's) |
 | `npm run verify:computer-offline -- --codex <path> --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin` with `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json`, `unshare -Urn` | 65 | 55 s (load 20) | Linux (the Bots' browser box is Linux only: on a Mac it is one SKIP) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
 | `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 36 | 72 s (load 118) | Linux and macOS | after a Claude update; before landing a change to group chat seats or their settings |
@@ -458,6 +460,21 @@ symlink, no 127.0.0.2, bubblewrap's argument limit and tools dir, a skill Claude
 shell cannot plant there), rooms-offline 32
 with 4 N/A (the `/proc` checks), mcp-pins 12, none skipped (measured on `main` 3cfb2eb6, Claude
 Code 2.1.345, macOS 15.8).
+
+From Claude Code 2.1.352 (stable from 2026-12-19) to the change that removed Ubuntu's bubblewrap
+from these jobs, the Linux `safety` jobs were red on GitHub's `ubuntu-latest` (Ubuntu 26.04):
+bots-offline about 123 of 163, computer-offline 63 of 65, rooms-offline 9 FAIL lines, and
+`rules-e2e` in the browser suite. Every one failed the same way: each sandboxed command ended
+with `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted …)`.
+Claude Code 2.1.352 runs the runner's `/usr/bin/bwrap` (0.11.1, under Ubuntu's
+`bwrap-userns-restrict` profile) ahead of OpenBots' copy, and its seccomp stage is refused there
+([sandbox.md](sandbox.md#which-bwrap-claude-code-runs)). That failed closed: no command ran. That
+bwrap is also older than OpenBots' floor, so OpenBots now refuses it (setup's step for it puts
+OpenBots' own copy first: the `ubuntu-stock` workflow's second job). Removing Ubuntu's package
+with apt there also removes Chrome and GNOME's image loaders, so the nightly's suite and safety jobs
+remove the package alone (`dpkg --remove --force-depends`), and OpenBots' recorded tools are the
+ones Claude runs, as on the runners before 2.1.352. bots-offline's check (e-bwrap)
+says which bwrap ran a Bot's command, and it fails when that is not the one the header names.
 `scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
 run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
 column: the nightly runs one Claude and one Codex, not yours.

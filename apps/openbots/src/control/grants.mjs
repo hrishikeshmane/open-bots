@@ -290,7 +290,9 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
         ? `remove ${policy.escapes.join(", ")} from the bots settings.json (they run commands outside the sandbox)`
         : policy.available
           ? "set the sandbox back to required (Settings › Computer › Bot's computer)"
-          : `install ${policy.missing.join(" and ") || "bubblewrap and socat"} on the server host`;
+          : policy.missing.every((entry) => entry === "bwrap" || entry === "socat")
+            ? `install ${policy.missing.join(" and ") || "bubblewrap and socat"} on the server host`
+            : "do what `openbots setup` says about the Bots' sandbox";
     throw new GuardError(409, `${UNSANDBOXED_CONNECTORS_WARNING} Grant read only, ${remedy}, or allow unsandboxed connectors.`, "sandbox_required");
   }
   ensureRoot(paths.connectorsDir);
