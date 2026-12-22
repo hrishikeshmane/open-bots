@@ -154,6 +154,15 @@ describe("what a card is about", () => {
     assert.equal(commandAction("ls", { ...ctx, sandboxed: false }), "shell-unsandboxed");
   });
 
+  it("reads a command as the shell will: how a delete or a place outside is written changes nothing", () => {
+    const m = machine();
+    const ctx = { ...posture, folder: m.folder, botFolders: [m.folder] };
+    fs.symlinkSync(m.root, path.join(m.folder, "out"));
+    for (const command of ["echo a\nrm x", "{ rm x; }", "if true; then rm x; fi", "A=1 rm x", "env rm x", "timeout 5 rm x", "\\rm x", "'rm' x", "bash -c 'rm x'", "eval 'rm x'", "find . -name x -exec rm {} +", "R=rm; $R x", "! rm x", "nohup rm x", "sh <<E\nrm x\nE", "python3 -c 'import os; os.remove(\"x\")'"]) assert.notEqual(commandAction(command, ctx), "shell", command);
+    for (const command of ["cat a/../../x", "cat ./../x", "cat \\/etc/x", "cat {/etc/x,}", "cat $'\\x2fetc/x'", "cat ${X:-/etc/x}", "cat out/x", "cp out/x y", "tar -cf t.tar -C/etc .", "cd out && cat x", "cat $OLDPWD/x", "xargs cat < list"]) assert.equal(commandAction(command, ctx), "shell-outside", command);
+    for (const command of ["ls notes | sort -u > notes/list.txt", "git commit -m 'rm the old notes'", "for f in notes/*.md; do wc -l \"$f\"; done", "grep -rn 'rm -rf' notes", "cd notes && ls", "python3 notes/run.py --out notes/x"]) assert.equal(commandAction(command, ctx), "shell", command);
+  });
+
   it("names an edit by the file it writes", () => {
     const m = machine();
     const ctx = { folder: m.folder, botFolders: [m.folder] };

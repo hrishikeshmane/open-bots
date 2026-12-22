@@ -349,6 +349,11 @@ version with rough edges.
   every Bot down instead: a Bot can still answer you, but can't use its tools, and the app and
   setup say "Too many Bots to keep apart". Delete Bots or group chats you no longer use and your
   Bots work again by themselves.
+- **"Asks for important things" asks before a delete however it is written.** A Bot's command is now
+  read the way the shell reads it. Before, a delete written another way (on a second line, in a loop, through
+  `bash -c` or `find -exec`) ran without asking, and so did a command that reached a file outside
+  the Bot's folder through `..` or a link. What a program or script does inside is still held by
+  the sandbox alone.
 - **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
   their `MEMORY.md` and `USER.md` there; on Linux it never could.
 
