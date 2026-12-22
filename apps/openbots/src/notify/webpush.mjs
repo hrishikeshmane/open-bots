@@ -16,6 +16,7 @@
 import * as crypto from "node:crypto";
 import * as path from "node:path";
 
+import { boundedLookupAll } from "../boundedLookup.mjs";
 import { readManaged, writeManaged } from "../control/fsguard.mjs";
 import { EgressError, LAUNCHER_DEFAULT_PORTS, pinnedRequest, resolveServer } from "./egress.mjs";
 
@@ -242,7 +243,12 @@ export function pushStatusHint(status) {
  * replaces one still waiting at the push service). Resolves `{ status }` (2xx); rejects with
  * EgressError: `push_gone` (404/410: drop the subscription), `push_status`, or egress's codes.
  */
-export async function sendWebPush(subscription, payload, { sign, ttl = 12 * 60 * 60, urgency = "normal", topic = null, testService = null, lookup, loopbackPorts, timeoutMs = 10_000 } = {}) {
+// Looked up on the event loop with one deadline (boundedLookup.mjs), so a push in flight never holds
+// the exit of the launcher (a test push) or of the notifier worker; the request goes only to the
+// address resolveServer checked (pinnedRequest).
+const PUSH_LOOKUP = boundedLookupAll();
+
+export async function sendWebPush(subscription, payload, { sign, ttl = 12 * 60 * 60, urgency = "normal", topic = null, testService = null, lookup = PUSH_LOOKUP, loopbackPorts, timeoutMs = 10_000 } = {}) {
   const endpoint = parsePushEndpoint(subscription.endpoint, { testService, loopbackPorts });
   const keys = parseSubscriptionKeys(subscription.keys);
   const target = await resolveServer({ url: endpoint.url, host: endpoint.host, port: endpoint.port, path: "" }, { allowPrivate: endpoint.test, ...(lookup ? { lookup } : {}), ...(loopbackPorts ? { loopbackPorts } : {}) });

@@ -6,14 +6,30 @@
 // against the chain and those heads: a changed, removed or reordered line, or a cut end, shows as
 // "altered". It catches edits by an agent or by accident, not by a process of the same Unix user,
 // which can rewrite the file and the heads alike.
+//
+// More than one process writes the heads (the launcher; the CLI's ensure in its own process), so
+// every read-modify-write of the file holds `<control>/audit-heads.lock`: a store's own lock, held
+// only across this file's synchronous read, compute and write, taking no other lock while held (so
+// it may be taken under the grant or the settings lock, never the other way). A writer that read
+// before another's change and wrote after it would put back what was true before: an archive's heads
+// lost (its cut end verifies) and a stale live head left (the Bot's next audit shows "altered").
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { connectorBotIds } from "./connectors.mjs";
-import { GuardError, readManaged, writeManaged } from "./fsguard.mjs";
+import { tryAcquireLock } from "../lock.mjs";
+import { ensureRoot, GuardError, readManaged, writeManaged } from "./fsguard.mjs";
 
 export const HEADS_FILE = "audit-heads.json";
+export const HEADS_LOCK = "audit-heads.lock";
+/**
+ * How long a writer waits for another process's hold (the heads file read, merged and written:
+ * milliseconds; the audits are read before the lock). Waited on the launcher's thread, so short; a
+ * record not taken is skipped (the next ensure records), a revoke's move goes ahead without it (it
+ * is never failed by this lock).
+ */
+const HEADS_LOCK_WAIT_MS = 2_000;
 export const LIVE_AUDIT = "audit.jsonl";
 /** Larger logs are served without a chain check (it reads the whole file). */
 export const MAX_CHAIN_BYTES = 32 * 1024 * 1024;
@@ -102,49 +118,121 @@ export function readAuditText(file) {
 }
 
 /**
- * On every ensure: each Bot's live audit gets its segments' latest heads recorded. A segment that
- * no longer verifies keeps its old head (so the alteration stays visible); a new one is added.
+ * `fn()` holding the heads lock (`{ held: true, value }`), or `{ held: false }` when another process
+ * kept it past `waitMs`. Synchronous from the take to the release: nothing else of this process runs
+ * in between, so this process never waits for itself.
  */
-export function recordAuditHeads(paths) {
-  if (!paths.connectorsDir) return;
-  const heads = readHeads(paths);
-  let changed = false;
+function underHeadsLock(paths, fn, waitMs) {
+  ensureRoot(paths.controlDir);
+  const file = path.join(paths.controlDir, HEADS_LOCK);
+  const deadline = Date.now() + waitMs;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  let release = tryAcquireLock(file);
+  while (release === null && Date.now() < deadline) {
+    Atomics.wait(nap, 0, 0, 10 + Math.floor(Math.random() * 20));
+    release = tryAcquireLock(file);
+  }
+  if (release === null) return { held: false };
+  try {
+    return { held: true, value: fn() };
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Each Bot's live audit read and checked against the heads in `recorded` (a snapshot): its
+ * segments' latest heads, `Map<botId, { [seg]: head }>`. A segment that no longer verifies is left
+ * out (it keeps its old head, so the alteration stays visible). The slow part (every audit read and
+ * hashed: about 2 s for 50 Bots of 3 MB here), so it runs before the heads lock is taken.
+ */
+function liveHeads(paths, recorded) {
+  const found = new Map();
   for (const botId of connectorBotIds(paths.connectorsDir)) {
     const text = readAuditText(path.join(paths.connectorsDir, botId, LIVE_AUDIT));
     if (text === null) continue;
-    const recorded = heads.bots[botId]?.[LIVE_AUDIT] ?? {};
-    const check = verifyAuditChain(text, recorded);
-    const next = { ...recorded };
-    for (const [seg, head] of Object.entries(check.heads)) {
-      if (check.breaks.some((line) => line.startsWith(`segment ${seg}:`))) continue;
-      if (next[seg]?.seq !== head.seq || next[seg]?.hash !== head.hash) {
-        next[seg] = head;
-        changed = true;
-      }
-    }
-    heads.bots[botId] = { ...(heads.bots[botId] ?? {}), [LIVE_AUDIT]: next };
+    const check = verifyAuditChain(text, recorded.bots[botId]?.[LIVE_AUDIT] ?? {});
+    const good = Object.entries(check.heads).filter(([seg]) => !check.breaks.some((line) => line.startsWith(`segment ${seg}:`)));
+    if (good.length > 0) found.set(botId, Object.fromEntries(good));
   }
-  if (changed) writeHeads(paths, heads);
+  return found;
 }
 
-/** The live audit was archived as `archiveName`: its heads follow it (after one last record). */
-export function moveHeadsToArchive(paths, botId, archiveName) {
-  recordAuditHeads(paths);
-  const heads = readHeads(paths);
-  const bot = heads.bots[botId];
-  if (bot?.[LIVE_AUDIT] === undefined) return;
-  bot[archiveName] = bot[LIVE_AUDIT];
-  delete bot[LIVE_AUDIT];
-  writeHeads(paths, heads);
+/**
+ * `found` (liveHeads) merged into `heads` as read under the lock (true when changed): a head only
+ * moves forward (one another process recorded meanwhile at or past it stays), and a segment already
+ * recorded for one of the Bot's archives gets no live head (its lines are the archive's: a revoke
+ * moves the heads, then the file).
+ */
+function mergeHeads(heads, found) {
+  let changed = false;
+  for (const [botId, segments] of found) {
+    const bot = heads.bots[botId] ?? {};
+    const archived = new Set(Object.entries(bot).flatMap(([file, recorded]) => (file === LIVE_AUDIT || recorded === null || typeof recorded !== "object" ? [] : Object.keys(recorded))));
+    const next = { ...(bot[LIVE_AUDIT] ?? {}) };
+    let moved = false;
+    for (const [seg, head] of Object.entries(segments)) {
+      if (archived.has(seg)) continue;
+      if (Number.isInteger(next[seg]?.seq) && next[seg].seq >= head.seq) continue;
+      next[seg] = head;
+      moved = true;
+    }
+    if (moved) {
+      heads.bots[botId] = { ...bot, [LIVE_AUDIT]: next };
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * On every ensure: each Bot's live audit gets its segments' latest heads recorded. Returns false
+ * when another process held the heads past `lockWaitMs` (nothing written; the next ensure records).
+ * `afterRead` (between the audits' read and the lock) and `beforeWrite` (under the lock, between
+ * the heads' read and their write): tests only.
+ */
+export function recordAuditHeads(paths, { lockWaitMs = HEADS_LOCK_WAIT_MS, afterRead = () => {}, beforeWrite = () => {} } = {}) {
+  if (!paths.connectorsDir) return true;
+  const found = liveHeads(paths, readHeads(paths));
+  afterRead();
+  return underHeadsLock(
+    paths,
+    () => {
+      const heads = readHeads(paths);
+      const changed = mergeHeads(heads, found);
+      beforeWrite();
+      if (changed) writeHeads(paths, heads);
+    },
+    lockWaitMs,
+  ).held;
+}
+
+/** The live audit is about to be archived as `archiveName`: its heads follow it (after one last record). */
+export function moveHeadsToArchive(paths, botId, archiveName, { lockWaitMs = HEADS_LOCK_WAIT_MS } = {}) {
+  const found = paths.connectorsDir ? liveHeads(paths, readHeads(paths)) : new Map();
+  const move = () => {
+    const heads = readHeads(paths);
+    mergeHeads(heads, found);
+    const bot = heads.bots[botId];
+    if (bot?.[LIVE_AUDIT] === undefined) return;
+    bot[archiveName] = bot[LIVE_AUDIT];
+    delete bot[LIVE_AUDIT];
+    writeHeads(paths, heads);
+  };
+  // A revoke is never failed or left half done by the lock: past the wait it moves the heads unordered, as before the lock.
+  if (!underHeadsLock(paths, move, lockWaitMs).held) move();
 }
 
 /** Drops a Bot's recorded heads (QA cleanup); the file goes when no Bot is left in it. */
 export function forgetHeads(paths, botId) {
-  const heads = readHeads(paths);
-  if (heads.bots[botId] === undefined) return;
-  delete heads.bots[botId];
-  if (Object.keys(heads.bots).length === 0) fs.rmSync(path.join(paths.controlDir, HEADS_FILE), { force: true });
-  else writeHeads(paths, heads);
+  const forget = () => {
+    const heads = readHeads(paths);
+    if (heads.bots[botId] === undefined) return;
+    delete heads.bots[botId];
+    if (Object.keys(heads.bots).length === 0) fs.rmSync(path.join(paths.controlDir, HEADS_FILE), { force: true });
+    else writeHeads(paths, heads);
+  };
+  if (!underHeadsLock(paths, forget, HEADS_LOCK_WAIT_MS).held) forget();
 }
 
 /** GET …/audit's `chain`: the file checked against its chain and recorded heads. */

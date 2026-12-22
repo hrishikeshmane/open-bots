@@ -167,13 +167,20 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   (`control/executorIcons.mjs` `iconFetch`, the one lookup a page starts) resolves through
   `boundedLookup.mjs`: the DNS servers asked on the event loop (c-ares) with one 5 s deadline, the
   system's lookup again when DNS fails fast (no such name, no server), never after the deadline (`test/iconLookup.test.mjs`). So
-  do the two safety lookups that connect only to an address they checked (`boundedLookupAll`): the
-  Bot's computer proxy (`computer/proxy.mjs`) and an ntfy push (`notify/ntfy.mjs`, through
-  `notify/egress.mjs` `resolveServer` and `pinnedRequest`): what is checked is what is reached,
-  whichever lookup answered (`test/boundedLookupCallers.test.mjs`). `resolveServer`'s own default
-  and `control/executorApps.mjs` `validateSourceUrl` keep the system's lookup: some of their callers
-  hand the URL to Executor, which looks the name up again with the system's resolver (a hosts-file
-  answer DNS does not give), so a DNS-only answer could pass a check for an address Executor never uses.
+  do the safety lookups that connect only to an address they checked (`boundedLookupAll`): the
+  Bot's computer proxy (`computer/proxy.mjs`), an ntfy push and the ntfy server check
+  (`notify/ntfy.mjs`, `notify/config.mjs`), a Web Push (`notify/webpush.mjs`, in the launcher and the
+  notifier worker), all through `notify/egress.mjs` `resolveServer` and `pinnedRequest`, and Slack
+  and Telegram (`channels/egress.mjs` `resolveSlackTarget`, `telegramRequest`: both gateways, Socket
+  Mode, the launcher's token checks): what is checked is what is reached, whichever lookup answered
+  (`test/boundedLookupCallers.test.mjs`, `test/pinnedLookupCallers.test.mjs`). A custom app's URL
+  (`control/executorApps.mjs` `validateSourceUrl`, `control/customApps.mjs` `checkRemoteUrl`) is
+  reached later BY NAME by Executor or the app's code, through the system's resolver (a hosts-file
+  answer DNS does not give), so it keeps the system's answer: the same `dns.lookup` asked in a
+  short-lived child process (`childLookup.mjs`; an exit never waits for a child), killed at a 15 s
+  deadline and when the launcher exits; no answer in time is refused (`dns_failed`), never read as
+  "no such name" (`test/childLookup.test.mjs`). `resolveServer`'s own default is still the system's
+  lookup in the process: every caller above passes its own.
 - **Never run `git` to answer what files say:** `paths.mjs` `gitCheckoutAbove` finds a checkout
   from its `.git` dir or `gitdir:` file. On a Mac without Apple's command line tools `git` is a
   stand-in that opens an install dialog, and every `openbots` command asks this

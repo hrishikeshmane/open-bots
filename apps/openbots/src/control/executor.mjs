@@ -36,7 +36,7 @@ import { canonicalPath, REPO_ROOT } from "../paths.mjs";
 import { BROWSER_BLOCKED_PORTS, portBindError, portHolder } from "../ports.mjs";
 import { cleanEnv } from "../env.mjs";
 import { DEFAULT_T3_PORT, launcherPorts, readEndpoints } from "./endpoints.mjs";
-import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { ensureRoot, GuardError, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
 import { appDetailView, overviewStatuses } from "./executorShape.mjs";
 
 /** The Executor release this launcher runs and is tested against (CONNECTORS.md §7). */
@@ -424,15 +424,52 @@ export function executorDenyPaths(paths, { dev = false } = {}) {
   return { dirs: [config.dataDir], files: [config.keyFile] };
 }
 
-/** Mints the managed sidecar's API key and vault encryption key once (raw, 0600, in <state>/executor/secrets). */
-export function ensureManagedKeys(paths) {
+/** The folder's entries on disk (a new name survives a power cut); best effort where a folder can't be opened. */
+function syncDir(dir) {
+  let fd;
+  try {
+    fd = fs.openSync(dir, fs.constants.O_RDONLY);
+    fs.fsyncSync(fd);
+  } catch {
+    // not supported here
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/**
+ * Mints the managed sidecar's API key and vault encryption key once (raw, 0600, in
+ * <state>/executor/secrets). The CLI's setup and the launcher's Turn on may both find them missing
+ * at once: each key is written to a temp file and linked into place (link(2) fails when the name
+ * exists), so the first mint stands and the other process keeps it, never a second key under an
+ * Executor already started on the first (its vault would not open again). `beforeMint`: tests only.
+ */
+export function ensureManagedKeys(paths, { beforeMint = () => {} } = {}) {
   const dirs = executorDirs(paths);
   ensureRoot(dirs.dir);
   const root = dirs.dir;
   const mint = (name, bytes, encoding) => {
     if (readManaged(root, ["secrets", name], { maxBytes: 4096 }) !== null) return false;
-    writeManaged(root, ["secrets", name], crypto.randomBytes(bytes).toString(encoding));
-    return true;
+    beforeMint();
+    const target = resolveManaged(root, ["secrets", name], { create: true }).path;
+    const temp = `${target}.${process.pid}-${crypto.randomUUID()}.tmp`;
+    const fd = fs.openSync(temp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+    try {
+      fs.writeSync(fd, crypto.randomBytes(bytes).toString(encoding));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.linkSync(temp, target);
+      syncDir(path.dirname(target));
+      return true;
+    } catch (error) {
+      if (error.code === "EEXIST") return false;
+      throw error;
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
   };
   const minted = [mint("api.key", 32, "base64url"), mint("encryption.key", 32, "hex")];
   fs.chmodSync(dirs.secretsDir, 0o700);
