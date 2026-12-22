@@ -1,0 +1,138 @@
+// `openbots setup` run again while a Bot replies (setup.mjs setUpBots): the server ends every reply of
+// an instance it rewrites, so setup follows the pickup's rule (providerPickup.mjs): a write that only
+// adds waits for the reply (the launcher writes it), one that takes something away goes now.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as path from "node:path";
+import { after, before, beforeEach, describe, it } from "node:test";
+
+import { controlPaths } from "../src/control/config.mjs";
+import { writeOwnerProviderNames } from "../src/control/sandboxProviderEnv.mjs";
+import { ensureControlToken } from "../src/control/token.mjs";
+import { importKit } from "../src/kit.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+import { setUpBots } from "../src/setup.mjs";
+import { scratchDir } from "./scratch.mjs";
+
+const kit = await importKit("t3-adapter/botsInstance");
+
+describe("setup again while a Bot replies", () => {
+  const root = fs.realpathSync(scratchDir("openbots-setup-hold-"));
+  const home = path.join(root, "user");
+  fs.mkdirSync(home, { recursive: true });
+  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state"), OPEN_BOTS_DEDICATED_HOME: "0" } });
+  const paths = controlPaths(layout, { home, env: {} });
+  const settingsFile = path.join(layout.t3Home, "userdata", "settings.json");
+  const ownerSettings = path.join(root, "owner-claude-settings.json");
+  const owner = (vars) => fs.writeFileSync(ownerSettings, JSON.stringify({ env: vars }));
+  const PATH = { name: "PATH", value: "/usr/bin:/bin" };
+  const before_ = process.env.OPEN_BOTS_CLAUDE_SETTINGS;
+  let launcher;
+  let calls;
+  let threads;
+
+  /** claude-bots as the server's settings hold it. */
+  const instance = (environment, over = {}) => {
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(settingsFile, JSON.stringify({ providerInstances: { "claude-bots": { ...kit.botsProviderInstanceConfig(paths.claudeBotsDir, environment, true), ...over } } }));
+  };
+  const setup = async () => {
+    const changes = [];
+    const t3 = {
+      upsertProviderInstance: (id, value) => (calls.push({ upsert: id, names: (value.environment ?? []).map((entry) => entry.name).toSorted() }), Promise.resolve()),
+      refreshProvider: (id) => (calls.push({ refresh: id }), Promise.resolve()),
+      get listThreads() {
+        return threads instanceof Error ? Promise.reject(threads) : Promise.resolve(threads);
+      },
+      providers: Promise.resolve([]),
+    };
+    const result = await setUpBots(
+      {
+        layout: { ...layout, userHome: home },
+        ports: { control: launcher.address().port },
+        t3Url: "http://127.0.0.1:9",
+        verifyTargets: async () => {},
+        t3Cli: (args) => (args[2] === "issue" ? JSON.stringify({ sessionId: "s", token: "t".repeat(40), scopes: [] }) : ""),
+        loadScriptClient: async () => ({ withT3Script: async (_options, body) => body(t3) }),
+      },
+      paths,
+      { changes, waitMs: 0 },
+    );
+    assert.equal(result.problem, null, "setup's step went through");
+    return changes;
+  };
+  const upserts = () => calls.filter((call) => call.upsert);
+  const replying = { id: "t1", providerInstanceId: "claude-bots", activeRunId: "r1", backgroundTasks: 0 };
+
+  before(async () => {
+    process.env.OPEN_BOTS_CLAUDE_SETTINGS = ownerSettings;
+    ensureControlToken(paths.controlDir);
+    launcher = http.createServer((request, response) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ configDir: paths.claudeBotsDir, providerEnvironment: [PATH] })));
+    await new Promise((resolve) => launcher.listen(0, "127.0.0.1", resolve));
+  });
+  after(async () => {
+    if (before_ === undefined) delete process.env.OPEN_BOTS_CLAUDE_SETTINGS;
+    else process.env.OPEN_BOTS_CLAUDE_SETTINGS = before_;
+    await new Promise((resolve) => launcher.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    calls = [];
+    threads = [replying];
+    writeOwnerProviderNames(paths.controlDir, []);
+  });
+
+  it("leaves a write that only adds to the launcher while a reply or background work runs, probing nothing", async () => {
+    owner({ AWS_REGION: "eu-west-1" });
+    instance([PATH]);
+    assert.deepEqual(await setup(), [], "setup says it changed nothing");
+    threads = [{ ...replying, activeRunId: null, backgroundTasks: 1 }];
+    await setup();
+    assert.deepEqual(calls, []);
+  });
+
+  it("writes it now when no Bot on that instance is busy, or the server can't say", async () => {
+    owner({ AWS_REGION: "eu-west-1" });
+    instance([PATH]);
+    for (const quiet of [[], [{ ...replying, activeRunId: null }], [{ ...replying, providerInstanceId: "codex-bots" }], new Error("no answer")]) {
+      calls = [];
+      threads = quiet;
+      assert.deepEqual(await setup(), ["Bots' instance"]);
+      assert.deepEqual(upserts(), [{ upsert: "claude-bots", names: ["AWS_REGION", "PATH"] }]);
+    }
+  });
+
+  it("takes a variable away at once, even while a reply runs: one the owner's settings dropped, or changed", async () => {
+    writeOwnerProviderNames(paths.controlDir, ["AWS_REGION"]);
+    owner({});
+    instance([PATH, { name: "AWS_REGION", value: "eu-west-1" }]);
+    await setup();
+    assert.deepEqual(upserts(), [{ upsert: "claude-bots", names: ["PATH"] }]);
+    calls = [];
+    owner({ AWS_REGION: "us-east-1" });
+    await setup();
+    assert.equal(upserts().length, 1, "a changed value");
+  });
+
+  it("writes at once what is not only an addition of the owner's: a new PATH, an instance off or on another folder, none yet", async () => {
+    owner({});
+    instance([{ name: "PATH", value: "/old" }]);
+    await setup();
+    instance([PATH], { enabled: false });
+    await setup();
+    instance([PATH], { config: { homePath: "/elsewhere" } });
+    await setup();
+    fs.writeFileSync(settingsFile, JSON.stringify({ providerInstances: {} }));
+    await setup();
+    assert.equal(upserts().length, 4);
+  });
+
+  it("keeps the variables the owner set on the instance themselves", async () => {
+    owner({ AWS_REGION: "eu-west-1" });
+    instance([PATH, { name: "MY_OWN", value: "1" }]);
+    threads = [];
+    await setup();
+    assert.deepEqual(upserts(), [{ upsert: "claude-bots", names: ["AWS_REGION", "MY_OWN", "PATH"] }]);
+  });
+});
