@@ -238,6 +238,8 @@ export const patchCall = (callId, patchBody) => execCall(callId, `apply_patch <<
  * past its end it answers "done". Every request is
  * kept (`requests`, bodies parsed) so checks can read what Codex sent: instructions, tools,
  * function call outputs. Other paths answer 404 and are kept too (ChatGPT-mode checks).
+ *
+ * @param {{ turns?: ReadonlyArray<unknown>, port?: number }} [options] a turn: output items, or a function of the request's body
  */
 export async function startResponsesStub({ turns = [], port = 0 } = {}) {
   const queue = [...turns];

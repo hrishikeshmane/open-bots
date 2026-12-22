@@ -4,7 +4,7 @@
 import { hostSetting } from "./hostSettings.mjs";
 
 /** calm-shots.ts's flags, as parseArgs takes them. */
-export const CALM_SHOTS_OPTIONS = Object.freeze({
+export const CALM_SHOTS_OPTIONS = Object.freeze(/** @type {const} */ ({
   out: { type: "string" },
   "t3-port": { type: "string", default: "4615" },
   "control-port": { type: "string", default: "4616" },
@@ -20,7 +20,7 @@ export const CALM_SHOTS_OPTIONS = Object.freeze({
   dialogs: { type: "boolean", default: false },
   "self-check": { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
-});
+}));
 
 /** The caller's settings the private launcher keeps: the download cache (the pinned server, Executor, the glibc compat), so a run reuses what the caller fetched. */
 export const KEPT_SETTINGS = Object.freeze(["OPEN_BOTS_CACHE_DIR"]);

@@ -13,7 +13,8 @@
 //      config/private-words.txt; CI skips the terms out loud, OPEN_BOTS_PRIVATE_SCAN=skip); the avatar's
 //      generated animations and the phone's copy of its art are current (check-avatars.mjs)
 //   5. typecheck and unit tests of every @open-bots/* package (incl. connectors-mcp's
-//      `tsc` and `node --test`), the launcher's, the desktop app's and the repo scripts' node tests
+//      `tsc` and `node --test`), the typecheck of scripts/ (check-scripts-types.mjs), the
+//      launcher's, the desktop app's and the repo scripts' node tests
 //   6. a notice when the installed Codex is not the one verify:codex-bots-offline passed on
 // Add --build to also build bot-web, --smoke to run a fake turn against the
 // isolated server (`npm run t3 -- start` first).
@@ -63,6 +64,7 @@ for (const [label, script, ...rest] of [
   ["avatar animations and the phone's avatar art", "check-avatars.mjs"],
   ["private-word scan", "scan-private.mjs"],
   ["typecheck", "ws.mjs", "typecheck"],
+  ["typecheck of scripts/", "check-scripts-types.mjs"],
   ["test", "ws.mjs", "test"],
   ["launcher tests", "--test-launcher"],
   ["desktop app tests", "--test-desktop"],

@@ -12,16 +12,11 @@ import * as path from "node:path";
 import { makeControlClient } from "../../../packages/bot-kit/src/control/index.ts";
 import { cacheDir } from "../../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../../apps/openbots/src/paths.mjs";
-// @ts-ignore: plain JS helpers
 import { seedSandboxTools } from "../../lib/privateStack.mjs";
-// @ts-ignore: plain JS helpers
 import { findNativeClaude } from "../../lib/nativeClaude.mjs";
 import { launchChrome } from "../cdp.mjs";
-// @ts-ignore: plain JS helpers
 import { writeStubClaude } from "./claude-stub-cli.mjs";
-// @ts-ignore: plain JS helpers
 import { startClaudeStubModel } from "./claude-stub-model.mjs";
-// @ts-ignore: plain JS helpers
 import { enterOfflineNamespace, sealOfflineNamespace } from "./offline-namespace.mjs";
 import { removeState } from "../removeState.mjs";
 

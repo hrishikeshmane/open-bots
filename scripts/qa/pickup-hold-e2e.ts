@@ -46,15 +46,10 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore: plain JS modules
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore: plain JS modules
 import { setUpBots } from "../../apps/openbots/src/setup.mjs";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
-// @ts-ignore: plain JS helpers
 import { nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { enterStubStack } from "./fixtures/claude-stub-stack.ts";

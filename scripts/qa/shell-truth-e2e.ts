@@ -255,11 +255,11 @@ try {
   const gammaRow = seen.get("gamma") as Row | undefined;
   check("Q-31 after a restart cut a reply, the row never previews the server's prompt for the model", !/Continue where you left off|cut short/.test(gammaRow?.text ?? "") && (gammaRow?.text ?? "").length > "Gamma".length, gammaRow);
   const gammaChat = (seen.get("gamma-chat") as string | null | undefined) ?? "";
-  check("Q-31 …nor does the chat show it as a message", !/Continue where you left off/.test(gammaChat), gammaChat.slice(0, 400));
+  check("Q-31 …nor does the chat show it as a message", gammaChat !== "" && !/Continue where you left off/.test(gammaChat), gammaChat.slice(0, 400));
   const deltaRow = seen.get("delta") as Row | undefined;
-  check("Q-31 the routine's row names no other product", !FOREIGN.test(deltaRow?.text ?? ""), deltaRow);
+  check("Q-31 the routine's row names no other product", (deltaRow?.text ?? "") !== "" && !FOREIGN.test(deltaRow?.text ?? ""), deltaRow);
   const deltaChat = (seen.get("delta-chat") as string | null | undefined) ?? "";
-  check("Q-31 the routine's chat shows no line the server wrote for the model, and names no other product", !FOREIGN.test(deltaChat) && !/scheduled task|sent this prompt/i.test(deltaChat), deltaChat.slice(0, 600));
+  check("Q-31 the routine's chat shows no line the server wrote for the model, and names no other product", deltaChat !== "" && !FOREIGN.test(deltaChat) && !/scheduled task|sent this prompt/i.test(deltaChat), deltaChat.slice(0, 600));
   check("Q-31 a model-switch chip, if any, never says \"Pi default\"", !/Pi default/.test(deltaChat), deltaChat.slice(0, 600));
   const results = (seen.get("search") as Array<string> | undefined) ?? [];
   const echoResults = results.filter((text) => text.includes("Echo"));
@@ -280,7 +280,7 @@ try {
     }
     return times;
   }).catch((error: unknown) => `unread: ${error instanceof Error ? error.message : String(error)}`);
-  say(`Q-11 timing: ${JSON.stringify({ fromLoad: missing?.ms ?? null, ...(missing?.phases as object | undefined), archiveReadsMs, hostLoad: os.loadavg()[0].toFixed(1), hostCores: os.cpus().length })}`);
+  say(`Q-11 timing: ${JSON.stringify({ fromLoad: missing?.ms ?? null, ...(missing?.phases as object | undefined), archiveReadsMs, hostLoad: os.loadavg()[0]!.toFixed(1), hostCores: os.cpus().length })}`);
   check("Q-11 a chat that does not exist says so within 3 s of the page loading", missing !== undefined && missing.ms <= 3_000 && /isn't|missing|deleted/i.test(missing.text ?? ""), missing);
   check("Q-11 …and offers the Bot's home chat", missing?.home === "/bots/beta" && /home chat/i.test(missing?.text ?? ""), missing);
   const ring = seen.get("ring") as { tabIndex: number; focused: boolean; focusVisible: boolean; background: string; width: string; outline: string; shadow: string } | null | undefined;

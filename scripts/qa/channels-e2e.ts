@@ -44,11 +44,8 @@ import { parseArgs } from "node:util";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore
 import { startSlackStub } from "./stubs/slack.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -170,7 +167,7 @@ const postsSince = (mark: number) => posts().slice(mark);
 const waitPost = async (mark: number, test: (text: string) => boolean, timeoutMs = 30_000) => (await until(() => postsSince(mark), (list) => list.some(test), timeoutMs)).find(test) ?? null;
 const chatOf = async (threadId: string) => withT3Script(t3(), (client) => client.threadChat(threadId));
 /** The channel chat's runs started from deliveries (server-made user messages). */
-const deliveries = async (threadId: string) => (await chatOf(threadId)).items.filter((item: any) => item.kind === "user" && /^<channel-[0-9a-f]{8} /.test(String(item.text)));
+const deliveries = async (threadId: string) => (await chatOf(threadId)).items.filter((item) => item.kind === "user").filter((item) => /^<channel-[0-9a-f]{8} /.test(item.text));
 
 try {
   const bot = await makeBot("ana", "Ana");
@@ -324,7 +321,7 @@ try {
   const stillOpen = await chatOf(chatId);
   check("cards: after yes, approve, the request id, a forged block_actions, a reaction and 200 fuzzed texts the card is still open", stillOpen.pending.approvals.some((approval: any) => approval.requestId === requestId), stillOpen.pending);
   const decided = stillOpen.requests.find((request: any) => request.id === requestId);
-  check("cards: no decision was recorded for it (zero approval RPCs)", decided === undefined || decided.decision === null, decided);
+  check("cards: no decision was recorded for it (zero approval RPCs)", decided?.decision === null, decided);
   const rules = await api("GET", "/v1/bots/ana/rules");
   check("cards: no saved rule was made", rules.status === 200 && (rules.body.rules ?? []).length === 0, rules.body);
   // The gateway posts at most one a second: wait for every one.
