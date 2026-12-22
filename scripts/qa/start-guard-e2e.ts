@@ -14,9 +14,12 @@
 //   gone       the server is killed, and another program takes its port and leaves again before anyone
 //              looks: the session the launcher had is refused from the restarted server's first answer
 //              on, however it was let out (this script reads it from the launcher's own file);
+//   working    the server is killed while the launcher uses a short session of its own (it writes the
+//              Bots' providers): that session is revoked too, and the log says no failure;
+//   restart    the server ends by itself, killed and stopped: the launcher writes these lines and no other;
 //   race       six `start`s at once on a fresh state leave one supervisor, and all six say it is up.
 //
-//   node scripts/qa/start-guard-e2e.ts [--t3-port 4981 --control-port 4982] [--only mid-start,running,gone,race] [--keep]
+//   node scripts/qa/start-guard-e2e.ts [--t3-port 4981 --control-port 4982] [--only mid-start,running,gone,working,restart,race] [--keep]
 //
 // It signals only what it started, by a pid it captured: its own children, the supervisors it saw
 // its own `start`s spawn, and the server its own state records; `openbots stop` does the rest.
@@ -38,7 +41,7 @@ const { values } = parseArgs({
   options: {
     "t3-port": { type: "string", default: "4981" },
     "control-port": { type: "string", default: "4982" },
-    only: { type: "string", default: "mid-start,running,gone,race" },
+    only: { type: "string", default: "mid-start,running,gone,working,restart,race" },
     keep: { type: "boolean", default: false },
   },
 });
@@ -47,7 +50,7 @@ const controlPort = Number(values["control-port"]);
 for (const port of [t3Port, controlPort]) {
   if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
 }
-const CASES = ["mid-start", "running", "gone", "race"];
+const CASES = ["mid-start", "running", "gone", "working", "restart", "race"];
 const only = values.only.split(",");
 for (const name of only) if (!CASES.includes(name)) throw new Error(`no case named ${name} (${CASES.join(", ")})`);
 
@@ -343,9 +346,60 @@ async function goneBeforeAnyoneLooks(state: string, dir: string): Promise<void> 
     const next = await until("a new launcher session", () => { const now = held(); return now?.token !== undefined && now.token !== old && now; }, 60_000).catch(() => null);
     check("gone: the launcher goes on with a new one, which the server takes", next !== null && (await takes(next.token ?? "")) === true);
     const said = log().slice(before).split("\n").filter((line) => /could not be revoked|before its old session/.test(line));
-    check("gone: the log says nothing about it", said.length === 0, said);
+    check("gone: the log says nothing about it", said.length === 0, timedSince(state, before));
   } finally {
     await other.stop();
+  }
+}
+
+/** What the launcher said since `from`, each line without its time and with numbers as N. */
+const saidSince = (state: string, from: number): ReadonlyArray<string> =>
+  readText(path.join(state, "logs", "supervisor.log")).slice(from).split("\n").filter(Boolean).map((line) => line.replace(/^\[[^\]]+\] (?:supervisor: )?/, "").replace(/\d+/g, "N"));
+
+/** The same lines with their times, for a check that fails. */
+const timedSince = (state: string, from: number): ReadonlyArray<string> => readText(path.join(state, "logs", "supervisor.log")).slice(from).split("\n").filter(Boolean).map((line) => line.slice(0, 240));
+
+async function killedAtWork(state: string): Promise<void> {
+  const up = await openbots(state, ["start", "--no-web", ...PORTS]);
+  if (up.code !== 0) throw new Error(`OpenBots did not start: ${up.out}${up.err}`);
+  // The run of the server's CLI that makes that session: a child of this state's supervisor.
+  const making = () => {
+    const supervisor = [...(spawned.get(state) ?? [])].at(-1);
+    return readText(`/proc/${supervisor}/task/${supervisor}/children`).split(" ").filter(Boolean).map(Number).find((pid) => commandOf(pid).includes("openbots-providers")) ?? null;
+  };
+  const cli = await until("the launcher to make its short session", making, 60_000);
+  while (fs.existsSync(`/proc/${cli}`)) await sleep(2);
+  const from = readText(path.join(state, "logs", "supervisor.log")).length;
+  const server = serverOf(state);
+  if (server === null) throw new Error("no server of this state is recorded");
+  process.kill(server, "SIGKILL");
+  await until("the server to start again", () => saidSince(state, from).some((line) => line.startsWith("server started")) || null, 30_000);
+  await sleep(8_000);
+  const said = saidSince(state, from);
+  check("working: the log says no failure to revoke", !said.some((line) => /could not be revoked|before its old session/.test(line)), timedSince(state, from));
+  check("working: nothing is left to revoke", !fs.existsSync(path.join(state, "run", "sessions-to-revoke.json")), readText(path.join(state, "run", "sessions-to-revoke.json")));
+}
+
+/** The launcher's words when its server ends: its exit, the restart, and each open watch that broke (killed only: a stop closes them). */
+const RESTART_LINES = { SIGKILL: { exit: "server exited (code null, signal SIGKILL)", watches: 5 }, SIGTERM: { exit: /^server exited \(code \S+, signal (?:null|SIGTERM)\)$/, watches: 0 } } as const;
+
+async function ordinaryRestart(state: string): Promise<void> {
+  const up = await openbots(state, ["start", "--no-web", ...PORTS]);
+  if (up.code !== 0) throw new Error(`OpenBots did not start: ${up.out}${up.err}`);
+  await sleep(15_000);
+  for (const signal of ["SIGKILL", "SIGTERM"] as const) {
+    const from = readText(path.join(state, "logs", "supervisor.log")).length;
+    const server = serverOf(state);
+    if (server === null) throw new Error("no server of this state is recorded");
+    process.kill(server, signal);
+    await sleep(20_000);
+    const said = saidSince(state, from);
+    const { exit, watches } = RESTART_LINES[signal];
+    const broken = said.filter((line) => /^(?:rules|handoffs|rooms|channels): shell watch failed: Socket(?:Close|Read)Error/.test(line));
+    const rest = said.filter((line) => !broken.includes(line));
+    const expected = rest.length === 3 && (typeof exit === "string" ? rest[0] === exit : exit.test(rest[0] ?? "")) && rest[1] === "restarting in Nms" && rest[2] === "server started (pid N)";
+    say(`     restart: ${said.length} lines after ${signal}`);
+    check(`restart: after ${signal} the log has its ${3 + watches} usual lines and no other`, broken.length === watches && expected, timedSince(state, from));
   }
 }
 
@@ -367,7 +421,7 @@ for (const name of only) {
   fs.mkdirSync(dir);
   const began = Date.now();
   try {
-    await (name === "mid-start" ? midStart(state, dir) : name === "running" ? whileRunning(state, dir) : name === "gone" ? goneBeforeAnyoneLooks(state, dir) : race(state));
+    await (name === "mid-start" ? midStart(state, dir) : name === "running" ? whileRunning(state, dir) : name === "gone" ? goneBeforeAnyoneLooks(state, dir) : name === "working" ? killedAtWork(state) : name === "restart" ? ordinaryRestart(state) : race(state));
   } catch (error) {
     crashed = true;
     say(`FAIL ${name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
