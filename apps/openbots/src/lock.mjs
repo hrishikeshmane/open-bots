@@ -20,9 +20,18 @@
 //   2. `<control>/bots-settings.lock` (control/botsSettings.mjs: every ensure of the Bots' settings;
 //      a grant write ends with one).
 // An ensure is synchronous and never starts a grant write, so 2 is never held while 1 is taken
-// (test/grantsWriters.test.mjs runs both orders across two processes). The stores' own locks
-// (devices, browsers, origins, remote, push subscriptions) each guard one small file's
-// read-modify-write and are taken by neither 1 nor 2.
+// (test/grantsWriters.test.mjs runs both orders across two processes).
+//   3. A store's own lock, LAST: it may be taken while 1 or 2 is held, and while one is held no
+//      other lock is taken (its holder only reads, changes and writes its one small file,
+//      synchronously). They are:
+//        `<control>/audit-heads.lock` (control/auditChain.mjs; an ensure takes it inside 2, a revoke inside 1),
+//        `<control>/devices.lock` (control/devices.mjs), `<control>/browsers.lock` (control/browsers.mjs),
+//        `<control>/origins.lock` (control/token.mjs), `<control>/remote.lock` (remote/config.mjs),
+//        `<notifications>/secrets/webpush.lock` (notify/subscriptions.mjs),
+//        `<channels>/redact.json.lock` and `redact-telegram.json.lock` (channels/journal.mjs).
+// The locks a whole command or worker holds are outside this order: `<run>/start.lock` (a start takes
+// origins and browsers inside it), `<run>/sidecar.lock`, `install.lock`, the crontab's, a gateway's or
+// a worker's own. None of them is taken while 1, 2 or 3 is held.
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

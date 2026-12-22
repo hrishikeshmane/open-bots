@@ -28,6 +28,7 @@ import { makeControlClient, type RoomLine } from "../../packages/bot-kit/src/con
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-expect-error plain JS helper
+import { startAndEnd } from "../lib/startAndEnd.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -136,7 +137,7 @@ async function newPage(options: { width: number; height: number; dark?: boolean;
   chromes.push(chrome);
   const page: Page = await chrome.newPage({ width: options.width, height: options.height });
   page.on((message: { method?: string; params?: any }) => {
-    if (message.method === "Runtime.exceptionThrown") exceptions.push(`${options.width}: ${String(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text).slice(0, 300)}`);
+    if (message.method === "Runtime.exceptionThrown") exceptions.push(`${options.width}: ${startAndEnd(String(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text))}`);
   });
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: options.dark ? "dark" : "light" }] });
   if (options.touch) await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });

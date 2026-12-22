@@ -9,6 +9,7 @@ import { afterEach, describe, it } from "node:test";
 import { controlPaths } from "../src/control/config.mjs";
 import { fdChecksAvailable, GuardError, namedByFolders, readManaged, readManagedDir, statManaged, writeManaged } from "../src/control/fsguard.mjs";
 import { listMemory, readMemory } from "../src/control/memory.mjs";
+import { addAllowedOrigins, readAllowedOrigins } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
 // The CommonJS fs object behind every `import * as fs`; patching it plus syncBuiltinESMExports()
@@ -557,5 +558,64 @@ describe("a phone's read inside a Bot folder holds while the Bot's shell swaps a
     }
     assert.ok((await swaps) > 100, "the swapper raced the reads");
     assert.ok(seen.mine > 0 && seen.refused > 0 && seen.listed > 0, `reads both got through and were refused mid-swap: ${JSON.stringify(seen)}`);
+  });
+});
+
+describe("a read whose file another process replaces meanwhile (its atomic write)", { skip: process.platform === "linux" ? false : "Linux: the open file's path says it was replaced; macOS checks at the open" }, () => {
+  /** Runs `replace()` between a read's open and its check of what it opened, the first `times` times. */
+  const between = (times, replace) => {
+    let left = times;
+    patch("readlinkSync", (file, ...rest) => {
+      if (left > 0 && String(file).startsWith("/proc/self/fd/")) {
+        left -= 1;
+        replace();
+      }
+      return originals.readlinkSync(file, ...rest);
+    });
+  };
+  const replaceWith = (file, text) => {
+    fs.writeFileSync(`${file}.next`, text);
+    originals.renameSync(`${file}.next`, file);
+  };
+
+  it("reads the new file, and the allowed origins stay allowed while `pair` rewrites them", () => {
+    const box = scratch();
+    try {
+      const file = path.join(box.root, "bot", "x.json");
+      fs.writeFileSync(file, "old");
+      between(1, () => replaceWith(file, "new"));
+      assert.equal(readManaged(box.root, ["bot", "x.json"], { maxBytes: 64 }).toString(), "new");
+      Object.assign(cjsFs, originals);
+      addAllowedOrigins(box.root, ["http://127.0.0.1:5174"]);
+      const origins = path.join(box.root, "origins.json");
+      const same = fs.readFileSync(origins, "utf8");
+      between(1, () => replaceWith(origins, same));
+      assert.deepEqual(readAllowedOrigins(box.root), ["http://127.0.0.1:5174"]);
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("checks the new file as the first: one swapped for a link, or too big, is refused; one replaced every time is too, not read for ever", () => {
+    const box = scratch();
+    const file = path.join(box.root, "bot", "x.json");
+    const read = () => readManaged(box.root, ["bot", "x.json"], { maxBytes: 8 });
+    try {
+      fs.writeFileSync(file, "old");
+      fs.writeFileSync(path.join(box.outside, "secret"), "SECRET");
+      between(1, () => (fs.rmSync(file), fs.symlinkSync(path.join(box.outside, "secret"), file)));
+      assert.throws(read, (error) => error.status === 403);
+      fs.rmSync(file);
+      fs.writeFileSync(file, "old");
+      between(1, () => replaceWith(file, "x".repeat(20)));
+      assert.throws(read, (error) => error.status === 413);
+      fs.writeFileSync(file, "old");
+      let times = 0;
+      between(1_000, () => (times += 1, replaceWith(file, "again")));
+      assert.throws(read, (error) => error.status === 409);
+      assert.ok(times >= 2 && times <= 10, `${times} tries`);
+    } finally {
+      box.cleanup();
+    }
   });
 });
