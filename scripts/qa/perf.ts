@@ -8,7 +8,10 @@
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/perf.ts [--label after] [--runs 5] [--profiles fast,slow] [--only bundle,load,open,scroll,stream,ws]
 //     [--t3-port 4923 --control-port 4929 --web-port 4934] [--state DIR] [--web-root DIR] [--out DIR]
-//     [--soak-ms 600000] [--fresh] [--keep-running] [--bots 60]
+//     [--soak-ms 600000] [--fresh] [--keep-running] [--bots 60] [--chats 200]
+//   --chats N grows the seed to N chats in all (each Bot's own chat counted): a long history. The other
+//     Bots' own chats get 10 turns each, the rest are side chats of 5 turns, a third of them on one Bot.
+//     Those Bots' chats are what perf-vs-t3.ts --only walk switches through.
 //   node scripts/qa/perf.ts --ab before=DIR --ab after=apps/bot-web/dist [--runs 5] …
 //     two builds in ONE run, interleaved (before, after, before, after …) on the same stack and data,
 //     so warm-up, drift and whatever else the machine is doing favour neither; prints the comparison.
@@ -101,6 +104,7 @@ const { values } = parseArgs({
     "tasks-rows": { type: "string", default: "20,517,2000" },
     "soak-ms": { type: "string", default: "600000" },
     bots: { type: "string", default: "60" },
+    chats: { type: "string", default: "0" },
     fresh: { type: "boolean", default: false },
     "keep-running": { type: "boolean", default: false },
     "cpu-profile": { type: "string" },
@@ -220,7 +224,7 @@ const FILLERS = Number(values.bots) - 3; // with the three chats below: a roster
 const THREADS = { short: 3, mid: 100, long: 1000 } as const; // turns: 6, 200 and 2,000 messages
 /** `marker`: text only the chat's last reply holds (a streamed reply into it moves the marker). */
 type Seeded = { readonly slug: string; readonly threadId: string; readonly projectId: string; marker: string; readonly turns: number };
-type Seed = { readonly version: number; readonly environmentId: string; readonly bots: Record<keyof typeof THREADS, Seeded>; readonly fillers: number };
+type Seed = { readonly version: number; readonly environmentId: string; readonly bots: Record<keyof typeof THREADS, Seeded>; readonly fillers: number; homes?: Array<Seeded>; sides?: Array<Seeded> };
 
 let cachedToken: { readonly token: string; readonly at: number; readonly until: number } | null = null;
 /** The server's URL and a session token, minted again 2 minutes before it expires (and at least every 10 minutes). */
@@ -290,6 +294,57 @@ async function removeBot(control: ReturnType<typeof makeControlClient>, slug: st
   if (projectId !== "") await withT3((client) => client.deleteProject(projectId)).catch(() => undefined);
   await control.removeBotFolder(slug);
   await control.removeBotState(slug);
+}
+
+/** Grows the seed to `chats` chats in all (it never shrinks), a few at a time, saved as it goes. */
+async function seedChats(control: ReturnType<typeof makeControlClient>, seeded: Seed, chats: number) {
+  const homes = (seeded.homes ??= []);
+  const sides = (seeded.sides ??= []);
+  const wanted = Math.max(0, chats - seeded.fillers - Object.keys(THREADS).length);
+  if (homes.length >= seeded.fillers && sides.length >= wanted) return;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+  const started = Date.now();
+  say(`seeding a long history: ${seeded.fillers} Bots' own chats and ${wanted} side chats`);
+  const fill = async (threadId: string, turns: number, marker: string) => {
+    for (let index = 0; index < turns; index += 1) {
+      const mark = index === turns - 1 ? marker : `m${index}`;
+      await turn(threadId, scriptMessage(replyText(index, mark), 0), mark);
+    }
+  };
+  // Each answered chat keeps an idle session, a process each: a restart now and then ends them, or
+  // the server slows until a call to it times out (it did, at about 100).
+  let sinceRestart = 0;
+  const grow = async (list: Array<Seeded>, until: number, one: (index: number) => Promise<Seeded>) => {
+    while (list.length < until) {
+      const from = list.length;
+      const batch = Math.min(6, until - from);
+      list.push(...(await Promise.all(Array.from({ length: batch }, (_, offset) => one(from + offset)))));
+      saveSeed(seeded);
+      sinceRestart += batch;
+      if (sinceRestart < 30) continue;
+      await restartServer(seeded.bots.short.threadId);
+      sinceRestart = 0;
+    }
+  };
+  await grow(homes, seeded.fillers, async (index) => {
+    const slug = `perf-bot-${String(index + 1).padStart(2, "0")}`;
+    const stored = listing.value.bots.find((entry) => entry.botId === slug)?.state as { homeThreadId?: string; projectId?: string } | null | undefined;
+    if (!stored?.homeThreadId || !stored.projectId) throw new Error(`${slug} has no chat of its own`);
+    const marker = `last-home-${index}-${Date.now().toString(36)}`;
+    await fill(stored.homeThreadId, 10, marker);
+    return { slug, threadId: stored.homeThreadId, projectId: stored.projectId, marker, turns: 10 };
+  });
+  await grow(sides, wanted, async (index) => {
+    const bot = index % 3 === 0 ? seeded.bots.mid : homes[index % homes.length]!;
+    const threadId = String(await withT3((client) => client.launchThread({ projectId: bot.projectId, title: `Side chat ${index + 1}`, model: FAKE, runtimeMode: "approval-required" })));
+    const marker = `last-side-${index}-${Date.now().toString(36)}`;
+    await fill(threadId, 5, marker);
+    return { slug: bot.slug, threadId, projectId: bot.projectId, marker, turns: 5 };
+  });
+  // No idle session left running: a person's computer has none after a night.
+  await restartServer(seeded.bots.short.threadId);
+  say(`a long history: ${seeded.fillers + 3 + sides.length} chats in ${Math.round((Date.now() - started) / 1000)} s`);
 }
 
 const seedFile = path.join(state, "perf-seed.json");
@@ -1200,6 +1255,7 @@ if (needsStack) {
     const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
     // The tasks scenario runs alone, on its own Bots (seeded per count in the run loop below).
     const seeded = tasksOnly ? ({ version: SEED_VERSION, environmentId, bots: {}, fillers: 0 } as unknown as Seed) : await seed(control(), environmentId);
+    if (!tasksOnly && Number(values.chats) > 0) await seedChats(control(), seeded, Number(values.chats));
     // An earlier run's streamed replies moved a chat's last message: find the marker it ends with now.
     for (const bot of Object.values(seeded.bots)) {
       const last = (await withT3((client) => client.thread(bot.threadId))).messages.at(-1);

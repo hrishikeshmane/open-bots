@@ -26,6 +26,7 @@ each gap that is left, and how to measure again. `scripts/qa/perf.ts` (described
 . <your env>                                   # OPEN_BOTS_DEV_DIR and a private port block
 node scripts/ws.mjs build @open-bots/bot-web
 node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --keep-running --state "$OPEN_BOTS_DEV_DIR"   # seeds once, ~9 min
+node scripts/qa/perf.ts --bots 30 --chats 200 --only load --runs 1 --profiles fast --keep-running --state DIR   # or: a long history, ~12 min
 node scripts/qa/perf-vs-t3.ts --runs 3                                  # ~15 min, every row but panel and memory
 node scripts/qa/perf-vs-t3.ts --runs 3 --only panel                     # the Bot panel's first open (OpenBots builds only)
 node scripts/qa/perf-vs-t3.ts --runs 3 --only memory                    # 3 x 10 min, both apps at once
@@ -48,6 +49,8 @@ What each row times is listed in the header of `scripts/qa/perf-vs-t3.ts`. In sh
 - **routes** are cold loads of home and Settings.
 - **switch** is a tap on the sidebar row of another chat, until that chat's last message is in
   view.
+- **walk** is a tap on each of twenty Bots in turn, until that chat's last message is in view, then
+  the JS heap and DOM nodes after a forced GC (needs a state seeded with `--chats`).
 - **settings** is a tap on Settings, until its page shows.
 - **sidebar** checks that every row is in the DOM, then counts its DOM nodes and times its frames
   while it scrolls.
@@ -357,6 +360,41 @@ overlap in every session, so the timing win is not proven at this host's load. A
 load 13 to 16) nothing moved: warm 1,008 → 933, cold 1,070 → 1,059, ranges overlapping. Before the
 change a warm load at 300 Bots took typing about 1.15 times as long as the reference's; after, 1.0
 to 1.05 times.
+
+### With a long history: 30 Bots and 200 chats (2026-12-22)
+
+`perf.ts --bots 30 --chats N` seeds it, `perf-vs-t3.ts --only start,load,routes,switch,walk,settings,sidebar,typing,idle
+--no-reference` times it: two passes of 3 runs at 30 chats and at 200, in turn. The median of each pass:
+
+| metric | 30 chats | 200 chats |
+| --- | --- | --- |
+| first paint, cold / warm (ms) | 44, 40 / 20, 20 | 40, 32 / 28, 28 |
+| cold load: the sidebar's first row (ms) | 847, 822 | 905, 940 |
+| cold load: a chat you can type in (ms) | 1202, 1214 | 1250, 1330 |
+| warm load: a chat you can type in (ms) | 1043, 1072 | 943, 903 |
+| switch to a chat opened before (ms) | 74, 73 | 73, 76 |
+| switch to one of 20 not opened yet, median / slowest (ms) | 111, 122 / 175, 187 | 114, 113 / 184, 189 |
+| key to frame, p95 (ms) | 16.1, 16.4 | 16.7, 15.8 |
+| JS heap after 20 switches (MB) / its growth | 46.8, 47.0 / 3.9, 3.9 | 47.3, 47.3 / 4.0, 4.0 |
+| DOM nodes after 20 switches | 1760, 1760 | 1760, 1760 |
+| launcher CPU at rest, no page open, from 2 minutes after a start (ms per s) | 2.7 to 10.7 | 2.7 to 8.7 |
+
+The page hardly notices: only the sidebar's first row moves (60 to 120 ms, most of it decoding a longer
+list of chats). The launcher did: for 2 s after every start it answered nothing. The handoff worker looks
+once at each chat with a finished run, and listed the Bots (every Bot's files, in one block) for each of
+them. It lists them once for all the side chats now (`passSideChats` in
+`apps/openbots/src/control/handoffWorker.mjs`). `/v1/health` asked every 20 ms for 25 s from
+`openbots start`, 3 starts each:
+
+| | 30 chats | 200 chats |
+| --- | --- | --- |
+| longest wait before (ms) | 187 to 194 | 2009 to 2072 |
+| longest wait after (ms) | 179 to 199 | 161 to 194 |
+| launcher CPU in those 25 s, before (s) | 5.6 to 5.9 | 7.6 to 7.9 |
+| launcher CPU in those 25 s, after (s) | 5.6 to 5.8 | 5.6 to 5.7 |
+
+Left: the hourly sweep of deleted chats (`control/chatSweep.mjs`) reads every chat's record, about 2 s of
+launcher CPU spread over 9 s at 200 chats, a minute after a start and then once an hour.
 
 ### Memory over an hour (2026-12-16, `scripts/qa/soak.mjs`, 65 min)
 
