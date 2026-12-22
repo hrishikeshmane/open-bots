@@ -29,6 +29,8 @@
 //            chats with the Bot and answers its card (no gate or router 404 for any phone flow); it
 //            can't make a Bot (Change this on your computer);
 //   computer Settings › Computer › Manage devices lists the phone; Add a phone shows a QR code and the code;
+//   sign out Sign out this phone with the computer out of reach says it may still be signed in and keeps its
+//            key; pressed again with the computer back, it is signed out on both; then it pairs again;
 //   revoke   from the computer: the phone's launcher calls are 401, its server session is gone;
 //   drift    the user's own server mapped on another port keeps remote on; Funnel switched on → a
 //            check turns remote off and the router stops answering; `url off` removes its own mapping;
@@ -408,12 +410,40 @@ try {
   check("Add a phone: the panel clears once its code is used", cleared !== null && /Second phone is connected/.test((cleared as { message: string }).message), cleared);
   openbots("devices", "--revoke", (second.json as { device: { id: string } }).device.id);
 
-  // ---- revoke --------------------------------------------------------------------------------------
-  const phoneToken = entry!.token;
-  openbots("devices", "--revoke", devices[0]!.id);
+  // ---- Sign out this phone, first with the computer out of reach -------------------------------------
+  const phoneListed = (id: string | undefined) => new RegExp(`phone ${id}`).test(openbots("sessions"));
+  const signOutHere = async () => {
+    await phone.click("[data-testid=phone-sign-out]");
+    await phone.waitFor("[data-testid=phone-sign-out-confirm]", { timeout: 10_000 });
+    await phone.click("[data-testid=phone-sign-out-confirm]");
+  };
+  await phone.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await signOutHere();
+  await until("the sign-out settles", () => phone.evaluate(`!document.querySelector("[data-testid=phone-sign-out-confirm]")`), (gone) => gone === true, 30_000).catch(() => null);
+  const saidOffline = (await phone.evaluate("document.body.innerText")) as string;
+  const kept = Object.keys(JSON.parse(((await phone.evaluate(`localStorage.getItem("openbots:launcher-control:v2")`)) as string | null) ?? "{}")).length;
+  check("Sign out this phone, computer out of reach: it says it may still be signed in, and it is", saidOffline.includes("This phone may still be signed in there. Try again, or sign it out on the computer") && phoneListed(devices[0]?.id), saidOffline.slice(0, 900));
+  check("…and it keeps its key, which trying again needs", kept === 1, kept);
+  await phone.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await signOutHere();
+  const cleared2 = await until("the phone forgets its key", () => phone.evaluate(`Object.keys(JSON.parse(localStorage.getItem("openbots:launcher-control:v2") ?? "{}")).length`), (count) => count === 0, 30_000).then(() => true).catch(() => false);
+  check("…pressed again with the computer back: signed out here and there", cleared2 && !phoneListed(devices[0]?.id));
+
+  // ---- revoke (the phone paired again) ---------------------------------------------------------------
+  const secondLink = /https:\/\/\S+\/pair\/phone#code=[A-Z0-9-]+/.exec(openbots("pair", "--phone", "--label", "Test phone"))![0];
+  await phone.goto("about:blank");
+  await phone.goto(secondLink);
+  await phone.waitFor("[data-testid=pair-phone-submit]", { timeout: 30_000 });
+  await phone.click("[data-testid=pair-phone-submit]");
+  await phone.waitFor("[data-testid=phone-push-opt-in]", { timeout: 30_000 });
+  const phoneToken = Object.values(JSON.parse((await phone.evaluate(`localStorage.getItem("openbots:launcher-control:v2")`)) as string) as Record<string, { token: string }>)[0]!.token;
+  const pairedAgain = JSON.parse(openbots("devices", "--json")) as Array<{ id: string }>;
+  check("the phone pairs again, with its session on the server", pairedAgain.length === 1 && phoneListed(pairedAgain[0]!.id), pairedAgain);
+  const revokedSaid = openbots("devices", "--revoke", pairedAgain[0]!.id);
+  check("devices --revoke says so from the server's answer", revokedSaid.includes("signed out of the launcher and the server"), revokedSaid);
   const after = await remoteRequest(`${REMOTE}/v1/devices/self`, { headers: { authorization: `Bearer ${phoneToken}`, origin: REMOTE } });
   check("revoked: the phone's launcher calls are 401", after.status === 401, after.status);
-  check("revoked: its server session is gone", !new RegExp(`phone ${devices[0]?.id}`).test(openbots("sessions")));
+  check("revoked: its server session is gone", !phoneListed(pairedAgain[0]?.id));
 
   // ---- drift --------------------------------------------------------------------------------------
   const beside = await control.remote.check();

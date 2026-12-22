@@ -21,6 +21,8 @@ let stuck = false;
 let listed: ReadonlyArray<typeof LOST> = [];
 let launcher: { browsers: Result; phones: Result; one: Result } = { browsers: fine, phones: fine, one: fine };
 const calls: Array<string> = [];
+/** The page as the computer has it, or a phone's. */
+let onPhone = false;
 
 vi.mock("../../connection/client", () => ({
   t3: {
@@ -34,6 +36,7 @@ vi.mock("../../connection/client", () => ({
       },
       revokeLink: () => ({ ok: true, value: undefined }),
     },
+    servers: { remove: () => (calls.push("remove"), { ok: true, value: undefined }) },
   },
 }));
 vi.mock("../../lib/commands", () => ({ runCommand: async (command: (input: unknown) => unknown, input: unknown) => command(input) }));
@@ -42,11 +45,11 @@ const control = { environmentId: "env", url: "http://127.0.0.1:1", token: "obb_x
 const said = (name: string, result: () => Result) => async (id?: string) => (calls.push(id === undefined ? name : `${name} ${id}`), result());
 vi.mock("../../connection/control", () => ({
   useLauncherControl: () => control,
-  useIsPhoneCredential: () => false,
-  setLauncherControl: () => {},
+  useIsPhoneCredential: () => onPhone,
+  setLauncherControl: () => void calls.push("forget key"),
   launcherControlClient: () => ({
     browsers: { signOutOthers: said("browsers", () => launcher.browsers), revoke: said("browser", () => launcher.one) },
-    devices: { revokeAll: said("phones", () => launcher.phones), revoke: said("phone", () => launcher.one) },
+    devices: { revokeAll: said("phones", () => launcher.phones), revoke: said("phone", () => launcher.one), signOut: said("sign out", () => launcher.one) },
   }),
 }));
 const LOST = { id: "brw_1", label: "Lost laptop", createdAt: "2026-12-01T10:00:00.000Z", lastSeenAt: "2026-12-22T10:00:00.000Z", origin: null, current: false };
@@ -55,6 +58,7 @@ vi.mock("../../connection/launcherEvents", () => ({
   applyTopic: () => {},
   useLauncherTopic: (topic: string) => (topic === "browsers" ? { status: "ready", value: { browsers: [{ ...LOST, id: "brw_me", label: "This one", current: true }, ...listed], legacyUntil: null } } : topic === "devices" ? { status: "ready", value: { devices: [], openCodes: 0 } } : { status: "loading", value: null }),
 }));
+vi.mock("../../lib/devices", () => ({ useDeviceSelf: () => ({ status: "loading" }), forgetDeviceSelf: () => {} }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => undefined }));
 
 const { DevicesSettings } = await import("./DevicesSettings");
@@ -143,5 +147,35 @@ describe("signing devices out before the server's list came", () => {
     launcher = { ...launcher, one: { ok: false, status: 500, error: "no" } };
     await signOutLost();
     expect(message()).toBe("Lost laptop may still reach this computer: no. Press Sign out again.");
+  });
+});
+
+describe("Sign out this phone", () => {
+  beforeEach(() => {
+    onPhone = true;
+    act(() => root.render(createElement(DevicesSettings)));
+  });
+  afterEach(() => {
+    onPhone = false;
+  });
+  const signOut = async () => {
+    await press("phone-sign-out");
+    await press("phone-sign-out-confirm");
+  };
+
+  it("keeps its key and says it may still be signed in when the computer didn't answer; then tries again", async () => {
+    launcher = { ...launcher, one: { ok: false, status: 0, error: "Can't reach your computer right now." } };
+    await signOut();
+    expect(calls).toEqual(["sign out"]);
+    expect(host.textContent).toContain("Can't reach your computer right now. This phone may still be signed in there. Try again, or sign it out on the computer");
+    launcher = { ...launcher, one: fine };
+    await signOut();
+    expect(calls).toEqual(["sign out", "sign out", "forget key", "remove"]);
+  });
+
+  it("a phone the computer signed out already forgets it", async () => {
+    launcher = { ...launcher, one: { ok: false, status: 401, error: "gone" } };
+    await signOut();
+    expect(calls).toEqual(["sign out", "forget key", "remove"]);
   });
 });

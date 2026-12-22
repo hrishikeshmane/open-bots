@@ -449,7 +449,7 @@ export async function askYes(question, defaultYes = true) {
 }
 
 export const remoteCli = (cli) =>
-  createRemoteCli({ layout: cli.layout, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort }, values: cli.values, say: cli.say, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line), ownEnvironmentId: (...args) => ownEnvironmentId(cli, ...args) });
+  createRemoteCli({ layout: cli.layout, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort }, values: cli.values, say: cli.say, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line), ownEnvironmentId: (...args) => ownEnvironmentId(cli, ...args), serverCli: (args) => t3Cli(cli, args, { throws: true }) });
 
 /** This install is up: its supervisor alive and its server answering as this install's. */
 export async function runningNow(cli) {

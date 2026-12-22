@@ -1522,8 +1522,9 @@ loopback client) while the second's keeps working. Units: launcher `browserReque
 
 Build bot-web, then
 `node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--serve-port 18651 --user-serve-port 18652] [--shots DIR]`
-(about 2 minutes, 73 checks: `openbots url` and its coexistence and Funnel refusals, the router's
-adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
+(about 2 minutes, 78 checks: `openbots url` and its coexistence and Funnel refusals, the router's
+adversarial paths through Serve, the phone flows on one origin under its CSP, Sign out this phone with
+the computer out of reach and then back, `url off` and `stop`
 removing the mapping they made, Settings' switch turning it back on through `POST /v1/remote/on`,
 `start` bringing it back). OFFLINE: a private stack, a fake
 `tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`

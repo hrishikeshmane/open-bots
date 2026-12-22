@@ -839,7 +839,8 @@ delete `~/.openbots/control/token` and run `openbots restart`.
 ## Paired browsers
 
 `openbots sessions` lists every browser paired with this install: its label, when it paired, when
-it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out, and ends its key to OpenBots with it.
+it was last seen, and its session id. `openbots sessions --revoke <id>` ends its key to OpenBots, then its session, and says it is signed
+out only once the server no longer lists it; otherwise it says what is left, and exits 1.
 
 The web app's **Forget** (Settings › Advanced › Servers) only drops the server from that browser. Its session
 stays valid for up to 30 days unless you revoke it.
