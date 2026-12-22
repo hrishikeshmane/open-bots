@@ -10,7 +10,7 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, RoutineView } from "@open-bots/t3-adapter";
 import { GaugeIcon } from "lucide-react";
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
 
 import { t3 } from "../../connection/client";
 import { runRoutineNowChecked } from "../../lib/codexBots";
@@ -72,8 +72,10 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
   const [error, setError] = useState<string | null>(null);
   const hostModels = useHostModels();
   const when = sinceAt(props.missed.dueAt, { nowMs: props.nowMs, timeZone: props.timeZone });
-  const run = async () => {
-    if (busy) return;
+  const run = async (event: MouseEvent) => {
+    // This line leaves as its routine runs and the next one's Run now takes its place: a
+    // double-click's second press there is not a press on that one.
+    if (busy || event.detail > 1) return;
     setBusy(true);
     setError(null);
     const result = await runRoutineNowChecked({ environmentId: props.environmentId, id: props.routine.id, model: props.routine.model, slug: props.slug ?? null, models: hostModels });
@@ -90,7 +92,7 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
             <span className="min-w-0 truncate">{routineTitle(props.routine.title)}</span>
             <span className="shrink-0">· Missed</span>
           </span>
-          <Button className={cn("shrink-0 rounded-full", PHONE_TAP)} busy={busy} data-testid="routine-run-now" onClick={() => void run()} size="xs" variant="ghost">
+          <Button className={cn("shrink-0 rounded-full", PHONE_TAP)} busy={busy} data-testid="routine-run-now" onClick={(event) => void run(event)} size="xs" variant="ghost">
             {busy ? "Running…" : "Run now"}
           </Button>
         </div>
@@ -106,7 +108,7 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
           {routineTitle(props.routine.title)} missed {when}
           {props.missed.count > 1 ? <span className="text-muted-foreground"> · {props.missed.count} runs missed</span> : null}
         </span>
-        <Button className={PHONE_TAP} busy={busy} data-testid="routine-run-now" onClick={() => void run()} size="xs" variant="outline">
+        <Button className={PHONE_TAP} busy={busy} data-testid="routine-run-now" onClick={(event) => void run(event)} size="xs" variant="outline">
           {busy ? "Running…" : "Run now"}
         </Button>
       </div>

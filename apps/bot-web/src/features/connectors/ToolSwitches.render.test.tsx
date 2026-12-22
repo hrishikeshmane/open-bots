@@ -105,6 +105,14 @@ describe("an app's page: tools off for every Bot", () => {
   });
 });
 
+describe("the tools line on a phone", () => {
+  it("is a 44px target, though it reads as one small line", async () => {
+    const card = { key: "app:app_gmail", app: GMAIL, name: "Gmail", description: "", icons: [], tile: "gmail", state: "connected" };
+    await render(createElement(AppDetailView, { card: card as never, status: null }));
+    expect($("tool-switches-toggle")!.className.split(/\s+/)).toContain("touch:min-h-11");
+  });
+});
+
 describe("a Bot's grant card: tools off for this Bot", () => {
   it("the grant's kinds and the app's page lock what they leave out; a switch edits the draft", async () => {
     state.toolsOff = { gmail: ["users.labels.list"] };
