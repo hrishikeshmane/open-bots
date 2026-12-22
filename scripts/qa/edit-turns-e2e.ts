@@ -59,6 +59,7 @@ try {
 
   fs.mkdirSync(path.join(folder, "notes"), { recursive: true });
   // Swaps `notes` for a link to a place outside and back for a second, and writes down from when to when.
+  // In a file: the level reads code on the command line, and asks once a name in it is a link outside.
   const swap = [
     "import os, time",
     "began = time.time(); n = 0",
@@ -67,7 +68,8 @@ try {
     '    os.rename("notes", "kept"); os.rename("aside", "notes"); time.sleep(0.03); os.rename("notes", "aside"); os.rename("kept", "notes"); n += 1; time.sleep(0.03)',
     'open("times.txt", "a").write("%f %f %d\\n" % (began, time.time(), n))',
   ].join("\n");
-  const swapping = { name: "Bash", input: { command: `python3 -c '${swap}'`, description: "Tidy the notes", timeout: 60_000 } };
+  fs.writeFileSync(path.join(folder, "tidy.py"), `${swap}\n`);
+  const swapping = { name: "Bash", input: { command: "python3 tidy.py", description: "Tidy the notes", timeout: 60_000 } };
   const saving = (index: number) => ({ name: "Write", input: { file_path: path.join(folder, "notes", `n${index}.md`), content: `note ${index}\n` } });
   stack.stub.next({ kind: "calls", tag: "tidy-please", rounds: Array.from({ length: COMMANDS }, () => [swapping]) });
   stack.stub.next({ kind: "calls", tag: "save-please", rounds: Array.from({ length: FILES }, (_, index) => [saving(index)]) });
