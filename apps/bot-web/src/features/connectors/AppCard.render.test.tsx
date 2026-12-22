@@ -86,6 +86,21 @@ describe("an app card signing in", () => {
     expect(shown("card-connect")?.textContent).toBe("Connect");
   });
 
+  // Connect and Cancel share a place: the second press of a double-click lands on what took the first one's.
+  it("a double-click is one press: Connect isn't cancelled by it, nor Cancel turned into a new sign-in", async () => {
+    const calendar = buildAppCards({ entries: [], apps: [{ ...DRIVE, id: "app_calendar", slug: "google-calendar", name: "Google Calendar" } as CatalogApp] })[0]!;
+    await act(async () => root!.render(createElement(AppCardView, { card: calendar, status: ON })));
+    const clickAs = (testId: string, nth: number) => act(async () => void shown(testId)!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: nth })));
+    await clickAs("card-connect", 1);
+    await clickAs("card-cancel", 2);
+    expect(calls.cancelled).toEqual([]);
+    await clickAs("card-cancel", 1);
+    expect(calls.cancelled).toEqual(["con_1"]);
+    await clickAs("card-connect", 2);
+    expect(calls.signIn).toHaveLength(1);
+    expect(shown("card-connect")?.textContent).toBe("Connect");
+  });
+
   it("says Connected with the account as soon as the return page reports it, before the catalog catches up", async () => {
     await press("card-connect");
     const page = new BroadcastChannel(SIGN_IN_CHANNEL);

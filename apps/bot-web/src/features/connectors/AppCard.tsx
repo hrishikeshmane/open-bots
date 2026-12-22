@@ -187,8 +187,9 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
           <Line line={faces.line} onShowWindow={showWindow} />
         </Crossfade>
       </div>
-      {/* The widest state sets the slot (Cancel and Connect share a width): a state change moves nothing beside it. */}
-      <div className="flex min-w-[97px] shrink-0 justify-end" onClick={(event) => event.stopPropagation()}>
+      {/* The widest state sets the slot (Cancel and Connect share a width): a state change moves nothing beside it.
+          One takes the other's place under the pointer, so a double-click's second press is dropped. */}
+      <div className="flex min-w-[97px] shrink-0 justify-end" onClick={(event) => event.stopPropagation()} onClickCapture={(event) => event.detail > 1 && event.stopPropagation()}>
         <Crossfade className="justify-items-end" face={faces.end}>
           {end}
         </Crossfade>
