@@ -116,8 +116,8 @@ function fakeSandbox(paths) {
     fs.mkdirSync(bin, { recursive: true, mode: 0o755 });
     for (const [name, script] of Object.entries(scripts)) writeExecutable(path.join(bin, name), script);
     fs.writeFileSync(manifest, JSON.stringify({ bin: { bwrap: { sha256: sha256(scripts.bwrap) }, socat: { sha256: sha256(scripts.socat) } } }));
-    // The host's own bwrap version too: a CI runner's Ubuntu bwrap is older than the floor.
-    paths.sandboxTrials = { trial: () => null, relayTrial: () => null, macTrial: () => null, versionOf: () => null };
+    // The version too, of these stand-ins and of the host's own bwrap (a CI runner's Ubuntu one is older than the floor).
+    paths.sandboxTrials = { trial: () => null, relayTrial: () => null, macTrial: () => null, versionOf: () => "bubblewrap 0.13.1" };
   };
   // macOS has no tools to take away: its Seatbelt trial fails instead.
   const off = () => {

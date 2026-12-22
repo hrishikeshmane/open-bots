@@ -17,7 +17,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { controlPaths } from "./control/config.mjs";
-import { appArmorRestrictsUserns, appArmorScriptPath, botsSandboxSupport, bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkRootToolsDir, checkToolsBin, findOnPath, recordedSha256, ROOT_TOOLS_DIR, SANDBOX_BINARIES, sandboxFix, sandboxToolsBin, socatTrial, TOOLS_MANIFEST } from "./control/sandbox.mjs";
+import { appArmorRestrictsUserns, appArmorScriptPath, botsSandboxSupport, bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkRootToolsDir, checkToolsBin, findOnPath, oldClaudeBwrap, oldClaudeBwrapProblem, recordedSha256, refusedBwrap, ROOT_TOOLS_DIR, SANDBOX_BINARIES, sandboxFix, sandboxToolsBin, socatTrial, TOOLS_MANIFEST, UNREAD_BWRAP_MESSAGE } from "./control/sandbox.mjs";
 import { bundledToolsDir, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS, prebuiltOrigin, prebuiltWorkDir } from "./prebuiltTools.mjs";
 import { wordOf } from "./statusWords.mjs";
 
@@ -154,16 +154,18 @@ export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS
   const claudeRuns = (root.dir ? findOnPath("bwrap", root.dir) : null) ?? system.bwrap;
   const claudeBwrap = claudeRuns && claudeRuns !== bwrap ? claudeRuns : null;
   const claudeTrial = claudeBwrap ? trials.bwrap(claudeBwrap, { sha256: null }) : null;
-  return { toolsDir: paths.toolsDir, bin, own, root, system, systemBwrapVersion, bwrap, socat, trial, relay, claudeBwrap, claudeTrial, userNamespaces: spawnSync("unshare", ["-Urn", "true"], { timeout: 5000, env }).status === 0 };
+  // What the Bots' settings refuse to run commands in (sandbox.mjs refusedBwrap), or null.
+  const refused = refusedBwrap(claudeRuns ?? bwrap, { toolsBin: own.dir, versionOf, ...(rootTools?.pins ? { pins: rootTools.pins } : {}) });
+  return { toolsDir: paths.toolsDir, bin, own, root, system, systemBwrapVersion, bwrap, socat, trial, relay, claudeBwrap, claudeTrial, refused, userNamespaces: spawnSync("unshare", ["-Urn", "true"], { timeout: 5000, env }).status === 0 };
 }
 
 /**
  * Whether this computer's own bwrap and socat (in root's dirs, `report.system`) both pass their
- * trials, and its bwrap doesn't say it is older than 0.12.0.
+ * trials, and its bwrap says it is 0.12.0 or newer (one that doesn't say is not taken).
  */
 export function systemToolsWork(report, trials = DEFAULT_TRIALS) {
   if (!report.system.bwrap || !report.system.socat) return false;
-  if (bwrapBelowFloor(report.systemBwrapVersion) === true) return false;
+  if (bwrapBelowFloor(report.systemBwrapVersion) !== false) return false;
   return trials.bwrap(report.system.bwrap, { sha256: null }) === null && trials.socat(report.system.socat, { sha256: null }) === null;
 }
 
@@ -200,7 +202,7 @@ export async function ensureSandboxTools(layout, { from = null, force = false, k
   // The AppArmor step's copies (root's, pinned) work: they are what the Bots run, nothing to add.
   if (!force && before.root?.dir && before.trial === null && before.relay === null) return { action: "root", report: before };
   if (!force && !recorded && systemToolsWork(before, trials)) return { action: "system", report: before };
-  const ownWorks = before.own.dir !== null && before.trial === null && before.relay === null;
+  const ownWorks = before.own.dir !== null && before.trial === null && before.relay === null && before.refused?.recorded !== true;
   if (!force && ownWorks && (keepOwn || ownToolsArePinned(before, pin))) return { action: ownToolsArePinned(before, pin) ? "own-prebuilt" : "own", report: before };
   if (!pin) return { action: "unsupported", report: before };
   const where = from ?? bundled ?? pin.url;
@@ -236,16 +238,24 @@ export async function ensureSandboxTools(layout, { from = null, force = false, k
   }
 }
 
-/** The AppArmor step (sandbox.mjs sandboxFix) when `problem`, a bwrap trial's failure, is AppArmor's user-namespace rule here. */
-function appArmorFix(layout, problem, { restricted = appArmorRestrictsUserns() } = {}) {
-  const paths = controlPaths(layout);
-  return sandboxFix({ available: false, missing: [`bwrap (fails the sandbox trial: ${problem})`] }, { restricted, rootTools: checkRootToolsDir(), script: appArmorScriptPath(paths) });
+/**
+ * The one step with sudo (sandbox.mjs sandboxFix) for what `report` says is wrong, or null: `problem`
+ * is a bwrap trial's failure (null: it passed), `report.refused` a bwrap the Bots' commands may not run in.
+ */
+function sudoStep(layout, { problem = null, refused = null }, { restricted = appArmorRestrictsUserns() } = {}) {
+  const missing = [...(problem === null ? [] : [`bwrap (fails the sandbox trial: ${problem})`]), ...(refused === null ? [] : [oldClaudeBwrapProblem(refused.file, refused.version)])];
+  return sandboxFix({ available: false, missing, refusedBwrap: refused }, { restricted, rootTools: checkRootToolsDir(), script: appArmorScriptPath(controlPaths(layout)) });
 }
+
+/** The step in a line: why, the command, what it does and its undo. */
+const stepLine = (fix, then = "") =>
+  `${fix.why}. Run this once yourself (OpenBots never runs sudo): \`${fix.command}\`${then}. ${fix.id === "root-copy" ? "It puts OpenBots' own pinned copy ahead of it and changes nothing else" : "It lets only OpenBots' own pinned sandbox tool through"}; undo: \`${fix.undo}\``;
 
 /** The report's lines, as `status`, `record` and `install` print them. */
 function sayReport(report, say) {
-  if (report.root?.dir) say(`AppArmor step's tools ${report.root.dir}: usable (root's, this release's pinned sha256), first on the Bots' PATH`);
-  else if (report.root?.problems.length > 0) say(`AppArmor step's tools ${ROOT_TOOLS_DIR}: NOT usable: ${report.root.problems.join("; ")}`);
+  const rootWords = appArmorRestrictsUserns() ? "AppArmor step's tools" : "root-owned tools";
+  if (report.root?.dir) say(`${rootWords} ${report.root.dir}: usable (root's, this release's pinned sha256), first on the Bots' PATH`);
+  else if (report.root?.problems.length > 0) say(`${rootWords} ${ROOT_TOOLS_DIR}: NOT usable: ${report.root.problems.join("; ")}`);
   say(`tools dir ${report.bin}: ${report.own.dir ? "usable (sha256 as recorded)" : report.own.problems.length > 0 ? `NOT usable: ${report.own.problems.join("; ")}` : "none (the system's tools are used)"}`);
   say(`system tools: bwrap ${report.system.bwrap ? `${report.system.bwrap}${report.systemBwrapVersion ? ` (${report.systemBwrapVersion})` : ""}` : "missing"}, socat ${report.system.socat ?? "missing"}`);
   say(`unprivileged user namespaces (unshare -Urn true): ${report.userNamespaces ? "yes" : "no"}`);
@@ -253,10 +263,8 @@ function sayReport(report, say) {
   if (report.claudeBwrap) say(`Claude Code runs ${report.claudeBwrap} ahead of it; its sandbox trial: ${report.claudeTrial ? `FAILS: ${report.claudeTrial}` : "works"}`);
   say(`relay trial with ${report.socat ?? "no socat"}: ${report.relay ? `FAILS: ${report.relay}` : "works (bytes passed through a Unix socket relay)"}`);
   if (report.own.outdated) say(`${BWRAP_FLAW_MESSAGE}: the recorded bwrap is older than ${FLOOR} (CVE-2026-87766), and Bots don't start on it`);
-  else if ((report.bwrap === report.system.bwrap || report.claudeBwrap === report.system.bwrap) && report.system.bwrap && bwrapBelowFloor(report.systemBwrapVersion) === true) {
-    // Claude Code runs this one for the Bots' commands (a root-owned bwrap goes ahead of OpenBots' own build): Bots don't start on it.
-    say(`${report.system.bwrap} is ${report.systemBwrapVersion}, older than ${FLOOR}, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands: Bots don't start on it. Update this computer's bubblewrap package to ${FLOOR} or newer, or remove it`);
-  }
+  // Claude Code runs this one for the Bots' commands (a root-owned bwrap goes ahead of OpenBots' own build): their settings deny the shell.
+  else if (report.refused) say(`Bots can't run commands: ${report.refused.recorded ? UNREAD_BWRAP_MESSAGE : oldClaudeBwrap({ missing: [oldClaudeBwrapProblem(report.refused.file, report.refused.version)] })}`);
 }
 
 /** `record` and `install`: exit 1 unless the recorded tools are usable and pass, and say what's next. */
@@ -284,7 +292,7 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
   }
   const { action, report } = result;
   if (action === "root") {
-    say(`OpenBots' sandbox tools in ${report.root.dir} (from the AppArmor step) pass their trials: the Bots use those, so nothing was installed`);
+    say(`OpenBots' sandbox tools in ${report.root.dir} (from the ${appArmorRestrictsUserns() ? "AppArmor step" : "step with sudo"}) pass their trials: the Bots use those, so nothing was installed`);
   } else if (action === "system") {
     say(`this computer's own tools work (bwrap ${report.system.bwrap}, socat ${report.system.socat}) and no tools are recorded: the Bots use those, so nothing was installed (--force installs OpenBots' prebuilt ones anyway)`);
   } else if (action === "own-prebuilt") {
@@ -300,21 +308,27 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
     return;
   } else if (action === "trial-failed") {
     say(`OpenBots' prebuilt tools fail their trial on this computer, so nothing changed: ${result.problem}`);
-    const fix = appArmorFix(layout, result.problem);
-    if (fix) say(`${fix.why}. Run this once yourself (OpenBots never runs sudo): \`${fix.command}\`. It lets only OpenBots' own pinned sandbox tool through; undo: \`${fix.undo}\``);
+    const fix = sudoStep(layout, { problem: result.problem });
+    if (fix) say(stepLine(fix));
     process.exitCode = 1;
   } else {
     for (const [name, entry] of Object.entries(result.manifest.bin)) say(`${name}: ${entry.version ?? "version unknown"}, sha256 ${entry.sha256} (this release's pin)`);
     say(`from ${result.source.label}; wrote ${path.join(controlPaths(layout).toolsDir, TOOLS_MANIFEST)}`);
   }
   sayReport(report, say);
+  // Installed or not, Claude Code would still run the computer's own one ahead of them.
+  const step = action !== "trial-failed" && report.refused ? sudoStep(layout, { refused: report.refused }) : null;
+  if (step) say(stepLine(step, ", then `openbots setup`"));
   if (action === "installed") sayRecorded(report, say, "this computer can't run them (see the trial above); build them by hand instead (docs/guide/sandbox-without-root.md)");
   // The browser a Bot's computer runs (computer/browserInstall.mjs), when the caller asks for it (the CLI does).
   if (browser) await browser(controlPaths(layout), { say });
 }
 
-/** `openbots tools <sub>`; `install` returns a promise (it may download), the others finish synchronously. */
-export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform = process.platform, macTrial, browser = null } = {}) {
+/**
+ * `openbots tools <sub>`; `install` returns a promise (it may download), the others finish
+ * synchronously. `host` (tests): `{ systemPath, rootTools }` for toolsReport and `restricted` for sudoStep.
+ */
+export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform = process.platform, macTrial, browser = null, host = {} } = {}) {
   // A typo is refused on every platform, before the Mac's answer for the three real ones.
   if (!["status", "install", "record"].includes(sub)) {
     die(`unknown tools command ${JSON.stringify(sub)}: tools status | tools install [--from <dir | URL>] [--force] | tools record --bwrap <file> --socat <file>`, "USAGE");
@@ -341,14 +355,15 @@ export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl,
     for (const [name, entry] of Object.entries(manifest.bin)) say(`${name}: ${entry.version ?? "version unknown"}, sha256 ${entry.sha256}`);
     say(`wrote ${path.join(paths.toolsDir, TOOLS_MANIFEST)}`);
   }
-  const report = toolsReport(layout, { ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}) });
+  const { restricted, ...where } = host;
+  const report = toolsReport(layout, { ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}), ...where });
   sayReport(report, say);
   if (sub === "record") sayRecorded(report, say, "build or extract that tool again (docs/guide/sandbox-without-root.md) and record it again");
   else {
-    // status: a sandbox that fails its trial is a failure a script can see (Bots don't start on it)
-    if (report.trial || report.relay || report.own.outdated) process.exitCode = 1;
-    const fix = report.trial ? appArmorFix(layout, report.trial) : null;
-    if (fix) say(`${fix.why}. Run this once yourself (OpenBots never runs sudo): \`${fix.command}\`, then \`openbots setup\`. It lets only OpenBots' own pinned sandbox tool through; undo: \`${fix.undo}\``);
+    // status: a sandbox that fails its trial, or that the Bots' commands may not run in, is a failure a script can see
+    if (report.trial || report.relay || report.own.outdated || report.refused) process.exitCode = 1;
+    const fix = report.trial || report.refused ? sudoStep(layout, { problem: report.trial, refused: report.refused }, restricted === undefined ? {} : { restricted }) : null;
+    if (fix) say(stepLine(fix, ", then `openbots setup`"));
     else if (report.own.dir === null && (report.trial || report.relay)) {
       say("no working sandbox tools here: `openbots tools install` installs OpenBots' prebuilt ones (the copy this release carries, checked against its sha256; `--from <dir>` for another copy), or build them by hand and `openbots tools record` them (docs/guide/sandbox-without-root.md)");
     }

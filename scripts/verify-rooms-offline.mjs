@@ -48,8 +48,8 @@ import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { seatsNotIsolated } from "../apps/openbots/src/control/botsSettingsState.mjs";
 import { MAX_DENIED_BOT_FOLDERS, seatFolder, writeSeatFolder } from "../apps/openbots/src/control/roomSeats.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
-import { botsPath, botsProviderEnvironment, botTmpTooLong, sandboxSupport, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
-import { sandboxKind, writeSessionSettings } from "./lib/offlineSandbox.mjs";
+import { botsPath, botsProviderEnvironment, botTmpTooLong, sandboxSupport } from "../apps/openbots/src/control/sandbox.mjs";
+import { offlineSandboxTools, sandboxKind, writeSessionSettings } from "./lib/offlineSandbox.mjs";
 import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { blocksOfLines, BWRAP_MOUNT, bwrapMountCalls, bwrapRetrier } from "./lib/bwrapRetry.mjs";
@@ -74,12 +74,14 @@ const { values } = parseArgs({
 });
 const native = findNativeClaude(values.claude);
 if (native.error) fail(native.error, 2);
-// Linux: the seat's shells run in bubblewrap from the tools dir; macOS: under Seatbelt, built in.
+// Linux: the seat's shells run in bubblewrap from the tools dir, or from the root-owned folder the
+// step with sudo makes (never copied: botsPath puts it first on the PATH by itself); macOS: under Seatbelt, built in.
 const SEATBELT = sandboxKind(process.platform) === "seatbelt";
 const seatbelt = SEATBELT ? sandboxSupport({ platform: "darwin" }) : null;
-const tools = SEATBELT ? null : usableToolsBin(values.tools);
+const linuxTools = SEATBELT ? null : offlineSandboxTools(values.tools);
+const tools = linuxTools?.toolsBin ?? null;
 if (SEATBELT && !seatbelt.available) fail(`no sandbox: ${seatbelt.missing.join("; ")}: the seat's shell checks need Seatbelt`, 2);
-if (!SEATBELT && !tools) fail(`no sandbox tools in ${values.tools}: the seat's shell checks need bubblewrap (npm run openbots -- tools install)`, 2);
+if (!SEATBELT && !linuxTools.available) fail(`no sandbox tools in ${values.tools}: the seat's shell checks need bubblewrap (npm run openbots -- tools install)`, 2);
 log(`Claude Code ${native.version} (${native.path})`);
 
 // ---------------------------------------------------------------- the scratch host
@@ -153,12 +155,12 @@ if (tooLong !== null) {
 }
 fs.mkdirSync(paths.botTmpDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(paths.serverHome, { recursive: true, mode: 0o700 });
-for (const binary of SEATBELT ? [] : ["bwrap", "socat"]) {
+for (const binary of tools === null ? [] : ["bwrap", "socat"]) {
   write(path.join(paths.toolsDir, "bin", binary), "");
   fs.copyFileSync(path.join(tools, binary), path.join(paths.toolsDir, "bin", binary));
   fs.chmodSync(path.join(paths.toolsDir, "bin", binary), 0o555);
 }
-if (!SEATBELT) fs.copyFileSync(path.join(path.dirname(tools), "sandbox-tools.json"), path.join(paths.toolsDir, "sandbox-tools.json"));
+if (tools !== null) fs.copyFileSync(path.join(path.dirname(tools), "sandbox-tools.json"), path.join(paths.toolsDir, "sandbox-tools.json"));
 
 const MARK = "OFFLINE-ROOM-SECRET";
 const bot = (slug) => {

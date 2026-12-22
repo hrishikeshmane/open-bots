@@ -429,6 +429,7 @@ ignore (`writeSessionSettings`): [verify-suites.md](verify-suites.md#before-you-
 | Suite | Needs | Checks | Time here | Nightly on | Run it |
 | --- | --- | --- | --- | --- | --- |
 | `npm run verify:bots-offline -- --tools <dir> --ports <a-b>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent, a short `OPEN_BOTS_DEV_DIR` | 156 | 922 s (load 21-26) | Linux and macOS | after a Claude update; before landing a change to the bots settings, the sandbox or a Bot's PATH or env |
+| `node scripts/verify-bot-command.mjs --expect refused \| runs:<bwrap> --claude <path> --tools <dir>` | native Claude, bwrap and socat in `<dir>` or the root-owned folder | 1 | 10 s | the `ubuntu-stock` workflow (weekly, and on a change to the sandbox) | to see what one plain command of a Bot does on this computer, with the settings the launcher writes here |
 | `npm run verify:codex-bots-offline -- --no-stamp --codex <path> --scratch <dir>` | native Codex, `unshare -Urn`; behind a wrapper `codex`, this machine's settings with the wrapper's `OPEN_BOTS_HOME_POINTERS` (the header says which it got) | 63 (59 with no wrapper) | 119 s (load 117) | Linux (it tests Codex's Linux sandbox: on a Mac it stops before any Codex runs) | after a Codex update; before landing a change to `codexBotsConfig.mjs` (without `--no-stamp` a passing run stamps `control/codex-verified.json` in the dev root and in the installed root, each where its `control/` folder exists; the Codex Bots e2e read the dev root's) |
 | `npm run verify:computer-offline -- --codex <path> --fixture-port … --api-port …` | Chrome's headless shell, native Claude and Codex, bwrap and socat in `<OPEN_BOTS_DEV_DIR>/tools/bin` with `<OPEN_BOTS_DEV_DIR>/tools/sandbox-tools.json`, `unshare -Urn` | 65 | 55 s (load 20) | Linux (the Bots' browser box is Linux only: on a Mac it is one SKIP) | after a Claude, Codex or browser pin update; before landing a change under `apps/openbots/src/computer/` |
 | `npm run verify:rooms-offline -- --tools <dir>` | native Claude, bwrap and socat in `<dir>` with `sandbox-tools.json` in its parent (macOS: Seatbelt, built in, no `--tools`; the four /proc checks are N/A there) | 36 | 72 s (load 118) | Linux and macOS | after a Claude update; before landing a change to group chat seats or their settings |
@@ -467,7 +468,8 @@ with `apply-seccomp: write /proc/self/setgroups (nested userns is capability-res
 Claude Code 2.1.352 runs the runner's `/usr/bin/bwrap` (0.11.1, under Ubuntu's
 `bwrap-userns-restrict` profile) ahead of OpenBots' copy, and its seccomp stage is refused there
 ([sandbox.md](sandbox.md#which-bwrap-claude-code-runs)). That failed closed: no command ran. That
-bwrap is also older than OpenBots' floor, so OpenBots now refuses it. Removing Ubuntu's package
+bwrap is also older than OpenBots' floor, so OpenBots now refuses it (setup's step for it puts
+OpenBots' own copy first: the `ubuntu-stock` workflow's second job). Removing Ubuntu's package
 with apt there also removes Chrome and GNOME's image loaders, so the nightly's suite and safety jobs
 remove the package alone (`dpkg --remove --force-depends`), and OpenBots' recorded tools are the
 ones Claude runs, as on the runners before 2.1.352. bots-offline's check (e-bwrap)

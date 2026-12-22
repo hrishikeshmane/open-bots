@@ -7,7 +7,7 @@ import { after, describe, it } from "node:test";
 
 import { checkToolsBin, TOOLS_MANIFEST } from "../src/control/sandbox.mjs";
 import { resolveLayout } from "../src/paths.mjs";
-import { recordTools, toolsCommand, toolsReport, toolVersion } from "../src/toolsCli.mjs";
+import { recordTools, systemToolsWork, toolsCommand, toolsReport, toolVersion } from "../src/toolsCli.mjs";
 import { BWRAP_PRINTING_STAND_IN, BWRAP_UNSHARE_STAND_IN, SOCAT_STAND_IN, unshareWorks, writeExecutable } from "./sandboxStandIns.mjs";
 
 const script = (file, text) => {
@@ -209,6 +209,38 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.ok(tried.includes(path.join(system, "bwrap")));
   });
 
+
+  it("status: Ubuntu 26.04 with the restriction off (an old bwrap whose own profile refuses the stage too) ends on the old one and its step, exit 1; the refused stage alone is no such step", { skip: process.platform === "linux" && process.arch === "x64" ? false : "OpenBots' pinned tools are Linux x64 builds" }, () => {
+    const system = path.join(root, "system-old");
+    for (const name of ["bwrap", "socat"]) writeExecutable(path.join(system, name), "#!/bin/sh\nexit 0\n");
+    recordTools(path.join(root, "state", "tools"), { bwrap: script(path.join(root, "new", "bwrap"), 'echo "bubblewrap 0.13.1"') });
+    const nested = "the commands it starts can't make a user namespace of their own with capabilities";
+    const run = (says, restricted = false) => {
+      const said = [];
+      const before = process.exitCode;
+      process.exitCode = undefined;
+      toolsCommand("status", {}, layout, { say: (line) => said.push(line), die: assert.fail, trials: { bwrap: (file) => (file.startsWith(system) ? nested : null), socat: () => null }, versionOf: () => says, host: { systemPath: system, rootTools: null, restricted } });
+      const code = process.exitCode;
+      process.exitCode = before;
+      return { said, code };
+    };
+    const old = run("bubblewrap 0.11.1");
+    assert.equal(old.code, 1);
+    assert.match(old.said.at(-2), /^Bots can't run commands: .*system-old\/bwrap is 0\.11\.1, older than 0\.12\.0/);
+    assert.match(old.said.at(-1), /Run this once yourself \(OpenBots never runs sudo\): `sudo sh .*apparmor-setup\.sh --copy-only`, then `openbots setup`\. It puts OpenBots' own pinned copy ahead of it and changes nothing else; undo: `sudo sh .*apparmor-setup\.sh --remove`$/);
+    const unread = run(null);
+    assert.equal(unread.code, 1);
+    assert.match(unread.said.at(-2), /system-old\/bwrap doesn't say its version/);
+    const newer = run("bubblewrap 0.12.0");
+    assert.ok(!newer.said.join("\n").includes("--copy-only"));
+    assert.match(newer.said.join("\n"), /Claude Code runs .*system-old\/bwrap ahead of it; its sandbox trial: FAILS: the commands it starts can't make/);
+  });
+
+  it("the system's own tools don't count when its bwrap is old or doesn't say its version", () => {
+    const report = (systemBwrapVersion) => ({ system: { bwrap: "/x/bwrap", socat: "/x/socat" }, systemBwrapVersion });
+    const works = { bwrap: () => null, socat: () => null };
+    assert.deepEqual(["bubblewrap 0.12.0", "bubblewrap 0.11.1", null].map((says) => systemToolsWork(report(says), works)), [true, false, false]);
+  });
 
   // Real tools only where the run names them (never found under $HOME): OPEN_BOTS_TEST_TOOLS_BIN or $OPEN_BOTS_DEV_DIR/tools/bin.
   const devTools = process.env.OPEN_BOTS_TEST_TOOLS_BIN || (process.env.OPEN_BOTS_DEV_DIR ? path.join(process.env.OPEN_BOTS_DEV_DIR, "tools", "bin") : "");

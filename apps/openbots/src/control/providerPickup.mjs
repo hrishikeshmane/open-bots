@@ -8,7 +8,11 @@
 //      denies name the new dir before any session runs from it;
 //   2. each Bots instance whose managed environment T3 doesn't hold yet upserted with it, and one
 //      that doesn't exist yet registered once its CLI is found (Codex Bots appear with no Set up);
-//   3. the instances whose CLI changed probed again.
+//   3. the instances whose CLI changed probed again;
+//   4. the Bots' settings again when the bwrap Claude Code would run their commands in became one
+//      OpenBots takes, or stopped being one (a package update, the sandbox step with sudo or its
+//      undo): they deny the shell meanwhile (botsRules.mjs). Denied before 2, opened only after it,
+//      so no session still on the old PATH is given its shell back.
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -18,7 +22,7 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3CliAsync, revokeWithT3CliAsync } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
-import { botsLauncherPlan, cliInstallDirs, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
+import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, sandboxToolsBin } from "./sandbox.mjs";
 import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
 
 export const PICKUP_EVERY_MS = 30_000;
@@ -155,9 +159,12 @@ function asStored(current, wanted, sent) {
  * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null }) {
   const home = paths.homes?.[0];
   let last = null;
+  const refusedNow = () => (platform !== "linux" ? "null" : JSON.stringify(refusedBwrap ? refusedBwrap() : refusedClaudeBwrap(botsPath({ env, toolsBin: sandboxToolsBin(paths), home, installDirs: fixedDirs ?? cliInstallDirs() }))));
+  /** The bwrap the Bots' settings refuse (refusedClaudeBwrap, as text), as of the last whole look; at first as of this start, whose own ensure wrote them. */
+  let lastRefused = refusedNow();
   const sent = new Map();
   /** Instance id -> when its update was first held for a reply (epoch ms). */
   const heldSince = new Map();
@@ -175,7 +182,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     if (settings === null) return null;
     const instances = settings.providerInstances ?? {};
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
-    if (found.claude && (changed.claude || !instances["claude-bots"])) await ensureBots();
+    const refused = refusedNow();
+    const shellChanged = refused !== lastRefused;
+    if (found.claude && (changed.claude || !instances["claude-bots"] || (shellChanged && refused !== "null"))) await ensureBots();
     if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
     const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform });
     const managed = {
@@ -228,7 +237,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       for (const upsert of due) log(`providers: ${upsert.created ? "registered" : "updated"} ${upsert.instanceId}`);
     }
     if (plan.owner !== null) writeOwnerProviderNames(paths.controlDir, plan.owner);
+    if (found.claude && shellChanged && refused === "null") await ensureBots();
     last = signatures;
+    lastRefused = refused;
     return held.length > 0 ? { upserts: due, refresh, held } : { upserts: due, refresh };
   };
   return {

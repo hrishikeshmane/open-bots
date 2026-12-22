@@ -11,6 +11,10 @@ import {
   botsPath,
   botsSandboxSupport,
   botTmpTooLong,
+  bwrapVersionText,
+  isPinnedBwrap,
+  refusedBwrap,
+  UNREAD_BWRAP_MESSAGE,
   bwrapBelowFloor,
   BWRAP_FLAW_MESSAGE,
   BWRAP_MIN_VERSION,
@@ -43,6 +47,7 @@ import {
   TRIAL_RETRY,
   usableToolsBin,
 } from "../src/control/sandbox.mjs";
+import { bundledToolsDir } from "../src/prebuiltTools.mjs";
 import { evaluateSandboxProbe, SANDBOX_PROBE_COMMAND } from "../src/control/sandboxProbe.mjs";
 import { MANAGED_BOTS_ENVIRONMENT } from "../src/control/sandboxProviderEnv.mjs";
 import { childrenOf, compareNamespaces, fdLink, namespaceLinks, pickAnswering, processTree, TRIAL_HOLD, TRIAL_READY, trialPipeHolders } from "../src/control/bwrapTrialRunner.mjs";
@@ -229,18 +234,19 @@ describe("sandbox tools on the bots PATH", () => {
     const asked = [];
     const record = (answer) => (file, options) => (asked.push([path.basename(file), options.sha256]), answer);
     // No real system dir here: a /usr/bin/bwrap of this host would be tried too (the next test).
-    const ok = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: record(null), relayTrial: record(null) });
+    const versionOf = () => "bubblewrap 0.13.1";
+    const ok = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], versionOf, trial: record(null), relayTrial: record(null) });
     assert.deepEqual(ok, { available: true, missing: [], binaries: { bwrap: path.join(tools, "bwrap"), socat: path.join(tools, "socat") }, toolsBin: tools, warnings: [] });
     assert.deepEqual(asked, [["bwrap", sha256(SCRIPT)], ["socat", sha256(SCRIPT)]], "each trial gets the hash sandbox-tools.json records");
-    const broken = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: () => "setting up uid map: Permission denied", relayTrial: () => null });
+    const broken = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], versionOf, trial: () => "setting up uid map: Permission denied", relayTrial: () => null });
     assert.deepEqual(broken.missing, ["bwrap (fails the sandbox trial: setting up uid map: Permission denied)"]);
-    const noRelay = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: () => null, relayTrial: () => "nothing arrived" });
+    const noRelay = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], versionOf, trial: () => null, relayTrial: () => "nothing arrived" });
     assert.deepEqual(noRelay.missing, ["socat (fails the relay trial: nothing arrived)"]);
     install(["bwrap", "socat"], { bwrap: "0".repeat(64) });
-    const changed = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], trial: () => null, relayTrial: () => null });
+    const changed = sandboxSupport({ platform: "linux", env, toolsBin: tools, nodeBin, systemDirs: [], versionOf, trial: () => null, relayTrial: () => null });
     assert.equal(changed.available, false);
     assert.match(changed.missing[0], /^sandbox tools changed: bwrap sha256/);
-    const none = sandboxSupport({ platform: "linux", env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], trial: () => null, relayTrial: () => null });
+    const none = sandboxSupport({ platform: "linux", env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], versionOf, trial: () => null, relayTrial: () => null });
     assert.deepEqual(none.missing, ["bwrap", "socat"]);
     assert.deepEqual(sandboxSupport({ platform: "darwin", env, macTrial: () => null }), { available: true, missing: [], warnings: [], binaries: { "sandbox-exec": SEATBELT_BINARY }, toolsBin: null });
     assert.deepEqual(sandboxSupport({ platform: "darwin", env, macTrial: () => "sandbox_apply: Operation not permitted" }).missing, ["sandbox-exec (fails the sandbox trial: sandbox_apply: Operation not permitted)"]);
@@ -343,6 +349,60 @@ describe("sandbox tools on the bots PATH", () => {
     const recorded = sandboxSupport({ platform: "linux", env: { PATH: own }, toolsBin: tools, nodeBin, systemDirs: [], trial: pass, relayTrial: pass, versionOf: () => assert.fail("a recorded bwrap is judged by its recorded version") });
     assert.deepEqual([recorded.available, recorded.warnings, recorded.binaries.bwrap], [true, [], path.join(tools, "bwrap")]);
     install();
+  });
+
+  it("refuses a bwrap that doesn't say its version, wherever Claude Code would run it from, and knows OpenBots' own pinned build by its hash alone", () => {
+    install();
+    const pass = () => null;
+    const sys = path.join(root, "unread-bin");
+    for (const name of ["bwrap", "socat"]) executable(path.join(sys, name));
+    const ownership = (dir, options) => (dir === sys && options.owner === "root" ? null : ownershipProblem(dir, options));
+    const env = { PATH: serverPath() };
+    const base = { platform: "linux", env, nodeBin, trial: pass, relayTrial: pass, versionOf: () => null, ownership };
+    // The distribution's, ahead of OpenBots' own (Claude Code 2.1.352): it passes its trial, and still.
+    const distro = sandboxSupport({ ...base, toolsBin: null, systemDirs: [sys] });
+    assert.equal(distro.available, false);
+    assert.deepEqual(distro.refusedBwrap, { file: path.join(sys, "bwrap"), version: null, recorded: false });
+    assert.deepEqual(distro.missing, [`bwrap (${path.join(sys, "bwrap")} doesn't say its version, so it can't be told from one older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it)`]);
+    // One the person recorded, with no version kept beside its hash: `tools install` replaces it.
+    const recorded = sandboxSupport({ ...base, toolsBin: tools, systemDirs: [] });
+    assert.deepEqual([recorded.available, recorded.missing, recorded.refusedBwrap.recorded], [false, [UNREAD_BWRAP_MESSAGE], true]);
+    // OpenBots' own pinned bytes, in the tools dir and in the root-owned folder: never asked, never refused.
+    const pins = { [process.arch]: { tools: { bwrap: { sha256: sha256(SCRIPT) }, socat: { sha256: sha256(SCRIPT) } } } };
+    const never = () => assert.fail("the pinned build is known by its hash");
+    const inTools = sandboxSupport({ ...base, toolsBin: tools, systemDirs: [], pins, versionOf: never });
+    assert.deepEqual([inTools.available, inTools.missing, "refusedBwrap" in inTools], [true, [], false]);
+    const inRoot = sandboxSupport({ ...base, toolsBin: null, systemDirs: [], pins, rootTools: { dir: sys, owner: "user", pins }, versionOf: never });
+    assert.deepEqual([inRoot.available, inRoot.missing, inRoot.binaries.bwrap], [true, [], path.join(sys, "bwrap")]);
+    // Other bytes are not it, though they sit in the same place.
+    assert.equal(isPinnedBwrap(path.join(sys, "bwrap"), { pins }), true);
+    fs.appendFileSync(path.join(sys, "bwrap"), "# changed\n");
+    assert.equal(isPinnedBwrap(path.join(sys, "bwrap"), { pins }), false);
+    assert.equal(isPinnedBwrap(path.join(sys, "absent"), { pins }), false);
+    fs.rmSync(sys, { recursive: true, force: true });
+  });
+
+  it("knows the pinned bwrap this package carries by its real pin", { skip: process.platform === "linux" && process.arch === "x64" ? false : "OpenBots' pinned tools are Linux x64 builds" }, () => {
+    const carried = path.join(bundledToolsDir(), "bwrap");
+    assert.equal(isPinnedBwrap(carried), true);
+    assert.equal(refusedBwrap(carried, { versionOf: () => assert.fail("never asked") }), null);
+  });
+
+  it("asks a bwrap for its version again a minute after it said none", () => {
+    const file = path.join(root, "shy", "bwrap");
+    executable(file);
+    let at = 0;
+    let says = "";
+    const run = () => ({ stdout: says, stderr: "" });
+    const ask = () => bwrapVersionText(file, { run, now: () => at });
+    assert.equal(ask(), null);
+    says = "bubblewrap 0.13.1\n";
+    assert.equal(ask(), null, "not on every look");
+    at = TRIAL_RETRY.failureTtlMs;
+    assert.equal(ask(), "bubblewrap 0.13.1");
+    says = "";
+    at *= 10;
+    assert.equal(ask(), "bubblewrap 0.13.1", "a version that was read stays");
   });
 
   it("skips empty PATH entries and non-files when looking up a binary", () => {

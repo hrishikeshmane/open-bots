@@ -22,8 +22,18 @@ export const SANDBOX_FOLDER_TOO_LONG_SUMMARY = "Bots can't start: the folder Ope
  */
 export const SANDBOX_NESTED_USERNS_SUMMARY = "Bots can't run commands on this computer: its AppArmor keeps Claude Code's sandbox from starting them.";
 
-/** The sandbox row's summary when the bwrap Claude Code runs is a distribution's below 0.12.0 (the launcher's oldClaudeBwrapProblem). */
-export const SANDBOX_OLD_BWRAP_SUMMARY = "Bots can't start: the sandbox tool Claude Code runs here has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).";
+/**
+ * The sandbox row's summaries when the bwrap Claude Code would run for the Bots' commands is a
+ * distribution's below 0.12.0, or one that doesn't say its version (the launcher's
+ * oldClaudeBwrapProblem). The Bots' settings refuse every command meanwhile; they still answer.
+ */
+export const SANDBOX_OLD_BWRAP_SUMMARY = "Bots can't run commands: the sandbox tool Claude Code would run them in has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).";
+export const SANDBOX_UNREAD_BWRAP_SUMMARY = "Bots can't run commands: the sandbox tool Claude Code would run them in doesn't say its version, so it may have a known flaw (CVE-2026-87766).";
+/** Either of those two. */
+export const isRefusedBwrapSummary = (summary: string): boolean => summary === SANDBOX_OLD_BWRAP_SUMMARY || summary === SANDBOX_UNREAD_BWRAP_SUMMARY;
+
+/** The launcher's words for a bwrap whose version it could not read (sandbox.mjs refusedBwrapWords). */
+export const UNREAD_BWRAP_MARK = "doesn't say its version";
 
 /** The words of the launcher's oldClaudeBwrapProblem line this side reads it by (sandbox.mjs OLD_CLAUDE_BWRAP_MARK). */
 export const OLD_BWRAP_MARK = "and Claude Code runs it for the Bots' commands";
@@ -74,6 +84,11 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   }
   if (blocked.id === "sandbox" && blocked.summary === SANDBOX_NESTED_USERNS_SUMMARY) {
     return { checkId: "sandbox", title: "Bots can't run commands here", message: `${SANDBOX_NESTED_USERNS_SUMMARY} See ${NESTED_USERNS_GUIDE}.`, details: null, action: blocked.action, since: from };
+  }
+  if (blocked.id === "sandbox" && isRefusedBwrapSummary(blocked.summary)) {
+    const step = blocked.commands[0] ?? null;
+    const next = step === null ? firstSentence(blocked.hint).replaceAll("`", "") : `Run ${step} once on the computer your Bots run on, then try again.`;
+    return { checkId: "sandbox", title: "Bots can't run commands here", message: `${blocked.summary} ${next}`, details: null, action: blocked.action, since: from };
   }
   if (blocked.id === "sandbox") {
     // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the

@@ -11,7 +11,7 @@ import type { BotsProviderStatus, ProviderView } from "@open-bots/t3-adapter/typ
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeBotsProviderInfo, sandboxFixOf, type BotsProviderInfo } from "../control/index.ts";
-import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, type ReadinessInput } from "./index.ts";
+import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_UNREAD_BWRAP_SUMMARY, type ReadinessInput } from "./index.ts";
 
 const STEP = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
 const fix = { id: "apparmor", command: STEP, undo: `${STEP} --remove`, why: "this computer's AppArmor stops programs it has no profile for from setting up a sandbox: kernel.apparmor_restrict_unprivileged_userns is 1" };
@@ -155,13 +155,55 @@ describe("Claude Code's sandbox refused inside bubblewrap on the Sandbox row", (
   });
 });
 
-// The launcher's oldClaudeBwrapProblem: the bwrap Claude Code runs is a distribution's below 0.12.0.
-const OLD = "bwrap (/usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it)";
+// The launcher's oldClaudeBwrapProblem: the bwrap Claude Code would run is a distribution's below
+// 0.12.0, or doesn't say its version. The Bots' settings refuse every command meanwhile.
+const TAIL = "and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it)";
+const OLD = `bwrap (/usr/bin/bwrap is 0.11.1, older than 0.12.0, which fixed CVE-2026-87766, ${TAIL}`;
+const UNREAD = `bwrap (/usr/bin/bwrap doesn't say its version, so it can't be told from one older than 0.12.0, which fixed CVE-2026-87766, ${TAIL}`;
+const COPY = `${STEP} --copy-only`;
+const copyFix = { id: "root-copy", command: COPY, undo: `${STEP} --remove`, why: "/usr/bin/bwrap is 0.11.1, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands" };
+const sandboxRow = (sandbox: Record<string, unknown>) => report(info(sandbox)).checks.find((check) => check.id === "sandbox");
 
-describe("an old distribution bwrap that Claude Code runs, on the Sandbox row", () => {
-  it("stops the Bots and says to update or remove it, never to install OpenBots' tools again", () => {
-    const row = report(info({ available: false, missing: [OLD], fix: null })).checks.find((check) => check.id === "sandbox");
+describe("a distribution's bwrap that OpenBots does not take, on the Sandbox row", () => {
+  it("with the step the launcher sends: its command, what it changes and its undo, on the row and a refused run", () => {
+    expect(sandboxFixOf(copyFix)).toEqual(copyFix);
+    const row = sandboxRow({ available: false, missing: [OLD], fix: copyFix });
+    expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_OLD_BWRAP_SUMMARY, commands: [COPY, "openbots setup"] });
+    expect(row?.hint).toContain("changes nothing else");
+    expect(row?.hint).toContain(`To undo it: ${STEP} --remove`);
+    const blocker = botRunBlocker(report(info({ available: false, missing: [OLD], fix: copyFix })));
+    expect(blocker).toMatchObject({ title: "Bots can't run commands here", message: `${SANDBOX_OLD_BWRAP_SUMMARY} Run ${COPY} once on the computer your Bots run on, then try again.` });
+  });
+
+  it("without a step: to update or remove it, never to install OpenBots' tools again", () => {
+    const row = sandboxRow({ available: false, missing: [OLD], fix: null });
     expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_OLD_BWRAP_SUMMARY, commands: [] });
     expect(row?.hint).toMatch(/^Update this computer's bubblewrap package to 0\.12\.0 or newer, or remove it so OpenBots' own build runs/);
+    expect(botRunBlocker(report(info({ available: false, missing: [OLD], fix: null })))?.message).toMatch(/Update this computer's bubblewrap package/);
+  });
+
+  it("one that doesn't say its version is said to be that, not old", () => {
+    expect(sandboxRow({ available: false, missing: [UNREAD], fix: copyFix })).toMatchObject({ blocking: true, summary: SANDBOX_UNREAD_BWRAP_SUMMARY, commands: [COPY, "openbots setup"] });
+  });
+
+  it("Ubuntu 26.04 with the restriction off (the refused stage too): the old bwrap and its step, on the row and a refused run; the stage only when it is what is left", () => {
+    for (const both of [{ missing: [OLD], warnings: [NESTED] }, { missing: [NESTED, OLD], warnings: [] }]) {
+      for (const offered of [copyFix, null]) {
+        const row = sandboxRow({ available: false, ...both, fix: offered });
+        expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_OLD_BWRAP_SUMMARY, commands: offered === null ? [] : [COPY, "openbots setup"] });
+        expect(botRunBlocker(report(info({ available: false, ...both, fix: offered })))?.message).toContain(SANDBOX_OLD_BWRAP_SUMMARY);
+      }
+    }
+    expect(sandboxRow({ available: true, missing: [], warnings: [NESTED], fix: null })?.summary).toBe(SANDBOX_NESTED_USERNS_SUMMARY);
+  });
+
+  it("the restriction on: the AppArmor step's own words, as before", () => {
+    expect(sandboxRow({ available: false, missing: [REFUSED, OLD], fix })).toMatchObject({ summary: SANDBOX_APPARMOR_SUMMARY, commands: [STEP, "openbots setup"] });
+  });
+
+  it("matches the launcher's own words for it", () => {
+    const source = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../apps/openbots/src/control/sandbox.mjs"), "utf8");
+    expect(source).toContain("and Claude Code runs it for the Bots' commands");
+    expect(source).toContain("doesn't say its version, so it can't be told from one older than");
   });
 });

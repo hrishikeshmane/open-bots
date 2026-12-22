@@ -29,7 +29,7 @@ import { readOptions, readState, SETTINGS_FILE, settingsSizeOf } from "./control
 import { codexBotsTooOld } from "./control/codexBotsConfig.mjs";
 import { CODEX_UPDATE_HINT, codexTooOldWords } from "./control/codexFloor.mjs";
 import { controlPaths } from "./control/config.mjs";
-import { botsSandboxSupport, botTmpTooLong, NESTED_USERNS_LINE, nestedUsernsRefused, OLD_CLAUDE_BWRAP_MARK, ownerLoginStore } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, NESTED_USERNS_LINE, nestedUsernsRefused, oldClaudeBwrap, ownerLoginStore } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "./macDevTools.mjs";
 import { homeShort } from "./paths.mjs";
@@ -117,10 +117,9 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     const tooLong = sandbox === undefined ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true, platform, uid: paths.uid }) : null;
     const fix = platform === "darwin" ? "`openbots setup` says what to do" : "`openbots tools install` or `openbots setup`";
     if (tooLong !== null) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: ${tooLong}` });
-    else if (!support.available && !support.fix && support.missing.some((entry) => entry.includes(OLD_CLAUDE_BWRAP_MARK))) {
-      const old = support.missing.find((entry) => entry.includes(OLD_CLAUDE_BWRAP_MARK));
-      blockers.push({ id: "sandbox", text: `the sandbox isn't ready: ${old.replace(/^bwrap \((.*)\)$/su, "$1")}` });
-    } else if (nestedUsernsRefused(support)) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: every command a Bot runs would fail here. ${NESTED_USERNS_LINE}` });
+    else if (!support.available && support.fix?.id === "root-copy") blockers.push({ id: "sandbox", text: `Bots can't run commands yet: ${support.fix.why}. Run \`${support.fix.command}\` once (it puts OpenBots' own copy ahead of it and changes nothing else), then \`openbots setup\`` });
+    else if (!support.available && !support.fix && oldClaudeBwrap(support)) blockers.push({ id: "sandbox", text: `Bots can't run commands yet: ${oldClaudeBwrap(support)}` });
+    else if (nestedUsernsRefused(support)) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: every command a Bot runs would fail here. ${NESTED_USERNS_LINE}` });
     else if (!support.available && support.fix) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: this computer's AppArmor blocks it. Run \`${support.fix.command}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\`` });
     else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): ${fix}` });
   }

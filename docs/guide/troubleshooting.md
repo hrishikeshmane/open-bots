@@ -397,16 +397,40 @@ tools the Bots use. On arm64 there are no pinned tools yet, so setup offers no s
 ## The sandbox tool Claude Code runs has a known flaw
 
 **Setup, `openbots status` or the app says "/usr/bin/bwrap is 0.9.0, older than 0.12.0, which fixed
-CVE-2026-87766, and Claude Code runs it for the Bots' commands".** Claude Code 2.1.352 and later run
-a `bwrap` from a folder root owns ahead of OpenBots' own build, so your distribution's bubblewrap is
-the one that would sandbox your Bots, and that version has a known flaw. OpenBots doesn't start Bots
-on it. Update your distribution's `bubblewrap` package to 0.12.0 or newer, or remove it, then run
-`openbots setup` again: OpenBots' own build is then the one Claude Code runs. Read what removing it
-takes with it first (`sudo apt-get remove --simulate bubblewrap`): on Ubuntu 26.04 it also removes
-Google Chrome and GNOME's image loaders (`glycin-loaders`), and on most desktops Flatpak.
-On Ubuntu with its user-namespace restriction on, the step in
-[Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) puts OpenBots' copy in a
-root-owned folder ahead of it instead (but see the next section: on that road every command still fails today).
+CVE-2026-87766, and Claude Code runs it for the Bots' commands", or that it "doesn't say its
+version".** Claude Code 2.1.352 and later run a `bwrap` from a folder root owns ahead of OpenBots'
+own build, so your distribution's bubblewrap is the one that would sandbox your Bots. That version
+has a known flaw, or OpenBots can't tell that it hasn't, so your Bots' settings refuse every command
+until it is fixed. They still answer you. Debian 12 and Ubuntu 20.04 to 26.04 ship a version this old.
+
+On Linux x64 setup prints one command that fixes it. It looks like this (the path is your install's):
+
+```sh
+sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh --copy-only
+```
+
+OpenBots never runs `sudo` itself. What the step does:
+
+- It copies OpenBots' own pinned `bwrap` and `socat` into `/usr/local/libexec/openbots`, owned by
+  root, and checks each copy's sha256 against the one this release pins. A mismatch installs nothing.
+- Your Bots' commands then run in that copy. A running OpenBots takes it up within a minute, and
+  ends a reply that is under way when it does.
+- It changes no setting and nothing about your distribution's own `bubblewrap`: other programs that
+  use it, such as Flatpak and Chrome, keep it. If this script added its AppArmor file before, it
+  takes that out, because the file would keep the copy's commands from starting.
+
+To undo it, run the same command with `--remove` in place of `--copy-only`. After an update that
+changes the pinned tools, setup asks for the step again.
+
+You can instead update your distribution's `bubblewrap` to 0.12.0 or newer where there is one, or
+remove the package. Read what removing it takes with it first
+(`sudo apt-get remove --simulate bubblewrap`): on Ubuntu 26.04 it also removes Google Chrome and
+GNOME's image loaders (`glycin-loaders`), and on most desktops Flatpak. On arm64 there are no pinned
+tools yet, so those two are the ways there.
+
+On Ubuntu with its user-namespace restriction on (the default), setup prints the step in
+[Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) instead, which puts the
+same copies in the same folder (but see the next section: on that road every command still fails today).
 
 ## Every command a Bot runs fails
 
@@ -423,7 +447,10 @@ Where this happens, measured on GitHub's Ubuntu machines:
   (`bwrap-userns-restrict`) whose commands get no capabilities. Claude Code 2.1.352 and later run
   a `bwrap` from a folder root owns (`/usr/bin/bwrap` here) ahead of OpenBots' own copy, so this
   happens even with `kernel.apparmor_restrict_unprivileged_userns` set to 0. `openbots tools
-  status` shows the line "Claude Code runs /usr/bin/bwrap ahead of it".
+  status` shows the line "Claude Code runs /usr/bin/bwrap ahead of it". That bubblewrap is also too
+  old, so OpenBots says that first, and with the restriction off
+  [the step for it](#the-sandbox-tool-claude-code-runs-has-a-known-flaw) fixes both: Ubuntu's
+  profile is for its own `/usr/bin/bwrap` only.
 - **Ubuntu 23.10 and later with the restriction on** (the default), after the step in
   [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox): the step lets
   OpenBots' copy set up the sandbox, and gives the commands it starts no capabilities, as Ubuntu's

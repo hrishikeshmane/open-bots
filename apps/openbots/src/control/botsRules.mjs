@@ -27,6 +27,7 @@ import {
   PROTECTED_DIRS,
   SELF_DRIVING_TOOLS,
   SKILL_TOOL_DENY,
+  SHELL_TOOLS,
   T3_ASK_TOOLS,
   T3_DENIED_TOOLS,
   T3_GUARDED_TOOLS,
@@ -299,6 +300,8 @@ export function managedRules(
     // goes too: its `agent({ agentType })` resolves host agents from the same registry and a bare
     // `Agent` deny does not stop it (checked on 2.1.296).
     ...(agentToolReasons.length > 0 ? AGENT_TOOL_DENY : []),
+    // Claude Code would run the Bots' commands in a bwrap OpenBots does not take: no commands.
+    ...(options.sandbox === "required" && sandbox.refusedBwrap ? SHELL_TOOLS : []),
   ];
   // Claude matches these with node-ignore, whose default ignores case: `agents.md` and `.CLAUDE/…`
   // are denied too, as a case-insensitive filesystem needs (verify:bots-offline (b-case), measured
