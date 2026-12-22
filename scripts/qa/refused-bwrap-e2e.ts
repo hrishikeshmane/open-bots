@@ -93,6 +93,10 @@ const put = (from: string) => {
 };
 // The control runs in a new enough one of the computer's own.
 put(pinned);
+// And a socat, which a runner lacks: with none at all Claude Code doesn't start (a person has OpenBots' recorded one).
+fs.rmSync("/usr/local/bin/socat", { force: true });
+fs.copyFileSync(path.join(path.dirname(pinned), "socat"), "/usr/local/bin/socat");
+fs.chmodSync("/usr/local/bin/socat", 0o755);
 
 // ---- a private launcher and server -----------------------------------------------------------
 const stub = await startClaudeStubModel({});
@@ -212,6 +216,8 @@ try {
     fs.writeFileSync(stop, "");
     await done;
     const seen = (JSON.parse(out || "[]") as Array<{ exe: string; command: boolean }>).filter((entry) => entry.command).map((entry) => entry.exe);
+    // A turn that never reached the model would leave its command to the next one: nothing after it would mean anything.
+    if (stub.results.length === answers) throw new Error(`turn ${serial} never asked for its command (run ${chat?.runs.at(-1)?.status ?? "none"}): Claude Code did not start?`);
     return { ran: fs.existsSync(path.join(bot.folder, file)), cards, run: chat?.runs.at(-1)?.status ?? null, said: stub.results.slice(answers).map((result) => result.text.slice(0, 160)), seen };
   };
   type Turn = Awaited<ReturnType<typeof turn>>;

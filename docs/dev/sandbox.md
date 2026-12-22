@@ -83,10 +83,10 @@ What reads the answer, and what each does with it. Only the first and the last t
 | A Bot's browser (`findSandboxTools`) | runs only in OpenBots' recorded or carried bwrap, else doesn't start |
 | Claude Code itself (2.1.352, measured) | no `bwrap` or no `socat`: refuses to start. One that fails, or a temp folder too long: starts, answers, and refuses every command |
 
-Codex takes the first `bwrap` on its PATH and never one that is root's first, and OpenBots' recorded
-tools come first there, so a Codex Bot runs OpenBots' build even with an old one of the
-distribution's installed. Without recorded tools (arm64, where there are none to install) it runs
-the distribution's, whatever its version.
+Codex (0.166.0, measured) runs the first `bwrap` on its PATH, whoever owns it, else its bundled one.
+OpenBots' recorded tools come first there, so a Codex Bot runs OpenBots' build even with an old one
+of the distribution's installed. Without recorded tools (arm64, where OpenBots carries none) it runs
+the distribution's, whatever its version: nothing refuses that one for Codex Bots.
 
 One order everywhere, for setup, `openbots status`, `tools status`, the Sandbox row, the setup
 screen and a refused run: what blocks and can be fixed first (the old bwrap, with its step), the
