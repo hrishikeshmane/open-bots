@@ -7,7 +7,9 @@
 //   1. the Bots' settings (claude-bots) or config.toml (codex-bots) ensured first, so their write
 //      denies name the new dir before any session runs from it;
 //   2. each Bots instance whose managed environment T3 doesn't hold yet upserted with it, and one
-//      that doesn't exist yet registered once its CLI is found (Codex Bots appear with no Set up);
+//      that doesn't exist yet registered once its CLI is found (Codex Bots appear with no Set up),
+//      unless the server's settings, read again after the ensure, have it by then (setup or a
+//      script registered it while this look waited) or can't be read;
 //   3. the instances whose CLI changed probed again.
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
 import * as crypto from "node:crypto";
@@ -218,6 +220,17 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       due.push(upsert);
     }
     for (const instanceId of [...heldSince.keys()]) if (!upserts.some((upsert) => upsert.instanceId === instanceId)) heldSince.delete(instanceId);
+    // A registration was planned from the read at the top, before this look's awaits (the Bots'
+    // ensure can wait on the settings lock for seconds). Read again: an instance there now (setup
+    // registered it meanwhile), or settings unreadable now, is not written over; the next look
+    // plans from what is there. A write over it would replace a config a reply may be running on.
+    if (due.some((upsert) => upsert.created)) {
+      const fresh = readT3Settings(paths.t3SettingsFile);
+      for (let index = due.length - 1; index >= 0; index -= 1) {
+        const { created, instanceId } = due[index];
+        if (created && (fresh === null || (fresh.providerInstances ?? {})[instanceId] != null)) due.splice(index, 1);
+      }
+    }
     const upserted = new Set(due.map((upsert) => upsert.instanceId));
     const refresh = PICKUP_CLIS.filter(({ command, instanceId }) => upserted.has(instanceId) || (changed[command] && last !== null && instances[instanceId] && !held.includes(instanceId))).map(({ instanceId }) => instanceId);
     if (due.length > 0 || refresh.length > 0) {
