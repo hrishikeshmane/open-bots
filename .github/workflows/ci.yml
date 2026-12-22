@@ -58,3 +58,32 @@ jobs:
           name: e2e-sample
           path: ${{ runner.temp }}/e2e
           retention-days: 7
+
+  # The phone app's typecheck and unit tests. A job of its own: its Expo/React Native toolchain is
+  # opt-in (`npm run setup:mobile`), and `check` proves a checkout without it. No simulator, no
+  # native build, no Expo account.
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The submodule comes in its own step, shallow and not recursive, for the reason `check` gives.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Submodule
+        run: git submodule update --init --depth 1 vendor/t3code
+      # --ignore-scripts: a library's install script downloads parser sources checked against no
+      # digest. Only a native build needs them.
+      - name: Install, the phone's toolchain included
+        run: node scripts/overlay.mjs install --opt-in --ignore-scripts
+      - name: Phone app typecheck
+        run: node scripts/ws.mjs typecheck @open-bots/bot-mobile
+      - name: Phone app unit tests
+        if: ${{ !cancelled() }}
+        run: node scripts/ws.mjs test @open-bots/bot-mobile

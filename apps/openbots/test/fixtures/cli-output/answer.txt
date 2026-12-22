@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: answer takes a card: openbots answer <card id> --preview (`openbots status --bots` lists the cards)
-[openbots] USAGE: Run `openbots --help` for the commands and options.
+[openbots] Run `openbots --help` for the commands and options. (USAGE)

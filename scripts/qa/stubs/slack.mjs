@@ -277,7 +277,10 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
     grid(value) {
       grid = value === null ? null : { enterpriseId: value.enterpriseId, install: value.install === true, users: { ...(value.users ?? {}) } };
     },
-    /** A DM from `user` (an events_api envelope). Returns `{ envelopeId, eventId, ts, channel, delivered }`. */
+    /**
+     * A DM from `user` (an events_api envelope). Returns `{ envelopeId, eventId, ts, channel, delivered }`.
+     * @param {{ user: string, text?: string, ts?: string, files?: ReadonlyArray<object>, team?: string, channel?: string, to?: string, extra?: object }} dm
+     */
     dm({ user, text = "", ts = nowTs(), files: attached, team = teamId, channel = dmChannelOf(user), to = "one", extra = {} }) {
       const event = { type: "message", channel, user, text, ts, team, channel_type: "im", event_ts: ts, ...(attached ? { files: attached, subtype: "file_share" } : {}), ...extra };
       remember(channel, { type: "message", user, text, ts, team, ...(attached ? { files: attached, subtype: "file_share" } : {}), ...extra });
@@ -341,7 +344,10 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
       if (ms > 0) slowed.set(method, { ms, match });
       else slowed.delete(method);
     },
-    /** A file the stub serves; returns the Slack file object for a DM's `files`. */
+    /**
+     * A file the stub serves; returns the Slack file object for a DM's `files`.
+     * @param {{ name: string, content: string | Buffer, mime?: string, size?: number }} file `size`: what the stub claims, when not the real one
+     */
     addFile({ name, content, mime = "application/octet-stream", size }) {
       const id = `F${String(++seq).padStart(8, "0")}`;
       const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content));

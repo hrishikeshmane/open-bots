@@ -8,7 +8,7 @@ describe("status words", () => {
   it("prints what happened, then the word and its next step, without a stack unless verbose", () => {
     const error = new Error("boom");
     const plain = failureText(error, "INTERNAL");
-    assert.equal(plain.lines, `[openbots] error: boom\n[openbots] INTERNAL: ${STATUS_WORDS.INTERNAL}\n`);
+    assert.equal(plain.lines, `[openbots] error: boom\n[openbots] ${STATUS_WORDS.INTERNAL} (INTERNAL)\n`);
     assert.doesNotMatch(plain.lines, /\n\s+at\s/);
     assert.match(failureText(error, "INTERNAL", { verbose: true }).text, /^Error: boom\n\s+at\s/);
     // a child's stderr keeps its message lines, never its stack frames
@@ -23,7 +23,7 @@ describe("status words", () => {
     assert.equal(said("OpenBots isn't set up on this computer yet: `openbots setup` sets it up and opens it", "SERVER_MISSING"), "OpenBots isn't set up on this computer yet");
     assert.equal(said("the service x didn't come up within 2 minutes. See ~/log (`openbots logs --service`)", "SERVICE_FAILED"), "the service x didn't come up within 2 minutes. See ~/log", "a closing aside");
     assert.equal(said("the disk holding ~/s is full, so the server couldn't save anything: free up some space on it, then run this again", "DISK_FULL"), "the disk holding ~/s is full, so the server couldn't save anything", "no command, the step's own words");
-    assert.equal(failureText(new Error("remote access is off: `openbots url` turns it on"), "REMOTE_OFF").lines, `[openbots] error: remote access is off\n[openbots] REMOTE_OFF: ${STATUS_WORDS.REMOTE_OFF}\n`);
+    assert.equal(failureText(new Error("remote access is off: `openbots url` turns it on"), "REMOTE_OFF").lines, `[openbots] error: remote access is off\n[openbots] ${STATUS_WORDS.REMOTE_OFF} (REMOTE_OFF)\n`);
   });
 
   it("keeps a clause that says more than the word's step", () => {

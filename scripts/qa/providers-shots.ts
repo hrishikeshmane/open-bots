@@ -23,11 +23,8 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS launcher modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { installFakeFixture, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -193,21 +190,23 @@ try {
       return [];
     }
   });
+  // Words that were read and say none of these; nothing read is no answer.
+  const never = (words: RegExp, text: unknown) => typeof text === "string" && text.trim() !== "" && !words.test(text);
   const find = (key: string) => parsed.find((value) => value[key] === true) as Record<string, unknown> | undefined;
   const providers = find("providers");
   check("Models and usage opens Your Bots, after General, Notifications and Voice", JSON.stringify((providers?.nav as Array<string> | undefined)?.slice(0, 4)) === '["general","notifications","voice","usage"]', providers?.nav);
   check("one row each for Claude and Codex", JSON.stringify((providers?.rows as Array<string> | undefined)?.map((row) => row.split(":")[0])) === '["provider-claude","provider-codex"]', providers?.rows);
-  check("no T3, thread, seat or Executor in Providers' words", !/\bT3\b|\bthread|\bseat|Executor/.test(String(providers?.text ?? "")), providers?.text);
+  check("no T3, thread, seat or Executor in Providers' words", never(/\bT3\b|\bthread|\bseat|Executor/, providers?.text), providers?.text);
   const diagnostics = find("diagnostics");
   const ids = (diagnostics?.ids as Array<string> | undefined) ?? [];
   check("Diagnostics keeps the launcher, sandbox, MCP and apps, without the provider checks", ids.includes("sandbox") && ids.includes("mcp") && !ids.some((id) => /^(bots-instance|bots-login|codex-|provider)/.test(id)), ids);
   const menu = find("menu");
   // Since the account menu's redesign the plan is one Usage row (when a plan is known), never a card.
   check("the account menu opens with no plan card", menu?.menu === true && menu.plan === false, menu);
-  check("the account menu doesn't say Amazon Bedrock", !/Amazon Bedrock|plan windows/.test(String(menu?.text ?? "")), menu?.text);
+  check("the account menu doesn't say Amazon Bedrock", never(/Amazon Bedrock|plan windows/, menu?.text), menu?.text);
   const dialog = find("dialog");
   check("Connect apps: no diagnostics, one trust line, no Google \"How\" line", dialog?.problems === false && dialog.trust === 1 && dialog.google === false, dialog);
-  check("Connect apps: no T3, thread, seat or Executor in its words", !/\bT3\b|\bthread|\bseat|Executor/.test(String(dialog?.text ?? "")), dialog?.text);
+  check("Connect apps: no T3, thread, seat or Executor in its words", never(/\bT3\b|\bthread|\bseat|Executor/, dialog?.text), dialog?.text);
   const google = find("google");
   check("the Google sign-in key card shows how in place (no link to a guide)", Number(google?.steps ?? 0) > 0 && google?.guide === 0 && google?.lines === 0, google);
   const shots = find("shots");

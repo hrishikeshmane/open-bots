@@ -288,7 +288,7 @@ try {
     events: Array<{ code: string; text: string }>;
     pending: string | null;
     cards: Array<{ actions: Array<string>; tones: Array<string | null>; note: string | null; asker: string | null; docked: boolean; inView: boolean }>;
-    queued: { inDock: boolean; belowCard: boolean; messages: Array<string> } | null;
+    queued: { inDock: boolean; outsideCard: boolean; belowCard: boolean; messages: Array<string> } | null;
     budgetCard: boolean;
     toast: string | null;
     budgetSubtitle: string | null;

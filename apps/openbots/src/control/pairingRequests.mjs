@@ -146,6 +146,12 @@ export function createPairingRequests({ now = () => Date.now(), random = (n) => 
       for (const entry of list) Object.assign(entry, { state: "declined", endedAt: at });
       return list.length;
     },
+    /** Sign out others: every request still waiting, or approved and not collected yet, is declined. */
+    voidAll() {
+      const at = now();
+      settle(at);
+      for (const entry of requests.values()) if (entry.state === "waiting" || entry.state === "approved") Object.assign(entry, { state: "declined", endedAt: at });
+    },
     /**
      * The asking browser collects: `{ state: "waiting" }`, `{ state: "approved", done }` (call
      * `done()` once its link was made, which ends the request), or `{ state: "refused", code }`:

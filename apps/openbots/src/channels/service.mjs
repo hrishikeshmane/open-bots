@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { markChanged } from "../control/changed.mjs";
+import { GuardError } from "../control/fsguard.mjs";
 import { writeWhole } from "../pidFile.mjs";
 import { appendManagedLine } from "./audit.mjs";
 import { channelsDirOf, defaultSurfaceConfig, hasTokens, readChannelsConfig, readChannelsJson, removeChannelsEntry, removeSurfaceEntry, SURFACE_NAMES, SURFACES, writeChannelsConfig } from "./config.mjs";
@@ -336,6 +337,9 @@ export function createChannelsService({
       stoodDown = null;
       setState("off");
       void appendManagedLine(paths, { at: new Date().toISOString(), event: "disconnect", surface, revoked });
+      // The answer reads as "the tokens and the pairing are gone": looked at, not taken from the wipe
+      // (which logs a file it couldn't remove and goes on).
+      if (hasTokens(paths, surface) || ownerOf(paths, surface) !== null) throw new GuardError(500, `${SURFACE_NAMES[surface]} is off, but its tokens or its pairing couldn't be deleted from this computer. Disconnect again; \`openbots logs\` says why.`, "not_wiped");
       const kit = await loadChannelsKit();
       return { revoked, wiped, steps: [...(surface === "telegram" ? kit.TELEGRAM_REVOKE_STEPS : kit.SLACK_REVOKE_STEPS)] };
     },

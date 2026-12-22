@@ -88,7 +88,7 @@ describe("openbots start on a machine whose usual ports are taken", { skip: proc
       for (const args of [["start", "--no-web"], ["status"]]) {
         const result = await cli(args, env);
         assert.equal(result.status, 1, `${defaults} ${args[0]}: ${result.stdout}${result.stderr}`);
-        assert.match(result.stderr, new RegExp(`\\] ${word}: `), `${defaults} ${args[0]}`);
+        assert.match(result.stderr, new RegExp(` \\(${word}\\)$`, "m"), `${defaults} ${args[0]}`);
         assert.equal(fs.existsSync(path.join(state, "run", "ports.json")), false, `${defaults}: nothing recorded`);
         assert.equal(fs.existsSync(path.join(state, "run", "supervisor.pid")), false, `${defaults}: nothing started`);
       }

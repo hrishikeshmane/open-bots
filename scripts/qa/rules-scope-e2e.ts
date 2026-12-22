@@ -17,15 +17,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 
-// @ts-ignore: plain JS helpers
 import { cleanEnv } from "../../apps/openbots/src/env.mjs";
-// @ts-ignore: plain JS helpers
 import { LAUNCHER_SESSION_SCOPES } from "../../apps/openbots/src/limits/t3.mjs";
-// @ts-ignore: plain JS helpers
 import { assertIsolated, resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore: plain JS helpers
 import { resolveT3 } from "../../apps/openbots/src/runtime.mjs";
-// @ts-ignore: plain JS helpers
 import { parseIssuedSession } from "../../apps/openbots/src/scriptToken.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";

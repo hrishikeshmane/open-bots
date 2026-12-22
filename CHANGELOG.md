@@ -360,6 +360,10 @@ version with rough edges.
   ran without asking. A command that can't be read, or not quickly, asks too. What a program or a
   script does by itself is not read: `make clean`, a script file, an editor's own delete, or code
   that replaces a file still run without asking, inside the Bot's sandbox.
+- **An app's action that starts doing more is stopped.** When a connected app changes one of its
+  actions, so that what only changed something now sends, deletes or pays, the action no longer
+  goes through on the old setting. The Bot says the app's rules need making again, and nothing is
+  sent.
 - **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
   their `MEMORY.md` and `USER.md` there; on Linux it never could.
 

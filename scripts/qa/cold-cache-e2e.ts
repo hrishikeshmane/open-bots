@@ -20,6 +20,8 @@
 //   6. A second browser signs every other browser out: the first says so at once and deletes its
 //      chats, shell, server config, Bot directory and Bot names; reloaded with the computer up, and
 //      again with it stopped, it shows the signed-out screen and no chat text or Bot name.
+//      In between, a third browser is signed out the same way while the server's list of who is
+//      signed in is held back from the page that presses: the words are said only once they are true.
 //   7. The second browser, still signed in, with the computer stopped: a copy confirmed a minute
 //      ago paints; the same copy last confirmed 8 days ago is deleted on load and shows nothing.
 //   8. The computer back: it keeps again; Disconnect this browser leaves the cache database empty
@@ -137,6 +139,41 @@ const ANSWERABLE_JS = `(() => {
   const buttons = [...document.querySelectorAll('button')].filter((b) => /^(allow|deny|approve|decline)\\b/i.test(b.textContent.trim()) && !b.disabled && b.getClientRects().length > 0).map((b) => b.textContent.trim());
   return { cards, buttons };
 })()`;
+/**
+ * Run before a page's own scripts: every answer to the server's `subscribeAuthAccess` (who is signed
+ * in) waits `ms` before the page gets it, as on a slow connection. `window.__accessHeld`: how many
+ * were asked for, and how many answers were let through.
+ */
+const LIST_HELD_MS = 6_000;
+const holdAccessListJs = (ms: number) => `(() => {
+  const held = (window.__accessHeld = { asked: 0, released: 0 });
+  const Native = window.WebSocket;
+  window.WebSocket = class extends Native {
+    #ids = new Set();
+    #wrapped = new Map();
+    send(data) {
+      try {
+        for (const frame of [JSON.parse(data)].flat()) if (frame?.tag === "subscribeAuthAccess") { this.#ids.add(String(frame.id)); held.asked += 1; }
+      } catch {}
+      return super.send(data);
+    }
+    addEventListener(type, listener, options) {
+      if (type !== "message") return super.addEventListener(type, listener, options);
+      const wrapped = (event) => {
+        let late = false;
+        try { late = [JSON.parse(event.data)].flat().some((frame) => this.#ids.has(String(frame?.requestId))); } catch {}
+        if (!late) return listener.call(this, event);
+        setTimeout(() => { held.released += 1; listener.call(this, event); }, ${ms});
+      };
+      this.#wrapped.set(listener, wrapped);
+      return super.addEventListener(type, wrapped, options);
+    }
+    removeEventListener(type, listener, options) {
+      return super.removeEventListener(type, this.#wrapped.get(listener) ?? listener, options);
+    }
+    set onmessage(listener) { if (listener) this.addEventListener("message", listener); }
+  };
+})()`;
 const pressJs = (selector: string) =>
   `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const o = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', isPrimary: true }; for (const [C, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [MouseEvent, 'click']]) el.dispatchEvent(new C(t, o)); return true; })()`;
 
@@ -172,6 +209,7 @@ const until = async (page: Page, expression: string, ms: number) => {
 let exitCode = 0;
 let chrome: Chrome | null = null;
 let otherChrome: Chrome | null = null;
+let lostChrome: Chrome | null = null;
 let current: Page | null = null;
 const failures: Array<string> = [];
 const frames: Array<{ readonly at: number; readonly phase: string; readonly payload: string }> = [];
@@ -420,6 +458,38 @@ try {
   check("signed out, reloaded with the computer up: the signed-out screen, no chat text, no Bot names", refusedOnBoot === true && leaks.length === 0, leaks);
   check("…and still nothing kept", (await emptied(page)) && (JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>).length === 0, db);
 
+  // The same press while the server's list of who is signed in has not come yet: the Devices page
+  // draws its rows from the launcher's list alone, so the lost browser's row carries no server session.
+  phase = "signout-late-list";
+  lostChrome = (await launchChrome()) as Chrome;
+  const lost = await lostChrome.newPage({ width: 1440, height: 900 });
+  const lostLink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!lostLink) throw new Error("no pairing link for the lost browser");
+  await lost.goto(lostLink);
+  await lost.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  await lost.goto(`${web}${keeperPath}`);
+  await until(lost, `${feedText}.includes(${JSON.stringify(MISSED)})`, 30_000);
+  const held = (await other.send("Page.addScriptToEvaluateOnNewDocument", { source: holdAccessListJs(LIST_HELD_MS) })) as { identifier: string };
+  // Through another page: a goto that changes only the hash loads no new document to hold.
+  await other.goto(`${web}/`);
+  await other.goto(`${web}/settings#devices`);
+  await other.waitFor("[data-testid=devices-sign-out-others]", { timeout: 30_000 });
+  await other.evaluate(pressJs("[data-testid=devices-sign-out-others]"));
+  await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
+  const heldAtPress = (await other.evaluate(`window.__accessHeld ?? null`)) as { asked: number; released: number } | null;
+  await other.evaluate(pressJs("[data-testid=devices-sign-out-others-confirm]"));
+  check("a late list: the server's list had not come when Sign out others was pressed (the case this forces)", heldAtPress !== null && heldAtPress.asked >= 1 && heldAtPress.released === 0, heldAtPress);
+  const SAID_JS = `document.querySelector('[data-testid=devices-message]')?.textContent ?? null`;
+  await until(other, `${SAID_JS} !== null`, 40_000);
+  const saidLate = (await other.evaluate(SAID_JS)) as string | null;
+  const lostSignedOut = await until(lost, SIGNED_OUT_JS, 5_000);
+  check("a late list: the lost browser is signed out when the words say so", lostSignedOut === true && saidLate === "Every other device is signed out.", { said: saidLate, lostSignedOut, held: await other.evaluate(`window.__accessHeld ?? null`) });
+  check("a late list: the lost browser keeps nothing", await emptied(lost), db);
+  await other.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: held.identifier });
+  lostChrome.close();
+  await other.goto(`${web}${keeperPath}`);
+  await until(other, `${feedText}.includes(${JSON.stringify(MISSED)})`, 30_000);
+
   // The computer stops: the signed-out browser shows nothing of what it had.
   runtimeJson = await (await fetch(`${web}/openbots.json`)).text();
   openbots("stop");
@@ -498,6 +568,7 @@ try {
 } finally {
   chrome?.close();
   otherChrome?.close();
+  lostChrome?.close();
   try {
     openbots("stop");
   } catch {

@@ -376,7 +376,7 @@ try {
   };
   const sessionsBefore = liveActionSessions();
   const refused = openbotsTry("answer", card.requestId, "--decision", "allow");
-  check("terminal: allow without --user-approved sends nothing (NEEDS_USER_APPROVAL)", refused.status === 1 && /\[openbots\] NEEDS_USER_APPROVAL: /.test(refused.stderr) && refused.stdout === "", refused.stderr);
+  check("terminal: allow without --user-approved sends nothing (NEEDS_USER_APPROVAL)", refused.status === 1 && / \(NEEDS_USER_APPROVAL\)$/m.test(refused.stderr) && refused.stdout === "", refused.stderr);
   const still = digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === card.requestId);
   check("terminal: the card still waits after the refusal", still === true);
   const declined = openbotsTry("answer", card.requestId, "--decision", "decline");
@@ -398,7 +398,7 @@ try {
   check("terminal: --preview shows the exact target and its hash, and sends nothing", preview.allowable === true && preview.target?.text === second.target?.text && /^[0-9a-f]{16}$/.test(preview.expect) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === second.requestId) === true, preview);
   // The agent's flag alone, with no terminal to type on: nothing is sent (the owner types the yes).
   const untyped = openbotsTry("answer", second.requestId, "--decision", "allow", "--user-approved", "--expect", preview.expect);
-  check("terminal: allow with no terminal to type on sends nothing (REFUSED)", untyped.status === 1 && /\[openbots\] REFUSED: /.test(untyped.stderr) && untyped.stdout === "", untyped.stderr);
+  check("terminal: allow with no terminal to type on sends nothing (REFUSED)", untyped.status === 1 && / \(REFUSED\)$/m.test(untyped.stderr) && untyped.stdout === "", untyped.stderr);
   const allowed = openbotsAtTerminal("allow\n", "answer", second.requestId, "--decision", "allow", "--user-approved", "--expect", preview.expect);
   check("terminal: allow with --user-approved, typed at the terminal, allows once after printing its target", allowed.status === 0 && second.target !== null && allowed.stdout.indexOf(second.target.text.split("\n")[0]!) < allowed.stdout.indexOf("allowed once"), { stdout: allowed.stdout, stderr: allowed.stderr });
   const accepted = await waitUntil("the allowed card", async () => {
@@ -412,7 +412,7 @@ try {
   const blind = await waitUntil("the blind card in the digest", async () => digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.find((entry) => entry.kind === "approval" && entry.requestId !== card.requestId && entry.requestId !== second.requestId) ?? null);
   const blindPreview = JSON.parse(openbots("answer", blind.requestId, "--preview", "--json")) as { expect: string; allowable: boolean };
   const blindAllow = openbotsTry("answer", blind.requestId, "--decision", "allow", "--user-approved", "--expect", blindPreview.expect);
-  check("terminal: a card with no target is never allowed from the terminal (REFUSED, nothing sent)", blind.target === null && blindPreview.allowable === false && blindAllow.status === 1 && /\[openbots\] REFUSED: /.test(blindAllow.stderr) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === blind.requestId) === true, { target: blind.target, stderr: blindAllow.stderr });
+  check("terminal: a card with no target is never allowed from the terminal (REFUSED, nothing sent)", blind.target === null && blindPreview.allowable === false && blindAllow.status === 1 && / \(REFUSED\)$/m.test(blindAllow.stderr) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === blind.requestId) === true, { target: blind.target, stderr: blindAllow.stderr });
   openbotsTry("answer", blind.requestId, "--decision", "decline");
   process.stdout.write(`screenshots in ${out}\n`);
 } catch (error) {

@@ -46,7 +46,6 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { speakableChunks, speakableText } from "../../packages/bot-kit/src/voice/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -713,7 +712,7 @@ try {
     await waitTrue(`${q("[data-testid=composer-dictate]")}?.getAttribute('data-phase') === 'recording'`, 8_000);
     const packStart = (await fakeState()).log.find((entry) => entry.type === "start");
     note(`pack: after install the mic is ${await phaseOf()}; start ${JSON.stringify(packStart ?? null)}`);
-    if (packStart) check("3 (pack): …then listens on this device (processLocally)", packStart.processLocally === true, packStart);
+    check("3 (pack): …then listens on this device (processLocally)", packStart?.processLocally === true, packStart ?? "no recognition started");
     await tap("[data-testid=dictate-cancel]").catch(() => undefined);
     await waitTrue(`${q("[data-testid=composer-dictate]")}?.getAttribute('data-phase') === 'idle'`, 5_000);
     await clearComposer();

@@ -29,11 +29,8 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { CODEX_BOTS_INSTANCE_ID, codexBotsInstanceProblem } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { rerunWithoutCallerProxy } from "../lib/callerProxy.mjs";
-// @ts-ignore: plain JS helpers
 import { hostFreeEnv } from "../lib/privateStack.mjs";
-// @ts-ignore: plain JS helpers
 import { ensureWebPreview } from "../lib/webPreview.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -133,7 +130,7 @@ let preview: { stop: () => void } | null = null;
 try {
   const served = await ensureWebPreview({ repo, webPort: values["web-port"], t3Url: `http://127.0.0.1:${values["t3-port"]}`, controlPort: values["control-port"], logFile: `${scratch}-preview.log` });
   if (!served.ok) throw new Error(served.reason);
-  preview = served;
+  if (served.stop !== undefined) preview = { stop: served.stop };
   say(`bot-web (this checkout's build) on ${web}${served.started ? ", started by this run" : ", already served"}`);
   say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${scratch})`);
   openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
@@ -141,15 +138,13 @@ try {
   const t3 = { url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json")) as { token: string }).token };
   const status = openbots("status");
   const t3Pid = /server[^\n]*?pid (\d+)/i.exec(status)?.[1] ?? /pid[^\d]*(\d+)/i.exec(status)?.[1] ?? null;
-  if (t3Pid !== null) {
-    let names: Array<string> = [];
-    try {
-      names = fs.readFileSync(`/proc/${t3Pid}/environ`, "latin1").split("\0").map((entry) => entry.slice(0, entry.indexOf("=")));
-    } catch {
-      // not ours to read
-    }
-    check("T3's own environment has neither of this run's names (nothing to inherit)", names.length > 0 && !names.includes(POINTER) && !names.includes(SWITCH), { pid: t3Pid, read: names.length });
+  let names: Array<string> = [];
+  try {
+    names = fs.readFileSync(`/proc/${t3Pid}/environ`, "latin1").split("\0").map((entry) => entry.slice(0, entry.indexOf("=")));
+  } catch {
+    // No pid in the status, or not ours to read: nothing was read, so the check below fails.
   }
+  check("T3's own environment has neither of this run's names (nothing to inherit)", names.length > 0 && !names.includes(POINTER) && !names.includes(SWITCH), { pid: t3Pid, read: names.length });
   // One script session per read (the script client hands out Effects; no Effect import here).
   const instance = (instanceId: string) => withT3Script(t3, (client) => client.providerInstanceSettings(instanceId));
   const before = { codex: await instance(CODEX_BOTS_INSTANCE_ID), claude: await instance(BOTS_PROVIDER_INSTANCE_ID) };

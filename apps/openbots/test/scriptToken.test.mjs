@@ -106,6 +106,12 @@ describe("pairedSessions (openbots sessions)", () => {
     assert.deepEqual(pairedSessions(null), []);
   });
 
+  it("lists a paired client that calls itself one of the launcher's own", () => {
+    const named = (subject) => pairedSessions([{ sessionId: "s-x", subject, method: "bearer-access-token", client: { label: "openbots-launcher", deviceType: "desktop" }, issuedAt: "2026-12-13T09:00:00.000Z" }]).length;
+    assert.equal(named("one-time-token"), 1);
+    assert.equal(named("cli-issued-session"), 0);
+  });
+
   it("marks a browser paired with a link with its launcher token, so `--revoke` ends that token too", () => {
     const [browser] = pairedSessions([{ sessionId: "s-b", method: "browser-session-cookie", client: { label: "bot-web:brw_0123456789abcdef", deviceType: "desktop", os: "Linux", browser: "Chrome" }, issuedAt: "2026-12-13T09:00:00.000Z", connected: true }]);
     assert.equal(browser.browser, "brw_0123456789abcdef");

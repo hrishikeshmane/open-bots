@@ -8,12 +8,12 @@ import { createPortal } from "react-dom";
 
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
-import { appSavedHere, reachCopy, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
+import { appSavedHere, reachCause, reachCopy, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { useSignedOutShown } from "./signedOut";
 import { StartOpenBots } from "./StartOpenBots";
-import { shortHostLabel, useActiveServer } from "./health";
+import { useActiveServer } from "./health";
 import { CodeText, CommandLine, CONNECT_THIS_BROWSER, launcherCli, PASTE_A_LINK, PHONE_TAP } from "./ui";
 
 /** One connection problem, said once: its words and its one action. Rendered as a card or a full page. */
@@ -111,7 +111,7 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
         return {
           state: "server-down",
           icon: <CloudOffIcon />,
-          title: `${environment ? shortHostLabel(environment.label) : "The server"} is unreachable`,
+          title: reachCause("server-down", loopback)!,
           body: (
             <>
               {detail}

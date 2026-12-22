@@ -179,7 +179,7 @@ try {
     await phone.evaluate(`(localStorage.setItem('openbots.prefs.v1', JSON.stringify({ ...JSON.parse(localStorage.getItem('openbots.prefs.v1') || '{}'), chatWidth: ${JSON.stringify(width)} })), 'ok')`);
     await visit(phone, chat, "[data-testid=main-pane] [data-testid=composer-input]", 1500);
     const small = await measure(phone);
-    check(`chat width ${width} at 390: full width, nothing overflows`, !small.overflow && (small.column ?? 0) <= 390, small);
+    check(`chat width ${width} at 390: full width, nothing overflows`, !small.overflow && small.column !== null && small.column <= 390, small);
   }
   process.stdout.write(`chat widths: ${JSON.stringify(widths)}\n`);
   await phone.evaluate(`(localStorage.setItem('openbots.prefs.v1', JSON.stringify({ ...JSON.parse(localStorage.getItem('openbots.prefs.v1') || '{}'), chatWidth: 'medium' })), 'ok')`);

@@ -217,10 +217,12 @@ describe("control API over remote access", () => {
   let master;
   const minted = [];
   const revoked = [];
+  let mintGate = null;
   const deviceSessions = {
     mintPairing: (id) => {
       minted.push(id);
-      return { credential: `pairing-for-${id}` };
+      const pairing = { credential: `pairing-for-${id}` };
+      return mintGate === null ? pairing : mintGate.then(() => pairing);
     },
     revokeSessions: (id, options = {}) => {
       revoked.push({ id, ...options });
@@ -253,6 +255,28 @@ describe("control API over remote access", () => {
     assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
     return claimed.json;
   }
+
+  it("a phone signed out while its pairing is being made gets no pairing and no key", async () => {
+    const code = await request(port, { method: "POST", url: "/v1/devices/codes", headers: { ...masterAuth(), ...json }, body: {} });
+    const before = minted.length;
+    let release;
+    mintGate = new Promise((resolve) => (release = resolve));
+    try {
+      const claiming = request(port, { method: "POST", url: "/v1/devices/claim", headers: { ...remote(), ...json }, body: { code: code.json.code, label: "Pixel" } });
+      while (minted.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+      const out = await request(port, { method: "DELETE", url: "/v1/devices", headers: masterAuth() });
+      assert.ok(out.json.revoked.some((entry) => entry.id === minted.at(-1)), "the phone being paired is signed out with the others");
+      release();
+      const answer = await claiming;
+      assert.equal(answer.status, 401);
+      assert.equal(answer.json.code, "device_gone");
+      assert.equal(answer.json.controlToken, undefined);
+      assert.equal(answer.json.server, undefined);
+    } finally {
+      release();
+      mintGate = null;
+    }
+  });
 
   it("refuses the master token remotely, whatever the route (403 local_only)", async () => {
     const answer = await request(port, { headers: { ...remote(), ...masterAuth() } });

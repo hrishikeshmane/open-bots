@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: no paired browser has session s1: `openbots sessions` lists them (the launcher's own sessions are never revoked here)
-[openbots] NO_SUCH_SESSION: `openbots sessions` lists the paired browsers (`openbots devices` the phones).
+[openbots] `openbots sessions` lists the paired browsers (`openbots devices` the phones). (NO_SUCH_SESSION)

@@ -14,6 +14,7 @@ import { APP_NAME } from "../../app/version";
 import { ownerDisplayName, useOwnerName } from "../../lib/owner";
 import { toast } from "~/lib/toast";
 import { shortHostLabel, useActiveServer } from "../connection/health";
+import { useTroubleWords } from "../../lib/reach";
 import { ForgetServerDialog } from "../connection/ServerList";
 import { useRegistry } from "../settings/useRegistry";
 import { AccountSheetRows } from "./AccountMenu";
@@ -27,7 +28,8 @@ export function AccountSheetButton({ mode }: ToolbarItemProps) {
   // Pair a phone was tapped: its sheet opens once this one has closed.
   const pairNext = useRef(false);
   const registry = useRegistry();
-  const { environment } = useActiveServer();
+  const { environment, health } = useActiveServer();
+  const trouble = useTroubleWords(health);
   const owner = useOwnerName();
   if (mode !== "phone") return null;
   const name = environment ? ownerDisplayName(owner.name, environment.label) : "Not connected";
@@ -35,7 +37,7 @@ export function AccountSheetButton({ mode }: ToolbarItemProps) {
   return (
     <>
       {/* A 36px avatar in a 44px target (shell design §8). */}
-      <button aria-label="Account" className="press grid size-11 shrink-0 place-items-center rounded-full" data-testid="account-sheet-button" onClick={() => setOpen(true)} type="button">
+      <button aria-label={trouble === null ? "Account" : `Account, ${trouble}`} className="press grid size-11 shrink-0 place-items-center rounded-full" data-testid="account-sheet-button" onClick={() => setOpen(true)} type="button">
         <HostAvatar className="size-9! text-12.5!" size="bar" />
       </button>
       <Drawer

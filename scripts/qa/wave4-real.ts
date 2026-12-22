@@ -25,9 +25,7 @@ import { parseArgs } from "node:util";
 
 import { readHostEnv } from "../../apps/openbots/src/serviceEnv.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore: plain JS launcher modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { holdFakeExecutor, installFakeFixture, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 import { OPEN_BOTS_RULES } from "../../packages/bot-kit/src/bots/persona.ts";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
