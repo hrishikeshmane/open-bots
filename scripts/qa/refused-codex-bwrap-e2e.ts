@@ -38,6 +38,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { postSigned, SIGNATURE_HEADER } from "../../apps/openbots/src/events/service.mjs";
 import { execCall, findNativeCodex, startResponsesStub } from "../lib/codexOffline.mjs";
+import { allowCard } from "./fixtures/allowCard.ts";
 import { serverEnvironment } from "./fixtures/claude-stub-stack.ts";
 import { enterOfflineNamespace, sealOfflineNamespace } from "./fixtures/offline-namespace.mjs";
 import { removeState } from "./removeState.mjs";
@@ -223,13 +224,15 @@ try {
     await start(mark);
     let ended: { status: string; error: unknown } | null = null;
     const answered = new Set<string>();
+    /** Who allowed each card: this script, or whoever the launcher's records name. */
+    const settled: Array<string> = [];
     for (const at = Date.now(); Date.now() - at < 75_000 && ended === null; await sleep(400)) {
       for (const id of await threadsOf(bot)) {
         const chat = (await withT3Script(t3(), (client) => client.threadChat(id))) as ThreadChatView;
         for (const approval of chat.pending.approvals) {
           if (answered.has(approval.requestId)) continue;
           answered.add(approval.requestId);
-          await withT3Script({ ...t3(), codexApprovalCheck: gate as never }, (client) => client.respond(id, approval.requestId, "accept")).catch(() => undefined);
+          settled.push(await allowCard({ state: scratch, botId: bot.slug, threadId: id, requestId: approval.requestId }, () => withT3Script({ ...t3(), codexApprovalCheck: gate as never }, (client) => client.respond(id, approval.requestId, "accept"))));
         }
         const mine = chat.items.some((item: any) => item.kind === "user" && String(item.text).includes(`MARK-${mark}`));
         const run = chat.runs.at(-1);
@@ -243,6 +246,7 @@ try {
       ran: (printed.get(mark) ?? "").includes(`ran-${Number(mark) + 1000}`),
       patched: fs.existsSync(path.join(bot.folder, `patched-${mark}.txt`)),
       old: oldStarts() - from,
+      settled,
       run: ended?.status ?? "none",
       said: (printed.get(mark) ?? JSON.stringify(ended?.error ?? null)).replace(/\s+/g, " ").slice(-260),
     };
