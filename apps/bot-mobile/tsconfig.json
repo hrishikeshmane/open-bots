@@ -4,6 +4,8 @@
     "allowImportingTsExtensions": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    // As every other package has it: this typecheck also reads bot-kit's and the adapter's sources.
+    "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
     "skipLibCheck": true
   },
