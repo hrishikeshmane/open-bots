@@ -205,6 +205,9 @@ function assertFdIs(fd, root, segments, rootReal, { strictFolders = false, prove
   const expected = path.join(rootReal, ...segments);
   const opened = fdPath(fd);
   if (opened !== null) {
+    // The very file named, with a new one renamed over it since the open (an atomic write of ours in
+    // another process): said apart (`replaced`), so a read can take the new one.
+    if (opened === `${expected} (deleted)`) throw Object.assign(changedError(), { replaced: true });
     if (opened !== expected) throw changedError();
     return;
   }
@@ -226,8 +229,25 @@ function assertFdIs(fd, root, segments, rootReal, { strictFolders = false, prove
  * Null when missing. `singleLink`: refuse a file with more than one hard link (409): its other
  * name may be outside the root, so its contents are not the folder's to give out. `head`: read at
  * most this many bytes from the start (a sniff), still refusing a file over `maxBytes`.
+ *
+ * A file another process replaces meanwhile (writeManaged renames over it) is read again, not
+ * refused: refused, origins.json read as "no origin allowed" while `openbots pair` rewrote it, and the
+ * web app's request was turned away without the CORS header.
  */
-export function readManaged(root, segments, { maxBytes, head = null, allowDot = false, singleLink = false, strictFolders = false }) {
+export function readManaged(root, segments, options) {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return readOnce(root, segments, options);
+    } catch (error) {
+      if (error?.replaced !== true || tries === READ_TRIES) throw error;
+    }
+  }
+}
+
+/** A read whose file was replaced between its open and its check starts over, every check again, this many times at most. */
+const READ_TRIES = 5;
+
+function readOnce(root, segments, { maxBytes, head = null, allowDot = false, singleLink = false, strictFolders = false }) {
   const target = resolveManaged(root, segments, { allowDot });
   if (!target.exists) return null;
   const rootReal = fs.realpathSync(root);
