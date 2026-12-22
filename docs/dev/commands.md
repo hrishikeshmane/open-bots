@@ -16,7 +16,7 @@ Submodule checkout + overlay mount + filtered pnpm install + the pinned server (
 
 ### `npm run setup:mobile`
 
-Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchain, from T3's lockfile; ~2 min the first time). Until then `typecheck`/`test` skip it and say so. The app's own commands: apps/bot-mobile/README.md.
+Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchain, from T3's lockfile; ~2 min the first time). Until then `typecheck`/`test`, and so `npm run check`, skip it and say so; every pull request's `phone` job runs both. `node scripts/overlay.mjs install --opt-in --ignore-scripts` installs what those two need and runs no package's install script; a native build needs `npm run setup:mobile`. The app's own commands: apps/bot-mobile/README.md.
 
 ### `npm run dev`
 
@@ -78,13 +78,22 @@ Each `check-*.mjs` also runs alone (`node scripts/check-layers.mjs`) and exits 1
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | every pull request; pushes to `main` and `build/**` | `npm run setup`, `npm run check -- --build` (with `OPEN_BOTS_FEED_SEEDS=all`, and `OPEN_BOTS_PRIVATE_SCAN=skip`: CI has no word list), two fake-agent smoke turns against the pinned server, and a sample of eight e2e scripts on two lanes ([QA](qa.md)) |
+| `ci.yml` | every pull request; pushes to `main` and `build/**` | `npm run setup`, `npm run check -- --build` (with `OPEN_BOTS_FEED_SEEDS=all`, and `OPEN_BOTS_PRIVATE_SCAN=skip`: CI has no word list), two fake-agent smoke turns against the pinned server, and a sample of eight e2e scripts on two lanes ([QA](qa.md)). Beside it, a job of its own, `phone`: `node scripts/overlay.mjs install --opt-in --ignore-scripts`, then the phone app's typecheck and unit tests (no simulator, no native build) |
 | `e2e-nightly.yml` | nightly (04:29 UTC); by hand (Actions › e2e-nightly › Run workflow, optional `only`, `lanes`, `repeat` and `part`: `all`, `e2e`, `calm` or `safety`; `repeat` N with an `only` list runs those scripts N times on each of the four runners instead of the shards); never on a pull request, never a required check | `suite`: four `ubuntu-latest` runners, each `npm run setup`, `openbots tools install`, the web app's build and `e2e-all.mjs --shard K/4` on two lanes (the named quarantine applies), uploading `e2e-part-K` (masked by `e2e-artifacts.mjs`, kept 14 days); `calm-audit`: one runner, `calm-shots.ts --strict --audit --dialogs` at its four shapes, uploading `calm-audit` only on a failure (masked by `calm-shots-artifacts.mjs`, kept 7 days) ([QA](qa.md#every-e2e-script-in-one-run-and-exploratory-walks)); `safety`: one `ubuntu-latest` runner per offline safety suite (all five), with the sandbox tools, Claude Code from the launcher's installer and the pinned server's Codex (`offline-suites.mjs install`), zsh and a dotted host name; `safety-mac`: bots-offline, rooms-offline and mcp-pins on `macos-15` under Seatbelt, Claude Code only, temp and state under `/private/tmp`; a run with a SKIP line fails either ([QA](qa.md#the-offline-safety-suites-scriptsverify-mjs)) |
 | `release.yml` | a `v*` tag; a pull request touching packaging; weekly; by hand | every release file, a draft release only on a tag ([Releases](release.md)) |
 | `always-on.yml` | a pull request touching the service's files; weekly | the always-on service under a real systemd, and the desktop app's Linux builds |
 | `ubuntu-stock.yml` | a pull request touching the sandbox's files; weekly | `openbots setup` on a stock Ubuntu 24.04, its AppArmor step run as printed, and the undo ([Sandbox](sandbox.md)) |
 | `windows-wsl.yml` | a pull request touching the launcher or installer; pushes to `main` touching WSL's files | install and a fake turn inside WSL 2 on GitHub's Windows runner |
 | `t3-canary.yml` | daily; Mondays | daily, our typecheck and tests against T3's `main` (no pin change); Mondays, `npm run t3:bump` to the newest nightly tag end to end ([Bumping T3](t3-bump.md)) |
+
+No workflow runs these:
+
+- What needs a real model or a person's account: the `*-real.ts` scripts, `verify:bots-permissions`, `verify:rooms-isolation`, `verify:handoff-real`.
+- The e2e scripts `e2e-all.mjs --list` marks "not run", bar the package, WSL and systemd ones, which have workflows of their own.
+- Measurements and screenshots (`perf*`, `soak*`, `frame-budget.mjs`, the `*-screens.ts` and `*-shots.ts` other than `calm-shots.ts`): read by a person.
+- `packages/connectors-mcp`'s `integration` and `scripts/qa/executor-shapes-real.mjs`: they need a real Executor.
+- A typecheck of `scripts/**/*.ts`: Node runs them with their types stripped, and they have no tsconfig.
+- The launcher tests behind `OPEN_BOTS_E2E=1`.
 
 ### `node scripts/scan-private.mjs [--release]`
 
