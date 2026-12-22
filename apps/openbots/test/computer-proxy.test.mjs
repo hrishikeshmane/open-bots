@@ -8,6 +8,7 @@ import { after, before, describe, it } from "node:test";
 
 import { checkHost, createProxy, effectiveTestAllow, isLocalAddress, parseAuthority, TEST_ALLOW_ENV } from "../src/computer/proxy.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { until } from "./until.mjs";
 
 const NO_INTERFACES = {};
 
@@ -150,7 +151,7 @@ describe("the proxy on its socket", () => {
       assert.deepEqual(await get(sockPath, "http://fixture.test/"), { status: 200, body: "fixture page" });
       assert.equal(await connect(sockPath, "fixture.test:443"), 200);
       assert.equal((await get(sockPath, `http://127.0.0.1:${fixturePort}/`)).status, 403, "control: loopback itself stays refused");
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await until("the fixture's answer is logged with its bytes", () => rows.some((row) => row.decision === "allowed" && row.host === "fixture.test" && row.down > 0));
       const allowed = rows.filter((row) => row.decision === "allowed");
       assert.ok(allowed.some((row) => row.host === "fixture.test" && row.down > 0));
       const logged = fs.readFileSync(path.join(dir, "proxy.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));

@@ -8,6 +8,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { until } from "../../lib/until.testing";
+
 (HTMLElement.prototype as { getAnimations?: () => Animation[] }).getAnimations ??= () => [];
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.ResizeObserver ??= class {
@@ -218,8 +220,7 @@ describe("the Bot panel", () => {
     await settle();
     act(() => root?.unmount());
     root = null;
-    await settle();
-    expect(peekPanelPlace()).toBeNull();
+    await until("the closed panel's place is forgotten", () => peekPanelPlace() === null);
     await mount();
     expect(visibleTab()).toEqual(["details"]);
   });
