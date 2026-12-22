@@ -86,7 +86,7 @@ let failures = 0;
 let pageErrors: ReadonlyArray<string> = [];
 let pageErrorsSeen = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
-  for (; pageErrorsSeen < pageErrors.length; pageErrorsSeen += 1) say(`     page error before this check: ${pageErrors[pageErrorsSeen]!.slice(0, 300)}`);
+  for (; pageErrorsSeen < pageErrors.length; pageErrorsSeen += 1) say(`     page error before this check: ${pageErrors[pageErrorsSeen]}`);
   say(`${ok ? "ok  " : "FAIL"} ${label}${!ok && detail !== undefined ? `\n     ${JSON.stringify(detail)?.slice(0, 600)}` : ""}`);
   if (!ok) failures += 1;
   return ok;

@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { QUIET_CHROME_ARGS, removeChromeProfile, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
+import { startAndEnd } from "../lib/startAndEnd.mjs";
 
 export { findChrome };
 
@@ -185,14 +186,14 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       }
       events.push(message);
       if (events.length > 2000) events.shift();
-      if (message.method === "Runtime.exceptionThrown") consoleErrors.push(message.params.exceptionDetails.exception?.description?.slice(0, 300) ?? "exception");
-      if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") consoleErrors.push(message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ").slice(0, 300));
+      if (message.method === "Runtime.exceptionThrown") consoleErrors.push(message.params.exceptionDetails.exception?.description === undefined ? "exception" : startAndEnd(message.params.exceptionDetails.exception.description));
+      if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") consoleErrors.push(startAndEnd(message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ")));
       // What the browser itself reports, not the page's console: every security entry
       // (a CSP refusal: "Loading the script … violates the following Content Security Policy
       // directive"), and other errors but the network's (a failed request is its script's business).
       const entry = message.method === "Log.entryAdded" ? message.params.entry : null;
       if (entry !== null && (entry.source === "security" || (entry.level === "error" && entry.source !== "network"))) {
-        consoleErrors.push(`[${entry.source}] ${String(entry.text ?? "").slice(0, 300)}${entry.url ? ` (${entry.url.split(/[?#]/)[0].slice(0, 120)})` : ""}`);
+        consoleErrors.push(`[${entry.source}] ${startAndEnd(String(entry.text ?? ""))}${entry.url ? ` (${entry.url.split(/[?#]/)[0].slice(0, 120)})` : ""}`);
       }
     });
     await pageSend("Page.enable");

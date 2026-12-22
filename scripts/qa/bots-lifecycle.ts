@@ -42,6 +42,7 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { startAndEnd } from "../lib/startAndEnd.mjs";
 import { makePairing } from "./pairing.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -157,7 +158,7 @@ function browser(steps: ReadonlyArray<Step>): ReadonlyArray<unknown> {
   }
   fs.rmSync(file);
   const report = JSON.parse(out) as { evals: Array<unknown>; pageErrors: Array<unknown>; console: Array<string> };
-  check(report.pageErrors.length === 0, `browser session ${sessions}: no page errors${report.pageErrors.length ? ` (${JSON.stringify(report.pageErrors).slice(0, 300)})` : ""}`);
+  check(report.pageErrors.length === 0, `browser session ${sessions}: no page errors${report.pageErrors.length ? ` (${report.pageErrors.map((error) => startAndEnd(error)).join(" | ")})` : ""}`);
   // A helper's own evals (viaPanel's toggle) say SKIP: the callers count only theirs.
   return report.evals.filter((value) => value !== SKIP);
 }
